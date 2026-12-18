@@ -2,7 +2,8 @@
 
 Each is drawn from the real template with the stepper of a setup whose
 earlier steps are done: before any check, while a check waits for the
-installer's answer, with a current ready check, and after a failed one.
+installer's answer, with a current ready check, and after a failed one;
+and blocked, before the ParishSoft key is saved (#3075).
 """
 
 from datetime import timedelta
@@ -20,6 +21,7 @@ CHECK_READY = "/setup-check-ready"
 CHECK_FAILED = "/setup-check-failed"
 CHECK_UNAVAILABLE = "/setup-check-unavailable"
 CHECK_STALE = "/setup-check-stale"
+CHECK_BLOCKED = "/setup-check-blocked"
 # The step's address as the start's redirect reads it again (same path).
 CHECK_STARTED = f"{CHECK_INITIAL}?started=1"
 PAGES = (
@@ -95,9 +97,9 @@ def answer_start(page, origin, fixture, *, hold=False, status=200):
 def components(context, admin, now):
     """The Check parish data page before, during and after a check."""
 
-    def page(shown, *, checked=False):
+    def page(shown, *, checked=False, connected=True):
         """One Check parish data page showing the check ``shown`` (or none)."""
-        steps = wizard(checked=checked)
+        steps = wizard(checked=checked, connected=connected)
         values = {
             "draft": {
                 "status": {"attempt_id": uuid4(), "state": "collecting", "version": 4},
@@ -126,5 +128,6 @@ def components(context, admin, now):
         ),
         CHECK_UNAVAILABLE: page(check("failed", error="parishsoft_unavailable")),
         CHECK_STALE: page(check("ready", current=False)),
+        CHECK_BLOCKED: page(None, connected=False),
         CHECK_STARTED: page(check("queued")),
     }

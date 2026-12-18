@@ -7,11 +7,15 @@ import pytest
 
 from .conftest import NOW
 from .keyboard import tab_to_next
+from .settings_components import PARISH_CLASSIC
 from .waits import eventually, hidden, recorded, visible
 
 # A classic Admin page (admin-base.html, ui-v1.css) for the checks of
-# ui-v1.css's own components; Home is a converted page since #2757.
-CLASSIC_PAGE = "/setup-check-failed"
+# ui-v1.css's own components: Parish settings' form on the classic base, a
+# fixture page that stays classic (settings_components). Home is a
+# converted page since #2757; a setup step stood here until the setup
+# wizard converted (A9, #3075).
+CLASSIC_PAGE = PARISH_CLASSIC
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True

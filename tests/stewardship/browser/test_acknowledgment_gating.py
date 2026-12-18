@@ -9,17 +9,16 @@ pytestmark = pytest.mark.parametrize(
 FINISH = "Check readiness and finish setup"
 
 
-# How an unavailable button looks: the classic page mutes it; the converted
-# Preview and test email (#2773) draws the family's unavailable look, its
-# fill at full opacity with the not-allowed pointer.
-MUTED = "node => getComputedStyle(node).opacity"
+# How an unavailable button looks: the converted pages, Preview and test
+# email (#2773) and Finish setup (#3075), draw the family's unavailable look,
+# its fill at full opacity with the not-allowed pointer.
 UNAVAILABLE = "node => [getComputedStyle(node).opacity, getComputedStyle(node).cursor]"
 
 
 @pytest.mark.parametrize(
     "path,button,look,expected",
     [
-        ("/setup-confirmation", FINISH, MUTED, "0.55"),
+        ("/setup-confirmation", FINISH, UNAVAILABLE, ["1", "not-allowed"]),
         (
             "/campaign-mail-unknown",
             "Send sample test",

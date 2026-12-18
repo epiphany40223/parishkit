@@ -1,15 +1,14 @@
 """Admin refusals at their levels (#3100), for the browser tests.
 
 Each error page is its view's own answer (the module's ``_error``), drawn
-as the view draws it: without the request, so a classic page stands bare in
-the classic base and a converted one in the converted base. The Admin
-portal's typed error page is the browser-error middleware's answer to a
-person opening an Admin address; the portal's page while a restore is
-reviewed is the access gate's answer. Integration settings, a classic
-page, shows a failed full ParishSoft reload, a late full refresh, and one
-held during a Family send; Refresh from ParishSoft, a converted page, the
-held one too. The fixture server answers every path with 200; the
-statuses are test_refusal_levels.py's.
+as the view draws it: without the request, so it stands bare in the
+converted base. The Admin portal's typed error page is the browser-error
+middleware's answer to a person opening an Admin address; the portal's
+page while a restore is reviewed is the access gate's answer. Integration
+settings shows a failed full ParishSoft reload, a late full refresh, and
+one held during a Family send; Refresh from ParishSoft the held one too.
+The fixture server answers every path with 200; the statuses are
+test_refusal_levels.py's.
 """
 
 from datetime import timedelta
@@ -39,31 +38,23 @@ from parishkit.stewardship.web.contracts import (
 
 CAMPAIGN = UUID(int=3100)
 PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
-# Fixture path -> (the page's heading, the level its notice is drawn at,
-# whether the page is classic).
+# Fixture path -> (the page's heading, the level its notice is drawn at).
 PAGES = {
-    "/refusal-census-503": ("Census changes unavailable", "warning", False),
-    "/refusal-census-400": ("Census changes unavailable", "danger", False),
-    "/refusal-pledges-503": ("Pledges unavailable", "warning", False),
-    "/refusal-information-bound": ("Information request unavailable", "danger", False),
+    "/refusal-census-503": ("Census changes unavailable", "warning"),
+    "/refusal-census-400": ("Census changes unavailable", "danger"),
+    "/refusal-pledges-503": ("Pledges unavailable", "warning"),
+    "/refusal-information-bound": ("Information request unavailable", "danger"),
     # The Admin error and availability pages, converted since #3076.
-    "/refusal-admin-503": ("Temporarily unavailable", "warning", False),
-    "/refusal-admin-400": ("Check your entries", "danger", False),
-    "/refusal-financial-503": ("Financial stewardship unavailable", "warning", False),
-    "/refusal-financial-400": ("Financial stewardship unavailable", "danger", False),
-    "/refusal-comparison-409": (
-        "Campaign comparison download unavailable",
-        "danger",
-        False,
-    ),
-    "/refusal-export-busy": ("Export action unavailable", "warning", False),
-    "/refusal-availability-maintenance": (
-        "The site is being restored",
-        "warning",
-        False,
-    ),
-    # Outside the mapping: a prerequisite's warning, drawn the same way.
-    "/refusal-setup-unavailable": ("This setup page is not available", "warning", True),
+    "/refusal-admin-503": ("Temporarily unavailable", "warning"),
+    "/refusal-admin-400": ("Check your entries", "danger"),
+    "/refusal-financial-503": ("Financial stewardship unavailable", "warning"),
+    "/refusal-financial-400": ("Financial stewardship unavailable", "danger"),
+    "/refusal-comparison-409": ("Campaign comparison download unavailable", "danger"),
+    "/refusal-export-busy": ("Export action unavailable", "warning"),
+    "/refusal-availability-maintenance": ("The site is being restored", "warning"),
+    # Outside the mapping: a prerequisite's warning, drawn the same way,
+    # converted with the setup wizard since #3075.
+    "/refusal-setup-unavailable": ("This setup page is not available", "warning"),
 }
 INTEGRATION = "/refusal-integration-reload-failed"
 # A full refresh past its due time: late (a warning) on Integration

@@ -163,7 +163,19 @@ CONVERTED_GROUPS = {
     ),
     # A9: the initial setup wizard; slice 1, Finishing setup, the one page
     # with no step bar (#3075).
-    "setup": ("setup-cancel.html",),
+    "setup": (
+        "setup-cancel.html",
+        # Slice 2: the pages that draw the step bar, together (#3075).
+        "setup.html",
+        "setup-step.html",
+        "setup-source.html",
+        "setup-mail.html",
+        "setup-notification.html",
+        "setup-credential.html",
+        "setup-branding.html",
+        "setup-confirmation.html",
+        "setup-unavailable.html",
+    ),
     # A5m: the Mail pages (#2766, #2770).
     "mail": (
         "delivery-control.html",
@@ -323,7 +335,21 @@ CONVERTED_PARTS_GROUPS = {
         "campaign-comparison-bands.html",
     },
     # A9, slice 1: the status region the page polls, and a step's words.
-    "setup": {"setup-finishing-status.html", "setup-finishing-step.html"},
+    "setup": {
+        "setup-finishing-status.html",
+        "setup-finishing-step.html",
+        # Slice 2: the step bar, the action rows, and the parts only those
+        # pages draw, with the test pages' status region their polls redraw
+        # (#3075).
+        "setup-wizard.html",
+        "setup-navigation.html",
+        "setup-test-actions.html",
+        "setup-test-failed.html",
+        "setup-test-status.html",
+        "setup-source-status.html",
+        "setup-backup.html",
+        "setup-slack-off.html",
+    },
     # A5m.
     "mail": {
         "family-send-progress.html",
@@ -412,12 +438,12 @@ NAMED_IN_PYTHON = re.compile(r"system-health-(backup-review|panel-[a-z-]+)\.html
 # Templates on classic pages that draw a family notice with its icon,
 # which classic-bridge.css draws in a classic body as on a converted page
 # (its rule 5): an Admin error page's refusal, a ParishSoft refresh's
-# failed, late and held notices, which Integration settings shows, and the
-# setup wizard's step-not-available page, a prerequisite's warning (#3100).
+# failed, late and held notices, which Integration settings shows (#3100).
+# The setup wizard's step-not-available page was one until it converted
+# (#3075).
 BRIDGED_PARTS = {
     "components/refusal-notice.html",
     "full-refresh-status.html",
-    "setup-unavailable.html",
 }
 # The templates that may name the family's icons (parishkit/icons.svg): the
 # shell's parts, the converted pages, the partials only they draw and the

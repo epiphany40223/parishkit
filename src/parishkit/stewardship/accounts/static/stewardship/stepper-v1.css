@@ -1,8 +1,10 @@
-/* The progress stepper shared by the initial-setup wizard and the Campaign
-   setup pages (#142): one summary line, a slim step bar and the full
-   ordered list in a collapsed disclosure. Text carries every state. Loaded
-   after ui-v1.css only by pages that draw a stepper, so it reads the shared
-   design tokens (#732) directly: no hex colours and no var() fallbacks. */
+/* The Campaign setup stepper on a classic page (#142): one summary line, a
+   slim step bar and the full ordered list in a collapsed disclosure. Text
+   carries every state. Loaded after ui-v1.css only by classic pages that
+   draw the stepper (admin-base.html), so it reads the shared design tokens
+   (#732) directly: no hex colours and no var() fallbacks. The initial
+   setup wizard's pages are converted (#3075): stewardship-stepper.css draws
+   their stepper and action row. */
 .setup-sr-only {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
@@ -17,34 +19,13 @@
 .setup-stepper-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: .15rem 1rem; }
 .setup-stepper-summary p { margin: 0; }
 .setup-stepper-current { flex: 1 1 14rem; }
-.setup-stepper-count, .setup-overview-link { color: var(--muted); font-size: .925rem; }
-.setup-stepper .setup-overview-link a {
-  display: inline-block; min-height: 0; padding: .6rem 0; border: 0; background: none;
-  color: var(--link); font-weight: 500; text-decoration: underline;
-}
+.setup-stepper-count { color: var(--muted); font-size: .925rem; }
 /* The step bar: each segment links to its step (#1402). Its bar, 44px tap
    target and tooltip are the .setup-track rules in ui-v1.css;
    only the list's own layout and the theme's nav-link look are set here. */
 .setup-track { display: flex; gap: 3px; list-style: none; margin: .1rem 0 0; padding: 0; }
 .setup-stepper .setup-track a, .setup-stepper .setup-track a:hover {
   min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; color: inherit;
-}
-/* On a narrow screen a bar of more than eight steps (the setup wizard has
-   12 to 15) would draw segments under the 24px minimum target (WCAG 2.2
-   2.5.8), so it wraps into rows of eight, each at least 26px wide down to a
-   320px screen. Each tooltip is then anchored by its column's third, so it
-   never runs off the screen. */
-@media (max-width: 40rem) {
-  .setup-track:has(> li:nth-child(9)) { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 3px; }
-  .setup-track:has(> li:nth-child(9)) > li:is(:nth-child(8n+1), :nth-child(8n+2), :nth-child(8n+3)) > a::after {
-    inset-inline: 0 auto; left: 0; right: auto; transform: none;
-  }
-  .setup-track:has(> li:nth-child(9)) > li:is(:nth-child(8n+4), :nth-child(8n+5)) > a::after {
-    inset-inline: auto; left: 50%; right: auto; transform: translateX(-50%);
-  }
-  .setup-track:has(> li:nth-child(9)) > li:is(:nth-child(8n+6), :nth-child(8n+7), :nth-child(8n)) > a::after {
-    left: auto; right: 0; transform: none;
-  }
 }
 .setup-stepper-list { margin: 0; padding: 0; border: 0; background: transparent; }
 .setup-stepper-list[open] { padding-bottom: .5rem; }
@@ -87,11 +68,10 @@
   display: inline-block; min-height: 0; padding: .6rem 0; border: 0; background: none;
   color: var(--link); font-weight: 500; text-decoration: underline;
 }
-/* The Admin wizards' action rows (ui-conventions "Stepper button row",
-   #1936): the setup wizard's (.setup-actions, setup-navigation.html and
-   setup-test-actions.html) and Campaign setup's (.campaign-step-actions:
-   campaign-step-actions.html and Create the campaign; the Go live pages
-   are converted, #2775, and stewardship-stepper.css draws their row).
+/* Campaign setup's action row (ui-conventions "Stepper button row", #1936;
+   .campaign-step-actions: campaign-step-actions.html) on a classic page.
+   The converted pages' rows, the setup wizard's (.setup-actions, #3075)
+   among them, are stewardship-stepper.css's.
    Three fixed slots, as the Family form's bar: Back at the left edge, the
    step's secondary alternative centered (Continue without schedules for
    now), the one primary at the right edge. Each control
@@ -105,24 +85,24 @@
    continue) is longer than the Family form's Next, and a wrapped primary
    reads worse than a middle set a little off center on the one step whose
    labels need it. */
-.setup-actions, .campaign-step-actions {
+.campaign-step-actions {
   display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
   grid-template-areas: "back action next"; align-items: start; column-gap: .75rem; row-gap: 0;
 }
 .campaign-step-actions { margin-block: 1.5rem .25rem; }
-.setup-actions > *, .campaign-step-actions > * { margin: 0; }
-:is(.setup-actions, .campaign-step-actions) > [data-nav-slot="back"] { grid-area: back; justify-self: start; }
-:is(.setup-actions, .campaign-step-actions) > [data-nav-slot="action"] { grid-area: action; justify-self: center; }
-:is(.setup-actions, .campaign-step-actions) > [data-nav-slot="next"] { grid-area: next; justify-self: end; }
+.campaign-step-actions > * { margin: 0; }
+.campaign-step-actions > [data-nav-slot="back"] { grid-area: back; justify-self: start; }
+.campaign-step-actions > [data-nav-slot="action"] { grid-area: action; justify-self: center; }
+.campaign-step-actions > [data-nav-slot="next"] { grid-area: next; justify-self: end; }
 /* A label wraps only between words. main's overflow-wrap: anywhere would
    let a narrow phone (or a wider font) squeeze Back to "Ba" / "ck" beside a
    long primary; with normal wrapping each word's width is its column's
    minimum, so Back keeps one line and the primary wraps between words. */
-:is(.setup-actions, .campaign-step-actions) > [data-nav-slot] { overflow-wrap: normal; }
+.campaign-step-actions > [data-nav-slot] { overflow-wrap: normal; }
 /* A form in a slot (Continue) drops the global button margin, as the
    primary's own button does, so the slots' buttons are equally tall and
    line up. */
-:is(.setup-actions, .campaign-step-actions) > form button { margin: 0; }
+.campaign-step-actions > form button { margin: 0; }
 /* Narrower, three long labels no longer fit one line, and the labels differ
    from step to step, so the row does not shorten them (as the Family bar
    does on a phone): Back and the primary share the first line, each column
@@ -133,10 +113,10 @@
    own margin spaces it), so the steps without a middle action keep one
    line. */
 @media (max-width: 48rem) {
-  .setup-actions, .campaign-step-actions {
+  .campaign-step-actions {
     grid-template-columns: auto auto; grid-template-areas: "back next" "action action";
   }
-  :is(.setup-actions, .campaign-step-actions) > [data-nav-slot="action"] { margin-block-start: .75rem; }
+  .campaign-step-actions > [data-nav-slot="action"] { margin-block-start: .75rem; }
 }
 /* A direct-save step's primary (#1404 PR 4): Continue and Save and continue
    share one grid cell, so the cell is as wide as the longer label and the

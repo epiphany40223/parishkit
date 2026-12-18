@@ -1,20 +1,27 @@
 /*
  * The initial setup wizard's pages on the converted Admin base, in the
- * family look (#3075, A9 of #2420). So far that is Finishing setup, the one
- * page with no step bar; the others still draw setup-v1.css.
+ * family look (#3075, A9 of #2420): Finishing setup (slice 1), and the
+ * step pages that draw the step bar (slice 2).
  *
  * Each page wraps its content in .setup-page. The notices, panels and
  * buttons are the family's, and the stage boxes are stewardship-parts.css's.
- * Linked from these pages' head blocks only; tokens only
- * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
- * "Which pages this governs".
+ * The step pages' step bar and action row (.setup-stepper, .setup-actions)
+ * are stewardship-stepper.css's, the Campaign setup stepper's, which they
+ * link beside this sheet. Linked from these pages' head
+ * blocks only; tokens only (test_converted_pages.py). Specification:
+ * docs/specs/stewardship/ui/spec.md, "Which pages this governs".
  */
 
 /* ---- The page ------------------------------------------------------------ */
 
-/* The page's parts a step apart, and so are its live region's. */
-.setup-page > *, .setup-finishing-region > * { margin-block: 0; }
-.setup-page > * + *, .setup-finishing-region > * + * { margin-top: var(--s4); }
+/* The page's parts a step apart, and so are its live region's. A step's
+   action row keeps the stepper sheet's own margins wherever it sits, so a
+   row outside a form (the overview's Continue setup, a blocked step, the
+   ParishSoft organization wait) is spaced as the rows inside forms are:
+   this later sheet's rules weigh the same as the row's and would win.
+   :where() keeps their weight as it was for every other part. */
+.setup-page > :where(:not(.setup-actions)), .setup-finishing-region > * { margin-block: 0; }
+.setup-page > * + :where(:not(.setup-actions)), .setup-finishing-region > * + * { margin-top: var(--s4); }
 /* A link alone on its line is a whole target (UI-A-004). */
 .setup-way a { display: inline-flex; align-items: center; min-height: 1.5rem; }
 
@@ -53,7 +60,7 @@
 /* The result's heading at a notice's size, not a section's. */
 [data-finishing-done] h2 { font-size: var(--text-base); }
 /* Continue at the right, where the wizard's row keeps its next step. */
-.setup-page .setup-actions { display: flex; justify-content: flex-end; margin-top: var(--s4); }
+[data-finishing-done] > .setup-actions { display: flex; justify-content: flex-end; margin-top: var(--s4); }
 
 /* ---- Finishing setup: Cancel setup --------------------------------------- */
 
@@ -65,3 +72,67 @@
 .setup-cancel > * { margin: var(--s3) var(--s4); }
 .setup-cancel > h2 { margin: 0; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); font-size: var(--text-base); }
 .setup-cancel > :last-child { margin-bottom: var(--s4); }
+
+/* ---- The step pages: their forms (setup-step, -credential, -branding, ---- */
+/* ---- -confirmation) -------------------------------------------------------- */
+
+/* Each field group: its label (or label row with an "i"), its help line, its
+   box, then room. A reserved error line (the folder link's, the logo's)
+   follows its box, so a refusal coming moves nothing (UI-R-011). */
+.setup-page form > div:not(.setup-actions, .notice, [hidden]) { margin: 0 0 var(--s4); }
+.setup-page form > div:has(> .field-error-line + :is(input, select, textarea)) { display: flex; flex-direction: column; }
+.setup-page form > div > .field-error-line { order: 1; }
+.setup-page form .helptext { max-width: 70ch; margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+.setup-page form .label-row { margin: 0 0 var(--s1); }
+.setup-page form .label-row > label { margin: 0; }
+.setup-page form > div > .errorlist { margin: 0 0 var(--s1); }
+.setup-page form textarea { max-width: 36rem; }
+/* A checkbox beside its label, its help line and error under the label,
+   whichever order Django's field group draws them in. */
+.setup-page form > div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
+.setup-page form > div:has(> input[type=checkbox]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
+.setup-page form > div:has(> input[type=checkbox]) > :is(label, .label-row) { grid-column: 2; grid-row: 1; margin: 0; }
+.setup-page form > div:has(> input[type=checkbox]) > :is(.helptext, .errorlist) { grid-column: 2; margin: var(--s1) 0 0; }
+
+/* ---- The step pages: their parts ----------------------------------------- */
+
+/* The checklist before setup starts. */
+.setup-checklist { margin: 0; padding-inline-start: var(--s5); }
+.setup-checklist > li + li { margin-top: var(--s2); }
+/* The hint under the action row (why Save and continue waits, a test on
+   its way, why Continue waits) keeps its line under the row. */
+.setup-actions + .help { margin: var(--s1) 0 0; }
+/* The Slack step's saved-token statements share one grid cell and the
+   hidden one keeps its space (invisible), so editing the channel swaps the
+   words in place and moves nothing below (UI-R-011). The Off-site backups
+   step's primary (#2200) draws its two labels the same way, so ticking the
+   box swaps the words and the button keeps the wider one's width. The
+   family hides [hidden] with !important, so this keeps it laid out with
+   !important too. */
+.setup-saved-state, .setup-label-switch { display: grid; }
+.setup-label-switch { justify-items: center; }
+.setup-saved-state > *, .setup-label-switch > * { grid-area: 1 / 1; }
+.setup-saved-state > [hidden], .setup-label-switch > [hidden] { display: block !important; visibility: hidden; }
+/* A notice's form (Turn off Slack notifications, Try again) sits under its
+   words. */
+.setup-page .notice-body form { margin: var(--s2) 0 0; }
+/* ParishSoft connection's organization choice (#1554): one radio a line,
+   with no bullets; an organization with no Families is unavailable (its
+   radio is disabled, stewardship-parts.css greys its words), and its note
+   stays readable beside it. */
+.organization-choices { margin: var(--s2) 0 var(--s4); padding: 0; list-style: none; }
+.organization-choices > li + li { margin-top: var(--s2); }
+.organization-choices > li > label { display: inline-flex; margin: 0; }
+/* Check parish data (#2201) draws its status in one grid cell over
+   invisible copies of every state (setup-source-status.html), so the
+   slot is as tall as its tallest state at every width and the action row
+   below never moves as the check moves on (UI-R-011). The notice selector
+   outranks the family's gap between stacked notices (.notice + .notice),
+   which would push one copy down within the cell. */
+.setup-check-slot { display: grid; }
+.setup-check-slot > :is(*, .notice) { grid-area: 1 / 1; min-width: 0; margin: 0; }
+/* A test page's panel: its heading, help and form, then the recent tests. */
+#setup-test-panel > * + * { margin-top: var(--s4); }
+.setup-test-status > h2 { font-size: var(--text-base); }
+/* Off-site backups' one-time Google steps: a disclosure panel. */
+.setup-page > details.panel > summary { min-height: 44px; font-weight: 600; cursor: pointer; }

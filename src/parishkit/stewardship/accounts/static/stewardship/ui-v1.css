@@ -75,7 +75,7 @@
   font: 100%/1.6 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 /* The Admin portal's dark scheme (#1264; ui-conventions "Colour scheme").
-   admin-base.html marks every classic Admin page's root (setup too) with
+   admin-base.html marks every classic Admin page's root with
    admin-document, and admin-gate-v1.js, which runs in the head before the
    body is parsed, sets data-theme to the scheme in use: the Appearance
    choice saved in this browser, or the operating system's setting when
@@ -178,26 +178,6 @@ a:hover { text-decoration-thickness: .15em; }
   .theme-panel[data-scheme=dark] { display: none; }
 }
 /* ---- themepair: end */
-/* A chosen image's preview (setup's Parish logos, #2270). The box has a fixed
-   height whatever it holds, so choosing, clearing or replacing the file moves
-   nothing below it; the image is scaled to fit, never stretched. It holds the
-   image's panels ({% themepair %}, #3001), or its empty text: its height is
-   the panels' image room (--preview-image-h) and their label and padding,
-   twice over where a Light and a Dark panel stack on a phone. Setup's logo
-   becomes the menu logo, so its box has both panels
-   (components/file-preview.html). Parish logos' boxes, one per logo size,
-   are on a converted page and drawn by stewardship-parts.css (#3072). */
-.file-preview-title { margin-block: 0 .25rem; font-weight: 600; }
-.file-preview-box { --preview-image-h: 7rem; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: calc(var(--preview-image-h) + 3.75rem); padding: .5rem; border: 1px dashed var(--border); border-radius: var(--radius-small); overflow: hidden; margin-block-end: 1rem; }
-@media (max-width: 40rem) { .file-preview-box { height: calc(2 * min(var(--preview-image-h), 10rem) + 7rem); } }
-.file-preview-box > .theme-pair { width: 100%; height: 100%; grid-template-rows: minmax(0, 1fr); }
-@media (max-width: 40rem) { .file-preview-box > .theme-pair:not([data-single]) { grid-template-rows: repeat(2, minmax(0, 1fr)); } }
-/* Each panel's image room: the image is centred in it, scaled to fit. */
-.file-preview-frame { position: relative; display: block; flex: 1 1 auto; align-self: stretch; min-height: 0; }
-.file-preview-frame > img { position: absolute; inset: 0; margin: auto; }
-.file-preview-box img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
-.file-preview-box img[hidden], .file-preview-empty[hidden] { display: none; }
-.file-preview-empty { margin: 0; text-align: center; }
 /* The delivery warning's live region stays in the tree; it takes a full row
    only when its notice is shown, and adds no height while empty. */
 .site-header > [role=status] { order: 11; flex: 1 0 100%; }
@@ -970,9 +950,10 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
 .tip-note { position: fixed; inset: auto; z-index: 3; display: block; width: max-content; height: auto; max-width: min(20rem, calc(100vw - 2rem)); margin: 0; overflow: visible; padding: .6rem .8rem; border: 1px solid var(--border); border-inline-start: .3rem solid var(--accent); border-radius: var(--radius-small); background: var(--paper-soft, var(--paper)); color: var(--ink); font-size: .925rem; font-weight: 450; font-style: normal; line-height: 1.4; box-shadow: var(--shadow); }
 
 /* Step bars (ui-conventions "Step bars", #1402): the Admin steppers' bar
-   (stepper-steps.html, for the setup wizard and Campaign setup) on a
-   classic page. Each segment is a 44px-tall link to its page drawing a slim
-   bar, with a tooltip on hover and keyboard focus. Color is never the only
+   (stepper-steps.html) on a classic Campaign setup page; the setup
+   wizard's pages and converted Campaign setup pages draw it with
+   stewardship-stepper.css (#3075). Each segment is a 44px-tall link to
+   its page drawing a slim bar, with a tooltip on hover and keyboard focus. Color is never the only
    signal: the "Step N of M" line and aria-current name the current step.
    The Family form's bar, which these rules once shared, is drawn by
    stewardship-family-form.css on the Family base (#2648). */
@@ -1092,8 +1073,9 @@ th:not([aria-sort]) .sort-indicator { opacity: .45; }
 /* Standing notices stay prominent but shorter. */
 :where(.admin-body) .notice { padding: .6rem 1rem; margin-block: .75rem; }
 /* The About control sits beside the page heading rather than on its own
-   line, open or closed (#602). Not scoped to .admin-body: the setup wizard
-   has no Admin chrome, and the About panel exists only on staff pages.
+   line, open or closed (#602). Not scoped to .admin-body: it once reached
+   the classic setup wizard, which had no Admin chrome (now on the
+   converted base, #3075), and the About panel exists only on staff pages.
    Templates keep the panel directly after the h1 (test_admin_help_guards
    checks it). */
 h1:has(+ details.about-page) { display: inline-block; margin-inline-end: 1.25rem; }

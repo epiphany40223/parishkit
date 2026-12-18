@@ -218,12 +218,12 @@ def test_every_classic_page_without_a_panel_draws_its_control_by_its_heading():
     """A converted page's control comes from its base's help slot; a classic
     page draws it itself, directly after its h1 (after each h1, on a page
     whose branches draw different ones), once it has no About panel. The
-    setup wizard's pages are outside the page registry, so have no topic
-    until their batch (#3196)."""
+    setup wizard's pages, outside the page registry, were left out until
+    they converted (#3075)."""
     missing, both = [], []
     for name in ADMIN_TEMPLATES:
         text = (TEMPLATES / name).read_text(encoding="utf-8")
-        if not CLASSIC_BASE.match(text) or name.startswith("setup"):
+        if not CLASSIC_BASE.match(text):
             continue
         if ABOUT_PANEL.search(text):
             if "help-control.html" in text:

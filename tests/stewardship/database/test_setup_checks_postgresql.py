@@ -367,7 +367,7 @@ def test_the_page_shows_the_check_and_check_again(setup_http):
     # Continue opens the next step needing work (wizard rule 8, #2200): this
     # attempt saved no mail settings, so Outgoing email settings, never the
     # optional Off-site backups step or a blocked Finish setup.
-    continuing = re.findall(r'class="setup-continue"[^>]* href="([^"]*)"', ready)
+    continuing = re.findall(r'class="setup-continue[^"]*"[^>]* href="([^"]*)"', ready)
     assert continuing == ["/admin/setup/mail"], continuing
     assert ">Check again<" in ready and "data-reread-every" not in ready
 

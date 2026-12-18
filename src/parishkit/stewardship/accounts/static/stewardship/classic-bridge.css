@@ -113,12 +113,12 @@
 
 /* The family hides .visually-hidden and [hidden] with !important, which no
    later layer takes back; an earlier one does. chart-v1.css shows one such
-   text, and setup-v1.css keeps the room of two hidden labels. The classic
-   JavaScript gate shows its panel, hidden in the markup, while the page is
-   still marked js-required (ui-v1.css, admin-base.html). */
+   text. The classic JavaScript gate shows its panel, hidden in the markup,
+   while the page is still marked js-required (ui-v1.css, admin-base.html).
+   (The setup wizard's two hidden labels are on converted pages since
+   #3075, where stewardship-setup.css keeps their room.) */
 @layer classic-first {
   .classic-body .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; }
-  .classic-body :is(.setup-saved-state, .setup-label-switch) > [hidden] { display: block !important; }
   html.js-required .js-required-panel { display: block !important; }
 }
 

@@ -5900,11 +5900,11 @@
   // A file field marked data-preview-target shows the chosen image at once
   // in that box (setup's Parish logos, #2270), drawn from the browser's own
   // copy through a blob: object URL, so nothing is uploaded to be seen. The
-  // box (file-preview in ui-v1.css) has a fixed size, so nothing moves. The
-  // image is drawn twice, in the box's Light and Dark panels (its
-  // .theme-pair, #3001), each with its own alt text naming its panel
-  // (data-chosen-alt, data-stored-alt); the pair is hidden while the box
-  // shows its empty text. With no usable file chosen (none, not an image,
+  // box (file-preview in stewardship-parts.css) has a fixed size, so
+  // nothing moves. The image is drawn twice, in the box's Light and Dark
+  // panels (its .theme-pair, #3001), each with its own alt text naming its
+  // panel (data-chosen-alt, data-stored-alt); the pair is hidden while the
+  // box shows its empty text. With no usable file chosen (none, not an image,
   // over data-max-bytes, or one the browser cannot draw) the box shows the
   // saved image named by its data-stored-src, or its empty text. Each
   // object URL is revoked as it is replaced and when the page is left. The

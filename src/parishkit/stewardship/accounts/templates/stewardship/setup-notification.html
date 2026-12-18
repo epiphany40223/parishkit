@@ -1,14 +1,15 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Test Slack" %} — {% translate "Initial setup" %}{% endblock %}
-{% block head %}{% include 'stewardship/setup-head.html' %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-setup.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
+{% block heading %}{% translate "Test Slack" %}{% endblock %}
 {% block content %}
-{% include 'stewardship/setup-wizard.html' %}
-<h1>{% translate "Test Slack" %}</h1>
 {% aboutpage "setup-notification" %}<p>{% translate "Post one fixed test message to the Slack channel to prove the Slack connection works. A successful test of the current settings is required before setup can finish. Once it succeeds, Continue takes you to the next step." %}</p>
 <p>{% translate "This page updates by itself while a test is being sent, without extending your login's idle deadline." %}</p>{% endaboutpage %}
-<p class="notice">{% translate "Testing mode. This sends a fixed fictional notification to the configured Slack channel. It contains no parishioner data and does not activate the campaign." %}</p>
+<div class="setup-page">
+<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing mode. This sends a fixed fictional notification to the configured Slack channel. It contains no parishioner data and does not activate the campaign." %}</span></p>
 <p>{% translate "Slack channel" %}: {{ channel_id }}</p>
-<div class="notice">{% include 'stewardship/setup-slack-off.html' with intro=True %}</div>
+<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body">{% include 'stewardship/setup-slack-off.html' with intro=True %}</div></div>
 <p class="visually-hidden" role="status" data-live-announcer="setup-test"></p>
 <div id="setup-test-panel" data-in-place-region>
 <section class="panel"><h2>{% translate "Send an explicit test" %}</h2>
@@ -24,5 +25,6 @@
 </section>
 {% include 'stewardship/setup-test-actions.html' with send=_("Send Slack test") %}
 {% include 'stewardship/setup-test-failed.html' %}
+</div>
 </div>
 {% endblock %}

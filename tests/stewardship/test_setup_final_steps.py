@@ -87,7 +87,10 @@ def test_email_test_sends_until_accepted_then_continues(slack):
         **common,
     )
     row = actions(done)
-    assert f'class="setup-continue" data-nav-slot="next" href="{after}"' in row
+    assert (
+        f'class="setup-continue btn btn-primary" data-nav-slot="next" href="{after}"'
+        in row
+    )
     assert "hidden" not in row and "data-mail-send" not in row
     assert "Send another test" in done
 
@@ -166,7 +169,7 @@ def test_finish_checks_readiness_as_its_primary_action():
     # No Review page comes before it (#2145): Back is the optional Off-site
     # backups step, which follows Check parish data (#2200).
     backup = reverse("admin:setup_step", args=("backup",))
-    assert f'class="setup-back" data-nav-slot="back" href="{backup}"' in row
+    assert f'class="setup-back btn" data-nav-slot="back" href="{backup}"' in row
 
 
 def test_only_an_accepted_test_of_the_current_settings_counts():
@@ -223,7 +226,7 @@ def test_a_test_that_was_not_sent_links_the_steps_that_fix_it(template, fix, lin
         testing_recipient="t@example.org",
     )
     (notice,) = re.findall(
-        r"<div class=\"notice notice-error\" data-setup-test-failed>.*?</div>",
+        r"<div class=\"notice notice-danger\" data-setup-test-failed>.*?</div></div>",
         html,
         re.S,
     )

@@ -80,7 +80,12 @@ def field(html, name):
 def test_a_blocked_credential_step_shows_save_unavailable_with_its_reason(saved):
     """Save is disabled and names the prerequisite; no gate or hint is added."""
     html = credential_page(prerequisite=BLOCKED, saved=saved)
-    (reason,) = re.findall(r'<p[^>]*id="credential-prerequisite"[^>]*>([^<]*)', html)
+    # Its words, after the notice's icon when it is a notice of its own.
+    (reason,) = re.findall(
+        r'<p[^>]*id="credential-prerequisite"[^>]*>'
+        r'(?:<svg.*?</svg><span class="notice-body">)?([^<]*)',
+        html,
+    )
     assert reason.strip() == BLOCKED[0]
     button = submit(html)
     assert " disabled" in button

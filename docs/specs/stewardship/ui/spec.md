@@ -99,7 +99,7 @@ decides by a page's base template:
 - **The Campaign setup stepper on a converted page.** A converted
   Campaign setup step draws the same stepper and action row as a classic
   one, from the same templates, which keep their markup for the classic
-  steps and the setup wizard. `stewardship-stepper.css`, which
+  pages. `stewardship-stepper.css`, which
   `admin-page.html` links only while the stepper shows, draws them from
   family tokens with the same
   [step bar](../ui-conventions/spec.md#step-bars) and
@@ -197,6 +197,26 @@ decides by a page's base template:
   settings are still being put back. Sign out is secondary: it is never the
   page's next step
   ([UI-R-020](../../ui-conventions/spec.md#buttons-and-status)).
+- **The setup wizard's steps draw the Campaign setup stepper's look.** The
+  [setup wizard](../admin-portal/spec.md#bootstrap-and-first-admin-wizard)'s
+  pages that draw the step bar (the overview, each step, Check parish data,
+  Test email, Test Slack, Finish setup and a step not available yet)
+  convert together
+  ([#3075](https://github.com/epiphany40223/parishkit/issues/3075)), so
+  the bar never changes look halfway through setup. Their step bar, step
+  list and action row are the Campaign setup stepper's, drawn by
+  `stewardship-stepper.css`, which these pages link themselves, so the two
+  wizards look alike; Back and Continue are the family's buttons. The bar
+  stays above the heading, and at 320 px the setup wizard's longer bar
+  wraps into rows of eight, so no segment is narrower than 24 px. Each
+  notice is the family's with its icon
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)): Testing
+  mode and what is saved are information, a step that waits for another
+  and a stale check are warnings, a check that answered is a success, and
+  a failed check or test is an error. Every reserved line, invisible copy
+  and in-place region keeps its place, and the Off-site backups step's
+  folder link keeps room for its longest refusal
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
 - **The Pages and emails pages keep the email as it is read.** On the
   converted base, Pages and emails, the page and email editor with its
   review, Content history and its earlier versions, Preview and test
