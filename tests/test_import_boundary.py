@@ -1,6 +1,8 @@
 """Import rules every product obeys, run in both products' test runs.
 
-Sync and Stewardship never import each other; shared code imports neither.
+No product imports another (Sync, Stewardship and Statements, #3413);
+shared code imports none of them. Statements imports no shared code either:
+CI runs nothing of Statements for a shared change (tools/ci/affected.py).
 
 The products ship separately (docs/specs/sync/spec.md, "Product boundaries",
 #2207), and CI skips one product's jobs for the other's changes only because
@@ -26,7 +28,7 @@ SPEC.loader.exec_module(affected)
 
 # The trees the boundary covers. Top-level tests/*.py are shared test
 # harness, which may exercise either product.
-CHECKED = ("src/parishkit", "tests/sync", "tests/stewardship")
+CHECKED = ("src/parishkit", "tests/sync", "tests/stewardship", "tests/statements")
 
 
 def target_product(name):
@@ -53,9 +55,20 @@ def violations(root):
             owner = affected.product_of(relative)
             for name in affected.imported_names(path, root):
                 product = target_product(name)
-                if product is not None and product != owner:
+                crosses = product is not None and product != owner
+                # Statements alone also imports no shared code.
+                if crosses or (owner == "statements" and shared_code(name)):
                     found.append((relative, name))
     return found
+
+
+def shared_code(name):
+    """Whether a dotted module name is ParishKit's shared code: the package
+    itself, or a module of it outside every product."""
+    parts = name.split(".")
+    return parts[0] == "parishkit" and (
+        len(parts) == 1 or parts[1] not in affected.PRODUCTS
+    )
 
 
 def test_no_product_imports_another_and_shared_code_imports_neither():
@@ -87,6 +100,18 @@ def test_the_boundary_check_fires_for_every_kind_of_crossing(tmp_path):
         ),
         "tests/stewardship/__init__.py": "",
         "tests/stewardship/test_b.py": "from tests.sync import fakes\n",
+        # Statements (#3413) is a product like the others.
+        "src/parishkit/legacy.py": "import parishkit.statements.pdf\n",
+        "src/parishkit/statements/__init__.py": "",
+        "src/parishkit/statements/pdf.py": (
+            "import parishkit.config\nfrom parishkit.stewardship import x\n"
+            "from parishkit.statements import window\nfrom . import build\n"
+        ),
+        "tests/statements/__init__.py": "",
+        "tests/statements/test_d.py": (
+            "import sync.fake\nimport tests.statements\nfrom parishkit import retry\n"
+            "from parishkit.statements import pdf\n"
+        ),
         # Top-level shared tests are not checked.
         "tests/test_c.py": "import parishkit.stewardship\nimport parishkit.sync\n",
     }
@@ -94,11 +119,19 @@ def test_the_boundary_check_fires_for_every_kind_of_crossing(tmp_path):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text)
     assert sorted(violations(tmp_path)) == [
+        ("src/parishkit/legacy.py", "parishkit.statements.pdf"),
         ("src/parishkit/shared.py", "parishkit.sync"),
+        # Unlike the others, Statements imports no shared code.
+        ("src/parishkit/statements/pdf.py", "parishkit.config"),
+        ("src/parishkit/statements/pdf.py", "parishkit.stewardship"),
+        ("src/parishkit/statements/pdf.py", "parishkit.stewardship.x"),
         ("src/parishkit/stewardship/cli.py", "parishkit.sync.views"),
         ("src/parishkit/stewardship/cli.py", "parishkit.sync.views.x"),
         ("src/parishkit/sync/settings.py", "parishkit.stewardship.accounts"),
         ("src/parishkit/sync/views.py", "parishkit.stewardship"),
+        ("tests/statements/test_d.py", "parishkit"),
+        ("tests/statements/test_d.py", "parishkit.retry"),
+        ("tests/statements/test_d.py", "sync.fake"),
         ("tests/stewardship/test_b.py", "tests.sync"),
         ("tests/stewardship/test_b.py", "tests.sync.fakes"),
         ("tests/sync/test_a.py", "stewardship.helpers"),

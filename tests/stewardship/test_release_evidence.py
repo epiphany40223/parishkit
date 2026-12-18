@@ -372,6 +372,9 @@ def test_fast_tests_are_what_each_products_ci_job_runs(monkeypatch):
         (["docs/guides/x.md", "README.md"], []),
         (["src/parishkit/sync/x.py", "tests/sync/test_x.py"], ["sync"]),
         (["src/parishkit/stewardship/x.py"], []),
+        # Statements' own workflow tests its changes (#3413).
+        (["src/parishkit/statements/x.py", "tests/statements/test_x.py"], []),
+        (["src/parishkit/statements/x.py", "src/parishkit/sync/x.py"], ["sync"]),
     ],
 )
 def test_changed_products_names_only_other_products_own_paths(paths, others):
@@ -415,7 +418,14 @@ def test_recheck_commands_run_ruff_the_boundary_and_the_fast_tests():
 
 
 def run_recheck(
-    monkeypatch, paths, failing=(), trees=("t1", "t1"), dirty="", ran=None, envs=None
+    monkeypatch,
+    paths,
+    failing=(),
+    trees=("t1", "t1"),
+    dirty="",
+    ran=None,
+    envs=None,
+    product="stewardship",
 ):
     """Run recheck with faked git and commands; return (result, commands run).
 
@@ -445,7 +455,7 @@ def run_recheck(
     monkeypatch.setattr(evidence, "differing_paths", lambda *args: paths)
     # Covered by its own tests below.
     monkeypatch.setattr(evidence, "require_pinned_ruff", lambda *args: None)
-    result = evidence.recheck("checkout", "origin", "C", "T", "stewardship", "py")
+    result = evidence.recheck("checkout", "origin", "C", "T", product, "py")
     return result, ran
 
 
@@ -597,6 +607,22 @@ def test_recheck_runs_every_check_for_a_sync_change(monkeypatch):
         [what for what, *_ in evidence.recheck_commands("stewardship", ["sync"], "py")],
         [],
     )
+
+
+@pytest.mark.parametrize("product", ["stewardship", "sync"])
+def test_recheck_runs_the_whole_tree_checks_for_a_statements_change(
+    monkeypatch, product
+):
+    """Statements has no fast tests (#3413), but ruff and the import-boundary
+    test read its files, so its change alone runs them, and needs no
+    isolation."""
+    monkeypatch.setattr(evidence, "isolated", lambda *args: False)
+    result, ran = run_recheck(
+        monkeypatch, ["src/parishkit/statements/pdf.py"], product=product
+    )
+    expected = [what for what, *_ in evidence.recheck_commands(product, [], "py")]
+    assert len(ran) == len(evidence.RECHECK) == 3
+    assert result == (expected, [])
 
 
 def test_recheck_only_warns_when_another_products_fast_tests_fail(monkeypatch):
@@ -1711,6 +1737,70 @@ def test_docs_check_for_release_files_alone_runs_their_readers(
     assert all(path in log for path in changed)
 
 
+@pytest.mark.parametrize(
+    ("changed", "removed", "markdown", "kinds"),
+    [
+        # A Statements change merged after the evidence run, alone or beside
+        # a release pull request's files: only its Markdown is linted.
+        (
+            ["src/parishkit/statements/pdf.py", "docs/specs/statements/spec.md"],
+            [],
+            "docs/specs/statements/spec.md",
+            "statements paths",
+        ),
+        (
+            [*RELEASE_TREE[:2], RELEASE_TREE[3], "tests/statements/test_pdf.py"],
+            [],
+            "docs/changelog/stewardship.md",
+            "release files and statements paths",
+        ),
+        # A removed Statements spec is nothing to lint.
+        (
+            ["src/parishkit/statements/pdf.py"],
+            ["docs/specs/statements/old.md"],
+            "",
+            "statements paths",
+        ),
+    ],
+)
+def test_docs_check_leaves_out_the_paths_of_a_product_without_evidence(
+    tmp_path, capsys, changed, removed, markdown, kinds
+):
+    """Statements' own paths can change nothing the documentation tests read
+    (#3413), so they keep the trimmed check; their Markdown is still
+    linted."""
+    work = checkout_with_remote(tmp_path)
+    base = commit_files(work, "base", *RELEASE_TREE, *removed)
+    for path in changed:
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).write_text("changed\n")
+    for path in removed:
+        (work / path).unlink()
+    head = commit_files(work, "release")
+    lines, log = docs_answer(capsys, work, base, head)
+    assert lines == ["release", markdown, " ".join(evidence.RELEASE_DOCS_TESTS)]
+    assert f"documentation check: release, because only {kinds} differ" in log
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # Statements' workflow and lock lie outside its roots.
+        ".github/workflows/statements.yml",
+        "requirements/statements.txt",
+        "src/parishkit/statementsx.py",
+    ],
+)
+def test_docs_check_is_whole_for_statements_paths_outside_its_roots(
+    tmp_path, capsys, path
+):
+    """Only Statements' own roots are left out of the whole check."""
+    work, base, head = release_trees(tmp_path, ["src/parishkit/statements/a.py", path])
+    lines, log = docs_answer(capsys, work, base, head)
+    assert lines == WHOLE
+    assert path in log
+
+
 def test_the_release_docs_tests_are_some_of_the_docs_tests():
     """The trimmed check runs a non-empty part of the whole one."""
     assert evidence.RELEASE_DOCS_TESTS
@@ -2691,6 +2781,7 @@ RELEASE_FILES = (
     ".release-please-manifest.json",
     "src/parishkit/stewardship/version.py",
     "src/parishkit/sync/version.py",
+    "src/parishkit/statements/version.py",
 )
 
 
@@ -2727,14 +2818,20 @@ def test_a_stewardship_release_does_not_cost_sync_its_evidence():
 
 
 def test_stewardship_evidence_ignores_only_sync_paths_and_version_files():
-    """The intended changes: Sync's own paths (#2208) and Release Please's
-    version files (#3241) stop breaking the match.
+    """The intended changes: Sync's own paths (#2208), Statements' (#3413)
+    and Release Please's version files (#3241) stop breaking the match.
 
     For every path in the repository, Stewardship's rule is docs-safe paths
-    plus exactly those files, src/parishkit/sync/ and tests/sync/, so every
-    recorded Stewardship decision without them is unchanged.
+    plus exactly those files and the two products' package and test trees,
+    so every recorded Stewardship decision without them is unchanged.
     """
-    sync_roots = ("src/parishkit/sync/", "tests/sync/")
+    # Statements' own roots too (#3413): it has no evidence of its own.
+    sync_roots = (
+        "src/parishkit/sync/",
+        "tests/sync/",
+        "src/parishkit/statements/",
+        "tests/statements/",
+    )
     for path in tracked_paths():
         expected = (
             evidence.docs_safe(path)
@@ -2784,6 +2881,26 @@ def test_a_too_broad_classifier_cannot_widen_evidence(monkeypatch):
     for path in [*SHARED_PATHS, "tests/test_import_boundary.py", "deploy/x"]:
         assert not evidence.ignorable("stewardship", path), path
     assert evidence.ignorable("stewardship", "src/parishkit/sync/apps.py")
+
+
+@pytest.mark.parametrize(
+    ("path", "ignored"),
+    [
+        ("src/parishkit/statements/pdf.py", True),
+        ("tests/statements/test_pdf.py", True),
+        ("docs/specs/statements/spec.md", True),
+        # Its workflow and lock are the floor: outside its roots.
+        (".github/workflows/statements.yml", False),
+        ("requirements/statements.txt", False),
+    ],
+)
+def test_statements_own_paths_spare_both_products(path, ignored):
+    """Statements has no evidence of its own (OUTSIDE_PRODUCTS, #3413), but
+    its own roots are another product's for both that do."""
+    assert "statements" not in evidence.PRODUCTS
+    for product in evidence.PRODUCTS:
+        assert evidence.ignorable(product, path) is ignored, (product, path)
+    assert not evidence.ignorable(evidence.ALL, path) or evidence.docs_safe(path)
 
 
 def test_a_stewardship_only_file_under_its_roots_spares_sync():

@@ -31,7 +31,11 @@ MANIFEST = json.loads((ROOT / ".release-please-manifest.json").read_text())
 WORKFLOWS = ROOT / ".github" / "workflows"
 # Each product's package in its configuration. "." is special: it alone can
 # take changes from anywhere in the repository.
-PACKAGES = {"stewardship": ".", "sync": "src/parishkit"}
+PACKAGES = {
+    "stewardship": ".",
+    "sync": "src/parishkit",
+    "statements": "src/parishkit/statements",
+}
 CONFIGS = {
     product: json.loads(
         (ROOT / ".github" / "release-please" / f"{product}.json").read_text()
@@ -47,6 +51,12 @@ SPEC = importlib.util.spec_from_file_location(
 tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
+
+
+# The workflow each product's tag starts, whose only push is that tag.
+# Statements' workflow also builds pull requests, so the Statements tests pin
+# its triggers instead (#3414).
+RELEASE_WORKFLOWS = {"stewardship": "release.yml", "sync": "sync-release.yml"}
 
 
 def version_file(product):
@@ -98,38 +108,110 @@ def test_the_configurations_differ_only_where_the_products_do():
     """Each product has its own, so a Stewardship build never reads back to
     Sync's last release; what they share stays the same, and each build makes
     its pull request anew on main's head (always-update), which release.sh
-    relies on."""
+    relies on. The depths keep the App within its calls (the intro spec's
+    "What Release Please reads")."""
     own = {"packages", "bootstrap-sha", "commit-search-depth"}
     shared = [
         {key: value for key, value in config.items() if key not in own}
         for config in CONFIGS.values()
     ]
-    assert shared[0] == shared[1]
+    assert all(each == shared[0] for each in shared)
     assert shared[0]["always-update"] is True
     for product, config in CONFIGS.items():
         assert list(config["packages"]) == [PACKAGES[product]]
         assert re.fullmatch("[0-9a-f]{40}", config["bootstrap-sha"])
-    # One build of both makes at most about 0.906 REST calls a commit (453
-    # for 500), and the App gets 5,000 an hour.
-    depths = [config["commit-search-depth"] for config in CONFIGS.values()]
-    assert sum(depths) * 0.906 < 5000
+    # A build makes at most about 0.906 REST calls a commit (453 for 500),
+    # and the App gets 5,000 an hour. Stewardship's build runs hourly, Sync's
+    # daily at 05:47 UTC and Statements' only when dispatched, never between
+    # 04:00 and 07:00 UTC (#3413): so an hour holds Stewardship's build and
+    # at most one other. A dispatch that lands beside another build anyway
+    # may hit the limit; it then fails, and is dispatched again. The margin,
+    # about 470 calls, is not to be spent: keep it.
+    depths = {
+        product: config["commit-search-depth"] for product, config in CONFIGS.items()
+    }
+    others = max(depth for product, depth in depths.items() if product != "stewardship")
+    assert (depths["stewardship"] + others) * 0.906 < 5000
+    # Statements releases rarely; its depth is raised for one release only
+    # when the depth check asks for it.
+    assert depths["statements"] == 500
 
 
 def test_the_tags_are_the_ones_the_release_workflows_start_on():
-    """COMPONENT-vVERSION, so stewardship-vX.Y.Z and sync-vX.Y.Z; each is
-    created with its draft release (a draft alone has no tag), and only
-    Sync's configuration says it is not the latest release."""
+    """COMPONENT-vVERSION, so stewardship-vX.Y.Z, sync-vX.Y.Z and
+    statements-vX.Y.Z; each is created with its draft release (a draft alone
+    has no tag), and only Stewardship's is ever the latest release."""
     for product, config in CONFIGS.items():
         assert config["include-component-in-tag"] is True
         assert "tag-separator" not in config and "include-v-in-tag" not in config
         assert config["draft"] is True and config["force-tag-creation"] is True
         assert PACKAGE[product]["component"] == product
-        name = "release.yml" if product == "stewardship" else "sync-release.yml"
+    for product, name in RELEASE_WORKFLOWS.items():
         workflow = yaml.safe_load((WORKFLOWS / name).read_text())
         # PyYAML reads the bare `on:` key as the boolean true.
         assert workflow[True]["push"] == {"tags": [f"{product}-v*"]}
     assert "make-latest" not in PACKAGE["stewardship"]
     assert PACKAGE["sync"]["make-latest"] is False
+    assert PACKAGE["statements"]["make-latest"] is False
+
+
+def starts_on_tag(on, tag):
+    """Whether a workflow's ``on`` starts it for a push of tag, as GitHub
+    reads it: a push with no branch or tag filter starts for every tag, and
+    one with only branch filters for none."""
+    from fnmatch import fnmatchcase
+
+    if isinstance(on, str):
+        on = [on]
+    if isinstance(on, list):
+        return "push" in on
+    if "push" not in on:
+        return False
+    push = on["push"] or {}
+    if "tags" in push:
+        return any(fnmatchcase(tag, pattern) for pattern in push["tags"])
+    if "tags-ignore" in push:
+        return not any(fnmatchcase(tag, p) for p in push["tags-ignore"])
+    return not ({"branches", "branches-ignore"} & push.keys())
+
+
+@pytest.mark.parametrize(
+    ("on", "starts"),
+    [
+        ("push", True),
+        (["push", "pull_request"], True),
+        ({"push": None}, True),
+        ({"push": {"paths": ["src/**"]}}, True),
+        ({"push": {"branches": ["main"]}}, False),
+        ({"push": {"tags": ["v*"]}}, False),
+        ({"push": {"tags": ["statements-v*"]}}, True),
+        ({"push": {"tags-ignore": ["sync-v*"]}}, True),
+        ({"pull_request": None}, False),
+    ],
+)
+def test_starts_on_tag(on, starts):
+    assert starts_on_tag(on, "statements-v1.2.3") is starts
+
+
+def test_no_other_release_starts_on_a_statements_tag():
+    """A statements-vX.Y.Z tag (#3413) starts no Stewardship or Sync release
+    job, and no other workflow, and Stewardship's tools never read it as one
+    of theirs."""
+    tag = "statements-v1.2.3"
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        if path.name == "statements.yml":
+            continue
+        on = yaml.safe_load(path.read_text())[True]
+        assert not starts_on_tag(on, tag), path
+    spec = importlib.util.spec_from_file_location(
+        "release_tags", ROOT / "tools" / "release_tags.py"
+    )
+    tags = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tags)
+    assert tags.STATEMENTS_TAG_PREFIX == "statements-v"
+    assert tags.STATEMENTS_TAG_PREFIX not in tags.PREFIXES
+    assert not tags.TAG_RE.match(tag)
+    assert tool.tag_prefixes("statements") == (tags.STATEMENTS_TAG_PREFIX,)
 
 
 def test_a_release_pull_request_changes_only_what_evidence_ignores():
@@ -149,13 +231,19 @@ def test_a_release_pull_request_changes_only_what_evidence_ignores():
     assert not (ROOT / "src/parishkit/version.txt").exists()
 
 
-def test_shared_code_counts_for_both_products():
-    """Neither product's package leaves out the shared code under
-    src/parishkit, and each leaves out the other product's."""
+def test_shared_code_counts_for_both_server_products():
+    """Neither server product's package leaves out the shared code under
+    src/parishkit, and each leaves out the other products'. Statements' is
+    its own directory alone: it uses no shared code (#3413)."""
     stewardship = PACKAGE["stewardship"]["exclude-paths"]
     sync = PACKAGE["sync"]["exclude-paths"]
-    assert sync == ["src/parishkit/stewardship"]
-    assert {"src/parishkit/sync", "deploy/sync"} <= set(stewardship)
+    assert sync == ["src/parishkit/statements", "src/parishkit/stewardship"]
+    assert {
+        "src/parishkit/statements",
+        "src/parishkit/sync",
+        "deploy/sync",
+    } <= set(stewardship)
+    assert "exclude-paths" not in PACKAGE["statements"]
     for path in (*stewardship, *sync):
         assert (ROOT / path).is_dir(), path
     for shared in ("src", "src/parishkit", "src/parishkit/ui"):
@@ -167,6 +255,8 @@ def test_shared_code_counts_for_both_products():
     [
         ("src/parishkit/stewardship/cli.py", ["stewardship"]),
         ("src/parishkit/sync/views.py", ["sync"]),
+        ("src/parishkit/statements/pdf.py", ["statements"]),
+        ("src/parishkit/statementsy/a.py", ["stewardship", "sync"]),
         ("src/parishkit/ui/a.css", ["stewardship", "sync"]),
         ("pyproject.toml", ["stewardship"]),
         # Sync's locks lie outside its package (the intro spec says what to do).
@@ -241,7 +331,7 @@ def test_a_push_only_tags_and_a_build_follows_the_tagging():
     # line, so every copy of the expression must match it.
     assert [entry["cron"] for entry in on["schedule"]] == ["17 * * * *", "47 5 * * *"]
     product = on["workflow_dispatch"]["inputs"]["product"]
-    assert product["options"] == ["stewardship", "sync"]
+    assert product["options"] == ["stewardship", "sync", "statements"]
     assert product["default"] == "stewardship"
     assert build["env"] == {"PRODUCT": "${{ " + BUILT + " }}"}
     assert tag["if"] == "${{ github.ref == 'refs/heads/main' }}"
@@ -250,15 +340,18 @@ def test_a_push_only_tags_and_a_build_follows_the_tagging():
     assert build["if"] == (
         "${{ github.event_name != 'push' && needs.tag.outputs.ready == 'true' }}"
     )
+    tagged = []
     for step in tag["steps"]:
         if ACTION in step.get("uses", ""):
-            product = "stewardship" if "Stewardship" in step["name"] else "sync"
+            product = step["name"].split()[-2].lower()
+            assert step["name"] == f"Tag a merged {product.title()} release"
+            tagged.append(product)
             assert step["with"] == {
                 "token": "${{ steps.token.outputs.token }}",
                 "config-file": f".github/release-please/{product}.json",
                 "skip-github-pull-request": True,
             }
-    assert sum(ACTION in step.get("uses", "") for step in tag["steps"]) == 2
+    assert tagged == list(PACKAGES)
     assert build["steps"][-1]["with"] == {
         "token": "${{ steps.token.outputs.token }}",
         "config-file": ".github/release-please/${{ env.PRODUCT }}.json",
@@ -344,17 +437,20 @@ def test_the_apps_token_is_narrow_and_reaches_only_pinned_actions():
     assert minted == text.count("secrets.") == 2
     pinned = re.findall(r"uses: (\S+?)@[0-9a-f]{40} # v\d+\.\d+\.\d+\n", text)
     steps = [step for job in (tag, build) for step in job["steps"]]
-    assert len(pinned) == sum("uses" in step for step in steps) == 6
+    assert len(pinned) == sum("uses" in step for step in steps) == 7
     assert set(pinned) == {
         "actions/checkout",
         "actions/create-github-app-token",
         "googleapis/release-please-action",
     }
     ready = "${{ steps.start.outputs.ready == 'true' }}"
-    start, mint, first, second = tag["steps"]
+    start, mint, first, *others = tag["steps"]
     assert start["id"] == "start" and "uses" not in start
     assert mint["if"] == first["if"] == ready
-    assert second["if"] == "${{ !cancelled() && steps.token.outcome == 'success' }}"
+    for other in others:
+        assert other["if"] == (
+            "${{ !cancelled() && steps.token.outcome == 'success' }}"
+        )
 
 
 @pytest.mark.parametrize(
@@ -389,39 +485,215 @@ def test_nothing_happens_before_the_last_hand_made_tag(tmp_path, listed, code, r
     assert output.read_text() == ("ready=true\n" if ready else "")
 
 
-@pytest.mark.parametrize(
-    ("tagged", "count", "code"),
-    [(True, 999, 0), (True, 1000, 1), (False, 999, 0), (False, 1000, 1)],
-)
-def test_a_build_fails_when_release_please_would_stop_short(
-    monkeypatch, capsys, tagged, count, code
-):
-    """Release Please reads commit-search-depth commits and silently drops
-    the rest; it starts from the tag the manifest names, or from
-    bootstrap-sha without one (a product never released, or a failed
-    release's tag that an administrator deleted after all)."""
-    calls = []
+def history(tmp_path, monkeypatch, product, changes, tagged):
+    """A repository in tmp_path whose main has one commit per entry of
+    changes (the path each commit changes, oldest first) after a start, a
+    configuration for product that reads 3 commits, and the manifest; the
+    start is product's release tag when tagged, else bootstrap-sha."""
 
     def git(*args):
-        calls.append(args)
-        if args == ("tag", "--list"):
-            return "v1.2.3\n"
-        if args[0] == "tag":
-            return f"{args[2]}\n" if tagged else ""
-        return f"{count}\n"
+        identity = ("-c", "user.name=T", "-c", "user.email=t@example.org")
+        return subprocess.run(
+            ["git", *identity, *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
 
-    monkeypatch.setattr(tool, "git", git)
-    assert tool.main(["depth", "stewardship"]) == code
-    tag = f"stewardship-v{MANIFEST['.']}"
-    start = f"refs/tags/{tag}" if tagged else CONFIGS["stewardship"]["bootstrap-sha"]
-    assert calls == [
-        ("tag", "--list"),
-        ("tag", "--list", tag),
-        ("rev-list", "--count", f"{start}..HEAD"),
-    ]
+    # Each commit a minute after the one before, as dated() makes them.
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "@1700000000 +0000")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(tool, "ROOT", tmp_path)
+    git("init", "-q", "-b", "main")
+    git("commit", "-q", "--allow-empty", "-m", "start")
+    path, version = PACKAGES[product], "1.0.0"
+    start = git("rev-parse", "HEAD")
+    if tagged:
+        git("tag", f"{product}-v{version}")
+        start = f"refs/tags/{product}-v{version}"
+    for number, change in enumerate(changes):
+        (tmp_path / change).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / change).write_text(f"{number}\n")
+        git("add", change)
+        monkeypatch.setenv("GIT_COMMITTER_DATE", f"@{1700000060 * (number + 2)} +0000")
+        git("commit", "-q", "-m", f"fix: change {number}")
+    config = {
+        **CONFIGS[product],
+        "bootstrap-sha": git("rev-parse", "HEAD~" + str(len(changes))),
+        "commit-search-depth": 3,
+    }
+    directory = tmp_path / ".github" / "release-please"
+    directory.mkdir(parents=True)
+    (directory / f"{product}.json").write_text(json.dumps(config))
+    (tmp_path / tool.MANIFEST).write_text(json.dumps({path: version}))
+    return start
+
+
+OWN = {
+    "stewardship": "src/parishkit/stewardship/a.py",
+    "sync": "src/parishkit/sync/a.py",
+    "statements": "src/parishkit/statements/a.py",
+}
+# A path that counts for none of them.
+ELSEWHERE = "docs/a.md"
+
+
+@pytest.mark.parametrize("product", PACKAGES)
+@pytest.mark.parametrize("tagged", [True, False])
+@pytest.mark.parametrize(
+    ("changes", "lost"),
+    [
+        # Fewer commits than the depth, or the product's own among the
+        # newest three: nothing is lost, however far main has moved.
+        (["own", "else"], None),
+        (["else", "else", "else", "own", "else", "else"], None),
+        (["own", "else", "else"], None),
+        # The product's own change is the fourth newest, beyond the depth.
+        (["own", "else", "else", "else"], 4),
+        (["own", "else", "own", "else", "else", "else"], 6),
+    ],
+)
+def test_a_build_fails_only_when_release_please_would_lose_a_change(
+    tmp_path, monkeypatch, capsys, product, tagged, changes, lost
+):
+    """Release Please reads commit-search-depth commits, newest first, and
+    keeps those that change the product's files; it starts from the tag the
+    manifest names, or from bootstrap-sha without one (a product never
+    released, or a failed release's tag that an administrator deleted after
+    all). So a build fails only when one of the product's own changes lies
+    beyond the depth, and says how deep it must read (#3413)."""
+    paths = [OWN[product] if change == "own" else ELSEWHERE for change in changes]
+    start = history(tmp_path, monkeypatch, product, paths, tagged)
+    assert tool.main(["depth", product]) == (1 if lost else 0)
     out = capsys.readouterr().out
-    assert f"{count} commits since {start}" in out
-    assert ("::error::" in out and "raise commit-search-depth" in out) == bool(code)
+    assert f"{len(changes)} commits since {start}" in out
+    assert ("::error::" in out) == bool(lost)
+    if lost:
+        assert f"it is commit {lost} counting back" in out
+        assert f"commit-search-depth in .github/release-please/{product}.json" in out
+        assert f"to at least {lost} for this release" in out
+
+
+def dated(tmp_path, minutes, *args):
+    """Run a git command in tmp_path that commits at that many minutes after
+    history()'s first commit."""
+    when = f"@{1700000000 + 60 * minutes} +0000"
+    subprocess.run(
+        ["git", "-c", "user.name=T", "-c", "user.email=t@example.org", *args],
+        cwd=tmp_path,
+        env={**os.environ, "GIT_COMMITTER_DATE": when, "GIT_AUTHOR_DATE": when},
+        check=True,
+        capture_output=True,
+    )
+
+
+def change(tmp_path, path, minutes, text):
+    """Commit a change to path at that many minutes, with message text."""
+    (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+    (tmp_path / path).write_text(f"{minutes}\n")
+    dated(tmp_path, minutes, "add", path)
+    dated(tmp_path, minutes, "commit", "-q", "-m", text)
+
+
+@pytest.mark.parametrize(
+    ("text", "lost"),
+    [
+        ("fix(sync): a", True),
+        ("feat: a", True),
+        ("refactor!: a", True),
+        ("chore: a\n\nBREAKING CHANGE: b", True),
+        # Neither the version nor the changelog would show these.
+        ("ci(sync): a", False),
+        ("docs: a", False),
+        ("Not a conventional header", False),
+    ],
+)
+def test_a_lost_commit_matters_only_if_it_changes_the_release(
+    tmp_path, monkeypatch, text, lost
+):
+    history(tmp_path, monkeypatch, "sync", [], tagged=True)
+    change(tmp_path, OWN["sync"], 10, text)
+    for minutes in (11, 12, 13):
+        change(tmp_path, ELSEWHERE, minutes, f"fix: elsewhere {minutes}")
+    assert bool(tool.check_depth("sync")) is lost
+
+
+def merged_branch(tmp_path, branch_minutes, main_minutes, merge_minutes, title):
+    """A branch commit changing Sync's files at branch_minutes, main
+    commits elsewhere at main_minutes, then the branch merged at
+    merge_minutes, as GitHub merges a pull request."""
+    dated(tmp_path, 0, "switch", "-q", "-c", "topic")
+    change(tmp_path, OWN["sync"], branch_minutes, "fix(sync): a")
+    dated(tmp_path, 0, "switch", "-q", "main")
+    for minutes in main_minutes:
+        change(tmp_path, ELSEWHERE, minutes, f"fix: elsewhere {minutes}")
+    message = f"Merge pull request #1 from o/topic\n\n{title}"
+    dated(tmp_path, merge_minutes, "merge", "-q", "--no-ff", "-m", message, "topic")
+
+
+def test_an_old_branch_commit_is_carried_by_its_merge(tmp_path, monkeypatch):
+    """The branch commit, dated before four of main's, is fifth in Release
+    Please's order, beyond the depth of 3; the merge, first, carries it."""
+    history(tmp_path, monkeypatch, "sync", [], tagged=True)
+    merged_branch(tmp_path, 5, (6, 7, 8, 9), 10, "fix(sync): a")
+    assert tool.check_depth("sync") == []
+
+
+def test_a_branch_commit_dated_before_the_release_is_never_read(tmp_path, monkeypatch):
+    """Release Please stops at the release; the commit is after it in its
+    order, so no depth would reach it, and its merge carries it."""
+    history(tmp_path, monkeypatch, "sync", [], tagged=True)
+    merged_branch(tmp_path, -5, (6, 7, 8, 9), 10, "fix(sync): a")
+    sha = git_out(tmp_path, "rev-parse", "topic")
+    assert sha not in dict(tool.read_commits("refs/tags/sync-v1.0.0"))
+    assert tool.check_depth("sync") == []
+
+
+def test_a_merge_beyond_the_depth_is_lost(tmp_path, monkeypatch):
+    history(tmp_path, monkeypatch, "sync", [], tagged=True)
+    merged_branch(tmp_path, 5, (), 6, "fix(sync): a")
+    for minutes in (7, 8, 9):
+        change(tmp_path, ELSEWHERE, minutes, f"fix: elsewhere {minutes}")
+    (problem,) = tool.check_depth("sync")
+    merge = git_out(tmp_path, "rev-parse", "HEAD~3")
+    assert problem.startswith(f"{merge} changes sync's files")
+    assert "to at least 4 " in problem
+
+
+def git_out(tmp_path, *args):
+    """A git command's output in tmp_path."""
+    return subprocess.run(
+        ["git", *args], cwd=tmp_path, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+
+def test_a_merge_counts_its_changes_against_its_first_parent(tmp_path, monkeypatch):
+    """A merge commit changes what its branch brought to main, as check_missed
+    reads it; the branch's own commits count too, as Release Please lists
+    them."""
+    history(tmp_path, monkeypatch, "sync", [], tagged=False)
+    identity = ("-c", "user.name=T", "-c", "user.email=t@example.org")
+
+    def git(*args):
+        subprocess.run(["git", *identity, *args], check=True, capture_output=True)
+
+    git("switch", "-q", "-c", "topic")
+    (tmp_path / OWN["sync"]).parent.mkdir(parents=True)
+    (tmp_path / OWN["sync"]).write_text("x\n")
+    git("add", OWN["sync"])
+    git("commit", "-q", "-m", "feat(sync): a")
+    git("switch", "-q", "main")
+    git("merge", "-q", "--no-ff", "-m", "Merge pull request #1", "topic")
+    commits = tool.commit_files(git_head(tmp_path))
+    assert [files for _, files in commits] == [[OWN["sync"]]] * 2
+
+
+def git_head(tmp_path):
+    """The first commit of the repository in tmp_path."""
+    return subprocess.run(
+        ["git", "rev-list", "--max-parents=0", "HEAD"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
 
 
 @pytest.mark.parametrize(
@@ -442,6 +714,9 @@ def test_a_build_fails_when_release_please_would_stop_short(
         # A product never released, and one whose manifest missed it.
         ("sync", "0.0.0", "stewardship-v1.49.0 v1.23.0", None),
         ("sync", "0.0.0", "sync-v0.1.0", "0.1.0"),
+        ("statements", "0.0.0", "stewardship-v2.0.0 sync-v3.0.0", None),
+        ("statements", "0.0.0", "statements-v1.0.0", "1.0.0"),
+        ("statements", "1.0.0", "statements-v1.0.0 statements-v1.1.0", "1.1.0"),
     ],
 )
 def test_a_build_fails_when_a_release_is_newer_than_the_manifest(

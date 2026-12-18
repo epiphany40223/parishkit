@@ -189,6 +189,9 @@ jobs:
       # ships (its ignore file's admitted paths, #2209) but Sync's host
       # Python, which nothing in the image runs (#2665).
       sync_image: ${{ steps.paths.outputs.sync_image }}
+      # Whether validate runs the shared tests that read Statements' files
+      # (#3413): for any change to them.
+      statements: ${{ steps.paths.outputs.statements }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -224,9 +227,11 @@ jobs:
       # sync-image (sync_browser's decision plus the image's own inputs and
       # whatever else Sync's image ships, #2665), and "baseline" for
       # validate's fast contracts and complete non-database suite, which a
-      # release pull request alone skips (#3334). Every output is true for any
-      # event but a pull request or an "affected" dispatch, except the other
-      # product's outputs in a one-product dispatch, which are false.
+      # release pull request alone skips (#3334), and "statements" for
+      # validate's shared tests of Statements' files (#3413). Every output is
+      # true for any event but a pull request or an "affected" dispatch,
+      # except the other products' outputs in a one-product dispatch, which
+      # are false.
       - name: Classify changed paths
         id: paths
         env:
@@ -492,6 +497,25 @@ jobs:
             tests/stewardship/test_backup_sealing.py \
             tests/stewardship/test_contact_smoke.py \
             --deselect tests/stewardship/test_backup_sealing.py::test_the_openssl_commands_agree_with_the_server \
+            --require-no-skips -q
+
+      # Statements' own workflow runs only its own tests, so a change to its
+      # files alone runs here the shared tests that read them (#3413): the
+      # import boundary, the scan for direct program starts (PS-R-003) and
+      # the workflows' container-test variable; and the release files' test,
+      # which reads the Release Please setup and, for Statements' release
+      # pull request alone, its manifest and version file. A change that
+      # runs the Stewardship suite runs these in it; a release beside another
+      # product's runs the release files' test in "Tests that read the
+      # release files", and its version file holds a version alone.
+      - name: Shared tests that read Statements' files
+        if: ${{ needs.decide.outputs.statements != 'false' && needs.decide.outputs.stewardship == 'false' }}
+        run: |
+          python -m pytest \
+            tests/test_import_boundary.py \
+            tests/test_child_start.py \
+            tests/test_container_only.py \
+            tests/test_release_please.py \
             --require-no-skips -q
 
       # Django's system checks (warnings fail too) and pending migrations, on

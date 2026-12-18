@@ -1568,11 +1568,12 @@ def test_root_and_stewardship_build_exclusions_stay_synchronized():
         line for line in fallback.splitlines() if line and not line.startswith("#")
     ]
     assert rules[0] == "**"
-    # The one exclusion after the re-includes keeps Sync, a separate product
-    # with its own image, out of Stewardship's (#2208). It must stay last, or
-    # a later re-include could readmit Sync files.
-    assert rules[-1] == "src/parishkit/sync/**"
-    rules = rules[:-1]
+    # The two exclusions after the re-includes keep Statements, a desktop app
+    # (#3413), and Sync, a separate product with its own image (#2208), out
+    # of Stewardship's. They must stay last, or a later re-include could
+    # readmit their files.
+    assert rules[-2:] == ["src/parishkit/statements/**", "src/parishkit/sync/**"]
+    rules = rules[:-2]
     assert all(line.startswith("!") for line in rules[1:])
     # Re-including a directory implicitly admits unlisted descendants, too.
     assert not any(line.endswith("/") for line in rules)
@@ -1824,11 +1825,12 @@ def module_facts(relative, text):
 
 @functools.cache
 def repository_modules():
-    """module_facts of every non-Sync file of the shipped package, by module."""
+    """module_facts of every file of the package Stewardship's image ships,
+    by module: neither Sync's nor Statements', which it leaves out (#3413)."""
     return dict(
         module_facts(path.relative_to(PACKAGE).as_posix(), path.read_text())
         for path in sorted(PACKAGE.rglob("*.py"))
-        if not path.relative_to(PACKAGE).as_posix().startswith("sync/")
+        if path.relative_to(PACKAGE).parts[0] not in ("sync", "statements")
     )
 
 

@@ -1,0 +1,10 @@
+# What Statements' workflow installs beside the package's statements extra
+# (.github/workflows/statements.yml, #3414): PyInstaller, which packages the
+# desktop apps, and reportlab, pytest and PyYAML for its tests and the apps'
+# self-test on a synthetic PDF. Hash-locked, with the extra, in
+# statements.txt, for the Python the apps are built with (3.14: 3.15's
+# cryptography wheel needs a DLL PyInstaller does not bundle).
+pyinstaller>=6.22.3,<7
+reportlab>=5.1.3,<6
+pytest
+pyyaml

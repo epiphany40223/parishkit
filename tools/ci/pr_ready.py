@@ -130,11 +130,11 @@ AGGREGATED = (
 # Jobs no aggregate gates, whose skip is fine, and why it is: sync-podman
 # proves a fact about the runner (#2225), and needs only decide, whose own
 # failure is already a reason, so its only other skip is the filter's; the
-# help check (#3017) skips for a Sync-only change; and nothing has to be
-# stopped (STOP) when validate passed.
+# help check (#3017) skips for a change to Sync's or Statements' paths
+# alone; and nothing has to be stopped (STOP) when validate passed.
 UNGATED = {
     "sync-podman": "not gated; skipped with Sync's jobs",
-    "help-check": "not gated; skipped for a Sync-only change",
+    "help-check": "not gated; skipped for a Sync or Statements change alone",
     STOP: "runs only when validate did not pass",
 }
 # When the commit message check (#3241) reached main: ci.yml's
@@ -193,8 +193,9 @@ CHECKOUT_LINE = re.compile(
 # added never ran against the pull request's code. Paths are top-anchored
 # so the tool works from any directory of the clone.
 MAIN_CHANGE_KINDS = (("src/", (".py", ".html")), ("tests/stewardship/", (".py",)))
-# Sync-only changes, which Stewardship's database tests never reach.
-MAIN_CHANGE_EXCLUDED = "src/parishkit/sync/"
+# Sync's and Statements' own changes, which Stewardship's database tests
+# never reach.
+MAIN_CHANGE_EXCLUDED = ("src/parishkit/sync/", "src/parishkit/statements/")
 # How many of main's changed files the behind-main warning names.
 BEHIND_SHOWN = 10
 # git_merge_tree's reason when its fetch failed: origin/main may be stale,

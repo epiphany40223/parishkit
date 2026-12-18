@@ -1,4 +1,4 @@
-"""Each product's run never imports the other product's test modules (#2207).
+"""Each product's run never imports another product's test modules (#2207).
 
 Sync's tests import Sync-only models at module level, which fails under
 Stewardship's settings (those apps are not installed), and the reverse. A
@@ -6,6 +6,8 @@ skip applied after import would be too late, so tests/conftest.py keeps
 pytest from collecting, and so importing, the other product's tests at all.
 This runs a child pytest over a synthetic tree that uses the real conftest,
 where each product's test module fails at import under the wrong settings.
+Statements' tests belong to neither run (#3413): its module fails at any
+import here.
 """
 
 import os
@@ -36,6 +38,11 @@ def tree(tmp_path):
         (tests / product).mkdir(parents=True)
         (tests / product / "__init__.py").write_text("")
         (tests / product / "test_models.py").write_text(GUARD.format(product=product))
+    (tests / "statements").mkdir()
+    (tests / "statements" / "__init__.py").write_text("")
+    (tests / "statements" / "test_pdf.py").write_text(
+        "raise ImportError('Statements tests run only in statements.yml')\n"
+    )
     shutil.copy(ROOT / "tests" / "conftest.py", tests / "conftest.py")
     (tests / "test_import_boundary.py").write_text("def test_boundary():\n    pass\n")
     (tests / "test_shared.py").write_text("def test_shared():\n    pass\n")
@@ -75,7 +82,8 @@ def collect(root, settings):
 
 
 def test_stewardship_collection_never_imports_sync_tests(tree):
-    """Stewardship's run collects everything except tests/sync."""
+    """Stewardship's run collects everything except tests/sync and
+    tests/statements."""
     code, ids, output = collect(tree, "parishkit.stewardship.settings.test")
     assert code == 0, output
     assert sorted(ids) == [

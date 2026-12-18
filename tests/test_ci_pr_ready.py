@@ -597,9 +597,9 @@ def test_own_diff_shadow_selection_is_printed_next_to_the_other():
 def test_help_check_line_is_reported_for_the_reviewer():
     """The help-check job's CI_HELP_CHECK line (#3017) is printed with the
     topics it names; the job's failure is the reason, so the line itself
-    judges nothing, and its skip (a Sync-only change) is fine. Only the line
-    right after the timestamp counts, not the hint or test output quoting
-    it."""
+    judges nothing, and its skip (a Sync or Statements change alone) is
+    fine. Only the line right after the timestamp counts, not the hint or
+    test output quoting it."""
     number, responses = load("green")
     jobs = jobs_of(responses)
     line = "CI_HELP_CHECK ok: changed or checked: mail-queue, sent-mail"
@@ -620,9 +620,8 @@ def test_help_check_line_is_reported_for_the_reviewer():
     lines, verdict = judge(responses=responses, number=number)
     assert verdict == "READY"
     assert "help check: none" in lines
-    assert "skipped     help-check  (not gated; skipped for a Sync-only change)" in (
-        "\n".join(lines)
-    )
+    reason = "not gated; skipped for a Sync or Statements change alone"
+    assert f"skipped     help-check  ({reason})" in "\n".join(lines)
 
 
 def created(responses, when):
@@ -1133,7 +1132,8 @@ def test_git_counts_source_templates_and_stewardship_tests(monkeypatch):
     """git_main_changes asks git, with top-anchored pathspecs that work from
     any directory, for main's changes since the base, and counts Python
     and templates under src/ and Python under tests/stewardship/; CSS,
-    fixtures, other trees and Sync-only changes do not count."""
+    fixtures, other trees and Sync's or Statements' own changes do not
+    count."""
     calls = []
     out = "\0".join(
         [
@@ -1142,6 +1142,7 @@ def test_git_counts_source_templates_and_stewardship_tests(monkeypatch):
             "src/a/site.css",
             "src/parishkit/sync/views.py",
             "src/parishkit/sync/templates/sync/page.html",
+            "src/parishkit/statements/pdf.py",
             "tests/stewardship/database/test_x.py",
             "tests/stewardship/fixtures/data.json",
             "",

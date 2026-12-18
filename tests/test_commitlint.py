@@ -403,6 +403,7 @@ def test_a_title_or_its_override_carries_the_strongest_change(
         ("src/parishkit/stewardship/a.py", None),
         ("src/parishkit/ui/a.css", "stewardship and sync"),
         ("src/parishkit/sync/a.py", "stewardship and sync"),
+        ("src/parishkit/statements/a.py", "stewardship and statements"),
         ("docs/guides/a.md", None),
     ],
 )

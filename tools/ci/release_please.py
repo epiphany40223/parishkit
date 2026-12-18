@@ -17,8 +17,8 @@ same again just before a merge, since editing a title starts no CI run.
 
 release-please.yml's build, in a checkout of main with its tags: the manifest
 must not be behind the product's newest release tag, or Release Please would
-release a version again; and main must have fewer commits since the product's
-last release than Release Please reads.
+release a version again; and no commit since the product's last release that
+changes the product's files may lie beyond the commits Release Please reads.
 
     release_please.py missed PRODUCT COMMIT
 
@@ -42,12 +42,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-PRODUCTS = ("stewardship", "sync")
+PRODUCTS = ("stewardship", "sync", "statements")
 MANIFEST = ".release-please-manifest.json"
 COMMITLINT = ROOT / "tools" / "ci" / "commitlint"
 CONVENTIONS = json.loads((COMMITLINT / "conventions.json").read_text())
 SPEC = "docs/specs/intro/spec.md#what-release-please-reads"
 BEGIN, END = "BEGIN_COMMIT_OVERRIDE", "END_COMMIT_OVERRIDE"
+# What starts each commit in commit_files' git log, which no path can be.
+COMMIT_MARK = "commit:/"
 # A commit header as Release Please reads it, whatever its type.
 HEADER = re.compile(r"(?P<type>\w+)(?:\([^()\s]+\))?(?P<breaking>!)?: \S.*")
 BREAKING = re.compile(r"^BREAKING[ -]CHANGE: ", re.MULTILINE)
@@ -73,7 +75,8 @@ def counts_for(product, path):
     _, root, settings = package(product)
     inside = root == "." or path.startswith(f"{root}/")
     return inside and not any(
-        path.startswith(f"{excluded}/") for excluded in settings["exclude-paths"]
+        path.startswith(f"{excluded}/")
+        for excluded in settings.get("exclude-paths", ())
     )
 
 
@@ -227,7 +230,11 @@ def tag_prefixes(product):
     spec = importlib.util.spec_from_file_location("release_tags", path)
     tags = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(tags)
-    return tags.PREFIXES if product == "stewardship" else (tags.SYNC_TAG_PREFIX,)
+    return {
+        "stewardship": tags.PREFIXES,
+        "sync": (tags.SYNC_TAG_PREFIX,),
+        "statements": (tags.STATEMENTS_TAG_PREFIX,),
+    }[product]
 
 
 def newest_tag(product):
@@ -264,17 +271,93 @@ def check_depth(product):
     since = f"{product}-v{version}"
     tags = git("tag", "--list", since).split()
     start = f"refs/tags/{since}" if tags else config["bootstrap-sha"]
-    count = int(git("rev-list", "--count", f"{start}..HEAD"))
+    commits = read_commits(start)
     depth = config["commit-search-depth"]
-    print(f"{product}: {count} commits since {start}; Release Please reads {depth}")
-    if count < depth:
-        return []
-    return [
-        f"main has {count} commits since {product}'s last release ({start}), and "
-        f"Release Please reads only {depth}, so older changes would be lost: "
-        f"raise commit-search-depth in .github/release-please/{product}.json "
-        f"({SPEC} has the limits)"
+    print(
+        f"{product}: {len(commits)} commits since {start}; Release Please reads {depth}"
+    )
+    # Release Please keeps only the commits that change the product's files,
+    # so only one of those beyond the depth is lost (#3413). A product that
+    # releases rarely may lag far behind main without losing anything.
+    mainline = set(git("rev-list", "--first-parent", f"{start}..HEAD").split())
+    lost = [
+        (number, sha)
+        for number, (sha, files) in enumerate(commits, start=1)
+        if number > depth
+        and sha in mainline
+        and any(counts_for(product, file) for file in files)
+        and strongest(message(sha))
     ]
+    if not lost:
+        return []
+    number, sha = lost[-1]
+    return [
+        f"{sha} changes {product}'s files, but it is commit {number} counting "
+        f"back from main's head since {product}'s last release ({start}), and "
+        f"Release Please reads only {depth}, so it would be lost: raise "
+        f"commit-search-depth in .github/release-please/{product}.json to at "
+        f"least {number} for this release ({SPEC} has the limits)"
+    ]
+
+
+def read_commits(start):
+    """The commits Release Please reads back from main's head to start, in
+    its order, with their files (commit_files()).
+
+    It reads main's history newest first, by commit date as git log lists
+    it, and stops at start. A branch commit dated before start but merged
+    after it comes after start in that order, so it is never read; the
+    merge commit that brought it in carries its change (the spec's "What
+    Release Please reads"). Only a commit of main itself, a first-parent
+    one, beyond the depth can be lost.
+    """
+    commits = commit_files(start)
+    stop = git("rev-parse", f"{start}^{{commit}}").strip()
+    order = git("rev-list", f"--max-count={len(commits) + 1}", "HEAD").split()
+    read = order[: order.index(stop)] if stop in order else order
+    files = dict(commits)
+    return [(sha, files[sha]) for sha in read if sha in files]
+
+
+def message(sha):
+    """A commit's message as Release Please reads it: for GitHub's merge
+    commit, the pull request's title and body, without GitHub's first
+    paragraph."""
+    text = git("log", "-1", "--format=%B", sha).strip()
+    if text.startswith("Merge pull request #"):
+        text = text.partition("\n\n")[2]
+    return text
+
+
+def strongest(text):
+    """The strongest rank of a message's header, or of any of its
+    paragraphs (a merge commit's body may list several commit headers); 0
+    when nothing in it changes a release's version or changelog."""
+    return max(rank(part) for part in [text, *text.split("\n\n")])
+
+
+def commit_files(start):
+    """Each commit after start, newest first, with the files it changes: a
+    merge's against its first parent, as check_missed reads them. One git
+    command, without blobs (the build's checkout has none) or renames, which
+    would need them."""
+    log = git(
+        "log",
+        f"--format=%x00{COMMIT_MARK}%H",
+        "--name-only",
+        "--no-renames",
+        "--diff-merges=first-parent",
+        "-z",
+        f"{start}..HEAD",
+    )
+    commits = []
+    for field in log.split("\0"):
+        field = field.strip("\n")
+        if field.startswith(COMMIT_MARK):
+            commits.append((field.removeprefix(COMMIT_MARK), []))
+        elif field:
+            commits[-1][1].append(field)
+    return commits
 
 
 def check_missed(product, commit):
@@ -295,10 +378,7 @@ def check_missed(product, commit):
         diff = git("diff", "--name-only", "--no-renames", "-z", f"{sha}^1", sha)
         if not any(counts_for(product, path) for path in diff.split("\0") if path):
             continue
-        text = git("log", "-1", "--format=%B", sha).strip()
-        if text.startswith("Merge pull request #"):
-            # GitHub's own first paragraph; the pull request's title follows.
-            text = text.partition("\n\n")[2]
+        text = message(sha)
         commits = git("log", "--no-merges", "--format=%B%x00", f"{sha}^1..{sha}")
         breaking = 3 in map(rank, [text, *(m.strip() for m in commits.split("\0"))])
         if breaking and not major:

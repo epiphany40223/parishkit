@@ -1,0 +1,27 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/v17.12.0/schemas/config.json",
+  "bootstrap-sha": "c7aa9c9c1b6c97271035b3ccd7c0c9576dacfdec",
+  "commit-search-depth": 500,
+  "always-update": true,
+  "release-type": "simple",
+  "separate-pull-requests": true,
+  "pull-request-title-pattern": "chore(release): release${component} ${version}",
+  "signoff": "parishkit-release-please[bot] <369558940+parishkit-release-please[bot]@users.noreply.github.com>",
+  "include-component-in-tag": true,
+  "draft": true,
+  "force-tag-creation": true,
+  "packages": {
+    "src/parishkit/statements": {
+      "component": "statements",
+      "initial-version": "1.0.0",
+      "make-latest": false,
+      "changelog-path": "/docs/changelog/statements.md",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "/src/parishkit/statements/version.py"
+        }
+      ]
+    }
+  }
+}

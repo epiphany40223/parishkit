@@ -74,6 +74,14 @@ google = [
 slack = [
   "slack_sdk>=3.31.0",
 ]
+# ParishKit Statements, the desktop app (docs/specs/statements/spec.md,
+# #3413): PDF reading and writing, and Pillow for the logo and the icon.
+# Keep Pillow's specifier identical to the stewardship extra's.
+statements = [
+  "pypdf>=7.3.1,<8",
+  "pdfplumber>=0.11.11,<0.12",
+  "Pillow>=13.0.0,<14",
+]
 dev = [
   "parishkit[google,stewardship]",
   "build>=1.2.0",

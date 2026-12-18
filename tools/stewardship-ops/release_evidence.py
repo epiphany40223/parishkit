@@ -66,7 +66,9 @@ to nothing but version numbers (tests/test_release_please.py), so no other
 change can hide in them. Another product's own paths
 cannot affect the product's jobs, but the whole-tree checks (ruff, the
 import-boundary test) and that product's own tests never ran on them, so
-release.yml re-runs those too whenever such paths differ (recheck, #2208).
+release.yml re-runs those too whenever such paths differ (recheck, #2208);
+for Statements, whose own workflow tests it and which has no fast tests
+here, only the whole-tree checks (#3413).
 
 Usage:
     release_evidence.py select --repo OWNER/NAME --commit SHA
@@ -171,6 +173,12 @@ from pathlib import Path, PurePosixPath
 PRODUCTS = ("stewardship", "sync")
 DEFAULT_PRODUCT = "stewardship"
 ALL = "all"
+# Products with no full-CI evidence of their own (#3413): Statements, a
+# desktop app that its own workflow tests, builds and releases. They are no
+# --product choice; their own roots (PRODUCT_ROOTS) are another product's
+# for every product here, so a change to them alone never costs Stewardship
+# or Sync their evidence, nor their release a whole documentation check.
+OUTSIDE_PRODUCTS = ("statements",)
 
 # The run names that are a full run of each product (ci.yml's run-name,
 # #2208). "CI (jobs: all)" runs every product's jobs, so it counts for each,
@@ -199,7 +207,7 @@ PRODUCT_ROOTS = {
         f"docs/specs/{product}/",
         f"docs/plans/{product}/",
     )
-    for product in PRODUCTS
+    for product in (*PRODUCTS, *OUTSIDE_PRODUCTS)
 }
 
 # Each ci.yml job id and the product whose own job it is, or None for a job
@@ -465,7 +473,7 @@ def other_product_only(product, path):
         return False
     owner = classifier.product_of(path)
     return (
-        owner in PRODUCTS
+        owner in PRODUCT_ROOTS
         and owner != product
         and path.startswith(PRODUCT_ROOTS[owner])
         and not affects(product, path)
@@ -879,7 +887,9 @@ def docs_scope(checkout, evidence, commit):
     files, the manifest and the changelogs), every other file the evidence
     run linted and tested is unchanged. Then only the changed Markdown (the
     changelogs) is linted, and only RELEASE_DOCS_TESTS run, the
-    documentation tests that read those files.
+    documentation tests that read those files. Paths under an
+    OUTSIDE_PRODUCTS product's own roots (#3413) may differ too: no
+    documentation test reads them, so only their Markdown is linted.
 
     Any other differing path is "whole": the whole check, DOCS_TESTS and
     every tracked Markdown file, as before. Every doubt is "doubt", the
@@ -909,10 +919,12 @@ def docs_scope(checkout, evidence, commit):
         return doubt(f"cannot compare {evidence} with {commit}")
     if not paths:
         return doubt(f"no path differs between {evidence} and {commit}")
-    if not classifier.release_only(paths):
+    outside = [path for path in paths if outside_product_only(path)]
+    release = [path for path in paths if path not in outside]
+    if release and not classifier.release_only(release):
         others = [
             path
-            for path in paths
+            for path in release
             if path not in classifier.RELEASE_FILES
             and path not in classifier.RELEASE_CHANGELOGS
         ]
@@ -924,16 +936,31 @@ def docs_scope(checkout, evidence, commit):
             f"paths besides the release files differ between {evidence} and "
             f"{commit}: {', '.join(others[:10])}{more}",
         )
-    missing = [path for path in paths if not (Path(checkout) / path).is_file()]
+    missing = [path for path in release if not (Path(checkout) / path).is_file()]
     if missing:
         return doubt(f"release files missing from {commit}: {', '.join(missing)}")
+    # A deleted Markdown file of an outside product is nothing to lint.
+    markdown = [
+        path
+        for path in paths
+        if path.endswith(".md") and (Path(checkout) / path).is_file()
+    ]
+    kinds = ["release files"] if release else []
+    kinds += [f"{owner} paths" for owner in OUTSIDE_PRODUCTS if outside]
+    what = " and ".join(kinds)
     return (
         "release",
-        [path for path in paths if path.endswith(".md")],
+        markdown,
         RELEASE_DOCS_TESTS,
-        f"only release files differ between {evidence} and {commit}: "
-        f"{', '.join(paths)}",
+        f"only {what} differ between {evidence} and {commit}: {', '.join(paths)}",
     )
+
+
+def outside_product_only(path):
+    """Whether path lies under an OUTSIDE_PRODUCTS product's own roots, and
+    the classifier agrees it is that product's alone (#3413)."""
+    owner = classifier.product_of(path)
+    return owner in OUTSIDE_PRODUCTS and path.startswith(PRODUCT_ROOTS[owner])
 
 
 def select(runs, target, paths_between, product=DEFAULT_PRODUCT):
@@ -1351,12 +1378,29 @@ def release_order(checkout, remote, commit, releasing=None):
 
 
 def changed_products(product, paths):
-    """The other products whose own paths (other_product_only) are among paths."""
+    """The other products whose own paths (other_product_only) are among
+    paths, and whose fast tests recheck runs. An OUTSIDE_PRODUCTS product's
+    own workflow tests its changes (#3413), so it is never one; see
+    outside_changed()."""
     return sorted(
         {
             classifier.product_of(path)
             for path in paths
             if other_product_only(product, path)
+            and classifier.product_of(path) in PRODUCTS
+        }
+    )
+
+
+def outside_changed(product, paths):
+    """The OUTSIDE_PRODUCTS products whose own paths are among paths: they
+    have no fast tests, but the re-check's ruff and import-boundary test
+    read their files, so their change alone still runs RECHECK (#3413)."""
+    return sorted(
+        {
+            classifier.product_of(path)
+            for path in paths
+            if other_product_only(product, path) and outside_product_only(path)
         }
     )
 
@@ -1556,7 +1600,8 @@ def recheck(checkout, remote, evidence, commit, product, python):
             f"{', '.join(unchecked[:5])} differ"
         )
     others = changed_products(product, paths)
-    if not others:
+    changed = sorted({*others, *outside_changed(product, paths)})
+    if not changed:
         log(f"no other product's paths differ between {evidence} and {commit}")
         return [], []
     # Before anything runs: a refusal leaves nothing half-checked.
@@ -1564,7 +1609,7 @@ def recheck(checkout, remote, evidence, commit, product, python):
     require_pinned_ruff(checkout, commit, python, run)
     ran, failed = [], []
     for what, command, owner in recheck_commands(product, others, python):
-        log(f"re-check of {commit} for {', '.join(others)}'s paths: {what}")
+        log(f"re-check of {commit} for {', '.join(changed)}'s paths: {what}")
         result = run(
             what, RECHECK_SECONDS, command, cwd=checkout, stream=True, env=child_env()
         )

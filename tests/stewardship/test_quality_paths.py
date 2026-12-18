@@ -639,6 +639,8 @@ def test_heavy_jobs_follow_their_group_and_decide_exports_every_group():
         ),
         # ... and for the sync-image job (#2209).
         "sync_image": "${{ steps.paths.outputs.sync_image }}",
+        # ... and validate's shared tests of Statements' files (#3413).
+        "statements": "${{ steps.paths.outputs.statements }}",
         # The browser engines' matrix and its engines (#2788), which narrow
         # the browser group on a pull request but never skip it.
         "browser_jobs": "${{ steps.browser.outputs.browser_jobs }}",

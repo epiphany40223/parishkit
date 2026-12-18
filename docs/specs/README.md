@@ -62,6 +62,12 @@ one place and is linked rather than duplicated. Each specification file is named
   modules and configuration, providers, logging and deployment, and its
   [UI spec](sync/ui/spec.md) covers Sync's look, shell and components.
 
+- **[statements/spec.md](statements/spec.md)** — ParishKit Statements, the
+  offline desktop app for Windows and macOS that splits ParishSoft's
+  end-of-year contribution statement PDF into a PDF per family and makes a
+  copy of it for double-sided printing: its behaviour, processes,
+  departures from the repository's conventions, packaging and release.
+
 The related ParishSoft API comparison lives one level up in the docs root:
 **[../parishsoft-api-analysis.md](../parishsoft-api-analysis.md)** (v1 vs. v2,
 which API ParishKit uses, the write-capability analysis, and the switch/hybrid

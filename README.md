@@ -869,8 +869,8 @@ compatibility risks visible in code, tests, tool READMEs, or migration notes.
 
 ### Release automation
 
-Stewardship and Sync release separately, each by merging the pull request
-Release Please keeps open for it, which sets the version from the commit
-messages and writes the changelog. Release workflows then build, sign and
-publish. See
+Stewardship, Sync and Statements release separately, each by merging the
+pull request Release Please keeps open for it, which sets the version from
+the commit messages and writes the changelog. Release workflows then build,
+sign or attest, and publish. See
 [Versioning and releases](docs/specs/intro/spec.md#versioning-and-releases).

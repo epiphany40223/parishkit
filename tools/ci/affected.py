@@ -1,18 +1,20 @@
 #!/usr/bin/env python3
 """Decide, per product, which CI job groups a change's paths can affect.
 
-ParishKit ships two products from one repository, Stewardship and Sync
-(docs/specs/sync/spec.md, "CI and release", #2207). Every changed path
-belongs to one of four kinds (``product_of``):
+ParishKit ships three products from one repository, Stewardship, Sync
+(docs/specs/sync/spec.md, "CI and release", #2207) and Statements
+(docs/specs/statements/spec.md, #3413). Every changed path belongs to one of
+five kinds (``product_of``):
 
-- ``sync`` or ``stewardship``: code and tests only that product uses;
-- ``shared``: ``src/parishkit`` outside both product packages, and the
+- ``sync``, ``stewardship`` or ``statements``: code and tests only that
+  product uses;
+- ``shared``: ``src/parishkit`` outside the product packages, and the
   top-level ``tests/*.py`` files;
 - ``infrastructure``: everything else (workflows, packaging, requirements,
   tools, documentation, ...).
 
 ``affects(product, path)`` says whether a path can change what a product's
-CI observes: its own paths, shared paths and infrastructure can; the other
+CI observes: its own paths, shared paths and infrastructure can; another
 product's paths cannot, because the import-boundary test
 (tests/test_import_boundary.py) keeps the products from importing each
 other, and tests/conftest.py runs each product's tests in its own process.
@@ -78,6 +80,14 @@ jobs=affected run as evidence anyway: only a jobs=all dispatch counts.
 Every ``sync_browser`` path is also a ``sync`` path. As in quality_paths,
 every rule errs toward running: an unknown event, a failed diff, an empty
 diff, an unparsable module or a deleted shared module runs the group.
+
+Statements, a desktop app, has one output, ``statements``: its tests,
+builds and releases run in its own workflow, statements.yml, which runs for
+its paths alone. So a change to its paths alone runs no group of either
+other product. ``statements`` runs only validate's shared tests that read
+Statements' files, when no Stewardship step runs them anyway (#3413). It
+imports no shared code (tests/test_import_boundary.py), so shared paths
+never need it.
 """
 
 import argparse
@@ -87,7 +97,7 @@ import sys
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-PRODUCTS = ("stewardship", "sync")
+PRODUCTS = ("stewardship", "sync", "statements")
 KINDS = (*PRODUCTS, "shared", "infrastructure")
 
 # fnmatchcase's "*" also matches "/", so "dir/*" covers a whole subtree.
@@ -124,6 +134,16 @@ OWNED = {
         "scripts/pk-stewardship/*",
         "tools/stewardship-*",
     ),
+    # Statements (#3413): its package, tests, spec and own workflow, which
+    # no other product's job reads.
+    "statements": (
+        "src/parishkit/statements/*",
+        "tests/statements/*",
+        "docs/specs/statements/*",
+        ".github/workflows/statements.yml",
+        # The lock only statements.yml installs, and its input.
+        "requirements/statements.*",
+    ),
 }
 SHARED = ("src/parishkit/*", "tests/*.py")
 
@@ -131,11 +151,21 @@ SHARED = ("src/parishkit/*", "tests/*.py")
 # for each product's validate steps. Kept here so this module stays importable
 # without quality_paths and its PyYAML dependency.
 GROUPS = ("postgresql", "browser", "compose", "operational")
-OUTPUTS = (*GROUPS, *PRODUCTS, "sync_browser", "sync_image", "baseline")
-# The outputs each product's CI work follows.
+OUTPUTS = (
+    *GROUPS,
+    "stewardship",
+    "sync",
+    "sync_browser",
+    "sync_image",
+    "baseline",
+    "statements",
+)
+# The outputs each product's CI work follows. Statements' own workflow does
+# its work; its output only runs validate's shared tests of its files.
 PRODUCT_OUTPUTS = {
     "stewardship": ("stewardship", "baseline", *GROUPS),
     "sync": ("sync", "sync_browser", "sync_image"),
+    "statements": ("statements",),
 }
 
 # Documentation Sync's run reads (#2665), which runs Sync's tests (never its
@@ -205,12 +235,17 @@ RELEASE_FILES = (
     ".release-please-manifest.json",
     "src/parishkit/stewardship/version.py",
     "src/parishkit/sync/version.py",
+    "src/parishkit/statements/version.py",
 )
 # The changelogs Release Please writes beside them (each package's
 # changelog-path in .github/release-please/, which tests/test_ci_affected.py
 # holds equal). Documentation to every other rule here; only release_only
 # names them.
-RELEASE_CHANGELOGS = ("docs/changelog/stewardship.md", "docs/changelog/sync.md")
+RELEASE_CHANGELOGS = (
+    "docs/changelog/stewardship.md",
+    "docs/changelog/sync.md",
+    "docs/changelog/statements.md",
+)
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
 # own Python, never by Sync's web application. Its changes run Sync's
 # tests. No browser root lies here, so host Python reaches the browser
@@ -332,7 +367,7 @@ def product_of(path):
 def affects(product, path):
     """Whether a change at ``path`` can affect any of ``product``'s CI jobs.
 
-    Only the other product's own paths cannot. Release evidence relies on
+    Only another product's own paths cannot. Release evidence relies on
     this staying a pure function of the path (#2208).
     """
     if product not in PRODUCTS:
@@ -521,7 +556,7 @@ def sync_needs(path, reachable):
     kind = product_of(path)
     if kind == "shared" and path.endswith(".py"):
         return reachable is None or path in reachable
-    return kind != "stewardship"
+    return affects("sync", path)
 
 
 def sync_docs_safe(path):
@@ -552,7 +587,7 @@ def sync_browser_needs(path, closure):
     """
     if (
         path in RELEASE_FILES
-        or product_of(path) == "stewardship"
+        or not affects("sync", path)
         or path.startswith("docs/")
         or sync_docs_safe(path)
         or matches(path, SYNC_IMAGE_INPUTS)
@@ -590,6 +625,28 @@ def release_only(paths):
     """
     return bool(paths) and all(
         path in RELEASE_FILES or path in RELEASE_CHANGELOGS for path in paths
+    )
+
+
+def statements_release(paths):
+    """Whether a change is Statements' release pull request's alone (#3413).
+
+    That is a release_only change whose version file or changelog is
+    Statements' and no other product's. Of Stewardship's steps only
+    tests/test_release_please.py reads them, or the manifest beside them,
+    and validate's Statements step runs it too (tests/test_ci_affected.py
+    holds every such reader there). The manifest alone could be any
+    product's, so it is not one. Statements' code beside its release files
+    is not one either and runs the Stewardship steps, which only costs:
+    Release Please alone edits those files.
+    """
+    own = ("src/parishkit/statements/version.py", "docs/changelog/statements.md")
+    return (
+        release_only(paths)
+        and any(path in own for path in paths)
+        and all(
+            path in own or path == ".release-please-manifest.json" for path in paths
+        )
     )
 
 
@@ -639,8 +696,10 @@ def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
     )
     # Any version file, Sync's too, needs the validate steps, whose
     # tests/test_release_please.py is all that checks it (RELEASE_FILES).
-    decision["stewardship"] = bool(stewardship) or any(
-        path in RELEASE_FILES for path in paths
+    # Statements' release alone runs it in validate's Statements step.
+    ours = statements_release(paths)
+    decision["stewardship"] = not ours and (
+        bool(stewardship) or any(path in RELEASE_FILES for path in paths)
     )
     # validate's fast contracts and complete non-database suite, which a
     # release pull request's change alone replaces with the tests that read
@@ -666,6 +725,10 @@ def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
     rules = None if decision["sync_browser"] else image_rules(root)
     decision["sync_image"] = decision["sync_browser"] or any(
         sync_image_needs(path, rules) for path in paths
+    )
+    # validate's shared tests that read Statements' files (#3413).
+    decision["statements"] = ours or any(
+        product_of(path) == "statements" for path in paths
     )
     return {output: decision[output] for output in OUTPUTS}
 

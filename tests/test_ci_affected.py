@@ -30,6 +30,7 @@ from parishkit.stewardship import quality_paths as paths
 from parishkit.stewardship.quality_sharding import ALL_ENGINES_LABEL
 
 ROOT = Path(__file__).resolve().parents[1]
+WORKFLOW = ROOT / ".github" / "workflows" / "ci.yml"
 AFFECTED = ROOT / "tools" / "ci" / "affected.py"
 SPEC = importlib.util.spec_from_file_location("ci_affected", AFFECTED)
 affected = importlib.util.module_from_spec(SPEC)
@@ -45,7 +46,12 @@ PINNED = next(
     if mark.name == "parametrize"
 )
 SYNC_PATHS = ["src/parishkit/sync/views.py", "tests/sync/test_views.py"]
-SKIP_STEWARDSHIP = {**pinned.NONE, "stewardship": False, "baseline": False}
+SKIP_STEWARDSHIP = {
+    **pinned.NONE,
+    "stewardship": False,
+    "baseline": False,
+    "statements": False,
+}
 SYNC_OUTPUTS = ("sync", "sync_browser", "sync_image")
 
 
@@ -157,9 +163,13 @@ def test_the_real_wrapper_matches_quality_paths(changed, expected, cached_closur
 def test_stewardship_output_names_quality_paths_groups():
     """The wrapper's copy of the group names matches quality_paths."""
     assert affected.GROUPS == paths.GROUPS
-    assert (*paths.GROUPS, "stewardship", *SYNC_OUTPUTS, "baseline") == (
-        affected.OUTPUTS
-    )
+    assert (
+        *paths.GROUPS,
+        "stewardship",
+        *SYNC_OUTPUTS,
+        "baseline",
+        "statements",
+    ) == affected.OUTPUTS
 
 
 @pytest.mark.parametrize(
@@ -216,13 +226,119 @@ def test_stewardship_output_names_quality_paths_groups():
         ("src/parishkit/synchronize.py", "shared"),
         ("deploy/synchronize/a", "infrastructure"),
         ("requirements/sync-other.txt", "infrastructure"),
+        # Statements (#3413): its package, tests, spec and workflow, but not
+        # its lock, which is packaging like the others'.
+        ("src/parishkit/statements/pdf.py", "statements"),
+        ("tests/statements/test_pdf.py", "statements"),
+        ("docs/specs/statements/spec.md", "statements"),
+        (".github/workflows/statements.yml", "statements"),
+        ("requirements/statements.txt", "statements"),
+        ("requirements/statements.in", "statements"),
+        ("src/parishkit/statementsx.py", "shared"),
     ],
 )
 def test_product_of(path, kind):
-    """Each path belongs to exactly one product, shared code or infrastructure."""
+    """Each path belongs to exactly one product, shared code or
+    infrastructure, and only another product's paths cannot affect one."""
     assert affected.product_of(path) == kind
-    assert affected.affects("stewardship", path) is (kind != "sync")
-    assert affected.affects("sync", path) is (kind != "stewardship")
+    for product in affected.PRODUCTS:
+        own = (product, "shared", "infrastructure")
+        assert affected.affects(product, path) is (kind in own)
+
+
+def test_statements_paths_run_no_job_of_either_other_product(cached_closure):
+    """Statements' own workflow tests and builds it (#3413), so a change to
+    its paths alone selects nothing here but validate's shared tests of its
+    files: ci.yml runs only those and the jobs every pull request runs
+    (decide, validate's lint, commits)."""
+    changed = [
+        "src/parishkit/statements/__init__.py",
+        "src/parishkit/statements/pdf.py",
+        "tests/statements/test_pdf.py",
+        "docs/specs/statements/spec.md",
+        ".github/workflows/statements.yml",
+        "requirements/statements.txt",
+    ]
+    assert affected.decide_paths(changed, ROOT) == {
+        **dict.fromkeys(affected.OUTPUTS, False),
+        "statements": True,
+    }
+    assert affected.PRODUCT_OUTPUTS["statements"] == ("statements",)
+    # A one-product dispatch for it turns every other product's jobs off.
+    everything = dict.fromkeys(affected.OUTPUTS, True)
+    assert affected.for_product(everything, "statements") == {
+        **dict.fromkeys(affected.OUTPUTS, False),
+        "statements": True,
+    }
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        ["src/parishkit/config.py"],
+        ["tests/sync/test_views.py"],
+        ["docs/specs/intro/spec.md"],
+    ],
+)
+def test_only_statements_paths_run_its_shared_tests(changed, cached_closure):
+    """Other paths that need them run the Stewardship steps, whose suite
+    holds them (ci.yml's "Shared tests that read Statements' files")."""
+    assert affected.decide_paths(changed, ROOT)["statements"] is False
+
+
+def test_validate_runs_the_shared_tests_of_statements_files_when_needed():
+    """Exactly when no Stewardship step runs them, and every test that reads
+    Statements' files among them."""
+    validate = yaml.safe_load(WORKFLOW.read_text())["jobs"]["validate"]
+    (step,) = [
+        step
+        for step in validate["steps"]
+        if step.get("name") == "Shared tests that read Statements' files"
+    ]
+    assert step["if"] == (
+        "${{ needs.decide.outputs.statements != 'false' && "
+        "needs.decide.outputs.stewardship == 'false' }}"
+    )
+    assert set(STATEMENTS_SHARED_TESTS) <= set(step_files(step))
+
+
+def step_files(step):
+    """The test files a validate pytest step names, its options left out."""
+    words = shlex.split(step["run"].replace("\\\n", " "))
+    assert words[:3] == ["python", "-m", "pytest"]
+    return [word for word in words[3:] if not word.startswith("-")]
+
+
+# Statements' release files, and the manifest its release pull request
+# changes beside them (affected.statements_release).
+STATEMENTS_RELEASE_NAMES = (
+    ".release-please-manifest.json",
+    "src/parishkit/statements/version.py",
+    "docs/changelog/statements.md",
+)
+
+
+def test_validate_runs_every_test_that_reads_a_statements_release_file():
+    """Statements' release pull request alone runs none of the Stewardship
+    steps (#3413), so every test that reads its files runs in validate's
+    Statements step. A new reader fails here until it is added there, or to
+    NAMES_ONLY with its reason."""
+    readers = release_readers(
+        versions={"parishkit.statements.version"}, named=STATEMENTS_RELEASE_NAMES
+    )
+    assert "tests/test_release_please.py" in readers
+    step = validate_steps()["Shared tests that read Statements' files"]
+    assert readers - set(NAMES_ONLY) <= set(step_files(step))
+
+
+# The shared tests that read Statements' files: its package and tests, its
+# workflow, and its Release Please setup and release files.
+STATEMENTS_SHARED_TESTS = (
+    "tests/test_import_boundary.py",
+    "tests/test_child_start.py",
+    "tests/test_container_only.py",
+    "tests/test_release_please.py",
+)
 
 
 def test_affects_refuses_an_unknown_product():
@@ -308,6 +424,7 @@ def test_syncs_own_documentation_skips_stewardship():
     assert affected.decide_paths(docs, ROOT) == {
         **SKIP_STEWARDSHIP,
         **dict.fromkeys(SYNC_OUTPUTS, False),
+        "statements": False,
     }
     prototype = ["docs/specs/sync/ui/prototypes/signin.html"]
     assert affected.decide_paths(prototype, ROOT) == {
@@ -469,6 +586,7 @@ SYNC_IMAGE_RULES = """\
 !deploy/sync/host/*.volume
 !deploy/sync/host/*.network
 deploy/sync/host/*/**
+src/parishkit/statements/**
 src/parishkit/stewardship/**
 """
 
@@ -503,6 +621,11 @@ def test_the_image_job_also_follows_what_the_image_ships(
     decision = affected.decide_paths([pinned.WORKER], ROOT)
     assert decision["sync"] is False
     assert decision["sync_image"] is False
+    # Nor does Statements' own (#3413), which no image ships.
+    statements = "src/parishkit/statements/__init__.py"
+    assert (ROOT / statements).is_file()
+    decision = affected.decide_paths([statements], ROOT)
+    assert decision == {**dict.fromkeys(affected.OUTPUTS, False), "statements": True}
 
 
 def test_the_image_job_runs_when_the_ignore_file_cannot_be_read(tmp_path):
@@ -524,6 +647,7 @@ def test_documentation_runs_only_stewardships_validate_steps():
         "stewardship": True,
         "baseline": True,
         **dict.fromkeys(SYNC_OUTPUTS, False),
+        "statements": False,
     }
 
 
@@ -545,6 +669,7 @@ def test_the_commit_message_check_runs_only_validate(cached_closure):
         "stewardship": True,
         "baseline": True,
         **dict.fromkeys(SYNC_OUTPUTS, False),
+        "statements": False,
     }
     assert {affected.product_of(path) for path in changed} == {"infrastructure"}
 
@@ -556,24 +681,52 @@ def test_a_release_pull_request_runs_only_the_tests_that_read_its_files(
     """A Release Please pull request (#3241) changes a version file, the
     manifest and a changelog. It runs no heavy group, compose-core included
     (#3334), and validate runs the tests that read those files instead of
-    its fast contracts and complete non-database suite (``baseline``). Both
-    classifiers name the same version files."""
+    its fast contracts and complete non-database suite (``baseline``).
+    Statements' runs none of Stewardship's steps: validate's Statements
+    step runs the one test that reads its files (#3413). Both classifiers
+    name the same version files."""
     assert affected.RELEASE_FILES == paths.RELEASE_FILES
     changed = [
         ".release-please-manifest.json",
         f"src/parishkit/{product}/version.py",
         f"docs/changelog/{product}.md",
     ]
+    ours = product == "statements"
     release = {
         **pinned.NONE,
-        "stewardship": True,
+        "stewardship": not ours,
         "baseline": False,
         **dict.fromkeys(SYNC_OUTPUTS, False),
+        "statements": ours,
     }
     assert affected.decide_paths(changed, ROOT) == release
     # Any part of it alone, the version file (Sync's own path for Sync) too.
+    # The manifest alone could be any product's, so it runs the Stewardship
+    # steps; Statements' version file or changelog alone does not.
     for path in changed:
-        assert affected.decide_paths([path], ROOT) == release, path
+        alone = ours and path != ".release-please-manifest.json"
+        expected = {**release, "stewardship": not alone, "statements": alone}
+        assert affected.decide_paths([path], ROOT) == expected, path
+
+
+@pytest.mark.parametrize(
+    "other", ["src/parishkit/sync/version.py", "docs/changelog/stewardship.md"]
+)
+def test_statements_release_beside_another_release_runs_the_stewardship_steps(
+    other,
+):
+    """Statements' release files beside another product's are no Statements
+    release alone: the Stewardship steps run, as for any release."""
+    changed = [
+        ".release-please-manifest.json",
+        "src/parishkit/statements/version.py",
+        "docs/changelog/statements.md",
+        other,
+    ]
+    decision = affected.decide_paths(changed, ROOT)
+    assert affected.statements_release(changed) is False
+    assert decision["stewardship"] is True
+    assert decision["baseline"] is False
 
 
 @pytest.mark.parametrize("product", affected.PRODUCTS)
@@ -629,7 +782,7 @@ def collected(relative):
     return name.startswith("test_") or name.endswith("_test.py")
 
 
-def release_readers(root=ROOT):
+def release_readers(root=ROOT, versions=None, named=None):
     """Test files of Stewardship's non-database run that read a release file.
 
     A file reads one when it imports a product's version module or names a
@@ -648,16 +801,21 @@ def release_readers(root=ROOT):
     every importer of an application module that imports a version (cli,
     backup, archive.export and others) would flag 56 test files that call
     those modules, nearly all for something else; such a reader is added to
-    the step by hand.
+    the step by hand. ``versions`` and ``named`` narrow it to some release
+    files: by default, every product's. Statements' tests are its own
+    workflow's, which neither run collects.
     """
-    versions = {f"parishkit.{product}.version" for product in affected.PRODUCTS}
-    named = (*affected.RELEASE_FILES, *affected.RELEASE_CHANGELOGS)
+    if versions is None:
+        versions = {f"parishkit.{product}.version" for product in affected.PRODUCTS}
+    if named is None:
+        named = (*affected.RELEASE_FILES, *affected.RELEASE_CHANGELOGS)
     imports, found = {}, set()
     for path in (root / "tests").rglob("*.py"):
         relative = path.relative_to(root).as_posix()
         if "node_modules" in path.parts or relative.startswith(
             (
                 "tests/sync/",
+                "tests/statements/",
                 "tests/stewardship/database/",
                 "tests/stewardship/browser/",
             )
@@ -834,9 +992,10 @@ def test_a_stewardship_migration_runs_none_of_syncs_jobs():
     assert decision == {
         **dict.fromkeys(affected.OUTPUTS, True),
         **dict.fromkeys(SYNC_OUTPUTS, False),
+        "statements": False,
     }
     shared = affected.decide_paths([*migration, "src/parishkit/config.py"], ROOT)
-    assert shared == dict.fromkeys(affected.OUTPUTS, True)
+    assert shared == {**dict.fromkeys(affected.OUTPUTS, True), "statements": False}
 
 
 def no_stewardship_groups(changed, root):
@@ -1317,6 +1476,7 @@ def test_a_pull_requests_ci_yml_change_is_judged_against_its_base(old, new, post
     assert decision == {
         **dict.fromkeys(affected.OUTPUTS, True),
         "postgresql": postgresql,
+        "statements": False,
     }
     assert ("show", "parent:.github/workflows/ci.yml") in calls
 
@@ -1381,12 +1541,14 @@ def test_decide_classifies_with_the_per_product_wrapper():
     [
         ("", set()),
         ("all", set()),
-        ("stewardship", set(SYNC_OUTPUTS)),
-        ("sync", {*affected.GROUPS, "stewardship", "baseline"}),
+        ("stewardship", {*SYNC_OUTPUTS, "statements"}),
+        ("sync", {*affected.GROUPS, "stewardship", "baseline", "statements"}),
+        ("statements", {*affected.GROUPS, "stewardship", "baseline", *SYNC_OUTPUTS}),
     ],
 )
 def test_a_one_product_dispatch_runs_only_that_products_jobs(product, off):
-    """--product turns the other product's outputs off, and nothing else (#2208)."""
+    """--product turns the other products' outputs off, and nothing else
+    (#2208)."""
     everything = dict.fromkeys(affected.OUTPUTS, True)
     assert affected.for_product(everything, product) == {
         output: output not in off for output in affected.OUTPUTS
@@ -2010,6 +2172,9 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     }
     for name in gated:
         assert "needs.decide.outputs.stewardship != 'false'" in steps[name]["if"], name
+    # And one only Statements' own paths run (#3413).
+    statements = "Shared tests that read Statements' files"
+    assert "needs.decide.outputs.statements != 'false'" in steps[statements]["if"]
     # Nor does decide select database tests (#3334).
     (select,) = [
         step
@@ -2026,7 +2191,7 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
             for word in ("pytest", "django", "quality_ci baseline ")
         )
     }
-    assert runners == gated
+    assert runners == {*gated, statements}
 
 
 def test_the_help_check_is_a_pull_request_job_nothing_needs():
