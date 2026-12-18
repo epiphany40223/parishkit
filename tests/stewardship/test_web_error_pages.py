@@ -361,6 +361,8 @@ def test_in_place_regions_show_a_stale_forms_refusal(template, region, extra):
 # Untyped 404s on portal addresses (#927): an unknown address or Http404.
 JSON = {"HTTP_ACCEPT": "application/json", "HTTP_SEC_FETCH_MODE": "cors"}
 SECRET = "/admin/no-such-page-private?token=private-query"
+# The Admin base's JavaScript gate (#565), which only an Admin page loads.
+GATE = '<script src="/static/stewardship/admin-gate-v1.js"></script>'
 
 
 def _assert_no_page(response, *, admin=True):
@@ -378,7 +380,8 @@ def _assert_no_page(response, *, admin=True):
     ) in body
     assert "private" not in body
     assert "Check this value." not in body
-    assert ('class="admin-document js-required"' in body) is admin
+    # The JavaScript-gated Admin base, converted since #3076.
+    assert (GATE in body) is admin
     return body
 
 
@@ -1219,9 +1222,7 @@ def test_only_family_addresses_get_the_family_card():
         body = response.content.decode()
         assert (FAMILY_CARD in body) is family, path
         assert ("<h1>Page unavailable</h1>" in body) is True
-        assert ('class="admin-document js-required"' in body) is path.startswith(
-            "/admin/"
-        )
+        assert (GATE in body) is path.startswith("/admin/")
         # The classic page outside both portals offers the Family sign-in page
         # in the card's words; "Family portal home" is gone with its portal.
         assert ('<a href="/">Go to the sign-in page</a>' in body) is (

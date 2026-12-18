@@ -83,13 +83,18 @@ CONVERTED_GROUPS = {
         "family.html",
     ),
     # A10: the Admin pages drawn without the menu (#3076): sign-in, its
-    # refusals, and Open form's hand-off and refusal.
+    # refusals, and Open form's hand-off and refusal; and the Admin error
+    # and availability pages, without the menu while no one is signed in.
     "sign-in": (
         "login.html",
         "local-sign-in.html",
         "denied.html",
         "open-form-handoff.html",
         "open-form-refused.html",
+        # Part 2: the Admin halves of the error and availability pages,
+        # whose Family halves stay on base.html.
+        "error.html",
+        "availability.html",
     ),
     # A2a: My review work and Review one at a time (#2756).
     "leader": (
@@ -465,7 +470,7 @@ def test_the_scan_follows_a_chain_of_bases():
     real = parents()
     # A template that picks its parent as it renders names both.
     assert "admin-base.html" not in real
-    assert real["error.html"] == {"admin-base.html", "base.html"}
+    assert real["error.html"] == {"admin-page.html", "base.html"}
     assert len(real) > 80
 
 
