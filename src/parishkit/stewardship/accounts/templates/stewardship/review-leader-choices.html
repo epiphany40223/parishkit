@@ -4,16 +4,20 @@
   between them (decoration, hidden from screen readers). They are equal
   alternatives, not steps: the same structure each (its large button,
   one short line, its count To review), the same width and height side
-  by side, stacked in a narrow panel (stewardship-review.css). Each
-  choice is its own control group, so the two large primary buttons side by side
-  are deliberate: equal alternatives, one primary action each. With
-  nothing To review the line says so instead, and both buttons stay
-  usable, since both pages still list the requests already decided. The
+  by side, stacked in a narrow panel (stewardship-review.css). Step 2 has
+  one primary button, Review one at a time's; Review in bulk's is
+  secondary at the same size (UI-R-020, #3418). With nothing To review
+  neither is primary, the line says so instead and each choice says
+  "Nothing to review", and both buttons stay usable, since both pages
+  still list the requests already decided. The
   whole block is one item of the page's review region (#2174), redrawn in
   place when its token changes; the view's live read
-  (authentication._review_counts) draws this same template. ``steps`` is
-  review_work.leader_steps.
-{% endcomment %}<div class="leader-choices" data-live-item="{{ "choices"|live_key:"leader" }}" data-live-token="{{ steps|live_token }}">
-<p class="leader-step-help">{% if steps.count == 0 %}{% translate "Nothing is waiting for you to review right now. Either one still shows the requests already decided." %}{% else %}{% translate "Either one is enough for the whole review: both show the same requests and details." %}{% endif %}</p>
-<div class="leader-choice-row">{% translate "One Member per page, with Previous and Next." as one_line %}{% include "stewardship/review-leader-choice.html" with choice=steps.one key="one" line=one_line %}<div class="review-work-or leader-choice-or" aria-hidden="true">{% translate "or" %}</div>{% translate "Every request in one table." as bulk_line %}{% include "stewardship/review-leader-choice.html" with choice=steps.bulk key="bulk" line=bulk_line %}</div>
+  (authentication._review_counts) draws this same template. The line
+  holds both of its sentences, the one not meant now hidden
+  (``leader-help-spare``: aria-hidden, and invisible in the same place),
+  so it is as tall either way and a count reaching zero in place moves
+  nothing below it (#3418). ``steps`` is review_work.leader_steps.
+{% endcomment %}{% translate "Either one is enough for the whole review: both show the same requests and details." as waiting %}{% translate "Nothing is waiting for you to review right now. Either one still shows the requests already decided." as empty %}<div class="leader-choices" data-live-item="{{ "choices"|live_key:"leader" }}" data-live-token="{{ steps|live_token }}">
+<p class="leader-step-help leader-choices-help"><span{% if steps.count == 0 %} class="leader-help-spare" aria-hidden="true"{% endif %}>{{ waiting }}</span><span{% if steps.count != 0 %} class="leader-help-spare" aria-hidden="true"{% endif %}>{{ empty }}</span></p>
+<div class="leader-choice-row">{% translate "One Member per page, with Previous and Next." as one_line %}{% include "stewardship/review-leader-choice.html" with choice=steps.one key="one" line=one_line variant=steps.one_variant %}<div class="review-work-or leader-choice-or" aria-hidden="true">{% translate "or" %}</div>{% translate "Every request in one table." as bulk_line %}{% include "stewardship/review-leader-choice.html" with choice=steps.bulk key="bulk" line=bulk_line variant="secondary" %}</div>
 </div>

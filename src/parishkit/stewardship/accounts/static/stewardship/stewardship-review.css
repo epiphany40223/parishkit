@@ -111,6 +111,13 @@
 .leader-step-badge { flex: none; padding: var(--s1) var(--s3); border-radius: 999px; background: var(--accent); color: var(--accent-on); font-size: var(--text-md); font-weight: 650; white-space: nowrap; }
 .leader-step-title { min-width: 0; }
 .leader-step-help { margin: 0 0 var(--s3); }
+/* Step 2's line holds both its sentences in one cell, the one not meant
+   now invisible (review-leader-choices.html), so the line is as tall as
+   the longer either way and a count reaching zero in place moves nothing
+   below it (#3418). */
+.leader-choices-help { display: grid; }
+.leader-choices-help > span { grid-area: 1 / 1; }
+.leader-help-spare { visibility: hidden; }
 .leader-step .export-actions { gap: var(--s3); margin: 0 0 var(--s1); }
 .leader-step .export-actions .btn, .leader-choice > .btn { min-height: 2.75rem; padding-inline: var(--s5); font-size: var(--text-base); font-weight: 600; white-space: normal; }
 /* Step 2's two choices are equal alternatives, not steps: one grid row of
@@ -125,8 +132,11 @@
 .leader-choice { display: flex; flex-direction: column; gap: var(--s2); min-width: 0; padding: var(--s2) 0; }
 .leader-choice > * { margin: 0; }
 .leader-choice > .btn { width: 100%; }
-.leader-choice-count { font-weight: 600; }
-.leader-choice-number { font-size: var(--text-xl); font-variant-numeric: tabular-nums; }
+/* One line height for "3 to review" and "Nothing to review" (#3418), so a
+   count that reaches zero while the page is open moves nothing below it;
+   Step 2's line above keeps its height too (.leader-choices-help). */
+.leader-choice-count { font-weight: 600; line-height: 2rem; }
+.leader-choice-number { font-size: var(--text-xl); line-height: 1; font-variant-numeric: tabular-nums; }
 @container leader-choices (width >= 34rem) {
   .leader-choice-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto; gap: var(--s5); }
   .leader-choice-or { flex-direction: column; }

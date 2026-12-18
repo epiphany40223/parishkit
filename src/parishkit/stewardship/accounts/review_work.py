@@ -531,6 +531,18 @@ class LeaderSteps:
     export_fields: dict
     offered: bool = True
 
+    @property
+    def one_variant(self):
+        """Review one at a time's button variant (#3418, UI-R-020).
+
+        Step 2 has one primary button, Review one at a time, while anything
+        may be waiting (an unread count included); Review in bulk's is
+        secondary. With nothing To review neither is primary: both stay
+        usable for the requests already decided, and each choice says in
+        words that nothing waits.
+        """
+        return "secondary" if self.count == 0 else "large"
+
 
 def is_leader_page(principal):
     """Whether ``principal`` gets a Ministry leader's My review work (#2405).

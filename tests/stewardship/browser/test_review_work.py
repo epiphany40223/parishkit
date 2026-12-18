@@ -248,8 +248,9 @@ def test_a_leader_with_nothing_to_review_is_told_so(
     )
     # Nothing To review: no menu badge either.
     expect(page.locator(BULK_BADGE)).to_have_count(0)
+    # Each choice says so in words, not as a 0 (#3418).
     for key in ("one", "bulk"):
-        expect(_choice(page, key)).to_contain_text("0 to review")
+        expect(_choice(page, key)).to_contain_text("Nothing to review")
         expect(_choice(page, key).get_by_role("link")).to_have_count(1)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     if width == 1366:
