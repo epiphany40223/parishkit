@@ -1,4 +1,11 @@
-"""What the help centre shows a reader: the guide, the topics and the glossary.
+"""What the help centre shows a reader, part by part, from the topics' groups.
+
+The parts are those of Stewardship's UI spec, "The help centre", in the
+order of the topic groups ("Help topic groups"; UI-R-009): Getting started
+(the introduction's topics, then the campaign year's guides), By role,
+Questions, Page help, and the glossary last. Topics are placed by their
+``group`` and ``phase``, never by a list of their names, but for the
+glossary and How Stewardship works, which leads the introduction.
 
 Everything here comes from the topics' files, through the role filter
 (``access``) and the drawing (``rendering``), and is the same for everyone who
@@ -16,23 +23,48 @@ from django.utils.translation import gettext_lazy as _
 
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import role_level
+from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 
 from . import access, rendering
-from .topics import HELP_LINK, help_target, inlines, links, load_topics, plain
+from .topics import (
+    HELP_LINK,
+    PAGE_LINK,
+    PageRef,
+    help_target,
+    inlines,
+    links,
+    load_topics,
+    plain,
+)
 
-# The topics the centre shows in places of their own, not in its lists.
+# How Stewardship works, which leads the introduction's topics.
 START = "getting-started"
-GUIDES = {
-    "before": "before-the-campaign",
-    "during": "during-the-campaign",
-    "after": "after-the-campaign",
-}
-LEADERS = "for-ministry-leaders"
+# The glossary, an introduction topic that the centre shows last, as a part
+# of its own.
 GLOSSARY = "glossary"
-PLACED = frozenset({START, *GUIDES.values(), LEADERS, GLOSSARY})
+# The anchor of a guide's Common problems, which ends its phase's card
+# rather than being one of its steps.
+PROBLEMS = "problems"
+# The campaign year's phases, in order.
+YEAR = ("before", "during", "after")
 
 # The headings of the parts that no topic names.
-HEADINGS = {"start": _("Getting started"), "topics": _("Topics")}
+HEADINGS = {
+    "start": _("Getting started"),
+    "roles": _("By role"),
+    "questions": _("Questions"),
+    "pages": _("Page help"),
+}
+# The part of the centre (a HEADINGS key) that shows each topic group's
+# topics, as "Linked from" heads them, so a reader meets the names the centre
+# shows; the glossary is in a part of its own, last, under its title.
+PARTS = {
+    "intro": "start",
+    "phase": "start",
+    "role": "roles",
+    "faq": "questions",
+    "page": "pages",
+}
 AUDIENCES = {
     "staff": (_("Running the campaign"), _("For Staff and Ministry leaders")),
     "it": (_("Setting up and keeping it running"), _("For IT staff")),
@@ -64,13 +96,19 @@ class Item:
 
 @dataclass(frozen=True)
 class Guide:
-    """A guide topic, with each of its sections as a step."""
+    """A guide or role topic, with each of its headed sections as a step.
+
+    A guide of the campaign year has its ``phase``, the other topics of that
+    phase (``more``) and the link to its Common problems (``problems``).
+    """
 
     title: str
     url: str
     summary: str
     phase: str
     steps: tuple
+    more: tuple = ()
+    problems: Item | None = None
 
 
 @dataclass(frozen=True)
@@ -83,12 +121,21 @@ class Group:
 
 @dataclass(frozen=True)
 class Audience:
-    """The topics of one audience, by menu group."""
+    """The page topics of one audience, by menu group."""
 
     key: str
     title: str
     label: str
     groups: tuple
+
+
+@dataclass(frozen=True)
+class Asked:
+    """The questions of one audience, under its label."""
+
+    key: str
+    label: str
+    items: tuple
 
 
 @dataclass(frozen=True)
@@ -116,13 +163,24 @@ class Glossary:
 
 @dataclass(frozen=True)
 class Centre:
-    """All the centre shows one kind of reader; a missing part is None or empty."""
+    """All the centre shows one kind of reader, part by part.
 
-    start: Item | None
+    A part with nothing for the reader is empty, or None for the glossary,
+    and the page leaves it out.
+    """
+
+    intro: tuple
     guides: tuple
-    leaders: Guide | None
+    roles: tuple
+    questions: tuple
     audiences: tuple
     glossary: Glossary | None
+
+    @property
+    def audience_keys(self):
+        """The audiences of the questions and page topics the reader sees,
+        which the audience filter chooses among."""
+        return {part.key for part in (*self.questions, *self.audiences)}
 
 
 def search_words(*texts):
@@ -187,43 +245,114 @@ def _badge(section, topics):
     return _("Ask IT") if callouts else ""
 
 
-def _guide(topic, reader, topics, *headings):
-    """A guide topic and its steps: its sections that have a heading.
+def _guide(topic, reader, topics, *headings, more=()):
+    """A guide or role topic and its steps: its sections that have a heading.
 
-    A step is found by its card's words too: the guide's title, its summary
-    and its text before the first heading, and the ``headings`` over it.
+    A step is found by its card's words too: the topic's title, its summary
+    and its text before the first heading, and the ``headings`` over it. A
+    guide's Common problems (``PROBLEMS``) is not a step: it ends the card,
+    as its own link. ``more`` are the other topics of a guide's phase.
     """
     sections = _sections(topic, reader)
     card = [*headings, topic.title, topic.summary]
     card += [_text(section) for section in sections if not section.title]
-    steps = []
+    steps, problems = [], None
     for section in sections:
         if section.title:
             summary = topic.steps.get(section.anchor, "")
             badge = _badge(section, topics)
-            steps.append(
-                Item(
-                    section.title,
-                    rendering.topic_url(topic.slug, section.anchor),
-                    summary,
-                    search_words(*card, _text(section), summary, badge),
-                    badge,
-                )
+            item = Item(
+                section.title,
+                rendering.topic_url(topic.slug, section.anchor),
+                summary,
+                search_words(*card, _text(section), summary, badge),
+                badge,
             )
+            if section.anchor == PROBLEMS and topic.group == "phase":
+                problems = item
+            else:
+                steps.append(item)
     return Guide(
         topic.title,
         rendering.topic_url(topic.slug),
         topic.summary,
         topic.phase,
         tuple(steps),
+        tuple(_item(other, reader, *headings, topic.title) for other in more),
+        problems,
     )
 
 
+def _year(seen, reader, topics):
+    """``(guides, topics left)``: a card for each phase whose guide ``reader``
+    sees, in the year's order, holding the other topics of its phase.
+
+    A phase's guide is its topic with ``steps``. A topic of a phase whose
+    guide the reader does not see is left for the introduction's list.
+    """
+    by_title = sorted(
+        (topic for topic in seen if topic.group == "phase"),
+        key=lambda topic: topic.title,
+    )
+    guides, left = [], []
+    for phase in YEAR:
+        here = [topic for topic in by_title if topic.phase == phase]
+        guide = next((topic for topic in here if topic.steps), None)
+        if guide is None:
+            left += here
+            continue
+        others = [topic for topic in here if topic is not guide]
+        heading = HEADINGS["start"]
+        guides.append(_guide(guide, reader, topics, heading, more=others))
+    return tuple(guides), left
+
+
+def role_of(topic):
+    """The role a role topic is for: the one of its roles with the fewest
+    rights (Stewardship's UI spec, "Help topic groups")."""
+    return next(role for role in ROLE_LEVELS if role in topic.roles)
+
+
+def _roles(seen, reader, topics):
+    """The role topics ``reader`` sees: their own role's first, then the
+    others from the most rights to the fewest."""
+    own = role_level(reader.roles)
+    order = [own, *reversed(ROLE_LEVELS)]
+    found = [topic for topic in seen if topic.group == "role"]
+    found.sort(key=lambda topic: order.index(role_of(topic)))
+    return tuple(_guide(topic, reader, topics, HEADINGS["roles"]) for topic in found)
+
+
+def _questions(seen, reader):
+    """Each question ``reader`` sees, by audience, linking its answer.
+
+    A question is a ``##`` heading of a question topic (``group: faq``),
+    found by its own words and its answer's.
+    """
+    parts = []
+    for key, (_title, label) in AUDIENCES.items():
+        items = [
+            Item(
+                section.title,
+                rendering.topic_url(topic.slug, section.anchor),
+                "",
+                search_words(HEADINGS["questions"], label, _text(section)),
+            )
+            for topic in sorted(seen, key=lambda topic: topic.title)
+            if topic.group == "faq" and topic.audience == key
+            for section in _sections(topic, reader)
+            if section.title
+        ]
+        if items:
+            parts.append(Asked(key, label, tuple(items)))
+    return tuple(parts)
+
+
 def _audience(key, topics, reader):
-    """One audience's topics by menu group, in the menu's order, or None."""
+    """One audience's page topics by menu group, in the menu's order, or None."""
     groups = {}
     for topic in topics:
-        if topic.audience == key and topic.slug not in PLACED:
+        if topic.audience == key and topic.group == "page":
             # The group of the first page of it that the reader may open.
             sections = [
                 navigation.PAGES[page.key].section
@@ -233,7 +362,7 @@ def _audience(key, topics, reader):
             groups.setdefault(sections[0] if sections else None, []).append(topic)
     if not groups:
         return None
-    # A page outside the menu's groups (Home) and a topic of no page come first.
+    # A page outside the menu's groups (Home) comes first.
     order = [(None, _("General")), *navigation.SECTION_LABELS.items()]
     title, label = AUDIENCES[key]
     return Audience(
@@ -244,7 +373,7 @@ def _audience(key, topics, reader):
             Group(
                 group,
                 tuple(
-                    _item(topic, reader, HEADINGS["topics"], title, group)
+                    _item(topic, reader, HEADINGS["pages"], title, group)
                     for topic in sorted(groups[section], key=lambda topic: topic.title)
                 ),
             )
@@ -294,31 +423,90 @@ def _glossary(topic, reader, topics):
 def _centre(reader):
     """The centre as ``reader``, a stand-in, sees it; worked out once per process."""
     topics = load_topics()
-    seen = {topic.slug: topic for topic in access.visible(reader, topics.values())}
+    seen = access.visible(reader, topics.values())
+    guides, left = _year(seen, reader, topics)
+    # The introduction's topics, How Stewardship works first, and any topic
+    # of a phase whose guide the reader does not see.
+    intro = [
+        topic for topic in seen if topic.group == "intro" and topic.slug != GLOSSARY
+    ]
+    intro = sorted(intro + left, key=lambda t: (t.slug != START, t.title))
+    glossary = next((topic for topic in seen if topic.slug == GLOSSARY), None)
     return Centre(
-        start=(
-            _item(seen[START], reader, HEADINGS["start"]) if START in seen else None
-        ),
-        guides=tuple(
-            _guide(seen[slug], reader, topics, HEADINGS["start"])
-            for slug in GUIDES.values()
-            if slug in seen
-        ),
-        leaders=_guide(seen[LEADERS], reader, topics) if LEADERS in seen else None,
+        intro=tuple(_item(topic, reader, HEADINGS["start"]) for topic in intro),
+        guides=guides,
+        roles=_roles(seen, reader, topics),
+        questions=_questions(seen, reader),
         audiences=tuple(
-            found
-            for key in AUDIENCES
-            if (found := _audience(key, seen.values(), reader))
+            found for key in AUDIENCES if (found := _audience(key, seen, reader))
         ),
-        glossary=(
-            _glossary(seen[GLOSSARY], reader, topics) if GLOSSARY in seen else None
-        ),
+        glossary=_glossary(glossary, reader, topics) if glossary else None,
     )
 
 
 def centre(principal):
     """What the help centre shows ``principal``."""
     return _centre(access.reader_of(principal))
+
+
+def _links_to(address, topic):
+    """Whether a link's ``address`` leads to ``topic``: a ``help:`` link to
+    it, or a ``page:`` link to one of its pages (Stewardship's UI spec,
+    "Help topic groups", cross-links)."""
+    if address.startswith(HELP_LINK):
+        return help_target(address)[0] == topic.slug
+    if address.startswith(PAGE_LINK):
+        return PageRef.parse(address.removeprefix(PAGE_LINK)) in topic.pages
+    return False
+
+
+@cache
+def _linked_from(slug, reader):
+    """``(part's name, topics)`` of the topics ``reader`` sees that link to
+    topic ``slug``, under the help centre's parts in its order; worked out
+    once per process.
+
+    A link counts only in a section ``reader`` sees, and only when they may
+    follow it, as it is drawn for them (``rendering.link_target``).
+    """
+    topics = load_topics()
+    target = topics[slug]
+    found = {}
+    for topic in access.visible(reader, topics.values()):
+        addresses = [
+            address
+            for section in _sections(topic, reader)
+            for token, _callout in inlines(section.tokens)
+            for _line, address in links(token)
+        ]
+        if topic.slug != slug and any(
+            _links_to(address, target)
+            and rendering.link_target(address, reader, topics) is not None
+            for address in addresses
+        ):
+            part = GLOSSARY if topic.slug == GLOSSARY else PARTS[topic.group]
+            found.setdefault(part, []).append(topic)
+    labels = dict(HEADINGS)
+    if GLOSSARY in found:
+        labels[GLOSSARY] = topics[GLOSSARY].title
+    return tuple(
+        (
+            label,
+            tuple(
+                Item(topic.title, rendering.topic_url(topic.slug), topic.summary, "")
+                for topic in sorted(found[part], key=lambda topic: topic.title)
+            ),
+        )
+        for part, label in labels.items()
+        if part in found
+    )
+
+
+def linked_from(slug, principal):
+    """The topics ``principal`` sees that link to topic ``slug``, by the
+    help centre's part: a topic's page ends with them ("Linked from";
+    UI-R-009)."""
+    return _linked_from(slug, access.reader_of(principal))
 
 
 def phase_of(campaign):

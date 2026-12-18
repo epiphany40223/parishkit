@@ -1,6 +1,7 @@
 ---
 title: Change status
 audience: staff
+group: page
 summary: Follow one settings change until it is applied, and see why one was not.
 pages: [configuration_request]
 roles: [administrator]

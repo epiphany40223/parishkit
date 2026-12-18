@@ -1,6 +1,7 @@
 ---
 title: Export status page
 audience: it
+group: page
 summary: Download a file from an export's own address, which no page links.
 pages: [report_export]
 roles: [administrator]

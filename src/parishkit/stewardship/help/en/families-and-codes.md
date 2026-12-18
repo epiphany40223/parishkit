@@ -1,6 +1,7 @@
 ---
 title: Families and codes
 audience: staff
+group: intro
 summary: Which Families a campaign reaches, how the reports count them, and how their codes and mail work.
 pages: []
 roles: [administrator, staff]

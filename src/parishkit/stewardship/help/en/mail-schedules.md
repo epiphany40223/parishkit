@@ -1,6 +1,7 @@
 ---
 title: Dates and mail schedules
 audience: staff
+group: page
 summary: Plan when the invitation and each reminder go out.
 pages: [schedule_settings, schedule_new, schedule_edit, schedule_delete]
 roles: [administrator]

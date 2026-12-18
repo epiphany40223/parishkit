@@ -1,6 +1,7 @@
 ---
 title: Production activation
 audience: staff
+group: page
 summary: Follow the campaign once Production is confirmed, and cancel a scheduled go-live.
 pages: [production_progress]
 roles: [administrator]

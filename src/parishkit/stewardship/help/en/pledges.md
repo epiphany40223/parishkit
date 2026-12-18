@@ -1,6 +1,7 @@
 ---
 title: Pledges
 audience: staff
+group: page
 summary: Decide each Family's pledge, then type the accepted ones into ParishSoft.
 pages: [pledges_to_enter]
 roles: [administrator, staff]

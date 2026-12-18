@@ -1,6 +1,7 @@
 ---
 title: Limitations
 audience: staff
+group: page
 summary: Act on what Members and Families said they cannot do.
 pages: [limitations_report]
 roles: [administrator, staff]

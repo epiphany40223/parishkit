@@ -1,6 +1,7 @@
 ---
 title: Hosted files
 audience: staff
+group: page
 summary: Upload files and images that Family pages and emails can link to or show.
 pages: [hosted_files, hosted_file_rename, hosted_file_delete]
 roles: [administrator]

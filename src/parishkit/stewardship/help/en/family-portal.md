@@ -1,6 +1,7 @@
 ---
 title: The Family portal
 audience: staff
+group: page
 summary: Close the Family form for a while, and see which Families have it open now.
 pages: [family_portal, presence#presence]
 roles: [administrator]

@@ -1,6 +1,7 @@
 ---
 title: Using the review lists
 audience: staff
+group: phase
 summary: Find, decide, undo and download many items at once.
 pages: []
 roles: [administrator, staff]

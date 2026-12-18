@@ -1,6 +1,7 @@
 ---
 title: Integrations
 audience: it
+group: page
 summary: Change the Google Workspace mail, outgoing address and Slack settings, and replace their keys.
 pages: [integrations, integration_settings/google_workspace, integration_settings/email, integration_settings/slack]
 roles: [administrator]

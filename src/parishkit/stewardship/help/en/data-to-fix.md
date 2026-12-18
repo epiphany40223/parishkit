@@ -1,6 +1,7 @@
 ---
 title: Data to fix in ParishSoft
 audience: staff
+group: page
 summary: See which kinds of ParishSoft data problem are waiting, and open the page that lists each.
 pages: [parishsoft_fixes]
 roles: [administrator, staff]

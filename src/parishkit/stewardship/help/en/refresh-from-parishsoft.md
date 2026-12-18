@@ -1,6 +1,7 @@
 ---
 title: Refresh from ParishSoft
 audience: it
+group: page
 summary: Start a full ParishSoft refresh now, follow it, and load a new campaign's data.
 pages: [source_refresh]
 roles: [administrator]

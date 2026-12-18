@@ -1,6 +1,7 @@
 ---
 title: Automation access
 audience: it
+group: page
 summary: Approve, follow and revoke the sessions that let the server's command line act as an Administrator.
 pages: [automation_access, automation_approval]
 roles: [administrator]

@@ -393,8 +393,8 @@ CONVERTED_PARTS_GROUPS = {
         "users-leaders.html",
         "users-emails.html",
     },
-    # H2.
-    "help": {"help-leaders.html"},
+    # H2: none.
+    "help": set(),
     # Parish data: the Load step's status region, drawn only by Refresh
     # from ParishSoft and the polled fragments that redraw it (#3071).
     "parish": {

@@ -1,6 +1,7 @@
 ---
 title: Held emails
 audience: staff
+group: page
 summary: Decide the emails a restore held, so no Family gets the same email twice.
 pages: [held_emails]
 roles: [administrator]

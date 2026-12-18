@@ -1,6 +1,7 @@
 ---
 title: Past campaigns
 audience: staff
+group: page
 summary: Import earlier campaigns' archive files for Campaign comparison, and download this campaign's.
 pages: [past_campaigns]
 roles: [administrator]

@@ -25,7 +25,11 @@ from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 DIRECTORY = Path(__file__).parent / "en"
 AUDIENCES = ("staff", "it")
 PHASES = ("before", "during", "after", "any")
-FIELDS = ("title", "audience", "summary", "pages", "roles", "phase")
+# The five topic groups (UI-R-009; Stewardship's UI spec, "Help topic
+# groups"), in the help centre's order: the introduction, the campaign
+# year's guides, a topic for each role, the questions and page help.
+GROUPS = ("intro", "phase", "role", "faq", "page")
+FIELDS = ("title", "audience", "summary", "pages", "roles", "phase", "group")
 # ``covers`` and ``specs`` are only for the pull request help check
 # (``coverage``), which reads the repository's files; none of them is read here.
 OPTIONAL = ("steps", "covers", "specs")
@@ -160,7 +164,8 @@ class Topic:
     at a ``##`` heading to that heading's anchor. ``steps`` maps the anchors
     of some ``##`` headings to a line about their section, ``anchors`` each
     heading's anchor to the roles that see it, and
-    ``places`` each front matter field to the file line it is on. ``covers``
+    ``places`` each front matter field to the file line it is on. ``group``
+    is one of ``GROUPS``, where the help centre shows it. ``covers``
     (repository paths) and ``specs`` (``path#anchor`` spec sections) say what
     else the topic describes, for the pull request help check (#3017).
     """
@@ -173,6 +178,7 @@ class Topic:
     page_anchors: MappingProxyType
     roles: frozenset
     phase: str
+    group: str
     steps: MappingProxyType
     covers: tuple
     specs: tuple
@@ -308,7 +314,11 @@ def _fields(values, places, problems):
         if name in values and (not isinstance(value, str) or not value.strip()):
             problems.add(line(name), f"{name!r} must be text")
         fields[name] = " ".join(value.split()) if isinstance(value, str) else ""
-    for name, choices in (("audience", AUDIENCES), ("phase", PHASES)):
+    for name, choices in (
+        ("audience", AUDIENCES),
+        ("phase", PHASES),
+        ("group", GROUPS),
+    ):
         fields[name] = values.get(name, choices[0])
         if fields[name] not in choices:
             problems.add(line(name), f"{name!r} must be one of {', '.join(choices)}")
@@ -524,6 +534,44 @@ def _sections(tokens, roles, problems):
     return tuple(sections), MappingProxyType(anchors)
 
 
+def _check_group(fields, named, sections, places, problems):
+    """Report what a topic's ``group`` rules out (Stewardship's UI spec,
+    "Help topic groups").
+
+    Only a page topic names pages, and it names one at least, so a page's
+    Help control and the help centre's Page help find exactly the page
+    topics. ``named`` is whether ``pages`` names any, read or not, so a
+    page that is not in the registry is reported once, as itself. A guide
+    of the campaign year has its phase; every other topic but a page topic
+    is for any phase. A question topic's ``##`` headings are its
+    questions, so each ends in a question mark.
+    """
+    group = fields["group"]
+    if (group == "page") != named:
+        problems.add(
+            places.get("pages", 1),
+            "a page topic (group: page) names at least one page, and no other "
+            "topic names any",
+        )
+    if group == "phase" and fields["phase"] == "any":
+        problems.add(
+            places.get("phase", 1),
+            "a topic of the campaign year (group: phase) has its phase: "
+            "before, during or after",
+        )
+    if group in {"intro", "role", "faq"} and fields["phase"] != "any":
+        problems.add(
+            places.get("phase", 1), f"a topic of group {group!r} has phase: any"
+        )
+    if group == "faq":
+        for section in sections:
+            if section.title and not section.title.rstrip().endswith("?"):
+                problems.add(
+                    section.tokens[0].map[0],
+                    "a question topic's ## heading is a question, ending in ?",
+                )
+
+
 def parse_topic(slug, text):
     """``(topic, problems)`` of one file; the topic is None when unreadable."""
     problems = _Problems(f"{slug}.md")
@@ -539,6 +587,11 @@ def parse_topic(slug, text):
     sections, anchors = _sections(tokens, fields["roles"], problems)
     if not sections:
         problems.add(offset + 1, "the topic has no text")
+    # A missing or unknown group is reported already; its rules would only
+    # repeat that.
+    if values.get("group") in GROUPS:
+        named = bool(values.get("pages"))
+        _check_group(fields, named, sections, places, problems)
     headed = {section.anchor for section in sections}
     for anchor in fields["steps"]:
         if anchor not in headed:

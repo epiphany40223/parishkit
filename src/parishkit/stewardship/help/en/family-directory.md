@@ -1,6 +1,7 @@
 ---
 title: Campaign Family directory
 audience: staff
+group: page
 summary: Look up Family codes, see how campaign mail reaches each Family, and prepare postal mail.
 pages: [family_directory]
 roles: [administrator, staff]

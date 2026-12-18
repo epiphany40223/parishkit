@@ -1,6 +1,7 @@
 ---
 title: Glossary
 audience: staff
+group: intro
 summary: The words this portal uses, in one place.
 pages: []
 roles: [administrator, staff, ministry_leader]

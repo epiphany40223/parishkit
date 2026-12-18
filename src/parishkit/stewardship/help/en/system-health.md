@@ -1,6 +1,7 @@
 ---
 title: System health
 audience: it
+group: page
 summary: See whether mail, ParishSoft refreshes, backups and the services are working, and act on a fault.
 pages: [system_health]
 roles: [administrator]

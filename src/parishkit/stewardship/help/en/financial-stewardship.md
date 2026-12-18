@@ -1,6 +1,7 @@
 ---
 title: Financial stewardship
 audience: staff
+group: page
 summary: See each Family's current pledge, beside its pledges and gifts in ParishSoft.
 pages: [financial_report]
 roles: [administrator, staff]

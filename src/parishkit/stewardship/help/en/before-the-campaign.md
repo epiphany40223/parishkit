@@ -1,6 +1,7 @@
 ---
 title: Before the campaign
 audience: staff
+group: phase
 summary: Set up the campaign, try it in Testing mode, and go live.
 pages: []
 roles: [administrator]

@@ -1,6 +1,7 @@
 ---
 title: Signed-in sessions
 audience: it
+group: page
 summary: See who is signed in to the Admin portal now, and end a session.
 pages: [signed_in_sessions]
 roles: [administrator]

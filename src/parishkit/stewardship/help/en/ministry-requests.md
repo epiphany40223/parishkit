@@ -1,6 +1,7 @@
 ---
 title: Ministry requests
 audience: staff
+group: page
 summary: Decide the requests Families made to join or leave a Ministry.
 pages: [ministry_report, ministry_followup_item#request]
 roles: [administrator, staff, ministry_leader]

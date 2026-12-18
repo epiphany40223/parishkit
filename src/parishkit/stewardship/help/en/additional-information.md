@@ -1,6 +1,7 @@
 ---
 title: Additional information
 audience: staff
+group: page
 summary: Follow up what Families wrote when they asked for more information.
 pages: [information_queue, information_item#request]
 roles: [administrator, staff]

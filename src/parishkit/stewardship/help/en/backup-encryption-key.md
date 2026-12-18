@@ -1,6 +1,7 @@
 ---
 title: Backup encryption key
 audience: it
+group: page
 summary: Check the public key that seals every backup, and replace it with a key pair made off this server.
 pages: [integration_settings/backup_key]
 roles: [administrator]

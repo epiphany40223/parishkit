@@ -1,6 +1,7 @@
 ---
 title: Response dashboard
 audience: staff
+group: page
 summary: See how many Families have answered, step by step and day by day.
 pages: [response_dashboard, reports]
 roles: [administrator, staff]

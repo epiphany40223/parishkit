@@ -1,6 +1,7 @@
 ---
 title: Your start page
 audience: staff
+group: page
 summary: See what is waiting for you, and choose where to begin.
 pages: [index]
 roles: [administrator, staff, ministry_leader]

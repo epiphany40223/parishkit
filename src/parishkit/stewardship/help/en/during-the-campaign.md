@@ -1,6 +1,7 @@
 ---
 title: During the campaign
 audience: staff
+group: phase
 summary: Follow responses, do the review work and help Ministry leaders.
 pages: []
 roles: [administrator, staff]

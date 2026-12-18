@@ -1,6 +1,7 @@
 ---
 title: How Stewardship works
 audience: staff
+group: intro
 summary: What a campaign does, who uses this portal, and Testing mode and Production.
 pages: []
 roles: [administrator, staff, ministry_leader]

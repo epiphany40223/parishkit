@@ -1,6 +1,7 @@
 ---
 title: Mail queue
 audience: staff
+group: page
 summary: See every email waiting to go out, and follow a send to the Families as it goes.
 pages: [mail_queue]
 roles: [administrator]

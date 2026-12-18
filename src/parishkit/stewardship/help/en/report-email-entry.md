@@ -1,6 +1,7 @@
 ---
 title: New and Edit report email
 audience: staff
+group: page
 summary: Choose a report email's recipients, schedule and blocks.
 pages: [report_email_new, report_email_edit]
 roles: [administrator]

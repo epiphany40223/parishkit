@@ -1,6 +1,7 @@
 ---
 title: Ministries
 audience: staff
+group: page
 summary: See the Ministries in the latest ParishSoft data, and who leads them.
 pages: [ministries]
 roles: [administrator]

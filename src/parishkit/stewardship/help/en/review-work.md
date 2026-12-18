@@ -1,10 +1,11 @@
 ---
 title: Review work overview
 audience: staff
+group: intro
 summary: How each answer goes from the Family's form to ParishSoft.
 pages: []
 roles: [administrator, staff]
-phase: during
+phase: any
 ---
 
 Families' answers wait in five lists until someone decides them. Deciding

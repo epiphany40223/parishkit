@@ -1,6 +1,7 @@
 ---
 title: Review one at a time
 audience: staff
+group: page
 summary: Go through what is waiting, one page after another.
 pages: [review_wizard, review_wizard_page#pages]
 roles: [administrator, staff, ministry_leader]

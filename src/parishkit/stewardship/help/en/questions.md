@@ -1,6 +1,7 @@
 ---
 title: Questions
 audience: staff
+group: faq
 summary: Short answers to questions people ask about this portal.
 pages: []
 roles: [administrator, staff, ministry_leader]
