@@ -61,7 +61,7 @@ def test_staff_panels_link_each_stage_and_fit(
         "href", "/admin/reports/census/?stage=conflict"
     )
     expect(
-        census.get_by_role("link", name="Entered incorrectly 0 changes")
+        census.get_by_role("link", name="Entered incorrectly 1,234 changes")
     ).to_have_attribute("href", "/admin/reports/census/?stage=entered_incorrectly")
     # Ready to update is the Administrator's; Staff do not see it.
     expect(census.get_by_text("Ready to update")).to_have_count(0)
