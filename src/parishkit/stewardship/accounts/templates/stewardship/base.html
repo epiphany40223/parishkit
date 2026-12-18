@@ -6,9 +6,11 @@
   <title>{% block title %}{% translate "Stewardship campaign" %}{% endblock %}</title>
   <link rel="stylesheet" href="{% static 'stewardship/ui-v1.css' %}">
   {% comment %}
-    The base of the Family portal and public pages, which work without
-    JavaScript. Admin pages have their own base, admin-base.html, in the
-    shared shell (#2662). The header's brand is the shared
+    The ungated classic base, which works without JavaScript. Only the
+    halves of error.html and availability.html for an address outside the
+    Admin and Family portals still extend it; every Admin page extends
+    admin-page.html and every Family page family-base.html. It is the only
+    template that loads ui-v1.css (#3076). The header's brand is the shared
     components/parish-brand.html, as on family-base.html (#3153).
   {% endcomment %}
   <script src="{% static 'stewardship/date-format-v1.js' %}" defer></script>

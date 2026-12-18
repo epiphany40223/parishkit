@@ -7,15 +7,7 @@ import pytest
 
 from .conftest import NOW
 from .keyboard import tab_to_next
-from .settings_components import PARISH_CLASSIC
 from .waits import eventually, hidden, recorded, visible
-
-# A classic Admin page (admin-base.html, ui-v1.css) for the checks of
-# ui-v1.css's own components: Parish settings' form on the classic base, a
-# fixture page that stays classic (settings_components). Home is a
-# converted page since #2757; a setup step stood here until the setup
-# wizard converted (A9, #3075).
-CLASSIC_PAGE = PARISH_CLASSIC
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -518,76 +510,6 @@ def test_admin_stay_signed_in_renews_and_closes_the_dialog(page, component_origi
     assert renewals[0].headers["x-csrftoken"] == "a" * 64
     page.clock.fast_forward(10 * 60 * 1000)
     expect(dialog).to_be_hidden()
-
-
-HEADING_SIZES = """() => {
-    const main = document.querySelector('main');
-    const probe = document.createElement('div');
-    probe.innerHTML = '<h2>a</h2><h3>b</h3><fieldset class="panel"><legend>c'
-        + '</legend></fieldset><fieldset><legend>d</legend></fieldset>'
-        + '<div class="notice"><h2>e</h2></div><table><caption>f</caption>'
-        + '</table>';
-    main.append(probe);
-    const size = (selector) => parseFloat(
-        getComputedStyle(probe.querySelector(selector)).fontSize);
-    const sizes = {
-        h2: size(':scope > h2'), h3: size(':scope > h3'),
-        panelLegend: size('fieldset.panel > legend'),
-        legend: size('fieldset:not(.panel) > legend'),
-        noticeHeading: size('.notice h2'), caption: size('caption'),
-        root: parseFloat(getComputedStyle(document.documentElement).fontSize),
-    };
-    probe.remove();
-    return sizes;
-}"""
-
-
-def test_section_and_card_headings_take_the_heading_tokens(page, component_origin):
-    """Every section and card heading is drawn at its heading token (#732).
-
-    The tokens are ui-v1.css's, so a classic page carries the probe; a
-    converted page (Home since #2757) takes the family's sizes instead."""
-    from parishkit.stewardship.web.design_tokens import HEADINGS
-
-    page.goto(component_origin + CLASSIC_PAGE)
-    sizes = page.evaluate(HEADING_SIZES)
-    rem = sizes.pop("root")
-    expected = {
-        "h2": HEADINGS["heading-2"],
-        "panelLegend": HEADINGS["heading-2"],
-        "h3": HEADINGS["heading-3"],
-        "noticeHeading": HEADINGS["heading-3"],
-        "legend": HEADINGS["card-heading"],
-        "caption": HEADINGS["card-heading"],
-    }
-    for name, token in expected.items():
-        assert abs(sizes[name] - float(token[:-3]) * rem) <= 0.5, (name, sizes)
-
-
-def test_session_dialog_is_the_shared_dialog_card(page, component_origin):
-    """The inactivity warning has the panel corners and a section heading.
-    The corners are the classic --radius, which the bridge gives the
-    family's value since every Admin page stands in the shell (#2662)."""
-    from playwright.sync_api import expect
-
-    from parishkit.stewardship.web.design_tokens import HEADINGS
-
-    from ..test_classic_bridge import BLOCKS, block
-
-    page.clock.install(time=NOW)
-    page.goto(component_origin + CLASSIC_PAGE)
-    page.clock.fast_forward(56 * 60 * 1000)
-    dialog = page.locator("dialog.session-dialog")
-    expect(dialog).to_be_visible()
-    rem = page.evaluate(
-        "parseFloat(getComputedStyle(document.documentElement).fontSize)"
-    )
-    radius = dialog.evaluate("(el) => parseFloat(getComputedStyle(el).borderRadius)")
-    heading = dialog.locator("h2:visible").first.evaluate(
-        "(el) => parseFloat(getComputedStyle(el).fontSize)"
-    )
-    assert abs(radius - float(block(BLOCKS["light"])["radius"][:-2])) <= 0.5
-    assert abs(heading - float(HEADINGS["heading-2"][:-3]) * rem) <= 0.5
 
 
 # A converted page's inactivity warning in the family look: the panel's

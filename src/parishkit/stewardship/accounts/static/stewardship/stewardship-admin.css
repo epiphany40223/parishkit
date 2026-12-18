@@ -10,9 +10,10 @@
  * section navigation, labelled review decisions and the site footer, and
  * the few rules its own markup needs.
  * Built from family tokens only: load it after parishkit.css,
- * fallback-light.css, shell.css and stewardship-accent.css. No page uses it
- * yet (templates/stewardship/admin-page.html). With shell.css it names no
- * class ui-v1.css names, so a classic page can stand inside the shell.
+ * fallback-light.css, shell.css and stewardship-accent.css
+ * (templates/stewardship/admin-page.html). It once had to name no class
+ * ui-v1.css names, while classic pages stood inside the shell (#2662, until
+ * #3076).
  * Specification: docs/specs/stewardship/ui/spec.md, "Shells".
  */
 
@@ -151,8 +152,7 @@
 /* A page whose button row is pinned to the screen's bottom (the review
    wizard's, #2354) has no footer and no room under its content, so the row
    ends at the screen's bottom at the page's end too (ui-conventions, "Site
-   footer"). Named by the row's hook, since its classes are classic ones;
-   layered, since the bridge's guard reverts the page and its foot. */
+   footer"). Named by the row's hook, since its classes are classic ones. */
 .page:has([data-review-nav="bottom"]) { padding-bottom: 0; }
 .page:has([data-review-nav="bottom"]) > .page-foot { display: none; }
 

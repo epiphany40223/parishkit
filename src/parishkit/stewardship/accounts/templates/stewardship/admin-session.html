@@ -1,8 +1,7 @@
 {% load i18n static stewardship %}{% comment %}
   The Admin session's inactivity dialog, split from admin-banners.html when
-  the banners became the shell's page-wide notices (#2663). It keeps its
-  classic look (session-v1.css), so admin-base.html draws it inside the
-  classic body.
+  the banners became the shell's page-wide notices (#2663). admin-page.html
+  draws it after them; stewardship-parts.css gives it the family look.
 {% endcomment %}
 {% if not suppress_admin_session_chrome %}
 {% comment %}

@@ -1,21 +1,19 @@
 """The page-wide notices and the account at the sidebar's foot (#2663).
 
 Step A1 of #2420 makes the Admin pages' standing banners and status the
-family's compact notices, at the top of the shell's page column and outside
-a classic page's own body, and shows the signed-in person's name and role at
-the sidebar's foot. On classic pages with every notice showing
-(``notice_components``): each fits at 1366 and 320 px, light and dark,
-with no sideways scrolling and no axe violation; each keeps its landmark
-and its name, and its icon beside its text; ui-v1.css reaches none of them;
-and the account fits the sidebar, even with a long name. That a failed poll
-moves nothing is test_header_status_unavailable.py's, and that Acknowledge
-acts in place test_acknowledge_in_place.py's.
+family's compact notices, at the top of the shell's page column above the
+page's own heading, and shows the signed-in person's name and role at the
+sidebar's foot. On a page with every notice showing (``notice_components``):
+each fits at 1366 and 320 px, light and dark, with no sideways scrolling
+and no axe violation; each keeps its landmark and its name, and its icon
+beside its text; and the account fits the sidebar, even with a long name.
+That a failed poll moves nothing is test_header_status_unavailable.py's,
+and that Acknowledge acts in place test_acknowledge_in_place.py's.
 """
 
 import pytest
 
 from .notice_components import LONG_NAME, LONG_PATH, PATH, STAFF_PATH
-from .test_admin_shell import CLASSIC_OFF, SHELL_LOOK
 from .test_components import axe_violations
 from .waits import visible
 
@@ -85,7 +83,7 @@ def open_page(page, origin, path, *, width, scheme="light"):
 def test_every_notice_fits_and_is_accessible(
     page, component_origin, axe_source, width, scheme
 ):
-    """Every notice above the classic body, each banner a named landmark,
+    """Every notice above the page's heading, each banner a named landmark,
     each icon beside its text, nothing past the window's edge, and no axe
     violation in either scheme."""
     problems = open_page(page, component_origin, PATH, width=width, scheme=scheme)
@@ -93,12 +91,8 @@ def test_every_notice_fits_and_is_accessible(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
     )
     notices = page.locator(".page-notices")
-    body = page.locator("main .classic-body").bounding_box()
-    assert notices.bounding_box()["y"] + notices.bounding_box()["height"] <= body["y"]
-    assert (
-        page.locator(".classic-body .page-notices, .page-notices .classic-body").count()
-        == 0
-    )
+    header = page.locator("main .page-header").bounding_box()
+    assert notices.bounding_box()["y"] + notices.bounding_box()["height"] <= header["y"]
     names = [
         aside.get_attribute("aria-label")
         or page.locator("#" + aside.get_attribute("aria-labelledby")).inner_text()
@@ -141,26 +135,6 @@ def test_every_notice_fits_and_is_accessible(
     ] == []
     assert axe_violations(page, axe_source) == []
     assert problems == []
-
-
-@pytest.mark.parametrize("width", [1366, 390])
-def test_ui_v1_does_not_reach_the_notices(page, component_origin, width):
-    """With ui-v1.css and the page's classic sheets loaded, every notice and
-    the account look exactly as with them off, as on a converted page."""
-    open_page(page, component_origin, PATH, width=width)
-    if width < 960:
-        page.get_by_role("button", name="Menu").click()
-        visible(page.locator("#sidebar"))
-    loaded = page.evaluate(SHELL_LOOK)
-    assert len(loaded) > 120
-    page.evaluate(CLASSIC_OFF)
-    off = page.evaluate(SHELL_LOOK)
-    changed = [
-        (old[0], sorted(set(old) ^ set(new)))
-        for old, new in zip(off, loaded, strict=True)
-        if old != new
-    ]
-    assert changed == [], "\n".join(str(item) for item in changed[:8])
 
 
 @pytest.mark.parametrize("width", [1366, 320])

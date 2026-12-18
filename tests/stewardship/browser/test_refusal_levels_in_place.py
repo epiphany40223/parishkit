@@ -13,8 +13,8 @@ say them a second time (#3360). Here: each level's class, role
 and icon, the icon beside the words, at 320 and 1366 px, light and dark,
 with nothing past the window and no axe violation; that the control does
 not move, the page is not reloaded and focus stays on the control; that a
-later refusal replaces the notice at its own level; and that a classic
-page's in-place notice looks as a converted page's does. Which level each
+later refusal replaces the notice at its own level; and that two pages'
+in-place notices look the same. Which level each
 status gets is test_refusal_levels.py's.
 """
 
@@ -108,7 +108,7 @@ def drawn(page, selector=f"main {NOTE}"):
 def test_an_in_place_refusal_is_drawn_at_its_status_level(
     page, component_origin, axe_source, status, width, scheme
 ):
-    """Integration settings' Test access (a classic page) refused in place:
+    """Integration settings' Test access refused in place:
     the notice at its status's level after the buttons, the button where it
     was, focus on it, no reload, nothing past the window, no axe violation.
     A warning's words are said in the page's live region and nowhere else;
@@ -171,12 +171,12 @@ def test_a_later_refusal_replaces_the_notice_at_its_own_level(page, component_or
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 @pytest.mark.parametrize("status", [503, 409])
-def test_a_classic_in_place_notice_looks_as_a_converted_pages(
+def test_an_in_place_notice_looks_the_same_on_two_pages(
     page, component_origin, status, scheme
 ):
-    """The same refusal in place on a classic page (Integration settings)
-    and a converted one (Finishing setup's Load again): the same level, and
-    the same colours, line, corners, room, type and icon."""
+    """The same refusal in place on Integration settings (once a classic
+    page) and Finishing setup's Load again: the same level, and the same
+    colours, line, corners, room, type and icon."""
     looks, levels = [], []
     page.clock.install(time=NOW)
     for path, name in ((INTEGRATION, "Test access"), (LOAD_AGAIN, "Load again")):

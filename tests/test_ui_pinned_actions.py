@@ -64,4 +64,4 @@ def test_every_actions_column_carries_the_marker():
         for path in PACKAGE.rglob("*.css")
         if re.search(r"--actions-position|data-columns-under", code(path.read_text()))
     }
-    assert setting == {"classic-bridge.css"}
+    assert setting == set()

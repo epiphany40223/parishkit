@@ -2,7 +2,7 @@
 
 A table wider than its scrolling box keeps its Actions column at the box's
 end while the other columns scroll under it: the shared pinned-actions.css,
-on converted and classic pages alike, with no page rule. A table whose rows
+on every Admin page, with no page rule. A table whose rows
 hold more than two icon buttons, or a button in words, scrolls whole. Each
 page is drawn at 320, 390 and 1366 px, and at 683 px, which is 1366 at 200%
 zoom.
@@ -15,7 +15,6 @@ from PIL import Image
 
 from .family_test_components import CHOSEN, CHOSEN_ONE
 from .keyboard import tab_to_next, tab_to_previous
-from .past_campaign_components import CLASSIC
 from .test_family_test_in_place import answer_checks
 from .waits import (
     eventually,
@@ -214,15 +213,14 @@ def test_one_wider_row_unpins_the_table(page, component_origin, change):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("path", ["/campaign-stepper-schedules", CLASSIC])
-def test_the_pinned_cell_wears_its_rows_colour(page, component_origin, path, scheme):
+def test_the_pinned_cell_wears_its_rows_colour(page, component_origin, scheme):
     """What scrolls under the column never shows through: each pinned cell is
-    solid, in its row's own colour, plain, ticked or under the pointer, and
-    in its heading row's. On a converted page the cells are coloured, on a
-    classic one (Past campaigns' table on the classic base, since the page
-    converted, #3072) the row; in forced colours both are the system's."""
+    solid, in its row's own colour, plain or ticked, and in its heading
+    row's; in forced colours, the system's. (A classic page's row, coloured
+    under the pointer, was checked here too until the classic base went,
+    #3076.)"""
     page.emulate_media(color_scheme=scheme)
-    box = open_table(page, component_origin, path, 320)
+    box = open_table(page, component_origin, "/campaign-stepper-schedules", 320)
     scroll_to(page, box, 40)
     # Pinned, with columns still under it after 40 px.
     found = box.evaluate(MEASURE)
@@ -230,12 +228,8 @@ def test_the_pinned_cell_wears_its_rows_colour(page, component_origin, path, sch
     row = box.locator("tbody > tr:has(.table-actions .btn)").first
     plain = row_colours(row)
     assert row_colours(box.locator("thead > tr")) != plain
-    if path == CLASSIC:
-        row.locator(".table-actions").hover()
-        assert row_colours(row) != plain
-    else:
-        row.locator("input[data-select-row]").check()
-        assert row_colours(row) != plain
+    row.locator("input[data-select-row]").check()
+    assert row_colours(row) != plain
     page.emulate_media(color_scheme=scheme, forced_colors="active")
     row_colours(row)
     assert box.evaluate(MEASURE)["line"] == 1

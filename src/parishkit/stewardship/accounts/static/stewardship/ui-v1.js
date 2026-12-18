@@ -1972,8 +1972,8 @@
   const ICONS = document.currentScript?.dataset.icons || "";
   // Draw the element ``note`` as a refusal notice at ``level``, its body
   // holding ``nodes``. The markup is components/refusal-notice.html's, so
-  // the shared notice rules (and classic-bridge.css's rule 5 on a classic
-  // page) draw it alike, beside a control and in a dialog.
+  // the shared notice rules draw it alike, beside a control and in a
+  // dialog.
   const drawRefusal = (note, level, nodes) => {
     note.className = `notice notice-${level.tone}`;
     note.setAttribute("role", level.role);

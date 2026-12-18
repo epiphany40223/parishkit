@@ -2,11 +2,10 @@
   The help panel (#3196; UI-R-006): the family's markup, word for word as
   "Family components" in the ParishKit UI conventions draws it, run by the
   shared parishkit/help.js and drawn by parishkit/help.css; Stewardship
-  keeps no copy of either. The Admin bases draw it outside the shell, and
-  outside the classic body on a classic page, only on a page with a Help
-  control (help-control.html; the page_help tag names no topic for a page
-  whose template draws none), so focus given back always has the control
-  to go to. Its base is the help centre's address, under which every
+  keeps no copy of either. The Admin base draws it outside the shell, only on a
+  page with a Help control (help-control.html; the page_help tag names no topic
+  for a page whose template draws none), so focus given back always has the
+  control to go to. Its base is the help centre's address, under which every
   topic's lies; the panel reads a topic there with the region header the
   topic's view answers with the topic alone (help_views.help_topic).
 {% endcomment %}{% url 'admin:help' as help_centre %}<aside class="help-panel" id="help-panel" aria-labelledby="help-panel-heading" data-help-panel data-help-base="{{ help_centre }}" hidden>

@@ -498,14 +498,14 @@ def test_doubtful_snapshot_use_writes_no_map(tmp_path, uses, reason):
 
 # The template map (#2844): a small template tree with the sanity template.
 TEMPLATES = "src/parishkit/stewardship/accounts/templates/stewardship"
-ADMIN = f"{TEMPLATES}/admin-base.html"
+ADMIN = f"{TEMPLATES}/admin-page.html"
 PAGE = f"{TEMPLATES}/page.html"
 PART = f"{TEMPLATES}/components/part.html"
 UNUSED = f"{TEMPLATES}/unused.html"
 TEMPLATE_TEXT = {
     ADMIN: "{% block body %}{% endblock %}",
     PAGE: (
-        '{% extends "stewardship/admin-base.html" %}{% block body %}'
+        '{% extends "stewardship/admin-page.html" %}{% block body %}'
         "{% include 'stewardship/components/part.html' with x=1 %}"
         '{% include tab.template %}{% include "account/elsewhere.html" %}'
         "{% endblock %}"
@@ -619,7 +619,7 @@ def test_template_links_ignore_commented_out_tags(tmp_path):
         "{% endcomment %}"
     )
     (root / PAGE).write_text(
-        '{% comment %}x{% endcomment %}{% extends "stewardship/admin-base.html" %}'
+        '{% comment %}x{% endcomment %}{% extends "stewardship/admin-page.html" %}'
     )
     (root / PART).write_text('{#\n{% include "stewardship/page.html" %}\n#}')
     assert qs.template_links(root, known) == {PAGE: [ADMIN], PART: [PAGE]}
@@ -4285,7 +4285,7 @@ def test_workflow_keeps_the_shadow_report_and_checks_misses():
 
 
 # The template rule (#2844 step 2, shadow only): a checkout with a page that
-# extends admin-base and includes a component, a view rendering the page,
+# extends admin-page and includes a component, a view rendering the page,
 # and a database test naming the component.
 VIEW = "src/parishkit/stewardship/accounts/page_views.py"
 NEW = f"{TEMPLATES}/new.html"
@@ -4294,7 +4294,7 @@ NAMES_TEST = f"{DB}/test_names.py"
 TEMPLATE_FILES = {
     ADMIN: "{% block body %}{% endblock %}",
     PAGE: (
-        '{% extends "stewardship/admin-base.html" %}'
+        '{% extends "stewardship/admin-page.html" %}'
         '{% block body %}{% include "stewardship/components/part.html" %}'
         "{% endblock %}"
     ),

@@ -62,16 +62,6 @@ FILE_TOKEN_BLOCKS = {
     # The content editor's writing area, white in both schemes, as the email
     # or page is read (#3268; values checked by test_content_editor.py).
     "content-editor-v1.css": {":root"},
-    "classic-bridge.css": {
-        BRIDGE,
-        f"{BRIDGE} .classic-body",
-        f'{BRIDGE}[data-theme="dark"]',
-        f'{BRIDGE}[data-theme="dark"] .classic-body',
-        # A family notice (the irreversible caution, UI-R-024; a refusal,
-        # #3100) keeps the family's line in a classic body.
-        f"{BRIDGE} .classic-body .notice:has(> .notice-body)",
-        f'{BRIDGE}[data-theme="dark"] .classic-body .notice:has(> .notice-body)',
-    },
 }
 # The select arrow and its dark twin draw in their scheme's ink
 # (test_design_tokens.py checks which).
@@ -243,7 +233,7 @@ def test_a_files_own_token_blocks_are_its_own():
     even there it names a colour only in a token (#2615)."""
     css = ":root { --accent: light-dark(#115e56, #5cc0b2); }"
     assert stylesheet_literals(css, "stewardship-accent.css") == ({"token": 1}, [])
-    for name in ("stewardship-admin.css", "classic-bridge.css"):
+    for name in ("stewardship-admin.css", "chart-v1.css"):
         assert stylesheet_literals(css, name)[1]
     css = ":root { color: #115e56; }"
     assert stylesheet_literals(css, "stewardship-accent.css")[1]

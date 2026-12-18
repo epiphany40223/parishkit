@@ -135,7 +135,7 @@ def test_every_page_in_the_site_layout_ends_with_the_footer(client):
         # The before-setup Family page (503) is in the site layout too.
         _html(client.get("/")),
         render_to_string("stewardship/hosted-file-unavailable.html", {}),
-        render_to_string("stewardship/admin-base.html", {}),
+        render_to_string("stewardship/admin-page.html", {}),
     ]
     for html in pages:
         footer = html[html.index('<footer class="site-footer">') :]

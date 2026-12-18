@@ -18,7 +18,7 @@ import pytest
 from .comparison_components import DAY_5, PAGE
 from .test_charts import assert_clean, watch
 from .test_components import axe_violations
-from .test_dark_scheme import DARK_BRIDGED, rgb
+from .test_dark_scheme import DARK_ADMIN, rgb
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
@@ -167,11 +167,11 @@ def test_dark_mode_draws_the_page_and_its_charts_dark(
     heading = page.locator("#comparison-families-heading")
     panel = heading.locator("xpath=ancestor::section[1]")
     assert panel.evaluate("e => getComputedStyle(e).backgroundColor") == rgb(
-        DARK_BRIDGED["paper"]
+        DARK_ADMIN["paper"]
     )
     # The axis labels use the dark scheme's muted ink.
     label = page.locator("[data-chart-view] svg g.role-axis-label text").first
-    assert label.evaluate("e => e.getAttribute('fill')") == DARK_BRIDGED["muted"]
+    assert label.evaluate("e => e.getAttribute('fill')") == DARK_ADMIN["muted"]
     assert axe_violations(page, axe_source) == []
 
 

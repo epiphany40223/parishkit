@@ -155,7 +155,7 @@ def test_no_about_panel_is_drawn_from_a_nested_template():
     includes, so a panel in a partial (components/, widgets/, or a top-level
     one a page includes) would give its page both forms unseen: every panel
     stays in a page's own template, one that extends an Admin base."""
-    page = re.compile(r"\A{% extends [^%]*'stewardship/admin-(base|page)\.html")
+    page = re.compile(r"\A{% extends [^%]*'stewardship/admin-page\.html")
     partial = [
         name
         for name in ALL_ADMIN_TEMPLATES
@@ -181,58 +181,6 @@ def test_only_the_help_panel_carries_data_help_topic():
     assert panel.count("data-help-topic") == 1
 
 
-# A classic page: one on admin-base.html, in any form, a dynamic extends
-# (as error.html's and availability.html's were until #3076) included.
-CLASSIC_BASE = re.compile(r"\A{% extends [^%]*'stewardship/admin-base\.html")
-HELP_CONTROL = '</h1>{% include "stewardship/help-control.html" %}'
-
-
-def test_the_classic_pages_are_found_in_every_form_of_extends():
-    """So the test below cannot pass by reading too few pages."""
-    classic = [
-        name
-        for name in ADMIN_TEMPLATES
-        if CLASSIC_BASE.match((TEMPLATES / name).read_text(encoding="utf-8"))
-    ]
-    # Converted, whichever base their extends picks: the error pages
-    # (#3076) and the Parish settings pages (#3072). Which classic pages
-    # are left depends on the order the conversion slices merge, so the
-    # check below (both ways of finding them agree) is what keeps this
-    # from passing by reading too few pages.
-    assert not {"error.html", "availability.html", "parish-settings.html"} & set(
-        classic
-    )
-    # Any template naming the classic base in an extends, anywhere.
-    extending = [
-        name
-        for name in ALL_ADMIN_TEMPLATES
-        if re.search(
-            r"{% extends [^%]*admin-base\.html",
-            (TEMPLATES / name).read_text(encoding="utf-8"),
-        )
-    ]
-    assert extending == classic
-
-
-def test_every_classic_page_without_a_panel_draws_its_control_by_its_heading():
-    """A converted page's control comes from its base's help slot; a classic
-    page draws it itself, directly after its h1 (after each h1, on a page
-    whose branches draw different ones), once it has no About panel. The
-    setup wizard's pages, outside the page registry, were left out until
-    they converted (#3075)."""
-    missing, both = [], []
-    for name in ADMIN_TEMPLATES:
-        text = (TEMPLATES / name).read_text(encoding="utf-8")
-        if not CLASSIC_BASE.match(text):
-            continue
-        if ABOUT_PANEL.search(text):
-            if "help-control.html" in text:
-                both.append(name)
-        elif not 1 <= text.count(HELP_CONTROL) == text.count("</h1>"):
-            missing.append(name)
-    assert missing == [] and both == []
-
-
 def chrome(address="/admin/help/users/"):
     """The least of a signed-in chrome that draws the shell and the help."""
     now = datetime(2054, 10, 1, tzinfo=UTC)
@@ -256,73 +204,47 @@ def drawn(base, content, admin_chrome):
     return engines["django"].from_string(source).render(context)
 
 
-CLASSIC_HEADING = '<h1>Users</h1>{% include "stewardship/help-control.html" %}'
-
-
-@pytest.mark.parametrize(
-    "base,content",
-    [("admin-page.html", "<p>Data.</p>"), ("admin-base.html", CLASSIC_HEADING)],
-    ids=["converted", "classic"],
-)
-def test_a_page_with_a_topic_draws_the_control_and_the_shared_panel(base, content):
+def test_a_page_with_a_topic_draws_the_control_and_the_shared_panel():
     """The family's markup (contract_problems) and its two shared files."""
-    html = drawn(base, content, chrome())
+    html = drawn("admin-page.html", "<p>Data.</p>", chrome())
     assert help_panel.contract_problems(html) == []
     assert html.count('data-help-toggle="/admin/help/users/"') == 1
     assert 'data-help-base="/admin/help/"' in html
     assert html.count('<a href="/admin/help/users/" data-help-full') == 2
     assert html.count("/static/parishkit/help.js") == 1
-    if base == "admin-page.html":
-        assert html.count("/static/parishkit/help.css") == 1
-        # On the heading's line, in the help slot.
-        slot = html.split('<div class="help-slot">', 1)[1].split("</div>", 1)[0]
-        assert "data-help-toggle" in slot
-    else:
-        # The bridge layers help.css; the panel stands outside the body.
-        assert "/static/parishkit/help.css" not in html
-        body = html.split('<div class="classic-body">', 1)[1]
-        assert "data-help-toggle" in body.split("</h1>", 1)[1][:600]
+    assert html.count("/static/parishkit/help.css") == 1
+    # On the heading's line, in the help slot.
+    slot = html.split('<div class="help-slot">', 1)[1].split("</div>", 1)[0]
+    assert "data-help-toggle" in slot
     # The panel stands outside the shell, after it.
     assert html.index('class="shell') < html.index("data-help-panel")
 
 
-@pytest.mark.parametrize(
-    "base,content",
-    [
-        ("admin-page.html", "<p>Data.</p>"),
-        ("admin-base.html", CLASSIC_HEADING),
-    ],
-    ids=["converted", "classic"],
-)
 @pytest.mark.parametrize("why", ["about-panel", "no-topic", "signed-out"])
-def test_a_page_with_an_about_panel_or_no_topic_draws_neither(base, content, why):
+def test_a_page_with_an_about_panel_or_no_topic_draws_neither(why):
     """No page has both forms (Stewardship UI spec, "Help"): a page that
     still draws its About panel keeps it alone until its batch retires it.
     Nor is either drawn without a topic the reader reads, or signed out."""
     admin_chrome = chrome(None if why == "no-topic" else "/admin/help/users/")
+    content = "<p>Data.</p>"
     if why == "about-panel":
         content += '{% aboutpage "users" %}<p>About.</p>{% endaboutpage %}'
-    html = drawn(base, content, None if why == "signed-out" else admin_chrome)
+    html = drawn(
+        "admin-page.html", content, None if why == "signed-out" else admin_chrome
+    )
     for marker in ("data-help-toggle", "data-help-panel", "parishkit/help."):
         assert marker not in html
     if why == "about-panel":
         assert "About this page" in html
 
 
-@pytest.mark.parametrize(
-    "base,content",
-    [
-        ("admin-base.html", "<h1>Users</h1>"),
-        # A converted page that replaces its base's help slot.
-        ("admin-page.html", "{% endblock %}{% block help_control %}"),
-    ],
-    ids=["classic", "converted"],
-)
-def test_a_page_that_draws_no_control_gets_no_panel(base, content):
+def test_a_page_that_draws_no_control_gets_no_panel():
     """The panel is never drawn without a Help control to give focus back
     to (UI-R-006): the page_help tag names no topic for a page whose
-    template draws none, so its base draws neither the panel nor help.js."""
-    html = drawn(base, content, chrome())
+    template draws none (here one that replaces its base's help slot), so
+    its base draws neither the panel nor help.js."""
+    content = "{% endblock %}{% block help_control %}"
+    html = drawn("admin-page.html", content, chrome())
     for marker in ("data-help-toggle", "data-help-panel", "parishkit/help."):
         assert marker not in html
 
@@ -553,17 +475,12 @@ def test_every_topics_greyed_links_keep_the_panels_contract(slug):
     assert not own & set(greyed)
 
 
-@pytest.mark.parametrize(
-    "base,content",
-    [("admin-page.html", ""), ("admin-base.html", CLASSIC_HEADING)],
-    ids=["converted", "classic"],
-)
-def test_the_open_panels_ids_are_apart_from_the_pages_own(base, content):
+def test_the_open_panels_ids_are_apart_from_the_pages_own():
     """A page with its own greyed link to the same page, and the topic moved
     into its panel: no id is doubled, so each control names its own tip."""
     menu = downloaded(False)
-    content += '<p>{% menu_link "ministries" "Ministries" %}</p>'
-    page = drawn(base, content, chrome() | menu)
+    content = '<p>{% menu_link "ministries" "Ministries" %}</p>'
+    page = drawn("admin-page.html", content, chrome() | menu)
     topic = panel_topic("users", menu).content.decode()
     (own,), (inside,) = GREYED.findall(page), GREYED.findall(topic)
     assert own[0] == "ministries-link-tip" != inside[0]

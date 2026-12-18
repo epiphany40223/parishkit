@@ -323,10 +323,6 @@ NOT_ADMIN_HELP = (
     # The setup wizard, which is no Admin page (admin_navigation.NON_PAGES)
     # and explains each step on the step; integrations covers its mail test.
     "setup*.html",
-    # The classic Admin base: since the report pages converted (#3072) only
-    # the setup wizard's steps extend it, and those are no Admin page. Its
-    # deletion (#3076) removes this line with it.
-    "admin-base.html",
     # Shared parts that template tags and form widgets draw on many pages.
     "components/clamped-value.html",
     "components/export-actions.html",

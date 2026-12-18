@@ -2488,7 +2488,6 @@ def component_responses():
         ("admin-gate-v1.js", "application/javascript"),
         ("admin-menu-v1.js", "application/javascript"),
         ("admin-menu-state-v1.js", "application/javascript"),
-        ("classic-bridge.css", "text/css"),
         ("remember-open-v1.js", "application/javascript"),
         ("home-start-v1.js", "application/javascript"),
         ("find-family-v1.js", "application/javascript"),
@@ -2518,7 +2517,6 @@ def component_responses():
         ("help-centre-v1.js", "application/javascript"),
         ("share-options-v1.js", "application/javascript"),
         ("share-preview-v1.js", "application/javascript"),
-        ("stepper-v1.css", "text/css"),
         ("select-arrow-v1.svg", "image/svg+xml"),
         ("select-arrow-dark-v1.svg", "image/svg+xml"),
         ("chart-v1.js", "application/javascript"),
@@ -2552,7 +2550,7 @@ def component_responses():
         ("pinned-actions.css", "text/css"),
         ("pinned-actions.js", "application/javascript"),
         # The shared help panel, which an Admin page with a Help control
-        # loads (#3196), and the classic bridge imports.
+        # loads (#3196).
         ("help.css", "text/css"),
         ("help.js", "application/javascript"),
         # Drag to reorder, which Share options loads (#2995, UI-R-019).
@@ -2763,10 +2761,11 @@ def component_origin(component_responses):
 
 # Every axe.run skips axe's stylesheet preload. The preload reads an
 # @import's address as written and resolves it against the page, not the
-# sheet that imports it, so on a classic Admin page (classic-bridge.css
-# imports the family layer and the shell, #2662) it fetches addresses that
-# answer 404 and injects an inline <style> that the CSP refuses: errors the
-# tests' error checks would blame on the page. Two axe rules use the
+# sheet that imports it, so on a page whose sheet imports another (the
+# classic Admin pages' bridge did, #2662, until #3076; no sheet does now)
+# it fetches addresses that answer 404, and it injects an inline <style>
+# that the CSP refuses: errors the tests' error checks would blame on the
+# page. Two axe rules use the
 # preload: css-orientation-lock (the CSSOM) and no-autoplay-audio (media).
 # The first is experimental, so it never runs under the tests' tags, and the
 # app has no audio or video, so turning the preload off loses no rule the

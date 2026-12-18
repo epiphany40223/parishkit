@@ -9,8 +9,9 @@
  * (admin-page.html, stewardship-parts.css). Tokens only.
  *
  * Behaviour and layout rules carried over from the classic sheets
- * (ui-v1.css, stepper-v1.css) are unchanged: the overview fits a laptop
- * window, the two choices are one size, the wizard's rows keep their place
+ * (ui-v1.css and the retired stepper-v1.css, #3076) are unchanged: the
+ * overview fits a laptop window, the two choices are one size, the wizard's
+ * rows keep their place
  * on every page and the bottom one is pinned, and nothing moves on hover or
  * focus (UI-R-011). Specification: the admin portal spec, "A Ministry
  * leader's My review work", and the review pipeline spec, "Role views" and

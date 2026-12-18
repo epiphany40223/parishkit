@@ -39,8 +39,8 @@ SOURCE = Path(__file__).parents[2] / "src/parishkit/stewardship"
 # Two-option menus an Admin template may still draw, each with its reason.
 # Keep empty unless a reason is recorded here.
 TWO_OPTION_SELECTS = {}
-# A Family portal page extends the portal base directly; Admin pages extend
-# admin-base. The rule covers Admin pages only.
+# A page on the ungated base.html is not an Admin page; Admin pages extend
+# admin-page.html. The rule covers Admin pages only.
 FAMILY_PAGE = re.compile(r"\{%\s*extends\s+['\"]stewardship/base\.html['\"]")
 # A <select> and its body, and an <option> tag inside it.
 SELECT = re.compile(r"<select\b([^>]*)>(.*?)</select>", re.S)

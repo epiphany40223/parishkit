@@ -232,13 +232,13 @@ def test_a_tip_in_the_wrong_place_is_named():
 
 
 def test_stewardship_loads_it_and_keeps_no_copy_of_its_own():
-    """Stewardship's pages run this toggletip (#2728): both Admin bases and
+    """Stewardship's pages run this toggletip (#2728): the Admin base and
     the Family form (#2648) load the script, and none of its own scripts
     handles a tip or names the old copy's classes, which would be a second
     implementation to keep in step."""
     root = Path(stewardship.__file__).parent
     templates = root / "accounts/templates/stewardship"
-    for base in ("admin-base.html", "admin-page.html", "family.html"):
+    for base in ("admin-page.html", "family.html"):
         text = (templates / base).read_text(encoding="utf-8")
         assert "{% static 'parishkit/toggletip.js' %}\" defer>" in text, base
     scripts = sorted((root / "accounts/static/stewardship").glob("*.js"))

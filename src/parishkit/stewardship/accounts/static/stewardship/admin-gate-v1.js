@@ -1,21 +1,19 @@
 "use strict";
 
-// The Admin portal requires JavaScript (#565). Admin pages render with a
-// js-required class on <html>, which hides the page behind a "needs
-// JavaScript" panel (ui-v1.css). This file loads in <head> without defer, so
-// removing the class here happens before the body is parsed and a browser
-// with JavaScript never shows the panel. Keep this file small, because it
-// blocks page rendering while it loads: test_admin_javascript_gate.py holds
-// it to a byte budget.
-document.documentElement.classList.remove("js-required");
+// This file loads in <head> without defer, so it runs before the body is
+// parsed. Keep it small, because it blocks page rendering while it loads:
+// test_admin_javascript_gate.py holds it to a byte budget. The Admin
+// portal's JavaScript panel is the family's (theme.js and parishkit.css,
+// UI-R-001); the classic gate this file once lifted went with the classic
+// base (#3076).
 
 // The Admin portal's light or dark scheme (#1264; ui-conventions "Colour
 // scheme"). It runs here, before the body is parsed, so a page never shows
 // in the wrong scheme first. data-theme on <html> always holds the scheme in
-// use, "light" or "dark", and ui-v1.css draws the dark tokens from it. The
-// Admin menu's Appearance choice saves an explicit choice per browser; with no
-// saved choice ("Match this device"), the operating system decides and a
-// change there applies at once. Family pages never load this file and stay
+// use, "light" or "dark", and the family layer draws the dark tokens from it.
+// The Admin menu's Appearance choice saves an explicit choice per browser;
+// with no saved choice ("Match this device"), the operating system decides and
+// a change there applies at once. Family pages never load this file and stay
 // light. Storage can be unavailable (a private window, blocked site data),
 // so every access is guarded; a choice then lasts only for this page.
 (() => {

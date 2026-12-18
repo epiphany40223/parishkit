@@ -2,9 +2,9 @@
 
 Every chart page draws its charts' background, axes, gridlines, labels,
 legend, marks and tooltip in the tokens of the page's scheme: the light
-values of ``CHART_COLORS`` and of the page tokens as the bridge gives them
-to a classic page (``classic-bridge.css``, #2662) in light, and their dark
-values in dark (ui-conventions "Colour scheme"). A change of scheme on an open
+values of ``CHART_COLORS`` and of the page tokens as the family's tokens
+draw them (``test_dark_scheme.ADMIN``) in light, and their dark values in
+dark (ui-conventions "Colour scheme"). A change of scheme on an open
 page redraws each chart in place, with no reload, no page error and no
 layout shift, and a page printed from dark prints its charts light. The
 token values and their contrast are unit-tested in
@@ -20,7 +20,7 @@ from parishkit.stewardship.web.design_tokens import (
 )
 
 from .test_charts import assert_clean, watch
-from .test_dark_scheme import BRIDGED, DARK_BRIDGED, choose, rgb
+from .test_dark_scheme import ADMIN, DARK_ADMIN, choose, rgb
 from .waits import eventually
 
 pytestmark = pytest.mark.parametrize(
@@ -39,8 +39,8 @@ PAGES = (
     "/daily-digest-comparison",
 )
 SCHEMES = {
-    "light": BRIDGED | CHART_COLORS,
-    "dark": DARK_BRIDGED | DARK_CHART_COLORS,
+    "light": ADMIN | CHART_COLORS,
+    "dark": DARK_ADMIN | DARK_CHART_COLORS,
 }
 # Every chart that can be drawn is drawn: none is waiting outside a closed
 # disclosure, and none is still drawing.
@@ -179,7 +179,7 @@ def print_and_return(page):
     """Emulate the print medium, check the charts are light, then go back
     to the screen."""
     page.emulate_media(media="print")
-    eventually(page, BACKGROUNDS_ARE, arg=rgb(BRIDGED["paper"]))
+    eventually(page, BACKGROUNDS_ARE, arg=rgb(ADMIN["paper"]))
     assert_in_scheme(page, "light")
     # Chromium sends a resize for the print layout a moment later, and Vega
     # draws each chart again at the printed width; it must stay light.
@@ -203,7 +203,7 @@ def test_a_chart_drawn_dark_prints_light(page, component_origin, path):
     settle(page)
     assert_in_scheme(page, "dark")
     print_and_return(page)
-    eventually(page, BACKGROUNDS_ARE, arg=rgb(DARK_BRIDGED["paper"]))
+    eventually(page, BACKGROUNDS_ARE, arg=rgb(DARK_ADMIN["paper"]))
     eventually(page, f"({MISFITS})().length === 0")
     assert_in_scheme(page, "dark")
     # The events alone swap synchronously: the check runs in the same task.
@@ -212,7 +212,7 @@ def test_a_chart_drawn_dark_prints_light(page, component_origin, path):
             const svgs = [...document.querySelectorAll('[data-chart-view] svg')];
             return svgs.every((svg) =>
                 getComputedStyle(svg).backgroundColor === paper); }""",
-        rgb(BRIDGED["paper"]),
+        rgb(ADMIN["paper"]),
     )
     page.evaluate("window.dispatchEvent(new Event('afterprint'))")
     assert_in_scheme(page, "dark")
@@ -228,7 +228,7 @@ def test_a_scheme_chosen_while_printing_is_drawn_after(page, component_origin):
     page.goto(component_origin + "/charts")
     settle(page)
     page.emulate_media(media="print")
-    eventually(page, BACKGROUNDS_ARE, arg=rgb(BRIDGED["paper"]))
+    eventually(page, BACKGROUNDS_ARE, arg=rgb(ADMIN["paper"]))
     page.evaluate("document.documentElement.dataset.theme = 'light'")
     page.emulate_media(media="screen")
     eventually(page, SETTLED)

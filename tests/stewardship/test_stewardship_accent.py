@@ -144,15 +144,6 @@ def class_names(css):
     return set(re.findall(r"\.([a-zA-Z_][\w-]*)", selectors))
 
 
-def test_the_admin_sheet_names_no_classic_class():
-    """The shell can stand round a classic body: neither sheet's class rules
-    reach the other's markup, except the family's own names (#2615). The
-    shared shell's names: test_classic_bridge.py."""
-    own = class_names(read(STATIC / "stewardship-admin.css"))
-    assert {"find", "nav-todo", "decisions", "help-slot", "account-role"} <= own
-    assert own & class_names(read(STATIC / "ui-v1.css")) == set()
-
-
 # ------------------------------------------------- the shared shell (#2627)
 
 SHELL = read(FAMILY_SHEET.parent / "shell.css")

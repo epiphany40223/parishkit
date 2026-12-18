@@ -61,7 +61,6 @@ def test_static_collection_without_database_or_provider_credentials(tmp_path):
         "ui-v1.css",
         "ui-v1.js",
         "admin-gate-v1.js",
-        "classic-bridge.css",
         "stewardship-accent.css",
         "stewardship-admin.css",
         "stewardship-brand.css",

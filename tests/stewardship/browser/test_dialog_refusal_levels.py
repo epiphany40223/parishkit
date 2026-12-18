@@ -13,9 +13,8 @@ warnings; a status that can no longer be read and a change that did not
 apply are errors. A warning's words are said in the dialog's own live
 region, since the page's is inert behind it, and the notice then has no
 role, so they are said once (UI-R-025, #3360). Here too: the buttons do not
-move, nothing passes the window, axe finds nothing, a classic page's dialog
-draws the notice as a converted page's does, and the signed-out refusal has
-its icon in a region and is one notice in a dialog. Last, each refusal on
+move, nothing passes the window, axe finds nothing, and the signed-out
+refusal has its icon in a region and is one notice in a dialog. Last, each refusal on
 the pages #3360 touched is said once, counting every live region. Which
 level each gets is test_refusal_levels.py's.
 """
@@ -30,7 +29,6 @@ from .content_catalog_components import FAILED
 from .content_catalog_components import REFUSED as CATALOG
 from .family_test_components import SEND as FAMILY_TEST
 from .held_emails_components import SIGNED_OUT as HELD_SIGNED_OUT
-from .hosted_file_components import CLASSIC as FILES
 from .restore_review_components import SIGNED_OUT as RESTORE_SIGNED_OUT
 from .setup_live_components import LOAD_AGAIN
 from .system_health_components import (
@@ -54,7 +52,6 @@ from .test_refusal_levels_in_place import (
     drawn,
     refuse,
 )
-from .test_refusal_notices import read
 from .test_review_dialog import fill_new, review
 from .test_system_health import _routed as health_routed
 from .user_components import LIST_PENDING, NEW_PENDING, PENDING, REVIEW_POST
@@ -305,27 +302,6 @@ def test_a_later_refusal_takes_its_own_level(page, component_origin):
     assert page.locator(SAID).text_content() == ""
     accept.click()
     check_line(page, ERROR, WORDS[409])
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("status", [503, 409])
-def test_a_classic_pages_dialog_draws_the_notice_as_a_converted_pages(
-    page, component_origin, status, scheme
-):
-    """The same refusal in a dialog on a classic page (Hosted files' table
-    on admin-base.html, since the page converted, #3072) and a converted one
-    (Pages and emails): the same colours, line, corners, room, type and
-    icon."""
-    looks = []
-    for path, name in ((FILES, "Delete parish-map"), (CATALOG, "Delete Last call")):
-        open_page(page, component_origin, path, width=1366, scheme=scheme)
-        styled(page)
-        answer_posts(page, [status])
-        ask(page, name).click()
-        check_line(page, LEVELS[status], WORDS[status])
-        looks.append(read(page, ERROR_LINE)["look"])
-        page.unroute("**/*")
-    assert looks[0] == looks[1]
 
 
 SIGNED_OUT = {

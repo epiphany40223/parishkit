@@ -39,8 +39,8 @@ URL_TARGET = re.compile(r"href=\"{% url 'admin:(\w+)' %}\"")
 # as a link's whole href.
 URL_AS = re.compile(r"{% url 'admin:(\w+)' as (\w+) %}")
 VAR_TARGET = re.compile(r'href="{{ (\w+) }}"')
-# Either Admin base: classic (admin-base.html) or converted (admin-page.html).
-ADMIN_EXTENDS = re.compile(r"{% extends 'stewardship/admin-(?:base|page)\.html' %}")
+# The Admin base (the classic admin-base.html went with #3076).
+ADMIN_EXTENDS = re.compile(r"{% extends 'stewardship/admin-page\.html' %}")
 DATA_LINE = re.compile(r"{% block data_line %}(.*?){% endblock %}", re.S)
 MENU_TARGET = re.compile(r'{% menu_link "(\w+)"(?![^%]*\b(?:query|href)=)')
 
