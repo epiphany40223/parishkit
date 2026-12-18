@@ -60,15 +60,20 @@ class _Unsure(Exception):
 
 
 class _Budget:
-    """The characters the reader may still scan in one file (``WORK_*``)."""
+    """The characters the reader may scan in one file (``WORK_*``).
+
+    ``spent`` counts what it has scanned so far, so tests can assert the
+    work a file took rather than time it on a busy runner (#3394).
+    """
 
     def __init__(self, size):
-        self.left = WORK_PER_CHARACTER * size + WORK_FLOOR
+        self.limit = WORK_PER_CHARACTER * size + WORK_FLOOR
+        self.spent = 0
 
     def spend(self, amount):
         """Count ``amount`` characters scanned; past the budget, unsure."""
-        self.left -= amount
-        if self.left < 0:
+        self.spent += amount
+        if self.spent > self.limit:
             raise _Unsure
 
 
