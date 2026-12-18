@@ -19,6 +19,7 @@ from parishkit.stewardship.accounts.campaign_wizard import task_stages
 from parishkit.stewardship.accounts.integration_credentials import CredentialSummary
 from parishkit.stewardship.accounts.integration_forms import IntegrationForm
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.queue_wait import QueueWait
 from parishkit.stewardship.jobs.task_wording import phase_words
 from parishkit.stewardship.jobs.views import EVENT_SORTING
@@ -91,6 +92,8 @@ REFRESH = reverse("admin:source_refresh")
 REFRESH_REQUESTED = REFRESH + "?run=requested"
 # The run part-way through saving, which draws its progress bar (#3072).
 REFRESH_RUNNING = REFRESH + "?run=saving"
+# The page drawn with its Help control (#3196).
+REFRESH_HELP = "/page-help/source-refresh"
 # A bare status region holding a kept element (data-live-keep, #530): its
 # page, with a tick box and a button about "a", and the status it polls,
 # which moves on to step two and names "b". KEEP_EMPTY draws the kept
@@ -275,10 +278,10 @@ def components(context, admin):
             },
         )
 
-    def refresh_page(state=None, steps=(), *, minutes=30):
+    def refresh_page(state=None, steps=(), *, minutes=30, chrome=admin):
         """Refresh from ParishSoft with data ``minutes`` old, showing the run
         this sign-in requested in ``state`` when there is one, as the view
-        draws it from the task's own values."""
+        draws it from the task's own values, with ``chrome``."""
         run = (
             refresh_values(state, steps) | {"run_task_id": TASK_RUN} if state else page
         )
@@ -286,6 +289,7 @@ def components(context, admin):
             "stewardship/source-refresh.html",
             run
             | {
+                "admin_chrome": chrome,
                 "full_refresh": FullRefreshStatus(
                     now,
                     None,
@@ -296,7 +300,6 @@ def components(context, admin):
                 ),
                 "pending": {"running": False, "waiting": False},
                 "request_key": UUID(int=521 + minutes),
-                "lateness_minutes": 30,
             },
         )
 
@@ -419,6 +422,9 @@ def components(context, admin):
         TASK_QUEUED_PAGE: refresh_task("queued", running[:1]),
         TASK_QUEUED_STATUS: refresh_task("queued", running[:1], fragment=True),
         REFRESH: refresh_page(),
+        REFRESH_HELP: refresh_page(
+            chrome=admin | {"page_help": rendering.topic_url("refresh-from-parishsoft")}
+        ),
         REFRESH_REQUESTED: refresh_page("queued", running[:1]),
         "/live-refresh-finished": refresh_page("succeeded", finished, minutes=1),
         # Part-way through saving, with its record count and progress bar

@@ -5,13 +5,13 @@
 {% block content %}{% comment %}
 Families the form cannot open (source_form_views). A converted page (#3072,
 the Parish data pages, A6 of #2420): the family look on admin-page.html,
-which draws the heading. The About panel comes first; the rest is wrapped
-in .parishsoft-page, spaced by the page sheet stewardship-parishsoft.css.
-The table navigator, sort headings and table are the shared partials'
-(stewardship-parts.css). The URL, view, sorting, paging, audit and server
+which draws the heading, with the Help control that opens the
+families-the-form-cannot-open topic (#3196: no About panel). The page is
+wrapped in .parishsoft-page, spaced by the page sheet
+stewardship-parishsoft.css. The table navigator, sort headings and table
+are the shared partials' (stewardship-parts.css). The URL, view, sorting, paging, audit and server
 checks are as they were on the classic base.
 {% endcomment %}
-{% aboutpage "source-form" %}<p>{% translate "These Families cannot open the Family form because a Member's ParishSoft data has a value the form cannot accept, such as a birth date that is not a real date, a name that is too long, or a choice the form does not offer. Open the Family in ParishSoft and correct the named field for that Member. The value itself is never shown here. The Family can open the form after that correction and the next ParishSoft refresh. The list checks every campaign Family, including Families that have not tried the form yet, and it is up to date with the latest ParishSoft refresh. A DUID is ParishSoft's ID number for a Family or a Member; the Member DUID tells the Members apart when the Family has several. The server operator's source-form-check command lists the same Families." %}</p>{% endaboutpage %}
 <div class="parishsoft-page">{% if no_campaign %}<div id="source-form-none"><p>{% translate "There is no current campaign, so no Family can open the form yet." %}</p></div>
 {% else %}
 <div id="{{ table.anchor }}" data-table-region>

@@ -1,10 +1,12 @@
 """The browser date formatter matches the server's, for every parish style (#221)."""
 
 from datetime import date, datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import pytest
 
+from parishkit.stewardship.help import topics
 from parishkit.stewardship.web import dates
 
 pytestmark = pytest.mark.parametrize(
@@ -13,6 +15,8 @@ pytestmark = pytest.mark.parametrize(
 # The page fixture's browser zone; the server table is checked in that zone.
 ZONE = "America/Los_Angeles"
 INSTANTS = ("2027-01-05T20:04:00+00:00", "2026-07-04T07:30:00+00:00")
+# The English help topics, where System logs' help says how its times read.
+HELP = Path(topics.__file__).parent / "en"
 
 
 def browser_text(page, style, value, *, compact=False):
@@ -130,9 +134,10 @@ def test_pages_localize_with_the_body_style_and_compact_tables(page, component_o
     day, clock = cell.inner_text().split("\n")
     assert f"{day} {clock}" == precise(moment, "us_long")
     assert ":" not in day and clock.endswith(" PDT")
-    # The page's own help describes the same form (#635).
-    help_text = page.locator("body").text_content()
-    assert "followed by that zone's short name" in help_text
+    # The page's help topic describes the same form (#635; its About panel
+    # did until #3196).
+    help_text = " ".join((HELP / "system-logs.md").read_text().split())
+    assert "with the zone's short name" in help_text
     assert "offset" not in help_text
     page.evaluate(
         """() => {

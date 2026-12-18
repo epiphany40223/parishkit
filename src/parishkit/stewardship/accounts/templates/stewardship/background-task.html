@@ -1,10 +1,8 @@
-{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{# A converted page (#3074): its layout is stewardship-background.css's; the status region, its stage boxes and its progress bar, which other pages draw too, are stewardship-parts.css's. #}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{# A converted page (#3074): its layout is stewardship-background.css's; the status region, its stage boxes and its progress bar, which other pages draw too, are stewardship-parts.css's. The heading's Help control opens the background-work topic at a task's page (#3196: no About panel). #}
 {% block title %}{% translate "Background task" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-background.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Background task" %}{% endblock %}
 {% block content %}
-{% if is_refresh %}{% aboutpage "refresh-task" %}<p>{% translate "Every refresh places every ParishSoft record into a complete new copy, so the progress counts records checked, not records changed. Unchanged records are reused, not stored again. When the refresh finishes, this page also says how many records changed." %}</p>
-<p>{% translate "Refreshing changes nothing in ParishSoft and sends no mail." %}</p>{% endaboutpage %}{% endif %}
 <div class="background-page">
 <p>{{ task.name }}{% if refresh_label %}: <strong>{{ refresh_label }}</strong>{% endif %}</p>
 {# live-status-v1.js updates the status by itself while the task runs and, when it ends, re-reads the status, Retry panels, history and latest retry quietly in place (#869); the page has no Refresh link (#1586). #}

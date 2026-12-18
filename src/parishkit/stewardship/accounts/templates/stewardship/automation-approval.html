@@ -3,16 +3,12 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">{% endblock %}
 {% block heading %}{% translate "Approve an automation session" %}{% endblock %}
 {% block content %}
-{% aboutpage "automation-approval" %}
-<p>{% translate "The server operator, a script or an assistant on the server can run Admin commands as you, without this browser, once you approve a session for it here. The command line showed a user code and a link to this page; enter that code to see what was requested." %}</p>
-<p>{% translate "A full-scope session can do everything you can do in the portal, including confirming Production, returning to Testing and deleting Testing data, without asking you again, until it expires or you revoke it. A read-only session can only read status and progress. Every Administrator is told when a session is approved, and every action it takes is recorded under your name." %}</p>
-<p>{% translate "The host is the start of an identifier of the server the request came from; it is the same for every session started on that server. A code expires ten minutes after it was shown." %}</p>
-{% endaboutpage %}
 {% comment %}
   A converted page (#3073, part 2; A7 of #2420): the family look on
-  admin-page.html, which draws the heading. The About panel comes first;
-  the rest is wrapped in .users-page, laid out by the Users group's page
-  sheet stewardship-users.css. Each state is one family panel, its heading
+  admin-page.html, which draws the heading, with the Help control that
+  opens the automation-access topic at Approve a session (#3196: no About
+  panel). The page is wrapped in .users-page, laid out by the Users
+  group's page sheet stewardship-users.css. Each state is one family panel, its heading
   in the header: the approved result, the review (its warning a family
   danger notice, the request's facts a list of label and value, its fields
   family fields) and code entry. Only the look changed: every field,

@@ -57,6 +57,7 @@ NO_PANEL = {
     "/followup-item-new",
     "/followup-item-past-end",
     "/delivery-no-evidence",
+    "/source-form-none",
 } | {
     path
     for path in EMPTY_PAGES

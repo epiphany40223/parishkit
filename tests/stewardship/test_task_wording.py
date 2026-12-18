@@ -1,5 +1,6 @@
 """Background task pages say what a refresh is doing in plain words."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -88,7 +89,11 @@ def test_saving_counts_records_checked_not_changed():
     html = render(refresh_task("running", phase="staging", current=7187, total=30639))
     assert "Saving the downloaded records…" in html
     assert "7,187 of 30,639 records checked" in html
-    assert "not records changed" in html
+    # Why, the page's Help topic says (its About panel did until #3196).
+    topic = Path(__file__).parents[2] / (
+        "src/parishkit/stewardship/help/en/background-work.md"
+    )
+    assert "not records changed" in " ".join(topic.read_text().split())
 
 
 def test_a_restarted_run_says_why_and_which_attempt():

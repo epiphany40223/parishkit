@@ -3,7 +3,7 @@
  * commands' error pages on the converted Admin base, in the family look
  * (#3074, A8 of #2420; slice 4).
  *
- * Each page wraps its content after the About panel in .background-page.
+ * Each page wraps its content in .background-page.
  * The shared partials (the filter bar, the navigator, the tables, the
  * notices, and the task's status region with its stage boxes and progress
  * bar) are stewardship-parts.css's, and a state's badge is the family's.

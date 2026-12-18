@@ -5453,8 +5453,9 @@ learned once. **Shared code.**
   A cron entry on the server runs them, which the application cannot read,
   so no page shows a backup schedule or a next backup time. The
   [Backups panel](../admin-portal/spec.md#backups-panel) on System health
-  says so in System health's About this page, under Backups, which names the
-  backup runbook's nightly schedule (it does not link it). This replaces the #1129 default of showing that schedule
+  says so in System health's help topic (`system-health`, its Backups
+  section), which names the backup runbook's nightly schedule (it does not
+  link it). This replaces the #1129 default of showing that schedule
   read-only: a copy of the timing in configuration could drift from the
   cron entry and show a wrong time
   ([#1898](https://github.com/epiphany40223/parishkit/issues/1898)).

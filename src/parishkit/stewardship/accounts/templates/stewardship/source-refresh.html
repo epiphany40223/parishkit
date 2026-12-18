@@ -10,26 +10,19 @@ Parish data; the Campaign setup steps converted in A5c of #2420): the
 family look on admin-page.html, which draws the heading, the Campaign setup
 stepper while the wizard applies (stewardship-stepper.css, so the step bar
 has the family accent like every other step) and the step's action row.
-The About panel comes first; the rest is wrapped in .refresh-page, and the
-page sheet stewardship-refresh.css, linked from this page only, lays it
-out: the Load step's state as one family panel, and outside the wizard the
-data's age as a panel with Refresh now and the requested run's status
-below it. The shared partials drawn here (the stage boxes, the Background
-task's status, the full refresh status, the still-running line) keep their
+The heading's Help control opens the refresh-from-parishsoft topic (#3196:
+no About panel). The page is wrapped in .refresh-page, and the page sheet
+stewardship-refresh.css, linked from this page only, lays it out: the
+Load step's state as one family panel, and outside the wizard the data's
+age as a panel with Refresh now and the requested run's status below it.
+The shared partials drawn here (the stage boxes, the Background task's
+status, the full refresh status, the still-running line) keep their
 markup, drawn by stewardship-parts.css; the Load step's own status region
 (campaign-load-status.html) keeps its markup too, and the page sheet draws
 its reserved lines and button slot. The URL, view, forms, POST targets,
 audit, server checks, live status polling and every reserved line are as
 they were on the classic base.
 {% endcomment %}
-{% aboutpage "source-refresh" %}{% if admin_chrome.campaign_wizard.current.key == 'load' %}<p>{% translate "Loading reads the campaign's Families, Family codes and giving from ParishSoft with one full refresh. It usually takes a few minutes." %}</p>
-<p>{% translate "The boxes show each part of the load in order: not started, in progress, done or failed. While the load runs this page updates by itself, so there is nothing to press; you can also leave the page and come back, since the load goes on. Once it is done, continue to the next step. Going live needs the loaded data." %}</p>
-<p>{% translate "If the load does not finish, See what went wrong opens its Background task, and Try again starts a new load." %}</p>
-<p>{% translate "Loading changes nothing in ParishSoft and sends no mail. Once the data is loaded, the scheduled ParishSoft refreshes keep it up to date." %}</p>{% else %}<p>{% translate "A full refresh reads every Family, Member and Ministry from ParishSoft again and uses the result once it completes. It runs in the background, and this page shows its progress below the button." %}</p>
-<p>{% translate "A full refresh re-downloads everything, including Ministry rosters and giving, so it usually takes a few minutes. The progress counts every record checked; when the refresh finishes, its page also says how many records changed." %}</p>
-<p>{% blocktranslate trimmed with minutes=lateness_minutes %}“ParishSoft data as of” is when the newest data was read from ParishSoft, normally the last full refresh. “Connection” says only whether ParishSoft answers. If a scheduled full refresh is more than {{ minutes }} minutes late, Administrators are alerted.{% endblocktranslate %}</p>
-<p>{% translate "Refreshing changes nothing in ParishSoft and sends no mail. Requesting another refresh while a full refresh is waiting to run may join that run rather than adding another." %}</p>
-<p>{% translate "Re-read every Family, Member and Ministry from ParishSoft now, instead of waiting for the next scheduled refresh." %}</p>{% endif %}{% endaboutpage %}
 {% with wizard=admin_chrome.campaign_wizard %}{% with load_step=wizard.current.key %}<div class="refresh-page">{% if load_step == 'load' %}{% comment %}Load ParishSoft data, step 2 of the Campaign setup stepper (#1404 PR 5): while the stepper is drawn on this page
   (wizard.current.key "load"), the page shows exactly one state of the campaign's data, chosen on the server (wizard.load_view):
   not loaded (the full refresh's stage boxes all waiting, and Load the campaign's ParishSoft data), loading (the boxes follow the run,

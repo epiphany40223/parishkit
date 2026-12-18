@@ -9,9 +9,12 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts.source_form_views import SORTING
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.web.tables import paginate
 
 PATH = reverse("admin:source_form")
+# The list drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/source-form"
 ROWS = 30
 
 
@@ -28,7 +31,7 @@ def components(context, admin):
         for index in range(ROWS)
     ]
 
-    def page(paging, rows=rows, no_campaign=False):
+    def page(paging, rows=rows, no_campaign=False, chrome=admin):
         """Render the list with ``paging``'s table choices, or with no
         current campaign if ``no_campaign``."""
         table = paginate(rows, paging, sorting=SORTING)
@@ -38,7 +41,7 @@ def components(context, admin):
                 "stewardship/source-form.html",
                 context
                 | {
-                    "admin_chrome": admin,
+                    "admin_chrome": chrome,
                     "table": table,
                     "rows": rows,
                     "families": len(rows),
@@ -51,8 +54,10 @@ def components(context, admin):
     first, served = page({"size": "25"})
     _, second = page({"size": "25", "page": "2"})
     _, reversed_ = page({"size": "25", "sort": "-family"})
+    helped = admin | {"page_help": rendering.topic_url("families-the-form-cannot-open")}
     return {
         PATH: served,
+        HELP_PAGE: page({"size": "25"}, chrome=helped)[1],
         f"{PATH}?{first.next_query}": second,
         # The Family heading's own address: Z-A, since A-Z is the default.
         f"{PATH}?{first.heading_query('family')}": reversed_,

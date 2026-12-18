@@ -346,17 +346,12 @@ ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read
 # topics. The panel's code goes with the last entry.
 STILL_DRAW_ABOUT = {
     "artwork-settings.html",
-    "automation-access.html",
-    "automation-approval.html",
-    "background-task.html",
-    "background.html",
     "backup-key.html",
     "branding-settings.html",
     "campaign-create.html",
     "campaign-settings.html",
     "content-catalog.html",
     "content-settings.html",
-    "data-to-fix.html",
     "family-portal-maintenance.html",
     "go-live-check.html",
     "go-live-confirm.html",
@@ -365,7 +360,6 @@ STILL_DRAW_ABOUT = {
     "hosted-files.html",
     "integration-settings.html",
     "integrations.html",
-    "logs.html",
     "ministries.html",
     "past-campaigns.html",
     "production-progress.html",
@@ -383,10 +377,6 @@ STILL_DRAW_ABOUT = {
     "setup-source.html",
     "setup-step.html",
     "setup.html",
-    "source-form.html",
-    "source-refresh.html",
-    "system-health.html",
-    "update-parishsoft.html",
 }
 
 

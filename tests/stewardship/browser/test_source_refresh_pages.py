@@ -5,8 +5,9 @@ setup wizard (its Load ParishSoft data step) and outside it (the
 stand-alone full refresh). Each state here loads no ui-v1.css or
 stepper-v1.css, fits 1366 and 320 px with no sideways page scroll (the
 UI conventions' "Product facts": every page works at 320 px), passes axe
-in light and dark (UI-A-002), and keeps the heading the base draws with
-its About panel first after it. Inside the wizard the
+in light and dark (UI-A-002), and keeps the heading the base draws, with
+no About panel after it (its help is the Help control's topic, #3196).
+Inside the wizard the
 step bar is drawn by stewardship-stepper.css with the family accent, the
 same colours as on the other converted step pages (the Administrator's
 report: it was gold here and green everywhere else), and the action row's
@@ -102,7 +103,7 @@ EXPECTED = {
     "sideways": False,
     "past": [],
     "heading": "Refresh from ParishSoft",
-    "about": True,
+    "about": False,
     "primaryAtEnd": True,
     "shownGhosts": [],
 }
@@ -138,7 +139,7 @@ def test_the_refresh_page_fits_and_passes_axe_on_the_family_base(
     """The 320 px fit (the UI conventions' "Product facts") and UI-A-002 on
     the converted base, inside the wizard and outside it: no classic sheet,
     no sideways scroll, nothing past the page column, no axe violation, the
-    base's heading with the About panel right after it, one step bar inside
+    base's heading with no About panel after it, one step bar inside
     the wizard and none outside, the stepper's primary at the action row's
     end (UI-R-040), and inside the wizard the reserving copies present but
     invisible, aria-hidden and unfocusable (UI-R-011)."""

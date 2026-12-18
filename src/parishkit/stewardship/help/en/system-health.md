@@ -22,15 +22,15 @@ covers:
 The line at the top says whether everything is working. Each area below is a
 tile with its state, Working, Warning or Error, and a one-line summary. Tiles
 that need attention are open, and the page never opens or closes one by
-itself.
+itself. Open or close any tile to see its details; the tiles keep their order.
 
 The page updates every 10 seconds, and every 30 seconds after the first hour.
 Families the form cannot open and Pages and emails to re-save are checked
 about every 5 minutes.
 
 After three failed checks in a row, the line and every tile say Not current,
-with what was last known, until a check works again. Watching the page doesn't
-extend your sign-in.
+with what was last known, and the page keeps trying until a check works
+again. Watching the page doesn't extend your sign-in.
 
 ## Mail {#mail}
 
@@ -39,6 +39,11 @@ Deliberate waits keep the tile Working: an Administrator's pause, this
 server's daily limit, Gmail's sending limit, preparation held while a campaign
 change is applied, retries after a temporary refusal, and, in Testing, Family
 links that a full ParishSoft refresh has not made yet.
+
+The tile's summary names the first wait that holds. When Gmail refuses mail at
+its own limit, sending waits until the time shown. After a mail outage,
+sending pauses for a while, then tries again by itself. An email a mail server
+refused for now is tried again by itself at the time shown.
 
 A pause after a mail outage is a Warning. A halted or stopped mail sender, an
 unavailable email provider, or a refused address that could not be set aside
@@ -49,19 +54,23 @@ Google's relay allows, and keeps 200 for receipts, reports and alerts. So
 Family invitations and reminders stop at 9,550 and continue by themselves as
 the count falls.
 
-The two mail senders share one line while they are in the same state. Halted
+The server runs two mail senders by default, on one line while they are in
+the same state. Running means sending, or ready with nothing due. Halted
 means a fault that waiting can't fix, such as a mail password that no longer
 works, or an SMTP relay rule that doesn't allow this server.
 
 Once it is fixed, **Clear the halt** starts sending again, after a mailbox
-check passes and every email that may have arrived is settled. Not running
-means a sender has not reported for more than three minutes.
+check passes and every email that may have arrived is settled. Restarting the
+mail sender on the server clears it too. Not running means a sender has not
+reported for more than three minutes.
 
 ## ParishSoft refresh {#refresh}
 
-The summary says how current the data is (“Data as of”) and whether ParishSoft
-answers, or why refreshes are waiting. Daytime full refreshes wait while
-Family emails are being sent.
+A [full refresh](help:refresh-from-parishsoft) re-reads everything from
+ParishSoft. The summary says how current the data is (“Data as of” is when
+the newest data was read) and whether ParishSoft answers, or why refreshes are
+waiting. Daytime full refreshes wait while Family emails are being sent, and
+run when the send ends.
 
 A refresh that would remove too many Families, Members or email addresses at
 once is refused, and the data is kept. Every later refresh is refused too,
@@ -70,15 +79,20 @@ until the drop is fixed in ParishSoft or accepted.
 After a check in ParishSoft, **Accept this change once**, under the refused
 counts, lets the next full refresh through if no count falls further. A
 refusal can be accepted only once, and one that found no Families or no
-Members never.
+Members never. The server operator can still accept one from the server in an
+emergency.
 
 ## Backups {#backups}
 
 In Production, [off-site copies](help:off-site-backups) that are not set up
-are a Warning. The page sees only finished backups: a failed scheduled backup
-leaves no record, so the page can only say that none has finished since a
-given time. The schedule is set on the server, so there is no “next backup”
-time.
+are a Warning, since every backup then stays on this server; in Testing the
+summary only says so.
+
+The page sees only finished backups. A failed scheduled backup leaves no
+record, and neither does a copy made outside this application, so the page
+can only say that none has finished since a given time. The schedule is set
+on the server, so there is no “next backup” time; the backup runbook
+describes the nightly schedule.
 
 A backup refused because the server has no usable
 [backup encryption key](help:backup-encryption-key) is an Error: no backup is
@@ -88,28 +102,36 @@ Warning until someone checks it.
 
 **Take a backup now** asks the server, which checks for requests every five
 minutes and waits for a Family email send to finish. A request not picked up
-within 30 minutes never runs.
+within 30 minutes never runs. A backup follows the usual retention rules, and
+adds to the server's disk use until they remove it.
 
 ## Debug logging {#debug}
 
 Debug logs can hold Families' personal information, so debug logging on in
-Production is a Warning. **Turn off debug logging**, offered while a service
-logs in debug form, sets a switch every service reads within about a minute,
-without restarting. Lines already written stay.
+Production is a Warning: nothing stops working, but turn it off. In Testing it
+may be on on purpose, and the tile stays Working.
+
+**Turn off debug logging**, offered while a service logs in debug form, sets a
+switch every service reads within about a minute, without restarting. Lines
+already written stay, and so do lines a service writes as it starts, before it
+first reads the switch.
 
 Only the server operator can clear the switch, offline, with `pk-stewardship
-debug-off-clear`; in Testing, **Allow debug logging again** clears it too.
+debug-off-clear`, or remove the setting for good by recreating the services
+without it. In Testing, **Allow debug logging again** clears the switch too.
 
 ## The other tiles {#other}
 
 - Families the form cannot open: see [its
   topic](help:families-the-form-cannot-open).
 - Pages and emails to re-save: a page or email saved earlier keeps markup that
-  sending now removes. Re-save it to store what Families receive. An
-  invitation or reminder whose Family code or link is only in that markup
-  can't be sent until it is fixed.
+  sending now removes. It still sends, cleaned; re-save it to store what
+  Families receive. An invitation or reminder whose
+  Family code or link is only in that markup can't be sent: going live waits
+  for it, and a live campaign refuses its sends.
 - Version and services: each service's version and last start. Different
-  versions usually mean an upgrade did not finish. A Family whose submit
+  versions usually mean an upgrade did not finish. A service removed from the
+  server is listed as not running for up to a day. A Family whose submit
   failed shows here too: see below.
 
 ## A Family could not submit {#submit-failed}
@@ -138,3 +160,9 @@ response is saved. Version and services says so.
    takes only Members in ParishSoft.
 4. Report the problem to the server operator, then acknowledge it. It doesn't end
    when the Family submits again.
+
+## Related {#related}
+
+- [For Administrators: keep the system running](help:for-administrators#system)
+- [During the campaign: when something looks wrong](help:during-the-campaign#wrong)
+- [Questions for IT staff](help:questions-for-it-staff)

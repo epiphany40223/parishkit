@@ -3,14 +3,9 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">{% endblock %}
 {% block heading %}{% translate "Automation access" %}{% endblock %}
 {% block content %}
-{% aboutpage "automation-access" %}
-<p>{% translate "An automation session lets the server's command line act as the Administrator who approved it, until it expires or is revoked. Revoke a session as soon as its task is done; it stops working at its next command." %}</p>
-<p>{% translate "Each live session has Revoke in its Actions column. Revoke asks first, then moves the session out of the live list; a revoked session can't be used again." %}</p>
-<p>{% translate "Every live session of any Administrator is listed first, and any Administrator may revoke one; revoke at once any session nobody recognizes. Tick “Include ended sessions” to also list your own sessions that ended in the last 30 days." %}</p>
-<p>{% translate "Choose a column heading to sort a table by it; choose it again to reverse the order." %}</p>
-<p>{% translate "The host is the start of an identifier of the server a session was started on; a session used from another server is ended." %}</p>
-{% endaboutpage %}
 {% comment %}
+  The heading's Help control opens the automation-access topic (#3196: no
+  About panel).
   #621: live sessions come first; this Administrator's ended sessions only on
   request. The box's form[data-in-place] GET (ui-v1.js submits it when the
   box changes) and every sort heading refresh both table regions in place

@@ -38,6 +38,7 @@ from .system_health_components import (
     DEBUG_STATUS,
     DEBUG_TILE,
     HEALTHY,
+    HELP_PAGE,
     MAIL,
     PAGE,
     RECHECK,
@@ -243,8 +244,8 @@ def test_health_pages_are_accessible_at_phone_and_desktop_widths(
             assert line == "All working"
         else:
             assert line == "4 errors and 1 warning"
-        # The help is there, closed until asked for.
-        assert page.locator("details.about-page").get_attribute("open") is None
+        # Its help is the Help control's topic, not a panel (#3196).
+        assert page.locator("details.about-page").count() == 0
 
 
 def test_each_tile_shows_its_state_as_a_word_an_icon_and_a_colour(
@@ -609,7 +610,7 @@ def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
     """Focus outside the tiles stays put; a wide table in an open tile keeps
     its sideways offset when the poll replaces the tile's details."""
     page.set_viewport_size({"width": 320, "height": 900})
-    page.goto(component_origin + PAGE)
+    page.goto(component_origin + HELP_PAGE)
     # Make the Services table wider than the phone, as a long one would be.
     # Through the CSS object model: the page's CSP refuses inline styles.
     # At the sheet's end, after any @import rule, before which none may go.
@@ -621,9 +622,8 @@ def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
     table = page.locator("#health-version-details .table-scroll")
     assert table.evaluate("(node) => node.scrollWidth > node.clientWidth")
     table.evaluate("(node) => { node.scrollLeft = 40; }")
-    # The page's "About this page" disclosure, outside the tiles and the
-    # polled region.
-    outside = page.locator("summary", has_text="About this page")
+    # The heading's Help control, outside the tiles and the polled region.
+    outside = page.locator("[data-help-toggle]")
     outside.focus()
     _away(page)
     poll()

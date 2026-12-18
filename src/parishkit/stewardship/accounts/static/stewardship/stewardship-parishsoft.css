@@ -5,10 +5,10 @@
  * ParishSoft, the other ParishSoft page, has its own sheet
  * (stewardship-refresh.css, #3071).
  *
- * Each page wraps its content after the About panel in .parishsoft-page,
- * and every rule here is held to it, so nothing reaches another converted
- * page. What waits on Update ParishSoft is a panel; Check ParishSoft and
- * its reserved reason line follow, then the check's status panel and the
+ * Each page wraps its content in .parishsoft-page, and every rule here is
+ * held to it, so nothing reaches another converted page. What waits on
+ * Update ParishSoft is a panel; Check ParishSoft and its reserved reason
+ * line follow, then the check's status panel and the
  * newest check with its table. The shared partials (the Background task's
  * status, the table navigator, sort headings, tables, the review dialog
  * and its outcome line, the family notices) are stewardship-parts.css's.

@@ -4,9 +4,10 @@ A8 of #2420, slice 2: the dashboard stands on admin-page.html in the family
 look. Each state here, with every tile open, loads no ui-v1.css, fits 1366
 and 320 px with no sideways page scroll (the UI conventions' "Product facts";
 a wide table scrolls inside its own region, UI-R-030), passes axe in light
-and dark (UI-A-002), and keeps the heading the base draws with its About
-panel first after it. Every problem has its own level's icon beside its
-sentence, and each tile its level's look (UI-R-022). The page's behaviour is
+and dark (UI-A-002), and keeps the heading the base draws, with no About
+panel after it (its help is the Help control's topic, #3196). Every problem
+has its own level's icon beside its sentence, and each tile its level's look
+(UI-R-022). The page's behaviour is
 test_system_health.py's and test_system_health_clear_halt.py's, unchanged.
 """
 
@@ -107,7 +108,7 @@ def test_system_health_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit and UI-A-002 on the converted base, every tile open: no
     classic sheet, nothing past the page column or its panel, no axe
-    violation, the base's heading with the About panel after it, each
+    violation, the base's heading with no About panel after it, each
     problem with its icon, and 8 px (--s2) between a notice's parts."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
@@ -118,7 +119,7 @@ def test_system_health_fits_and_passes_axe_on_the_family_base(
         "past": [],
         "over": [],
         "heading": "System health",
-        "about": True,
+        "about": False,
         "apart": [],
         "tight": [],
     }

@@ -18,6 +18,16 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from . import (
+    automation_components,
+    background_components,
+    data_to_fix_components,
+    live_status_components,
+    log_components,
+    publication_components,
+    source_form_components,
+    system_health_components,
+)
 from .campaign_test_components import HELP_PAGE as CAMPAIGN_MAIL_HELP
 from .census_components import HELP_PAGE as CENSUS_HELP
 from .comparison_components import HELP_PAGE as COMPARISON_HELP
@@ -555,6 +565,41 @@ def test_the_open_panel_fits_and_is_accessible(
         assert box["width"] < width / 2
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
+
+
+# The System health group's pages (#3196), in the IT voice.
+RETIRED |= {
+    system_health_components.HELP_PAGE: ("system-health", "System health", None),
+    background_components.HELP_LIST: ("background-work", "Background work", None),
+    background_components.HELP_TASK: ("background-work", "Background work", "task"),
+    log_components.HELP_PAGE: ("system-logs", "System logs", None),
+    data_to_fix_components.HELP_PAGE: (
+        "data-to-fix",
+        "Data to fix in ParishSoft",
+        None,
+    ),
+    source_form_components.HELP_PAGE: (
+        "families-the-form-cannot-open",
+        "Families the form cannot open",
+        None,
+    ),
+    live_status_components.REFRESH_HELP: (
+        "refresh-from-parishsoft",
+        "Refresh from ParishSoft",
+        None,
+    ),
+    publication_components.HELP_PAGE: ("update-parishsoft", "Update ParishSoft", None),
+    automation_components.HELP_ACCESS: (
+        "automation-access",
+        "Automation access",
+        None,
+    ),
+    automation_components.HELP_APPROVAL: (
+        "automation-access",
+        "Automation access",
+        "approve",
+    ),
+}
 
 
 @pytest.mark.parametrize("path", sorted(RETIRED))

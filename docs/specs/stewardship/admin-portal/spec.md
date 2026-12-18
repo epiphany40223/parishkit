@@ -11163,16 +11163,15 @@ rest of this section follows those decisions:
   follow. A role that may open none of the sections does not get the menu
   entry. The menu entry is available whenever the role has it ("Never"
   unavailable): a section that cannot count right now says why instead.
-- **Layout:** the heading, its "About this page" panel
-  ([page help](../ui-conventions/spec.md#page-help)), then one block per
+- **Layout:** the heading, with its Help control, then one block per
   section in the fixed order below. Each block has the section's name as a
   heading, one sentence with its count in plain words, one short line on
   where the fix is made, and a link to the detail page whose text is
   "Open" plus that page's name. It is a short list of blocks, not an
   [Admin table](../ui-conventions/spec.md#admin-tables): five rows of
-  different kinds have nothing to sort, filter or page. The About panel
-  explains that each problem is corrected in ParishSoft and shows here
-  after the next refresh (linking Refresh from ParishSoft for
+  different kinds have nothing to sort, filter or page. Its help topic
+  (`data-to-fix`) explains that each problem is corrected in ParishSoft and
+  shows here after the next refresh (linking Refresh from ParishSoft for
   Administrators), except a refused address, which an Administrator may
   also clear once the mailbox is verified.
 
@@ -12626,8 +12625,8 @@ actions have landed.
   saved page and email." Nothing tells the reader to reload the page
   ([pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves),
   [#1790](https://github.com/epiphany40223/parishkit/issues/1790)). What
-  keeps a Family from the form, and how it gets the form back, is in
-  "About this page".
+  keeps a Family from the form, and how it gets the form back, is in the
+  page's help topic (`system-health` links `families-the-form-cannot-open`).
 - **Panels.** The [health panels](#health-panels) define what each tile's
   details show when opened. The tiles come in a fixed order: mail (why
   sends are waiting and the mail sender, together), ParishSoft refresh,
@@ -12661,9 +12660,9 @@ actions have landed.
   an incident kind, are not shown
   ([no Technical details panes](../ui-conventions/spec.md#no-technical-details-panes)). Each tile shows its state, its summary and, when open, its
   button. What each state means, and what a panel cannot see, is in the
-  page's "About this page" panel
-  ([page help](../ui-conventions/spec.md#page-help)), hidden by default.
-  The panels below say which explanations go there.
+  page's [help topic](../ui/spec.md#help) (`system-health`), which its Help control opens
+  ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). The
+  panels below say which explanations go there.
 - **Cost.** A status read uses one read-only snapshot, takes no lock (in
   particular not the global work-order lock that sending takes), and reads
   only small rows and indexed counts. It never calls ParishSoft, Google or
@@ -12763,8 +12762,7 @@ frame applies these defaults:
 
 #### Overall status line
 
-The page leads with one line, directly after its heading and its "About
-this page" panel. It is the first thing in the polled region, so it follows
+The page leads with one line, directly after its heading. It is the first thing in the polled region, so it follows
 the 10-second poll. "Last checked", outside the polled region, follows it.
 Its look per state (icon shape, colours) is the
 [status indicators](../ui-conventions/spec.md#status-indicators)
@@ -12876,7 +12874,7 @@ Working with a summary that says so ("No current campaign").
 - **Details, in a fixed order.** Opened, a tile shows its current problems'
   sentences, then its action regions, each in its one fixed place given in
   the table below, then the area's panel content and links. Explanations
-  move to "About this page" or to toggletips, as
+  move to the page's help topic or to toggletips, as
   [page help](../ui-conventions/spec.md#page-help) requires.
 - **Summary when not Working.** The summary is the words of the tile's
   most severe problem (the first in registry order when several tie), plus
@@ -13430,10 +13428,10 @@ reason ends (if known), and a link to act on it:
 
 When nothing is waiting, the panel says "Nothing is holding Family email
 back". During a send it links the Mail queue, which counts the
-send's progress; this panel does not count it again. "About this page"
+send's progress; this panel does not count it again. The help topic
 explains the daily limit (including the 200 sends kept for receipts,
-reports and alerts), Gmail's own limit, and the outage pause, under one
-**Mail** entry named for the tile. Each reason's line keeps its data and
+reports and alerts), Gmail's own limit, and the outage pause, in a
+**Mail** section named for the tile. Each reason's line keeps its data and
 links visible; why it happens (the daily limit, Gmail's limit, the outage
 pause, held planning) is in a toggletip beside it, as
 [page help](../ui-conventions/spec.md#page-help) asks. A reason that both
@@ -13491,7 +13489,7 @@ the same state (and, for a halt, an outage pause or Gmail's limit, the same
 time), one line names both ("Both mail senders: Running."). A stopped
 consumer always has its own line, with when it last reported. An open
 `mail_provider_unavailable` or `mail_provider_failed` incident is named in
-words, with when it opened. "About this page" explains each state and what
+words, with when it opened. The help topic explains each state and what
 the system does about it.
 
 #### ParishSoft refresh panel
@@ -13603,7 +13601,7 @@ of these that holds:
 Each time is a browser-local clock time, with the full date when it falls
 on another day.
 
-"About this page" explains what a full refresh reads, why daytime full
+The help topic explains what a full refresh reads, why daytime full
 refreshes pause during a send, and that every later refresh is refused
 until a drop is fixed in ParishSoft or accepted. It does not mention quick
 updates (#1122).
@@ -13685,7 +13683,7 @@ recipient fingerprint. ADM-13 adds read access to its `database_bytes`,
 `files_bytes` and `application_version` columns only; it still reads no
 digest or path.
 
-"About this page" explains what the panel cannot see: a scheduled run that
+The help topic explains what the panel cannot see: a scheduled run that
 fails leaves no record (see the
 [backup guide](../../../guides/stewardship-backup.md#the-record-is-the-evidence)),
 so for scheduled runs the panel can only say that none has finished since a
@@ -13743,7 +13741,7 @@ these that holds:
 The time is a browser-local clock time, with the full date when it falls
 on another day.
 
-"About this page" explains why debug logging must be off in Production
+The help topic explains why debug logging must be off in Production
 (debug logs can hold personal data, as the
 [debug logging banner](#navigation-and-home) says), and that only the
 server operator can remove the setting for good (see
@@ -13810,7 +13808,7 @@ checks.
   confirmation (#1356): their previews would only repeat what the page
   shows (the last backup in the Backups details, the services with debug
   logging on and when the switch was set in its panel, the actions' rules
-  in "About this page"), so the
+  in the page's help topic), so the
   dialog says in one sentence what Apply does and adds only what the server
   worked out. Their refusals show in the dialog, and
   Apply's answer redraws the action's region, its button greyed with the
@@ -13936,7 +13934,7 @@ server; during a bulk send, it adds that the backup will wait until the send
 finishes, with the send's progress link. When the last backup finished and
 its size are in the Backups details behind the dialog, and that a requested
 backup follows the usual retention rules and adds to disk use until they
-remove it is in "About this page".
+remove it is in the page's help topic.
 
 **Unavailable when** (greyed, with the reason): a request is already waiting
 or running ("A backup was requested at 10:42 AM and is running; it started
@@ -14432,15 +14430,15 @@ switch stays set until it is cleared.
    apply the switch. The debug logging banner, which reads only the web
    process's own state, ends when that process applies the switch.
 5. Lines written before a process first reads the switch at startup are not
-   covered. "About this page" says so.
+   covered. The page's help topic says so.
 
 **Preview.** A confirmation in the review dialog (#1356), "Turn off debug
 logging?": one sentence says debug logging is turned off now, without
 restarting them, in the services the server found with it on (named), until
 the switch is cleared. That lines already written stay in the logs, the
 startup gap above, and that the setting on the server still says "on" until
-the server operator recreates the services are in "About this page", the
-region's toggletip and the panel, so the dialog does not repeat them.
+the server operator recreates the services are in the page's help topic,
+the region's toggletip and the panel, so the dialog does not repeat them.
 
 **Where it appears.** In the [Debug logging tile](#health-tiles)'s
 details, after its problems and before the panel content. The page always
@@ -14686,7 +14684,8 @@ Only Admins access the combined log screen. It supports:
   two buttons a third; the actor, correlation, campaign and subject
   identifier filters are folded under "Filter by identifier" until one is
   used. The
-  page's longer explanation is in its "About this page" panel;
+  page's longer explanation is in its help topic (`system-logs`), which its
+  Help control opens;
 - default exclusion of DEBUG; the first view shows every other level plus
   audit records. A submitted form shows exactly the kinds it ticks: "Audit
   record" alone is the audit trail only, and leaving it unticked shows

@@ -149,7 +149,6 @@ def components(context, admin):
                 "full_refresh": overdue(now, held=True),
                 "pending": {"running": False, "waiting": False},
                 "request_key": UUID(int=3103),
-                "lateness_minutes": 30,
             },
         ),
     }

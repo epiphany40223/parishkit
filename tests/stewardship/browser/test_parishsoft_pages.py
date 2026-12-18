@@ -5,13 +5,13 @@ with its refusal page, stand on admin-page.html in the family look. Each
 state here loads no ui-v1.css, fits 1366 and 320 px with no sideways page
 scroll (the UI conventions' "Product facts": every page works at 320 px;
 a wide table scrolls inside its own region, UI-R-030), passes axe in light
-and dark (UI-A-002), and keeps the heading the base draws with its About
-panel first after it (a refusal page has none, and is drawn bare, as the
-view renders it). Every family notice has its icon beside its text
-(UI-R-022), and every reserved line keeps its line while empty (UI-R-011).
-Their behaviour (Check ParishSoft in place, the check's and the update's
-live status, the review dialogs, the table's paging and sorting) is
-test_census_publication.py's and test_source_form.py's, unchanged.
+and dark (UI-A-002), and keeps the heading the base draws, with no About
+panel after it (its help is the Help control's topic, #3196; a refusal page
+is drawn bare, as the view renders it). Every family notice has its icon
+beside its text (UI-R-022), and every reserved line keeps its line while
+empty (UI-R-011). Their behaviour (Check ParishSoft in place, the check's
+and the update's live status, the review dialogs, the table's paging and
+sorting) is test_census_publication.py's and test_source_form.py's, unchanged.
 """
 
 import pytest
@@ -125,7 +125,14 @@ LAYOUT = """() => {
   };
 }"""
 
-EXPECTED = {"classic": False, "sideways": False, "past": [], "apart": [], "flat": []}
+EXPECTED = {
+    "classic": False,
+    "sideways": False,
+    "past": [],
+    "about": False,
+    "apart": [],
+    "flat": [],
+}
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -137,14 +144,13 @@ def test_a_parishsoft_page_fits_and_passes_axe_on_the_family_base(
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet, no sideways scroll,
     nothing past the page column, no axe violation, the base's heading with
-    the About panel right after it (none on a refusal, drawn bare), each
+    no About panel after it (a refusal drawn bare), each
     notice with its icon beside its text (UI-R-022), each reserved line
     holding its line (UI-R-011), and the words only that state says."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     assert page.evaluate(LAYOUT) == EXPECTED | {
         "heading": PAGES[path],
-        "about": path not in REFUSALS,
         "bare": path in REFUSALS,
         "notices": int(path in NOTICED),
     }

@@ -101,6 +101,7 @@ CONVERTED_PAGES = {
 # Those whose panel went into their help topic (#3196): no panel is drawn,
 # and the caution is still visible.
 NO_PANEL = {
+    "/source-refresh",
     "/campaign-mail",
     "/live-family-tests-later",
     "/delivery-refusal",
@@ -259,10 +260,11 @@ PLACEMENT = """() => {
 
 
 # Representative pages for the control's steadiness (#602): a setup page
-# without Admin chrome, an Admin table page, and a page with a long heading
+# without Admin chrome, Admin table pages, and a page with a long heading
 # that wraps at phone width (a report email's saved copy, since the saved
-# Daily report's panel went into its help topic, #3196).
-STEADY_PAGES = ["/setup-credential", "/background", "/logs", COPY]
+# Daily report's panel went into its help topic, #3196). Background work's
+# and System logs' panels went into theirs too (#3196).
+STEADY_PAGES = ["/setup-credential", "/hosted-files", "/past-campaigns", COPY]
 # A wide laptop window and a phone.
 STEADY_VIEWPORTS = [{"width": 1366, "height": 768}, {"width": 390, "height": 844}]
 

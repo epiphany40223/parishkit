@@ -25,6 +25,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import automation_views as views
+from parishkit.stewardship.help import rendering
 
 NOW = datetime(2026, 10, 4, 15, tzinfo=UTC)
 ACCESS = reverse("admin:automation_access")
@@ -38,6 +39,9 @@ NOTICES_PAGE = "/automation-notices-page"
 REVIEW = "/automation-approval-review"
 REFUSED = "/automation-approval-refused"
 APPROVED = "/automation-approval-approved"
+# Automation access and code entry drawn with their Help control (#3196).
+HELP_ACCESS = "/page-help/automation-access"
+HELP_APPROVAL = "/page-help/automation-approval"
 LOCAL_SIGN_IN = "/admin/local/sign-in"
 OWN = UUID(int=701)
 OTHER = UUID(int=702)
@@ -244,6 +248,11 @@ def components(context, admin):
         notices_page([notice, refused]),
     )
     responses[NOTICES_PAGE + "?cleared=1"] = ("text/html", notices_page([]))
+    url = rendering.topic_url("automation-access")
+    responses[HELP_ACCESS] = (
+        "text/html",
+        _access_page(context, admin | {"page_help": url}, "")[0],
+    )
 
     def approval(**extra):
         """The approval page in one state."""
@@ -265,6 +274,11 @@ def components(context, admin):
         "host_digest": "0123456789ab" + "c" * 52,
     }
     responses[APPROVAL] = ("text/html", approval(state="enter"))
+    helped = admin | {"page_help": rendering.topic_url("automation-access", "approve")}
+    responses[HELP_APPROVAL] = (
+        "text/html",
+        approval(state="enter", admin_chrome=helped),
+    )
     responses[REVIEW] = (
         "text/html",
         approval(

@@ -31,6 +31,7 @@ from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.campaigns.active_roles import NO_ROLE
 from parishkit.stewardship.help import access, centre, rendering, topics
+from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
 from parishkit.stewardship.reports import (
     census_changes,
@@ -1505,6 +1506,23 @@ def test_no_topic_says_the_system_never_changes_parishsoft(every):
 def test_the_never_changes_parishsoft_scan_finds_the_claim(text, claim):
     """The scan flags a whole-system claim, not one step's or page's."""
     assert bool(NEVER_CHANGES_PARISHSOFT.search(text)) is claim
+
+
+def test_quoted_alert_defaults_are_the_configurations(every):
+    """A topic that quotes an ``operational_alerts`` setting's default, as
+    "`operational_alerts.source_stale_seconds` (30 minutes by default)",
+    quotes ``IncidentPolicy``'s own (a guard the help audit asks for, #3196:
+    the panel it replaced read the live value)."""
+    quoted = re.compile(r"operational_alerts\.(\w+) \((\d+) minutes by default\)")
+    default = IncidentPolicy()
+    found, wrong = [], []
+    for topic in every.values():
+        for _section, line, token, _callout in texts(topic):
+            for name, minutes in quoted.findall(topics.plain(token)):
+                found.append(name)
+                if int(minutes) != getattr(default, name) // 60:
+                    wrong.append(f"{where(topic, line)}: {name} is {minutes}")
+    assert "source_stale_seconds" in found and wrong == []
 
 
 def test_a_topics_summary_is_one_short_sentence(every):

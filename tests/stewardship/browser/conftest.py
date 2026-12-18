@@ -1750,7 +1750,6 @@ def component_responses():
                 ),
                 "pending": {"running": False, "waiting": False},
                 "request_key": uuid4(),
-                "lateness_minutes": 30,
             },
         ),
         (
@@ -1762,7 +1761,6 @@ def component_responses():
                 ),
                 "pending": {"running": True, "waiting": False},
                 "request_key": uuid4(),
-                "lateness_minutes": 30,
             },
         ),
         (
@@ -1785,7 +1783,6 @@ def component_responses():
                 ),
                 "pending": {"running": False, "waiting": False},
                 "request_key": uuid4(),
-                "lateness_minutes": 30,
             },
         ),
         (

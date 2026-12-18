@@ -504,7 +504,6 @@ def components(context, admin):
                     "admin_chrome": chrome,
                     "pending": {"running": False, "waiting": False},
                     "request_key": uuid4(),
-                    "lateness_minutes": 30,
                     "full_refresh": FullRefreshStatus(
                         now,
                         None,

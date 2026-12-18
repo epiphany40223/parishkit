@@ -26,6 +26,7 @@ from parishkit.stewardship.audit.log_views import (
     field_ids,
     refusal_sizes,
 )
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.web.contracts import MESSAGES, ErrorCode
 from parishkit.stewardship.web.filter_errors import (
     FilterError,
@@ -34,6 +35,8 @@ from parishkit.stewardship.web.filter_errors import (
 
 # Where the in-place cross-link tests serve System logs (#519 PR 3).
 LIVE = "/logs-live"
+# The page drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/logs"
 # Actors as System logs names users (#2266, #2280): a typical and a long
 # "Last, First" Name, and a user with no Name, shown by a long address.
 NAMED_ACTORS = (
@@ -160,6 +163,7 @@ def components(context, admin):
         linked=False,
         refusal=None,
         depth_limited=False,
+        chrome=admin,
     ):
         """Render the production context builder's output, as the view does.
 
@@ -181,7 +185,7 @@ def components(context, admin):
         return render_to_string(
             "stewardship/logs.html",
             context
-            | {"admin_chrome": admin}
+            | {"admin_chrome": chrome}
             # The Ministry filter's choices, by name (#1123).
             | page_context(
                 query,
@@ -232,6 +236,15 @@ def components(context, admin):
     )
     result = {
         "/logs": ("text/html", page(everything, rows, total=30)),
+        HELP_PAGE: (
+            "text/html",
+            page(
+                everything,
+                rows,
+                total=30,
+                chrome=admin | {"page_help": rendering.topic_url("system-logs")},
+            ),
+        ),
         "/logs-oldest": ("text/html", page(oldest, rows[::-1], total=30)),
         # The same page whose controls post to the server's redirecting path.
         "/logs-expired": (
