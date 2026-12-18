@@ -5718,10 +5718,12 @@ A table that fits one page has **no paging controls**
 ([#3147](https://github.com/epiphany40223/parishkit/issues/3147)): where
 every row the table holds under its filters fits the smallest rows-per-page
 choice it offers (25; 5 for the daily table), the line above it says only
-"Showing 1–5 of 5" (or "No rows"), with no page number, no controls and no
-second line below. The shared navigator decides this for every table, from
-the table's whole row count; no page has a setting, a style or a template
-branch of its own for it.
+"Showing 1–5 of 5" (or "No rows"; blank on a review worklist, whose empty
+row says why, as its
+[empty worklist](../review-pipeline/spec.md#review-worklist) says), with no
+page number, no controls and no second line below. The shared navigator
+decides this for every table, from the table's whole row count; no page has
+a setting, a style or a template branch of its own for it.
 
 - The measure is the smallest choice, not the one in use: 30 rows at 50 a
   page keep their controls, so the reader can go back to 25.

@@ -2532,6 +2532,16 @@ export below it. Its parts:
 3. The shared export pane below the table, as on every report
    ([#1679](https://github.com/epiphany40223/parishkit/issues/1679)).
 
+**An empty worklist** says so once
+([#3427](https://github.com/epiphany40223/parishkit/issues/3427)):
+
+- The table's own row says why it is empty
+  ([UI-R-031](../../ui-conventions/spec.md#tables)), so the count line above
+  the table stays blank rather than also saying "No rows". It keeps its
+  height, and the selection bar stays drawn, so nothing moves when
+  rows arrive ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+  An in-place answer that empties the list announces the row's words.
+
 No summary tiles or charts sit above the table on a review worklist: the
 counts are in the Stage filter's choices and on My review work. A stream's
 statistics stay on its report page. An **Add** button sits in the selection

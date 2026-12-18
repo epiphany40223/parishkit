@@ -949,3 +949,26 @@ def test_edited_split_puts_the_edited_chip_beside_a_stage_chip():
 
     assert edited_split("Accepted (edited)") == ("Accepted", True)
     assert edited_split("To review") == ("To review", False)
+
+
+def test_an_empty_worklist_says_why_once():
+    """The empty table's row says why (UI-R-031, #3427), marked
+    data-table-empty so an in-place answer announces it; the count line
+    above stays, blank, so the table never moves, and the selection bar
+    stays drawn (UI-R-011). With rows, the line counts them."""
+    from django.template.loader import render_to_string
+
+    def drawn(table):
+        """The shared worklist drawn for the census rows of ``table``."""
+        return render_to_string(
+            "stewardship/components/review-worklist.html",
+            {"worklist": made(shown=table.rows), "table": table, "csrf_token": "x"},
+        )
+
+    html = drawn(paginate([], {"size": "25"}, carry=[("stage", "all")]))
+    assert "No rows" not in html
+    assert '<p class="table-count"></p>' in html
+    assert "data-table-empty>Nothing to review yet." in html
+    assert 'class="bulk-bar"' in html
+    full = drawn(paginate(rows(), {"size": "25"}, carry=[("stage", "all")]))
+    assert "Showing 1–3 of 3" in full and "data-table-empty" not in full

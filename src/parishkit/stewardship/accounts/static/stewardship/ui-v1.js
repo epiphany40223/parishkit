@@ -1465,7 +1465,11 @@
   // the page, so each table's count is read, named by its navigator when
   // there is more than one ("Member pages: …").
   const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
-  const tableCount = (region) => squeeze(region.querySelector(".table-count")?.textContent);
+  // A review worklist's empty table leaves its count line blank, since its
+  // one row says why it is empty (table-navigator.html's empty_said,
+  // UI-R-031, #3427): that row's words are said instead.
+  const tableCount = (region) => squeeze(region.querySelector(".table-count")?.textContent)
+    || squeeze(region.querySelector("[data-table-empty]")?.textContent);
   const describeTable = (fresh, control, owner) => {
     if (owner) {
       // A submit-on-change box says what its state now shows ("Ended

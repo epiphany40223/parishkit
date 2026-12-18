@@ -434,7 +434,10 @@ def test_a_table_that_fits_shows_only_its_count_above(method):
 def test_every_page_draws_its_navigator_above_and_below_alike():
     """Each template draws one table's navigator twice, the second time with
     ``below=True``, and passes nothing else: whether the controls show is the
-    shared navigator's to decide, never a page's (#3147)."""
+    shared navigator's to decide, never a page's (#3147). The one exception is
+    ``empty_said=True`` on the navigator above a table whose own empty row
+    says why it is empty: it only blanks the count line's "No rows" (#3427),
+    never a control."""
     include = re.compile(
         r"""\{% include ["']stewardship/table-navigator\.html["'] with (.*?) %\}"""
     )
@@ -447,6 +450,8 @@ def test_every_page_draws_its_navigator_above_and_below_alike():
         assert len(found) == source.count('include "stewardship/table-navigator'), path
         for words in found:
             table, label, *below = words.split()
+            if below == ["empty_said=True"]:
+                below = []
             assert table.startswith("table=") and label.startswith("label="), path
             tables.setdefault((table, label), []).append(below)
         for pair in tables.values():
