@@ -186,8 +186,21 @@ ParishSoft through either API. Roster mutation still requires the ParishSoft UI.
 
 ## 4. What ParishKit uses today vs. what is available
 
-ParishKit currently issues only reads and read-style search POSTs, all against
-v2 (see `parishsoft.py` loaders):
+Apart from one write endpoint, ParishKit issues only reads and read-style
+search POSTs, all against v2 (see `parishsoft.py` loaders). The write is
+`PUT members/{id}/contact`, sent through one gateway
+(`stewardship/responses/publication_gateway.py`) by two Stewardship
+callers:
+
+- Update ParishSoft, with the Administrator-applied Member names, birth
+  date, language, email and phones. Writing is off unless the deployment's
+  `parishsoft_publication` setting is turned on.
+- The human-run Member contact smoke check
+  (`stewardship/responses/contact_smoke.py`,
+  `pk-stewardship smoke --target parishsoft_contact --send`), which writes a
+  pager or fax marker to one chosen test Member and restores the original.
+
+The reads are:
 
 `organizations/search`, `families/search`, `members/search`,
 `families/group/lookup/list`, `families/workgroup/list` + `/{id}/list`,
@@ -266,12 +279,12 @@ Additional v2 capabilities, in priority order:
    whether ParishSoft's 2025 change-list additions could replace full
    re-reads; [section 7](#7-2024-2026-additions-and-decisions-2087) records
    the answer.
-2. **`PUT members/{id}/contact` + `PUT families/{id}/contact`** — would let
-   ParishKit *write back* corrected emails/phones/addresses instead of only
-   reporting discrepancies. The package client already anticipates this:
-   `ParishSoftClient.post_uncached` exists "for future mutation-style API calls"
-   (a v2 write would add a `put`/`put_uncached` sibling, since v2 writes are
-   `PUT` with the id in the URL).
+2. **`PUT families/{id}/contact`** — would let ParishKit *write back*
+   corrected Family addresses instead of only reporting discrepancies. It is
+   not used: there is no confirmed read-back of a Family's address, so
+   Family addresses stay manual. Its Member twin, `PUT members/{id}/contact`,
+   is used (see the start of this section), through
+   `BoundedPublicationSession.put` in `parishsoft_transport.py`.
 3. **`members/{id}/sacrament/{type}/list`** — sacramental data for any future
    reporting need.
 4. **`offering/{org}/contribution/summary/list`** — pre-aggregated giving
