@@ -95,12 +95,15 @@ ALL_DATABASE_LABEL = "ci: all-database"
 DECISION_JOBS = ("decide", "validate")
 # Cancels a pull request's run when validate did not pass (#3334).
 STOP = "stop-heavy-jobs"
-# decide's group outputs, in ci.yml's order.
+# decide's group outputs, in ci.yml's order, and baseline: false when a
+# release pull request's validate ran only the tests that read its files
+# instead of its whole non-database suite (#3334).
 OUTPUTS = (
     "postgresql",
     "browser",
     "compose",
     "operational",
+    "baseline",
     "sync",
     "sync_browser",
     "sync_image",

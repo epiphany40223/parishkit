@@ -405,6 +405,23 @@ def test_failed_aggregate_is_not_ready():
     assert "browser engines: chromium firefox webkit; label" in "\n".join(lines)
 
 
+def test_the_decision_line_shows_whether_validate_ran_its_whole_suite():
+    """A release pull request's run shows baseline=false: its validate ran
+    only the tests that read the release files (#3334). An older log,
+    without the line, shows it unknown."""
+    lines, _ = judge("green")
+    assert any(
+        line.startswith("decision outputs: ") and " baseline=? " in line
+        for line in lines
+    )
+    number, responses = load("green")
+    (log,) = [path for path in responses if path.endswith("/logs")]
+    responses[log] = [*responses[log], "2026-12-17T01:00:00Z baseline=false"]
+    lines, _ = judge(responses=responses, number=number)
+    shown = next(line for line in lines if line.startswith("decision outputs: "))
+    assert "operational=true baseline=false sync=true" in shown
+
+
 def test_merge_conflict_and_draft_are_reasons():
     """A merge-tree conflict and a draft PR each block an otherwise green PR."""
     number, responses = load("green")
@@ -427,6 +444,7 @@ def test_merge_conflict_and_draft_are_reasons():
             "2026-12-06T16:44:45.8269738Z sync_image=false",
             ({"sync_image": "false"}, None),
         ),
+        ("2026-12-17T01:00:00Z baseline=false", ({"baseline": "false"}, None)),
         (
             "2026-12-06T16:44:46Z CI_BROWSER_PLAN pull_request: 4 job(s) "
             "testing chromium",

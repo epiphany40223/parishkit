@@ -45,7 +45,7 @@ PINNED = next(
     if mark.name == "parametrize"
 )
 SYNC_PATHS = ["src/parishkit/sync/views.py", "tests/sync/test_views.py"]
-SKIP_STEWARDSHIP = {**pinned.NONE, "stewardship": False}
+SKIP_STEWARDSHIP = {**pinned.NONE, "stewardship": False, "baseline": False}
 SYNC_OUTPUTS = ("sync", "sync_browser", "sync_image")
 
 
@@ -157,7 +157,9 @@ def test_the_real_wrapper_matches_quality_paths(changed, expected, cached_closur
 def test_stewardship_output_names_quality_paths_groups():
     """The wrapper's copy of the group names matches quality_paths."""
     assert affected.GROUPS == paths.GROUPS
-    assert (*paths.GROUPS, "stewardship", *SYNC_OUTPUTS) == affected.OUTPUTS
+    assert (*paths.GROUPS, "stewardship", *SYNC_OUTPUTS, "baseline") == (
+        affected.OUTPUTS
+    )
 
 
 @pytest.mark.parametrize(
@@ -520,6 +522,7 @@ def test_documentation_runs_only_stewardships_validate_steps():
     assert decision == {
         **pinned.NONE,
         "stewardship": True,
+        "baseline": True,
         **dict.fromkeys(SYNC_OUTPUTS, False),
     }
 
@@ -540,35 +543,248 @@ def test_the_commit_message_check_runs_only_validate(cached_closure):
     assert affected.decide_paths(changed, ROOT) == {
         **pinned.NONE,
         "stewardship": True,
+        "baseline": True,
         **dict.fromkeys(SYNC_OUTPUTS, False),
     }
     assert {affected.product_of(path) for path in changed} == {"infrastructure"}
 
 
 @pytest.mark.parametrize("product", affected.PRODUCTS)
-def test_a_release_pull_request_runs_no_heavy_group(cached_closure, product):
+def test_a_release_pull_request_runs_only_the_tests_that_read_its_files(
+    cached_closure, product
+):
     """A Release Please pull request (#3241) changes a version file, the
-    manifest and a changelog: validate's whole non-database suite checks
-    them, and compose-core builds Stewardship's image at its new version.
-    Beside any other change, that change decides. Both classifiers name the
-    same files."""
+    manifest and a changelog. It runs no heavy group, compose-core included
+    (#3334), and validate runs the tests that read those files instead of
+    its fast contracts and complete non-database suite (``baseline``). Both
+    classifiers name the same version files."""
     assert affected.RELEASE_FILES == paths.RELEASE_FILES
     changed = [
         ".release-please-manifest.json",
         f"src/parishkit/{product}/version.py",
         f"docs/changelog/{product}.md",
     ]
-    assert affected.decide_paths(changed, ROOT) == {
+    release = {
         **pinned.NONE,
-        "compose": product == "stewardship",
         "stewardship": True,
+        "baseline": False,
         **dict.fromkeys(SYNC_OUTPUTS, False),
     }
-    # The version file alone, which is Sync's own path for Sync, is checked.
-    alone = affected.decide_paths([f"src/parishkit/{product}/version.py"], ROOT)
-    assert alone["stewardship"] is True and not any(alone[o] for o in SYNC_OUTPUTS)
-    both = affected.decide_paths([*changed, "pyproject.toml"], ROOT)
-    assert both == dict.fromkeys(affected.OUTPUTS, True)
+    assert affected.decide_paths(changed, ROOT) == release
+    # Any part of it alone, the version file (Sync's own path for Sync) too.
+    for path in changed:
+        assert affected.decide_paths([path], ROOT) == release, path
+
+
+@pytest.mark.parametrize("product", affected.PRODUCTS)
+@pytest.mark.parametrize(
+    "other",
+    [
+        "pyproject.toml",
+        "docs/guides/stewardship-operator-scripts.md",
+        "tests/stewardship/test_scaffold.py",
+        "src/parishkit/stewardship/cli.py",
+        "src/parishkit/sync/cli.py",
+    ],
+)
+def test_release_files_beside_another_change_run_what_they_did_before(
+    cached_closure, monkeypatch, product, other
+):
+    """A release pull request's files beside any other path are no release
+    pull request: the decision is the one made before #3334, compose-core
+    for Stewardship's version file included, and validate runs its whole
+    baseline."""
+    changed = [
+        ".release-please-manifest.json",
+        f"src/parishkit/{product}/version.py",
+        f"docs/changelog/{product}.md",
+        other,
+    ]
+    decision = affected.decide_paths(changed, ROOT)
+    monkeypatch.setattr(affected, "release_only", lambda paths: False)
+    assert decision == affected.decide_paths(changed, ROOT)
+    assert decision["baseline"] is True
+    if product == "stewardship":
+        assert decision["compose"] is True
+
+
+def test_the_release_changelogs_are_release_pleases():
+    """RELEASE_CHANGELOGS names each product's changelog-path exactly."""
+    found = set()
+    for config in sorted((ROOT / ".github/release-please").glob("*.json")):
+        packages = json.loads(config.read_text())["packages"]
+        for prefix, package in packages.items():
+            # A leading "/" is the repository's root, else the package's.
+            path = package["changelog-path"]
+            if not path.startswith("/"):
+                path = f"{prefix}/{path}"
+            found.add(os.path.normpath(path.lstrip("/")))
+    assert sorted(found) == sorted(affected.RELEASE_CHANGELOGS)
+
+
+def collected(relative):
+    """Whether pytest collects ``relative`` as a test module (its default
+    python_files, which pyproject.toml keeps)."""
+    name = Path(relative).name
+    return name.startswith("test_") or name.endswith("_test.py")
+
+
+def release_readers(root=ROOT):
+    """Test files of Stewardship's non-database run that read a release file.
+
+    A file reads one when it imports a product's version module or names a
+    version file, the manifest or a changelog in its text. A helper module
+    or conftest.py that does so is no test: it stands for the test files
+    that import it, or for every test file below a conftest, through
+    helpers of helpers too. Sync's tests are Sync's run, which a release
+    pull request does not start; the database and browser tests are groups
+    it does not run.
+
+    It sees direct reads only. It misses a test that reads the version
+    through an application module, and a path built from parts. For
+    example tests/stewardship/test_archive_export.py (about line 420)
+    compares the export's converter with ``export.CONVERTER``, which holds
+    VERSION: harmless, since it compares the value with itself. Counting
+    every importer of an application module that imports a version (cli,
+    backup, archive.export and others) would flag 56 test files that call
+    those modules, nearly all for something else; such a reader is added to
+    the step by hand.
+    """
+    versions = {f"parishkit.{product}.version" for product in affected.PRODUCTS}
+    named = (*affected.RELEASE_FILES, *affected.RELEASE_CHANGELOGS)
+    imports, found = {}, set()
+    for path in (root / "tests").rglob("*.py"):
+        relative = path.relative_to(root).as_posix()
+        if "node_modules" in path.parts or relative.startswith(
+            (
+                "tests/sync/",
+                "tests/stewardship/database/",
+                "tests/stewardship/browser/",
+            )
+        ):
+            continue
+        imports[relative] = set(affected.imported_names(path, root))
+        if imports[relative] & versions or any(
+            name in path.read_text() for name in named
+        ):
+            found.add(relative)
+    pending, resolved = [path for path in found if not collected(path)], set()
+    while pending:
+        helper = pending.pop()
+        if helper in resolved:
+            continue
+        resolved.add(helper)
+        found.discard(helper)
+        if Path(helper).name == "conftest.py":
+            folder = f"{Path(helper).parent.as_posix()}/"
+            users = {path for path in imports if path.startswith(folder)}
+        else:
+            # Imported relatively (tests.stewardship.x) or from the tests
+            # root, which pytest puts on sys.path (stewardship.x).
+            module = helper.removesuffix(".py").removesuffix("/__init__")
+            module = module.replace("/", ".")
+            names = {module, module.removeprefix("tests.")}
+            users = {path for path, imported in imports.items() if imported & names}
+        found |= {path for path in users if collected(path)}
+        pending += [path for path in users if not collected(path)]
+    return found
+
+
+# Test files that name a release file but read none, and why. Every other
+# reader must be in validate's "Tests that read the release files".
+NAMES_ONLY = {
+    "tests/test_ci_affected.py": "classifies the paths",
+    "tests/stewardship/test_quality_paths.py": "classifies the paths",
+    "tests/stewardship/test_release_evidence.py": "judges the paths as evidence",
+    "tests/stewardship/test_build.py": "reads release.yml, which names one",
+    "tests/stewardship/test_ops_scripts.py": "writes its own in temporary trees",
+}
+
+
+def test_validate_runs_every_test_that_reads_a_release_file():
+    """A release pull request's change alone runs, in validate, exactly the
+    tests that read what it changes (#3334): test_release_please.py reads
+    the files themselves, and the others import a version, whose value
+    they compare with what the code prints, records or links. A new
+    reader fails here until it is added to the step, or to NAMES_ONLY with
+    its reason."""
+    readers = release_readers()
+    assert set(NAMES_ONLY) <= readers, "stale NAMES_ONLY entries"
+    step = validate_steps()["Tests that read the release files"]
+    assert step["if"] == (
+        "${{ needs.decide.outputs.stewardship != 'false' && "
+        "needs.decide.outputs.baseline == 'false' }}"
+    )
+    words = shlex.split(step["run"].replace("\\\n", " "))
+    assert words[:3] == ["python", "-m", "pytest"]
+    files, deselected, options = [], [], []
+    rest = iter(words[3:])
+    for word in rest:
+        if word == "--deselect":
+            deselected.append(next(rest))
+        elif word.startswith("-"):
+            options.append(word)
+        else:
+            files.append(word)
+    assert files and sorted(files) == sorted(readers - set(NAMES_ONLY))
+    # Literal paths: an empty list would run the whole tests tree.
+    assert all((ROOT / path).is_file() for path in files)
+    # An unexpected skip fails. Only the OpenSSL interop test, which skips
+    # without OpenSSL 3.5 and reads no version, is left out: compose-core
+    # runs it in the image.
+    assert options == ["--require-no-skips", "-q"]
+    assert deselected == [OPENSSL_INTEROP]
+    assert OPENSSL_INTEROP in image_tests()
+
+
+# The one test of a release file reader that skips on CI's runners.
+OPENSSL_INTEROP = (
+    "tests/stewardship/test_backup_sealing.py"
+    "::test_the_openssl_commands_agree_with_the_server"
+)
+
+
+def image_tests():
+    """test_compose.IMAGE_TESTS, the tests compose-core runs in the image,
+    read without importing that module (it loads Django)."""
+    source = ROOT / "tests/stewardship/test_compose.py"
+    for node in ast.parse(source.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and [
+            getattr(target, "id", None) for target in node.targets
+        ] == ["IMAGE_TESTS"]:
+            return ast.literal_eval(node.value)
+    raise AssertionError("test_compose.py has no IMAGE_TESTS")
+
+
+def test_a_helper_that_reads_a_release_file_stands_for_its_tests(tmp_path):
+    """A helper module or conftest.py that reads a release file is resolved
+    to the test files that use it: those must be in the step, not the
+    helper, which collects no tests (#3334)."""
+    files = {
+        # Read through a helper, imported relatively.
+        "tests/stewardship/reading.py": "from parishkit.stewardship import version\n",
+        "tests/stewardship/test_uses.py": "from .reading import version\n",
+        # A helper of that helper, imported from the tests root.
+        "tests/stewardship/again.py": "from stewardship.reading import version\n",
+        "tests/test_top.py": "from stewardship import again\n",
+        # A conftest stands for every test below it.
+        "tests/stewardship/deep/conftest.py": "PATH = 'docs/changelog/sync.md'\n",
+        "tests/stewardship/deep/test_below.py": "import os\n",
+        # A direct reader, and a file that reads nothing.
+        "tests/stewardship/test_direct.py": "from parishkit.sync.version import V\n",
+        "tests/stewardship/test_other.py": "import os\n",
+        # Not this run's.
+        "tests/sync/test_sync.py": "from parishkit.sync.version import V\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    assert release_readers(tmp_path) == {
+        "tests/stewardship/test_uses.py",
+        "tests/test_top.py",
+        "tests/stewardship/deep/test_below.py",
+        "tests/stewardship/test_direct.py",
+    }
 
 
 def test_a_stewardship_migration_runs_none_of_syncs_jobs():
@@ -1135,7 +1351,7 @@ def test_decide_classifies_with_the_per_product_wrapper():
         ("", set()),
         ("all", set()),
         ("stewardship", set(SYNC_OUTPUTS)),
-        ("sync", {*affected.GROUPS, "stewardship"}),
+        ("sync", {*affected.GROUPS, "stewardship", "baseline"}),
     ],
 )
 def test_a_one_product_dispatch_runs_only_that_products_jobs(product, off):
@@ -1759,6 +1975,7 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     gated = {
         "Fast application and CI contracts",
         "Complete non-database suite",
+        "Tests that read the release files",
         "Migration drift",
     }
     for name in gated:
