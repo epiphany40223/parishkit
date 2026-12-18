@@ -21,7 +21,6 @@ from .test_admin_page_names import COMMENT, TEMPLATE_DIR
 # it has no main content for such a link to sit above.
 ALLOWED = {}
 
-ABOUT = re.compile(r"{% aboutpage .*?{% endaboutpage %}", re.S)
 # Where a page's main content starts, after its heading: its first section
 # heading, form, table, panel, list, include or identified region. Everything
 # before it is the top. The search starts after the h1, so an include drawn
@@ -50,13 +49,11 @@ def _top(source):
     a converted page's data line (admin-page.html draws it under the
     heading, #2766).
 
-    Comments and the About panel are left out: the panel is where a page's
-    explanation belongs, and a comment renders nothing.
+    Comments are left out: a comment renders nothing.
     """
     source = COMMENT.sub("", source)
     line = DATA_LINE.search(source)
     content = source.partition("{% block content %}")[2]
-    content = ABOUT.sub("", content)
     heading = content.find("</h1>")
     match = MAIN.search(content, max(heading, 0))
     top = content[: match.start()] if match else content
