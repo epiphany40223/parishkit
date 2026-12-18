@@ -765,11 +765,14 @@ VALUE_KEY_READS = ("public.stewardship_refresh_value_key_v1(text,jsonb)",)
 STANDS_READS = ("public.stewardship_ministry_request_stands_v1(text,text,boolean)",)
 SET_ASIDE_READS = ("public.stewardship_ministry_request_set_aside_v1(uuid)",)
 # 0253 (#3369) creates the rule of the Ministry roles that count, which the
-# reads and lists it replaces call: handled the same way, last.
+# reads and lists it replaces call: handled the same way, after 0252.
 ACTIVE_ROLE_READS = (
     "public.stewardship_ministry_role_counts_v1(jsonb,jsonb)",
     "public.stewardship_ministry_role_key_v1(jsonb)",
 )
+# 0254 (#3373) creates nothing: it sets jit=off on the leader definition,
+# which ``before_leader_changes`` and 0070's rerun each replace without it.
+# It only alters the function, so it runs again whole, after 0253.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3235,9 +3238,11 @@ def swap_pending():
             # census guard and 0244's reading, 0250 (#3307), which replaces
             # what ``before_ministry_submit_rule`` put back, 0251 (#3307),
             # which replaces 0250's lists and 0235's follow-up guards, 0252
-            # (#3327), which replaces 0250's two census checks, and 0253
-            # (#3369) last, which replaces 0251's By Ministry reports and the
-            # roster read that 0189's rerun put back.
+            # (#3327), which replaces 0250's two census checks, 0253
+            # (#3369), which replaces 0251's By Ministry reports and the
+            # roster read that 0189's rerun put back, and 0254 (#3373) last,
+            # which turns JIT off again on the leader definition 0070's rerun
+            # put back.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3265,6 +3270,7 @@ def swap_pending():
                 ("stewardship_responses", "0044_ignored_member_requests"),
                 ("stewardship_responses", "0045_removed_value_conflict"),
                 ("stewardship_responses", "0046_active_ministry_roles"),
+                ("stewardship_accounts", "0048_leaders_no_jit"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

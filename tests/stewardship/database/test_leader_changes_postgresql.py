@@ -436,9 +436,11 @@ ACTIVITY_TEST = """
 
 def as_0070_left_it(cursor, text):
     """Restore, within the caller's transaction, what 0070 left and 0091
-    (#1267) changed: the Ministry activity table, reduced to what the
-    leader definition reads, and 0070's own body of that definition, whose
-    activity test 0070's check names."""
+    (#1267) and 0254 (#3373) changed: the Ministry activity table, reduced
+    to what the leader definition reads, 0070's own body of that definition,
+    whose activity test 0070's check names, and the wrapper without 0254's
+    jit=off, which 0070's exact search_path check refuses."""
+    cursor.execute("ALTER FUNCTION public.stewardship_ministry_leaders_v1() RESET jit")
     cursor.execute(
         "CREATE TABLE public.stewardship_ministry_activity (configuration_id uuid, "
         "organization_id bigint, ministry_duid bigint, active boolean)"
