@@ -2,8 +2,9 @@
 
 A value that is not a process ID (``-1`` means every process of the user) must
 never reach ``kill``. These tests never run a whole script: they cut functions
-out of the script text and run them in a shell where ``kill`` and ``pgrep`` are
-functions that record their arguments and ``docker`` is one that fails. Three
+out of the script text and run them in a shell where ``kill``, ``pgrep`` and
+``ps`` are functions that record their arguments and ``docker`` is one that
+fails. Three
 things keep a real kill out of reach even if a script is later rewritten: every
 kill in the scripts must be on a list before anything runs (``known_kills``),
 ``run`` refuses the known ways around the functions, and PATH is a directory of
@@ -22,7 +23,9 @@ tests whose subject is a closed pipe or a file size limit.
 What is pinned: the refused values at each place a PID is read, that a refusal
 is reported (its one line, naming the source and showing only digits) and the
 rest still goes on with the same exit status, the order the process tree is
-walked, the copies of the check being identical, and the list of every kill.
+walked (each process frozen with STOP, and seen stopped by ``ps``, while its
+children are listed, and sent CONT after its signal; #3340), the copies of the
+check being identical, and the list of every kill.
 A job of the script's own shell is signalled, and its tree walked, only while
 the shell still lists it as running (an exact, whole-line match), TERM before
 KILL (PS-R-009, PS-R-013, PS-R-015, proposed, #2670; #2671). The stub ``jobs``
@@ -94,6 +97,7 @@ CPU_LIMIT = "ulimit -t 20\n"
 # Shells that outlived their deadline; kept so that nothing is done to them.
 LEFT = []
 A, B, C, D, E, F = (str(900000000 + n) for n in range(1, 7))
+FIXTURES = (A, B, C, D, E, F)
 # SELF stands for the shell's own $$.
 BAD = {
     "one": "1",
@@ -124,13 +128,17 @@ bad_values = pytest.mark.parametrize("bad", BAD.values(), ids=BAD.keys())
 # by itself. jobs lists the running jobs in $CHILDREN/running: bash asks for
 # -rp, one per line; dash for -l, in dash's form ("[N]", a mark of three
 # characters, the process, "Running", padding), or $CHILDREN/lines as it is
-# when that file exists. `kill -s TERM` takes a job off the running list
-# unless $CHILDREN/stubborn lists it, `kill -s KILL` always does.
+# when that file exists, and nothing, failing, once $CHILDREN/unknown exists
+# (a list that could not be had). `kill -s TERM` takes a job off the running
+# list unless $CHILDREN/stubborn lists it, `kill -s KILL` always does; the
+# walk's freezes (STOP, CONT) take nothing off. ps shows every process as
+# stopped (T), or as $CHILDREN/state says.
 STUBS = (
     CPU_LIMIT
     + """
 kill() {
     printf 'kill %s\\n' "$*" >>"$CALLS"
+    case ${2-} in STOP | CONT) return 0 ;; esac
     if [ "${1-}" = -s ] && [ -f "$CHILDREN/running" ]; then
         if [ "$2" = KILL ] || ! grep -qxF -- "$3" "$CHILDREN/stubborn" 2>/dev/null; then
             grep -vxF -- "$3" "$CHILDREN/running" >"$CHILDREN/left" || :
@@ -140,6 +148,7 @@ kill() {
 }
 jobs() {
     printf 'jobs %s\\n' "$*" >>"$CALLS"
+    [ ! -f "$CHILDREN/unknown" ] || return 1
     if [ "${1-}" = -l ] && [ -f "$CHILDREN/lines" ]; then
         cat "$CHILDREN/lines"
         return 0
@@ -167,6 +176,10 @@ pgrep() {
     [ "$(grep -c '^pgrep' "$CALLS")" -le 40 ] || return 1
     [ -f "$CHILDREN/$2" ] || return 1
     sed "s/SELF/$$/" "$CHILDREN/$2"
+}
+ps() {
+    printf 'ps %s\\n' "$*" >>"$CALLS"
+    if [ -f "$CHILDREN/state" ]; then cat "$CHILDREN/state"; else echo T; fi
 }
 sleep() { printf 'sleep %s\\n' "$*" >>"$CALLS"; }
 wait() { printf 'wait %s\\n' "$*" >>"$CALLS"; }
@@ -215,11 +228,16 @@ def stop_watch():
 
 # Every kill in the directory's shell files, on a list that must be kept by
 # hand: a new or changed one fails every test here until it is looked at. A
-# file not named has none. `kill -s "$3" "$1"` is stop_tree's, the TERM and
-# KILL to "$1" stop_job's; the others not in DIRECT are tested below.
+# file not named has none. The STOP is stop_children's freeze of the
+# process whose children it lists (#3340), `kill -s "$3" "$1"` and the first
+# CONT stop_tree's, the TERM, the second CONT and the KILL to "$1"
+# stop_job's; the others not in DIRECT are tested below.
 TREE_KILLS = [
+    'kill -s STOP "$1" 2>/dev/null || :',
     'kill -s "$3" "$1" 2>/dev/null || :',
+    'kill -s CONT "$1" 2>/dev/null || :',
     'kill -s TERM "$1" 2>/dev/null || :',
+    'kill -s CONT "$1" 2>/dev/null || :',
     'kill -s KILL "$1" 2>/dev/null || :',
 ]
 KILLS = {
@@ -239,7 +257,7 @@ KILLS = {
         'kill \\"\\$p\\" 2>/dev/null || true',
     ],
 }
-WALK = 'set -- "$(pgrep -P "$1" 2>/dev/null)" "$1" "$2"'
+WALK = 'process_tree_children=$(pgrep -P "$1" 2>/dev/null) && return 0'
 CHILD = 'stop_tree "${1%%"$NEWLINE"*}" "pgrep\'s list of process $2\'s children" "$3"'
 PGREPS = {
     "pk-admin": [
@@ -297,8 +315,8 @@ OTHER_WAYS = re.compile(
 # only ever compared with a $!, never used as a process ID (PS-R-006, the
 # spec's shell reaping clause, proposed, #2670).
 JOB_LISTS = [
-    'set -- "$1" "$(jobs -rp)"',
-    'jobs -l >"$work/jobs" 2>/dev/null || return 1',
+    "process_tree_line=$(jobs -rp) || return 2",
+    'jobs -l 2>/dev/null >"$work/jobs" || return 2',
 ]
 # lib.sh's one `jobs -…` line: ops_job_running's list, likewise only compared
 # with a $! (PS-R-006, PS-R-009 and the process-safety spec's shell scripts
@@ -454,7 +472,17 @@ class Run:
         self.result = result
         self.calls = calls
         self.kills = [c for c in calls if c.startswith("kill")]
+        self.signals = self.unfrozen()
         self.refusals = [x for x in result.stderr.splitlines() if REFUSED in x]
+
+    def unfrozen(self, *more):
+        """The kills but the walk's freezes (STOP, CONT; #3340) of the
+        fixture PIDs and ``more``, values the test knows are accepted: a
+        freeze of any other value, a refused one above all, stays."""
+        frozen = {
+            f"kill -s {s} {pid}" for s in ("STOP", "CONT") for pid in (*FIXTURES, *more)
+        }
+        return [c for c in self.kills if c not in frozen]
 
 
 def run(tmp_path, shell, body, *, bad="", children=None, stderr=None, stubs="", **env):
@@ -486,7 +514,11 @@ def run(tmp_path, shell, body, *, bad="", children=None, stderr=None, stubs="", 
     )
     assert result.returncode != 99, "kill was not the stub"
     assert result.stdout == ""
-    return Run(result, calls.read_text().splitlines() if calls.exists() else [])
+    # Split at newlines only: a carriage return (or another line break) that
+    # reached a call stays in it, so a value carrying one is never taken
+    # for an accepted one (#3340's review).
+    text = calls.read_bytes().decode() if calls.exists() else ""
+    return Run(result, text.removesuffix("\n").split("\n") if text else [])
 
 
 def assert_refused(outcome, *expected, prefix=""):
@@ -829,13 +861,53 @@ def test_a_refused_value_shows_only_its_digits(tmp_path, shell, value, shown):
 
 @walkers
 def test_the_whole_tree_is_stopped_deepest_first(tmp_path, name, shell):
-    """Children first, in pgrep's order, then the process itself."""
+    """Children first, in pgrep's order, then the process itself. Each
+    process is frozen (STOP), and seen stopped, before its children are
+    listed, so none it starts meanwhile escapes the walk, and continued
+    (CONT) after its own signal (#3340)."""
     children = {A: f"{B}\n{C}\n", B: f"{D}\n", C: f"{E}\n"}
     body = walker(name) + f"stop_tree {A} here TERM\n"
     outcome = run(tmp_path, shell, body, children=children)
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (D, B, E, C, A)]
+    assert outcome.signals == [f"kill -s TERM {pid}" for pid in (D, B, E, C, A)]
     assert outcome.result.stderr == ""
+    expected = node(A, "TERM", [*node(B, "TERM", node(D)), *node(C, "TERM", node(E))])
+    assert outcome.calls == expected
+
+
+def frozen(pid):
+    """The calls that freeze a process and list its children: STOP, ps (here
+    at once showing it stopped) and pgrep (#3340)."""
+    return [f"kill -s STOP {pid}", f"ps -o stat= -p {pid}", f"pgrep -P {pid}"]
+
+
+def node(pid, signal="TERM", below=()):
+    """One process's calls in a walk: frozen and listed, its children's
+    calls, then its signal and CONT."""
+    return [*frozen(pid), *below, f"kill -s {signal} {pid}", f"kill -s CONT {pid}"]
+
+
+@walkers
+@pytest.mark.parametrize("state", ["S", "D+", "R", "", "Z", "X", "t", "Ts", "T+"])
+def test_the_walk_waits_briefly_for_a_process_to_stop(tmp_path, name, shell, state):
+    """After its STOP a process is listed only once ps shows it stopped
+    (a fork under way when the STOP came has then completed, #3340), or
+    gone (no state, a zombie, dead); one that does not stop is listed after
+    ten looks 10 ms apart, so the walk never hangs."""
+    (tmp_path / "children").mkdir()
+    (tmp_path / "children" / "state").write_text(f"{state}\n" if state else "")
+    body = walker(name) + f"stop_tree {A} here TERM\n"
+    outcome = run(tmp_path, shell, body)
+    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    look = f"ps -o stat= -p {A}"
+    waited = [look, "sleep 0.01"] * 10 if state[:1] in ("S", "D", "R") else [look]
+    assert outcome.calls == [
+        f"kill -s STOP {A}",
+        *waited,
+        f"pgrep -P {A}",
+        f"kill -s TERM {A}",
+        f"kill -s CONT {A}",
+    ]
 
 
 @walkers
@@ -864,7 +936,7 @@ def test_a_bad_child_is_skipped_and_the_rest_stopped(tmp_path, name, shell, bad)
     outcome = run(tmp_path, shell, body, children=children)
     sources = [f"pgrep's list of process {parent}'s children" for parent in (A, C)]
     assert_refused(outcome, *((bad, s) for s in sources), prefix=f"{name}: ")
-    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (B, D, C, A)]
+    assert outcome.signals == [f"kill -s TERM {pid}" for pid in (B, D, C, A)]
     walked = [c for c in outcome.calls if c.startswith("pgrep")]
     assert walked == [f"pgrep -P {pid}" for pid in (A, B, C, D)]
 
@@ -881,7 +953,7 @@ def test_no_children_is_not_reported(tmp_path, name, shell):
         (tmp_path / "calls").unlink(missing_ok=True)
         outcome = run(tmp_path, shell, walker(name) + body, children=children)
         assert outcome.result.returncode == 0
-        assert outcome.kills == [f"kill -s TERM {A}"]
+        assert outcome.signals == [f"kill -s TERM {A}"]
         assert outcome.result.stderr == ""
 
 
@@ -901,7 +973,7 @@ def test_a_gone_reader_does_not_end_the_walk(tmp_path, name, shell):
     finally:
         os.close(writer)
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill -s TERM {B}", f"kill -s TERM {A}"]
+    assert outcome.signals == [f"kill -s TERM {B}", f"kill -s TERM {A}"]
 
 
 @walkers
@@ -910,7 +982,65 @@ def test_a_closed_stderr_does_not_end_the_walk(tmp_path, name, shell):
     body = walker(name) + f"stop_tree {A} here TERM 2>&-\n"
     outcome = run(tmp_path, shell, body, children={A: f"-1\n{B}\n"})
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill -s TERM {B}", f"kill -s TERM {A}"]
+    assert outcome.signals == [f"kill -s TERM {B}", f"kill -s TERM {A}"]
+
+
+# ps and pgrep as a second Ctrl-C at the terminal leaves them: ended by a
+# signal (status above 128), the first time each is called, or every time.
+# An ended pgrep has written CUT, what a block flushed before the signal
+# may end in: a number cut short.
+CUT = "9000000"
+KILLED_LISTINGS = f"""
+ps() {{
+    printf 'ps %s\\n' "$*" >>"$CALLS"
+    [ ! -f "$CHILDREN/ps-ended" ] || {{ echo T; return 0; }}
+    : >"$CHILDREN/ps-ended"
+    return 130
+}}
+pgrep() {{
+    printf 'pgrep %s\\n' "$*" >>"$CALLS"
+    if [ ! -f "$CHILDREN/pgrep-ended" ] || [ -f "$CHILDREN/always" ]; then
+        : >"$CHILDREN/pgrep-ended"
+        # (Not for CUT's own list, so a walk of CUT would end.)
+        [ "$2" = {CUT} ] || echo {CUT}
+        return 131
+    fi
+    [ -f "$CHILDREN/$2" ] || return 1
+    cat "$CHILDREN/$2"
+}}
+"""
+
+
+@walkers
+def test_a_listing_a_signal_ended_is_run_again(tmp_path, name, shell):
+    """A second Ctrl-C reaches the whole process group, the walk's ps and
+    pgrep included. One that it ended is not taken for a process gone, nor
+    for one without children, which would leave them unwalked: it is run
+    again (#3340's review)."""
+    body = walker(name) + f"stop_tree {A} here TERM\n"
+    stubs = KILLED_LISTINGS
+    outcome = run(tmp_path, shell, body, children={A: f"{B}\n"}, stubs=stubs)
+    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    look = f"ps -o stat= -p {A}"
+    listing = f"pgrep -P {A}"
+    assert outcome.calls == [
+        *(f"kill -s STOP {A}", look, "sleep 0.01", look, listing, listing),
+        *node(B),
+        *(f"kill -s TERM {A}", f"kill -s CONT {A}"),
+    ]
+
+
+@walkers
+def test_a_listing_a_signal_always_ends_is_given_up(tmp_path, name, shell):
+    """Ten tries at most, then the walk goes on: it never hangs. What the
+    last ended pgrep wrote is not walked: it may end in a number cut short
+    (#3340's review)."""
+    body = walker(name) + f"stop_tree {A} here TERM\n"
+    children = {A: f"{B}\n", "always": ""}
+    outcome = run(tmp_path, shell, body, children=children, stubs=KILLED_LISTINGS)
+    assert outcome.result.returncode == 0 and outcome.result.stderr == ""
+    assert outcome.calls.count(f"pgrep -P {A}") == 10
+    assert outcome.kills == [f"kill -s {s} {A}" for s in ("STOP", "TERM", "CONT")]
 
 
 @pytest.mark.parametrize("shell", SH)
@@ -1170,7 +1300,8 @@ def test_under_dash_a_job_runs_only_as_its_own_running_line(tmp_path, shell, lin
 @walkers
 def test_under_dash_the_list_needs_the_work_directory(tmp_path, name, shell):
     """Without $work (or where its file cannot be written) dash cannot list
-    the jobs, so a job counts as ended: nothing is signalled, or even waited
+    the jobs, so it cannot tell whether a job runs; before anything is
+    frozen that leaves the job alone: nothing is signalled, or even waited
     for. bash needs no file."""
     for work in ("", f"{tmp_path}/absent"):
         body = walker(name) + f"work={work}\nstop_job {A} its\n"
@@ -1213,28 +1344,41 @@ def test_a_job_that_ends_on_term_gets_no_kill(tmp_path, name, shell):
     children = {A: f"{B}\n", B: f"{D}\n", "running": f"{C}\n{A}\n"}
     outcome = stop_a(tmp_path, name, shell, children)
     assert outcome.result.returncode == 0 and outcome.result.stderr == ""
-    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (D, B, A)]
+    assert outcome.signals == [f"kill -s TERM {pid}" for pid in (D, B, A)]
     assert not [c for c in outcome.calls if c.startswith("sleep")]
     assert outcome.calls[-1] == f"wait {A}"
 
 
 @walkers
 def test_a_job_that_ignores_term_gets_kill_after_the_grace(tmp_path, name, shell):
-    """TERM to the tree and the job; the whole grace (STOP_GRACE tenths of a
-    second); KILL to the tree, walked again, and the job; then the wait.
-    The KILL is recorded first, with what and the grace it outlived (the time
-    waited), on standard error and in pk-admin's log (PS-R-013, PS-R-014)."""
+    """TERM to the tree and the job, and once more, the tree walked again,
+    after the grace's first tick (a job caught as it started may have lost
+    the first; #3340); the whole grace (STOP_GRACE tenths of a second); KILL
+    to the tree, walked again, and the job; then the wait. The KILL is
+    recorded first, with what and the grace it outlived (the time waited),
+    on standard error and in pk-admin's log (PS-R-013, PS-R-014)."""
     children = {A: f"{B}\n", "running": f"{A}\n", "stubborn": f"{A}\n"}
     outcome = stop_a(tmp_path, name, shell, children)
     assert outcome.result.returncode == 0
-    signals = [f"kill -s {s} {pid}" for s in ("TERM", "KILL") for pid in (B, A)]
-    assert outcome.kills == signals
+    signals = [f"kill -s {s} {pid}" for s in ("TERM", "TERM", "KILL") for pid in (B, A)]
+    assert outcome.signals == signals
     first_kill = outcome.calls.index(f"kill -s KILL {B}")
     sleeps = [c for c in outcome.calls[:first_kill] if c.startswith("sleep")]
     [grace] = re.findall(r"^STOP_GRACE=(\d+)$", block(TEXTS[name]), re.M)
     assert sleeps == ["sleep 0.1"] * int(grace)
+    terms = [i for i, c in enumerate(outcome.calls) if c == f"kill -s TERM {A}"]
+    assert [c for c in outcome.calls[: terms[1]] if c.startswith("sleep")] == [
+        "sleep 0.1"
+    ]
     assert not [c for c in outcome.calls[first_kill:] if c.startswith("sleep")]
     assert outcome.calls[-1] == f"wait {A}"
+    # The walk with KILL freezes too: each process stopped and seen stopped
+    # before it is listed, its KILL, then CONT; the job's own KILL ends the
+    # freeze of the job (#3340).
+    last_tick = len(outcome.calls) - outcome.calls[::-1].index("sleep 0.1")
+    walk = ("kill", "ps", "pgrep")
+    after = [c for c in outcome.calls[last_tick:] if c.startswith(walk)]
+    assert after == [*frozen(A), *node(B, "KILL"), f"kill -s KILL {A}"]
     record = (
         f"its still running after TERM and the {int(grace) // 10} s grace; sending KILL"
     )
@@ -1257,7 +1401,7 @@ def test_a_job_that_ends_during_the_kill_record_gets_no_kill(tmp_path, name, she
     )
     outcome = run(tmp_path, shell, body, children=children)
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (B, A)]
+    assert outcome.signals == [f"kill -s TERM {pid}" for pid in (B, A, B, A)]
     after = outcome.calls[outcome.calls.index("record its") + 1 :]
     assert not [c for c in after if c.startswith(("pgrep", "kill"))]
     assert outcome.calls[-1] == f"wait {A}"
@@ -1276,7 +1420,64 @@ def test_a_job_that_ends_before_its_kill_is_not_signalled_again(tmp_path, name, 
     )
     outcome = run(tmp_path, shell, body, children=children)
     assert outcome.result.returncode == 0
-    assert outcome.kills == [f"kill -s TERM {B}"]
+    assert outcome.signals == [f"kill -s TERM {B}"]
+    assert outcome.calls[-1] == f"wait {A}"
+
+
+def kill_then(trigger, action):
+    """A stub kill like STUBS', that also runs ``action`` (shell text) in
+    the walking shell itself, once, just after the call ``trigger`` (its
+    arguments): what a trap, or a failure, at that moment would do."""
+    return f"""
+kill() {{
+    printf 'kill %s\\n' "$*" >>"$CALLS"
+    case ${{2-}} in
+        STOP | CONT) ;;
+        *)
+            if [ "$2" = KILL ] || ! grep -qxF -- "$3" "$CHILDREN/stubborn" 2>/dev/null
+            then
+                grep -vxF -- "$3" "$CHILDREN/running" >"$CHILDREN/left" || :
+                cat "$CHILDREN/left" >"$CHILDREN/running"
+            fi
+            ;;
+    esac
+    if [ "$*" = "{trigger}" ] && [ -z "${{triggered-}}" ]; then
+        triggered=yes
+        {action}
+    fi
+}}
+"""
+
+
+@walkers
+@pytest.mark.parametrize(
+    "trigger,expected",
+    [
+        (f"-s STOP {A}", [f"kill -s TERM {B}", f"kill -s TERM {A}"]),
+        (
+            f"-s KILL {B}",
+            [f"kill -s {s} {pid}" for s in ("TERM", "TERM", "KILL") for pid in (B, A)],
+        ),
+    ],
+    ids=["after the first freeze", "after the freeze for KILL"],
+)
+def test_a_frozen_job_whose_list_cannot_be_had_is_not_left_frozen(
+    tmp_path, name, shell, trigger, expected
+):
+    """Once a walk has frozen the job, a job list that cannot be had (a
+    file not written under dash, a failed $(...) under bash) is not taken
+    for the job's end: the job still gets its TERM and the CONT that ends
+    the freeze, or its KILL, so the final wait is never left blocked on a
+    frozen job (#3340's review)."""
+    children = {A: f"{B}\n", "running": f"{A}\n", "stubborn": f"{A}\n"}
+    stubs = kill_then(trigger, ': >"$CHILDREN/unknown"')
+    body = walker(name) + f"stop_job {A} its\n"
+    outcome = run(tmp_path, shell, body, children=children, stubs=stubs)
+    assert outcome.result.returncode == 0
+    assert outcome.signals == expected
+    kills = outcome.kills
+    assert kills.index(f"kill -s STOP {A}") < kills.index(f"kill -s TERM {A}")
+    assert kills[-1] in (f"kill -s CONT {A}", f"kill -s KILL {A}")
     assert outcome.calls[-1] == f"wait {A}"
 
 
@@ -1339,7 +1540,7 @@ def test_the_admin_interrupt_stops_only_process_ids(tmp_path, shell, number, ref
     body = admin_interrupt(number, running=B, writer=C)
     outcome = run(tmp_path, shell, body, children=children)
     assert outcome.result.returncode == number
-    assert outcome.kills == [f"kill -s TERM {pid}" for pid in (D, B, E, C)]
+    assert outcome.signals == [f"kill -s TERM {pid}" for pid in (D, B, E, C)]
     walked = [c for c in outcome.calls if c.startswith("pgrep")]
     assert walked == [f"pgrep -P {pid}" for pid in (B, D, C, E)]
     waited = [c for c in outcome.calls if c.startswith("wait")]
@@ -1383,7 +1584,7 @@ def test_the_admin_interrupt_never_signals_the_run_it_waited_for(
     children = {"running": f"{B}\n{C}\n"}
     outcome = run(tmp_path, shell, body, children=children)
     assert outcome.result.returncode == 130
-    assert outcome.kills == [f"kill -s TERM {C}"]
+    assert outcome.signals == [f"kill -s TERM {C}"]
     assert f"wait {B}" in outcome.calls
 
 
@@ -1426,7 +1627,79 @@ def test_the_admin_interrupt_stops_a_job_it_had_not_yet_recorded(
     assert outcome.result.returncode == 143
     latest = (tmp_path / "children" / "latest").read_text().strip()
     stopped = [C, latest] if recorded == "writer" else [latest]
-    assert outcome.kills == [f"kill -s TERM {pid}" for pid in stopped]
+    assert outcome.unfrozen(latest) == [f"kill -s TERM {pid}" for pid in stopped]
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("number", [130, 131])
+def test_an_interrupt_during_the_writers_stop_continues_what_it_froze(
+    tmp_path, shell, number
+):
+    """pk-admin also stops the input writer once the run has ended, with
+    its traps in place. A Ctrl-C (or Ctrl-\\) then runs the handler in the
+    middle of that walk; here just after the writer's child is frozen, as a
+    trap runs between commands. The handler's own stop walks the writer's
+    tree again (every frozen process is still in it: its parent is frozen
+    too), so each process the cut walk froze is continued, the tree gets
+    TERM, and the handler exits with the signal's status (#3340)."""
+    children = {C: f"{D}\n", D: f"{E}\n", "running": f"{C}\n"}
+    normal = 'stop_job "$writer" "the input writer\'s own job"\nexit 7\n'
+    body = admin_interrupt(number, writer=C).replace(f"interrupted {number}\n", normal)
+    stubs = kill_then(f"-s STOP {D}", f"interrupted {number}")
+    outcome = run(tmp_path, shell, body, children=children, stubs=stubs)
+    assert outcome.result.returncode == number, outcome.result.stderr
+    assert outcome.signals == [f"kill -s TERM {pid}" for pid in (E, D, C)]
+    kills = outcome.kills
+    for pid in (C, D, E):
+        last_stop = len(kills) - kills[::-1].index(f"kill -s STOP {pid}")
+        assert f"kill -s CONT {pid}" in kills[last_stop:], pid
+    assert kills.count(f"kill -s STOP {D}") == 2
+    assert [c for c in outcome.calls if c.startswith("wait")] == [f"wait {C}"]
+
+
+# sleep as a second Ctrl-C at the terminal leaves it: ended by the signal,
+# so failed (status above 128).
+ENDED_SLEEP = 'sleep() { printf \'sleep %s\\n\' "$*" >>"$CALLS"; return 130; }\n'
+
+
+@pytest.mark.parametrize("shell", SH)
+@pytest.mark.parametrize("number", [130, 131])
+@pytest.mark.parametrize("state", ["S", "T"], ids=["stopping", "grace"])
+def test_a_sleep_a_signal_ended_does_not_end_the_admin_interrupt(
+    tmp_path, shell, number, state
+):
+    """pk-admin's handler keeps `set -e`, and a second Ctrl-C reaches the
+    whole process group, so it ends whatever sleep the stop is in: the
+    walk's wait for a process to show as stopped ("stopping": ps never
+    shows it stopped) or the grace after TERM (the run outlives its TERM).
+    The failed sleep does not end the handler: every process the walk froze
+    is continued (the run, killed after the grace, gets its KILL), the
+    writer's stop after the run's still runs, and the status is the first
+    signal's (#3340's review)."""
+    children = {
+        B: f"{D}\n",
+        C: f"{E}\n",
+        "running": f"{B}\n{C}\n",
+        "stubborn": f"{B}\n",
+        "state": f"{state}\n",
+    }
+    body = admin_interrupt(number, running=B, writer=C)
+    outcome = run(tmp_path, shell, body, children=children, stubs=ENDED_SLEEP)
+    assert outcome.result.returncode == number, outcome.result.stderr
+    calls = outcome.calls
+    assert ("sleep 0.01" in calls) == (state == "S")
+    assert calls.count("sleep 0.1") == 50
+    assert outcome.signals == [
+        *(f"kill -s TERM {pid}" for pid in (D, B, D, B)),
+        *(f"kill -s KILL {pid}" for pid in (D, B)),
+        *(f"kill -s TERM {pid}" for pid in (E, C)),
+    ]
+    kills = outcome.kills
+    for pid in (B, C, D, E):
+        last_stop = len(kills) - kills[::-1].index(f"kill -s STOP {pid}")
+        end = f"kill -s {'KILL' if pid == B else 'CONT'} {pid}"
+        assert end in kills[last_stop:], pid
+    assert [c for c in calls if c.startswith("wait")] == [f"wait {B}", f"wait {C}"]
 
 
 WATCH_REFUSED = (
@@ -1536,7 +1809,7 @@ def test_the_restore_interrupt_stops_only_process_ids(tmp_path, number, bad, end
     outcome = run(tmp_path, BASH, body, children=children)
     assert outcome.result.returncode == 128 + number
     signals = [] if ended else [f"kill -s TERM {B}", f"kill -s TERM {A}"]
-    assert outcome.kills == signals
+    assert outcome.signals == signals
     if ended:
         assert outcome.calls == ["jobs -rp", "oneoff"]
     else:
@@ -1562,7 +1835,7 @@ def test_the_restore_interrupt_stops_a_step_it_had_not_yet_recorded(tmp_path):
     outcome = run(tmp_path, BASH, body)
     assert outcome.result.returncode == 143
     latest = (tmp_path / "children" / "latest").read_text().strip()
-    assert outcome.kills == [f"kill -s TERM {latest}"]
+    assert outcome.unfrozen(latest) == [f"kill -s TERM {latest}"]
     assert outcome.calls[-2:] == [f"wait {latest}", "oneoff"]
 
 
@@ -1590,7 +1863,7 @@ def test_a_signal_as_a_step_starts_stops_that_step(tmp_path):
     outcome = run(tmp_path, BASH, body)
     assert outcome.result.returncode == 143, outcome.result.stderr
     latest = (tmp_path / "children" / "latest").read_text().strip()
-    assert outcome.kills == [f"kill -s TERM {latest}"]
+    assert outcome.unfrozen(latest) == [f"kill -s TERM {latest}"]
     assert outcome.calls[-2:] == [f"wait {latest}", "oneoff"]
 
 

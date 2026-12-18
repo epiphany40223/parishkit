@@ -16,7 +16,9 @@ directory. An interrupted ``--watch``
 (INT, TERM or HUP; #598) is stopped inside the stand-in container by its
 token, shows its final document (not after HUP) and exits 130, 143 or 129,
 even when its standard error is a hung-up terminal; a failed stop is
-reported; other commands are never signalled there.
+reported; other commands are never signalled there. A child that one of
+the wrapper's jobs starts while the stop lists that job's children is
+stopped with it (#3340).
 """
 
 # PS-R-018: this file may run only in a test container; outside one,
@@ -37,6 +39,7 @@ import hmac
 import json
 import pty
 import re
+import select
 import shutil
 import subprocess
 from pathlib import Path
@@ -1664,6 +1667,22 @@ def test_a_key_file_that_cannot_be_read_is_named(host, tmp_path):
     assert no_work_left(host)
 
 
+def pipe_holders(pipe):
+    """Each process (PID, parent, command line) still holding the other end
+    of ``pipe``, read from /proc: what kept a run's output open (#3340)."""
+    target = os.readlink(f"/proc/self/fd/{pipe.fileno()}")
+    found = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit() or int(entry.name) == os.getpid():
+            continue
+        with contextlib.suppress(OSError):
+            if any(os.readlink(fd) == target for fd in (entry / "fd").iterdir()):
+                parent = (entry / "stat").read_text().rsplit(")", 1)[1].split()[1]
+                line = (entry / "cmdline").read_bytes().replace(b"\0", b" ")
+                found.append((entry.name, parent, line.decode(errors="replace")))
+    return found
+
+
 def test_a_quit_while_a_key_is_typed_restores_echo_and_cleans_up(host):
     """Ctrl-\\ (QUIT) is an interruption like Ctrl-C: exit 131, echo back
     on, the work directory gone."""
@@ -1684,13 +1703,77 @@ def test_a_quit_while_a_key_is_typed_restores_echo_and_cleans_up(host):
         assert b"it is not shown" in process.stderr.readline()
         assert not termios.tcgetattr(terminal)[3] & termios.ECHO
         process.send_signal(signal.SIGQUIT)
-        process.communicate(timeout=20)
+        try:
+            process.communicate(timeout=20)
+        except subprocess.TimeoutExpired:
+            # What still ran, the wrapper or what it left (#3340).
+            state = "had not ended" if process.poll() is None else "ended"
+            pytest.fail(
+                f"20 s after QUIT pk-admin {state}; holding its standard "
+                f"error: {pipe_holders(process.stderr)}"
+            )
         assert process.returncode == 131
         assert termios.tcgetattr(terminal)[3] & termios.ECHO
         assert no_work_left(host)
     finally:
         os.close(terminal)
         os.close(controller)
+
+
+@pytest.mark.parametrize("shell", [s for s in ("dash", "bash") if shutil.which(s)])
+def test_a_child_started_while_the_walk_lists_children_is_stopped(tmp_path, shell):
+    """#3340: a signal just after the key prompt found the input writer still
+    starting its key reader; the walk listed the writer's children, the
+    writer then started one, and TERM ended the writer, leaving that child
+    (``head``, reading the terminal) to init. Here the window is held open:
+    a ``pgrep`` on PATH lists, then marks the moment and waits half a
+    second, and the job starts a child that holds the output pipe as soon
+    as it sees the mark. stop_job freezes the job (STOP) before listing,
+    so it never sees the mark and ends without that child: the pipe closes
+    when the shell ends. Without the freeze the child holds it for 5 s."""
+    script = WRAPPER.read_text()
+    found = re.findall(
+        r"^# BEGIN process tree \(#2562\)\..*?^# END process tree \(#2562\)\.$",
+        script,
+        re.M | re.S,
+    )
+    assert len(found) == 1
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    pgrep = bin_dir / "pgrep"
+    pgrep.write_text(
+        f'#!/bin/sh\n{shutil.which("pgrep")} "$@"\nstatus=$?\n'
+        ': >"$TMPDIR/listed"\nsleep 0.5\nexit "$status"\n'
+    )
+    pgrep.chmod(0o755)
+    body = (
+        "refused_pid() { :; }\nkilled_after_grace() { :; }\nwork=$TMPDIR\n"
+        + found[0]
+        + "\n"
+        # Busy on builtins until the mark, then a child that outlives a
+        # TERM to the job (`; :` keeps the shell from exec'ing it).
+        + '( while [ ! -e "$TMPDIR/listed" ]; do :; done; sleep 5; : ) &\n'
+        + 'stop_job "$!" "the test\'s job" >&2\n'
+    )
+    process = subprocess.Popen(
+        [shutil.which(shell), "-c", body],
+        env={
+            **os.environ,
+            "PATH": f"{bin_dir}:{os.environ['PATH']}",
+            "TMPDIR": str(tmp_path),
+        },
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    # No `with`: its exit would wait without a limit for a shell that hung.
+    try:
+        assert process.wait(timeout=20) == 0
+        assert (tmp_path / "listed").exists()
+        ready, _, _ = select.select([process.stdout], [], [], 2)
+        assert ready and process.stdout.read() == b"", pipe_holders(process.stdout)
+    finally:
+        process.stdout.close()
 
 
 def test_a_run_with_a_key_dumps_no_core(host, tmp_path):
