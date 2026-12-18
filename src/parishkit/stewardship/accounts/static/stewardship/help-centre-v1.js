@@ -1,6 +1,6 @@
 "use strict";
 
-// The help centre's search and its topics' audience filter (#2614;
+// The help centre's search and its audience filter (#2614, #3196;
 // help-centre.html). Both filter what the page already holds, so nothing is
 // sent and nothing a role may not read is found; neither is kept beyond the
 // page. Every word typed, or its singular or plural, must start a word of the
@@ -14,10 +14,11 @@
   if (!field || !results || !status) return;
   const items = [...results.querySelectorAll("[data-help-item]")];
   const groups = [...results.querySelectorAll("[data-help-group]")];
-  // The topics' panels, which the filter chooses among, and its radios (none
-  // for a reader with one audience's topics).
-  const panels = results.querySelector("[data-help-audiences]");
-  const radios = [...results.querySelectorAll("input[name=help-show]")];
+  // The Questions and Page help parts' panels, which the filter chooses
+  // among, and its radios beside the search (none for a reader whose
+  // questions and page topics are all of one audience).
+  const panels = [...results.querySelectorAll("[data-help-audiences]")];
+  const radios = [...document.querySelectorAll("input[name=help-show]")];
 
   // A word as typed, then its other number: reminders and reminder, families
   // and family, addresses and address.
@@ -41,16 +42,16 @@
     const wanted = terms(field.value);
     const audience = radios.find((radio) => radio.checked)?.value || "";
     // What is hidden leaves its height: the whole results' during a search,
-    // the topics' panels' under the filter. So the page gets no shorter, and
-    // neither the controls nor what follows the topics moves. The height
-    // kept is the fractional one: offsetHeight rounds, so the page could
-    // lose up to half a pixel and what follows would move by one.
+    // each filtered part's panels' under the filter. So the page gets no
+    // shorter, and neither the controls nor what follows a part moves. The
+    // height kept is the fractional one: offsetHeight rounds, so the page
+    // could lose up to half a pixel and what follows would move by one.
     const height = (element) => `${element.getBoundingClientRect().height}px`;
     results.style.minHeight = "";
-    if (panels) panels.style.minHeight = "";
+    for (const panel of panels) panel.style.minHeight = "";
     for (const element of [...items, ...groups]) element.hidden = false;
     if (wanted.length) results.style.minHeight = height(results);
-    else if (audience) panels.style.minHeight = height(panels);
+    else if (audience) for (const panel of panels) panel.style.minHeight = height(panel);
 
     const found = items.filter(({ dataset: { helpWords } }) =>
       wanted.every((words) => words.some((word) => helpWords.includes(` ${word}`))),
@@ -61,10 +62,18 @@
     });
     for (const item of items) item.hidden = !kept.includes(item);
     for (const group of groups) {
-      // The filter's own section stays while the search finds any topic, so
-      // the filter never hides itself.
+      // A filtered part stays while the search finds any of its items, so
+      // choosing the other audience shows them where they were.
       const shown = "helpFiltered" in group.dataset ? found : kept;
       group.hidden = !shown.some((item) => group.contains(item));
+    }
+    // A filtered part whose panels the choice all hides says so in a line,
+    // inside the height it keeps, rather than showing a heading over
+    // nothing.
+    for (const panel of panels) {
+      const audiences = [...panel.querySelectorAll(":scope > [data-help-audience]")];
+      panel.querySelector("[data-help-none]").hidden =
+        !audience || audiences.some((part) => !part.hidden);
     }
     // Unchanged words are not set again, so they are not announced again.
     const words = wanted.length ? message(kept.length) : "";
@@ -77,8 +86,10 @@
   window.addEventListener("resize", update);
   // A browser that restores the field's text (Back, a reload) searches again.
   window.addEventListener("pageshow", update);
-  // A glossary term's link to one the search hides ends the search first.
-  results.addEventListener("click", (event) => {
+  // A link to what the search hides, a glossary term's to another term or
+  // one of the line of links over the search to a part, ends the search
+  // first.
+  document.addEventListener("click", (event) => {
     const link = event.target.closest("a[href^='#']");
     const target = link && document.getElementById(link.hash.slice(1));
     if (!target?.closest("[hidden]")) return;

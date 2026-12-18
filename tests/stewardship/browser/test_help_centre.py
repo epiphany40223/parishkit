@@ -1,8 +1,9 @@
-"""The help centre and its topics in three engines (#2614).
+"""The help centre and its topics in three engines (#2614, #3196).
 
-The search and the audience filter work on what the page holds, send nothing
-and move nothing; the pages fit 320 px and are free of WCAG 2.2 AA violations
-in both schemes; every link leads to a page or a heading.
+The search and the audience filter beside it work on what the page holds,
+send nothing and move nothing; the line of links reaches each part; the
+pages fit 320 px and are free of WCAG 2.2 AA violations in both schemes;
+every link leads to a page or a heading.
 """
 
 import pytest
@@ -71,7 +72,7 @@ def test_the_search_filters_in_place_and_moves_nothing(page, component_origin, w
         assert page.evaluate(PLACES) == before, typed
     assert shown(page) == []
     has_text(status, "No matches")
-    hidden(page.get_by_role("heading", name="Topics", exact=True))
+    hidden(page.get_by_role("heading", name="Page help", exact=True))
     field.fill("")
     assert page.evaluate(PLACES) == before
     has_text(status, "")
@@ -155,9 +156,10 @@ def test_headings_summaries_and_near_words_are_found(page, component_origin):
     field.fill("try it in testing mode and go live")
     assert "Set up the system" in shown(page)
     field.fill("this is all you need")
-    assert shown(page)[-4:] == page.locator(
-        "#help-leaders ~ ol [data-help-item] a"
-    ).evaluate_all("links => links.map(link => link.textContent)")
+    leaders = page.locator(".help-roles [data-help-item] a").evaluate_all(
+        "links => links.map(link => link.textContent)"
+    )
+    assert leaders and set(leaders) <= set(shown(page))
 
     def found(typed):
         """What typing ``typed`` leaves."""
@@ -176,41 +178,69 @@ def test_headings_summaries_and_near_words_are_found(page, component_origin):
         assert found(one) and found(one) == found(many), one
 
 
-FILTERED = """() => ['h1', '#help-search', '#help-topics', '#help-show-all',
-    '#help-show-it', '.help-audiences', '#help-leaders', '#help-glossary'].map((id) => {
+FILTERED = """() => ['h1', '#help-search', '#help-show-all', '#help-show-it',
+    '#help-start', '#help-roles', '#help-questions', '#help-pages', '#help-glossary',
+    '[aria-labelledby=help-questions] > .help-audiences',
+    '[aria-labelledby=help-pages] > .help-audiences'].map((id) => {
     const box = document.querySelector(id).getBoundingClientRect();
-    return [id, Math.round(box.left), Math.round(box.top), Math.round(box.width)];
+    return [id, Math.round(box.left), Math.round(box.top), Math.round(box.width),
+        Math.round(box.height)];
 }).concat([['scroll', Math.round(scrollY)]])"""
+
+
+# The Questions and Page help parts, which the filter chooses in.
+QUESTIONS = "[aria-labelledby=help-questions]"
+PAGE_HELP = "[aria-labelledby=help-pages]"
 
 
 @pytest.mark.parametrize("width", [320, 1366])
 def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     page, component_origin, width
 ):
-    """One audience's topics, the other's, or both; only for this page."""
+    """One audience's questions and page topics, the other's, or both; only
+    for this page. The filter sits beside the search."""
     page.set_viewport_size({"width": width, "height": 700})
     page.goto(component_origin + PAGE)
     requests = []
     page.on("request", lambda request: requests.append(request.url))
     everything = shown(page)
-    group = page.get_by_role("group", name="Show topics for")
-    staff = page.locator("[data-help-audience=staff]")
-    it = page.locator("[data-help-audience=it]")
+    group = page.get_by_role("group", name="Show help for")
+    staff = page.locator(f"{PAGE_HELP} [data-help-audience=staff]")
+    it = page.locator(f"{PAGE_HELP} [data-help-audience=it]")
+    asked = page.locator(f"{QUESTIONS} [data-help-audience=staff]")
+    # The line a part shows when the choice leaves it nothing.
+    none = page.locator(f"{QUESTIONS} [data-help-none]")
+    no_pages = page.locator(f"{PAGE_HELP} [data-help-none]")
+    search = page.locator("#help-search").bounding_box()
+    beside = group.bounding_box()
+    if width > 960:
+        assert beside["x"] > search["x"] + search["width"]
+        assert beside["y"] < search["y"] + search["height"]
     group.scroll_into_view_if_needed()
     # A choice by the keyboard, as a radio group's is.
     group.get_by_role("radio", name="Everyone").focus()
     before = page.evaluate(FILTERED)
     narrow = it.bounding_box()["width"]
+    hidden(none)
     page.keyboard.press("ArrowRight")
     visible(staff)
+    visible(asked)
     hidden(it)
+    hidden(none)
     assert page.evaluate(FILTERED) == before
+    # Every question is staff's, so IT staff's choice leaves Questions with
+    # a line saying so, in the height the part keeps.
     page.keyboard.press("ArrowRight")
     hidden(staff)
+    hidden(asked)
     visible(it)
+    visible(none)
+    has_text(none, "Nothing here for this choice.")
+    hidden(no_pages)
     assert page.evaluate(FILTERED) == before
     assert it.bounding_box()["width"] == narrow
-    # Only the topics are filtered, and nothing is counted without a search.
+    # Only the questions and page topics are filtered, and nothing is
+    # counted without a search.
     assert "Go live" in shown(page) and "Stage" in shown(page)
     status = page.locator("[data-help-status]")
     has_text(status, "")
@@ -222,7 +252,8 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     field.fill("asking to join or leave is consent to be contacted")
     has_text(status, "No matches")
     hidden(staff)
-    visible(page.get_by_role("heading", name="Topics", exact=True))
+    visible(page.get_by_role("heading", name="Page help", exact=True))
+    visible(no_pages)
     # Clicked at its words, as a person would; the radio covers its segment.
     group.get_by_text("Staff and Ministry leaders").click()
     has_text(status, "1 match")
@@ -232,7 +263,10 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     hidden(it)
     group.get_by_text("Everyone").click()
     assert shown(page) == everything
-    assert page.locator(".help-audiences").evaluate("e => e.style.minHeight") == ""
+    hidden(none)
+    assert page.locator(".help-audiences").evaluate_all(
+        "all => all.map(e => e.style.minHeight)"
+    ) == ["", ""]
     # Kept only for the page: nothing is sent or stored, and a reload forgets.
     group.get_by_text("IT staff").click()
     hidden(staff)
@@ -246,7 +280,7 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
 def test_the_filter_is_for_readers_of_both_audiences(page, component_origin):
     for path in (LEADER, STAFF):
         page.goto(component_origin + path)
-        assert page.get_by_role("group", name="Show topics for").count() == 0
+        assert page.get_by_role("group", name="Show help for").count() == 0
 
 
 def test_a_search_keeps_the_height_of_a_new_width(page, component_origin):
@@ -350,9 +384,9 @@ def test_help_is_in_the_sidebars_foot(page, component_origin, width):
 def test_every_step_opens_its_section(page, component_origin):
     """Each guide step leads to a heading that its topic's page has."""
     page.goto(component_origin + PAGE)
-    steps = page.locator(".help-phases [data-help-item] a").evaluate_all(
-        "links => links.map(link => link.getAttribute('href'))"
-    )
+    steps = page.locator(
+        ":is(.help-phase, .help-roles .panel) > ol > [data-help-item] > a"
+    ).evaluate_all("links => links.map(link => link.getAttribute('href'))")
     assert len(steps) > 10
     for address in steps:
         page.goto(component_origin + address)
@@ -365,8 +399,30 @@ def test_links_meet_the_target_size(page, component_origin, path):
     """Links in lists are at least 24 px high at 320 px (WCAG 2.5.8)."""
     page.set_viewport_size({"width": 320, "height": 900})
     page.goto(component_origin + path)
-    small = page.locator("#help-results :is(li, p, h2, h3) > a").evaluate_all(
+    small = page.locator(
+        ":is(#help-results :is(li, p, h2, h3), .help-parts li) > a"
+    ).evaluate_all(
         "links => links.filter(a => a.getBoundingClientRect().height < 23.5)"
         ".map(a => a.textContent)"
     )
     assert small == []
+
+
+def test_the_line_of_links_reaches_each_part_and_ends_a_search(page, component_origin):
+    """Each link opens its part on the page, even one the search hid."""
+    page.goto(component_origin + PAGE)
+    line = page.get_by_role("navigation", name="Parts of help")
+    names = line.get_by_role("link").all_text_contents()
+    assert names == ["Getting started", "By role", "Questions", "Page help", "Glossary"]
+    field = page.get_by_role("searchbox", name="Search help")
+    field.fill("organizations")
+    hidden(page.locator("#help-roles"))
+    line.get_by_role("link", name="By role").click()
+    page.wait_for_url("**/admin/help/#help-roles")
+    visible(page.locator("#help-roles"))
+    assert field.input_value() == ""
+    # A link to a part that is shown leaves the search alone.
+    field.fill("glossary")
+    line.get_by_role("link", name="Glossary").click()
+    page.wait_for_url("**/admin/help/#help-glossary")
+    assert field.input_value() == "glossary"

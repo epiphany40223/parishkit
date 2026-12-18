@@ -662,9 +662,10 @@ phases as its stages of work and its three Admin roles as its roles
   `role`, `faq` and `page`. A topic has a non-empty `pages` exactly when
   its group is `page` (as in
   [UI-R-009](../../ui-conventions/spec.md#help-topics)); a topic of any
-  group may still link a page in its text. The help centre places topics by their group and phase, not by a
-  fixed list of topic names in its code; the glossary stays the topic
-  named `glossary`.
+  group may still link a page in its text. The help centre places topics
+  by their group and phase, not by a fixed list of topic names in its
+  code; only two keep their names, the glossary (`glossary`) and How
+  Stewardship works (`getting-started`), which leads the introduction.
 - **A page's section.** A `pages` entry may end in the anchor of one of
   the topic's `##` headings, such as `go_live_confirm#confirm`, for a topic
   of several pages: that page's Help opens the topic there. Without one,
@@ -729,7 +730,10 @@ Questions use the same family components as the parts it shows.
   callout links an IT topic, or **Ask IT**. Each phase ends with a link to
   its guide's Common problems. The help centre makes a step of every
   headed section of a guide (`_guide` in `help/centre.py`), so it must
-  leave Common problems out of the steps, or it shows twice. The campaign's phase
+  leave Common problems out of the steps, or it shows twice. A phase's
+  other topics, such as Using the review lists, follow its guide's steps;
+  one whose guide the reader does not read is listed with the
+  introduction's topics instead. The campaign's phase
   is marked **You are here** from its state: draft or scheduled is before,
   active is during, closed or archived is after. Any other state (a purge,
   even one Home still counts as closed), or no current campaign, marks none.
@@ -750,7 +754,8 @@ Questions use the same family components as the parts it shows.
   the guides and role topics, written for church staff and Ministry
   leaders, stay. It works with the
   search, and is kept only for the page. The parts keep their height
-  and width, so nothing moves.
+  and width, so nothing moves; a part the choice leaves empty says so in
+  one line, within that height.
 - **Glossary** terms say which of the reader's topics use them.
 - **A topic's own page** ends with **Linked from**: the topics this reader
   sees that link to it, by group. The help panel leaves it out (as in

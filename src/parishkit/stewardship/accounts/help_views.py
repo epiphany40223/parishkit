@@ -1,7 +1,7 @@
 """The help centre and its topic pages (#2614; Stewardship's UI spec, "Help").
 
-``/admin/help/`` shows the getting-started guide with the campaign's phase
-marked, the topics by audience and the glossary; ``/admin/help/<topic>/`` shows
+``/admin/help/`` shows the topics in their groups' parts (``help.centre``),
+with the campaign's phase marked; ``/admin/help/<topic>/`` shows
 one topic. Both show a person only what their role reads (``help.access``),
 and a topic they may not read is refused as a page of theirs would be, by
 role. Help holds no parish data but the campaign's name, so a view of it is
@@ -94,12 +94,12 @@ def centre_context(actor, campaign):
     phase, shown = centre.phase_of(campaign), centre.centre(actor)
     return {
         "centre": shown,
-        # With topics for one audience only there is nothing to filter.
-        "both": len(shown.audiences) > 1,
+        # With questions and page topics for one audience only there is
+        # nothing to filter.
+        "both": len(shown.audience_keys) > 1,
         "headings": centre.HEADINGS,
         "phase": phase,
         "campaign_name": campaign.active_configuration.name if phase else None,
-        "leader": role_level(actor.roles) == "ministry_leader",
     }
 
 

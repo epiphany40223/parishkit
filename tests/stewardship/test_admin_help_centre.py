@@ -15,7 +15,7 @@ from django.urls import resolve, reverse
 
 from parishkit.stewardship.accounts import admin_context, help_views
 from parishkit.stewardship.accounts import admin_navigation as navigation
-from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.accounts.policy import Principal, role_level
 from parishkit.stewardship.accounts.role_refusal import RoleDenied
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.help import access, centre, rendering, topics
@@ -68,21 +68,30 @@ def test_each_role_has_its_parts():
     parts = {
         actor: (
             [guide.phase for guide in found.guides],
+            [guide.title for guide in found.roles],
+            [part.key for part in found.questions],
             [audience.key for audience in found.audiences],
         )
         for actor in EVERYONE
         for found in [centre.centre(actor)]
     }
+    leaders = "For Ministry leaders"
     assert parts == {
-        ADMINISTRATOR: (["before", "during", "after"], ["staff", "it"]),
-        STAFF: (["during", "after"], ["staff"]),
-        LEADER: ([], ["staff"]),
+        ADMINISTRATOR: (
+            ["before", "during", "after"],
+            [leaders],
+            ["staff"],
+            ["staff", "it"],
+        ),
+        STAFF: (["during", "after"], [leaders], ["staff"], ["staff"]),
+        LEADER: ([], [leaders], ["staff"], ["staff"]),
         # Their start page is the one page they open.
-        LEADS_NOTHING: ([], ["staff"]),
+        LEADS_NOTHING: ([], [leaders], ["staff"], ["staff"]),
     }
     for actor in EVERYONE:
-        assert centre.centre(actor).start and centre.centre(actor).leaders
-        assert centre.centre(actor).glossary.terms
+        found = centre.centre(actor)
+        assert found.intro[0].title == "How Stewardship works"
+        assert found.glossary.terms
     assert "Keep a copy" in page(ADMINISTRATOR)
     assert "Keep a copy" not in page(STAFF)
     assert "For IT staff" in page(ADMINISTRATOR)
@@ -119,7 +128,8 @@ def test_the_campaigns_phase_is_marked_from_its_state(state, phase):
     assert ("Stewardship &lt;2055&gt;" in html) == bool(phase)
     if phase:
         marked = html.split('aria-current="step"')[1].partition("</h3>")[0]
-        assert rendering.topic_url(centre.GUIDES[phase]) in marked
+        guides = {guide.phase: guide for guide in centre.centre(ADMINISTRATOR).guides}
+        assert guides[phase].url in marked
 
 
 def test_every_campaign_state_is_known():
@@ -141,27 +151,66 @@ def test_staff_before_the_campaign_are_told_so_and_no_card_is_marked():
     assert "has not started." not in page(LEADER, "draft")
 
 
-def test_a_leaders_guide_comes_before_the_topics():
-    for actor, first in ((LEADER, True), (STAFF, False), (ADMINISTRATOR, False)):
-        html = page(actor)
-        assert (
-            html.index('id="help-leaders"') < html.index('id="help-topics"')
-        ) == first
-        assert html.count('id="help-leaders"') == 1
+PARTS = ("help-start", "help-roles", "help-questions", "help-pages", "help-glossary")
 
 
-def test_the_guide_is_placed_and_its_steps_link_their_sections():
-    """Every step's anchor is a heading its own topic's page draws."""
-    assert set(topics.load_topics()) >= centre.PLACED
-    for actor in EVERYONE:
-        found = centre.centre(actor)
-        for guide in [*found.guides, found.leaders]:
-            assert guide.steps
-            for step in guide.steps:
-                url, _hash, anchor = step.url.partition("#")
-                assert url == guide.url
-                slug = resolve(url).kwargs["topic"]
-                assert f'id="{anchor}"' in rendering.topic_html(slug, actor)
+@pytest.mark.parametrize("actor", EVERYONE)
+def test_the_parts_come_in_the_groups_order_with_a_link_to_each(actor):
+    """Getting started, By role, Questions, Page help and the glossary, as
+    Stewardship's UI spec, "The help centre", orders them; the line of links
+    over the search jumps to each part the page has, in the same order."""
+    html = page(actor)
+    drawn = [part for part in PARTS if f'<h2 id="{part}"' in html]
+    assert drawn == sorted(drawn, key=lambda part: html.index(f'<h2 id="{part}"'))
+    line = html.partition('class="help-parts"')[2].partition("</nav>")[0]
+    assert re.findall(r'href="#([^"]+)"', line) == drawn
+    assert html.index("</nav>", html.index('class="help-parts"')) < html.index(
+        'id="help-search"'
+    )
+    # Everyone reads a topic of each group.
+    assert drawn == list(PARTS)
+    assert "Topics</h2>" not in html
+
+
+@pytest.mark.parametrize("actor", EVERYONE)
+def test_the_steps_link_their_sections(actor):
+    """Every guide's and role topic's step is a heading its topic's page draws."""
+    found = centre.centre(actor)
+    for guide in [*found.guides, *found.roles]:
+        assert guide.steps
+        for step in guide.steps:
+            url, _hash, anchor = step.url.partition("#")
+            assert url == guide.url
+            slug = resolve(url).kwargs["topic"]
+            assert f'id="{anchor}"' in rendering.topic_html(slug, actor)
+
+
+@pytest.mark.parametrize("actor", EVERYONE)
+def test_each_question_the_reader_sees_links_its_answer(actor):
+    """Questions lists every ## heading of a question topic its reader sees,
+    under its audience's label, and nothing else."""
+    expected = [
+        rendering.topic_url(topic.slug, section.anchor)
+        for topic in access.visible(actor, topics.load_topics().values())
+        if topic.group == "faq"
+        for section in topic.sections
+        if section.title and role_level(actor.roles) in section.roles
+    ]
+    found = centre.centre(actor).questions
+    assert [item.url for part in found for item in part.items] == expected
+    assert all(item.title.endswith("?") for part in found for item in part.items)
+    html = page(actor)
+    questions = html.partition('<h2 id="help-questions"')[2].partition(
+        "</section>\n  </div>"
+    )[0]
+    assert ">For Staff and Ministry leaders</span>" in questions
+    for url in expected:
+        assert f'href="{url}"' in questions
+    # A leader reads only the questions kept to no role.
+    if actor is LEADER:
+        assert [item.title for part in found for item in part.items] == [
+            "What is a DUID, and what does New Member mean?"
+        ]
 
 
 def test_glossary_entries_are_drawn_without_their_headings():
@@ -174,14 +223,29 @@ def test_glossary_entries_are_drawn_without_their_headings():
 
 
 def found_by(actor, *words):
-    """The titles of the items whose words each of ``words`` starts one of."""
+    """The titles of the items whose words each of ``words`` starts one of,
+    in the page's order."""
     shown = centre.centre(actor)
-    steps = [step for guide in (*shown.guides, shown.leaders) for step in guide.steps]
+    guides = [
+        item
+        for guide in shown.guides
+        for item in (*guide.steps, *guide.more, guide.problems)
+        if item
+    ]
+    roles = [step for guide in shown.roles for step in guide.steps]
+    questions = [item for part in shown.questions for item in part.items]
     groups = [group for audience in shown.audiences for group in audience.groups]
     listed = [item for group in groups for item in group.items]
     return [
         item.title
-        for item in (shown.start, *steps, *listed, *shown.glossary.terms)
+        for item in (
+            *shown.intro,
+            *guides,
+            *roles,
+            *questions,
+            *listed,
+            *shown.glossary.terms,
+        )
         if all(f" {word}" in item.words for word in words)
     ]
 
@@ -194,22 +258,33 @@ def test_headings_summaries_and_introductions_are_found(actor):
     assert found_by(actor, "glossary")[-len(terms) :] == terms
     assert found_by(actor, "words", "portal", "uses")[-len(terms) :] == terms
     started = found_by(actor, "getting", "started")
-    assert started[0] == shown.start.title
+    assert started[: len(shown.intro)] == [item.title for item in shown.intro]
     # Every guide's step, under the heading; a topic that names Getting
     # started (Your start page, on Home's card) is found too.
     assert set(started) >= {
         step.title for guide in shown.guides for step in guide.steps
     }
-    # The leaders' introduction, and every guide's summary.
-    steps = [step.title for step in shown.leaders.steps]
-    assert found_by(actor, "all", "you", "need")[: len(steps)] == steps
-    for guide in (*shown.guides, shown.leaders):
+    # Each role topic's introduction and summary, and By role over them.
+    for guide in shown.roles:
+        steps = [step.title for step in guide.steps]
+        assert set(found_by(actor, "by", "role")) >= set(steps)
+    leaders = next(
+        guide for guide in shown.roles if guide.title == "For Ministry leaders"
+    )
+    steps = [step.title for step in leaders.steps]
+    assert set(found_by(actor, "all", "you", "need")) >= set(steps)
+    for guide in (*shown.guides, *shown.roles):
         words = centre.search_words(guide.summary).split()
         assert set(found_by(actor, *words)) >= {step.title for step in guide.steps}
+    for part in shown.questions:
+        over = centre.search_words("Questions", part.label).split()
+        assert set(found_by(actor, *over)) >= {item.title for item in part.items}
     for audience in shown.audiences:
         for group in audience.groups:
-            over = centre.search_words("Topics", audience.title, group.label).split()
-            assert set(found_by(actor, *over)) >= {item.title for item in group.items}
+            over = centre.search_words("Page help", audience.title, group.label)
+            assert set(found_by(actor, *over.split())) >= {
+                item.title for item in group.items
+            }
 
 
 def test_steps_have_their_summaries_and_badges():
@@ -306,11 +381,23 @@ def test_glossary_terms_link_each_other_on_the_page():
 
 
 def test_the_audience_filter_is_drawn_for_two_audiences_only():
-    """Its values are the panels' own; a reader of one audience has no filter."""
+    """It sits beside the search and chooses among the Questions' and Page
+    help's panels; a reader of one audience has no filter."""
     html = page(ADMINISTRATOR)
     values = re.findall(r'name="help-show" value="(\w*)"', html)
     panels = re.findall(r'data-help-audience="(\w+)"', html)
-    assert values == ["", "staff", "it"] and panels == ["staff", "it"]
+    assert values == ["", "staff", "it"] and panels == ["staff", "staff", "it"]
+    beside = html.partition('class="help-find"')[2].partition('id="help-results"')[0]
+    assert 'id="help-search"' in beside and 'name="help-show"' in beside
+    # The guides and role topics are not filtered.
+    for part in ("help-start", "help-roles", "help-glossary"):
+        section = html.partition(f'<h2 id="{part}"')[2].partition("<h2 ")[0]
+        assert "data-help-audience=" not in section, part
+    # Each filtered part has its line for a choice that leaves it nothing,
+    # hidden until the script shows it.
+    for part in ("help-questions", "help-pages"):
+        section = html.partition(f'<h2 id="{part}"')[2].partition("<h2 ")[0]
+        assert section.count("data-help-none hidden>") == 1, part
     for actor in (STAFF, LEADER, LEADS_NOTHING):
         assert "help-show" not in page(actor)
         assert 'data-help-audience="it"' not in page(actor)
@@ -329,6 +416,94 @@ def test_a_staff_topic_only_administrators_read_says_so():
 
 def test_search_words_are_folded_and_split():
     assert centre.search_words("Don't élan", "ÉLAN 2 a_b") == " 2 a b don elan t"
+
+
+def made_up(tmp_path, monkeypatch, **files):
+    """The centre's parts for each role, from topics written here.
+
+    ``files`` are ``{name: (group, phase, roles, steps, body)}``, with _ for
+    a hyphen in a name.
+    """
+    for name, (group, phase, roles, steps, body) in files.items():
+        slug = name.replace("_", "-")
+        (tmp_path / f"{slug}.md").write_text(
+            f"---\ntitle: {slug.title()}\naudience: staff\ngroup: {group}\n"
+            f"summary: S.\npages: []\nroles: [{roles}]\nphase: {phase}\n"
+            f"{steps}---\n{body}",
+            encoding="utf-8",
+        )
+    found, problems = topics.read_topics(tmp_path)
+    assert problems == []
+    monkeypatch.setattr(centre, "load_topics", lambda: found)
+    return {
+        role: centre._centre.__wrapped__(access.reader(role))
+        for role in ("administrator", "staff", "ministry_leader")
+    }
+
+
+def test_topics_are_placed_by_their_group_and_phase(tmp_path, monkeypatch):
+    """No topic's name places it, but the glossary's and How Stewardship
+    works' (Stewardship's UI spec, "Help topic groups")."""
+    everyone = "administrator, staff, ministry_leader"
+    words = "Words.\n\n## A {#a}\n\nText.\n"
+    parts = made_up(
+        tmp_path,
+        monkeypatch,
+        getting_started=("intro", "any", everyone, "", "Start.\n"),
+        concept=("intro", "any", everyone, "", "Words.\n"),
+        before_guide=(
+            "phase",
+            "before",
+            "administrator",
+            "steps:\n  a: Line.\n",
+            words + "\n## Common problems {#problems}\n\nText.\n",
+        ),
+        during_guide=("phase", "during", "administrator", "steps: {a: L.}\n", words),
+        lists=("phase", "during", "administrator, staff", "", "Words.\n"),
+        for_leaders=("role", "any", everyone, "", words),
+        for_staff=("role", "any", "administrator, staff", "", words),
+        for_admins=("role", "any", "administrator", "", words),
+        asked=(
+            "faq",
+            "any",
+            everyone,
+            "",
+            "W.\n\n## Why? {#why}\n\nA.\n\n## How? {#how roles=administrator}\n\nA.\n",
+        ),
+    )
+    admin, staff, leader = parts.values()
+    # How Stewardship works leads the introduction, whatever its title.
+    assert [item.title for item in admin.intro] == ["Getting-Started", "Concept"]
+    # A phase's guide is its topic with steps; Common problems ends its card.
+    before, during = admin.guides
+    assert [step.title for step in before.steps] == ["A"]
+    assert before.problems.title == "Common problems"
+    assert before.problems.url.endswith("#help-before-guide-problems")
+    assert during.problems is None
+    assert [item.title for item in during.more] == ["Lists"]
+    # A topic of a phase whose guide its reader doesn't see is with the
+    # introduction's.
+    assert staff.guides == ()
+    assert [item.title for item in staff.intro] == [
+        "Getting-Started",
+        "Concept",
+        "Lists",
+    ]
+    # The reader's own role first, then from the most rights to the fewest.
+    assert [guide.title for guide in admin.roles] == [
+        "For-Admins",
+        "For-Staff",
+        "For-Leaders",
+    ]
+    assert [guide.title for guide in staff.roles] == ["For-Staff", "For-Leaders"]
+    assert [guide.title for guide in leader.roles] == ["For-Leaders"]
+    # Each question the reader sees.
+    assert [item.title for part in admin.questions for item in part.items] == [
+        "Why?",
+        "How?",
+    ]
+    assert [item.title for part in leader.questions for item in part.items] == ["Why?"]
+    assert admin.audiences == () and admin.glossary is None
 
 
 def test_topics_are_grouped_by_menu_group_in_its_order(tmp_path):

@@ -30,7 +30,7 @@ from parishkit.stewardship.accounts.policy import Capability, Principal
 from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.campaigns.active_roles import NO_ROLE
-from parishkit.stewardship.help import access, rendering, topics
+from parishkit.stewardship.help import access, centre, rendering, topics
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
 from parishkit.stewardship.reports import (
     census_changes,
@@ -1112,6 +1112,22 @@ def lines(topic):
 def test_every_topic_is_read_without_a_problem():
     _topics, problems = topics.read_topics(topics.DIRECTORY)
     assert problems == []
+
+
+def test_each_phase_has_one_guide_and_each_role_one_topic_at_most(every):
+    """The help centre's cards and By role (Stewardship's UI spec, "Help
+    topic groups"): a phase's guide is its one topic with ``steps``, and a
+    role topic is for the one of its roles with the fewest rights."""
+    guides = sorted(
+        topic.phase
+        for topic in every.values()
+        if topic.group == "phase" and topic.steps
+    )
+    assert guides == ["after", "before", "during"]
+    roles = [centre.role_of(topic) for topic in every.values() if topic.group == "role"]
+    assert len(roles) == len(set(roles)), roles
+    # The two the help centre places by name are introduction topics.
+    assert every[centre.START].group == every[centre.GLOSSARY].group == "intro"
 
 
 @pytest.mark.parametrize("principal", EVERYONE)
