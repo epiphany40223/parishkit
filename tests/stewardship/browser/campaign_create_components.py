@@ -35,6 +35,7 @@ next Campaign setup step, the stepper's Share options fixture page
 ``POSTS`` lists the fixture server's answer to the page's Apply POST.
 """
 
+import json
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -50,6 +51,7 @@ from parishkit.stewardship.accounts.admin_editing import (
     summary_errors,
 )
 from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
+from parishkit.stewardship.campaigns.active_roles import RosterRole
 
 from .stepper_components import PATH as STEPPER
 
@@ -73,6 +75,17 @@ VALUES = {
 }
 POSTS = {PAGE: (303, APPLIED, "")}
 ROLES = ["Chairperson", "Staff"]
+# The roles in the data, drawn as boxes of their own (#3369).
+ROSTER_ROLES = [
+    RosterRole("Chairperson", 42),
+    RosterRole("Member", 1184),
+    RosterRole("Staff", 31),
+    RosterRole(None, 7),
+]
+COUNTING = {
+    "ministry_active_roles": ["Chairperson", "Member", "Staff", " "],
+    "ministry_roles_offered": json.dumps(["Chairperson", "Member", "Staff", " "]),
+}
 
 
 def _form(data=None, families=None):
@@ -94,6 +107,7 @@ def _form(data=None, families=None):
             funds=[("9", "Offertory")],
             leader_choices=[(role, role) for role in ROLES],
             leader_roles=ROLES,
+            roster_roles=ROSTER_ROLES,
         ),
         setup_help.ADMIN_CAMPAIGN,
         replace=True,
@@ -156,6 +170,7 @@ def components(context, admin):
         "additional_information": "on",
         "base_digest": "a" * 64,
         **VALUES,
+        **COUNTING,
         "name": "",
     }
     return {

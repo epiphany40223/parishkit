@@ -2,6 +2,7 @@
 
 import json
 
+from parishkit.stewardship.campaigns.active_roles import inactive_keys
 from parishkit.stewardship.source.snapshot_models import SourceSnapshot
 from parishkit.stewardship.source.version_models import (
     SnapshotAddress,
@@ -80,6 +81,7 @@ def load_ministry_inputs(snapshot_id, member_keys, *, configuration):
             roster,
             member_duids=tuple(sorted(int(value) for value in member_keys)),
             selected_duids=configuration["ministry_duids"],
+            inactive_roles=inactive_keys(configuration),
         )
     except InvalidMinistrySource:
         raise FormInputsUnavailable("The Family form inputs are unavailable.") from None

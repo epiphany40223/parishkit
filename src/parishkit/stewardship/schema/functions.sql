@@ -1202,7 +1202,7 @@ BEGIN
         -- choice) and Member statuses in ParishSoft's order. Nested CASEs fix
         -- the evaluation order, so a malformed value is refused, not miscast.
         IF NOT EXISTS (SELECT 1 FROM stewardship_campaign WHERE id=target)
-            AND candidate.values ? 'campaign_families'
+            AND candidate.values OPERATOR(pg_catalog.?) 'campaign_families'
             AND NOT coalesce(CASE WHEN jsonb_typeof(candidate.values->'campaign_families')<>'object' THEN false
                 WHEN candidate.values->'campaign_families'->>'rule' IN ('active_parishioners','active_parishioners_and_staff') THEN
                     (SELECT array_agg(k ORDER BY k) FROM jsonb_object_keys(candidate.values->'campaign_families') k)=ARRAY['rule']
@@ -1228,9 +1228,23 @@ BEGIN
                     AND candidate.values->'campaign_families'->'member_statuses'=(
                         SELECT jsonb_agg(to_jsonb(u.status) ORDER BY u.position)
                         FROM unnest(ARRAY['Active','ActOther','Unknown']) WITH ORDINALITY u(status,position)
-                        WHERE candidate.values->'campaign_families'->'member_statuses' @> jsonb_build_array(u.status))
+                        WHERE candidate.values->'campaign_families'->'member_statuses' OPERATOR(pg_catalog.@>) jsonb_build_array(u.status))
                 END,false) THEN
             RAISE EXCEPTION 'Invalid campaign Families rule' USING ERRCODE='23514';
+        END IF;
+        -- The Ministry roles that don't count as active (#3369): role names,
+        -- and null for no role given. A leader role always counts, the default
+        -- ones of a campaign without a list of its own included. A CASE fixes
+        -- the order, so a malformed value is refused, not miscast.
+        IF candidate.values OPERATOR(pg_catalog.?) 'ministry_inactive_roles'
+            AND (CASE WHEN jsonb_typeof(candidate.values->'ministry_inactive_roles')<>'array' THEN true
+                ELSE EXISTS (SELECT 1 FROM jsonb_array_elements(candidate.values->'ministry_inactive_roles') inactive(role)
+                    WHERE (inactive.role<>'null'::jsonb AND public.stewardship_ministry_role_key_v1(inactive.role) IS NULL)
+                       OR public.stewardship_ministry_role_key_v1(inactive.role) IN (
+                           SELECT public.stewardship_ministry_leader_role_key_v1(leader.name)
+                           FROM jsonb_array_elements_text(
+                               public.stewardship_ministry_leader_roles_v1(candidate.values)) leader(name))) END) THEN
+            RAISE EXCEPTION 'A Ministry leader role must count as active' USING ERRCODE='23514';
         END IF;
         IF NEW.restore_review_required AND EXISTS (
             SELECT 1 FROM stewardship_campaign c JOIN stewardship_campaign_configuration old_c ON old_c.id=c.active_configuration_id
@@ -1238,7 +1252,7 @@ BEGIN
         ) THEN RAISE EXCEPTION 'Restore review holds campaign configuration changes' USING ERRCODE='23514'; END IF;
         IF EXISTS (SELECT 1 FROM stewardship_campaign c JOIN stewardship_campaign_configuration old_c ON old_c.id=c.active_configuration_id
             WHERE c.id=target AND c.structural_locked
-              AND (old_c.values - ARRAY['name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options']) IS DISTINCT FROM (candidate.values - ARRAY['name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options'])) THEN
+              AND (old_c.values - ARRAY['ministry_inactive_roles','name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options']) IS DISTINCT FROM (candidate.values - ARRAY['ministry_inactive_roles','name','year_label','content_versions','end_date','artwork','reminder_workgroup','ministry_duids','ministry_leader_roles','share_options'])) THEN
             RAISE EXCEPTION 'Live structural settings are locked' USING ERRCODE='23514';
         END IF;
         -- A share option's short label (#1569) is Admin-only wording, outside
@@ -1285,9 +1299,9 @@ BEGIN
             -- The value is now a canonical array of whole numbers.
             SELECT coalesce(array_agg((added.duid#>>'{}')::numeric),'{}') INTO live_added
             FROM jsonb_array_elements(candidate.values->'ministry_duids') added(duid)
-            WHERE NOT coalesce(live_before @> added.duid,false);
+            WHERE NOT coalesce(live_before OPERATOR(pg_catalog.@>) added.duid,false);
             IF cardinality(live_added)>0 THEN
-                IF NOT coalesce(candidate.values->'modules' ? 'ministry',false)
+                IF NOT coalesce(candidate.values->'modules' OPERATOR(pg_catalog.?) 'ministry',false)
                     OR EXISTS (SELECT 1 FROM unnest(live_added) d WHERE d NOT BETWEEN 1 AND 2147483647) THEN
                     RAISE EXCEPTION 'Live Ministry selections can only add current Ministries to an open campaign' USING ERRCODE='23514';
                 END IF;

@@ -17,7 +17,14 @@ takes the rest of that row, and its line keeps room for the longest answer
 While a live campaign's Ministries can change (live_ministries, #342), a
 line under the list says what adding and removing one does. While Ministry
 stewardship is on, the leader roles wait for one ticked (data-require-one,
-#1330); greyed or hidden roles ask for nothing.
+#1330); greyed or hidden roles ask for nothing. The roles that count as
+active in a Ministry (#3369) follow them by the same rule, one box for each
+role in the latest ParishSoft data, and none are drawn while there is no data;
+ministry_roles_offered names the boxes drawn, so the server never takes a role
+it did not show for one the reader unticked. A leader role always counts, so
+its box there is ticked and disabled, with the reason in the line under the
+boxes; ticking or unticking a leader role locks or frees its box in place
+(ui-v1.js lockLeaderRoles), and the server never takes it as unticked.
 The modules and the leader roles say a refusal after their boxes, in a
 reserved line that keeps the room of their longest refusal, so the first
 tick that clears it moves nothing (#3066). The modules are a fieldset
@@ -38,7 +45,8 @@ by components/choice-group.html.
 {% if families %}{% include "stewardship/campaign-families-section.html" %}{% elif families_rule %}{% include "stewardship/campaign-families-locked.html" %}{% endif %}
 <fieldset id="ministry-selections" data-campaign-module="id_ministry"{% if live_ministries %} aria-describedby="ministry-selections-tip"{% endif %}><legend id="ministry-selections-legend">{% translate "Ministry selections" %}</legend>{% if live_ministries %}{% translate "This campaign is live: Families see an added Ministry at their next visit; those who already submitted are not asked again and get no email. Removing a Ministry deletes none of their answers." as live_tip %}{% include "stewardship/components/toggletip.html" with tip_id="ministry-selections-tip" tip_label_id="ministry-selections-legend" tip_text=live_tip %}{% endif %}
 {{ form.ministry_duids.as_field_group }}
-{% if form.ministry_leader_roles %}{% include "stewardship/components/choice-group.html" with field=form.ministry_leader_roles missing=form.ROLES_MISSING only %}{% endif %}</fieldset>
+{% if form.ministry_leader_roles %}{% include "stewardship/components/choice-group.html" with field=form.ministry_leader_roles missing=form.ROLES_MISSING only %}{% endif %}
+{% if form.role_boxes %}{{ form.ministry_roles_offered }}{% include "stewardship/components/choice-group.html" with field=form.ministry_active_roles missing=form.ROLES_MISSING help=form.LEADER_ROLES_COUNT only %}{% endif %}</fieldset>
 <fieldset data-campaign-module="id_financial_enabled" data-missing-hint="{% translate 'Fill in the commitment and comparison periods and their funds.' %}"><legend>{% translate "Commitment and comparison periods" %}</legend>
 <p>{% translate "The commitment period is the year Families pledge for and join or leave Ministries for; it may start before, during or after the campaign. Choose it, the comparison period and their funds. Each period must be exactly one year long." %}</p>
 {% for field in form.financial_fields %}<div>{{ field.as_field_group }}</div>{% endfor %}</fieldset>

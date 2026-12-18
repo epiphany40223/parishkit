@@ -1,6 +1,8 @@
 """Draft editor uses real Google sessions, YAML requests, SQL guards and source."""
 
+import json
 import re
+from html import unescape
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID, uuid4
@@ -869,3 +871,74 @@ def test_a_draft_locked_after_loading_refuses_its_review(auth_service, google):
     assert refusal["message"] == LOCKED_NOW
     assert "scheduled or live in Production" in refusal["fix"]
     assert ConfigurationChangeRequest.objects.count() == requests
+
+
+ROLES_GROUP = re.compile(
+    r'<fieldset class="choice-group" id="id_ministry_active_roles".*?</fieldset>', re.S
+)
+
+
+def role_boxes(body):
+    """Each box of the roles that count: its value, and whether it is ticked."""
+    (group,) = ROLES_GROUP.findall(body)
+    return {
+        unescape(re.search(r'value="([^"]*)"', tag).group(1)): " checked" in tag
+        for tag in re.findall(r"<input [^>]*>", group)
+    }
+
+
+def test_a_live_campaign_changes_the_roles_that_count_on_the_page(auth_service, google):
+    """The roles that count as active (#3369), read and saved as the web login:
+    drawn from the latest data, reviewed with what the change touches, refused
+    for a leader role, and applied to the snapshot already there."""
+    data = source()
+    data.ministry_type_memberships[4]["membership"].append(
+        {
+            "memberId": 3,
+            "ministryRoleId": 8,
+            "ministryRoleName": "Inactive",
+            "startDate": "2020-01-01",
+            "endDate": None,
+        }
+    )
+    publish(data)
+    store = auth_service.store
+    row = live_ministry_campaign(store)
+    browser, _ = signed_in()
+    with task_login(ServiceRole.WEB):
+        page = browser.get(url(row))
+        body = page.content.decode()
+        assert role_boxes(body) == {"Chairperson": True, "Inactive": True}
+        assert "Inactive (1 membership)" in body
+        offered = json.loads(
+            unescape(
+                re.search(r'name="ministry_roles_offered" value="([^"]*)"', body).group(
+                    1
+                )
+            )
+        )
+        assert offered == ["Chairperson", "Inactive"]
+        sent = {
+            "action": "preview",
+            "base_digest": digest(page),
+            "end_date": row.active_configuration.values["end_date"],
+            "ministry_leader_roles": ["Chairperson", "Staff"],
+            "ministry_active_roles": offered,
+            "ministry_roles_offered": json.dumps(offered),
+        }
+        # A leader role's box is locked ticked, so the page doesn't send it.
+        assert re.search(r'<input[^>]*value="Chairperson"[^>]*disabled', body)
+        review = post(browser, url(row), sent | {"ministry_active_roles": []})
+        shown = unescape(review.content.decode())
+        assert "All except Inactive" in shown
+        assert "(1 membership of 1 Member)." in shown
+        response = post(
+            browser, url(row), {"action": "confirm", "preview": token(review)}
+        )
+    apply(store, response)
+    row.refresh_from_db()
+    assert row.active_configuration.values["ministry_inactive_roles"] == ["Inactive"]
+    assert role_boxes(browser.get(url(row)).content.decode()) == {
+        "Chairperson": True,
+        "Inactive": False,
+    }

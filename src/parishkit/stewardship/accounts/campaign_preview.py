@@ -2,6 +2,8 @@
 
 from django.utils.translation import gettext_lazy as _
 
+from parishkit.stewardship.campaigns.active_roles import inactive_words
+
 LABELS = {
     "name": _("Campaign name"),
     "year_label": _("Stewardship year label"),
@@ -15,6 +17,7 @@ LABELS = {
     "content_versions": _("Included content blocks"),
     "additional_information": _("Collect additional information"),
     "ministry_leader_roles": _("Ministry leader roles"),
+    "ministry_inactive_roles": _("Roles that count as active"),
 }
 MODULES = {
     "census": _("Census"),
@@ -45,6 +48,8 @@ def _choices(ids, choices):
 
 def display_value(key, value, *, ministries=(), funds=()):
     """Use exact civil dates and translated labels instead of Python repr output."""
+    if key == "ministry_inactive_roles":
+        return inactive_words(value)
     if value is None:
         return str(_("Not set"))
     if key == "modules":

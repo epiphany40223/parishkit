@@ -1,5 +1,6 @@
 """Campaign forms share canonical date/module validation without a database."""
 
+import json
 from uuid import uuid4
 
 import pytest
@@ -17,6 +18,7 @@ from parishkit.stewardship.accounts.campaign_preview import (
     describe_changes,
     display_value,
 )
+from parishkit.stewardship.campaigns.active_roles import RosterRole, posted_values
 from parishkit.stewardship.campaigns.configuration import campaign_values
 
 from .campaign_factory import campaign, financial
@@ -405,3 +407,164 @@ def test_leader_roles_review_lists_the_names():
             "after": "Chairperson",
         }
     ]
+
+
+# The roles in the data, and one the campaign saved that the data no longer has.
+ROSTER_ROLES = [
+    RosterRole("Chairperson", 12),
+    RosterRole("Inactive", 10),
+    RosterRole("Interested", 1369),
+    RosterRole("Staff", 1),
+    RosterRole(None, 8),
+]
+OFFERED = ["Chairperson", "Inactive", "Interested", "Staff", " "]
+
+
+def roles_form(ticked, *, offered=OFFERED, previous=None, data=None, **options):
+    """Campaign settings as the page posts it: the ticked boxes, and those drawn."""
+    from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
+
+    values = posted(ministry=True, ministry_leader_roles=["Chairperson", "Staff"])
+    values["ministry_active_roles"] = ticked
+    if offered is not None:
+        values["ministry_roles_offered"] = json.dumps(offered)
+    return CampaignSettingsForm(
+        values | (data or {}),
+        previous=previous,
+        ministries=[("1", "First ministry"), ("2", "Second ministry")],
+        funds=[("1", "Current fund"), ("2", "Comparison fund")],
+        leader_choices=[*ROLE_CHOICES, ("Inactive", "Inactive")],
+        leader_roles=("Chairperson", "Staff"),
+        roster_roles=ROSTER_ROLES,
+        **options,
+    )
+
+
+def without(*names):
+    """Every drawn box ticked but these."""
+    return [name for name in OFFERED if name not in names]
+
+
+def test_the_roles_that_count_are_boxes_with_their_memberships():
+    """One box a role, all ticked, the missing role last and no role's name."""
+    form = roles_form(OFFERED)
+    assert [(box.value, box.label) for box in form.role_boxes] == [
+        ("Chairperson", "Chairperson (12 memberships)"),
+        ("Inactive", "Inactive (10 memberships)"),
+        ("Interested", "Interested (1,369 memberships)"),
+        ("Staff", "Staff (1 membership)"),
+        (" ", "No role given (8 memberships)"),
+    ]
+    assert form.initial["ministry_active_roles"] == OFFERED
+    assert json.loads(form.initial["ministry_roles_offered"]) == OFFERED
+    previous = campaign(ministry_inactive_roles=[None, "Former"])["values"]
+    form = roles_form(OFFERED, previous=previous)
+    assert [(box.value, box.counts) for box in form.role_boxes] == [
+        ("Chairperson", True),
+        ("Former", False),
+        ("Inactive", True),
+        ("Interested", True),
+        ("Staff", True),
+        (" ", False),
+    ]
+    assert "Former (0 memberships)" in [box.label for box in form.role_boxes]
+
+
+def test_only_the_unticked_roles_are_saved():
+    """All ticked writes nothing; ticking a saved one again clears it."""
+    form = roles_form(OFFERED)
+    assert form.is_valid(), form.errors
+    assert "ministry_inactive_roles" not in form.values()
+    form = roles_form(without("Inactive", " "))
+    assert form.is_valid(), form.errors
+    assert form.values()["ministry_inactive_roles"] == ["Inactive", None]
+    assert campaign_values(form.values())
+    previous = campaign(ministry_inactive_roles=["inactive"])["values"]
+    form = roles_form(OFFERED, previous=previous)
+    assert form.is_valid(), form.errors
+    assert form.values()["ministry_inactive_roles"] == []
+    # Unchanged: the saved spelling stays, so there is nothing to review.
+    form = roles_form(without("Inactive"), previous=previous)
+    assert form.is_valid(), form.errors
+    assert form.values()["ministry_inactive_roles"] == ["inactive"]
+
+
+@pytest.mark.parametrize("offered", [without("Inactive"), None, [], "Inactive"])
+def test_a_role_the_page_did_not_draw_stays_as_it_is(offered):
+    """A role new since the page was drawn counts, and an old page changes none."""
+    drawn = offered if type(offered) is list else []
+    form = roles_form(drawn, offered=offered)
+    assert form.is_valid(), form.errors
+    assert "ministry_inactive_roles" not in form.values()
+    previous = campaign(ministry_inactive_roles=["Inactive"])["values"]
+    form = roles_form(drawn, offered=offered, previous=previous)
+    assert form.is_valid(), form.errors
+    assert form.values()["ministry_inactive_roles"] == ["Inactive"]
+
+
+def test_one_role_must_count():
+    """Nothing ticked is refused at the boxes, unless a leader role's box was
+    drawn, which counts; nothing is asked without Ministry."""
+    form = roles_form([], offered=["Inactive", "Interested"])
+    assert not form.is_valid()
+    assert "ministry_active_roles" in form.errors
+    form = roles_form([], data={"ministry_leader_roles": ["Chairperson"]})
+    assert form.is_valid(), form.errors
+    form = roles_form([], data={"ministry": ""})
+    assert "ministry_active_roles" not in form.errors
+
+
+def test_a_leader_role_always_counts():
+    """A leader role's box is drawn ticked and disabled (Administrator,
+    2026-12-17), and counts whatever was sent for it: never refused."""
+    form = roles_form(OFFERED)
+    boxes = {
+        box.data["value"]: box.data["attrs"] for box in form["ministry_active_roles"]
+    }
+    for name in ("Chairperson", "Staff"):
+        assert boxes[name]["disabled"] and boxes[name]["checked"]
+        assert boxes[name]["data-led"] == "on"
+    assert "disabled" not in boxes["Inactive"]
+    assert boxes["Inactive"]["data-active-role"] == "inactive"
+    # A disabled box isn't sent: Staff still counts.
+    form = roles_form(without("Staff", "Inactive"))
+    assert form.is_valid(), form.errors
+    assert form.values()["ministry_inactive_roles"] == ["Inactive"]
+    # Made a leader while unticked, it counts too, at once.
+    added = {"ministry_leader_roles": ["Chairperson", "Inactive"]}
+    form = roles_form(without("Inactive"), data=added)
+    assert form.is_valid(), form.errors
+    assert "ministry_inactive_roles" not in form.values()
+    # No longer a leader, its box is the reader's again.
+    form = roles_form(without("Staff"), data={"ministry_leader_roles": ["Chairperson"]})
+    assert form.is_valid(), form.errors
+    assert form.values()["ministry_inactive_roles"] == ["Staff"]
+    assert (
+        "disabled"
+        not in {
+            box.data["value"]: box.data["attrs"]
+            for box in form["ministry_active_roles"]
+        }["Staff"]
+    )
+
+
+def test_the_roles_that_count_in_the_review():
+    """The review says which roles count, in words."""
+    for names, words in (
+        (None, "All roles"),
+        ([], "All roles"),
+        (["Inactive", None], "All except Inactive, No role given"),
+    ):
+        assert display_value("ministry_inactive_roles", names) == words
+    (change,) = describe_changes({}, {"ministry_inactive_roles": ["Inactive"]})
+    assert {key: str(value) for key, value in change.items()} == {
+        "label": "Roles that count as active",
+        "before": "All roles",
+        "after": "All except Inactive",
+    }
+
+
+@pytest.mark.parametrize("sent", [None, "", "{", "{}", "[" * 200_000])
+def test_a_malformed_list_of_drawn_roles_is_none(sent):
+    """The page's hidden list, posted by hand, is ignored rather than a fault."""
+    assert posted_values(sent) == []

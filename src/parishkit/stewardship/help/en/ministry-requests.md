@@ -69,6 +69,10 @@ it private.
    day before it.
 3. Choose **Entered by hand** on its row. It takes no note.
 
+A join needs a role that [counts as active](help:campaign-settings#active-roles),
+so change the role of a Member whom ParishSoft already lists with one that
+doesn't. A leave is done once the Member has no such role there.
+
 Refreshes check the roster as of the commitment period's first day, or as of
 their own date once the period is under way.
 

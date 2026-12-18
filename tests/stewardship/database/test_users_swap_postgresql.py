@@ -764,6 +764,12 @@ REPORT_BACK_READS = (
 VALUE_KEY_READS = ("public.stewardship_refresh_value_key_v1(text,jsonb)",)
 STANDS_READS = ("public.stewardship_ministry_request_stands_v1(text,text,boolean)",)
 SET_ASIDE_READS = ("public.stewardship_ministry_request_set_aside_v1(uuid)",)
+# 0253 (#3369) creates the rule of the Ministry roles that count, which the
+# reads and lists it replaces call: handled the same way, last.
+ACTIVE_ROLE_READS = (
+    "public.stewardship_ministry_role_counts_v1(jsonb,jsonb)",
+    "public.stewardship_ministry_role_key_v1(jsonb)",
+)
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -2983,7 +2989,7 @@ def swap_pending():
         )
         # 0233's, 0234's, 0235's, 0238's (#3151), 0239's (#3173), 0242's
         # (#3257), 0244's (#3281), 0245's (#3292), 0246's (#3300), 0248's
-        # (#3317) and 0249's (#3293), which a full migration in the test
+        # (#3317), 0249's (#3293) and 0253's (#3369), which a full migration in the test
         # creates again too; ``finally`` runs their files again last.
         for function in (
             *SCOPED_MINISTRY_READS,
@@ -2997,6 +3003,7 @@ def swap_pending():
             *HOUSEHOLD_ORDER,
             *SUBMIT_FAILURE_READS,
             *VALUE_KEY_READS,
+            *ACTIVE_ROLE_READS,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
@@ -3227,8 +3234,10 @@ def swap_pending():
             # (#3293, #3295), which replaces 0235's refresh check guard, 0245's
             # census guard and 0244's reading, 0250 (#3307), which replaces
             # what ``before_ministry_submit_rule`` put back, 0251 (#3307),
-            # which replaces 0250's lists and 0235's follow-up guards, and
-            # 0252 (#3327) last, which replaces 0250's two census checks.
+            # which replaces 0250's lists and 0235's follow-up guards, 0252
+            # (#3327), which replaces 0250's two census checks, and 0253
+            # (#3369) last, which replaces 0251's By Ministry reports and the
+            # roster read that 0189's rerun put back.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3238,6 +3247,7 @@ def swap_pending():
                 *HOUSEHOLD_ORDER,
                 *SUBMIT_FAILURE_READS,
                 *VALUE_KEY_READS,
+                *ACTIVE_ROLE_READS,
             ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
@@ -3254,6 +3264,7 @@ def swap_pending():
                 ("stewardship_responses", "0043_ministry_submit_rule"),
                 ("stewardship_responses", "0044_ignored_member_requests"),
                 ("stewardship_responses", "0045_removed_value_conflict"),
+                ("stewardship_responses", "0046_active_ministry_roles"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

@@ -5,6 +5,7 @@ fields. Rendering an old field never confers permission to change a locked
 campaign. The owning view binds the complete candidate to current runtime state.
 """
 
+import json
 from copy import deepcopy
 from datetime import date
 
@@ -12,10 +13,18 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.campaigns.active_roles import (
+    chosen,
+    inactive_keys,
+    posted_values,
+    role_boxes,
+)
 from parishkit.stewardship.campaigns.configuration import (
+    MINISTRY_INACTIVE_ROLES,
     MINISTRY_LEADER_ROLES,
     campaign_values,
     leader_role_key,
+    ministry_role_key,
 )
 from parishkit.stewardship.campaigns.intervals import financial_period_end
 from parishkit.stewardship.campaigns.leader_roles import canonical_roles
@@ -44,6 +53,16 @@ LEADER_ROLES_HELP = _(
     "needs a user; import leaders on the Users page. Choose at least one "
     "role; changes take effect on their next page."
 )
+# What the active roles decide (#3369), in plain words.
+ACTIVE_ROLES_HELP = _(
+    "A Member is in a Ministry while ParishSoft lists them there with a role "
+    "ticked here. With no ticked role, the Family form offers them that "
+    "Ministry to join. Roles that are new in ParishSoft count until you untick "
+    "them."
+)
+# Why a Ministry leader role's box is ticked and can't be unticked: a leader
+# role always counts (Administrator, 2026-12-17, rather than a refusal).
+LEADER_ROLES_COUNT = _("Ministry leader roles always count, so they stay ticked.")
 # The module boxes, of which a campaign needs at least one.
 MODULE_FIELDS = ("census", "ministry", "financial_enabled")
 # The refusal of no module ticked (#3065): the form's own error, as no one
@@ -90,10 +109,36 @@ class SourceChoices(forms.MultipleChoiceField):
         return sorted(int(item) for item in values)
 
 
+class RoleBoxes(forms.CheckboxSelectMultiple):
+    """Role boxes that carry their role's key, for the page's script.
+
+    ``attr`` names the data attribute: a leader box's tells the page which
+    role it makes count, an active box's which role it is (#3369). A box in
+    ``locked`` (keys of the ticked leader roles) is drawn ticked and
+    disabled, so it can't be unticked; ``data-led`` keeps what the reader
+    left it at, which the page restores once its role no longer leads.
+    """
+
+    def __init__(self, attr, attrs=None):
+        """Keep the attribute's name; no box is locked until the form says."""
+        super().__init__(attrs)
+        self.attr = attr
+        self.locked = frozenset()
+
+    def create_option(self, name, value, *args, **kwargs):
+        """Add the role's key, and lock a leader role's box."""
+        option = super().create_option(name, value, *args, **kwargs)
+        key = ministry_role_key(value) or ""
+        option["attrs"][self.attr] = key
+        if key in self.locked:
+            option["attrs"].update(checked=True, disabled=True, **{"data-led": "on"})
+        return option
+
+
 class LeaderRoleChoices(forms.MultipleChoiceField):
     """Ministry leader role names, ticked from the offered labels (#922)."""
 
-    widget = forms.CheckboxSelectMultiple
+    widget = RoleBoxes("data-leader-role")
 
     def __init__(self, **kwargs):
         """Every use has the same label and plain-language help."""
@@ -111,6 +156,24 @@ class LeaderRoleChoices(forms.MultipleChoiceField):
         return canonical_roles(values)
 
 
+class ActiveRoleChoices(forms.MultipleChoiceField):
+    """The ParishSoft roles that count as active in a Ministry, ticked (#3369)."""
+
+    widget = RoleBoxes("data-active-role")
+
+    def __init__(self, **kwargs):
+        """Every use has the same label and plain-language help."""
+        super().__init__(
+            label=_("Roles that count as active"),
+            help_text=ACTIVE_ROLES_HELP,
+            **kwargs,
+        )
+
+    def valid_value(self, value):
+        """A role that left ParishSoft since the page was drawn harms nothing."""
+        return True
+
+
 class CampaignForm(AdminForm):
     """Complete structural fields, validated against the same canonical YAML rules."""
 
@@ -118,6 +181,7 @@ class CampaignForm(AdminForm):
     # gives it as the group's data-missing-hint, and the roles' words.
     MODULES_MISSING = MODULES_MISSING
     ROLES_MISSING = ROLES_MISSING
+    LEADER_ROLES_COUNT = LEADER_ROLES_COUNT
     # The error summary links the module group's refusal, a form-level
     # error, to the group's first box (admin_editing.summary_errors).
     summary_targets = {MODULES_REFUSED: MODULE_FIELDS[0]}
@@ -508,43 +572,104 @@ def suggest_periods(form, today):
 
 
 class CampaignSettingsForm(CampaignForm):
-    """Campaign settings' draft form: the shared fields plus leader roles (#922).
+    """Campaign settings' draft form: the shared fields plus the Ministry roles.
+
+    Which roles lead (#922), and which count as active in a Ministry (#3369).
 
     The leader roles sit with the Ministry selections and matter only while
     Ministry stewardship is on. ``leader_roles`` is the campaign's effective
     list now (its saved value or the default), so leaving the default ticked
     never writes the key. Create the campaign uses this one too, starting on
     the default list (#1404 PR 3).
+
+    ``roster_roles`` are the roles in the latest ParishSoft data
+    (``active_roles.roster_roles``). The page names the boxes it drew in
+    ``ministry_roles_offered``, hidden, since what is saved is the unticked
+    ones: a role that came with a refresh since is not one of them.
     """
 
     ministry_leader_roles = LeaderRoleChoices(required=False)
+    ministry_active_roles = ActiveRoleChoices(required=False)
+    ministry_roles_offered = forms.CharField(required=False, widget=forms.HiddenInput)
 
-    def __init__(self, *args, leader_choices=(), leader_roles=(), **kwargs):
-        """Offer server-built role choices beside the effective list."""
+    def __init__(
+        self, *args, leader_choices=(), leader_roles=(), roster_roles=(), **kwargs
+    ):
+        """Offer server-built role choices beside the effective lists."""
         super().__init__(*args, **kwargs)
         self.fields["ministry_leader_roles"].choices = leader_choices
         self.leader_roles = canonical_roles(leader_roles)
+        self.role_boxes = role_boxes(self.previous, roster_roles)
+        self.fields["ministry_active_roles"].choices = [
+            (box.value, box.label) for box in self.role_boxes
+        ]
+        self.initial["ministry_active_roles"] = [
+            box.value for box in self.role_boxes if box.counts
+        ]
+        self.initial["ministry_roles_offered"] = json.dumps(
+            [box.value for box in self.role_boxes]
+        )
+        self.fields["ministry_active_roles"].widget.locked = self.leading()
+
+    def leading(self):
+        """The keys of the leader roles as the reader left them.
+
+        A posted page's ticked leader roles, while it can change them, else
+        the campaign's own. Their boxes under Roles that count as active are
+        locked ticked, and they always count, whatever those boxes sent.
+        """
+        field = self.fields["ministry_leader_roles"]
+        names = self.leader_roles
+        if self.is_bound and not field.disabled:
+            names = (
+                field.widget.value_from_datadict(
+                    self.data, self.files, self.add_prefix("ministry_leader_roles")
+                )
+                or ()
+            )
+        return frozenset(leader_role_key(name) for name in names if type(name) is str)
 
     def clean(self):
-        """Ministry stewardship needs at least one leader role."""
+        """Ministry stewardship needs a leader role, and a role that counts:
+        a ticked one, or a leader role's, which always counts."""
         data = super().clean()
-        if (
-            not self.has_error("ministry_leader_roles")
-            and data.get("ministry")
-            and not data.get("ministry_leader_roles")
+        if not data.get("ministry"):
+            return data
+        offered = posted_values(data.get("ministry_roles_offered"))
+        led = self.leading() & {ministry_role_key(value) for value in offered}
+        for name, asked in (
+            ("ministry_leader_roles", True),
+            ("ministry_active_roles", bool(offered) and not led),
         ):
-            self.add_error(
-                "ministry_leader_roles",
-                forms.ValidationError(ROLES_MISSING, code="choose_one"),
-            )
+            if asked and not self.has_error(name) and not data.get(name):
+                self.add_error(
+                    name, forms.ValidationError(ROLES_MISSING, code="choose_one")
+                )
         return data
 
+    def inactive_roles(self):
+        """The roles that don't count, as this form leaves them: never a
+        leader role, whose box is locked ticked and so isn't sent."""
+        if self.fields["ministry_active_roles"].disabled:
+            return list(self.previous.get(MINISTRY_INACTIVE_ROLES) or ())
+        leading = self.leading()
+        return [
+            name
+            for name in chosen(
+                self.role_boxes,
+                posted_values(self.cleaned_data.get("ministry_roles_offered")),
+                self.cleaned_data.get("ministry_active_roles") or (),
+            )
+            if ministry_role_key(name) not in leading
+        ]
+
     def values(self):
-        """Add the leader roles only when they differ from what is in effect.
+        """Add each role list only when it differs from what is in effect.
 
         A saved value is kept as it is while Ministry stewardship is off or
         nothing is ticked (which clean() refuses), so validation never sees an
-        empty list.
+        empty list of leaders. An empty list of inactive roles replaces a
+        saved one; a campaign that never had one gets no key.
         """
         values = super().values()
         roles = self.cleaned_data.get("ministry_leader_roles") or []
@@ -553,5 +678,14 @@ class CampaignSettingsForm(CampaignForm):
         elif MINISTRY_LEADER_ROLES in self.previous:
             values[MINISTRY_LEADER_ROLES] = deepcopy(
                 self.previous[MINISTRY_LEADER_ROLES]
+            )
+        inactive = self.inactive_roles()
+        if "ministry" in values["modules"] and {
+            ministry_role_key(name) for name in inactive
+        } != inactive_keys(self.previous):
+            values[MINISTRY_INACTIVE_ROLES] = inactive
+        elif MINISTRY_INACTIVE_ROLES in self.previous:
+            values[MINISTRY_INACTIVE_ROLES] = deepcopy(
+                self.previous[MINISTRY_INACTIVE_ROLES]
             )
         return values

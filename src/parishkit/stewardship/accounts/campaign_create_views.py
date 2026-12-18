@@ -55,6 +55,7 @@ from django.views.decorators.http import require_http_methods
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns import campaign_families
+from parishkit.stewardship.campaigns.active_roles import roster_roles
 from parishkit.stewardship.campaigns.leader_roles import effective_roles, role_choices
 from parishkit.stewardship.campaigns.single_campaign import (
     first_campaign_admitted,
@@ -208,12 +209,13 @@ def creation_form(configuration, source, data=None):
     campaign setting once, the Ministry leader roles included: they start
     on the default list, ticked, as Campaign settings offers a new draft,
     and leaving them so writes no roles of the campaign's own
-    (``CampaignSettingsForm.values``). It is drawn at the applied
+    (``CampaignSettingsForm.values``), as leaving every role that counts as
+    active ticked does (#3369). It is drawn at the applied
     configuration's version. The local seeder (``seed_web``) fills in the
     same form.
     """
     ministries, funds = _catalog(configuration, source, {})
-    roles = effective_roles({})
+    roles, in_data = effective_roles({}), roster_roles()
     form = CampaignSettingsForm(
         data,
         initial={
@@ -226,8 +228,9 @@ def creation_form(configuration, source, data=None):
         previous={},
         ministries=ministries,
         funds=funds,
-        leader_choices=role_choices(roles),
+        leader_choices=role_choices(roles, in_data),
         leader_roles=roles,
+        roster_roles=in_data,
     )
     # Same plain-language field help as Campaign settings.
     setup_help.apply(form, setup_help.ADMIN_CAMPAIGN, replace=True)

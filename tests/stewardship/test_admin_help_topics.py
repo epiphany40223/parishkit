@@ -20,6 +20,7 @@ import pytest
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts import confirmation_views, go_live_prepare
+from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
 from parishkit.stewardship.accounts.integration_forms import (
     KEY_FIELDS,
     IntegrationForm,
@@ -28,6 +29,7 @@ from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Capability, Principal
 from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
+from parishkit.stewardship.campaigns.active_roles import NO_ROLE
 from parishkit.stewardship.help import access, rendering, topics
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
 from parishkit.stewardship.reports import (
@@ -977,6 +979,12 @@ TABLE_LABELS |= {
 # Update ParishSoft's Outcome column, worded where the page draws it from.
 TABLE_LABELS["update_parishsoft"] = {
     str(label) for label in census_publication.OUTCOMES.values()
+}
+
+# Campaign settings' fields, and the box for memberships without a role (#3369).
+TABLE_LABELS["campaign_settings"] = {
+    str(NO_ROLE),
+    *(str(field.label) for field in CampaignSettingsForm.base_fields.values()),
 }
 
 

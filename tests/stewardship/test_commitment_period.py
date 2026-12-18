@@ -44,15 +44,15 @@ CORPUS = {
 def test_the_roster_is_read_as_of_the_commitment_start():
     """A join dated the start is held and a leave ending the day before is
     not; a row with no dates is never held; the end date is exclusive."""
-    assert roster_held(CORPUS, date(2055, 1, 1)) == {("3", "9")}
-    assert roster_held(CORPUS, date(2054, 12, 31)) == set()
-    assert roster_held(CORPUS, date(2054, 12, 30)) == {("3", "4")}
+    assert roster_held(CORPUS, date(2055, 1, 1), frozenset()) == {("3", "9")}
+    assert roster_held(CORPUS, date(2054, 12, 31), frozenset()) == set()
+    assert roster_held(CORPUS, date(2054, 12, 30), frozenset()) == {("3", "4")}
 
 
 def test_without_a_commitment_period_the_stored_flag_decides():
     """No start: each row's ``current``, the roster as of the refresh date,
     which is also what the Family form shows."""
-    assert roster_held(CORPUS, None) == {("3", "4")}
+    assert roster_held(CORPUS, None, frozenset()) == {("3", "4")}
 
 
 def test_the_roster_date_is_the_later_of_the_refresh_and_the_start():
@@ -82,8 +82,10 @@ def test_a_calendar_year_period_around_a_winter_campaign():
             "later": row("5", "9", "2027-01-20", None, current=False),
         }
     }
-    assert roster_held(corpus, roster_date(start, date(2027, 1, 10))) == {("3", "9")}
-    assert roster_held(corpus, roster_date(start, date(2027, 1, 25))) == {
+    assert roster_held(corpus, roster_date(start, date(2027, 1, 10)), frozenset()) == {
+        ("3", "9")
+    }
+    assert roster_held(corpus, roster_date(start, date(2027, 1, 25)), frozenset()) == {
         ("3", "9"),
         ("5", "9"),
     }

@@ -242,3 +242,9 @@ number = 252
 issue = 3327
 branch = "pr/cleared-value-no-conflict"
 status = "reserved"
+
+[[reservation]]
+number = 253
+issue = 3369
+branch = "pr/ministry-active-roles"
+status = "reserved"

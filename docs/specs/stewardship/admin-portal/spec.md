@@ -4319,8 +4319,8 @@ address), offering only the current selections and the Ministries that may
 be added now, and reviews a change of it, as an ordinary configuration
 request, in the [review dialog](../ui-conventions/spec.md#review-dialog).
 A Ministry change is reviewed on its own: a Review that also changes the
-end date or the leader roles is refused in the dialog, saying to apply the
-Ministries first, because the activation guard below restores a refused
+end date or either list of Ministry roles is refused in the dialog, saying to
+apply the Ministries first, because the activation guard below restores a refused
 addition only for a request whose one update changes the selections alone.
 While background work holds campaign changes, the list stays locked, its
 tip saying it can change once that work finishes. A closed or archived
@@ -4421,6 +4421,8 @@ The campaign editor includes:
   multi-select, and the comparison period with its funds;
 - campaign Ministry multi-select, initially all active Ministries;
 - Ministry leader roles (see [Ministry leader roles](#ministry-leader-roles));
+- the roles that count as active in a Ministry (see
+  [Roles that count as active](#roles-that-count-as-active));
 - editable/reorderable share options with stable IDs and placeholders, on
   Share options, a table editor
   ([#2995](https://github.com/epiphany40223/parishkit/issues/2995), the
@@ -4574,7 +4576,9 @@ They unlock only through the guarded pre-start withdrawal below; an `active`
 campaign never unlocks them. The exceptions are the Ministry selections
 (see
 [Changing a live campaign's Ministries](#changing-a-live-campaigns-ministries))
-and the [Ministry leader roles](#ministry-leader-roles). The campaign timezone is chosen when the campaign is created
+and the Ministry roles: those that [lead](#ministry-leader-roles) and those that
+[count as active](#roles-that-count-as-active). The campaign timezone is chosen
+when the campaign is created
 ([Create the campaign](#create-the-campaign)), is editable in `draft`, and is one of these structural
 settings. Scheduled, active, closed, and archived pages display it read-only.
 Content and future schedules remain versioned/editable under the
@@ -4772,7 +4776,8 @@ installer moves it, as the installer's log says.
 Campaign settings
 ([#1119](https://github.com/epiphany40223/parishkit/issues/1119)) is one
 editor. Every setting it edits (name, year label, time zone, dates,
-modules, additional information, Ministry selections and leader roles,
+modules, additional information, Ministry selections, leader roles and the
+[roles that count as active](#roles-that-count-as-active),
 commitment and comparison periods and funds, and [Families in this campaign](#families-in-this-campaign), which is always locked) is shown once, in the same place and order in
 every campaign state. There is no second, read-only copy of the settings.
 
@@ -4781,7 +4786,8 @@ every campaign state. There is no second, read-only copy of the settings.
   ([conditional fields](../ui-conventions/spec.md#conditional-fields)),
   never in a line of its own: a draft's settings while background work or
   going live holds them; once the campaign is live, every setting but the
-  end date, the [Ministry leader roles](#ministry-leader-roles) and the
+  end date, the [Ministry leader roles](#ministry-leader-roles), the
+  [roles that count as active](#roles-that-count-as-active) and the
   Ministry list ([changing a live campaign's
   Ministries](#changing-a-live-campaigns-ministries)); and every setting
   once it has closed. A live end date or Ministry list that background work
@@ -4833,11 +4839,12 @@ every campaign state. There is no second, read-only copy of the settings.
   changed date or time zone field, and Save waits with the same words while
   both differ from the saved values (#1330), so the dates are reconciled
   there first. On a live campaign, one Review
-  covers a changed end date and changed Ministry leader roles together: one
-  configuration request with one campaign update holding both values,
+  covers a changed end date and changed Ministry roles (either list or both)
+  together: one configuration request with one campaign update holding every value,
   applied together or not at all (decision 2 on #1119). Its review lists the
-  end date, the report emails re-planned for it and the leader roles, with the end
-  date's notes. A Ministry change is the exception: it is reviewed and
+  end date, the report emails re-planned for it and the roles, with the end
+  date's notes and what a change of the roles that count touches. A Ministry
+  change is the exception: it is reviewed and
   applied on its own, with its impact (the Ministries to add and remove,
   what each touches and the Families with a form open now), and a Review
   that combines it with another change is refused in the dialog.
@@ -5982,6 +5989,41 @@ closed) campaign that asks about Ministries keeps them open on the
 Review may change them alone or with the end date, as one change. Who leads
 which Ministry, and why, is in the
 [data specification](../data/spec.md#ministry-leaders).
+
+### Roles that count as active
+
+Beside the leader roles, under the same conditions, Campaign settings and Create
+the campaign ask for the **Roles that count as active**
+([#3369](https://github.com/epiphany40223/parishkit/issues/3369);
+[data specification](../data/spec.md#active-ministry-roles)): a checkbox for
+each role in the latest ParishSoft data with its number of current memberships,
+such as "Interested (356 memberships)", and last **No role given**. A role the
+campaign left out that no membership has any more keeps its box, with 0
+memberships. Labels that can't be saved are left out, and count. Everything is
+ticked until someone changes it, and with no ParishSoft data the group isn't
+drawn.
+
+What is saved is the roles left unticked. The page names the boxes it drew in a
+hidden field, `ministry_roles_offered`, so a role that came with a refresh since,
+or a page opened before this setting existed, changes nothing it didn't show.
+
+- **Leader roles.** A Ministry leader role always counts, so while it is
+  ticked as a leader its box here is ticked and disabled, and the line under
+  the boxes says "Ministry leader roles always count, so they stay ticked."
+  (Administrator, 2026-12-17, rather than a refusal). Ticking a role as a
+  leader locks its box in place; unticking it gives the box back as it was
+  left. The server takes a leader role as counting whatever the page sent.
+- **Refusals.** At least one role counts: with no leader role's box drawn, one
+  box stays ticked, and Save waits for it, as for the leader roles.
+- **Review.** It lists the setting as "All roles" or "All except Inactive", says
+  for the roles that stop counting, and for those that count again, how many
+  current memberships and Members have them in the latest data, in every
+  Ministry. It says what Families are asked from their next visit, that no
+  answer is deleted, and that a stop marked Entered by hand becomes Confirmed
+  at the next refresh once no role that counts is left. Ticking the role again
+  doesn't take that back; Staff can.
+- **Live.** It stays open on a live campaign exactly as the leader roles do,
+  and is reviewed with them and the end date as one change.
 
 ### Default content
 

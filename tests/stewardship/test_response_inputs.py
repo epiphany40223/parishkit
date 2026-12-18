@@ -432,6 +432,7 @@ def test_form_projection_is_pinned(inputs):
             [{"member_key": "10", "ministry_key": "4", "current": True}],
             member_duids=[10],
             selected_duids=[4, 9],
+            inactive_roles=frozenset(),
         ),
         financial=financial_inputs(
             scope,

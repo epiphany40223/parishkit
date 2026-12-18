@@ -1819,7 +1819,8 @@ it shows as it is (the default text filled in, a saved text that needs
 re-saving, a confirmation email with a retired receipt closing note folded
 in, a refused Preview drawn again); it and Share options' Save also wait for
 a subject or option labels whose placeholders the server admits (#1577). On Campaign settings the Ministry
-leader roles need one ticked while Ministry stewardship is on, and on a live
+leader roles, and the roles that count as active, each need one ticked while
+Ministry stewardship is on, and on a live
 campaign Save waits while the Ministries and another setting both changed
 (`data-change-alone`), with the server's own words. The automation
 approval's user code and New and Edit user's Email and Name are checked in
@@ -1904,8 +1905,8 @@ its first box or radio, as it does for any group of choices. On Create the
 campaign and Campaign settings these are the campaign modules (their
 "at least one" stays the form's own error, drawn at the group, never at
 the top of the form, in the group's `data-missing-hint` words) and the
-Ministry leader roles; on Create the campaign also its Families in this
-campaign: its Basic choice and its Family groups and Member statuses
+Ministry leader roles and roles that count as active; on Create the campaign
+also its Families in this campaign: its Basic choice and its Family groups and Member statuses
 ([#3065](https://github.com/epiphany40223/parishkit/issues/3065)). Each
 group's words are the server's own, one string for the refusal, the
 `data-missing-hint` and the line's size. The line's room is reserved on
@@ -1970,7 +1971,7 @@ through a group that starts with none ticked) says nothing yet. The page's
 error summary lists only the server's
 refusals (the report email editor's On these days and Charts groups,
 [#2009](https://github.com/epiphany40223/parishkit/issues/2009); the
-campaign modules and Ministry leader roles of Create the campaign and
+campaign modules and both groups of Ministry roles of Create the campaign and
 Campaign settings, and Create the campaign's Family groups and Member
 statuses, since they took their reserved lines,
 [#3066](https://github.com/epiphany40223/parishkit/issues/3066)).

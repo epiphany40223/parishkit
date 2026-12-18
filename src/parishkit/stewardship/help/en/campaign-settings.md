@@ -37,11 +37,27 @@ January 1 to December 31, 2027. Set it before going live, because it locks
 then. Check that the comparison period doesn't overlap the commitment period: a
 pledge dated in both would count in both.
 
+## Choose the roles that count as active {#active-roles}
+
+ParishSoft may list people in a Ministry who aren't active in it, with a role
+such as Inactive. With Ministry stewardship on, untick the roles that don't count
+under **Roles that count as active**. Each shows how many
+memberships have it, and **No role given** is for memberships without a role.
+
+A Member is in a Ministry while one of their roles there is ticked. Otherwise the
+Family form doesn't ask about it, but offers it to join. Roles that are new in
+ParishSoft count until you untick them. A Ministry leader role always counts, so
+its box stays ticked.
+
+You can change this while Families answer. No answer is deleted. A Family whose
+Ministries it changes looks at them again, and Staff find every request on
+[Ministry requests](help:ministry-requests).
+
 ## Once the campaign is live {#live}
 
 The settings lock when the campaign goes live or is scheduled to. Then only
-its end date, Ministries and Ministry leader roles can change, and a Ministry
-change is reviewed on its own. Families see an added Ministry at their next
+its end date, Ministries, Ministry leader roles and roles that count as active
+can change, and a Ministry change is reviewed on its own. Families see an added Ministry at their next
 visit. Once the campaign closes, nothing here can change.
 
 ## Other choices on this page {#more}

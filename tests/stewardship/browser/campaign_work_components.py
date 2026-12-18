@@ -42,8 +42,8 @@ WORK_DONE = "/campaign-work-done"
 HOME_PENDING = "/home-first-campaign-pending"
 HOME_READY = "/home-first-campaign-ready"
 # The live campaign's settings open while work holds the others.
-LIVE_HELD_OPEN = frozenset({"ministry_leader_roles"})
-LIVE_OPEN = frozenset({"end_date", "ministry_leader_roles", "ministry_duids"})
+LIVE_HELD_OPEN = frozenset({"ministry_leader_roles", "ministry_active_roles"})
+LIVE_OPEN = LIVE_HELD_OPEN | {"end_date", "ministry_duids"}
 
 
 def components(context, admin):

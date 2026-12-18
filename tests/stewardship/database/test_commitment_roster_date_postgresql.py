@@ -353,6 +353,9 @@ def test_the_do_block_refuses_a_stale_install():
     text = FROZEN.read_text(encoding="utf-8")
     captured = text[text.index("SELECT set_config(") : text.index("CREATE FUNCTION")]
     check = text[text.index("DO $check$") :]
+    # 0253 (#3369) has replaced the roster read since: 0189's own body is put
+    # back, rolled back with the rest, so the check sees what 0189 installed.
+    captured = body("stewardship_response_ministry_held_v1", FROZEN) + captured
     with pytest.raises(Rollback), transaction.atomic(), connection.cursor() as cursor:
         cursor.execute(captured)
         cursor.execute(check)

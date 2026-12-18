@@ -11,6 +11,11 @@ import pytest
 from parishkit.config import ConfigError
 from parishkit.stewardship.accounts.configuration_schema import validator_for
 from parishkit.stewardship.accounts.request_patch import build_candidate
+from parishkit.stewardship.campaigns.active_roles import (
+    RosterRole,
+    merge_roles,
+    saveable,
+)
 from parishkit.stewardship.campaigns.configuration import (
     REMINDER_WORKGROUP_NAME,
     REMINDER_WORKGROUP_SLUG,
@@ -21,7 +26,6 @@ from parishkit.stewardship.campaigns.configuration import (
     schedule_values,
     validate_campaign_sections,
 )
-from parishkit.stewardship.campaigns.leader_roles import saveable, unique_labels
 
 from .campaign_factory import campaign, financial, schedule
 from .configuration_factory import configuration_document, configuration_version
@@ -464,6 +468,38 @@ def test_ministry_leader_roles_are_optional_and_kept_by_patch():
     campaign_values(values)
 
 
+@pytest.mark.parametrize(
+    "value",
+    [
+        ["Inactive", "inactive "],
+        [None, None],
+        ["Inactive", " INACTIVE"],
+        [" Inactive"],
+        [""],
+        [" "],
+        ["x" * 201],
+        [f"Role {index}" for index in range(201)],
+        "Inactive",
+        None,
+        [7],
+        # A leader role always counts.
+        ["staff"],
+    ],
+)
+def test_inactive_ministry_roles_are_distinct_names_or_no_role(value):
+    """A present list (#3369) is distinct names, and null for no role given."""
+    values = campaign(ministry_leader_roles=["Staff"])["values"]
+    with pytest.raises(ConfigError):
+        campaign_values(values | {"ministry_inactive_roles": value})
+
+
+@pytest.mark.parametrize("value", [[], [None], ["Inactive", None, "No role given"]])
+def test_inactive_ministry_roles_are_optional(value):
+    """Absent and empty both mean every role counts; null is not a name."""
+    campaign_values(campaign()["values"])
+    campaign_values(campaign(ministry_inactive_roles=value)["values"])
+
+
 # The whitespace class in SQL's stewardship_ministry_leader_role_key_v1.
 LEADER_MIGRATION = (
     Path(__file__).resolve().parents[2]
@@ -508,7 +544,11 @@ def test_offered_role_labels_can_all_be_saved():
         "Bad\x7fcontrol",
         " \u00a0 ",
     ]
-    offered = unique_labels(labels)
+    roles = merge_roles([(name, 1) for name in labels])
+    # A blank label is no role, which isn't a name and comes last.
+    assert roles.pop() == RosterRole(None, 1)
+    assert [role.memberships for role in roles] == [1, 2, 2]
+    offered = [role.label for role in roles]
     assert offered == ["L" * ROLE_NAME_LIMIT, "Staff", "Team 1 leader"]
     assert all(saveable(name) for name in offered)
     assert not saveable("L" * (ROLE_NAME_LIMIT + 1)) and not saveable("")

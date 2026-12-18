@@ -30,6 +30,8 @@ def inputs(**overrides):
         "member_duids": (3,),
         # 10 is in the catalog but not selected; 20 is selected but absent.
         "selected_duids": [4, 9, 20],
+        # Every role counts, as for a campaign that never chose (#3369).
+        "inactive_roles": frozenset(),
     }
     return ministry_inputs(**(values | overrides))
 
@@ -47,6 +49,29 @@ def validate(value, projection=None, *, terminal=(), proposed=()):
         terminal_members=frozenset(terminal),
         proposed_members=frozenset(proposed),
     )
+
+
+def test_a_member_is_in_a_ministry_by_a_role_that_counts():
+    """One current membership whose role counts is enough; else they're not in it."""
+
+    def current(*roles, inactive):
+        """Member 3's Ministries with these Choir roles."""
+        roster = [
+            {
+                "member_key": "3",
+                "ministry_key": "4",
+                "current": True,
+                "ministryRoleName": role,
+            }
+            for role in roles
+        ]
+        projection = inputs(roster=roster, inactive_roles=frozenset(inactive))
+        return projection.memberships
+
+    assert current("Inactive", inactive=()) == ((3, (4,)),)
+    assert current("Inactive", inactive={"inactive"}) == ((3, ()),)
+    assert current("Inactive", "Member", inactive={"inactive"}) == ((3, (4,)),)
+    assert current(None, " ", inactive={None}) == ((3, ()),)
 
 
 def test_visibility_intersects_catalog_and_campaign_selection():

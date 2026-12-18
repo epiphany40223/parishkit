@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from parishkit.stewardship.campaigns.active_roles import role_counts
 from parishkit.stewardship.source.catalog_names import ministry_display_name
 
 
@@ -59,14 +60,16 @@ class MinistryInputs:
         )
 
 
-def ministry_inputs(catalog, roster, *, member_duids, selected_duids):
+def ministry_inputs(catalog, roster, *, member_duids, selected_duids, inactive_roles):
     """Intersect the current catalog with the campaign's Ministry selection.
 
     The caller supplies a single retained snapshot. Every selected Ministry
     in the catalog is offered: there is no local active/inactive override
     (#1267), and upstream's incidental active flag is ignored. Hidden labels
     and memberships never enter the returned projection.
-    Multiple current roster roles reduce to one Member/Ministry membership.
+    Multiple current roster roles reduce to one Member/Ministry membership,
+    for which one role that counts is enough: ``inactive_roles`` are the
+    campaign's that don't (``active_roles.inactive_keys``, #3369).
     Option labels are display-safe names from ``ministry_display_name``.
     """
     if (
@@ -106,7 +109,7 @@ def ministry_inputs(catalog, roster, *, member_duids, selected_duids):
         ministry = _source_key(row.get("ministry_key"))
         if member not in memberships:
             _unavailable()
-        if row["current"] and ministry in visible:
+        if row["current"] and ministry in visible and role_counts(row, inactive_roles):
             memberships[member].add(ministry)
     return MinistryInputs(
         tuple(options),
