@@ -81,7 +81,8 @@
 .logo-frame > figcaption { overflow: hidden; margin: 0 0 var(--s3); font-size: var(--text-md); text-overflow: ellipsis; white-space: nowrap; }
 /* Each upload's preview sits on its field (components/file-preview.html). */
 #branding-upload-form [data-editor-mode-panel] > div + div { margin-top: var(--s4); }
-#branding-upload-form fieldset.editor-mode-panel { min-width: 0; margin: 0; padding: 0; border: 0; }
+/* The family's plain fieldset (parishkit.css), without its room under it. */
+#branding-upload-form fieldset.editor-mode-panel { margin: 0; }
 #branding-upload-form fieldset.editor-mode-panel > legend { margin: 0 0 var(--s3); font-size: var(--text-base); }
 /* The review's logos, each scaled to fit the dialog, its caption under it. */
 #branding-review img.branding-preview { max-width: 100%; height: auto; }

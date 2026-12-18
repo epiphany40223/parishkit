@@ -166,7 +166,7 @@
    changing one never moves what follows (UI-R-011, #736). An answer not
    chosen keeps its room, invisible (ui-v1.js also makes it inert); its
    button sits at the cell's foot, and its note grows with what is typed. */
-fieldset.choice-question { margin: 0; padding: 0; border: 0; }
+fieldset.choice-question { margin: 0; }
 .choice-question > .choice-options { display: flex; flex-wrap: wrap; gap: 0 var(--s6); }
 .choice-slot { display: grid; }
 .choice-slot > [data-choice-panel] { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
