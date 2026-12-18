@@ -4,9 +4,8 @@
  * Timeline (part 1); Signed-in sessions, Automation access and its
  * approval page (part 2).
  *
- * Each page wraps its content in .users-page (on the two Automation pages,
- * the content after their About panel), and every rule here is held to it,
- * so nothing reaches another converted page.
+ * Each page wraps its content in .users-page, and every rule here is held
+ * to it, so nothing reaches another converted page.
  * On Users each tab's table region (the users, the ParishSoft Ministry
  * leaders without a user, Email Ministry leaders) is a family panel, its
  * heading in the panel's header, and .users-page wraps each tab's content

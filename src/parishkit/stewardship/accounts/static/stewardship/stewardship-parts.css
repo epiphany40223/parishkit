@@ -3,7 +3,7 @@
  *
  * The shared partials (the Family hub's section components, the row
  * dialogs, link cards, the binary choice, the toggletip, the export row,
- * the About panel, the filter templates, the table's navigator, sort
+ * the filter templates, the table's navigator, sort
  * headings and selection bar, stat tiles, charts, the inactivity dialog)
  * keep the classic classes and plain elements they were written with,
  * when classic pages drew them too (until #3076). No Admin page loads
@@ -28,7 +28,7 @@
 
 /* The breadcrumbs keep their own room above the heading. */
 .page > .breadcrumb + .page-header { margin-top: 0; }
-/* The About panel and the page's first part follow the heading's room. */
+/* The page's first part follows the heading's room. */
 .page > .page-header + * { margin-top: 0; }
 
 /* ---- A multi-step flow's step indicator (admin-flow-steps.html) ---------- */
@@ -538,21 +538,18 @@ td > .live-changed:not([hidden]) + br { display: none; }
 [data-keep-height] > .visually-hidden:first-child + * { margin-top: 0; }
 [data-keep-height] > :last-child { margin-bottom: 0; }
 
-/* ---- Disclosures: About this page, Show unchanged, a chart's Exact values,
-   the Backup encryption key page's steps and cautions, System logs' Filter by
+/* ---- Disclosures: Show unchanged, a chart's Exact values, the Backup
+   encryption key page's steps and cautions, System logs' Filter by
    identifier, Off-site backups' Google steps and the refresh schedule's Edit
    as text (#3074) --------------------------------------------------------- */
 
 /* Home's All three parts (#3028) is a button disclosure (aria-expanded)
    with the same chevron; stewardship-overview.css draws the rest. */
 
-details.about-page { margin: 0 0 var(--s4); }
-details.about-page > summary, details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary, details.integration-disclosure > summary, details.schedule-text > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::-webkit-details-marker { display: none; }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.about-page, details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
-.about-page-body { margin-top: var(--s2); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface-subtle); font-size: var(--text-md); }
-.about-page-body > :last-child { margin-bottom: 0; }
+details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary, details.integration-disclosure > summary, details.schedule-text > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::-webkit-details-marker { display: none; }
+:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 details.hub-unchanged { margin: var(--s3) 0; }
 
 /* ---- Charts (components/chart.html; chart-v1.css draws the figure) ------ */
@@ -754,10 +751,6 @@ ul.notice-body { margin: 0; padding-inline-start: var(--s5); }
    :where() keeps the rule's weight at (0,1,1), so a page's own sheet may
    still space its notices otherwise (the Mail pages, at (0,2,0)). */
 div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
-
-/* The About panel's term lists. */
-.about-page-body dt { font-weight: 600; }
-.about-page-body dd { margin: 0 0 var(--s2); }
 
 /* ---- Admin tables' own cells (UX conventions, "Admin tables") ------------ */
 

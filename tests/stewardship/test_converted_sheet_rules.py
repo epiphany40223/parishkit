@@ -373,8 +373,7 @@ def bare(key):
 
 # The Admin pages' wrappers: each *-page class in a template that extends
 # admin-page.html, so a group converted later is covered. Only those: the
-# Family portal's .fam-page and .public-page, and the About disclosure's
-# .about-page (drawn by a template tag), are no Admin page wrappers.
+# Family portal's .fam-page and .public-page are no Admin page wrappers.
 TEMPLATES = STATIC.parents[1] / "templates" / "stewardship"
 ADMIN_PAGE = re.compile(r"""{%\s*extends\s+['"]stewardship/admin-page\.html['"]""")
 ADMIN_PAGE_WRAPPERS = sorted(
@@ -766,7 +765,7 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
     # The Admin pages' wrappers come from their templates; the Family
     # portal's page classes are no Admin page wrappers.
     assert {"mail-page", "schedule-page"} <= set(ADMIN_PAGE_WRAPPERS)
-    assert {"about-page", "fam-page", "public-page"}.isdisjoint(ADMIN_PAGE_WRAPPERS)
+    assert {"fam-page", "public-page"}.isdisjoint(ADMIN_PAGE_WRAPPERS)
     for wrapper in ADMIN_PAGE_WRAPPERS:
         assert forms(f"main.{wrapper} .helptext") == {".helptext"}
     assert forms(".public-page .help") == {".public-page .help"}
@@ -774,14 +773,14 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
     assert forms("body:has(.report-copy) #vg-tooltip-element") == {
         "#vg-tooltip-element"
     }
-    assert forms(":is(details.about-page, details.x) > summary") == {
-        ".about-page > summary",
+    assert forms(":is(details.y, details.x) > summary") == {
+        ".y > summary",
         ".x > summary",
     }
     # A wrapper's own children, and a class that only ends in -page, keep
     # their selector.
     assert forms(".options-page > p") == {".options-page > p"}
-    assert forms("details.about-page summary") == {".about-page summary"}
+    assert forms("details.note-page summary") == {".note-page summary"}
     assert keyed_forms("@media (max-width: 40rem) { .mail-page .a { margin: 0 } }") == [
         ("@media (max-width: 40rem) .mail-page .a", {"@media (max-width: 40rem) .a"})
     ]

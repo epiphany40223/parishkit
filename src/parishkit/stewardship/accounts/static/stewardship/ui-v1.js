@@ -3,29 +3,6 @@
 // Progressive enhancement only: never store answers or credentials in browser
 // storage, and never convert date-only campaign buckets into browser dates.
 (() => {
-  // "About this page" panels ({% aboutpage %} in templatetags/stewardship.py)
-  // start closed so the page's data comes first (#227). Each browser
-  // remembers, per page type, whether an Admin opened one. Only an "open"
-  // marker is stored, and only after an Admin opens a panel: closed is the
-  // default, so closing removes the marker. Earlier versions stored a
-  // "closed" marker instead (panels then started open); that value now means
-  // the default and is cleared. Storage can be unavailable (private windows,
-  // blocked site data); the panel then just starts closed.
-  document.querySelectorAll("details[data-about-page]").forEach((panel) => {
-    const key = `pk-about-page:${panel.dataset.aboutPage}`;
-    try {
-      const stored = window.localStorage.getItem(key);
-      if (stored === "open") panel.open = true;
-      else if (stored !== null) window.localStorage.removeItem(key);
-    } catch (error) { /* Keep the panel closed. */ }
-    panel.addEventListener("toggle", () => {
-      try {
-        if (panel.open) window.localStorage.setItem(key, "open");
-        else window.localStorage.removeItem(key);
-      } catch (error) { /* Nothing to remember without storage. */ }
-    });
-  });
-
   // Hosted files (#346). A Copy button copies its read-only field; without
   // script (or the clipboard API) the button stays hidden and the field can
   // be selected by hand. Choosing a file fills an empty placeholder-name
