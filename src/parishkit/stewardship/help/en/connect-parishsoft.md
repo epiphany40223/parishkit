@@ -13,8 +13,9 @@ ParishSoft issued to the parish.
 
 ## First connection {#first}
 
-The setup wizard makes the first connection, at its ParishSoft connection
-step. The step needs only the API key.
+The setup wizard makes the first connection, at its
+[ParishSoft connection](help:set-up-stewardship#parishsoft) step. The step
+needs only the API key.
 
 1. Paste the key and save it. The wizard asks ParishSoft which organizations
    the key reaches, usually in a few seconds.

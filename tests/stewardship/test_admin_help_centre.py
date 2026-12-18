@@ -359,6 +359,7 @@ def test_glossary_terms_say_which_topics_use_them():
         "Practising in Testing mode",
         "Report emails",
         "Sent mail",
+        "Set up Stewardship",
         "Users",
     )
     for actor in EVERYONE:

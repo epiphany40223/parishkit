@@ -27,10 +27,11 @@ on [Parish settings](page:parish_settings), its
 > **Ask IT:** Ask your IT person to run the setup wizard, which connects
 > ParishSoft, email and, if you want them, Slack and
 > [off-site backups](help:off-site-backups).
-> [Connect ParishSoft](help:connect-parishsoft#first) covers its ParishSoft
-> part. Later, they use [Integrations](page:integrations), and keep the
-> private key of the [backup encryption key](help:backup-encryption-key) off
-> the server.
+> [Set up Stewardship](help:set-up-stewardship) covers each step, and
+> [Connect ParishSoft](help:connect-parishsoft#first) its ParishSoft part.
+> Later, they use [Integrations](page:integrations), and keep the private
+> key of the [backup encryption key](help:backup-encryption-key) off the
+> server.
 
 ## Add the people who use the portal {#people}
 

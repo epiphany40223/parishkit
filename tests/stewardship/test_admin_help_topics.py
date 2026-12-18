@@ -27,10 +27,12 @@ from parishkit.stewardship.accounts.integration_forms import (
 )
 from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Capability, Principal, role_level
+from parishkit.stewardship.accounts.setup_forms import STEP_FORMS
+from parishkit.stewardship.accounts.setup_slack_step import SetupSlackStepForm
 from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.campaigns.active_roles import NO_ROLE
-from parishkit.stewardship.help import access, centre, rendering, topics
+from parishkit.stewardship.help import access, centre, control, rendering, topics
 from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
 from parishkit.stewardship.reports import (
@@ -1115,6 +1117,47 @@ TABLE_LABELS["campaign_settings"] = {
     *(str(field.label) for field in CampaignSettingsForm.base_fields.values()),
 }
 
+# The template of each page outside the registry that has help (#3196,
+# help.control.OUTSIDE): the setup wizard's and the Restore review's.
+OUTSIDE_TEMPLATES = {
+    "setup": "setup.html",
+    "setup_finishing": "setup-cancel.html",
+    "setup_step": "setup-step.html",
+    "setup_credential": "setup-credential.html",
+    "setup_mail": "setup-mail.html",
+    "setup_notification": "setup-notification.html",
+    "setup_branding": "setup-branding.html",
+    "setup_source": "setup-source.html",
+    "setup_confirmation": "setup-confirmation.html",
+    "maintenance": "restore-review.html",
+}
+# The templates those pages draw by name in a variable: Finishing setup's
+# status, its steps (in their stage boxes) and Cancel setup.
+OUTSIDE_MODULE_TEMPLATES = {
+    "setup_finishing": (
+        "setup-finishing-status.html",
+        "setup-finishing-step.html",
+        "setup-cancel-form.html",
+    )
+}
+
+
+def outside_labels(route, argument):
+    """Every label a page outside the registry can draw.
+
+    Its templates', read for its one argument (a setup step or a key's
+    target), and for a setup step its form's fields, which form.as_div
+    draws.
+    """
+    facts = {"step": argument} if route == "setup_step" else {"target": argument}
+    seen, labels = set(), set()
+    for name in (OUTSIDE_TEMPLATES[route], *OUTSIDE_MODULE_TEMPLATES.get(route, ())):
+        labels |= template_labels(name, seen, facts if argument else {})
+    if route == "setup_step":
+        form = SetupSlackStepForm if argument == "slack" else STEP_FORMS[argument]
+        labels |= {str(field.label) for field in form.base_fields.values()}
+    return labels
+
 
 @pytest.fixture(scope="module")
 def every():
@@ -1562,9 +1605,15 @@ def test_every_control_a_topic_names_is_on_its_page(every):
     """
     labels = {}
     wrong = []
+    # A section that is the Help of a page outside the registry (#3196):
+    # its controls are that page's.
+    outside = {}
+    for (route, argument), found in control.OUTSIDE.items():
+        outside.setdefault(found, set()).update(outside_labels(route, argument))
     for topic in every.values():
         for section in topic.sections:
             pages = set(topic.pages)
+            own = outside.get((topic.slug, section.anchor), set())
             for token, _callout in topics.inlines(section.tokens):
                 pages |= {
                     topics.PageRef.parse(address[5:])
@@ -1579,7 +1628,9 @@ def test_every_control_a_topic_names_is_on_its_page(every):
                         continue
                     for page in pages - labels.keys():
                         labels[page] = page_labels(page)
-                    if not any(words in labels[page] for page in pages):
+                    if words not in own and not any(
+                        words in labels[page] for page in pages
+                    ):
                         wrong.append(f"{where(topic, line)}: {words!r} is on no page")
     assert wrong == []
 
@@ -1593,6 +1644,59 @@ def test_no_ministry_leader_is_sent_to_it(every):
             if read and (callout or re.search(r"\bIT\b", topics.plain(token))):
                 wrong.append(f"{where(topic, line)}: a Ministry leader reads this")
     assert wrong == []
+
+
+def section_words(topic, anchor):
+    """The plain words of ``topic``'s section ``anchor``, its lines joined."""
+    return " ".join(
+        " ".join(topics.plain(token).split())
+        for section, _line, token, _callout in texts(topic)
+        if section.anchor == anchor
+    )
+
+
+# What the setup wizard's and the Restore review's retired About panels said
+# that a reader must still find, by the section the page's Help opens (#3196).
+RETIRED_PANEL_FACTS = {
+    ("set-up-stewardship", "access"): (
+        "highest role it is listed under",
+        "never by a whole domain",
+        "keeps its Administrator access",
+        "the Users page",
+    ),
+    ("set-up-stewardship", "testing"): ("can't be changed after setup",),
+    ("set-up-stewardship", "google-workspace"): (
+        "https://mail.google.com/",
+        "Outgoing email settings and the Testing recipient saved first",
+    ),
+    ("set-up-stewardship", "source"): (
+        "usually takes a few seconds",
+        "loaded when setup finishes",
+        "changes nothing in ParishSoft",
+    ),
+    ("set-up-stewardship", "backup"): (
+        "never holds the private key",
+        "without it no backup can be restored",
+    ),
+    ("set-up-stewardship", "keys"): ("never shown again", "Integrations"),
+    ("set-up-stewardship", "finish"): ("can't change the locked settings",),
+    ("held-emails", "restore-review"): (
+        "Families can't sign in",
+        "no Family email is sent",
+        "sent log",
+        "Undecided emails stay held",
+    ),
+}
+
+
+@pytest.mark.parametrize("where_", sorted(RETIRED_PANEL_FACTS), ids=str)
+def test_the_retired_setup_and_restore_panels_facts_are_in_their_sections(
+    every, where_
+):
+    """Each fact is in the section the page's Help opens, not just somewhere."""
+    slug, anchor = where_
+    words = section_words(every[slug], anchor)
+    assert [f for f in RETIRED_PANEL_FACTS[where_] if f not in words] == []
 
 
 def test_the_parishsoft_host_is_the_one_refreshes_use(every):

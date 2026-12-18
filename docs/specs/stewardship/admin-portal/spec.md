@@ -187,7 +187,11 @@ If bootstrap exists but setup is incomplete, an Admin is routed only to the
 setup wizard, and the Admin navigation offers only the wizard. The read-only
 background-work list, task detail and header counts stay available so the
 Admin can watch the setup's own tasks; their commands stay closed until setup
-completes. A non-Admin sees "The system is not configured yet" and can only
+completes. Each wizard page's Help control opens its section of the Set up
+Stewardship help topic, the one topic the Admin may read during setup; the
+help centre and every other topic stay closed until setup completes
+([retiring About this page](../ui/spec.md#retiring-about-this-page)). A
+non-Admin sees "The system is not configured yet" and can only
 log out/retry. Family routes behave similarly. Once configured, a successful
 login returns to a validated local destination or the role-appropriate home;
 open redirects are prohibited.
@@ -1782,7 +1786,9 @@ Notes on the groups:
 
 The sidebar's foot, below the menu's groups, holds **Help**
 ([the help centre](../ui/spec.md#the-help-centre)) for everyone who reads
-any help topic; Help is absent during initial setup.
+any help topic; Help is absent during initial setup and a restore review,
+which close the help centre. The setup wizard's and the Restore review
+page's own Help controls open their one topic.
 
 The sidebar always ends with **Sign out**, at its foot under Appearance, on
 every signed-in Admin page (including during initial setup). It is a POST
@@ -8077,7 +8083,10 @@ returns to "Check again…", and the outcome line ("Found 52 more emails…",
 "12 held emails settled.") is said once.
 Times are browser-local, the due times in the held-email table in the
 [table-cell form](../ui-conventions/spec.md#date-format). After release the
-page is gone, and the Held emails page decides the remaining holds.
+page is gone, and the Held emails page decides the remaining holds. The
+page's Help control opens the Restore review section of the Held emails
+help topic, the one topic an Administrator may read during the review
+([retiring About this page](../ui/spec.md#retiring-about-this-page)).
 
 **The Held emails page.** After release, holds nobody decided stay in force.
 While any hold of the current campaign is undecided, Home shows an

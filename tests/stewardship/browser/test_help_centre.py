@@ -95,10 +95,10 @@ def test_the_search_finds_words_of_titles_summaries_and_text(page, component_ori
     eventually(page, "document.querySelector('[data-help-status]').textContent !== ''")
     assert "Connect ParishSoft" in shown(page)
     assert "Stage" not in shown(page)
-    # A word of its text alone, and a glossary entry.
+    # A word of their text alone, in two IT topics, and a glossary entry.
     field.fill("organizations")
-    has_text(status, "1 match")
-    assert shown(page) == ["Connect ParishSoft"]
+    has_text(status, "2 matches")
+    assert sorted(shown(page)) == ["Connect ParishSoft", "Set up Stewardship"]
     visible(page.get_by_role("heading", name="Setting up and keeping it running"))
     hidden(page.get_by_role("heading", name="Running the campaign"))
     field.fill("workgroup")

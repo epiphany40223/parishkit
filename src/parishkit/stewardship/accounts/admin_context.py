@@ -62,7 +62,8 @@ def portal_chrome(request):
     if configuration is None:
         return {}
     if _setup_pending():
-        return {"admin_chrome": _setup_chrome(actor, configuration, session)}
+        match = getattr(request, "resolver_match", None)
+        return {"admin_chrome": _setup_chrome(actor, configuration, session, match)}
     admin = allows(actor, Capability.CONFIGURE)
     campaign = _current_campaign(configuration)
     # One state for the menu and the pages' own links (``menu_link``), so the
@@ -111,6 +112,12 @@ def portal_chrome(request):
     match = getattr(request, "resolver_match", None)
     placed = admin_navigation.placement(request)
     sections, breadcrumbs = admin_navigation.build(match, items, placed)
+    if configuration.restore_review_required:
+        # The help centre is closed during a review, and the Restore review's
+        # topic is the one page under it that opens (#3196): its trail leaves
+        # out Help, which would only lead back to the review.
+        help_centre = reverse("admin:help")
+        breadcrumbs = [crumb for crumb in breadcrumbs if crumb["url"] != help_centre]
     # Staff and Ministry leaders land on My review work, not Home (#1690):
     # its menu entry (Review work's first, or the top entry when the viewer
     # has no Review work group; ``_home_in_review`` below), the trail's root
@@ -207,10 +214,21 @@ def portal_chrome(request):
             "presence_count": None,
             # The person's name and role at the sidebar's foot (#2663).
             "account": _account(actor),
-            # Help, beside the account in the sidebar's foot (#2614).
-            **help_entry(actor, match),
-            # The page's own Help control: its topic's address (#3196).
-            "page_help": page_help(actor, match),
+            # Help, beside the account in the sidebar's foot (#2614). None
+            # during a restore review: the help centre is closed then, and
+            # the page's own Help control opens its one topic (#3196).
+            **(
+                {"help_url": None, "help_current": None}
+                if configuration.restore_review_required
+                else help_entry(actor, match)
+            ),
+            # The page's own Help control: its topic's address (#3196);
+            # during a restore review only the Restore review's.
+            "page_help": page_help(
+                actor,
+                match,
+                "maintenance" if configuration.restore_review_required else None,
+            ),
             "server_now": now,
             "absolute_deadline": session.expires_at,
             "idle_deadline": min(
@@ -1143,7 +1161,7 @@ def _background_counts(actor, now):
     )
 
 
-def _setup_chrome(actor, configuration, session):
+def _setup_chrome(actor, configuration, session, match=None):
     """Offer only the setup wizard until initial setup completes.
 
     The background-work indicator stays: its read-only pages remain open
@@ -1151,7 +1169,11 @@ def _setup_chrome(actor, configuration, session):
     Other operational indicators (delivery and presence counts, critical
     alerts, the mode-configuration link) point at pages that are unavailable
     before setup, so ``admin`` is False here: it is a presentation flag only
-    and grants or removes no authority.
+    and grants or removes no authority. Help in the sidebar's foot stays
+    absent, since the help centre is closed until setup completes, but a
+    wizard page's own Help control opens its section of the setup topic
+    (``page_help`` for ``match``; #3196), the one topic the access gate
+    lets an Administrator read during setup (``help.control.DURING``).
     """
     now = database_now()
     # The attempt this sign-in owns (collecting, loading or finishing), which
@@ -1193,6 +1215,8 @@ def _setup_chrome(actor, configuration, session):
         "delivery_unknown": None,
         "presence_count": None,
         "account": _account(actor),
+        # The page's own Help control: its section of the setup topic.
+        "page_help": page_help(actor, match, "setup"),
         "server_now": now,
         "absolute_deadline": session.expires_at,
         "idle_deadline": min(session.expires_at, session.last_activity_at + ADMIN_IDLE),

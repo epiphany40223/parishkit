@@ -22,7 +22,12 @@ from django.template.loader import get_template
 from django.test import RequestFactory
 from shared_ui import help_panel
 
-from parishkit.stewardship.accounts import admin_context, help_views
+from parishkit.stewardship.accounts import (
+    access_gate,
+    admin_context,
+    help_views,
+    setup_wizard,
+)
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.role_refusal import signed_out
@@ -134,6 +139,192 @@ def test_a_section_the_reader_may_not_read_opens_the_topic_at_its_top(
         "/admin/help/users/#help-users-add"
     )
     assert control.page_help(STAFF, match("users")) == "/admin/help/users/"
+
+
+# --- The setup wizard and the Restore review (#3196) -----------------------
+
+
+def match_of_step(page):
+    """The resolved request for one of the setup wizard's ``Page`` entries."""
+    route = page.route.removeprefix("admin:")
+    return match(route, **({"step": page.args[0]} if page.args else {}))
+
+
+@pytest.mark.parametrize("page", setup_wizard.PAGES, ids=lambda page: page.key)
+def test_each_setup_step_opens_its_own_section_of_the_setup_topic(page):
+    """Its section is named for the step's key and headed by its label, so
+    a new step needs its section (Stewardship UI spec, "Retiring About this
+    page"); during setup too, the one topic the access gate admits."""
+    slug, anchor = control.SETUP, page.key.replace("_", "-")
+    topic = topics.load_topics()[slug]
+    heading = next(s.title for s in topic.sections if s.anchor == anchor)
+    assert heading == str(page.label)
+    for closed in (None, "setup"):
+        address = control.page_help(ADMINISTRATOR, match_of_step(page), closed)
+        assert address == rendering.topic_url(slug, anchor)
+
+
+def test_the_outside_pages_open_their_topics_by_hand():
+    """A few by hand, and only for an Administrator: these are hers alone."""
+    setup = "/admin/help/set-up-stewardship/"
+    assert control.page_help(ADMINISTRATOR, match("setup"), "setup") == setup
+    assert control.page_help(ADMINISTRATOR, match("setup_finishing"), "setup") == (
+        setup + "#help-set-up-stewardship-finishing"
+    )
+    google = match("setup_credential", target="google_workspace")
+    assert control.page_help(ADMINISTRATOR, google, "setup") == (
+        setup + "#help-set-up-stewardship-google-workspace"
+    )
+    review = match("maintenance")
+    assert control.page_help(ADMINISTRATOR, review, "maintenance") == (
+        "/admin/help/held-emails/#help-held-emails-restore-review"
+    )
+    for actor in (STAFF, LEADER):
+        assert control.page_help(actor, match("setup"), "setup") is None
+        assert control.page_help(actor, review, "maintenance") is None
+    # An argument no step has is no page.
+    assert control.page_help(ADMINISTRATOR, match("setup_step", step="fax")) is None
+
+
+def test_while_the_portal_is_closed_only_its_one_topic_is_offered():
+    """A refusal drawn for another page carries no Help the gate refuses."""
+    assert control.DURING == {"setup": control.SETUP, "maintenance": "held-emails"}
+    assert control.page_help(ADMINISTRATOR, match("users"), "setup") is None
+    assert control.page_help(ADMINISTRATOR, match("users"), "maintenance") is None
+    assert control.page_help(ADMINISTRATOR, match("maintenance"), "setup") is None
+    assert control.page_help(ADMINISTRATOR, match("setup"), "maintenance") is None
+    # Held emails' own page is that topic's, so it keeps its Help.
+    assert control.page_help(ADMINISTRATOR, match("held_emails"), "maintenance")
+    assert control.page_help(ADMINISTRATOR, match("users")) is not None
+
+
+def gate_answer(path, kind, principal, method="get"):
+    """The access gate's answer for an Admin request while ``kind`` closes
+    the portal; None lets the request through to its view."""
+    request = getattr(RequestFactory(), method)(path)
+    gate = access_gate.AccessGateMiddleware(lambda _request: None)
+    return gate._unavailable(request, kind, True, principal)
+
+
+@pytest.mark.parametrize("kind", ["setup", "maintenance"])
+def test_the_gate_admits_only_the_one_topic_and_only_an_administrators_read(kind):
+    """Its page and the panel's read, one address with no anchor. Not the
+    help centre, another topic, a POST, or anyone but an Administrator, who
+    get the gate's usual answers (the admin-portal spec's setup and Restore
+    review routing; no SEC-R rule covers reading help). The address is
+    compared exactly, so a case variant, which the topic route's slug still
+    resolves, is refused too; a looser comparison would fail here."""
+    slug = control.DURING[kind]
+    own = rendering.topic_url(slug)
+    assert gate_answer(own, kind, ADMINISTRATOR) is None
+    assert gate_answer(own, kind, ADMINISTRATOR, "head") is None
+    for other in (
+        "/admin/help/",
+        "/admin/help/users/",
+        own + "x/",
+        own.rstrip("/"),
+        own.replace(slug, slug.upper()),
+        own.replace(slug, slug.title()),
+    ):
+        answer = gate_answer(other, kind, ADMINISTRATOR)
+        assert answer.status_code == 302, other
+        assert answer["Location"] == f"/admin/{kind}", other
+    assert gate_answer(own, kind, ADMINISTRATOR, "post").status_code == 503
+    for reader in (STAFF, LEADER):
+        assert gate_answer(own, kind, reader).status_code == 503
+        assert gate_answer(own, kind, reader, "head").status_code == 503
+    # The other closed state's topic stays closed.
+    other_kind = "maintenance" if kind == "setup" else "setup"
+    elsewhere = rendering.topic_url(control.DURING[other_kind])
+    assert gate_answer(elsewhere, kind, ADMINISTRATOR).status_code == 302
+
+
+@pytest.mark.parametrize("restored", [False, True], ids=["setup", "restore"])
+def test_the_panel_and_topic_leave_out_the_closed_help_centre(restored):
+    """No All help topics or Linked from while setup or a review closes the
+    help centre: they would lead only back to the one open page."""
+    closed = chrome("/admin/help/set-up-stewardship/") | (
+        {"restored": True} if restored else {"setup_pending": True}
+    )
+    html = drawn("admin-page.html", "<p>Data.</p>", closed)
+    assert "All help topics" not in html and "Open in full page" in html
+    assert "All help topics" in drawn("admin-page.html", "<p>Data.</p>", chrome())
+
+    def topic(admin_chrome):
+        """The topic's full page, linked from one other topic."""
+        return get_template("stewardship/help-topic.html").render(
+            {
+                "admin_chrome": admin_chrome | {"page_help": None},
+                "topic": SimpleNamespace(title="Set up Stewardship", summary="S."),
+                "body": "<p>Text.</p>",
+                "linked_from": [("Topics", [{"url": "/admin/help/x/", "title": "X"}])],
+            }
+        )
+
+    assert "Linked from" not in topic(closed)
+    assert "Linked from" in topic(chrome())
+
+
+CLOSED_BODY = (
+    '<p><a href="{own}#help-x-y">Here</a>, <a href="{own}">top</a>,'
+    ' <a href="/admin/help/users/#help-users-add">Users help</a>,'
+    ' <a href="/admin/help/">Help</a>, <a href="/admin/system/logs/">System'
+    ' <em>logs</em></a>, <a href="/admin/">Home</a> and'
+    ' <a href="https://github.com/epiphany40223/parishkit/">the guide</a>.</p>'
+)
+
+
+@pytest.mark.parametrize("kind", ["setup", "maintenance"])
+def test_a_closed_portals_topic_draws_its_other_admin_links_as_words(kind):
+    """While setup or a review closes the portal, the one open topic keeps
+    its own address and outside links; every other Admin link is drawn as
+    its words, since it would only lead back (#3196). Open, all stay."""
+    own = rendering.topic_url(control.DURING[kind])
+    body = CLOSED_BODY.format(own=own)
+    flag = {"restored": True} if kind == "maintenance" else {"setup_pending": True}
+    page = engines["django"].from_string(
+        '{% load stewardship %}{% help_links body "help-body" %}'
+    )
+    html = page.render({"body": body, "admin_chrome": chrome() | flag})
+    assert re.findall(r'href="([^"]*)"', html) == [
+        f"{own}#help-x-y",
+        own,
+        "https://github.com/epiphany40223/parishkit/",
+    ]
+    assert ", Users help, Help, System <em>logs</em>, Home and" in html
+    assert page.render({"body": body, "admin_chrome": chrome()}) == body
+    # A review closes the portal before setup does, as the gate checks them.
+    both = chrome() | {"restored": True, "setup_pending": True}
+    review = rendering.topic_url(control.DURING["maintenance"])
+    drawn_both = page.render(
+        {"body": CLOSED_BODY.format(own=review), "admin_chrome": both}
+    )
+    assert f'href="{review}"' in drawn_both
+
+
+def test_held_emails_links_only_itself_during_a_review():
+    """The real topic, as its page and as the panel's read, during a review:
+    its System logs and Related links are words, not links that lead back
+    to the Restore review."""
+    held = topics.load_topics()["held-emails"]
+    menu = downloaded(False) | {"restored": True}
+    page = engines["django"].from_string(
+        '{% load stewardship %}{% help_links body "help-body" %}'
+    )
+    full = page.render(
+        help_views.topic_context(ADMINISTRATOR, held) | {"admin_chrome": menu}
+    )
+    panel = panel_topic("held-emails", menu).content.decode()
+    for html in (full, panel):
+        links = re.findall(r'href="([^"]*)"', html)
+        assert all(link.startswith("/admin/help/held-emails/") for link in links)
+        assert "System logs" in html and "How campaign mail works" in html
+    # Open, the same topic links them.
+    open_html = page.render(
+        help_views.topic_context(ADMINISTRATOR, held)
+        | {"admin_chrome": downloaded(False)}
+    )
+    assert 'href="/admin/help/how-campaign-mail-works/' in open_html
 
 
 # --- Which pages draw it ----------------------------------------------------

@@ -1106,6 +1106,25 @@ def menu_link(context, name, label, query="", href=None, control_id=None):
 HELP_LINK = re.compile(r'<a href="([^"]*)">(.*?)</a>', re.S)
 
 
+def _closed_portal_topic(chrome):
+    """The one topic address open while the portal is closed, else None.
+
+    A restore review closes the portal before setup does, as the access
+    gate checks them (``AccessGateMiddleware``), and the gate then admits
+    only that state's topic (``help.control.DURING``; #3196). The chrome's
+    flags are presentation only: the gate decides on the server.
+    """
+    # Imported here: the help package imports the accounts package.
+    from parishkit.stewardship.help.control import DURING
+    from parishkit.stewardship.help.rendering import topic_url
+
+    if chrome.get("restored"):
+        return topic_url(DURING["maintenance"])
+    if chrome.get("setup_pending"):
+        return topic_url(DURING["setup"])
+    return None
+
+
 @register.simple_tag(takes_context=True)
 def help_links(context, html, prefix):
     """Help ``html`` with each link to a page greyed out as the menu greys it.
@@ -1118,16 +1137,29 @@ def help_links(context, html, prefix):
     with the menu's reason. Any link ``menu_link`` cannot check (a help
     topic, a page outside the menu) is left as drawn. ``prefix`` keeps each
     greyed control's id unique on the page.
+
+    While setup or a restore review closes the portal, only the one topic
+    the access gate admits then opens (``help.control.DURING``; #3196), so
+    every other Admin link is drawn as its plain words: each would only
+    lead back to the setup wizard or the Restore review.
     """
     greyed = 0
+    open_only = _closed_portal_topic(context.get("admin_chrome") or {})
 
     def grey(match):
         """One link, greyed out while its page is unavailable now."""
         nonlocal greyed
+        parts = urlsplit(match[1])
+        if parts.scheme or parts.netloc:
+            # Outside the portal (the guides on GitHub): never an Admin page.
+            return match[0]
         try:
-            found = resolve(urlsplit(match[1]).path)
+            found = resolve(parts.path)
         except Resolver404:
             return match[0]
+        if open_only and found.namespace == admin_navigation.NAMESPACE:
+            # The words are the topic's own sanitized HTML, not text to escape.
+            return match[0] if parts.path == open_only else match[2]
         name = found.url_name
         if found.namespace != admin_navigation.NAMESPACE or (
             name not in admin_navigation.MENU_NAMES
