@@ -23,3 +23,9 @@ Pages and emails link the giving page with the `online_giving_url`
 placeholder. The time zone sets how dates are shown, and the zone of a new
 campaign draft when the browser reports none. Existing campaigns' time zones,
 dates, schedules and reports don't change.
+
+## Related {#related}
+
+- [Parish logos](help:parish-logos)
+- [Practising in Testing mode](help:testing-mode)
+- [Before the campaign: set up the system](help:before-the-campaign#set-up)

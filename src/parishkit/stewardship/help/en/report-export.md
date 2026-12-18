@@ -34,3 +34,8 @@ Testing rehearsal ends, and going live deletes it.
 
 Choose **Retry export**. A retry uses the same data and request time. If it
 fails again, check [System logs](page:logs).
+
+## Related {#related}
+
+- [System logs](help:system-logs)
+- [During the campaign: when something looks wrong](help:during-the-campaign#wrong)
