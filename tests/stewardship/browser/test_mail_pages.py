@@ -122,7 +122,6 @@ NO_ABOUT = {"/weekly-digest", "/weekly-digest-testing", "/weekly-detail"} | {
     if heading
     not in {
         "Family portal availability",
-        "Families on the form now",
         "Report emails",
         "Daily report — October 8, 2054",
         "Saved request",

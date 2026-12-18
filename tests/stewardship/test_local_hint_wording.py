@@ -19,17 +19,10 @@ from parishkit.stewardship.accounts.integration_forms import (
     InlineCredentialForm,
     IntegrationForm,
 )
-from parishkit.stewardship.accounts.leader_email_views import PREFIX as EMAIL_PREFIX
-from parishkit.stewardship.accounts.leader_emails import EMAIL_SORTING
-from parishkit.stewardship.accounts.leader_import import LEADER_SORTING
-from parishkit.stewardship.accounts.leader_import_views import PREFIX as LEADER_PREFIX
 from parishkit.stewardship.accounts.setup_credential_views import SetupCredentialForm
 from parishkit.stewardship.accounts.setup_forms import SetupAccessForm
 from parishkit.stewardship.accounts.setup_slack_step import SetupSlackStepForm
-from parishkit.stewardship.accounts.user_reads import USER_SORTING
-from parishkit.stewardship.accounts.user_views import PREFIX
 from parishkit.stewardship.deployment import DeploymentProfile
-from parishkit.stewardship.web.tables import paginate
 
 NOW = datetime(2026, 10, 6, 12, tzinfo=UTC)
 CONTEXT = {
@@ -72,27 +65,6 @@ def pages():
                 " role later on the Users page; these lists take effect only when"
                 " setup finishes.",
             ),
-        ),
-        "users": (
-            "stewardship/users.html",
-            {
-                "table": paginate([], {}, prefix=PREFIX, sorting=USER_SORTING),
-                "base_digest": "0" * 64,
-                "refresh_url": "/admin/users/",
-                "new_url": "/admin/users/new/",
-                "delete_url": "/admin/users/deletion/",
-                # The ParishSoft Ministry leaders table below it (#952 slice 6).
-                "leaders": paginate(
-                    [], {}, prefix=LEADER_PREFIX, sorting=LEADER_SORTING
-                ),
-                "leaders_unreachable": 0,
-                "import_url": "/admin/users/leaders/import/",
-                # Its Email Ministry leaders table (#1592).
-                "emails": paginate([], {}, prefix=EMAIL_PREFIX, sorting=EMAIL_SORTING),
-                "emails_url": "/admin/users/leader-emails/",
-            },
-            ("Everyone who may sign in to the Admin portal with Google.",),
-            ("Everyone who may sign in to the Admin portal.",),
         ),
     }
 

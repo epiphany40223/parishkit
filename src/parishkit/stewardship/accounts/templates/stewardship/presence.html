@@ -3,10 +3,7 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
 {% block heading %}{% translate "Families on the form now" %}{% endblock %}
 {% block content %}
-{% comment %}A converted page (#2766, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css.{% endcomment %}
-{% aboutpage "presence" %}<p>{% translate "A Family that signed in earlier but closed the form, or left it idle in a background tab, is not counted." %}</p>
-<p>{% translate "The list updates itself every 30 seconds while this page is open. Presence does not extend a login, and neither does watching this page. Closed, expired, or ineligible sessions are excluded. Multiple sessions may belong to one Family." %}</p>
-<p>{% translate "Family DUID is the Family's ID number in ParishSoft, shown in its own column so you can sort or copy it." %}</p>{% endaboutpage %}
+{% comment %}A converted page (#2766, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css. The heading's Help control opens the family-portal topic at its "See who is on the form" section (#3196: no About panel).{% endcomment %}
 <p id="presence-count" data-table-sync>{% translate "Families with the Family form open in their browser within the last 90 seconds:" %} {{ presence.count|number }}</p>
 <p id="presence-as-of" data-table-sync>{% translate "As of:" %} <time datetime="{{ presence.as_of|instant }}" data-local-instant>{{ presence.as_of|instant }}</time></p>
 {% translate "Pages of Families on the form" as navigator_label %}

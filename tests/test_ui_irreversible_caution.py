@@ -71,11 +71,6 @@ ABOUT_TEXT = {
         "Testing data deleted earlier cannot be restored.",
     ),
     (
-        "stewardship/accounts/templates/stewardship/schedule-settings.html",
-        "Delete asks first, then removes the schedule; email already sent is "
-        "never recalled.",
-    ),
-    (
         "stewardship/accounts/templates/stewardship/go-live-prepare.html",
         "Stop go-live returns the campaign to a Testing draft; Testing data "
         "already deleted is not restored.",

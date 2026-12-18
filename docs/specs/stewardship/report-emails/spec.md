@@ -1899,8 +1899,8 @@ removed with no redirect.
   report's Edit page with the send named; report sends are not movable. Add
   on a day adds only Family mail.
 - **Dates and mail schedules** lists Family mail only and links to Report
-  emails in its About panel and under its table ("Report emails to
-  Administrators, Staff and others are on Report emails.").
+  emails under its table ("Report emails to Administrators, Staff and
+  others are on Report emails.").
 - **Sent mail** names a report message by its report's name and kind
   (scheduled, manual, recovery, test) and links its saved copy.
 - **Background work** names report tasks by their report.

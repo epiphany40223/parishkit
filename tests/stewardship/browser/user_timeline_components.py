@@ -31,6 +31,7 @@ from parishkit.stewardship.accounts.user_timelines import (
     family_lines,
     ordered,
 )
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.timeline_views import Identity
 from parishkit.stewardship.reports.timelines import (
     Email,
@@ -87,6 +88,9 @@ def applied(kind):
 ROLES = applied("roles")
 VIEWS = applied("views")
 FAMILIES = PAGE + "?families"
+# #3196: the page drawn with its Help control, which opens the users topic at
+# its timeline section.
+HELP_PAGE = "/page-help/user-timeline"
 
 
 def _with_families():
@@ -128,15 +132,18 @@ def components(context, admin):
         ROLES: (UserTimelineQuery("roles"), {"size": "50", "sort": "-when"}),
         VIEWS: (UserTimelineQuery("views"), {"size": "50", "sort": "-when"}),
     }
+    pages[HELP_PAGE] = pages[PAGE]
+    helped = admin | {"page_help": rendering.topic_url("users", "timeline")}
     responses = {}
     with using("us_long"):
         for path, (query, values) in pages.items():
             shaped = page_context(RECORDS, query, values, AS_OF)
+            chrome = helped if path == HELP_PAGE else admin
             responses[path] = (
                 "text/html",
                 render_to_string(
                     "stewardship/user-timeline.html",
-                    context | {"admin_chrome": admin} | shaped,
+                    context | {"admin_chrome": chrome} | shaped,
                 ),
             )
         shaped = page_context(

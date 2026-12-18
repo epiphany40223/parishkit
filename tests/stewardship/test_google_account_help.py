@@ -1,7 +1,10 @@
 """The shared Google Account guidance and the never-signed-in count (#1593)."""
 
+from pathlib import Path
+
 from django.template.loader import render_to_string
 
+from parishkit.stewardship import help as stewardship_help
 from parishkit.stewardship.accounts import google_account_help
 from parishkit.stewardship.accounts.user_views import never_signed_in
 
@@ -9,28 +12,26 @@ from parishkit.stewardship.accounts.user_views import never_signed_in
 def test_the_login_page_is_only_the_button_and_the_family_portal_link():
     """The sign-in page carries no Google Account guidance (#2115).
 
-    The guidance is on the not-authorized page, where a refused leader lands,
-    and in the Users page About panel; the sign-in page keeps the heading,
-    the Sign in with Google button and the Family campaign portal link.
+    The not-authorized page, where a refused leader lands, has its own
+    wording, and the Users help topic repeats the guidance; the sign-in page
+    keeps the heading, the Sign in with Google button and the Family campaign
+    portal link.
     """
     html = render_to_string("stewardship/login.html", {})
-    assert "data-google-account-help" not in html
     assert str(google_account_help.WHICH_ADDRESS) not in html
     assert "Use your authorized Google account" not in html
     assert "Sign in with Google" in html
     assert '<a href="/">Family campaign portal</a>' in html
 
 
-def test_the_guidance_is_which_address_then_whom_to_ask():
-    """No create-an-account paragraph or Google help link remains (#2115)."""
-    html = render_to_string(
-        "stewardship/components/google-account-help.html", google_account_help.context()
-    )
-    which = str(google_account_help.WHICH_ADDRESS).replace("'", "&#x27;")
-    stuck = str(google_account_help.STILL_STUCK).replace("'", "&#x27;")
-    assert html.count("<p>") == 2
-    assert html.index(which) < html.index(stuck)
-    assert "<a " not in html
+def test_the_users_topic_repeats_which_address_word_for_word():
+    """For an Administrator to pass on: the Users help topic holds what the
+    Users page's About panel drew until #3196 (#1593, #2115). Whom to ask is
+    in its own words, since "parish staff member" stays lower case only
+    where the reader may hold no role (test_admin_wording.py)."""
+    topic = Path(stewardship_help.__file__).with_name("en") / "users.md"
+    text = " ".join(topic.read_text(encoding="utf-8").split())
+    assert str(google_account_help.WHICH_ADDRESS) in text
 
 
 def test_never_signed_in_counts_only_ministry_leaders_without_a_sign_in():

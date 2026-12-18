@@ -80,6 +80,8 @@ Users, and ``LEADERS_TAB`` and ``EMAILS_TAB`` after it the other two
   whose Family pledges box is ticked; its Review posts to
   ``PLEDGES_REVIEW``, which answers with the box unticked: "Family pledges:
   Yes → No".
+- ``HELP_LIST`` and ``HELP_NEW``: Users and New user drawn with their Help
+  control (#3196), which opens the users topic.
 
 ``POSTS`` lists the fixture server's answers to the pages' POSTs; it is
 filled in by ``components``, before the server starts.
@@ -127,6 +129,7 @@ from parishkit.stewardship.accounts.user_views import (
     table_rows,
     user_tabs,
 )
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.leader_email_content import (
     LeaderEmailFacts,
     LeaderMinistry,
@@ -213,6 +216,9 @@ EMAILS = "/users/leader-emails"
 LIST_EMAILS = "/users-emails"
 EMAILED = "/users-emailed"
 EMAILS_UNAVAILABLE = "/users-emails-unavailable"
+# #3196: the pages drawn with their Help control.
+HELP_LIST = "/page-help/users"
+HELP_NEW = "/page-help/user-new"
 LEADERS_WIDE = "/users-leaders-wide"
 LONG_EMAIL = "a-very-long-address-for-the-parish-office-staff@stewardship.example.org"
 LONG_NAME = "Montgomery-Fitzwilliam, Bartholomew Alexander Christopher"
@@ -686,8 +692,17 @@ def components(context, admin):
         "stewardship/configuration-request.html",
         values | {"receipt": {"request_id": uuid4(), "state": "validating"}},
     )
+
+    def helped(*topic):
+        """The page's context with the Help control opening ``topic``."""
+        return context | {
+            "admin_chrome": admin | {"page_help": rendering.topic_url(*topic)}
+        }
+
     responses = {
         **_pages(LIST, values, records, refresh=DELETED),
+        HELP_LIST: _list(LIST, helped("users"), records, refresh=DELETED),
+        HELP_NEW: _entry(helped("users", "change"), records),
         # A heading keeps the table's page size and starts at page 1.
         f"{LIST}?tab=users&users_size=50&users_sort=-role": _list(
             LIST, values, records, sort="-role"

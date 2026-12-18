@@ -1251,8 +1251,8 @@ def test_the_users_page_reviews_and_applies_the_emails(testing):
     with web():
         response = browser.get(EMAILS_TAB)
     assert response.status_code == 200
-    # The help names the page that lists these emails, Sent mail (#2102).
-    assert "Sent mail lists these emails too." in response.content.decode()
+    # The page names Sent mail, not the old Outgoing mail (#2102); its note
+    # that Sent mail lists these emails moved to the Users help (#3196).
     assert "Outgoing mail" not in response.content.decode()
     section = region(response.content.decode())
     assert "Email Ministry leaders" in section

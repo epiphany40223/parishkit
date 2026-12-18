@@ -105,6 +105,7 @@ NO_PANEL = {
     "/live-family-tests-later",
     "/delivery-refusal",
     "/delivery-pause",
+    "/presence",
 }
 
 

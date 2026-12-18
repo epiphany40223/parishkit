@@ -4,11 +4,13 @@ The Admin portal signs in with Google only, and a user's address must have a
 Google Account. Many volunteer Ministry leaders use addresses at other
 providers that have none, and Google refuses such an address before the
 portal ever sees it (#1593). This short wording is the one copy of what to tell
-them: the Users page About panel renders it (through the
-``google_account_help`` template tag), and the leader email (#1592) reuses
-these strings rather than restating them. The Admin "No access with this
-account" page carries its own wording with the verified address instead
-(#2116). The admin-portal spec's "Login and denial
+them: the leader email (#1592) reuses these strings rather than restating
+them, and the Users help topic (``help/en/users.md``) repeats
+``WHICH_ADDRESS`` word for word for an Administrator to pass on, which
+test_google_account_help.py checks, and says whom to ask in its own words
+(#3196: the Users page's About panel drew both until then). The
+Admin "No access with this account" page carries its own wording with the
+verified address instead (#2116). The admin-portal spec's "Login and denial
 behavior" section describes where it appears; the Admin login page keeps
 only its button and the Family portal link (#2115).
 """
@@ -26,11 +28,3 @@ STILL_STUCK = _(
     "Still can't sign in? Ask the parish staff member who manages access to "
     "this portal."
 )
-
-
-def context():
-    """The guidance as template context, for the shared help component."""
-    return {
-        "which_address": WHICH_ADDRESS,
-        "still_stuck": STILL_STUCK,
-    }

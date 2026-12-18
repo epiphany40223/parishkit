@@ -52,7 +52,6 @@ from .schedule_forms import (
     email_names,
     schedule_action,
     schedule_order,
-    window_text,
 )
 from .schedule_preview import work_summary
 from .schedule_reads import campaign_schedules, live_end_at, schedule_state
@@ -163,7 +162,6 @@ def _list(
             "refresh_url": request.get_full_path(),
             "new_url": reverse("admin:schedule_new"),
             "delete_url": reverse("admin:schedule_delete"),
-            "window_text": window_text(values),
         },
     )
 

@@ -3,12 +3,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-users.css' %}">{% endblock %}
 {% block heading %}{% translate "Signed-in sessions" %}{% endblock %}
 {% block content %}
-{% aboutpage "signed-in-sessions" %}
-<p>{% translate "Each row is one browser signed in to the Admin portal now, by an Administrator, Staff member or Ministry leader. A session ends when its person signs out, after 60 minutes without use, or 12 hours after sign-in, whichever comes first." %}</p>
-<p>{% url 'admin:users' as users_url %}{% blocktranslate %}Sign out, in a row's Actions column, ends that session at once: the person's next click goes to the sign-in page, and they can sign in again with Google if they still have access. To stop someone signing in again, delete their user on the <a href="{{ users_url }}">Users</a> page.{% endblocktranslate %}</p>
-<p>{% translate "Your own session in this browser has no Sign out here; use Sign out at the foot of the menu (on a phone, open the menu first). Command-line sessions are listed on Automation access instead." %}</p>
-<p>{% url 'admin:logs' as logs_url %}{% blocktranslate %}Signed in is the person's latest confirmation with Google. Every sign-in and sign-out is recorded in <a href="{{ logs_url }}">System logs</a> under Sign-in activity. Choose a column heading to sort the table by it; choose it again to reverse the order.{% endblocktranslate %}</p>
-{% endaboutpage %}
 {% comment %}
   #953: every live interactive Admin session. The table is an action table
   (admin-portal spec, "Row actions and confirmation", #879): a row's Sign out
@@ -22,8 +16,9 @@
   outcome=already_ended; the hidden data-confirm-announce line is what the
   dialog then announces instead of "Signed out …" (ui-v1.js).
   A converted page (#3073, part 2; A7 of #2420): the family look on
-  admin-page.html, which draws the heading. The About panel comes first;
-  the rest is wrapped in .users-page, laid out by the Users group's page
+  admin-page.html, which draws the heading and its Help control, which
+  opens the signed-in-sessions topic (#3196: no About panel); the page is
+  wrapped in .users-page, laid out by the Users group's page
   sheet stewardship-users.css. The sessions are one family panel, its
   heading in the header and the table region in the body; the region's id,
   its redraw and the row actions are as on the classic base. The shared

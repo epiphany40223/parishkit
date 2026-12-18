@@ -220,11 +220,12 @@ def test_require_role_admits_the_level_and_those_above_it():
 
 
 def test_no_denial_page_carries_the_google_account_guidance():
-    """The guidance stays on the Users About panel only (#2116).
+    """The shared guidance is for the leader email and the Users help topic
+    only (#2116, #3196).
 
     The no-access page has its own wording with the verified address.
     """
-    marker = b"data-google-account-help"
+    marker = b"Sign in with the email address the parish gave access to"
     for kind in set(TEXTS) - {"rate_limited", "unfinished"}:
         assert marker not in login_denial(status=403, kind=kind).content
     for kind in ("unfinished", "rate_limited", "unavailable", ""):
