@@ -385,6 +385,7 @@ def test_archived_financial_observation_does_not_follow_a_new_global_source(
     assert result.giving is not None
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_reference_population_capture_is_one_query_and_within_page_budget(
     response_service,
 ):

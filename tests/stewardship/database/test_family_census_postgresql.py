@@ -117,42 +117,58 @@ def test_source_refresh_never_invents_household_values(live_response_service, in
     assert row.submitted_value == address()
 
 
-@pytest.mark.parametrize(
-    "override",
-    [
-        {"entity_key": "2"},
-        {"entity_key": "999999"},
-        {"actor_id": None},
-        {"actor_id": uuid4()},
-        {"entity_kind": "member"},
-        {"baseline_available": False, "baseline_value": None},
-        {"baseline_value": address()},
-        {"current_available": False, "current_value": None},
-        {"current_value": address()},
-        {"submitted_value": address(line1="Forged address")},
-        {"handling": "api"},
-        {"decision": "approved"},
-        {"execution": "conflict"},
-    ],
-)
+# What a faulty owner could write in a household proposal, each refused in SQL.
+FORGED_PROPOSALS = [
+    {"entity_key": "2"},
+    {"entity_key": "999999"},
+    {"actor_id": None},
+    {"actor_id": uuid4()},
+    {"entity_kind": "member"},
+    {"baseline_available": False, "baseline_value": None},
+    {"baseline_value": address()},
+    {"current_available": False, "current_value": None},
+    {"current_value": address()},
+    {"submitted_value": address(line1="Forged address")},
+    {"handling": "api"},
+    {"decision": "approved"},
+    {"execution": "conflict"},
+]
+
+
 def test_household_proposal_rejects_forged_ownership_or_values(
-    response_service, monkeypatch, override
+    response_service, monkeypatch
 ):
-    """Actual web grants cannot impersonate another Family or derive a false change."""
+    """Actual web grants cannot impersonate another Family or derive a false change.
+
+    A refused submit stores nothing and leaves the form open, as the last one
+    proves, so all of them share one campaign (#3367).
+    """
     form, answers = form_and_answers(response_service)
     answers["family"]["home_address"] = address()
     manager = ProposedChange.objects
     original = manager.create
+    override = {}
 
     def altered(**values):
         """Inject the faulty owner output immediately before PostgreSQL insertion."""
         return original(**(values | override))
 
     monkeypatch.setattr(manager, "create", altered)
-    with web_login(), pytest.raises(IntegrityError):
-        submit(response_service, form, answers)
-    assert not Submission.objects.exists()
-    assert not ProposedChange.objects.exists()
+    for override in FORGED_PROPOSALS:
+        try:
+            with web_login(), pytest.raises(IntegrityError):
+                submit(response_service, form, answers)
+                pytest.fail(f"The guard accepted {override}")
+        except BaseException as error:
+            # Refused the wrong way (another error): name the case.
+            error.add_note(f"case: {override!r}")
+            raise
+        assert not Submission.objects.exists(), override
+        assert not ProposedChange.objects.exists(), override
+    override = {}
+    with web_login():
+        assert submit(response_service, form, answers).submission is not None
+    assert ProposedChange.objects.get().field == "home_address"
 
 
 @pytest.mark.parametrize(

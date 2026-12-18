@@ -21,42 +21,45 @@ def grant_runtime(cursor, role_name, tables, columns, functions=()):
     Each caller still creates and destroys its own role, runs real admission and
     owns reconnection handling. A short transaction installs the complete grant
     set before another connection can use it; no application work runs inside.
+    Every statement is sent in one message (#3367): the web's login needs about
+    a hundred, and the largest modules make several logins in every test.
     """
     role = sql.Identifier(role_name)
     groups = defaultdict(list)
     for table, privileges in tables.items():
         groups[tuple(sorted(privileges))].append(table)
+    statements = [sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role)]
+    for privileges, names in sorted(groups.items()):
+        statements.append(
+            sql.SQL("GRANT {} ON {} TO {}").format(
+                sql.SQL(", ").join(sql.SQL(value) for value in privileges),
+                sql.SQL(", ").join(
+                    sql.Identifier("public", name) for name in sorted(names)
+                ),
+                role,
+            )
+        )
+    for table, privileges in sorted(columns.items()):
+        clauses = [
+            sql.SQL("{} ({})").format(
+                sql.SQL(privilege),
+                sql.SQL(", ").join(sql.Identifier(name) for name in sorted(names)),
+            )
+            for privilege, names in sorted(privileges.items())
+        ]
+        statements.append(
+            sql.SQL("GRANT {} ON {} TO {}").format(
+                sql.SQL(", ").join(clauses), sql.Identifier("public", table), role
+            )
+        )
+    for function in sorted(functions):
+        statements.append(
+            sql.SQL("GRANT EXECUTE ON FUNCTION public.{} TO {}").format(
+                sql.SQL(function), role
+            )
+        )
     with transaction.atomic(using=cursor.db.alias):
-        cursor.execute(sql.SQL("GRANT USAGE ON SCHEMA public TO {}").format(role))
-        for privileges, names in sorted(groups.items()):
-            cursor.execute(
-                sql.SQL("GRANT {} ON {} TO {}").format(
-                    sql.SQL(", ").join(sql.SQL(value) for value in privileges),
-                    sql.SQL(", ").join(
-                        sql.Identifier("public", name) for name in sorted(names)
-                    ),
-                    role,
-                )
-            )
-        for table, privileges in sorted(columns.items()):
-            clauses = [
-                sql.SQL("{} ({})").format(
-                    sql.SQL(privilege),
-                    sql.SQL(", ").join(sql.Identifier(name) for name in sorted(names)),
-                )
-                for privilege, names in sorted(privileges.items())
-            ]
-            cursor.execute(
-                sql.SQL("GRANT {} ON {} TO {}").format(
-                    sql.SQL(", ").join(clauses), sql.Identifier("public", table), role
-                )
-            )
-        for function in sorted(functions):
-            cursor.execute(
-                sql.SQL("GRANT EXECUTE ON FUNCTION public.{} TO {}").format(
-                    sql.SQL(function), role
-                )
-            )
+        cursor.execute(sql.SQL(";\n").join(statements))
 
 
 @contextmanager

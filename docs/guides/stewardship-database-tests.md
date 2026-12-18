@@ -28,9 +28,9 @@ duplicating full local and CI acceptance runs during ordinary development.
 
 ## Parallel CI and live progress
 
-Pull-request CI runs twenty-nine deterministic PostgreSQL partitions on
-eleven runners (#1529, #2065, #2707), up to three at once per runner, each
-partition with its own PostgreSQL/Valkey cluster. Packing leaves runner slots
+Pull-request CI runs thirty-five deterministic PostgreSQL partitions on
+thirteen runners (#1529, #2065, #2707, #3365), up to three at once per runner,
+each with its own PostgreSQL/Valkey cluster. Packing leaves runner slots
 free for other PRs' runs (#158, #625); the
 [test-efficiency guide](stewardship-test-efficiency.md#postgresql-partition-packing)
 explains the choice and how to retune it. Only the two carrier partitions,
@@ -48,7 +48,7 @@ universe, and takes the unsplit baseline from `validate`'s collection, made
 apart from the carriers'
 ([why](stewardship-test-efficiency.md#what-the-coverage-gate-does)). It
 requires successful receipts for all
-twenty-nine exact partitions from the same source tree. It also requires each
+thirty-five exact partitions from the same source tree. It also requires each
 baseline part's receipt to match its share of that baseline, and the shares to
 be disjoint and to cover all of it. It then combines raw line/branch data before
 enforcing both 80% floors. Missing, failed, skipped, cancelled or stale
@@ -80,8 +80,9 @@ Each database test emits UTC `CI_PROGRESS` START and END records, including
 elapsed time after teardown. The last START without an END identifies the active
 test, including a blocked fixture. A database test exceeding ten minutes prints
 a Python stack trace without local variables; this is a diagnostic, not a passing
-result. That threshold stays well above the longest legitimate case, the test
-that reads every Admin page (179 to 414 seconds by runner, #3365). The
+result. That threshold stays well above the longest legitimate case: the test
+that read every Admin page took 179 to 414 seconds by runner (#3365) until it
+was split (#3367), and the upgrade test now takes up to 215. The
 5,000-Family reference-load test completes in 77 to 120.1 seconds depending on
 the hosted runner. Twice the former 120-second dump fired during it while its
 worker thread was live, and the interpreter died with every test passing; both

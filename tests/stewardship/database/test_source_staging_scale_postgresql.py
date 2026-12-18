@@ -33,6 +33,7 @@ def test_membership_guard_uses_static_typed_payload_queries():
         assert f"FROM public.stewardship_source_{kind} WHERE id=NEW.payload_id" in body
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_all_entity_kinds_stage_in_bounded_batches_at_reference_scale(record_property):
     """Measure 2,000 memberships and payloads per kind, without provider claims.
 

@@ -107,35 +107,35 @@ def test_a_form_that_sends_none_is_accepted(response_service):
     assert carried(harness) == NONE
 
 
-@pytest.mark.parametrize(
-    "cards",
-    [
-        None,
-        [],
-        "ok",
-        {},
-        {"members": {}},
-        NONE | {"family": {}},
-        NONE | {"members": ["3"]},
-        NONE | {"members": None},
-        NONE | {"members": {"3": "yes"}},
-        NONE | {"members": {"3": ""}},
-        NONE | {"members": {"3": None}},
-        NONE | {"members": {"3": ["ok"]}},
-        NONE | {"members": {"3": {"ok": 1}}},
-        NONE | {"members": {"999": "ok"}},
-        NONE | {"ministries": {"999": "ok"}},
-    ],
-)
-def test_a_forged_answer_is_refused(response_service, cards):
+FORGED_CARDS = [
+    None,
+    [],
+    "ok",
+    {},
+    {"members": {}},
+    NONE | {"family": {}},
+    NONE | {"members": ["3"]},
+    NONE | {"members": None},
+    NONE | {"members": {"3": "yes"}},
+    NONE | {"members": {"3": ""}},
+    NONE | {"members": {"3": None}},
+    NONE | {"members": {"3": ["ok"]}},
+    NONE | {"members": {"3": {"ok": 1}}},
+    NONE | {"members": {"999": "ok"}},
+    NONE | {"ministries": {"999": "ok"}},
+]
+
+
+def test_a_forged_answer_is_refused(response_service):
     """Refused as other malformed input is: no response, no server error, and
-    the Family may submit again."""
+    the Family may submit again, here from the form every forgery was sent with."""
     harness = response_service
     form = start(harness)
-    result = send(harness, form, answers_for(form), card_answers=cards)
-    assert result.status_code == 422, result.content
-    assert result.json()["error"] == "validation"
-    assert not Submission.objects.exists()
+    for cards in FORGED_CARDS:
+        result = send(harness, form, answers_for(form), card_answers=cards)
+        assert result.status_code == 422, (cards, result.content)
+        assert result.json()["error"] == "validation", cards
+        assert not Submission.objects.exists(), cards
     assert submit(harness, form, card_answers=BOTH).card_answers == BOTH
 
 

@@ -329,25 +329,32 @@ GREW = json.dumps({**SPLIT, "universe": {"count": 4, "sha256": "v"}})
 
 
 @pytest.mark.parametrize(
-    ("first", "second", "says"),
+    ("first", "second", "third", "says"),
     [
-        (SAME, SAME, None),
-        (SAME, SWAPPED, "split the non-database tests differently"),
-        (SAME, GREW, "split the non-database tests differently"),
-        (None, SAME, "job 1's split of the non-database tests is missing"),
-        (SAME, None, "job 2's split of the non-database tests is missing"),
-        (None, None, "job 1's split of the non-database tests is missing"),
-        ("", "", "job 1's split of the non-database tests is missing or unreadable"),
-        (SAME, SAME[:-9], "job 2's split of the non-database tests is missing or"),
+        (SAME, SAME, SAME, None),
+        (SAME, SWAPPED, SAME, "jobs 1 and 2 split the non-database tests differently"),
+        (SAME, GREW, SAME, "jobs 1 and 2 split the non-database tests differently"),
+        (SAME, SAME, SWAPPED, "validate and the shard jobs split the non-database"),
+        (SAME, SAME, GREW, "validate and the shard jobs split the non-database"),
+        (None, SAME, SAME, "job 1's split of the non-database tests is missing"),
+        (SAME, None, SAME, "job 2's split of the non-database tests is missing"),
+        (SAME, SAME, None, "::validate's split of the non-database tests is missing"),
+        (None, None, None, "job 1's split of the non-database tests is missing"),
+        ("", "", "", "job 1's split of the non-database tests is missing or unreadab"),
+        (SAME, SAME[:-9], SAME, "job 2's split of the non-database tests is missing"),
+        (SAME, SAME, SAME[:-9], "::validate's split of the non-database tests is mis"),
     ],
 )
-def test_the_database_gate_requires_one_baseline_split(tmp_path, first, second, says):
+def test_the_database_gate_requires_one_baseline_split(
+    tmp_path, first, second, third, says
+):
     """Each carrier splits the baseline itself (#3334): two splits that differ
     could leave a test file in no part, so a missing, unreadable or different
-    one fails the gate, which says which."""
-    for carrier, text in ((1, first), (2, second)):
+    one fails the gate, which says which and what to do. validate's, which the
+    coverage step reads, is held to the same (#3367)."""
+    for job, text in ((1, first), (2, second), ("validate", third)):
         if text is not None:
-            directory = f"baseline-splits/stewardship-baseline-split-{carrier}"
+            directory = f"baseline-splits/stewardship-baseline-split-{job}"
             path = tmp_path / directory / quality_ci.BASELINE_SPLIT
             path.parent.mkdir(parents=True)
             path.write_text(text)
@@ -365,7 +372,8 @@ def test_the_database_gate_requires_one_baseline_split(tmp_path, first, second, 
     )
     assert done.returncode == (1 if says else 0), done.stdout + done.stderr
     assert (says or "one split of the non-database tests") in done.stdout
-    if second == SWAPPED:
+    assert ("Re-run all jobs" in done.stdout) == bool(says)
+    if SWAPPED in (second, third):
         assert "tests/test_a.py" in done.stdout
 
 

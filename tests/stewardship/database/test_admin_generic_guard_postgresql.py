@@ -1,10 +1,13 @@
 """The Admin automation guard: every page it reaches, every secret form (#2779).
 
-One test drives ``pk-admin get`` over every page and status read of the
-admin route set that the test data reaches (each argument-free route, then
-every admin page a reached document links to), and ``pk-admin post`` of
-every form that holds a secret, with a seeded key and another field
-invalid, so the page drawn again after the refusal is checked too. Across
+One test, in a part for each way a page is printed (its JSON document,
+``--html`` and ``--text``; #3367), drives ``pk-admin post`` of every form
+that holds a secret, with a seeded key and another field invalid, so the
+page drawn again after the refusal is checked too, and then ``pk-admin
+get`` over every page of the admin route set that the test data reaches:
+each argument-free route, then every admin page a reached document links
+to, and in the JSON part every status read. Each part finds the pages by
+itself, whatever it prints, so no part needs another's reads. Across
 every output (documents, ``data``, errors, standard error) and every log
 record it fails on:
 
@@ -32,10 +35,9 @@ for, and under the real declarations it is refused with none of them in
 any output. Read with ``--out`` under the real declarations, the directory
 sends every one of them as the payload alone, which the host wrapper
 writes to an owner-only file (``test_pk_admin`` checks that half), and its
-summary on standard error and every log record name none of them. Each
-reached page is also read with ``--html`` and ``--text`` after the posts,
-and those outputs join the search; in the masked HTML a CSRF token's
-element stays, so there its value must be the mask instead (AUTO-R-005).
+summary on standard error and every log record name none of them. In the
+masked HTML a CSRF token's element stays, so there its value must be the
+mask instead (AUTO-R-005).
 """
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
@@ -229,10 +231,29 @@ def targets(document):
     return {(form.get("target") or {}).get("page") for form in _forms(document)}
 
 
+def secret_fields(form):
+    """The fields of a form a secret is posted in: a password input, or a field
+    the adapter declares for --secret, which a write-only textarea is."""
+    if form.get("method") != "post":
+        return []
+    return [field["name"] for field in form.get("fields", ()) if field.get("secret")]
+
+
+# Each way a page is printed, with the route kinds it is read for: a status
+# read answers data, never a page, so it prints the same JSON in every mode.
+MODES = {
+    "json": ((), {"page", "status"}),
+    "html": (("--html",), {"page"}),
+    "text": (("--text",), {"page"}),
+}
+
+
+@pytest.mark.parametrize("mode", MODES)
 def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
-    scheduled, monkeypatch, tmp_path, caplog, settings
+    mode, scheduled, monkeypatch, tmp_path, caplog, settings
 ):
     """The guard of AUTO-R-019 and AUTO-R-013 over the pages the data reaches."""
+    printing, kinds = MODES[mode]
     caplog.set_level(logging.DEBUG)
     login, service, _ = scheduled.arguments
     settings.SOCIALACCOUNT_PROVIDERS = google_provider_settings(
@@ -278,20 +299,42 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
 
     monkeypatch.setattr(cli, "submission", with_secret)
 
+    # The document of each page a command prints, in every mode: what it links
+    # to is read next, though --html and --text print the page instead.
+    printed = []
+    write = cli.Output.write
+
+    def keeping(self, document, **options):
+        """Print the document, then keep it."""
+        write(self, document, **options)
+        printed.append(document)
+
+    monkeypatch.setattr(cli.Output, "write", keeping)
+
     documents = {}
-    codes = {}
     failures = []
 
     def read(name, args):
-        """``get`` one page; keep its document; returns it."""
+        """``get`` one page in this part's mode; keep its document; returns it."""
+        printed.clear()
         argv = ["get", name, *(f"{key}={value}" for key, value in args)]
-        code, document, _ = run(*argv, secret=secret)
+        code, payload, _ = run.raw(*argv, *printing, secret=secret)
+        # A command that failed, the page's rendering included, prints its
+        # error document alone, so it cannot quietly narrow the search.
+        try:
+            [document] = printed or [json.loads(payload)]
+        except ValueError as error:
+            # Two documents, or no JSON: say which page, in which mode.
+            error.add_note(f"page: {name} {args} in {mode}")
+            raise
         documents[(name, args)] = document
-        codes[(name, args)] = code
         error = (document.get("error") or {}).get("code")
         unexpected = {"internal", "outcome_unknown", "unavailable"}
-        if error in unexpected or code not in {0, 1}:
+        if error in unexpected or code not in {0, 1} or not printed:
             failures.append((name, args, code, error))
+        elif mode != "json" and code == 0:
+            # The page itself, not the document --html and --text replace.
+            assert not payload.startswith(b"{"), (name, args)
         return document
 
     def crawl(queue):
@@ -302,92 +345,78 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
                 continue
             for link in _links(read(name, args)):
                 route = routes.get(link.get("page"))
-                if route and not route.excluded and route.kind in {"page", "status"}:
+                if route and not route.excluded and route.kind in kinds:
                     linked = tuple(sorted((link.get("args") or {}).items()))
                     queue.append((route.name, linked))
-
-    # Each argument-free page and status read, and what they link to.
-    crawl(
-        [
-            (route.name, ())
-            for route in routes.values()
-            if not route.excluded
-            and route.kind in {"page", "status"}
-            and not route.args
-        ]
-    )
-    # A status read is polled, not linked: it takes the arguments of a
-    # reached page with the same argument names (a task's page and its
-    # status read, an integration's page and its status).
-    reached = {name for name, _ in documents}
-    by_names = {frozenset(key for key, _ in args): args for _, args in documents}
-    crawl(
-        [
-            (route.name, by_names[frozenset(route.args)])
-            for route in routes.values()
-            if route.kind == "status"
-            and route.args
-            and route.name not in reached
-            and frozenset(route.args) in by_names
-        ]
-    )
 
     # The stored credentials setup installed and the provider's secret;
     # each pasted key joins them as it is posted.
     seeded = [OAUTH_SECRET, *(value.decode() for value in MATERIAL.values())]
-    # Each form that holds a secret, posted with the seeded key and another
-    # field invalid, so the page drawn again is checked too.
-    found = set()
-    for (name, args), document in list(documents.items()):
-        for form in _forms(document):
-            if form.get("method") != "post":
-                continue
-            fields = {field["name"]: field for field in form.get("fields", ())}
-            holding = [
-                field
-                for field in fields
-                # A password input, or a field the adapter declares for
-                # --secret (secret_fields), which a write-only textarea is.
-                if fields[field].get("secret")
-            ]
-            if not holding:
-                continue
-            found.add((name, args))
-            for value, invalid in SECRET_POSTS.get((name, args), ()):
-                seeded.append(value)
-                pending.clear()
-                pending.update(dict.fromkeys(holding, value))
-                code, posted, _ = run(
-                    "post",
-                    name,
-                    *(f"--arg={key}={item}" for key, item in args),
-                    "--form",
-                    form["id"],
-                    *(f"{key}={item}" for key, item in invalid.items()),
-                    secret=secret,
-                )
-                pending.clear()
-                # Refused as invalid: nothing was saved, and the page with
-                # its field errors was drawn again.
-                result = (posted.get("outcome") or {}).get("result")
-                assert (code, result) == (1, "invalid"), (name, args, posted)
-                documents[(name, args, "posted", value)] = posted
-    assert found == set(SECRET_POSTS), "every secret form has its posts"
+    with run.one_login():
+        # Each form that holds a secret, posted with the seeded key and another
+        # field invalid, so the page drawn again is checked too. The posts come
+        # first, so every page below is read after them.
+        for (name, args), posts in SECRET_POSTS.items():
+            named = [f"{key}={item}" for key, item in args]
+            code, document, _ = run("get", name, *named, secret=secret)
+            assert code == 0, document
+            documents[(name, args, "before")] = document
+            holding = {form["id"]: secret_fields(form) for form in _forms(document)}
+            assert any(holding.values()), (name, args)
+            for form, fields in holding.items():
+                for value, invalid in posts if fields else ():
+                    seeded.append(value)
+                    pending.update(dict.fromkeys(fields, value))
+                    code, posted, _ = run(
+                        "post",
+                        name,
+                        *(f"--arg={item}" for item in named),
+                        "--form",
+                        form,
+                        *(f"{key}={item}" for key, item in invalid.items()),
+                        secret=secret,
+                    )
+                    pending.clear()
+                    # Refused as invalid: nothing was saved, and the page with
+                    # its field errors was drawn again.
+                    result = (posted.get("outcome") or {}).get("result")
+                    assert (code, result) == (1, "invalid"), (name, args, posted)
+                    documents[(name, args, "posted", value)] = posted
 
-    # Each reached page again as its masked HTML and its text, after the
-    # posts, so those outputs are searched too (AUTO-R-005, AUTO-R-019).
-    mark = len(run.outputs)
-    for name, args in [key for key in documents if len(key) == 2]:
-        if routes[name].kind == "page":
-            for mode in ("--html", "--text"):
-                code, _, err = run.raw(
-                    "get", name, *(f"{k}={v}" for k, v in args), mode, secret=secret
-                )
-                # Each renders as its JSON read did, so a render that fails
-                # (and prints its error document instead) cannot quietly
-                # narrow the search.
-                assert code == codes[(name, args)], (name, args, mode, err)
-    rendered = run.outputs[mark:]
+        # Each argument-free page and status read, and what they link to.
+        mark = len(run.outputs)
+        crawl(
+            [
+                (route.name, ())
+                for route in routes.values()
+                if not route.excluded and route.kind in kinds and not route.args
+            ]
+        )
+        # A status read is polled, not linked: it takes the arguments of a
+        # reached page with the same argument names (a task's page and its
+        # status read, an integration's page and its status).
+        pages = [key for key in documents if len(key) == 2]
+        reached = {name for name, _ in pages}
+        by_names = {frozenset(key for key, _ in args): args for _, args in pages}
+        crawl(
+            [
+                (route.name, by_names[frozenset(route.args)])
+                for route in routes.values()
+                if route.kind == "status"
+                and route.kind in kinds
+                and route.args
+                and route.name not in reached
+                and frozenset(route.args) in by_names
+            ]
+        )
+        pages = run.outputs[mark:]
+    assert failures == [], "a read failed unexpectedly"
+    found = {
+        key
+        for key, document in documents.items()
+        if len(key) == 2 and any(map(secret_fields, _forms(document)))
+    }
+    assert found == set(SECRET_POSTS), "every secret form has its posts"
 
     # The search: every output and every log record.
     logs = [record.getMessage() + repr(vars(record)) for record in caplog.records]
@@ -402,14 +431,16 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
         if value in text
     ]
     assert leaked == [], "a seeded secret reached an output or a log"
-    assert not any("csrfmiddlewaretoken" in text for text in run.outputs[:mark] + logs)
-    # The masked HTML keeps each token's element, with the mask as its value.
-    tokens = [
-        tag
-        for text in rendered
-        for tag in re.findall(r"<input[^>]*csrfmiddlewaretoken[^>]*>", text)
-    ]
-    assert tokens and all('value="[redacted]"' in tag for tag in tokens)
+    if mode == "html":
+        # The masked HTML keeps each token's element, with the mask as its value.
+        tokens = [
+            tag
+            for text in pages
+            for tag in re.findall(r"<input[^>]*csrfmiddlewaretoken[^>]*>", text)
+        ]
+        assert tokens and all('value="[redacted]"' in tag for tag in tokens)
+        outputs = run.outputs[:mark] + logs
+    assert not any("csrfmiddlewaretoken" in text for text in outputs)
     assert not [key for key, item in documents.items() if csrf_fields(item)]
 
     # Family data appears only in the documents of personal-data routes.
@@ -462,14 +493,13 @@ def test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data(
     records = [record.getMessage() + repr(vars(record)) for record in caplog.records]
     assert [fact for text in records for fact in facts if mentions(text, fact)] == []
 
-    # Nothing failed unexpectedly, and the data reaches every page and
-    # status read of the set, but those listed as unreached.
-    assert failures == []
+    # The data reaches every page (and, in the JSON part, status read) of the
+    # set, but those listed as unreached.
     reached = {key[0] for key in documents}
     wanted = {
         route.name
         for route in routes.values()
-        if not route.excluded and route.kind in {"page", "status"}
+        if not route.excluded and route.kind in kinds
     }
     missing = sorted(wanted - reached - UNREACHED)
     assert not missing, f"reach these or list them in UNREACHED: {missing}"

@@ -18,6 +18,11 @@ DATABASES = {
         "USER": "stewardship_tests",
         "PASSWORD": "disposable-test-only",
         "TEST": {"NAME": "test_stewardship_tests"},
-        "OPTIONS": {"connect_timeout": 5},
+        # No JIT: once a flush has truncated the tables, the planner guesses
+        # their sizes, so it compiled small queries on every call: 25 ms
+        # instead of 0.6 for the ministry leader scope, which every Admin
+        # request reads (#3367). It changes no result. The tests that time a
+        # parish-sized population turn it on again (the ``jit_on`` fixture).
+        "OPTIONS": {"connect_timeout": 5, "options": "-c jit=off"},
     }
 }

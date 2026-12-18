@@ -46,6 +46,7 @@ def test_every_report_function_turns_jit_off():
         assert "search_path=pg_catalog, public, pg_temp" in options, name
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_statistics_capture_turns_jit_off_only_for_its_transaction(
     response_service,
 ):
@@ -58,6 +59,7 @@ def test_statistics_capture_turns_jit_off_only_for_its_transaction(
             return cursor.fetchone()[0]
 
     session = jit()
+    assert session == "on"
     with transaction.atomic():
         capture_statistics(response_service.campaign.pk)
         assert jit() == "off"

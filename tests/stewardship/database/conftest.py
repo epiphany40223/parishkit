@@ -170,6 +170,31 @@ def _flush_without_post_migrate():
         yield
 
 
+@pytest.fixture
+def jit_on(transactional_db):
+    """Compile queries as an installed PostgreSQL does, on every connection.
+
+    ``settings.database_test`` turns JIT off; a test that times a query at
+    parish size, or checks that the product turns JIT off, needs it on.
+    """
+    from django.db import connection
+    from django.db.backends.signals import connection_created
+
+    def turn_on(sender, connection, **kwargs):
+        """Set it for the session of a new connection."""
+        with connection.cursor() as cursor:
+            cursor.execute("SET jit = on")
+
+    connection_created.connect(turn_on, weak=False)
+    turn_on(None, connection)
+    try:
+        yield
+    finally:
+        connection_created.disconnect(turn_on)
+        with connection.cursor() as cursor:
+            cursor.execute("RESET jit")
+
+
 _SCHEMA_GUARD = SchemaGuard()
 
 

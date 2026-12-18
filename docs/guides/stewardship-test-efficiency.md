@@ -2103,7 +2103,7 @@ ordinary partitions, 1,800 s each) showed:
   and 1.8 times on the one where the three were killed. The three partitions
   of a job finished within a median 8% of each other.
 - **One weight was far off.** The test that reads every Admin page three ways
-  (`test_no_page_or_secret_form_leaks_...`) takes 294 s on the median runner
+  (`test_no_page_or_secret_form_leaks_...`) took 294 s on the median runner
   and weighed 3, so the partition that held it was usually its run's slowest,
   by up to 23%. Seven modules were each 200 to 566 s off in total. More
   partitions alone would not have shortened that partition.
@@ -2168,8 +2168,11 @@ from a collection of the unsplit suite on another runner, requires each
 receipt to match and the shares to cover the suite exactly once. A
 stale or altered split cannot pass: a carrier refuses a split made from
 another tree (a test file added since is in no part's files, so every part
-would skip it), a part refuses to run tests the split does not expect of
-it, and `combine`'s split would not match it. One change of
+would skip it) or without every part, a part refuses to run tests the split
+does not expect of it, and `combine`'s split would not match it. The
+PostgreSQL gate compares the three splits first and names the test files that
+differ; use "Re-run all jobs" then, because "Re-run failed jobs" keeps the
+split of a job that passed. One change of
 behavior: each test module is now imported in only one part, so a test
 that passed only because another module had been imported in the same
 process now fails.
@@ -2258,6 +2261,38 @@ it started, and what a stand-in runs for every call costs most. If cheaper cases
 aren't enough, split the file along a natural line. `test_upgrade_script.py`'s
 part would pass 70% of the deadline on a runner 1.45 times slower at about
 580 cases.
+
+### Cheaper database tests
+
+[#3367](https://github.com/epiphany40223/parishkit/issues/3367) took the
+largest costs whose cause was clear out of the database tests. The total of
+each test's median over four full runs of 2026-12-17 was 28,110 s: 16,698 in
+the tests, 7,437 in their setup and 3,975 in their teardown.
+
+- **JIT is off in the test databases** (`settings.database_test`). PostgreSQL
+  forgets a table's size when a flush truncates it and guesses until the next
+  `ANALYZE`, so it compiled small queries on every call: 25 ms instead of 0.6
+  for the ministry leader scope, which every Admin request reads. The compiler
+  changes how long a query takes, never its result or its plan. Tests that
+  time a parish-sized population, or check that the product turns JIT off,
+  turn it on again with the `jit_on` fixture.
+- **A login's grants are one message** (`role_grants.grant_runtime`), not
+  about a hundred: 15 ms instead of 53, about 25,000 times in the suite.
+- **The test that reads every Admin page** is three, one for each way a page
+  is printed, so they can run in different partitions. Each finds the pages
+  from the links by itself and makes every check. Its commands share one
+  login, which had cost almost as much as the pages. Under CI's coverage
+  measurement the whole took 223 s locally, and a part takes 45 to 50 s with
+  its setup.
+- **Cases that each built a campaign to check one refused value** are a loop
+  in one test, in six modules. The loop names the case that fails. Do this only
+  where a case leaves nothing behind: a refused value, or a change rolled back.
+
+In a random sample of 130 tests, run locally, about 275 s without its database
+creation, JIT had compiled for 13 s and the grants took 11 s less. The sample's
+wall clock varied more than that from run to run, so measure a change here by
+what it replaces, not by a run's time. The longest test is now the closure one,
+158 s.
 
 ### What the coverage gate does
 

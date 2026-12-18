@@ -197,6 +197,7 @@ def test_schedule_changes_due_times_and_restarts(family_service, auth_service): 
     assert ScheduleOccurrence.objects.count() == count
 
 
+@pytest.mark.usefixtures("jit_on")
 def test_a_realistic_population_goes_idle_cheaply(family_service):  # noqa: F811
     """With ~2,700 Families, occurrences and fulfillments, an idle loop plans none.
 
