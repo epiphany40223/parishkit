@@ -45,7 +45,7 @@ from parishkit.stewardship.reports.ministry_worklist import stage_choices
 from parishkit.stewardship.web.review_worklist import WORDS
 
 from .test_admin_page_names import COMMENT, TEMPLATE_DIR, TEMPLATES
-from .test_admin_wording import RETIRED
+from .test_admin_wording import KEPT, RETIRED
 
 PACKAGE = Path(topics.__file__).parents[1]
 ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
@@ -1555,7 +1555,10 @@ def test_it_words_are_found():
 
 
 def test_topics_use_no_retired_word(every):
-    """The retired words of the UX conventions, with their replacements there."""
+    """The retired words of the UX conventions, with their replacements there.
+
+    Wording kept on purpose is left out first, as on the pages: "IT staff",
+    the audience of Questions for IT staff, is not the Staff role."""
     wrong = []
     for topic in every.values():
         found = [*lines(topic)] + [
@@ -1563,6 +1566,7 @@ def test_topics_use_no_retired_word(every):
             for _section, line, token, _callout in texts(topic)
         ]
         for line, text in found:
+            text = KEPT.sub("", text)
             for term, pattern in RETIRED.items():
                 # A word retired in one area only is paired with its paths.
                 if isinstance(pattern, tuple):

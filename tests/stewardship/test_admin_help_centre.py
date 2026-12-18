@@ -77,10 +77,11 @@ def test_each_role_has_its_parts():
     }
     leaders = "For Ministry leaders"
     assert parts == {
+        # Their own role's topic first, then the others' (#3196).
         ADMINISTRATOR: (
             ["before", "during", "after"],
-            [leaders],
-            ["staff"],
+            ["For Administrators", leaders],
+            ["staff", "it"],
             ["staff", "it"],
         ),
         STAFF: (["during", "after"], [leaders], ["staff"], ["staff"]),
@@ -189,10 +190,12 @@ def test_the_steps_link_their_sections(actor):
 def test_each_question_the_reader_sees_links_its_answer(actor):
     """Questions lists every ## heading of a question topic its reader sees,
     under its audience's label, and nothing else."""
+    seen = access.visible(actor, topics.load_topics().values())
     expected = [
         rendering.topic_url(topic.slug, section.anchor)
-        for topic in access.visible(actor, topics.load_topics().values())
-        if topic.group == "faq"
+        for audience in centre.AUDIENCES
+        for topic in sorted(seen, key=lambda topic: topic.title)
+        if topic.group == "faq" and topic.audience == audience
         for section in topic.sections
         if section.title and role_level(actor.roles) in section.roles
     ]
@@ -204,6 +207,8 @@ def test_each_question_the_reader_sees_links_its_answer(actor):
         "</section>\n  </div>"
     )[0]
     assert ">For Staff and Ministry leaders</span>" in questions
+    # Questions for IT staff is an Administrator's alone.
+    assert (">For IT staff</span>" in questions) is (actor is ADMINISTRATOR)
     for url in expected:
         assert f'href="{url}"' in questions
     # A leader reads only the questions kept to no role.
@@ -386,7 +391,8 @@ def test_the_audience_filter_is_drawn_for_two_audiences_only():
     html = page(ADMINISTRATOR)
     values = re.findall(r'name="help-show" value="(\w*)"', html)
     panels = re.findall(r'data-help-audience="(\w+)"', html)
-    assert values == ["", "staff", "it"] and panels == ["staff", "staff", "it"]
+    assert values == ["", "staff", "it"]
+    assert panels == ["staff", "it", "staff", "it"]
     beside = html.partition('class="help-find"')[2].partition('id="help-results"')[0]
     assert 'id="help-search"' in beside and 'name="help-show"' in beside
     # The guides and role topics are not filtered.

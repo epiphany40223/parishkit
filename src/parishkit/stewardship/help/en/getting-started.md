@@ -16,7 +16,8 @@ brings ParishSoft up to date.
 ## Who uses this portal {#who}
 
 - Administrators set the campaign up and send its mail. They can see and
-  change everything.
+  change everything. [For Administrators](help:for-administrators) is their
+  guide.
 - Staff do the daily review work and read the reports.
 - Ministry leaders see only the requests for the Ministries they lead.
 

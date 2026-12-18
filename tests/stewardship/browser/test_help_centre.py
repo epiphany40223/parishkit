@@ -157,11 +157,25 @@ def test_headings_summaries_and_near_words_are_found(page, component_origin):
     assert "How Stewardship works" in shown(page) and "Go live" in shown(page)
     field.fill("try it in testing mode and go live")
     assert "Set up the system" in shown(page)
+    # For Ministry leaders' opening words find its steps; For Administrators'
+    # steps, also under By role, are not found by them. Each role's panel is
+    # found by its heading's text, which the search may have hidden.
     field.fill("this is all you need")
-    leaders = page.locator(".help-roles [data-help-item] a").evaluate_all(
-        "links => links.map(link => link.textContent)"
+
+    def role(title):
+        """The By role panel of the role topic ``title``."""
+        heading = page.locator("h3", has_text=title)
+        return page.locator(".help-roles > .panel").filter(has=heading)
+
+    steps = (
+        role("For Ministry leaders")
+        .locator("[data-help-item] a")
+        .evaluate_all("links => links.map(link => link.textContent)")
     )
-    assert leaders and set(leaders) <= set(shown(page))
+    assert steps and set(steps) <= set(shown(page))
+    administrators = role("For Administrators")
+    assert administrators.locator("[data-help-item]").count() > 0
+    assert administrators.locator("[data-help-item]:not([hidden])").count() == 0
 
     def found(typed):
         """What typing ``typed`` leaves."""
@@ -210,6 +224,7 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     staff = page.locator(f"{PAGE_HELP} [data-help-audience=staff]")
     it = page.locator(f"{PAGE_HELP} [data-help-audience=it]")
     asked = page.locator(f"{QUESTIONS} [data-help-audience=staff]")
+    asked_it = page.locator(f"{QUESTIONS} [data-help-audience=it]")
     # The line a part shows when the choice leaves it nothing.
     none = page.locator(f"{QUESTIONS} [data-help-none]")
     no_pages = page.locator(f"{PAGE_HELP} [data-help-none]")
@@ -228,16 +243,17 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     visible(staff)
     visible(asked)
     hidden(it)
+    hidden(asked_it)
     hidden(none)
     assert page.evaluate(FILTERED) == before
-    # Every question is staff's, so IT staff's choice leaves Questions with
-    # a line saying so, in the height the part keeps.
+    # Each part has questions or topics for IT staff too, so their choice
+    # leaves neither part empty, in the height each part keeps.
     page.keyboard.press("ArrowRight")
     hidden(staff)
     hidden(asked)
     visible(it)
-    visible(none)
-    has_text(none, "Nothing here for this choice.")
+    visible(asked_it)
+    hidden(none)
     hidden(no_pages)
     assert page.evaluate(FILTERED) == before
     assert it.bounding_box()["width"] == narrow
@@ -248,14 +264,16 @@ def test_the_audience_filter_moves_nothing_and_works_with_the_search(
     has_text(status, "")
     field = page.get_by_role("searchbox", name="Search help")
     # Staff's topic alone: the search finds it, the filter leaves it out, and
-    # the filter stays there to choose again. Its words are Ministry
-    # requests' alone: other topics, such as Timeline, also tell of a request
-    # to join or leave a Ministry.
+    # the filter stays there to choose again, with a line saying the choice
+    # left the part nothing, in the height the part keeps. Its words are
+    # Ministry requests' alone: other topics, such as Timeline, also tell of a
+    # request to join or leave a Ministry.
     field.fill("asking to join or leave is consent to be contacted")
     has_text(status, "No matches")
     hidden(staff)
     visible(page.get_by_role("heading", name="Page help", exact=True))
     visible(no_pages)
+    has_text(no_pages, "Nothing here for this choice.")
     # Clicked at its words, as a person would; the radio covers its segment.
     group.get_by_text("Staff and Ministry leaders").click()
     has_text(status, "1 match")

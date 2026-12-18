@@ -1,0 +1,63 @@
+---
+title: Questions for IT staff
+audience: it
+group: faq
+summary: Short answers to questions about keeping the system running.
+pages: []
+roles: [administrator]
+phase: any
+---
+
+Each answer is short, and links the topic that says more.
+
+## Why does System health say Not current? {#not-current}
+
+Three checks in a row failed, so the page shows what it last knew and keeps
+trying. It turns current again by itself once a check works. See
+[System health](help:system-health).
+
+## Why is Family email waiting when nothing is wrong? {#mail-waiting}
+
+Some waits are deliberate: a pause, the daily limit, Gmail's limit, a
+campaign change being applied, or a retry. They keep the Mail tile Working,
+and its summary names the first that holds. [Mail](help:system-health#mail)
+lists each one.
+
+## Why was a ParishSoft refresh refused? {#refused}
+
+It would have removed too many Families, Members or email addresses at once,
+so the data was kept, and later refreshes are refused too. Fix the drop in
+ParishSoft, or check it there and accept it once. See
+[ParishSoft refresh](help:system-health#refresh).
+
+## Why is there no next backup time? {#next-backup}
+
+The backup schedule is set on the server, which the portal can't read, and a
+failed scheduled backup leaves no record. So the page can only say when a
+backup last finished. See [Backups](help:system-health#backups).
+
+## Why did a task stop unexpectedly? {#stopped}
+
+It lost its process, for example when the server restarted. The system
+recovers it by itself. See [Background work](help:background-work).
+
+## Why can't a Family open its form? {#form}
+
+A Member's ParishSoft data has a value the form can't accept, such as a birth
+date that isn't a real date. Correct the field named in ParishSoft; the Family
+can open the form after the next refresh. See
+[Families the form cannot open](help:families-the-form-cannot-open).
+
+## Why don't System logs show Families' names or amounts? {#no-names}
+
+Entries hold identifiers and counts only, never names, amounts or
+credentials. The Actor column looks up the person's name or address only to
+show it, and an export holds the identifiers. See
+[System logs](help:system-logs).
+
+## How long can an automation session act for me? {#automation}
+
+Until it expires or someone revokes it, and only from the server it was
+started on. A full-scope session can do everything you can, without asking
+again. Revoke it as soon as its task is done. See
+[Follow and revoke sessions](help:automation-access#revoke).
