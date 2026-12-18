@@ -302,8 +302,8 @@ def test_each_break_of_the_answers_contract_is_named(status, headers, body, prob
 
 def test_stewardship_loads_it_from_its_admin_bases_alone():
     """Stewardship's Admin pages use this panel (#3196) and keep no copy: only
-    its two bases (and the classic bridge, for the sheet) load the shared
-    files, and only its two partials draw the panel and its Help control."""
+    its Admin base loads the shared files, and only its two partials draw
+    the panel and its Help control."""
     root = Path(stewardship.__file__).parent
     files = [
         path
@@ -312,7 +312,7 @@ def test_stewardship_loads_it_from_its_admin_bases_alone():
     ]
     assert len(files) > 500
     # The partials name the shared files only in their comments.
-    bases = ["admin-base.html", "admin-page.html", "classic-bridge.css"]
+    bases = ["admin-page.html"]
     users = {
         "parishkit/help.": [*bases, "help-control.html", "help-panel.html"],
         "data-help-panel": ["help-panel.html"],

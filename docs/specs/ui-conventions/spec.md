@@ -20,8 +20,10 @@ product it belongs to
     [Stewardship UI spec](../stewardship/ui/spec.md), which names the base
     templates and records Stewardship's exceptions.
   - A classic page follows the
-    [Stewardship UX conventions](../stewardship/ui-conventions/spec.md)
-    until it is converted, except the Admin shell around it
+    [Stewardship UX conventions](../stewardship/ui-conventions/spec.md).
+    Since every Admin page converted
+    ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)), only
+    the error and availability pages outside both portals are classic
     ([which pages](../stewardship/ui/spec.md#which-pages-this-governs)).
 - **Shared by default.** ParishKit's web products have one common theme,
   language and look and feel. When it is unclear whether a UI component,
@@ -992,8 +994,9 @@ whole interface:
   pinned one, for its edge, and scrolls a control focused there clear. A
   table drawn later works with no call.
 - A product's sheet takes a table back by setting `--actions-position:
-  static` on it, as Stewardship does for two of a classic page's larger
-  buttons on a small phone.
+  static` on it. None does now: Stewardship's classic Admin pages did, for
+  two larger buttons on a small phone, until they went
+  ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)).
 
 A page whose list can be dragged into order loads `reorder.css` after
 `parishkit.css`, and `reorder.js` with `defer`. Markup is its interface:
@@ -1136,11 +1139,10 @@ its own copy. In step 3 only Stewardship's new Admin base,
 `admin-page.html`, adopted it, linking `shell.css` after the family layer
 and its fallback and before Stewardship's sheets, which keep only
 Stewardship's own parts. Its classic
-base, `admin-base.html`, draws the same shell round every unconverted page
-([#2662](https://github.com/epiphany40223/parishkit/issues/2662)): its
-`classic-bridge.css` imports the family layer, `shell.css` and Stewardship's
-sheets in cascade layers, in the same order, ahead of the classic sheets,
-and keeps the classic sheet's rules off the shell's markup.
+base, `admin-base.html`, drew the same shell round every unconverted page
+([#2662](https://github.com/epiphany40223/parishkit/issues/2662)) through
+`classic-bridge.css`, until the last Admin page converted and both went
+([#3076](https://github.com/epiphany40223/parishkit/issues/3076)).
 
 **What it holds.** A 15rem sidebar with, in order: the brand (the parish
 logo or initials, the parish name and the product beneath), the
@@ -1299,9 +1301,9 @@ the menu button, whose `aria-controls` names the drawer; and
 `data-skip-link` marks the skip link, which stands before the shell. The
 script sets `data-nav-open` on the shell while the drawer is open. Two class
 names differ from Sync's old ones (`.brand`, `.skip-link`), because
-Stewardship's classic stylesheet (`ui-v1.css`) styles those and classic
-pages will stand in the shell: the brand link is `.sidebar-brand` and the
-skip link `.pk-skip-link`.
+Stewardship's classic stylesheet (`ui-v1.css`) styled those while classic
+pages stood in the shell (#2662 to #3076): the brand link is
+`.sidebar-brand` and the skip link `.pk-skip-link`.
 
 ```html
 <a class="pk-skip-link" data-skip-link href="#main">Skip to content</a>

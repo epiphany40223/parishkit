@@ -106,8 +106,9 @@
   // answer's list, so a Send meanwhile would leave out the Family just
   // added (or send the one just removed). Held, it stays focusable and in
   // its place (aria-disabled, UI-R-013), shows the busy pointer as an
-  // in-flight submitter does (aria-busy, ui-v1.css) and is described by the
-  // Add status line, which says "Checking …"; the submit guard below makes
+  // in-flight submitter does (aria-busy, stewardship-parts.css) and is
+  // described by the Add status line, which says "Checking …"; the submit
+  // guard below makes
   // a press do nothing. A check's answer redraws Send, so every swap calls
   // this again. Only the hold this script set is ever removed.
   const holdSend = () => {

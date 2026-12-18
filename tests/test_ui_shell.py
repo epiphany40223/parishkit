@@ -30,7 +30,6 @@ FAMILY = (STATIC / "parishkit.css").read_text(encoding="utf-8")
 SYNC_STATIC = PRODUCTS["sync"] / "core/static/sync"
 SYNC_SHEET = SYNC_STATIC / "sync.css"
 SYNC_BASE = PRODUCTS["sync"] / "core/templates/sync/base.html"
-CLASSIC = PRODUCTS["stewardship"] / "accounts/static/stewardship/ui-v1.css"
 PAGES = ROOT / "tests" / "shared_ui"
 SPEC = ROOT / "docs/specs/ui-conventions/spec.md"
 
@@ -220,20 +219,6 @@ def test_the_sheet_has_no_literal_colour():
     assert re.search(r":\s*(?:black|white|red|blue|gray|grey)\b", sheet) is None
 
 
-def test_no_shell_class_is_a_classic_class():
-    """No class the shared sheet names is one Stewardship's classic sheet
-    (ui-v1.css) styles, so a classic page can stand inside the shell."""
-    classes = set(re.findall(r"\.([a-zA-Z][\w-]*)", code(SHEET)))
-    assert {"shell", "sidebar", "topbar", "sidebar-brand", "pk-skip-link"} <= classes
-    classic = code(CLASSIC.read_text(encoding="utf-8"))
-    clashes = sorted(
-        name for name in classes if re.search(rf"\.{name}(?![\w-])", classic)
-    )
-    # The family's own components, which parishkit.css styles too.
-    family = {"btn", "icon", "segmented", "status-line"}
-    assert [name for name in clashes if name not in family] == []
-
-
 def test_the_breakpoint_and_motion():
     """The sheet and the script switch at the same width (60rem); the drawer
     slides only by transitions, which the family's reduced-motion rule
@@ -380,10 +365,9 @@ def test_stewardship_loads_it():
     """Stewardship's Admin base loads the shell as "The shell" says (step 3
     of #2627): shell.css linked after the family layer and before
     Stewardship's sheets, shell.js with defer, and the markup contract's
-    hooks; only its classic Admin base also loads it (#2662: shell.js
-    linked, shell.css imported by classic-bridge.css), and its own drawer
-    script is gone (tests/stewardship/test_converted_pages.py checks the
-    rendered pages)."""
+    hooks; no other template loads it (the classic Admin base, which did
+    through its bridge, went with #3076), and its own drawer script is gone
+    (tests/stewardship/test_converted_pages.py checks the rendered pages)."""
     templates = PRODUCTS["stewardship"] / "accounts/templates/stewardship"
     base = (templates / "admin-page.html").read_text(encoding="utf-8")
     links = re.findall(r"rel=\"stylesheet\" href=\"{% static '([^']+)' %}\"", base)
@@ -426,9 +410,5 @@ def test_stewardship_loads_it():
         and path.is_file()
         and "{% static 'parishkit/shell." in path.read_text(encoding="utf-8")
     ]
-    assert linking == ["admin-base.html", "admin-page.html"]
-    bridge = PRODUCTS["stewardship"] / "accounts/static/stewardship/classic-bridge.css"
-    assert '@import url("../parishkit/shell.css") layer(shell);' in bridge.read_text(
-        encoding="utf-8"
-    )
+    assert linking == ["admin-page.html"]
     assert not list(PRODUCTS["stewardship"].rglob("admin-shell.js"))

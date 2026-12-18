@@ -18,9 +18,10 @@ PATH = "/find-family"
 FIND = "/find-family/find"
 DIRECTORY = "/find-family/directory"
 CAMPAIGN = UUID(int=561)
-PAGE = """{% extends 'stewardship/admin-base.html' %}
+PAGE = """{% extends 'stewardship/admin-page.html' %}
 {% block title %}Find a Family{% endblock %}
-{% block content %}<h1>Home</h1><p><a href="/home">Elsewhere</a></p>{% endblock %}"""
+{% block heading %}Home{% endblock %}
+{% block content %}<p><a href="/home">Elsewhere</a></p>{% endblock %}"""
 
 
 def _answer(count, total):

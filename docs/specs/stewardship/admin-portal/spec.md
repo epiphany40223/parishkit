@@ -1516,8 +1516,7 @@ describes.
 
 These banners, and the background, presence and "Not sure it arrived"
 counts, are the shell's page-wide notices: they stand at the top of the
-page column, above the page's own content (on a classic page, above its
-classic body), on every Admin page
+page column, above the page's own content, on every Admin page
 ([#2663](https://github.com/epiphany40223/parishkit/issues/2663)). Each
 banner is the family's compact notice
 ([family components](../../ui-conventions/spec.md#family-components)): an

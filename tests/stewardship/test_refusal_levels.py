@@ -810,12 +810,11 @@ def test_a_dialog_draws_its_refusal_line_at_the_error_level(review):
     assert html.count("data-confirm-error") == html.count("data-confirm-said") == 1
 
 
-@pytest.mark.parametrize("base", ["admin-base.html", "admin-page.html"])
-def test_every_admin_page_names_the_icon_sprite_to_the_script(base):
+def test_every_admin_page_names_the_icon_sprite_to_the_script():
     """ui-v1.js reads the sprite's static address from its own script tag,
     so the in-place notice's icon has the server's address. (base.html's
     error and availability pages have no in-place control.)"""
-    text = (TEMPLATES / base).read_text(encoding="utf-8")
+    text = (TEMPLATES / "admin-page.html").read_text(encoding="utf-8")
     assert (
         "<script src=\"{% static 'stewardship/ui-v1.js' %}\" "
         "data-icons=\"{% static 'parishkit/icons.svg' %}\" defer></script>"

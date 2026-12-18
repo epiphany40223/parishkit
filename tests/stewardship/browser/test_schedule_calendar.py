@@ -41,9 +41,7 @@ from .schedule_list_components import (
     NEW,
     NOW,
 )
-from .settings_components import PARISH_CLASSIC
 from .test_components import axe_violations
-from .test_dark_scheme import BRIDGED, rgb
 from .test_schedule_list import (
     ADD,
     APPLIED_LINE,
@@ -610,63 +608,6 @@ def test_each_radio_sits_beside_its_words(page, component_origin, scheme, width)
         assert words["y"] < circle["y"] + circle["height"]
         assert circle["y"] < words["y"] + words["height"]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-
-
-def hover_look(page, markup):
-    """Hover the one element ``markup`` adds to the page, in a paragraph;
-    return its background, text colour and shadow once the colour
-    transition ends."""
-    wrap = ('<p id="hover-probe">', "</p>")
-    page.evaluate(
-        "([markup, open, close]) => document.querySelector('main')"
-        ".insertAdjacentHTML('beforeend', open + markup + close)",
-        [markup, *wrap],
-    )
-    probe = page.locator("#hover-probe button")
-    probe.hover()
-    page.wait_for_timeout(300)
-    look = probe.evaluate(
-        "node => { const style = getComputedStyle(node);"
-        " return [style.backgroundColor, style.color, style.boxShadow]; }"
-    )
-    page.evaluate("document.getElementById('hover-probe').remove()")
-    return look
-
-
-def test_the_aria_disabled_exclusion_leaves_class_hovers_alone(page, component_origin):
-    """The shared hover rule skips aria-disabled buttons with :where(), so
-    it stays as weak as it was before (#1656): the per-class hover looks
-    below still beat it, drawn in the classic tokens as the bridge sets
-    them (#2662). The probe stands on a classic page, Parish settings' form
-    on admin-base.html (a fixture page that stays classic), since the
-    calendar (#2772), the ParishSoft refresh schedule editor (#3074),
-    Parish settings (#3072) and the setup wizard (#3075) are converted."""
-    page.emulate_media(color_scheme="light")
-    page.goto(component_origin + PARISH_CLASSIC)
-    # Delete: dark red, not the shared accent hover.
-    assert hover_look(
-        page, '<button type="button" class="button-danger">Delete</button>'
-    ) == [
-        rgb(BRIDGED["error-ink"]),
-        "rgb(255, 255, 255)",
-        "rgba(16, 24, 40, 0.16) 0px 2px 6px 0px",
-    ]
-    # Icon delete: the error tint with red text, not a filled teal button.
-    icon = hover_look(
-        page,
-        '<button type="button" class="icon-button-danger" aria-label="x">x</button>',
-    )
-    assert icon[0] == rgb(BRIDGED["error-bg"])
-    assert icon[1] != "rgb(255, 255, 255)"
-    # The "i" tip: its own accent, with no shadow.
-    tip = hover_look(
-        page, '<button type="button" class="tip-toggle" aria-label="x">i</button>'
-    )
-    assert tip[0] == rgb(BRIDGED["accent"])
-    assert tip[2] == "none"
-    # Sent mail's link-styled recipient name is drawn only on a converted
-    # page now (stewardship-parts.css, #2770), so a classic page has no look
-    # for it to check.
 
 
 # The Move dialog (#1521) and the page script's mark of a dragged send.

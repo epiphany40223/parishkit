@@ -31,7 +31,7 @@ CAMPAIGN = SimpleNamespace(
     active_configuration=SimpleNamespace(values={"modules": ["financial"]}),
 )
 FAMILY = UUID(int=7)
-PAGE = "{% extends 'stewardship/admin-base.html' %}{% block content %}{% endblock %}"
+PAGE = "{% extends 'stewardship/admin-page.html' %}{% block content %}{% endblock %}"
 
 
 def _chrome(roles, campaign=CAMPAIGN, ministries=frozenset()):

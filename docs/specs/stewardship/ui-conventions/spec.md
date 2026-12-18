@@ -117,8 +117,9 @@ when it lands.
 ### Devices and browsers
 
 **Why.** Staff work at desks; Families mostly answer on phones; neither may be
-locked out on the other kind of device. **Shared code.** On classic pages,
-`ui-v1.css` (one theme for both portals); the button-label browser test at
+locked out on the other kind of device. **Shared code.** The family layer
+and each base's sheets, and `ui-v1.css` on the classic pages left
+(`base.html`); the button-label browser test at
 320 px and 1280 px ([button labels](#button-labels)). **Precedent.** The
 original presentation rules; #227 (laptop-first Admin layout); #614; #1844
 (report email rows, a regression from #1564).
@@ -195,7 +196,7 @@ keeps it on one line in any table (and right-aligns it in a `data-table`);
 a number on a line of its own that is not a whole cell, such as the DUID
 `stack-line` under a name, is `nowrap`; money in mixed or plain text goes
 through the `keep_money` template filter (each amount in a `money` span,
-`white-space: nowrap` in `ui-v1.css`), unless its cell is already `nowrap`
+`white-space: nowrap` in `stewardship-parts.css`), unless its cell is already `nowrap`
 in a `whole-words` table; a count or percentage in a table cell's mixed
 text ("1,234 emails delivered", "3 out of 10 (30%)") goes through the
 `keep_numbers` template filter (each number in a `num` span, also
@@ -219,9 +220,8 @@ field's own hint for a missing or invalid amount is unchanged. The prefix
 takes no extra width a narrow screen lacks: the field still fits a 320 px
 window and its dialog without sideways scrolling. The "$" box takes its
 field's border color when the field is refused. It also follows the
-field's hover and focus colors on classic pages (`ui-v1.css`) and on the
-Reports pages that load `stewardship-reports.css` (Financial
-stewardship); on the Family form and other converted pages it keeps its
+field's hover and focus colors on the Reports pages that load
+`stewardship-reports.css` (Financial stewardship); on the Family form and other converted pages it keeps its
 own border while the field is hovered or focused. Refused, on converted Admin pages and the Family
 form, it also takes the field's doubled edge on its three outer sides, so
 the two still read as one control and the mark is never color alone
@@ -230,8 +230,8 @@ One look tells the reader the unit, the same way on every page, without
 lengthening the label (Administrator decision, 2026-10-25). **Shared code.**
 The `money-input` field container and its `money-prefix` element, drawn
 by each page's sheet (`stewardship-parts.css` and `stewardship-reports.css`
-on converted Admin pages, `stewardship-family-form.css` on the Family form,
-`ui-v1.css` on classic pages), used by the pledge editor (`pledges-edit.html`), Financial
+on converted Admin pages, `stewardship-family-form.css` on the Family
+form), used by the pledge editor (`pledges-edit.html`), Financial
 stewardship's At least and At most (`financial-report.html`) and the Family
 form's annual pledge (`family-v1.js`). **Precedent.**
 [#2192](https://github.com/epiphany40223/parishkit/issues/2192).
@@ -444,8 +444,7 @@ and the Admin sign-in refusals take the same levels:
   applied yet" are warnings, since only waiting clears them; a status that
   can no longer be checked and a change that was not applied are errors.
 - **Shared code.** `web/refusal_levels.py` holds the mapping and
-  `components/refusal-notice.html` draws it; `classic-bridge.css` draws
-  that notice in a classic body as on a converted page. ui-v1.js keeps a
+  `components/refusal-notice.html` draws it. ui-v1.js keeps a
   copy of the temporary statuses and the two levels for the notices it
   draws in place and in a dialog, through one function (`drawRefusal`).
   `tests/stewardship/test_refusal_levels.py` pins the mapping, holds
@@ -559,8 +558,7 @@ both bars keep system colours: a done step `CanvasText`, the current one
 `Highlight` (done or not) with a 2 px `CanvasText` outline and no shadow,
 a later one `GrayText`; each tooltip gets an edge and each segment keeps
 its focus ring. The Family form's comes from `stewardship-family-form.css`,
-the Admin steppers' from `stepper-v1.css` on a classic page and
-`stewardship-stepper.css` on a converted one
+the Admin steppers' from `stewardship-stepper.css`
 ([UI-A-001, UI-A-005, UI-A-006](../../ui-conventions/spec.md#accessibility);
 [#3093](https://github.com/epiphany40223/parishkit/issues/3093),
 [#3239](https://github.com/epiphany40223/parishkit/issues/3239)).
@@ -570,8 +568,7 @@ bar (`stepper-steps.html`, shared by the
 and the [Campaign setup stepper](../admin-portal/spec.md#create-the-campaign),
 whose segments are links to separate pages) draws the segment's bar, tap
 target, tooltip and anchoring (first, middle or last third) from
-`ui-v1.css` on a classic page and `stewardship-stepper.css` on a converted
-one; the Family form's bar (drawn by `family-v1.js`, whose segments switch
+`stewardship-stepper.css`; the Family form's bar (drawn by `family-v1.js`, whose segments switch
 pages inside the one form) draws the same segments from
 `stewardship-family-form.css`. `ui-v1.js` focuses an unavailable Admin
 segment on click.
@@ -699,9 +696,8 @@ The Family form's sticky bar (`.family-nav` in
 `stewardship-family-form.css`, drawn by
 `family-v1.js` into `#family-actions`, the last box of the page's `main`,
 which `family.html` provides) and the Admin action rows
-(`.campaign-step-actions` in `stepper-v1.css` on a classic page, and it and
-the setup wizard's `.setup-actions` in `stewardship-stepper.css` on a
-converted one;
+(`.campaign-step-actions` and the setup wizard's `.setup-actions` in
+`stewardship-stepper.css`;
 [#2776](https://github.com/epiphany40223/parishkit/issues/2776),
 [#3075](https://github.com/epiphany40223/parishkit/issues/3075)), drawn by
 `setup-navigation.html`, `setup-test-actions.html`,
@@ -759,7 +755,7 @@ form has it. **Why.** Google requires the privacy policy and terms to be
 reachable from the app, and a person anywhere on the site should find out
 what it does with their data in one click. **Shared code.**
 `site-footer.html`, included by `base.html`, `family-base.html` and, in the
-Admin shell's page foot, by `admin-base.html` and `admin-page.html`
+Admin shell's page foot, by `admin-page.html`
 ([#2662](https://github.com/epiphany40223/parishkit/issues/2662));
 `.site-footer` in `ui-v1.css` and, on the Family base, in
 `stewardship-family.css`, where each link is a 44 px target; `.page-foot`
@@ -773,7 +769,9 @@ bottom room, on a page with the review wizard's bottom row.
 
 **Why.** One script-driven behavior per control is simpler and better tested
 than a script path plus a no-script fallback; Families use whatever device
-they have. **Shared code.** The `js-required` class (`ui-v1.css`) removed by
+they have. **Shared code.** The family's `.js-required` and `.no-js-panel`
+classes (`parishkit.css`), switched by `theme.js`
+([UI-R-001](../../ui-conventions/spec.md#pages-and-navigation));
 `admin-gate-v1.js`; `test_admin_javascript_gate.py`. **Precedent.** #565.
 
 The Admin portal requires JavaScript and has no no-script fallback (#565).
@@ -1523,7 +1521,7 @@ hint, reading, error or status that can come and go has its space reserved
 so a click never moves the next control the reader is about to use. **Why.**
 A control that jumps as the reader reaches for it causes mis-clicks on the
 wrong action. **Shared code.** The patterns already in `ui-v1.js` and
-`ui-v1.css`: the time entry's reading line keeps its height while empty
+`stewardship-parts.css`: the time entry's reading line keeps its height while empty
 ([time entry](#time-entry)); a withdrawn in-place review stays greyed at no
 less than its height ([in-place controls](#in-place-controls)); a gate's hint
 sits after the button it holds, never on its line
@@ -1885,7 +1883,8 @@ condition only the server can decide (such as whether a refresh schedule
 would collide with Family email) is checked live by a read-only request that
 saves nothing. **Why.** A summary at the top of a long page, or an error found
 only on Save, sends the reader hunting. **Shared code.** `ui-v1.js` field
-errors (`data-field-error`, `clearFieldError`), `ui-v1.css` error styles;
+errors (`data-field-error`, `clearFieldError`), `stewardship-parts.css`
+error styles;
 live no-save checks such as `refresh_schedule_check` in
 `accounts/integration_views.py` (#920). **Precedent.** #592, #562, #920.
 
@@ -1894,8 +1893,7 @@ and the field is marked in error (`aria-invalid="true"`, described by the
 message, the same markup Django forms render on the settings and setup
 pages), with the shared error mark and error-coloured message: on converted
 pages those of `stewardship-parts.css`, whose mark doubles the error edge
-so it is never colour alone (#2944), and on classic pages those of
-`ui-v1.css`. A checkbox or radio draws no border colour, so on converted
+so it is never colour alone (#2944). A checkbox or radio draws no border colour, so on converted
 pages its group carries that mark: a group with its own edge (Edit
 scheduled email's Apply this edit to) takes a
 [binary choice's](#binary-choices) doubled edge and forced-colours
@@ -2172,8 +2170,7 @@ never has to look for it, and reading down the page goes from the current
 image to the way to change it. **Shared code.** A field that previews the
 file chosen in it uses the shared chosen-image box
 (`components/file-preview.html`, the fixed-size `file-preview-box`, drawn
-by `ui-v1.css` on a classic page and by `stewardship-parts.css` on a
-converted one since Parish logos converted,
+by `stewardship-parts.css` since Parish logos converted,
 [#3072](https://github.com/epiphany40223/parishkit/issues/3072)), which
 `wireFilePreview` in `ui-v1.js` fills with the chosen
 file; Parish logos' current-logo frames use the same `file-preview-box`, and
@@ -2236,11 +2233,12 @@ have both panels), the reviews of Parish logos and Campaign images, and
 the Hosted files thumbnails. A browser without `light-dark()` shows the
 Light panel alone. **Shared code.** The `{% themepair %}` template tag,
 whose `of=` names the image, and its `scheme_alt` filter
-(`accounts/templatetags/stewardship.py`, `FAMILY_PAGE_IMAGES`), drawn by one
-block of rules that `ui-v1.css` (classic pages) and
-`stewardship-parts.css` (converted pages) both carry; `wireFilePreview`
-draws a chosen file in every panel. `test_theme_pair.py` pins which images
-get both panels and keeps the two blocks equal;
+(`accounts/templatetags/stewardship.py`, `FAMILY_PAGE_IMAGES`), drawn by
+one block of rules in `stewardship-parts.css` (the classic sheet's copy
+went with the classic Admin base,
+[#3076](https://github.com/epiphany40223/parishkit/issues/3076));
+`wireFilePreview` draws a chosen file in every panel. `test_theme_pair.py`
+pins which images get both panels and the block's rules;
 `test_image_scheme_pair.py` checks each preview. **Precedent.**
 [#3001](https://github.com/epiphany40223/parishkit/issues/3001)
 (Administrator, 2026-12-10, pk-local batch 3 review).
@@ -2825,7 +2823,7 @@ choice should take one action, and every such choice should look and work
 the same, so a reader learns it once; a switch reads as on and off, while
 these are two named views. **Shared code.**
 `components/segmented-choice.html` (the pair, its label and its two links)
-and the shared segmented style in `ui-v1.css`, which the
+and the shared segmented style in `stewardship-parts.css`, which the
 [Basic and Advanced modes](#basic-and-advanced-modes) toggle uses too;
 `test_segmented_choice.py` (the template and the guard below) and the
 browser tests of each page that draws one. **Precedent.**
@@ -2894,7 +2892,7 @@ Testing rehearsal.
   border, so the mark is never colour alone
   ([UI-A-006](../../ui-conventions/spec.md#accessibility), #2944).
   **Shared code.** `components/choice-pair.html` and the shared
-  segmented style in `ui-v1.css` (Administrator, R42 review of
+  segmented style in `stewardship-parts.css` (Administrator, R42 review of
   [#1962](https://github.com/epiphany40223/parishkit/pull/1962)).
 - **Not this pattern.** A binary filter among several applied together
   (the Census changes' Include history box stays in its form), tri-state
@@ -4521,12 +4519,16 @@ Everything else stays light:
 
 Both schemes meet the same contrast minimums: text 4.5:1 on every surface
 it is drawn on, and control borders, the focus ring and status and level
-icons 3:1; where the focus ring sits on an accent surface (the checked
-Basic or Advanced segment), it is drawn in the paper colour. The
+icons 3:1; where the focus ring sits on an accent surface, it is drawn in
+the paper colour. No current surface needs that: the classic checked
+Basic or Advanced segment, its only case, went with the classic Admin
+base (#3076), and the family's focus ring is `--focus`, drawn outside
+the control on the surface around it. The
 [status indicators](#status-indicators) keep their per-state tokens in
 both. Every colour a scheme changes is a token, so the dark scheme reaches
-each rule with no per-component CSS. An image that draws in the ink
-colour, such as the select arrow, has a dark twin.
+each rule with no per-component CSS. An image draws in `currentColor`, so
+it needs no dark twin (the classic select arrow and its dark twin went with
+the classic Admin base, #3076).
 
 An uploaded image was drawn for the light Family pages and emails. The
 parish logo in the shell's brand box sits on a light plate in dark
@@ -4539,8 +4541,7 @@ page shows it in both schemes, whatever the page's
 stylesheets, scripts, templates and images name no colour: a rule reads a
 token. The only exceptions are shadows and dialog backdrops (a translucent
 dark shade that works in both schemes), print rules (print is always
-light), and the select arrow and its dark twin (each drawn in its
-scheme's ink). A comment may still mention an
+light). A comment may still mention an
 issue number such as #565.
 
 **Charts.** A chart drawn on an Admin page takes the page's scheme. Its
@@ -4561,9 +4562,13 @@ Appearance choice.
 **Why.** Administrators who work in a dark desktop get a portal that
 matches it, without a second stylesheet that would drift from the first.
 **Shared code.**
-`DARK_COLORS` in `web/design_tokens.py` is declared by `ui-v1.css` for
-an `admin-document` root (set by `admin-base.html`) with
-`data-theme="dark"`. `admin-gate-v1.js` sets `data-theme` in the head from
+Every Admin page draws in the family layer's tokens, whose dark values
+`data-theme="dark"` selects; `DARK_COLORS` in `web/design_tokens.py` holds
+the dark values of the portal tokens a chart draws in
+(`CHART_PORTAL_VALUES`, which `chart-scripts.html` records on the page).
+The classic sheet's own dark block went with the classic Admin base
+([#3076](https://github.com/epiphany40223/parishkit/issues/3076)).
+`admin-gate-v1.js` sets `data-theme` in the head from
 the saved choice or the operating system, keeps the choice as
 `data-theme-choice` (from which `admin-menu-state-v1.js`, right after the
 sidebar, checks the selected icon before the first paint), and runs the
@@ -4641,20 +4646,30 @@ look per state:
   Financial stewardship's chip,
   [#2196](https://github.com/epiphany40223/parishkit/issues/2196)).
 - **Contrast.** Text meets 4.5:1, and icons and borders 3:1, against their
-  background, checked by a contrast test over the token pairs above. Not
-  current uses `--control-border` (3.3:1 on `--paper-soft`), because the
-  fainter `--border` (1.2:1) fails the 3:1 minimum.
-- **On a converted page** the words and icon shapes are these, in the
-  family's tokens and with no start bar
-  ([which pages this governs](../ui/spec.md#which-pages-this-governs)).
+  background. Not current's border is the control border, because the
+  fainter `--border` fails the 3:1 minimum.
+- **On a converted page**, which is every Admin page since
+  [#3076](https://github.com/epiphany40223/parishkit/issues/3076), the
+  words and icon shapes are these, in the family's tokens and with no
+  start bar ([which pages this governs](../ui/spec.md#which-pages-this-governs)):
+  Working `--accent-text` text and an `--accent` border on `--accent-soft`;
+  Warning `--warning` on `--warning-soft`; Error `--danger` on
+  `--danger-soft`; Not current `--text-muted` text and a `--border-control`
+  border on `--surface-subtle`. The table's tokens are the classic ones
+  the rule was written in.
 
 **Why.** A colour-only dot fails colour-blind readers, forced-colours mode
 and print, and one set of shapes lets a reader learn it once. **Shared
 code.** The severity icon set in `components/level-icon.html`, with the
 `ok` and `unknown` shapes, and the `.status-working`, `.status-warning`,
-`.status-error` and `.status-unknown` classes in `ui-v1.css`, which read
-the tokens; the level colours are tokens too, and `test_design_tokens.py`
-holds the contrast test. The first dashboard pull request of
+`.status-error` and `.status-unknown` classes, which each component's
+sheet draws from the family's tokens: a stage chip's in
+`stewardship-parts.css` (`.stage-chip`), System health's boxes in
+`stewardship-health.css`, a Ministry leader's status and a selected
+review decision in `stewardship-review.css`, and the status lead
+(`components/status-lead.html`) in `stewardship-overview.css`.
+`test_stewardship_accent.py` holds the contrast test over the converted
+pairs above, read from the stage chip's and System health's rules. The first dashboard pull request of
 [#1214](https://github.com/epiphany40223/parishkit/issues/1214) reworked
 the set to these rules. System logs' level icons keep their shapes, their
 warning and error marks cut out, in the family's colours
@@ -4964,8 +4979,9 @@ for its context if needed. **Why.** The Administrator, 2026-10-20 (pk-local
 R40b), asking for a working spinner in an In progress stage box "like the
 spinner the export download buttons show", and: "Is the spinning icon
 common code? If it's not, it should be." **Shared code.** The
-`components/spinner.html` include; the one `.spinner` rule, shared with
-`is-busy` buttons, and `@keyframes busy-spin` in `ui-v1.css`;
+`components/spinner.html` include; the family's `.spinner` and its
+`spin` keyframes (`parishkit.css`), which the one busy-button rule
+(`.btn.is-busy::after` in `stewardship-parts.css`) turns on too;
 `test_spinner_guard.py` fails if another spinning rule or keyframes
 appears. **Precedent.** Busy buttons (export buttons included), the live
 "Working…" line (`live-running.html`), a point-in-time export's pending
@@ -5036,8 +5052,7 @@ code.** The
 `components/stage-boxes.html` include, `accounts/stages.py` (`rows`, which
 marks the stages before the current one done, and the state words;
 `START`, `QUEUED` and `queued_index` for the Start the load box) and
-`.stage-boxes` in `ui-v1.css` (on a converted page, in
-`stewardship-parts.css`). **Precedent.** Setup's Loading parish data
+`.stage-boxes` in `stewardship-parts.css`. **Precedent.** Setup's Loading parish data
 and Finishing setup (#1354), Load ParishSoft data
 ([#1404](https://github.com/epiphany40223/parishkit/issues/1404) PR 5),
 the [Go live page](../admin-portal/spec.md#go-live-page)'s Prepare step
@@ -6002,7 +6017,7 @@ inventory on #879 lists.
 - **Actions column.** The last column holds each row's actions as small icon
   buttons (`table_actions`), all the same square size: Edit, a link to the
   item's own page, and Delete. In a table wider than its box the column
-  stays in view, on classic pages too
+  stays in view
   ([UI-R-033](../../ui-conventions/spec.md#tables)). Each action has an
   accessible name and a matching
   tooltip that name the row ("Edit Reminder 2", "Delete Reminder 2"). An
@@ -6782,8 +6797,7 @@ a number (money, a count, a DUID) is right-aligned (`numeric`) in tabular
 figures; money inside a mixed text cell stays left-aligned with its text. **Why.** A page that scrolls sideways hides
 its own controls; tall rows make a table unscannable; a sum or a date broken
 across two lines is easy to misread. **Shared code.** The `table-scroll`
-class in `ui-v1.css` (on a converted page, in `stewardship-parts.css`,
-which positions the box so a cell's visually hidden words stay inside its
+class in `stewardship-parts.css` (which positions the box so a cell's visually hidden words stay inside its
 clip, #2960), and the `data-table whole-words` classes with their
 `numeric` and `nowrap` cell classes (a table gets the rule from the shared
 classes, not from a copy of them; `nowrap` works in any table, #2179, so
@@ -7147,7 +7161,7 @@ took vertical and horizontal space beside every table for a one-click choice
 (Administrator request, 2026-10-18). **Shared code.** The `export_actions`
 template tag (`accounts/templatetags/stewardship.py`, drawing
 `components/export-actions.html` with the shared `{% button %}`), and the
-`.export-actions` rules in `ui-v1.css`;
+`.export-actions` rules in `stewardship-parts.css`;
 `tests/stewardship/test_export_actions.py` fails when an export form draws
 its own format menu or buttons. **Precedent.**
 [#1679](https://github.com/epiphany40223/parishkit/issues/1679).

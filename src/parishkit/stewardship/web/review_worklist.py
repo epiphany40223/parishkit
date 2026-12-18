@@ -182,9 +182,12 @@ INCORRECT_WORDS = {
     ),
 }
 
-# The status look (ui-v1.css .status-*) a selected icon is filled with: an
-# accepted decision or a mark in force is the Working look, Ignored (nothing
-# carried forward) the neutral one.
+# The status look a selected decision takes, as a status-* class beside
+# is-selected: an accepted decision or a mark in force is the Working look,
+# Ignored (nothing carried forward) the neutral one. A decision button draws
+# the two (.decision-button.is-selected and its .status-unknown, in
+# stewardship-review.css); a row icon's .btn-icon.is-selected
+# (stewardship-parts.css) draws every selected icon in the accent.
 SELECTED_LOOK = {
     Action.ACCEPT: "working",
     Action.IGNORE: "unknown",

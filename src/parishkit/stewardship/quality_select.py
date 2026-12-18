@@ -259,10 +259,10 @@ TEMPLATE_VERSION = 1
 TEMPLATE_KEYS = frozenset({"version", "known", "files", "unattributed", "edges"})
 # Every template file, as a git pathspec (its ``*`` spans directories).
 TEMPLATE_FILES = "src/*/templates/*"
-# Templates a sane record shows some database test rendering: nearly every
-# Admin page extends this one.
+# Templates a sane record shows some database test rendering: every Admin
+# page extends this one (the classic admin-base.html went with #3076).
 TEMPLATE_SANITY = (
-    "src/parishkit/stewardship/accounts/templates/stewardship/admin-base.html",
+    "src/parishkit/stewardship/accounts/templates/stewardship/admin-page.html",
 )
 # A literal {% extends %} or {% include %} name. Variable names are not
 # static links (the render record has them).

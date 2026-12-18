@@ -159,7 +159,10 @@ def test_the_status_line_keeps_its_space_and_is_polite():
         r'tabindex="-1" data-review-outcome></p>',
         text,
     )
-    css = (TEMPLATES.parents[1] / "static/stewardship/ui-v1.css").read_text()
+    # The Admin pages' shared parts (the classic sheet's copy went, #3076).
+    css = (
+        TEMPLATES.parents[1] / "static/stewardship/stewardship-parts.css"
+    ).read_text()
     # The shared rule, not Campaign images' slot lines (.artwork-slot, #1410).
     rule = re.search(r"^\.review-outcome \{([^}]*)\}", css, re.M).group(1)
     assert "min-height" in rule and "white-space: nowrap" in rule

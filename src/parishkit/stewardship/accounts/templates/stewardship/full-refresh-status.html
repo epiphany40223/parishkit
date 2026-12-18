@@ -33,9 +33,8 @@
   warning); a refresh catching up after a send, or held during one, is the
   information notice with the information icon, since it is deliberate and
   nothing to beware of (System health names both as the tile's Working
-  summaries, and the information notice takes the Working look). On
-  Integration settings, a classic page, classic-bridge.css draws them as
-  on a converted page. Each is a standing state, read again on every load
+  summaries, and the information notice takes the Working look). Each is a
+  standing state, read again on every load
   and poll, not a refusal, so each keeps role="status" rather than an
   alert's interruption.
 {% endcomment %}<p>{% if status.data_as_of %}{% translate "ParishSoft data as of" %} <time datetime="{{ status.data_as_of|instant }}" data-local-instant>{{ status.data_as_of|instant }}</time>.{% else %}{% translate "ParishSoft data: not yet loaded." %}{% endif %}</p>

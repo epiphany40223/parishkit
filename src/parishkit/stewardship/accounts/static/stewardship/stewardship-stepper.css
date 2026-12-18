@@ -4,10 +4,9 @@
  * wizard's (setup-wizard.html, #3075, A9).
  *
  * campaign-stepper.html, stepper-steps.html, stepper-step-list.html and
- * campaign-step-actions.html are shared with classic pages, so their markup
- * keeps its classes. On a classic page stepper-v1.css and ui-v1.css draw
- * them; a converted page loads neither, so admin-page.html links this
- * sheet while the Campaign setup stepper shows
+ * campaign-step-actions.html keep the classes the classic pages drew them
+ * with (stepper-v1.css and ui-v1.css; the classic base went with #3076).
+ * admin-page.html links this sheet while the Campaign setup stepper shows
  * (admin_chrome.campaign_wizard), and the setup wizard's step pages link
  * it themselves (their head blocks), so the two wizards look alike. It
  * draws the summary line, the step bar with its 44 px targets and tooltips, the step list

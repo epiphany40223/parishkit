@@ -86,8 +86,9 @@ CAMPAIGN = SimpleNamespace(
 
 # A Response dashboard-style line of links to other report pages (#1242).
 LINKS = (
-    "{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}"
-    '{% block content %}<h1>Response dashboard</h1><p id="report-links">'
+    "{% extends 'stewardship/admin-page.html' %}{% load i18n stewardship %}"
+    "{% block heading %}Response dashboard{% endblock %}"
+    '{% block content %}<p id="report-links">'
     '{% menu_link "information_queue" "Additional information" %} · '
     '{% menu_link "limitations_report" "Limitations" %} · '
     '{% menu_link "family_directory" "Campaign Family directory" %}'

@@ -212,7 +212,7 @@
   document.documentElement.addEventListener("pointerleave", () => { pointer = null; }, {signal});
   // The browser's own scroll anchoring stays on for the page, so a note the
   // header's polls show above main moves nothing. The regions steady (below)
-  // manages opt out of it (ui-v1.css), so it does not add a second
+  // manages opt out of it (their pages' sheets), so it does not add a second
   // adjustment for their changes.
 
   // Whether ``node`` or what holds it stays put as the page scrolls. Only
@@ -286,8 +286,8 @@
   // Every change this script makes to the page goes through here, so it
   // never moves what is under the pointer (#736). ``regions`` are the
   // elements ``change`` may resize (each a block that contains its own
-  // margins, ui-v1.css); nothing else may change size. Measured before and
-  // after the change, against the reference height y (referenceY):
+  // margins, in their pages' sheets); nothing else may change size. Measured
+  // before and after the change, against the reference height y (referenceY):
   // - a region wholly above y (its bottom at or above y) moves everything
   //   at y by its change in height;
   // - in the region that spans y, the content at y moves by however far it

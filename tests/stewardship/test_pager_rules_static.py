@@ -1,11 +1,10 @@
-"""The navigator's larger-text rules exist in both sheets, equal (#3210).
+"""The navigator's larger-text rules stay in the shared parts (#3210).
 
-stewardship-parts.css (converted pages) and ui-v1.css each carry the two
-declarations that keep the navigator in its panel at larger text. No
-classic page draws the navigator since Hosted files converted (#3072), so
-no browser test draws the classic copy; this pins it: both sheets hold
-both declarations, and they are equal. The ui-v1.css copy, and this test,
-go with the rest of #3072's classic rules once its slices land.
+stewardship-parts.css carries the two declarations that keep the navigator
+in its panel at larger text; the browser tests draw them. ui-v1.css carried
+an equal copy for classic pages, which this test held equal until the
+classic Admin base, and the copy, went (#3076): it now pins that the shared
+parts keep both and that no classic copy comes back.
 """
 
 import re
@@ -16,7 +15,6 @@ import pytest
 STATIC = (
     Path(__file__).parents[2] / "src/parishkit/stewardship/accounts/static/stewardship"
 )
-SHEETS = ["stewardship-parts.css", "ui-v1.css"]
 # The selector of each rule and the declaration it must carry.
 RULES = {
     ".table-count [data-page-position]": "display: inline-block",
@@ -32,22 +30,10 @@ def declarations(sheet, selector):
     return re.findall(pattern, text, flags=re.MULTILINE)
 
 
-@pytest.mark.parametrize("sheet", SHEETS)
 @pytest.mark.parametrize("selector,declaration", RULES.items())
-def test_each_sheet_carries_each_larger_text_declaration(sheet, selector, declaration):
-    """Each sheet has the rule for ``selector`` and it holds
-    ``declaration``."""
-    found = declarations(sheet, selector)
-    assert found, f"{sheet} lost the {selector} rule"
-    assert any(declaration in body for body in found), (sheet, selector, found)
-
-
-@pytest.mark.parametrize("selector,declaration", RULES.items())
-def test_the_two_copies_are_equal(selector, declaration):
-    """The declaration reads the same in both sheets, so the classic copy
-    cannot drift from the converted one until #3072 removes it."""
-    seen = []
-    for sheet in SHEETS:
-        for body in declarations(sheet, selector):
-            seen += [d.strip() for d in body.split(";") if d.strip() == declaration]
-    assert seen == [declaration, declaration]
+def test_the_shared_parts_carry_each_larger_text_declaration(selector, declaration):
+    """stewardship-parts.css has the rule for ``selector`` and it holds
+    ``declaration``; the classic sheet has no copy."""
+    found = declarations("stewardship-parts.css", selector)
+    assert any(declaration in body for body in found), (selector, found)
+    assert declarations("ui-v1.css", selector) == []

@@ -817,8 +817,8 @@ def keep_money(value):
 
     Usage: ``{{ row.answer|keep_money }}``. Each amount ("$99,999.99") is
     wrapped in ``<span class="money">`` (``white-space: nowrap`` in
-    ui-v1.css), so main's ``overflow-wrap: anywhere`` never breaks it inside
-    a squeezed table cell, while the words around it still wrap
+    stewardship-parts.css), so main's ``overflow-wrap: anywhere`` never breaks
+    it inside a squeezed table cell, while the words around it still wrap
     (ui-conventions "Numbers and money"). Plain text is escaped first;
     text already marked safe keeps its markup.
     """
@@ -840,9 +840,10 @@ def keep_numbers(value):
 
     Usage: ``shown=row.delivered|number|keep_numbers`` in a blocktranslate,
     or ``{{ task.progress.display|out_of|keep_numbers }}``. Each number is
-    wrapped in ``<span class="num">`` (``white-space: nowrap`` in ui-v1.css),
-    so main's ``overflow-wrap: anywhere`` never breaks a count in a squeezed
-    table cell's mixed text, while the words around it still wrap
+    wrapped in ``<span class="num">`` (``white-space: nowrap`` in the
+    family's parishkit.css), so main's ``overflow-wrap: anywhere`` never
+    breaks a count in a squeezed table cell's mixed text, while the words
+    around it still wrap
     (ui-conventions "Numbers on one line"). Plain text is escaped first;
     text already marked safe keeps its markup untouched.
     """

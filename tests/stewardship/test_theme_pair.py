@@ -7,8 +7,8 @@ each image's alt text naming its panel; any other image (the email banner,
 the favicon, the icon and large logo) in one light panel with no label.
 These tests pin which images get both panels, render the tag, the shared
 chosen-image box and the reviews, guard that every preview template draws
-its images inside the tag, and keep the pair's two copies of its rules
-equal. The panels' look and placement are checked in the browser
+its images inside the tag, and keep the pair's rules one block. The
+panels' look and placement are checked in the browser
 (browser/test_image_scheme_pair.py).
 """
 
@@ -331,27 +331,15 @@ def pair_block(text):
     return found[0]
 
 
-SHEETS = {
-    name: (STATIC / name).read_text(encoding="utf-8")
-    for name in ("ui-v1.css", "stewardship-parts.css")
-}
+PARTS = (STATIC / "stewardship-parts.css").read_text(encoding="utf-8")
 
 
-def test_the_pairs_rules_are_the_same_on_both_page_kinds():
-    """A classic page (ui-v1.css) and a converted one (stewardship-parts.css)
-    draw the pair from one block of rules, kept equal here so the two
-    cannot drift (#3001)."""
-    classic = pair_block(SHEETS["ui-v1.css"])
-    assert classic == pair_block(SHEETS["stewardship-parts.css"])
-    assert ".theme-panel-label" in classic and "light-dark(" in classic
-
-
-def test_a_drifted_block_is_caught():
-    """Mutation check of pair_block: a block that differs is told apart."""
-    text = SHEETS["ui-v1.css"]
-    drifted = text.replace(
-        "font-weight: 600; line-height: 1.25rem",
-        "font-weight: 650; line-height: 1.25rem",
-    )
-    assert drifted != text
-    assert pair_block(drifted) != pair_block(SHEETS["stewardship-parts.css"])
+def test_the_pairs_rules_are_one_block_in_the_shared_parts():
+    """The Admin pages draw the pair from one block of rules in
+    stewardship-parts.css (#3001). The classic sheet's equal copy, which
+    this test kept equal, went with the classic Admin base (#3076), and no
+    copy comes back."""
+    block = pair_block(PARTS)
+    assert ".theme-panel-label" in block and "light-dark(" in block
+    assert "themepair" not in (STATIC / "ui-v1.css").read_text(encoding="utf-8")
+    assert ".theme-pair" not in (STATIC / "ui-v1.css").read_text(encoding="utf-8")

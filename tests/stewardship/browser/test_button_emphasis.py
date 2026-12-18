@@ -18,7 +18,6 @@ from ..test_button_emphasis_guard import GROUP_CLASSES
 from .automation_components import ACCESS
 from .census_components import PATH as CENSUS
 from .home_overview_components import PATH as HOME
-from .settings_components import PARISH_CLASSIC
 from .system_health_components import PAGE as SYSTEM_HEALTH
 
 pytestmark = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
@@ -97,20 +96,19 @@ def test_one_green_button_per_group(page, component_origin, path):
 def test_the_sweep_finds_what_it_describes(page, component_origin):
     """Two green buttons in one form, or in a row of sibling forms, are
     found; a secondary button, a pressed control and a lone form are not.
-    The probe's bare buttons take ui-v1.css's accent fill, so a classic page
-    carries it (Home is a converted page since #2757, Share options since
-    #2774, Parish settings since #3072, the setup wizard since #3075, so
-    the classic fixture page stands in)."""
-    page.goto(component_origin + PARISH_CLASSIC)
+    The probe's buttons are the family's, drawn as {% button %} draws them,
+    on an Admin page (every one is converted since #3076)."""
+    page.goto(component_origin + HOME)
     page.evaluate(
         """() => document.querySelector("main").insertAdjacentHTML("beforeend",
-        '<form id="sweep-a"><button type="button">A</button>'
-        + '<button type="button">B</button></form>'
-        + '<div><form><button type="button">C</button></form>'
-        + '<form><button type="button">D</button></form></div>'
-        + '<form><button type="button">E</button>'
-        + '<button type="button" class="button-secondary">F</button>'
-        + '<button type="button" aria-pressed="true">G</button></form>')"""
+        '<form id="sweep-a"><button type="button" class="btn btn-primary">A</button>'
+        + '<button type="button" class="btn btn-primary">B</button></form>'
+        + '<div><form><button type="button" class="btn btn-primary">C</button></form>'
+        + '<form><button type="button" class="btn btn-primary">D</button></form></div>'
+        + '<form><button type="button" class="btn btn-primary">E</button>'
+        + '<button type="button" class="btn btn-secondary">F</button>'
+        + '<button type="button" class="btn btn-primary" aria-pressed="true">G'
+        + '</button></form>')"""
     )
     assert page.evaluate(CROWDED_GROUPS, GROUP_SELECTOR) == [
         "FORM.: A | B",

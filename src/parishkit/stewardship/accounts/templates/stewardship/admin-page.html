@@ -1,12 +1,13 @@
 {% load i18n static stewardship %}{% comment %}
-  The base of a converted Admin page: the ParishKit family layer and
+  The base of every Admin page: the ParishKit family layer and
   Stewardship's sheets, with no ui-v1.css (stewardship/ui spec, "Which pages
   this governs"; #2615). Its spec is the ParishKit UI conventions. A page
   that extends it, directly or through another base, is listed in
-  test_converted_pages.py, whose list only grows. Classic pages stay on
-  admin-base.html.
+  test_converted_pages.py, whose list only grows. The classic Admin base
+  (admin-base.html) went once the last page converted (#3076), and no
+  Admin template may extend it again (test_converted_pages.py).
 
-  Shared partials that classic pages draw too keep their classic markup;
+  Shared partials keep the classic class names they were written with;
   stewardship-parts.css, which only this base loads, draws them in the
   family look (#2756). A page's own sheets come in its head block.
 
@@ -30,10 +31,9 @@
 
   While the current campaign is a Testing draft, a Campaign setup step page
   draws the Campaign setup stepper under the breadcrumbs and its action row
-  after the content, as admin-base.html does (campaign-stepper.html and
-  campaign-step-actions.html, shared with classic pages; #2776). Their
-  family look is stewardship-stepper.css, linked only while the stepper
-  shows, as admin-base.html links stepper-v1.css.
+  after the content (campaign-stepper.html and campaign-step-actions.html;
+  #2776). Their family look is stewardship-stepper.css, linked only while
+  the stepper shows.
 
   A page that shows Family answers names the answers it is drawn with
   (context answers_scope, web/drawn_answers.py, #3151) in a head meta,

@@ -8,7 +8,6 @@ guard is ``tests/stewardship/test_admin_javascript_gate.py``.
 
 import pytest
 
-from .settings_components import PARISH_CLASSIC
 from .waits import hidden, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -58,46 +57,29 @@ def test_admin_page_without_javascript_shows_only_the_panel(
 
 @pytest.mark.parametrize("path", ADMIN_PAGES)
 def test_admin_page_with_javascript_shows_the_normal_page(page, component_origin, path):
-    """With script on, the class is gone, the page shows and the panel never does."""
+    """With script on the js class is set, the page shows and the panel never
+    does."""
     page.goto(component_origin + path)
     visible(page.locator("main"))
     visible(page.locator("main a, main button").first)
-    hidden(page.locator(".js-required-panel"))
+    hidden(page.locator(".no-js-panel"))
     # The hidden panel adds no heading, so the page keeps exactly one h1.
     assert page.locator("h1").count() == 1
-    assert "js-required" not in (page.locator("html").get_attribute("class") or "")
+    assert "js" in (page.locator("html").get_attribute("class") or "").split()
 
 
-# Each base's gate script: admin-gate-v1.js on a classic page, and the
-# family's theme.js, which adds the js class, on a converted page (Home since
-# #2757; UI-R-001). The classic page is Parish settings' form on
-# admin-base.html, a fixture page that stays classic (settings_components),
-# since the setup wizard's steps, the last real classic sample, converted
-# (A9, #3075).
-@pytest.mark.parametrize(
-    ("path", "script"),
-    [(PARISH_CLASSIC, "**/admin-gate-v1.js"), ("/home", "**/parishkit/theme.js")],
-)
+# The gate script is the family's theme.js, which adds the js class
+# (UI-R-001), on every Admin page: a dashboard and a setup wizard step. The
+# classic base's own gate (the js-required class admin-gate-v1.js lifted,
+# and its stylesheet fallback) went with that base (#3076).
+@pytest.mark.parametrize("path", ["/setup-parish", "/home"])
 def test_admin_page_whose_gate_script_fails_still_explains(
-    page, component_origin, path, script
+    page, component_origin, path
 ):
     """A blocked or failed gate script leaves the panel, not a blank page."""
-    page.route(script, lambda route: route.abort())
+    page.route("**/parishkit/theme.js", lambda route: route.abort())
     page.goto(component_origin + path)
     _assert_only_panel(page)
-
-
-def test_admin_page_whose_stylesheet_fails_hides_the_panel(page, component_origin):
-    """With script on and no stylesheet, the hidden attribute keeps the panel
-    out. The sheets are a classic page's: Parish settings' form on the
-    classic base, a fixture page, since every real page that stood here
-    (Home, Parish settings, the setup wizard) converted (#2757, #3072,
-    #3075)."""
-    page.route("**/ui-v1.css", lambda route: route.abort())
-    page.route("**/classic-bridge.css", lambda route: route.abort())
-    page.goto(component_origin + PARISH_CLASSIC)
-    visible(page.locator("main"))
-    hidden(page.locator(".js-required-panel"))
 
 
 def test_family_page_without_javascript_is_not_gated(browser_engine, component_origin):

@@ -16,13 +16,14 @@ own entry here, ``CONVERTED_PARTS_GROUPS`` and a page sheet of their own
 branches merge without touching each other's lines. Comment lines keep the
 entries apart, which is what keeps git from seeing two edits as one.
 
-Until a page is on a new base its own content keeps its look, so only the
-bases may name the family layer, the new sheets and the bridge. Both Admin
-bases stand in the family's shared shell (#2627): the converted one links
-the family's sheets, and the classic one (#2662) loads them through the
-bridge, round a classic body. Both keep the shell's markup contract. Both
-run the family's shared toggletip script (#2728); only the converted one
-links its sheet, so a classic page's tips keep Stewardship's look.
+Only the bases may name the family layer and the new sheets. The Admin
+base stands in the family's shared shell (#2627), links the family's sheets
+and keeps the shell's markup contract. Every Admin page is on it: the
+classic Admin base (admin-base.html) and its bridge to the shell went once
+the last page converted (#3076), and no Admin template may extend it again.
+The ungated base.html keeps only the halves of error.html and
+availability.html outside the Admin and Family portals, and is the only
+template or test fixture that links the classic sheet (ui-v1.css).
 """
 
 import importlib.util
@@ -52,8 +53,8 @@ from .test_stewardship_accent import (
 SHELL = read(FAMILY_SHEET.parent / "shell.css")
 
 NEW_BASES = {"admin-page.html", "family-base.html"}
-ADMIN_BASES = {"admin-base.html", "admin-page.html", "admin-shell.html"}
-# The shell's parts that both Admin bases include: the sidebar and the
+ADMIN_BASES = {"admin-page.html", "admin-shell.html"}
+# The shell's parts that the Admin base includes: the sidebar and the
 # page-wide notices (#2663), and the shared help panel and the page's Help
 # control (#3196), drawn with the family's icons.
 SHELL_PARTS = {
@@ -435,22 +436,19 @@ FRAGMENTS = {
 # System health tile's panel (system_health.Tile.panel, by the tile's key),
 # which system-health-tile.html and system-health-status.html include.
 NAMED_IN_PYTHON = re.compile(r"system-health-(backup-review|panel-[a-z-]+)\.html")
-# Templates on classic pages that draw a family notice with its icon,
-# which classic-bridge.css draws in a classic body as on a converted page
-# (its rule 5): an Admin error page's refusal, a ParishSoft refresh's
-# failed, late and held notices, which Integration settings shows (#3100).
-# The setup wizard's step-not-available page was one until it converted
-# (#3075).
-BRIDGED_PARTS = {
+# Partials that draw a family notice with its icon and were drawn on
+# classic pages too, by the classic bridge, until the last page converted
+# (#3076): an Admin error page's refusal, and a ParishSoft refresh's
+# failed, late and held notices (#3100).
+NOTICE_PARTS = {
     "components/refusal-notice.html",
     "full-refresh-status.html",
 }
 # The templates that may name the family's icons (parishkit/icons.svg): the
 # shell's parts, the converted pages, the partials only they draw and the
-# bridged partials.
-ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS | BRIDGED_PARTS
-# The Admin bases' own Stewardship sheets: the bridge layers them under a
-# classic page too.
+# notice partials.
+ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS | NOTICE_PARTS
+# The Admin base's own Stewardship sheets.
 BASE_SHEETS = {"stewardship-accent.css", "stewardship-admin.css"}
 # The sheets only converted pages load (#2756): every other stewardship-*.css,
 # by name. stewardship-parts.css draws the shared partials in the family look
@@ -475,8 +473,7 @@ IMAGE_PLATE = re.compile(
 )
 
 # The family's template partials (parishkit.ui's templates/parishkit/),
-# which classic and converted pages alike may draw: the irreversible caution
-# (UI-R-024, #3050), which classic-bridge.css draws in a classic body.
+# which any page may draw: the irreversible caution (UI-R-024, #3050).
 FAMILY_PARTIALS = {"parishkit/irreversible-caution.html"}
 
 COMMENT = re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
@@ -536,19 +533,88 @@ def test_the_scan_follows_a_chain_of_bases():
     assert len(real) > 80
 
 
+# The classic Admin base, retired with the last classic Admin page (#3076).
+CLASSIC_ADMIN_BASE = "admin-base.html"
+# A template string's {% extends %} tag, in a portal template or a test
+# fixture, and the stewardship/ templates it names.
+EXTENDS_ANYWHERE = re.compile(r"{%\s*extends\s+[^%]*%}")
+# A link to the classic sheet, as a template ({% static %}) or a fixture's
+# raw HTML (href=) spells it.
+LINKS_CLASSIC_SHEET = re.compile(r"""(?:{%\s*static\s+|href=)['"]?[\w./-]*ui-v1\.css""")
+TESTS = Path(__file__).parent
+PACKAGE = Path(parishkit.ui.__file__).parents[1]
+
+
+def test_no_admin_template_extends_the_classic_base():
+    """Every Admin page is on the family look (#3076): the classic Admin
+    base is gone, no portal template or test fixture extends it, and the
+    classic base.html stays only for the halves of the error and
+    availability pages drawn outside both portals. Only base.html names
+    the classic sheet, in any template or fixture: a page that linked it
+    from its head block would draw the sheet's unlayered rules over the
+    family layer."""
+    assert not (TEMPLATES / CLASSIC_ADMIN_BASE).exists()
+    real = parents()
+    assert [name for name, bases in real.items() if CLASSIC_ADMIN_BASE in bases] == []
+    classic = {name for name, bases in real.items() if "base.html" in bases}
+    assert classic == {"error.html", "availability.html"}
+    for name in classic:
+        # The Admin half is the family's Admin base.
+        assert real[name] == {"admin-page.html", "base.html"}
+    # Fixtures render template strings of their own; the scan reaches them
+    # (the notice components' page extends the Admin base).
+    tags = {
+        path.relative_to(TESTS).as_posix(): EXTENDS_ANYWHERE.findall(path.read_text())
+        for path in TESTS.rglob("*.py")
+    }
+    assert any(
+        "stewardship/admin-page.html" in tag
+        for tag in tags["browser/notice_components.py"]
+    )
+    assert [
+        path
+        for path, found in tags.items()
+        if any("stewardship/" + CLASSIC_ADMIN_BASE in tag for tag in found)
+    ] == []
+    # Only the /errors fixture (the error summary on base.html) extends the
+    # ungated base; the gate test names the shared pair error.html uses.
+    on_base = {
+        path: [tag for tag in found if "stewardship/base.html" in tag]
+        for path, found in tags.items()
+    }
+    assert {path: len(found) for path, found in on_base.items() if found} == {
+        "browser/conftest.py": 1,
+        "test_admin_javascript_gate.py": 1,
+    }
+    # Only base.html names the classic sheet: no other template in any
+    # package (comments aside), and no fixture links it.
+    templates = {
+        path.relative_to(PACKAGE).as_posix(): COMMENT.sub("", path.read_text())
+        for path in PACKAGE.rglob("templates/**/*.html")
+    }
+    assert len(templates) > 100
+    assert [path for path, text in templates.items() if "ui-v1.css" in text] == [
+        "stewardship/accounts/templates/stewardship/base.html"
+    ]
+    assert LINKS_CLASSIC_SHEET.search(source("base.html"))
+    assert [
+        path.relative_to(TESTS).as_posix()
+        for path in TESTS.rglob("*.py")
+        if LINKS_CLASSIC_SHEET.search(path.read_text())
+    ] == []
+
+
 @pytest.mark.parametrize("name", ALL_TEMPLATES)
 def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
-    """No classic page gains a stylesheet; only the classic Admin base loads
-    the bridge, and only the Admin bases the shell. Only the converted base
-    links the shared partials' sheet (#2756); a converted page may link a
-    page sheet of its own (CONVERTED_SHEETS) and, with the partials only it
-    draws, name the family's icons (as #2633's Family pages do) and the
-    shared toggletip (#2648) or drag to reorder (#2995)."""
+    """No classic page gains a stylesheet, and none loads the retired
+    classic bridge (#3076); only the Admin base loads the shell. Only the
+    converted base links the shared partials' sheet (#2756); a converted
+    page may link a page sheet of its own (CONVERTED_SHEETS) and, with the
+    partials only it draws, name the family's icons (as #2633's Family
+    pages do) and the shared toggletip (#2648) or drag to reorder (#2995)."""
     text = source(name)
-    if name != "admin-base.html":
-        assert "classic-bridge" not in text
-    # A family partial is markup, not a sheet: classic and converted pages
-    # draw it alike (the bridge draws it in a classic body).
+    assert "classic-bridge" not in text
+    # A family partial is markup, not a sheet: any page may draw it.
     for partial in FAMILY_PARTIALS:
         text = text.replace(f'{{% include "{partial}"', "{% include")
     if name in CONVERTED:
@@ -574,7 +640,7 @@ def test_only_a_new_base_loads_the_family_layer_and_its_sheets(name):
     if name not in ADMIN_BASES:
         assert "parishkit/shell." not in text
         assert "admin-shell.html" not in text
-    if name not in NEW_BASES | {"admin-base.html"}:
+    if name not in NEW_BASES:
         page_sheets = sorted(CONVERTED_SHEETS - {"stewardship-parts.css"})
         for asset in (
             "parishkit/",
@@ -648,49 +714,6 @@ def test_a_family_page_loads_what_it_did():
     ]
 
 
-CLASSIC_PAGE = (
-    "{% extends 'stewardship/admin-base.html' %}"
-    '{% block head %}<link rel="stylesheet" href="/static/stewardship/page.css">'
-    "{% endblock %}{% block content %}<h1>Test page</h1>{% endblock %}"
-)
-
-
-def test_a_classic_page_loads_the_bridge_then_its_classic_sheets():
-    """The bridge first (it imports the family layer, the shell and
-    Stewardship's sheets in layers), then ui-v1.css and the page's own
-    sheets, unlayered; the gate script before both, the rest deferred."""
-    html = engines["django"].from_string(CLASSIC_PAGE).render({})
-    assert re.findall(r'<link rel="stylesheet" href="([^"]+)">', html) == [
-        "/static/stewardship/classic-bridge.css",
-        "/static/stewardship/ui-v1.css",
-        "/static/stewardship/page.css",
-    ]
-    scripts = re.findall(
-        r'<script src="([^"]+)"(?: data-icons="[^"]+")?( defer)?></script>', html
-    )
-    assert [src for src, defer in scripts if not defer] == [
-        "/static/stewardship/admin-gate-v1.js",
-    ]
-    assert ("/static/parishkit/shell.js", " defer") in scripts
-    # The shared toggletip's script (#2728), as ui-v1.js no longer has one;
-    # its sheet stays out, so ui-v1.css draws a classic page's tips.
-    assert ("/static/parishkit/toggletip.js", " defer") in scripts
-    # The pinned row actions (UI-R-033, #3277), on both kinds of page.
-    assert ("/static/parishkit/pinned-actions.js", " defer") in scripts
-    # ui-v1.js names the family's icons for its in-place refusals (#3186).
-    assert (
-        '<script src="/static/stewardship/ui-v1.js"'
-        ' data-icons="/static/parishkit/icons.svg" defer></script>'
-    ) in html
-    assert "toggletip.css" not in html
-    assert html.index("admin-gate-v1.js") < html.index("classic-bridge.css")
-    assert '<html lang="en" class="admin-document js-required">' in html
-    # The page's own content stands in the one classic body, in main.
-    body = html.split('<div class="classic-body">')[1]
-    assert html.index('id="main"') < html.index('<div class="classic-body">')
-    assert body.index("<h1>Test page</h1>") < body.index('<div class="page-foot">')
-
-
 def test_the_shared_app_is_installed_for_its_static_files_only():
     """No model or URL comes with it, and its static files are all under its
     own parishkit/ namespace, as are its templates: the family's partials
@@ -746,8 +769,13 @@ def test_the_base_links_the_family_layer_before_the_products():
     assert ("/static/parishkit/shell.js", " defer") in scripts
     # The shared toggletip (#2728), as ui-v1.js no longer has one.
     assert ("/static/parishkit/toggletip.js", " defer") in scripts
-    # The pinned row actions (UI-R-033, #3277), on both kinds of page.
+    # The pinned row actions (UI-R-033, #3277).
     assert ("/static/parishkit/pinned-actions.js", " defer") in scripts
+    # ui-v1.js names the family's icons for its in-place refusals (#3186).
+    assert (
+        '<script src="/static/stewardship/ui-v1.js"'
+        ' data-icons="/static/parishkit/icons.svg" defer></script>'
+    ) in html
     assert html.index("admin-gate-v1.js") < html.index("parishkit.css")
     assert html.count("<script") == len(scripts)
     assert "<style" not in html and not re.search(r"\s(style|on\w+)=", html)
@@ -755,10 +783,9 @@ def test_the_base_links_the_family_layer_before_the_products():
     assert "data-theme" not in html and "ui-v1.css" not in html
 
 
-@pytest.mark.parametrize("page", [PAGE, CLASSIC_PAGE], ids=["converted", "classic"])
-def test_signed_out_the_base_draws_no_sidebar(page):
+def test_signed_out_the_base_draws_no_sidebar():
     """Without the Admin chrome there is one column and the JavaScript panel."""
-    html = engines["django"].from_string(page).render({})
+    html = engines["django"].from_string(PAGE).render({})
     assert 'class="shell shell-bare"' in html and 'id="sidebar"' not in html
     assert "The Admin portal needs JavaScript." in html
 
@@ -802,8 +829,7 @@ def test_the_shell_draws_each_kind_of_entry():
     assert '<span class="avatar" aria-hidden="true">M</span>' in html
 
 
-@pytest.mark.parametrize("page", [PAGE, CLASSIC_PAGE], ids=["converted", "classic"])
-def test_the_page_keeps_the_shared_shells_markup_contract(page):
+def test_the_page_keeps_the_shared_shells_markup_contract():
     """The hooks the shared shell.js reads (UI conventions, "The shell";
     #2627): one data-shell; the skip link, .pk-skip-link, before it and
     leading to main; one menu button whose aria-controls names the sidebar.
@@ -812,7 +838,7 @@ def test_the_page_keeps_the_shared_shells_markup_contract(page):
     chrome = {"home_url": "/admin/", "sections": []} | dict.fromkeys(
         ("server_now", "idle_deadline", "absolute_deadline"), now
     )
-    html = engines["django"].from_string(page).render({"admin_chrome": chrome})
+    html = engines["django"].from_string(PAGE).render({"admin_chrome": chrome})
     # The shared checker (one copy for every product; tests/shared_ui).
     assert contract_problems(html) == []
     # Stewardship's own: one skip link, to main; the menu button names the
@@ -852,9 +878,8 @@ def test_the_converted_pages_sheets_reach_no_shell_part():
 
 
 def test_a_converted_page_keeps_its_breadcrumbs_as_the_familys():
-    """The way back a classic page shows (UI-R-002) stays on a converted one,
-    as the family's .breadcrumb above the heading (#2756); a classic page
-    keeps its classic class."""
+    """The way back a classic page showed (UI-R-002) stays on a converted
+    one, as the family's .breadcrumb above the heading (#2756)."""
     now = datetime(2054, 10, 1, tzinfo=UTC)
     trail = [{"label": "Home", "url": "/admin/"}, {"label": "Here", "url": None}]
     chrome = {"home_url": "/admin/", "sections": [], "breadcrumbs": trail}
@@ -862,15 +887,13 @@ def test_a_converted_page_keeps_its_breadcrumbs_as_the_familys():
     html = engines["django"].from_string(PAGE).render({"admin_chrome": chrome})
     assert '<nav class="breadcrumb" aria-label="Breadcrumb">' in html
     assert html.index('class="breadcrumb"') < html.index("<h1>Test page</h1>")
-    html = engines["django"].from_string(CLASSIC_PAGE).render({"admin_chrome": chrome})
-    assert '<nav class="breadcrumbs" aria-label="Breadcrumb">' in html
 
 
 def test_the_converted_base_draws_the_campaign_setup_stepper():
     """A converted Campaign setup step keeps its stepper (#2776): the base
     includes the stepper under the breadcrumbs and its action row after the
-    content, as the classic base does, and links the stepper's family sheet
-    only while the stepper shows."""
+    content, and links the stepper's family sheet only while the stepper
+    shows."""
     base = source("admin-page.html")
     crumbs = base.index("stewardship/admin-breadcrumbs.html")
     stepper = base.index("stewardship/campaign-stepper.html")
@@ -881,6 +904,3 @@ def test_the_converted_base_draws_the_campaign_setup_stepper():
         '{% if admin_chrome.campaign_wizard %}<link rel="stylesheet" '
         "href=\"{% static 'stewardship/stewardship-stepper.css' %}\">{% endif %}"
     ) in base
-    classic = source("admin-base.html")
-    assert "stewardship/campaign-stepper.html" in classic
-    assert "stewardship/campaign-step-actions.html" in classic

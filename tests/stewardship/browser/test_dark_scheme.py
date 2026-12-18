@@ -7,29 +7,26 @@ including sign-in and a setup step, draws from the dark tokens in
 light ink, and the page has no colour-contrast violation. The Family portal
 follows the device on its own (#2754; ``test_family_dark.py`` and
 ``test_family_shell.py`` check its pages), never the Admin choice; an email
-sample preview stays light (a light card). Since the shell came over every
-Admin page (#2662), a classic page draws in the tokens the bridge gives it
-(``classic-bridge.css``: the family's values) and the page's backdrop is the
-family's, on the root element. The Appearance switch at the sidebar's foot
-overrides the device in place, is remembered by
-the browser, applies before the body is parsed and reaches other tabs; it
+sample preview stays light (a light card). Every Admin page is on the
+family's base (#3076), so it draws in the family's tokens (``ADMIN``: each
+classic token's name with the family value that draws it) and the page's
+backdrop is the family's, on the root element. The Appearance switch at
+the sidebar's foot overrides the device in place, is remembered by the
+browser, applies before the body is parsed and reaches other tabs; it
 works from the keyboard. The token values and their contrast are
 unit-tested in ``tests/stewardship/test_design_tokens.py`` and
-``test_classic_bridge.py``; ui-conventions "Colour scheme" is the rule.
+``test_stewardship_accent.py``; ui-conventions "Colour scheme" is the rule.
 """
 
 import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS, hex6
 
-from ..test_classic_bridge import BLOCKS, block
 from ..test_stewardship_accent import COLORS as FAMILY_COLORS
 from .artwork_components import PAGE as ARTWORK
 from .comparison_components import PAGE as COMPARISON
 from .keyboard import tab_to_next, tab_to_previous
-from .settings_components import PARISH_CLASSIC
 from .system_health_components import PAGE as SYSTEM_HEALTH
-from .test_editor_mode import basic_from_saved, toggle
 from .timeline_components import ADMIN as TIMELINE
 from .timeline_components import HUB_ACTIONS
 from .waits import eventually, visible
@@ -38,9 +35,42 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "webkit"], indirect=True
 )
 
-# The classic tokens on an Admin page, as the bridge sets them (#2662).
-BRIDGED = COLORS | block(BLOCKS["light"])
-DARK_BRIDGED = DARK_COLORS | block(BLOCKS["dark"])
+# Each classic colour token a test reads an Admin page's colours by, with
+# the family token that draws it: the classic bridge mapped them so on
+# classic pages (#2662) until the last page converted (#3076), and
+# chart-v1.js names a chart's colours the same way. The other classic
+# tokens (gold, the log levels and the like) keep their own values.
+FAMILY_TOKENS = {
+    "ink": "text",
+    "muted": "text-muted",
+    "page": "surface",
+    "paper": "surface",
+    "paper-soft": "surface-subtle",
+    "border": "border",
+    "control-border": "border-control",
+    "accent": "accent",
+    "accent-strong": "accent-hover",
+    "accent-soft": "accent-soft",
+    "link": "accent-text",
+    "focus": "focus",
+    "warning-bg": "warning-soft",
+    "warning-border": "warning-border",
+    "warning-ink": "warning",
+    "error-bg": "danger-soft",
+    "error-border": "danger",
+    "error-ink": "danger-hover",
+    "selection": "selection",
+    "unavailable": "text-subtle",
+    "rule-strong": "border",
+    "row-hover": "surface-hover",
+    "progress-track": "surface-sunken",
+}
+ADMIN = COLORS | {
+    name: FAMILY_COLORS["light"][family] for name, family in FAMILY_TOKENS.items()
+}
+DARK_ADMIN = DARK_COLORS | {
+    name: FAMILY_COLORS["dark"][family] for name, family in FAMILY_TOKENS.items()
+}
 
 # Home, a page full of form controls, sign-in, a setup wizard step, the
 # System health dashboard, System logs (a shared table) and the Response
@@ -97,7 +127,7 @@ def backdrop(path, scheme):
     stands on the family's subtle one (#3076)."""
     if path == "/login":
         return FAMILY_COLORS[scheme]["surface-subtle"]
-    return {"light": BRIDGED, "dark": DARK_BRIDGED}[scheme]["page"]
+    return {"light": ADMIN, "dark": DARK_ADMIN}[scheme]["page"]
 
 
 def dark_page(page, origin, path):
@@ -113,25 +143,25 @@ def test_admin_page_draws_in_the_dark_tokens(page, component_origin, path):
     dark_page(page, component_origin, path)
     assert page_colour(page) == rgb(backdrop(path, "dark"))
     body = page.locator("body")
-    assert body.evaluate("el => getComputedStyle(el).color") == rgb(DARK_BRIDGED["ink"])
+    assert body.evaluate("el => getComputedStyle(el).color") == rgb(DARK_ADMIN["ink"])
     # The sidebar, where the page has one (sign-in has none), is the
     # family's subtle surface.
     for sidebar in page.locator("#sidebar").all():
         assert sidebar.evaluate("el => getComputedStyle(el).backgroundColor") == rgb(
-            DARK_BRIDGED["paper-soft"]
+            DARK_ADMIN["paper-soft"]
         )
     assert page.evaluate("getComputedStyle(document.documentElement).colorScheme") == (
         "dark"
     )
     light_surfaces = {
         rgb(colors[name])
-        for colors in (COLORS, BRIDGED)
+        for colors in (COLORS, ADMIN)
         for name in ("page", "paper", "paper-soft")
     }
     light_surfaces.add("rgb(255, 255, 255)")
     light_text = {
         rgb(colors[name])
-        for colors in (COLORS, BRIDGED)
+        for colors in (COLORS, ADMIN)
         for name in ("ink", "muted", "link", "accent")
     }
     leftovers = [
@@ -170,37 +200,11 @@ def test_email_sample_preview_stays_a_light_card(page, component_origin, path):
         )
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_focus_ring_on_the_checked_mode_segment_is_paper(
-    page, component_origin, scheme
-):
-    """The ring inside the checked (accent) Basic segment is drawn in --paper,
-    which keeps 3:1 on --accent; orange --focus would not (#1264)."""
-    page.emulate_media(color_scheme=scheme)
-    basic_from_saved(page, component_origin)
-    # The component page is not built from admin-base.html; mark it as one,
-    # in the scheme admin-gate-v1.js would choose.
-    page.evaluate(
-        """(scheme) => {
-            document.documentElement.classList.add('admin-document');
-            document.documentElement.dataset.theme = scheme;
-        }""",
-        scheme,
-    )
-    checked = toggle(page, "Basic")
-    page.keyboard.press("Tab")  # A keyboard user: focus-visible.
-    checked.focus()
-    colors = DARK_COLORS if scheme == "dark" else COLORS
-    assert checked.evaluate(
-        "el => getComputedStyle(el.parentElement).outlineColor"
-    ) == rgb(colors["paper"])
-
-
 def test_admin_page_stays_light_when_the_system_is_light(page, component_origin):
     """The light scheme is unchanged: the light tokens, no dark at all."""
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + "/home")
-    assert page_colour(page) == rgb(BRIDGED["page"])
+    assert page_colour(page) == rgb(ADMIN["page"])
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
@@ -268,19 +272,16 @@ def family_leftovers(page):
 
 def printed_light(page):
     """A printed page in the light scheme: its root's colour scheme and its
-    backdrop, which a classic page (the bridge's tokens) and a converted page
-    (the family's) both draw in white."""
+    backdrop, which an Admin page draws in the family's white."""
     return page.evaluate(
         "getComputedStyle(document.documentElement).colorScheme"
-    ) == "light" and page_colour(page) == rgb(BRIDGED["page"])
+    ) == "light" and page_colour(page) == rgb(ADMIN["page"])
 
 
-@pytest.mark.parametrize("path", ["/home", PARISH_CLASSIC])
+@pytest.mark.parametrize("path", ["/home", "/setup-check-failed"])
 def test_printed_admin_page_stays_light(page, component_origin, path):
-    """The dark scheme is for screens; a printed Admin page is light, on
-    the converted base (Home, #2757) and the classic one alike (Parish
-    settings' form on admin-base.html, a fixture page, since the setup
-    wizard's steps converted, #3075)."""
+    """The dark scheme is for screens; a printed Admin page is light: Home
+    and a setup wizard step."""
     page.emulate_media(color_scheme="dark", media="print")
     page.goto(component_origin + path)
     visible(page.locator("main"))
@@ -357,7 +358,7 @@ def choose(page, value):
 
 @pytest.mark.parametrize(
     ("device", "chosen", "colors"),
-    [("light", "dark", DARK_BRIDGED), ("dark", "light", BRIDGED)],
+    [("light", "dark", DARK_ADMIN), ("dark", "light", ADMIN)],
 )
 def test_appearance_choice_overrides_the_device_in_place_and_is_remembered(
     page, component_origin, axe_source, device, chosen, colors
@@ -397,10 +398,10 @@ def test_match_this_device_follows_a_live_device_change(page, component_origin):
     choose(page, "dark")
     choose(page, "auto")
     assert page.evaluate(SAVED) is None
-    assert page_colour(page) == rgb(BRIDGED["page"])
+    assert page_colour(page) == rgb(ADMIN["page"])
     page.emulate_media(color_scheme="dark")
     eventually(page, "document.documentElement.dataset.theme", "dark")
-    assert page_colour(page) == rgb(DARK_BRIDGED["page"])
+    assert page_colour(page) == rgb(DARK_ADMIN["page"])
     page.emulate_media(color_scheme="light")
     eventually(page, "document.documentElement.dataset.theme", "light")
 
@@ -415,7 +416,7 @@ def test_another_open_tab_follows_a_change(page, component_origin):
     visible(other.locator("main"))
     choose(page, "dark")
     eventually(other, "document.documentElement.dataset.theme", "dark")
-    assert page_colour(other) == rgb(DARK_BRIDGED["page"])
+    assert page_colour(other) == rgb(DARK_ADMIN["page"])
 
 
 def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
@@ -433,7 +434,7 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.emulate_media(color_scheme="light", media="print")
     # A converted page and a classic one (a fixture page on admin-base.html).
-    for path in ("/home", PARISH_CLASSIC):
+    for path in ("/home", "/setup-check-failed"):
         page.goto(component_origin + path)
         visible(page.locator("main"))
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"
@@ -449,14 +450,14 @@ def test_refused_storage_keeps_the_choice_for_this_page_only(page, component_ori
     page.emulate_media(color_scheme="light")
     page.goto(component_origin + "/home")
     choose(page, "dark")
-    assert page_colour(page) == rgb(DARK_BRIDGED["page"])
+    assert page_colour(page) == rgb(DARK_ADMIN["page"])
     # The OS changing does not undo this page's explicit choice.
     page.emulate_media(color_scheme="dark")
     page.emulate_media(color_scheme="light")
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
     page.reload()
     visible(page.locator("main"))
-    assert page_colour(page) == rgb(BRIDGED["page"])
+    assert page_colour(page) == rgb(ADMIN["page"])
     assert checked(page) == "auto"
     assert errors == []
 
@@ -472,7 +473,7 @@ def test_back_to_a_page_shows_the_latest_choice(page, component_origin):
     page.go_back()
     visible(page.locator("main"))
     eventually(page, "document.documentElement.dataset.theme", "light")
-    assert page_colour(page) == rgb(BRIDGED["page"])
+    assert page_colour(page) == rgb(ADMIN["page"])
     assert checked(page) == "light"
 
 

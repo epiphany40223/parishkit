@@ -14,6 +14,8 @@ from parishkit.stewardship.jobs.views import EVENT_SORTING, TASK_SORTING
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.tables import paginate, window_table
 
+from .test_converted_pages import CONVERTED
+
 TEMPLATES = (
     Path(__file__).parents[2]
     / "src/parishkit/stewardship/accounts/templates/stewardship"
@@ -829,8 +831,32 @@ def test_review_button_hint_follows_it_and_keeps_its_space():
     )
     assert "Change an option to review it." in worded
     assert "Change a setting" not in worded
-    css = (TEMPLATES.parents[1] / "static/stewardship/ui-v1.css").read_text()
+    # The Admin pages' shared parts (the classic sheet's copy went, #3076).
+    css = (
+        TEMPLATES.parents[1] / "static/stewardship/stewardship-parts.css"
+    ).read_text()
     assert ".unchanged-hint[data-idle] { visibility: hidden; }" in css
+
+
+def test_a_keep_height_region_is_a_flow_root():
+    """ui-v1.js's heldHeight (and live-status-v1.js's copy) measure a
+    data-keep-height region's own box, so its children's margins must stay
+    inside it (#736). The classic sheet did that until #3076; now the Admin
+    pages' shared parts do, and drop the edge children's outer margins so
+    the page draws as it did with the margins collapsing through."""
+    css = (
+        TEMPLATES.parents[1] / "static/stewardship/stewardship-parts.css"
+    ).read_text()
+    assert "[data-keep-height] { display: flow-root; }" in css
+    assert "[data-keep-height] > :last-child { margin-bottom: 0; }" in css
+    # Every page with such a region is on the Admin base, which links that
+    # sheet (test_converted_pages.py).
+    keepers = {
+        path.relative_to(TEMPLATES).as_posix()
+        for path in TEMPLATES.rglob("*.html")
+        if "data-keep-height" in path.read_text()
+    }
+    assert keepers and keepers <= set(CONVERTED)
 
 
 # A form's opening tag in a template, whose attributes may hold template

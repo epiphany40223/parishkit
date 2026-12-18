@@ -2,22 +2,17 @@
 
 The shell is the family's shared one (parishkit/shell.css and shell.js,
 #2627) with Stewardship's parts. On a test-only page on admin-page.html: its
-behaviour (the drawer, Appearance, no sideways scrolling, axe) and that the
-shared button draws in the family's look. On classic pages, which stand in
-it since #2662: that each fits and is accessible at 1366 and 320 px, that
-ui-v1.css does not reach the shell's markup, that a classic body keeps
-the layout ui-v1.css alone gives it (but for parts the bridge restyles on
-purpose), and that a target brought into view below 60rem clears the
-sticky top bar.
+behaviour (the drawer, Appearance, no sideways scrolling, axe), that the
+shared button draws in the family's look, and that a target brought into
+view below 60rem clears the sticky top bar. The classic pages that stood in
+it from #2662 went with the classic base (#3076).
 """
 
 import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 
-from .hosted_file_components import CLASSIC as HOSTED_CLASSIC
 from .keyboard import tab_to_next, tab_to_previous
-from .settings_components import PARISH_CLASSIC
 from .shell_components import BARE_PATH, HELP, PATH
 from .test_components import axe_violations
 from .test_dark_scheme import rgb
@@ -235,212 +230,6 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
     context.close()
 
 
-# Classic pages of different kinds, each now in the shell (#2662): a form
-# and an action table with its dialog. Each real classic sample was swapped
-# for a page still classic when the revamp's group that held it converted
-# (#2420): the Integration settings pages (the list, the dense table and
-# the secret field's first sample) in A8 (#3074), the Parish settings pages
-# in A6 (#3072), and the setup wizard's steps (the last setup step and
-# secret field samples) in A9 (#3075). The pages left classic draw parts
-# the bridge restyles on purpose (Past campaigns' irreversible caution), so
-# fixture pages on admin-base.html, which stay classic as long as the
-# classic base and the bridge do, stand for the classic body.
-CLASSIC = (
-    # Parish settings' form on admin-base.html, a fixture page that stays
-    # classic (settings_components). It took the real page's place once
-    # Parish settings converted (#3072), which had taken Share options'
-    # (#2774).
-    PARISH_CLASSIC,
-    # Hosted files' action table and its Delete dialog on admin-base.html,
-    # a fixture page that stays classic (hosted_file_components). It took
-    # the setup steps' place once the setup wizard converted (A9, #3075).
-    HOSTED_CLASSIC,
-)
-# The samples whose classic body the bridge leaves as ui-v1.css draws it.
-# Not Hosted files': the bridge pins its action column on purpose (the
-# shared pinned-actions.css, UI-R-033), which moves that column's cells.
-UNCHANGED = (PARISH_CLASSIC,)
-
-# The layout of each element of the classic body, its box measured from the
-# body's own corner. Colours, shadows and the corner radius change by design,
-# so they are left out; the fonts are pinned alike.
-NAMES = """['display', 'position', 'boxSizing', 'marginTop', 'marginRight',
-  'marginBottom', 'marginLeft', 'paddingTop', 'paddingRight', 'paddingBottom',
-  'paddingLeft', 'borderTopWidth', 'borderRightWidth', 'borderBottomWidth',
-  'borderLeftWidth', 'borderTopStyle', 'fontSize', 'fontWeight', 'lineHeight',
-  'letterSpacing', 'textAlign', 'textWrap', 'whiteSpace', 'maxWidth',
-  'minHeight', 'gap', 'alignItems', 'justifyContent', 'flexWrap', 'overflowX',
-  'overflowY', 'cursor', 'textDecorationLine', 'overflowWrap']"""
-BODY_LAYOUT = (
-    """() => {
-  const names = """
-    + NAMES
-    + """;
-  const body = document.querySelector('main .classic-body');
-  const corner = body.getBoundingClientRect();
-  return [body, ...body.querySelectorAll('*')].map((el) => {
-    const style = getComputedStyle(el);
-    const box = el.getBoundingClientRect();
-    // An element with no box (display: none) has no place to compare.
-    const place = el.getClientRects().length ? [
-      'x: ' + Math.round(box.x - corner.x), 'y: ' + Math.round(box.y - corner.y),
-      'width: ' + Math.round(box.width), 'height: ' + Math.round(box.height)] : [];
-    return [el.tagName + '#' + el.id + '.' + el.getAttribute('class'),
-      ...names.map((name) => name + ': ' + style[name]), ...place];
-  });
-}"""
-)
-# Both readings draw in one font, and the classic body keeps its width, so
-# only the bridge and the shell's sheets can move anything inside it.
-PIN = """() => {
-  const root = document.documentElement.style;
-  for (const name of ['--serif', '--font']) root.setProperty(name, 'sans-serif');
-  for (const name of ['--mono', '--font-mono']) root.setProperty(name, 'monospace');
-  root.setProperty('font-family', 'sans-serif');
-  const body = document.querySelector('main .classic-body');
-  body.style.width = body.getBoundingClientRect().width + 'px';
-}"""
-# The page as ui-v1.css alone draws it: no bridge, so no family layer, shell
-# or Stewardship sheet either.
-UNBRIDGE = """() => {
-  document.querySelector('link[href$="/classic-bridge.css"]').remove();
-}"""
-
-
-def open_classic(page, origin, path, width):
-    """A classic page at ``width``, light, with its errors and refused
-    requests collected (each refused request by its address)."""
-    problems = []
-    page.on(
-        "console",
-        lambda m: (
-            m.type == "error"
-            and not m.text.startswith("Failed to load resource")
-            and problems.append(m.text)
-        ),
-    )
-    page.on(
-        "response",
-        lambda r: r.status >= 400 and problems.append(f"{r.status} {r.url}"),
-    )
-    page.on("pageerror", lambda error: problems.append(str(error)))
-    page.emulate_media(color_scheme="light", reduced_motion="reduce")
-    page.set_viewport_size({"width": width, "height": 900})
-    page.goto(origin + path)
-    visible(page.locator("main .classic-body"))
-    return problems
-
-
-@CHROMIUM
-@pytest.mark.parametrize("width", [1366, 320])
-@pytest.mark.parametrize("path", UNCHANGED)
-def test_the_bridge_keeps_a_classic_pages_layout(page, component_origin, path, width):
-    """In the shell, with the family layer, the shell's and Stewardship's
-    sheets and the bridge, every element of a classic body has the box and
-    the layout ui-v1.css alone gives it in a column of the same width; its
-    colours change."""
-    open_classic(page, component_origin, path, width)
-    page.evaluate(PIN)
-    after = page.evaluate(BODY_LAYOUT)
-    # Every sample is sizeable and holds a button; the Testing banner stands
-    # among the page-wide notices outside the classic body (#2663).
-    assert len(after) > 30 and page.locator("main .classic-body .btn").count() > 0
-    assert style(page.locator("html"), "backgroundColor") == FAMILY_SURFACE["light"]
-    page.evaluate(UNBRIDGE)
-    before = page.evaluate(BODY_LAYOUT)
-    changed = [
-        (old[0], sorted(set(old) ^ set(new)))
-        for old, new in zip(before, after, strict=True)
-        if old != new
-    ]
-    assert changed == [], "\n".join(str(item) for item in changed[:8])
-    assert style(page.locator("body"), "backgroundColor") == rgb(COLORS["page"])
-
-
-# Each element of the shell, outside the classic body: what it looks like,
-# and for the sidebar's and top bar's parts where it is.
-SHELL_LOOK = (
-    """() => {
-  const names = """
-    + NAMES
-    + """.concat(['color', 'backgroundColor', 'fontFamily', 'listStyleType',
-      'float', 'clear', 'width', 'height', 'opacity', 'visibility', 'transform']);
-  const parts = ['html', 'body', '.pk-skip-link', '.shell', 'main', '.page',
-    '.page-foot', '.page-foot *', '.topbar', '.topbar *', '.sidebar', '.sidebar *',
-    '.page-notices', '.page-notices *'];
-  return [...document.querySelectorAll(parts.join(', '))].map((el) => {
-    const style = getComputedStyle(el);
-    const fixed = el.closest('.topbar, .sidebar, .pk-skip-link');
-    const box = el.getBoundingClientRect();
-    return [el.tagName + '#' + el.id + '.' + el.getAttribute('class'),
-      ...names.filter((name) => fixed || !['width', 'height'].includes(name))
-        .map((name) => name + ': ' + style[name]),
-      ...(fixed ? ['x', 'y', 'width', 'height'] : [])
-        .map((k) => k + ': ' + Math.round(box[k]))];
-  });
-}"""
-)
-# Every classic sheet off: ui-v1.css and the page's own; the bridge, which
-# carries the family layer, the shell and Stewardship's sheets, stays.
-CLASSIC_OFF = """() => {
-  for (const link of document.querySelectorAll('link[rel=stylesheet]')) {
-    if (!link.href.endsWith('/classic-bridge.css')) link.disabled = true;
-  }
-}"""
-
-
-@ENGINES
-@pytest.mark.parametrize("width", [1366, 390])
-@pytest.mark.parametrize("path", CLASSIC[:2])
-def test_ui_v1_does_not_reach_the_shell(page, component_origin, path, width):
-    """#2627's open item: ui-v1.css styles plain elements (nav ul, label,
-    fieldset, legend, main, button and more). With it and the page's classic
-    sheets loaded, every part of the shell looks and sits exactly as with
-    them off, which is how a converted page draws it."""
-    open_classic(page, component_origin, path, width)
-    if width < 960:
-        page.get_by_role("button", name="Menu").click()
-        visible(page.locator("#sidebar"))
-    loaded = page.evaluate(SHELL_LOOK)
-    assert len(loaded) > 40
-    page.evaluate(CLASSIC_OFF)
-    off = page.evaluate(SHELL_LOOK)
-    changed = [
-        (old[0], sorted(set(old) ^ set(new)))
-        for old, new in zip(off, loaded, strict=True)
-        if old != new
-    ]
-    assert changed == [], "\n".join(str(item) for item in changed[:8])
-
-
-@ENGINES
-@pytest.mark.parametrize("width", [1366, 320])
-@pytest.mark.parametrize("path", CLASSIC)
-def test_a_classic_page_stands_in_the_shell(
-    page, component_origin, axe_source, path, width
-):
-    """The sidebar (or the top bar below 60rem) round the classic body, no
-    sideways scrolling, no axe violation and no error; the drawer opens."""
-    problems = open_classic(page, component_origin, path, width)
-    assert page.evaluate(
-        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
-    )
-    narrow = width < 960
-    assert page.locator(".topbar").is_visible() == narrow
-    assert page.locator("#sidebar").is_visible() != narrow
-    assert page.locator("main .classic-body").count() == 1
-    assert page.locator(".site-header, .admin-sidebar, .skip-link").count() == 0
-    if narrow:
-        page.get_by_role("button", name="Menu").click()
-        visible(page.locator("#sidebar"))
-        assert page.locator("#main").get_attribute("inert") is not None
-        page.keyboard.press("Escape")
-    # Checked before axe, whose stylesheet reading refetches the bridge's
-    # imports from the page's address and trips the CSP itself.
-    assert problems == []
-    assert axe_violations(page, axe_source) == []
-
-
 @ENGINES
 @pytest.mark.parametrize("width", [390, 1366])
 def test_a_target_brought_into_view_clears_the_top_bar(page, component_origin, width):
@@ -448,7 +237,7 @@ def test_a_target_brought_into_view_clears_the_top_bar(page, component_origin, w
     scrollIntoView (or focus, or a fragment) brings into view stops below
     it, never under it (scroll-padding-top); wider, with no bar, it reaches
     the window's top."""
-    open_classic(page, component_origin, PARISH_CLASSIC, width)
+    open_page(page, component_origin, width=width)
     page.evaluate("document.querySelector('main').style.minHeight = '4000px'")
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     heading = page.locator("main h1")

@@ -1,19 +1,17 @@
 """An Admin page's Help control opens its topic in the shared panel (#3196).
 
-On a converted page (Share options) and a classic one (Parish settings):
-Help opens the page's own topic, read passively, beside the page, which
-moves nothing; on a review wizard page it opens the topic at the page's
-section, and the control leaves the wizard's fixed heading lines where they
-were; Escape, Close or Help closes it and gives focus back to the
-control; the remembered panel comes back on the next page, at that page's
-topic, without taking focus, an Admin error page included, which keeps the
-failed page's Help control to give focus back to. At 320 px it is a
-full-width sheet and at 1366 px it floats; in both schemes the page with the
-panel open is free of
-WCAG 2.2 AA violations. The panel's own behaviour is the shared
-component's (test_help_panel_component). A topic's link to a page the menu
-greys out is the greyed control there too, with its tip, on both bases
-(#3202).
+On an Admin page (Share options) Help opens the page's own topic, read
+passively, beside the page, which moves nothing; on a review wizard page it
+opens the topic at the page's section, and the control leaves the wizard's
+fixed heading lines where they were; Escape, Close or Help closes it and
+gives focus back to the control; the remembered panel comes back on the next
+page, at that page's topic, without taking focus, an Admin error page
+included, which keeps the failed page's Help control to give focus back to.
+At 320 px it is a full-width sheet and at 1366 px it floats; in both schemes
+the page with the panel open is free of WCAG 2.2 AA violations. The panel's
+own behaviour is the shared component's (test_help_panel_component). A
+topic's link to a page the menu greys out is the greyed control there too,
+with its tip (#3202).
 """
 
 from urllib.parse import urlsplit
@@ -36,10 +34,10 @@ from .information_components import ITEM as INFORMATION_ITEM
 from .information_components import PATH as INFORMATION
 from .limitations_components import HELP_PAGE as LIMITATIONS_HELP
 from .page_help_components import (
-    CLASSIC,
     CONVERTED,
     ERROR,
     GREYED,
+    PARISH,
     REVIEW,
     REVIEW_WITHOUT,
     TOPICS,
@@ -71,7 +69,6 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
-PAGES = [CONVERTED, CLASSIC]
 # The pages batches of #3196 retired the About panels of: each page's
 # topic, its title and the section its Help opens at (None: the top).
 # Batch 1's Ministry leader pages first.
@@ -200,10 +197,8 @@ def reads(page):
     return found
 
 
-@pytest.mark.parametrize("path", PAGES)
-def test_help_opens_the_pages_topic_and_gives_focus_back(
-    page, component_origin, reads, path
-):
+def test_help_opens_the_pages_topic_and_gives_focus_back(page, component_origin, reads):
+    path = CONVERTED
     page.set_viewport_size({"width": 1366, "height": 800})
     page.goto(component_origin + path)
     control = page.locator("[data-help-toggle]")
@@ -215,13 +210,7 @@ def test_help_opens_the_pages_topic_and_gives_focus_back(
     title = panel.get_by_role("heading", level=3)
     visible(title)
     # Its own topic, read passively.
-    assert (
-        title.text_content()
-        == {
-            CONVERTED: "Share options",
-            CLASSIC: "Parish settings",
-        }[path]
-    )
+    assert title.text_content() == "Share options"
     (read,) = reads
     assert read["x-parishkit-read"] == "passive"
     assert read["path"].endswith(f"/admin/help/{TOPICS[path]}/")
@@ -242,19 +231,15 @@ def test_help_opens_the_pages_topic_and_gives_focus_back(
     focused(control)
     control.click()
     visible(title)
-    # The control itself closes it too. A converted page's control is at
-    # the heading line's end, under the floating panel, which the pointer
-    # cannot reach: keyboard focus on it closes the panel and stays there
-    # (UI-R-006, focus is never left under the panel).
-    under = control.evaluate(
+    # The control itself closes it too. It is at the heading line's end,
+    # under the floating panel, which the pointer cannot reach: keyboard
+    # focus on it closes the panel and stays there (UI-R-006, focus is never
+    # left under the panel).
+    assert control.evaluate(
         "(c) => c.getBoundingClientRect().right"
         " > document.querySelector('[data-help-panel]').getBoundingClientRect().left"
     )
-    assert under == (path == CONVERTED)
-    if under:
-        control.focus()
-    else:
-        control.click()
+    control.focus()
     hidden(panel)
     focused(control)
     has_attribute(control, "aria-expanded", "false")
@@ -291,7 +276,7 @@ def test_the_remembered_panel_follows_to_the_next_page(page, component_origin, r
     own Help control."""
     page.set_viewport_size({"width": 1366, "height": 800})
     _control, panel = opened(page, component_origin + CONVERTED)
-    page.goto(component_origin + CLASSIC)
+    page.goto(component_origin + PARISH)
     visible(panel.get_by_role("heading", name="Parish settings", level=3))
     eventually(page, "document.activeElement === document.body")
     panel.get_by_role("button", name="Close help").click()
@@ -312,7 +297,7 @@ def test_the_panel_never_returns_to_a_page_at_another_pages_topic(
     page.set_viewport_size({"width": 1366, "height": 800})
     control, panel = opened(page, component_origin + CONVERTED)
     own = control.get_attribute("data-help-toggle")
-    other = f"/admin/help/{TOPICS[CLASSIC]}/"
+    other = f"/admin/help/{TOPICS[PARISH]}/"
     # The topic a link in the panel would have left there.
     page.evaluate(
         "(value) => localStorage.setItem('parishkit-help:/admin/help/', value)",
@@ -320,7 +305,7 @@ def test_the_panel_never_returns_to_a_page_at_another_pages_topic(
     )
     page.reload()
     visible(panel.get_by_role("heading", name="Parish settings", level=3))
-    page.goto(component_origin + CLASSIC)
+    page.goto(component_origin + PARISH)
     visible(panel.get_by_role("heading", name="Parish settings", level=3))
     page.goto(component_origin + CONVERTED)
     visible(panel.get_by_role("heading", name="Share options", level=3))
@@ -335,7 +320,7 @@ def test_an_error_page_keeps_the_failed_pages_help(page, component_origin, reads
     h1 (#3196), so the remembered panel it reopens gives focus back to it on
     Close and Escape, never to the page's body (UI-R-006)."""
     page.set_viewport_size({"width": 1366, "height": 800})
-    _control, panel = opened(page, component_origin + CLASSIC)
+    _control, panel = opened(page, component_origin + PARISH)
     page.goto(component_origin + ERROR)
     control = page.locator("[data-help-toggle]")
     assert control.count() == 1
@@ -358,22 +343,6 @@ def test_an_error_page_keeps_the_failed_pages_help(page, component_origin, reads
 
 
 REASON = "ParishSoft data has not been downloaded yet"
-GREYED_PATHS = list(GREYED.values())
-# What draws a greyed control and its tip, to compare the two bases.
-LOOK = """(link) => {
-    const of = (each, ...names) => names.map(
-        (name) => getComputedStyle(each).getPropertyValue(name));
-    const tip = document.getElementById(link.getAttribute('aria-describedby'));
-    return [
-        of(link, 'color', 'text-decoration-line', 'cursor', 'font-size'),
-        of(link.parentElement, 'display', 'position'),
-        of(tip, 'display', 'position', 'z-index', 'max-width', 'padding',
-            'border-radius', 'border-top-width', 'background-color', 'color',
-            'font-size', 'line-height', 'box-shadow'),
-    ];
-}"""
-
-
 # Where each part of the panel's topic is, tips apart.
 TOPIC_PLACES = """() => [...document.querySelectorAll(
     '[data-help-topic] *:not(.admin-tip)')].map((each) => {
@@ -417,7 +386,7 @@ def in_view(page, tip, *, tapped=False):
     )
 
 
-@pytest.mark.parametrize("path", GREYED_PATHS)
+@pytest.mark.parametrize("path", [GREYED])
 def test_a_greyed_link_in_the_panel_shows_its_tip_and_escape_hides_it(
     page, component_origin, reads, path
 ):
@@ -458,7 +427,7 @@ def test_a_greyed_link_in_the_panel_shows_its_tip_and_escape_hides_it(
     focused(control)
 
 
-@pytest.mark.parametrize("path", GREYED_PATHS)
+@pytest.mark.parametrize("path", [GREYED])
 def test_a_greyed_links_tip_moves_nothing(page, component_origin, reads, path):
     """The topic comes with its links greyed, so nothing in the panel moves
     once it is drawn, and the tip, beside its link, moves nothing either."""
@@ -478,7 +447,7 @@ def test_a_greyed_links_tip_moves_nothing(page, component_origin, reads, path):
     assert any(0 <= gap <= 12 for gap in (across, over, under))
 
 
-@pytest.mark.parametrize("path", GREYED_PATHS)
+@pytest.mark.parametrize("path", [GREYED])
 def test_escape_hides_the_pages_own_tip_before_the_panel(
     page, component_origin, reads, path
 ):
@@ -510,7 +479,7 @@ def test_escape_hides_the_pages_own_tip_before_the_panel(
     focused(link)
 
 
-@pytest.mark.parametrize("path", GREYED_PATHS)
+@pytest.mark.parametrize("path", [GREYED])
 def test_a_tap_shows_a_greyed_links_tip_in_the_sheet(
     browser_engine, component_origin, path
 ):
@@ -542,28 +511,7 @@ def test_a_tap_shows_a_greyed_links_tip_in_the_sheet(
         context.close()
 
 
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_a_greyed_link_looks_the_same_in_the_panel_on_both_bases(
-    page, component_origin, reads, scheme
-):
-    """A classic page's panel draws the greyed link and its tip as a
-    converted page's does (the bridge's rule 6)."""
-    page.emulate_media(color_scheme=scheme)
-    page.set_viewport_size({"width": 1366, "height": 800})
-    looks = []
-    for path in GREYED_PATHS:
-        _control, panel = opened(page, component_origin + path)
-        link, tip = greyed_link(page, panel)
-        link.focus()
-        visible(tip)
-        looks.append(link.evaluate(LOOK))
-        # Closed, so the next page does not open it again.
-        panel.get_by_role("button", name="Close help").click()
-        hidden(panel)
-    assert looks[0] == looks[1]
-
-
-@pytest.mark.parametrize("path", GREYED_PATHS)
+@pytest.mark.parametrize("path", [GREYED])
 @pytest.mark.parametrize("width", [320, 1366])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_panel_with_a_greyed_links_tip_is_accessible(
@@ -583,7 +531,7 @@ def test_the_panel_with_a_greyed_links_tip_is_accessible(
     assert page.evaluate(AXE) == []
 
 
-@pytest.mark.parametrize("path", [*PAGES, REVIEW])
+@pytest.mark.parametrize("path", [CONVERTED, REVIEW])
 @pytest.mark.parametrize("width", [320, 1366])
 @pytest.mark.parametrize("scheme", ["light", "dark"])
 def test_the_open_panel_fits_and_is_accessible(

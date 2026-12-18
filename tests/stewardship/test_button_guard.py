@@ -256,14 +256,13 @@ def test_no_classic_sheet_or_script_knows_a_family_button_class():
         path
         for pattern in ("*.css", "*.js")
         for path in static.glob(pattern)
-        # The revamp's sheets: the bridge, and every stewardship-*.css, which
-        # only the new bases and converted pages load (#2756;
+        # The revamp's sheets: every stewardship-*.css, which only the new
+        # bases and converted pages load (#2756;
         # test_converted_pages.py holds classic pages to that), and the
         # scripts only a converted page loads (CONVERTED_PAGE_SCRIPTS). The
         # content editor's sheet is converted pages' too (#3268;
         # test_content_editor.py holds its users to that).
-        if path.name
-        not in {"classic-bridge.css", "content-editor-v1.css", *CONVERTED_PAGE_SCRIPTS}
+        if path.name not in {"content-editor-v1.css", *CONVERTED_PAGE_SCRIPTS}
         and not path.name.startswith("stewardship-")
     ]
     assert len(files) > 20
@@ -465,19 +464,3 @@ def test_the_label_guard_leaves_other_ellipses_alone(source):
     """Progress text, a mid-label ellipsis, assignments that are not labels
     and comments are not labels."""
     assert not trailing_ellipsis_labels(source)
-
-
-STYLESHEET = TEMPLATES.parents[1] / "static/stewardship/ui-v1.css"
-
-
-def test_only_the_class_makes_a_button_secondary():
-    """The secondary look is chosen where a button is drawn (#732): the
-    stylesheet's secondary rules select .button-secondary alone, never a
-    button by its place, name or data- attribute."""
-    css = re.sub(r"/\*.*?\*/", "", STYLESHEET.read_text(), flags=re.S)
-    rules = re.findall(r"([^{}]*\.button-secondary[^{}]*){", css)
-    selectors = sorted({part.strip() for rule in rules for part in rule.split(",")})
-    assert selectors == [
-        ".button-secondary",
-        ".button-secondary:not(:disabled):not(:where([aria-disabled=true])):hover",
-    ]

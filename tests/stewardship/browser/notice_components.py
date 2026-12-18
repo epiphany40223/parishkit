@@ -1,7 +1,7 @@
-"""Classic Admin pages with every page-wide notice showing (#2663).
+"""Admin pages with every page-wide notice showing (#2663).
 
-The page-wide notices stand at the top of the shell's page column, outside a
-classic page's own body: the Background work and Families on the form now
+The page-wide notices stand at the top of the shell's page column, above
+the page's own heading: the Background work and Families on the form now
 counts, the "Not sure it arrived" warning and each standing banner, drawn
 as the family's compact notices. ``PATH`` shows all of them to an
 Administrator, ``STAFF_PATH`` what Staff see (the Testing indicator, a
@@ -19,10 +19,10 @@ from parishkit.stewardship.accounts.actor_names import Actor
 PATH = "/notices"
 STAFF_PATH = "/notices-staff"
 LONG_PATH = "/notices-long-account"
-PAGE = """{% extends 'stewardship/admin-base.html' %}
+PAGE = """{% extends 'stewardship/admin-page.html' %}
 {% block title %}Ministries{% endblock %}
-{% block content %}<h1>Ministries</h1>
-<p class="notice-info">The page's own notice stays classic.</p>
+{% block heading %}Ministries{% endblock %}
+{% block content %}<p class="notice-info">The page's own notice.</p>
 <p><a href="/home">Elsewhere</a></p>{% endblock %}"""
 # A name with no place to break, for the sidebar's foot.
 LONG_NAME = "Administratorwithaverylongname, Bartholomew-Maximilian"
@@ -70,7 +70,7 @@ def notices(now):
 
 
 def components(context, admin, now):
-    """The three pages, each a classic page in the shell."""
+    """The three pages, each on the Admin base (admin-page.html)."""
     template = engines["django"].from_string(PAGE)
     staff = admin | {
         "admin": False,

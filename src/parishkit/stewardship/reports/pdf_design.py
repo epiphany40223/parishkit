@@ -14,7 +14,7 @@ Text is set in the DejaVu fonts matplotlib bundles, so no font is installed
 or downloaded. Wrapping measures each glyph's advance in those fonts and is
 lossless: every character of every value is drawn, nothing is elided, and
 characters the fonts cannot show become visible escapes (``visible_text``).
-The palette is the Admin portal's (``ui-v1.css``): dark ink on white or
+The palette is the Admin portal's (``design_tokens``): dark ink on white or
 very light tints, so pages print cleanly in grayscale.
 """
 
@@ -28,7 +28,7 @@ from typing import NamedTuple
 from parishkit.stewardship.web import dates
 from parishkit.stewardship.web.design_tokens import COLORS
 
-# Admin portal colors (design_tokens, ui-v1.css). Text colors meet WCAG AA
+# Admin portal colors (design_tokens). Text colors meet WCAG AA
 # on white and on the light fills; the fills print light in grayscale.
 INK = COLORS["ink"]
 MUTED = COLORS["muted"]

@@ -26,8 +26,7 @@ decides by a page's base template:
 |---|---|---|
 | `admin-page.html` | A converted Admin page | ParishKit UI conventions and this spec |
 | `family-base.html` | A Family portal or public page, once converted | ParishKit UI conventions and this spec |
-| `admin-base.html` | A classic Admin page | The shell: ParishKit UI conventions and this spec; the page's body: [UX conventions](../ui-conventions/spec.md) |
-| `base.html` | A Family portal or public page not yet converted | [UX conventions](../ui-conventions/spec.md) |
+| `base.html` | The error and availability pages outside both portals | [UX conventions](../ui-conventions/spec.md) |
 
 - `admin-page.html` is built
   ([#2615](https://github.com/epiphany40223/parishkit/issues/2615)); the
@@ -52,6 +51,13 @@ decides by a page's base template:
   the same summary card
   ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Until
   a page converts, it is classic.
+- **Every Admin page is converted.** The classic Admin base
+  (`admin-base.html`), its `classic-bridge.css` and the classic stepper's
+  sheet (`stepper-v1.css`) went with the last classic Admin page
+  ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)), and
+  the converted-pages test keeps any template from extending a classic
+  Admin base again. Only `base.html` still loads the classic sheet,
+  `ui-v1.css`, which keeps only what that base's pages draw.
 - **Sign-in, its refusals and Open form's two pages are one card while no
   one is signed in.** On the converted base, Administration sign-in, Local
   test sign-in, Access denied, and Open form's hand-off and its refusal
@@ -96,10 +102,9 @@ decides by a page's base template:
     their words, links and Sign out are as before. Outside the Admin
     portal both pages stay classic, as before; a failed page load on a
     Family address is a [Family error page](#family-error-pages).
-- **The Campaign setup stepper on a converted page.** A converted
-  Campaign setup step draws the same stepper and action row as a classic
-  one, from the same templates, which keep their markup for the classic
-  pages. `stewardship-stepper.css`, which
+- **The Campaign setup stepper.** Every Campaign setup step draws the
+  same stepper and action row, from the same templates, which keep the
+  markup they had on the classic pages. `stewardship-stepper.css`, which
   `admin-page.html` links only while the stepper shows, draws them from
   family tokens with the same
   [step bar](../ui-conventions/spec.md#step-bars) and
@@ -314,30 +319,26 @@ decides by a page's base template:
   is the family's irreversible caution
   ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)).
 - **Shared partials keep one markup.** A partial that classic and
-  converted pages both draw (the Family hub's sections, row dialogs, link
+  converted pages both drew (the Family hub's sections, row dialogs, link
   cards, the binary choice, the export row, the About panel, the review
   worklist, the table selection bar, sort headings, the time entry's
   reading line, the repeat rule, the schedule preview, the HTML content
   editor, the email sample and the [stage boxes](../ui-conventions/spec.md#stage-boxes))
-  keeps its classic classes. On a converted
-  page `stewardship-parts.css`, which only `admin-page.html` loads, draws it in
-  the family look from family tokens; a classic page never loads that
-  sheet. The toggletip is the exception: both draw the shared toggletip's
+  keeps its classic classes. `stewardship-parts.css`, which only
+  `admin-page.html` loads, draws it in the family look from family tokens.
+  The toggletip is the exception: every page draws the shared toggletip's
   markup ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)),
-  which `ui-v1.css` draws on a classic page, and the shared
-  `toggletip.css` with `stewardship-parts.css` on a converted one. The
+  which the shared `toggletip.css` with `stewardship-parts.css` draws. The
   family's irreversible caution
   ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)) is another:
   the confirmation dialog's caution and the review answers draw the
-  family's partial on both kinds of page, and on a classic page
-  `classic-bridge.css` gives it the family's look
-  ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)). So
+  family's partial
+  ([#3050](https://github.com/epiphany40223/parishkit/issues/3050)), and so
   do every Admin error page's refusal notice
   (`components/refusal-notice.html`) and a failed ParishSoft reload's
-  notice, which Integration settings shows: the bridge draws any family
-  notice, its icon beside its body, in a classic body as on a converted
-  page ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)). A
-  converted page's breadcrumbs are the family's. A partial that only
+  notice, which Integration settings shows
+  ([#3100](https://github.com/epiphany40223/parishkit/issues/3100)). The
+  breadcrumbs are the family's. A partial that only
   converted pages draw may use the family's markup instead, and a
   converted group's own layout is in a page sheet of its own
   (`stewardship-*.css`) that only converted pages link. A shared partial's
@@ -350,19 +351,13 @@ decides by a page's base template:
   them).
 - **The Admin shell is one shell.** The [new shell](#shells) frames every
   Admin page
-  ([#2662](https://github.com/epiphany40223/parishkit/issues/2662)), and
-  this spec governs it around a classic body too. The
-  [UX conventions](../ui-conventions/spec.md) still govern the body: its
-  layout, its components and its look.
-  - From the same release, the family's shared tokens (type, neutrals,
-    corner radii, accent and focus ring) also colour a classic body, in
-    place of the serif type, gold and focus ring of
-    [shared visual style](../ui-conventions/spec.md#shared-visual-style),
-    [colour scheme](../ui-conventions/spec.md#colour-scheme) and
-    [accessibility](../ui-conventions/spec.md#accessibility-and-client-behavior).
-    The UX conventions keep the body's layout and components.
-    (Administrator, 2026-12-03,
-    [#2599](https://github.com/epiphany40223/parishkit/issues/2599).)
+  ([#2662](https://github.com/epiphany40223/parishkit/issues/2662)). From
+  then until the last classic Admin page converted
+  ([#3076](https://github.com/epiphany40223/parishkit/issues/3076)), the
+  shell stood round classic bodies too, which the family's shared tokens
+  coloured while the [UX conventions](../ui-conventions/spec.md) kept
+  their layout and components (Administrator, 2026-12-03,
+  [#2599](https://github.com/epiphany40223/parishkit/issues/2599)).
 - **The System pages keep their steps, reviews and reserved lines.** On the
   converted base, Backup encryption key and Restore review
   ([#3074](https://github.com/epiphany40223/parishkit/issues/3074), the
@@ -630,7 +625,7 @@ Stewardship's Admin portal chooses help topics
 ([UI-R-006](../../ui-conventions/spec.md#help-topics)). Family and public
 pages need neither help form.
 
-- **No page has both forms.** An Admin page, classic or converted, keeps its
+- **No page has both forms.** An Admin page keeps its
   "About this page" panel, under
   [page help](../ui-conventions/spec.md#page-help), until its help topic
   replaces it, in the pull request that gives the page its Help control
@@ -644,8 +639,7 @@ pages need neither help form.
     only while its template draws no panel, so a page without one has its
     control already, and a page gets its control as its panel goes
     ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). A
-    converted page's control is in its base's Help slot; a classic page
-    draws it directly after its `h1`.
+    page's control is in its base's Help slot.
 - **Five groups** of topics
   ([UI-R-009](../../ui-conventions/spec.md#help-topics)), as
   [help topic groups](#help-topic-groups) maps them onto the campaign.
@@ -950,7 +944,8 @@ recommended answer to each question:
   panel: the `aboutpage` template tag and its test, the script in
   `ui-v1.js` that remembers an open panel (the keys it left in browsers are
   not cleared: they are small and nothing reads them), the panel's rules in
-  `ui-v1.css`, `stewardship-parts.css` and `stewardship-review.css`, the
+  `stewardship-parts.css` and `stewardship-review.css` (its classic rules
+  went with #3076), the
   panel's guards and browser checks, and the panel's rules in this spec
   and in the [Stewardship UX conventions](../ui-conventions/spec.md#page-help).
 
@@ -1076,7 +1071,7 @@ code that closes it ships:
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
 | The Help control and panel; no About panel | An About panel on most pages | The panel ships in shared code ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)); [help](#help) moves page by page ([retiring About this page](#retiring-about-this-page)) |
-| The toggletip in the family's look: its info icon and colours | The shared script and markup on every page ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)), with an "i" in an accent ring: Stewardship's serif one on classic pages, one from family tokens on converted pages | A classic page does not load the shared `toggletip.css`; a converted page links it, and Stewardship's sheets keep the "i" over it until the family's look comes ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
+| The toggletip in the family's look: its info icon and colours | The shared script and markup on every page ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)), with an "i" in an accent ring from family tokens | Every page that draws one links the shared `toggletip.css`, and Stewardship's sheets keep the "i" over it until the family's look comes ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
 | Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
 | About 23 menu entries, with hubs | 40 entries | Regrouped last, after the pages convert |

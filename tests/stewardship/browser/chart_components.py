@@ -21,11 +21,13 @@ from ..response_samples import metrics
 # chart's text marks, the summary and the notes must all show it as text.
 HOSTILE_NAME = '<img src=x onerror="window.__chartInjected=1">'
 
-PAGE = """{% extends 'stewardship/admin-base.html' %}{% load i18n %}
+PAGE = """{% extends 'stewardship/admin-page.html' %}{% load i18n static %}
 {% block title %}Charts{% endblock %}
-{% block head %}{% include 'stewardship/components/chart-scripts.html' %}{% endblock %}
+{% block head %}{% include 'stewardship/components/chart-scripts.html' %}
+<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">
+{% endblock %}
+{% block heading %}Response charts{% endblock %}
 {% block content %}
-<h1>Response charts</h1>
 {% for chart in charts %}<section class="panel">
 {% include 'stewardship/components/chart.html' %}
 </section>{% endfor %}

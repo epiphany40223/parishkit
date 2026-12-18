@@ -348,8 +348,8 @@ def test_the_flow_steps_sit_under_the_trail_and_the_stepper(
     page, component_origin, path, order, width
 ):
     """The step indicator sits under the trail (admin-portal spec, Page
-    shape: "a step indicator under the trail"), above the heading, as on a
-    classic page (admin-base.html), never above the trail (#2971):
+    shape: "a step indicator under the trail"), above the heading, never
+    above the trail (#2971):
     Campaign settings and Create the campaign's applied status. Inside the
     Campaign setup wizard (Create the campaign, Campaign settings) the
     stepper sits there instead, the page's one step indicator (#2976)."""

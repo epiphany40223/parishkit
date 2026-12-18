@@ -2,18 +2,16 @@
 
 Each place that says what an action cannot undo draws the family's
 irreversible caution (parishkit/irreversible-caution.html): the warning
-notice with the warning icon. On a converted page the family layer draws
-it; on a classic page the classic bridge gives it the same look
-(classic-bridge.css, 5). Each case opens its page at its real address
-(the component pages), and its dialog if the caution is in one, and
-checks, in the light and dark schemes, the warning tone, its line all
-round, the warning icon in a column of its own beside the words, and an
-axe-clean page. Delete scheduled email's caution,
-said only for a schedule that has sent email, is decided before the
-dialog's first frame, so it never appears or vanishes in an open dialog
-(UI-R-011). On a classic page the icon sits against the first line as on
-a converted one. That no other template draws such a caution is the static
-guard's (tests/test_ui_irreversible_caution.py).
+notice with the warning icon, drawn by the family layer. Each case opens its
+page at its real address (the component pages), and its dialog if the
+caution is in one, and checks, in the light and dark schemes, the warning
+tone, its line all round, the warning icon in a column of its own beside the
+words, and an axe-clean page. Delete scheduled email's caution, said only
+for a schedule that has sent email, is decided before the dialog's first
+frame, so it never appears or vanishes in an open dialog (UI-R-011). Every
+caution's icon sits alike against its first line. That no other template
+draws such a caution is the static guard's
+(tests/test_ui_irreversible_caution.py).
 """
 
 import re
@@ -140,8 +138,8 @@ CAUTIONS = {
         "This cannot be undone from here.",
     ),
     # A caution on the page itself, beside its button (no dialog): Cancel
-    # setup on Initial setup, a classic page, and on Finishing setup, a
-    # converted one (the Administrator's call, 2026-12-11).
+    # setup on Initial setup and on Finishing setup (the Administrator's
+    # call, 2026-12-11).
     "setup-cancel": (
         "/setup",
         None,
@@ -230,36 +228,16 @@ def test_each_caution_is_the_familys_warning_notice(
     assert axe_violations(page, axe_source) == []
 
 
-# The converted pages' cases, which the classic pages' are measured against.
-CONVERTED_CASES = (
-    "automation-access",
-    "go-live-confirm",
-    "go-live-start",
-    "go-live-stop",
-    "hosted-files",
-    "production-cancel",
-    "schedule-changes",
-    "schedule-delete",
-    "setup-finishing-cancel",
-    "update-parishsoft",
-)
-
-
-@pytest.mark.parametrize("case", sorted(set(CAUTIONS) - set(CONVERTED_CASES)))
-def test_a_classic_cautions_icon_sits_as_on_a_converted_page(
-    page, component_origin, case
-):
-    """On a classic page ui-v1.css's .notice > :first-child would take the
-    family's top offset off the icon; the bridge gives it back, so the icon
-    stands as far below the caution's top edge as on a converted page,
-    within half a pixel."""
-    converted = [
-        opened(page, component_origin, name, "light").evaluate(ICON_OFFSET)
-        for name in CONVERTED_CASES
-    ]
-    classic = opened(page, component_origin, case, "light").evaluate(ICON_OFFSET)
-    assert max(converted) - min(converted) <= 0.5
-    assert abs(classic - converted[0]) <= 0.5, (classic, converted)
+def test_every_cautions_icon_sits_alike(page, component_origin):
+    """Every caution's icon stands as far below the caution's top edge as
+    every other's, within half a pixel. (The classic bridge gave a classic
+    page's back what ui-v1.css took; every page is on the family's base
+    since #3076.)"""
+    offsets = {
+        name: opened(page, component_origin, name, "light").evaluate(ICON_OFFSET)
+        for name in sorted(CAUTIONS)
+    }
+    assert max(offsets.values()) - min(offsets.values()) <= 0.5, offsets
 
 
 # Read in the first frame after the opening click, before anything is

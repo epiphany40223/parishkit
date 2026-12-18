@@ -9,10 +9,9 @@
  * Only a converted page links it, from its own head block, after the
  * sheets admin-page.html links; no classic page loads it, so it may name
  * the classes the shared component templates draw (link-cards.html,
- * review-work-split.html, toggletip.html), which keep
- * their classic look on classic pages. stewardship-admin.css cannot hold
- * these: the bridge imports it on every classic page, and it names no
- * classic class.
+ * review-work-split.html, toggletip.html), which keep their classic
+ * markup. stewardship-admin.css names no classic class, so it cannot hold
+ * these.
  * Behaviour stays in ui-v1.js, through data attributes.
  * Specification: docs/specs/stewardship/admin-portal/spec.md, "Home page";
  * docs/specs/stewardship/ui-conventions/spec.md, "Overview pages" and

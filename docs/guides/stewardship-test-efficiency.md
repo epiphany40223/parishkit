@@ -595,7 +595,7 @@ coverage instead (`parishkit.stewardship.quality_select`):
   Any doubt leaves out only that object, never the coverage map: a record
   that is missing, not attested, malformed, `broken` or never started, a
   rendered template git does not track, a failed listing, or no test
-  rendering `admin-base.html`. `load_map` drops a malformed `templates`
+  rendering `admin-page.html`. `load_map` drops a malformed `templates`
   object, or one of another `version`, the same way. A template rendered in
   a subprocess is not recorded, and rendered output reused across tests is
   credited only to the test that rendered it, as for coverage.
