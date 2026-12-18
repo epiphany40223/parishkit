@@ -38,4 +38,5 @@ Choose Accept, Edit or Ignore for each request. The steps are in
 ## Who to ask {#ask}
 
 Ask the parish office or a Staff person when a name or a Ministry looks
-wrong, or when you can't sign in.
+wrong, or when you can't sign in. [Questions](help:questions) answers some
+of what people often ask, such as what a DUID is.

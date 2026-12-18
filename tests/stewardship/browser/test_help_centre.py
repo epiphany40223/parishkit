@@ -157,9 +157,10 @@ def test_headings_summaries_and_near_words_are_found(page, component_origin):
     assert "How Stewardship works" in shown(page) and "Go live" in shown(page)
     field.fill("try it in testing mode and go live")
     assert "Set up the system" in shown(page)
-    # For Ministry leaders' opening words find its steps; For Administrators'
-    # steps, also under By role, are not found by them. Each role's panel is
-    # found by its heading's text, which the search may have hidden.
+    # For Ministry leaders' opening words find its steps, read from its own
+    # panel, not For Staff's; For Administrators' steps, also under By role,
+    # are not found by them. Each role's panel is found by its heading's
+    # text, which the search may have hidden.
     field.fill("this is all you need")
 
     def role(title):
@@ -459,6 +460,7 @@ def test_a_topics_page_ends_with_the_topics_that_link_to_it(page, component_orig
     assert linked.bounding_box()["y"] > body["y"] + body["height"]
     assert linked.get_by_role("heading", level=3).all_text_contents() == [
         "Getting started",
+        "By role",
         "Page help",
     ]
     linked.get_by_role("link", name="How Stewardship works").click()

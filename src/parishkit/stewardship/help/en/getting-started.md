@@ -38,4 +38,5 @@ see nothing, and every campaign email goes to the
 3. [After the campaign](help:after-the-campaign): finish the review work and
    keep the results.
 
-Ministry leaders need only [For Ministry leaders](help:for-ministry-leaders).
+Staff start with [For Staff](help:for-staff). Ministry leaders need only
+[For Ministry leaders](help:for-ministry-leaders).

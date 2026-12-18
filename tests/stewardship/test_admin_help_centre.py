@@ -80,11 +80,11 @@ def test_each_role_has_its_parts():
         # Their own role's topic first, then the others' (#3196).
         ADMINISTRATOR: (
             ["before", "during", "after"],
-            ["For Administrators", leaders],
+            ["For Administrators", "For Staff", leaders],
             ["staff", "it"],
             ["staff", "it"],
         ),
-        STAFF: (["during", "after"], [leaders], ["staff"], ["staff"]),
+        STAFF: (["during", "after"], ["For Staff", leaders], ["staff"], ["staff"]),
         LEADER: ([], [leaders], ["staff"], ["staff"]),
         # Their start page is the one page they open.
         LEADS_NOTHING: ([], [leaders], ["staff"], ["staff"]),
@@ -624,6 +624,7 @@ def test_linked_from_is_by_the_centres_parts_and_for_the_reader():
     or link the reader may not follow does not count."""
     assert linked("for-ministry-leaders", ADMINISTRATOR) == {
         "Getting started": ["During the campaign", "How Stewardship works"],
+        "By role": ["For Staff"],
         "Page help": ["Ministry requests", "Review one at a time", "Your start page"],
     }
     # A leader reads no campaign year guide.
