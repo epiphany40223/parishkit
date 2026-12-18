@@ -717,10 +717,7 @@ asks, for Stewardship's topics:
   topic section.
 - A link counts for a rule only for the readers who may follow it.
 - `test_admin_help_topics.py` checks these rules, and that each guide ends
-  with its Common problems. Its `RELATED_LATER` lists the page topics whose
-  pages still draw an About panel: only the Related rule waits for them,
-  and each batch that [retires a panel](#retiring-about-this-page) takes
-  its topics off the list. The pull request help check
+  with its Common problems. The pull request help check
   ([keeping help accurate](#keeping-help-accurate)) is unchanged: a topic
   of the first four groups names no page, so it covers only its `covers`
   and `specs`.
@@ -916,12 +913,15 @@ shared panel of
   of each panel it removes, and the topic section it moved to or why it
   was left out. The independent review checks the ledger against the
   panels.
-- **No new panel.** A test lists the templates that still draw a panel. It
-  fails for any other template that draws one, and the list may only
-  shrink. The pull request that adds it also rewords the messages in
-  `test_admin_help_guards.py` that tell an author to move text into an
+- **No new panel.** A test listed the templates that still drew a panel,
+  failed for any other template that drew one, and let the list only
+  shrink. The pull request that added it also reworded the messages in
+  `test_admin_help_guards.py` that told an author to move text into an
   About panel (`{% aboutpage %}`), so they name the page's help topic or a
-  field tip instead.
+  field tip instead. With #3196's last batch no Admin page draws a panel:
+  the test fails for any template that draws one, and a browser test for
+  any component fixture that does. The panel's code (the tag, its script
+  and its styles) goes in a later pull request.
 - **The setup wizard and the restore review** stand outside the page
   registry, so no topic names them in its `pages`; `help/control.py` gives
   their topics instead (Administrator, 2026-12-14). The "Set up

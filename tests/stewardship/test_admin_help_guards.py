@@ -250,7 +250,7 @@ def page_heading_end(source):
 def intro_words(source):
     """Words of help sentences shown between a page's heading and its data.
 
-    A page's remaining About panel (STILL_DRAW_ABOUT) and any other
+    An About panel (no page draws one now, #3196) and any other
     disclosure are one deliberate click away, so they are left out, as are
     safety notices (``<p class="notice">``, and ``<div class="notice">``
     blocks, which do not end the introduction) and link text. Only messages
@@ -325,88 +325,42 @@ def visible_intro_words(name):
     return max(intro_words_by_kind(name).values())
 
 
-# The "About this page" control sits beside the page heading (the classic
-# sheet put a panel that directly follows an h1 on the heading's line). The
-# guarantee is structural: the tag comes right after </h1>, optionally inside
-# one {% if %} that holds only the panel, so nothing can be drawn between them.
-ABOUT_AFTER_HEADING = re.compile(r"</h1>\s*(?:{% if [^%]*%}\s*)?{% aboutpage ", re.S)
-# On a converted page (#2756) the panel is the first thing its content block
-# draws, so it stands directly under admin-page.html's page header
-# (stewardship-parts.css draws it on its own line there). Only a tag that
-# draws nothing, one that names a value ({% tag ... as name %}), may come
-# before it; the same single {% if %} holding only the panel is allowed.
-ABOUT_OPENS_CONTENT = re.compile(
-    r"{% block content %}\s*(?:{% \w+ [^%]* as \w+ %}\s*)?"
-    r"(?:{% if [^%]*%}\s*)?{% aboutpage ",
-    re.S,
-)
-ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read(name))
-# The templates that still draw an "About this page" panel, frozen
+# Every Admin page's "About this page" panel went into its help topic
 # (Stewardship UI spec, "Retiring About this page"; #3196). The panel is
-# retired as a form (UI-R-005): no other template may gain one, and this
-# list only shrinks, as each batch moves its pages' panels into their help
-# topics. The panel's code goes with the last entry.
-STILL_DRAW_ABOUT = set()
+# retired as a form (UI-R-005): no template may draw one again. The
+# {% aboutpage %} tag and its script and styles stay until a follow-up
+# removes them.
 
 
 def test_no_template_gains_an_about_panel():
-    """Only the frozen list's templates draw a panel; a new page's longer
-    help goes in its help topic, never a new panel (UI-R-005). The scan
-    reads every template, nested ones and the Family and public pages too:
-    those have their own help rules, but none may take up the Admin panel."""
+    """No template draws a panel; a page's longer help goes in its help
+    topic, never a panel (UI-R-005). The scan reads every template, nested
+    ones and the Family and public pages too: those have their own help
+    rules, but none may take up the Admin panel."""
     drawing = {
         str(path.relative_to(TEMPLATES))
         for path in TEMPLATES.rglob("*.html")
         if re.search(r"{%\s*aboutpage\b", read(path.relative_to(TEMPLATES)))
     }
-    assert drawing - STILL_DRAW_ABOUT == set(), (
+    assert drawing == set(), (
         "a template gained an About panel; put its help in the page's help "
         "topic (help/en/) instead"
     )
 
 
-def test_the_list_of_about_panels_only_shrinks():
-    """An entry whose template no longer draws a panel comes off the list,
-    so it cannot gain one back."""
-    assert STILL_DRAW_ABOUT - set(ABOUT_PAGES) == set(), (
-        "take these templates off STILL_DRAW_ABOUT: they no longer draw a panel"
-    )
-
-
-def test_the_about_scan_finds_the_panels():
-    """A renamed tag must not make the placement guard pass vacuously.
-
-    The scan reads every Admin template and looks for the tag the template
-    library still defines. A count of the panels found no longer works: the
-    #3196 batches take the frozen list towards none, and the list's own
-    test already checks that the scan finds each listed template."""
+def test_the_about_scan_looks_for_the_defined_tag():
+    """A renamed tag must not make the no-panel guard pass vacuously: the
+    scan reads every Admin template and looks for the tag the template
+    library still defines. (It counted the panels it found until #3196
+    left none.)"""
     assert len(ADMIN_TEMPLATES) > 100
     assert "\ndef aboutpage(parser, token):" in TAG_LIBRARY.read_text()
 
 
-@pytest.mark.parametrize("name", ABOUT_PAGES)
-def test_about_panel_directly_follows_the_page_heading(name):
-    """One panel per page, placed right after the h1 so it sits beside it."""
-    source = read(name)
-    assert source.count("{% aboutpage ") == 1, f"{name}: one About panel per page"
-    if page_heading_end(source) == CONTENT:
-        assert ABOUT_OPENS_CONTENT.search(source), (
-            f"{name}: on a converted page, make {{% aboutpage %}} the first "
-            "thing {% block content %} draws, so it stands under the page "
-            "header; included templates may not hold the panel"
-        )
-        return
-    assert ABOUT_AFTER_HEADING.search(source), (
-        f"{name}: put {{% aboutpage %}} directly after the page's </h1>, so "
-        "its control sits beside the heading; included templates may not "
-        "hold the panel"
-    )
-
-
 def test_the_converted_base_opens_content_under_the_heading():
     """admin-page.html draws nothing between its page header and the content
-    block but the form errors, so a converted page's first content (its About
-    panel, its introduction) is what follows the heading."""
+    block but the form errors, so a converted page's first content (its
+    introduction) is what follows the heading."""
     base = read("admin-page.html")
     between = base.split("</h1>", 1)[1].split(CONTENT, 1)[0]
     # A hook for an element's own attributes ({% block data_line_attrs %},
@@ -445,15 +399,6 @@ def test_converted_pages_are_scanned_from_their_content_block():
     )
     assert admin <= set(converted)
     assert all(read(name).startswith(CONVERTED_BASE) for name in converted)
-    assert ABOUT_OPENS_CONTENT.search(
-        "{% block content %}{% steps_for review as steps %} {% aboutpage 'x' %}"
-    )
-    assert not ABOUT_OPENS_CONTENT.search(
-        "{% block content %}<p>Hi.</p>{% aboutpage 'x' %}"
-    )
-    assert not ABOUT_OPENS_CONTENT.search(
-        '{% block content %}<div class="other">{% aboutpage 1 %}'
-    )
     assert (
         intro_words(
             CONVERTED_BASE + CONTENT + '<p>{% translate "Read this first." %}</p>'

@@ -4012,16 +4012,16 @@ sign-out notice is unaffected.
 Template tests guard these rules: one fails when a paragraph shown without a
 click holds a message longer than about two sentences (50 words), one fails
 when more than about one line (15 words) of help sentences shows between a
-page's heading and its data outside the About panel, notices and links, one
-fails unless each page's single About panel directly follows its heading, and
+page's heading and its data outside any disclosure, notices and links, one
+fails when any template draws an About panel (every page's help topic
+replaced its panel,
+[retiring About this page](../ui/spec.md#retiring-about-this-page)), and
 one fails when a label for an internal identifier or worker field (such as a
 heartbeat, lease, data-load number or request ID) appears on an Admin page.
 The long-paragraph, introduction and internal-field
 checks each keep a short, reviewed list of exceptions, and the long-paragraph
 and introduction exceptions must shrink as their pages are converted. A
-browser test checks on every component fixture with an About panel that the
-closed control is drawn on the heading's line, to its right, or, on a
-[converted page](../ui/spec.md#help), first under the heading line.
+browser test checks that no component fixture draws an About panel.
 
 ### No Technical details panes
 

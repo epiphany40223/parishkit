@@ -1335,10 +1335,6 @@ CROSS_READERS = [
 FIRST_GROUPS = {"intro", "phase", "role"}
 # The first IT topics For Administrators links, besides the guides.
 ADMINISTRATORS_IT = {"system-health", "integrations", "users"}
-# Page topics whose pages still draw an About panel, so whose
-# ``## Related {#related}`` is written with their batch (#3196). Remove each
-# batch's names when its batch lands.
-RELATED_LATER = set()
 
 
 def followed(topic, reader, every, anchor=None):
@@ -1377,9 +1373,8 @@ def test_a_page_topic_ends_with_related(every):
     """Its last section is Related, which links a topic of the first three
     groups other than the glossary for each of its readers."""
     pages = {slug for slug, topic in every.items() if topic.group == "page"}
-    assert pages >= RELATED_LATER, "RELATED_LATER names no such page topic"
     wrong = []
-    for slug in sorted(pages - RELATED_LATER):
+    for slug in sorted(pages):
         topic = every[slug]
         if topic.sections[-1].anchor != "related":
             wrong.append(f"{slug}.md: doesn't end with ## Related {{#related}}")
