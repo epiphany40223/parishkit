@@ -30,6 +30,7 @@ from parishkit.stewardship.quality_sharding import (
     BROWSER_FILE_EXTRA_SECONDS,
     BROWSER_JOBS,
     BROWSER_PR_JOBS,
+    MAX_BROWSER_PARTITIONS,
     browser_estimate,
     browser_job_engines,
     browser_jobs,
@@ -113,9 +114,11 @@ def split_cases(files):
     return cases
 
 
-# Every count the CI jobs use, besides a few small ones.
+# Every count the CI jobs use, besides a few small ones and the limit itself,
+# so raising a count in BROWSER_JOBS up to MAX_BROWSER_PARTITIONS needs no
+# test edit.
 SPLIT_COUNTS = sorted(
-    {1, 2, 3}
+    {1, 2, 3, MAX_BROWSER_PARTITIONS}
     | {
         count
         for job in BROWSER_JOBS + BROWSER_PR_JOBS
@@ -126,8 +129,12 @@ SPLIT_COUNTS = sorted(
 
 @pytest.mark.parametrize("count", SPLIT_COUNTS)
 def test_engine_jobs_split_whole_files_disjointly_and_exhaustively(count):
-    """Every job of an engine computes one assignment, independent of order."""
-    files = {f"test_{n}.py": n % 4 + 1 for n in range(9)}
+    """Every job of an engine computes one assignment, independent of order.
+
+    The collection has MAX_BROWSER_PARTITIONS + 1 files, enough to fill every
+    partition at any count CI may use.
+    """
+    files = {f"test_{n}.py": n % 4 + 1 for n in range(MAX_BROWSER_PARTITIONS)}
     files |= {"test_components.py": 3}
     cases = split_cases(files)
     jobs = [browser_partition(cases, "webkit", n, count) for n in range(1, count + 1)]
@@ -182,7 +189,16 @@ def test_engine_jobs_count_each_files_fixed_cost():
 
 
 @pytest.mark.parametrize(
-    "index,count", [(0, 2), (3, 2), (1, 0), (1, 9), ("1", 2), (1, 2.0), (3, 3)]
+    "index,count",
+    [
+        (0, 2),
+        (3, 2),
+        (1, 0),
+        (1, MAX_BROWSER_PARTITIONS + 1),
+        ("1", 2),
+        (1, 2.0),
+        (3, 3),
+    ],
 )
 def test_invalid_or_empty_engine_job_rejected(index, count):
     """No job number may be out of range or receive no files to run."""
@@ -193,13 +209,47 @@ def test_invalid_or_empty_engine_job_rejected(index, count):
 
 
 @pytest.mark.parametrize(
-    "value", ["", "1", "1/", "a/2", "1/2/3", "0/1", "3/2", "1/9", None]
+    "value",
+    [
+        "",
+        "1",
+        "1/",
+        "a/2",
+        "1/2/3",
+        "0/1",
+        "3/2",
+        f"1/{MAX_BROWSER_PARTITIONS + 1}",
+        None,
+    ],
 )
 def test_invalid_partition_text_rejected(value):
     """The CLI/pytest INDEX/COUNT text is parsed strictly."""
     with pytest.raises(ValueError, match="Invalid browser partition"):
         parse_browser_partition(value)
     assert parse_browser_partition("2/2") == (2, 2)
+
+
+def test_partition_limit_is_the_named_constant():
+    """MAX_BROWSER_PARTITIONS, not a number in each check, bounds COUNT.
+
+    With enough files to fill every partition, COUNT at the limit splits and
+    one past it is refused as invalid, not as an empty partition, by both
+    checks. Every CI job stays within the limit.
+    """
+    limit = MAX_BROWSER_PARTITIONS
+    cases = split_cases({f"test_{n}.py": 1 for n in range(limit + 1)})
+    assert browser_partition(cases, "webkit", limit, limit)
+    with pytest.raises(ValueError, match="Invalid browser partition"):
+        browser_partition(cases, "webkit", 1, limit + 1)
+    assert parse_browser_partition(f"{limit}/{limit}") == (limit, limit)
+    with pytest.raises(ValueError, match="Invalid browser partition"):
+        parse_browser_partition(f"1/{limit + 1}")
+    counts = {
+        count
+        for job in BROWSER_JOBS + BROWSER_PR_JOBS
+        for _, _, count in parse_browser_runs(job)
+    }
+    assert max(counts) <= limit
 
 
 @pytest.mark.parametrize(

@@ -7,44 +7,55 @@ from pathlib import Path
 
 BROWSER_ENGINES = ("chromium", "firefox", "webkit")
 
+# The most partitions one engine may be split into. It only guards the
+# INDEX/COUNT input (parse_browser_partition and browser_partition) against
+# a typo such as "1/90"; nothing in ci.yml caps the matrix. It sits a few
+# splits above BROWSER_JOBS's largest COUNT, so the next split or two is a
+# BROWSER_JOBS edit alone. At twelve, paired twelfths and the Firefox
+# quarters would take 16 of the 20 shared runners; past that, look at the
+# runner pool before raising this. test_browser_ci.py's rejection cases and
+# its split test's collection follow this constant.
+MAX_BROWSER_PARTITIONS = 12
+
 # The browser CI jobs (#627), one workflow matrix entry each, in every run
 # but a pull request's (BROWSER_PR_JOBS below, #2788); every entry runs its
 # ENGINE:INDEX/COUNT partitions in turn. ci.yml's decide job writes the
 # matrix (quality_browser --plan), and test_browser_ci.py requires every
 # engine's partitions to appear exactly once. Firefox runs in quarters,
-# alone in each of its four jobs (#2051), and WebKit and Chromium in eighths,
-# paired one eighth of each per job (#3334; sevenths since #2051). Replayed
-# on the run the hints below were fitted to, the paired eighths take 1,520 to
-# 1,760 s of tests, 51 to 59% of the budget (quality_browser.JOB_SECONDS),
-# and the Firefox quarters 1,300 to 1,410 s (43 to 47%; #3359).
+# alone in each of its four jobs (#2051), and WebKit and Chromium in ninths,
+# paired one ninth of each per job (#3359; eighths since #3334, sevenths
+# since #2051). Replayed on the run the hints below were fitted to, the
+# paired ninths take 1,350 to 1,510 s of tests, 45 to 50% of the budget
+# (quality_browser.JOB_SECONDS), where eighths took up to 1,760 s (59%), and
+# the Firefox quarters 1,300 to 1,410 s (43 to 47%).
 # WebKit, the slowest engine, runs last in its job so it inherits whatever
 # time Chromium leaves of its reserved share (quality_browser.partition_limit,
 # #1112). When a job's tests near 60% of the budget again, refit the hints
-# below and split further rather than raising the budget. Eight partitions
-# per engine is only an input check (parse_browser_partition and
-# browser_partition), which a finer split raises: since #3380 no file takes
-# more than about 110 s on Chromium or 220 s on WebKit, so no file stands in
-# the way of ninths.
+# below and split further rather than raising the budget, up to
+# MAX_BROWSER_PARTITIONS per engine (raise it, and see its comment, beyond
+# that). Since #3380 no file takes more than about 110 s on Chromium or 220 s
+# on WebKit, so no single file stands in the way of a finer split.
 BROWSER_JOBS = (
     "firefox:1/4",
     "firefox:2/4",
     "firefox:3/4",
     "firefox:4/4",
-    "chromium:1/8 webkit:1/8",
-    "chromium:2/8 webkit:2/8",
-    "chromium:3/8 webkit:3/8",
-    "chromium:4/8 webkit:4/8",
-    "chromium:5/8 webkit:5/8",
-    "chromium:6/8 webkit:6/8",
-    "chromium:7/8 webkit:7/8",
-    "chromium:8/8 webkit:8/8",
+    "chromium:1/9 webkit:1/9",
+    "chromium:2/9 webkit:2/9",
+    "chromium:3/9 webkit:3/9",
+    "chromium:4/9 webkit:4/9",
+    "chromium:5/9 webkit:5/9",
+    "chromium:6/9 webkit:6/9",
+    "chromium:7/9 webkit:7/9",
+    "chromium:8/9 webkit:8/9",
+    "chromium:9/9 webkit:9/9",
 )
 
 # A pull request's run tests Chromium alone (#2788): engine-specific breaks
 # are rare, and every dispatched full run (release trains and evidence, and
 # the nightly run on main, #2787) still runs BROWSER_JOBS, every engine, so
 # one shows within a day. Chromium alone runs in fifths, one per job, not in
-# BROWSER_JOBS's eight paired jobs, which would each sit half idle. Chromium's
+# BROWSER_JOBS's nine paired jobs, which would each sit half idle. Chromium's
 # suite is about 4,300 s (#3334, #3359), so a fifth is about 860 s and its
 # job about 16 minutes; the quarters had grown to about 1,100 s, jobs of 15
 # to 24 minutes that often finished last when the database shards were
@@ -92,7 +103,7 @@ def browser_job_engines(jobs):
 # fixtures) plus its per-case seconds for each case, plus any
 # BROWSER_FILE_EXTRA_SECONDS: fixed waits in that file that cost about the
 # same on every engine. Replayed on that run, every partition's estimate
-# falls within about 11% of its seconds. Hints never select or exclude a
+# falls within about 12% of its seconds. Hints never select or exclude a
 # test; they only balance whole files (which keeps module-scoped fixtures
 # together) across an engine's partitions, and give each partition's logged
 # estimate.
@@ -164,7 +175,7 @@ def parse_browser_partition(value):
         index, count = (int(part) for part in value.split("/"))
     except (AttributeError, ValueError):
         raise ValueError("Invalid browser partition") from None
-    if not 1 <= index <= count <= 8:
+    if not 1 <= index <= count <= MAX_BROWSER_PARTITIONS:
         raise ValueError("Invalid browser partition")
     return (index, count)
 
@@ -245,7 +256,11 @@ def browser_partition(cases, engine, index=1, count=1):
         raise ValueError("Browser collection contains duplicate cases")
     if {owner for _, owner in cases} != set(BROWSER_ENGINES):
         raise ValueError("Browser collection must exercise every supported engine")
-    if type(index) is not int or type(count) is not int or not 1 <= index <= count <= 8:
+    if (
+        type(index) is not int
+        or type(count) is not int
+        or not 1 <= index <= count <= MAX_BROWSER_PARTITIONS
+    ):
         raise ValueError("Invalid browser partition")
     files = node_files(node for node, owner in cases if owner == engine)
     if len(files) < count:

@@ -24,9 +24,9 @@ from .quality_sharding import (
 )
 
 # 50 minutes for all of one job's partitions together; a job's tests should
-# take about 25 to 28 on an ordinary runner (a Firefox quarter, or a
-# Chromium and WebKit eighth; a pull request's Chromium fifth about 15,
-# #3334); when they near 30, split the engines further
+# take about 22 to 25 on an ordinary runner (a Firefox quarter, or a
+# Chromium and WebKit ninth; a pull request's Chromium fifth about 15,
+# #3334, #3359); when they near 30, split the engines further
 # (quality_sharding.BROWSER_JOBS or BROWSER_PR_JOBS) rather than raising
 # this. Setup usually takes 1 to 2 minutes, so this leaves 10 minutes of the 60-minute
 # job limit for setup and post-job steps, and this bounded timeout, not the job cancel,
