@@ -445,7 +445,9 @@ def test_ministry_instructions_match_the_family_form_controls():
     script = (
         Path(accounts.__file__).parent / "static/stewardship/family-v1.js"
     ).read_text()
-    assert '[["ok", "All correct"], ["edit", "Change details"]]' in script
+    # A card's answers unless it names others, as it does for a Member in no
+    # Ministry (#3090).
+    assert 'answers: words = ["All correct", "Change details"]' in script
     for label in ("All correct", "Change details"):
         assert f"<strong>{label}</strong>" in PAGES["ministry"]
     for hidden in (

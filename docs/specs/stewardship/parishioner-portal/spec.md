@@ -545,8 +545,30 @@ When census is enabled, show:
 - structured home address; and
 - "opt out of regular parish emails."
 
-The envelope number has a panel at the top of the page, which also shows the
-registration date when there is one, followed by the parish's census text. The date
+The page, **Family information**, opens with the parish's census text, then
+the summary card a Member's page has
+([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Headed
+"What the parish has", it lists the envelope number, the registration date
+when there is one, the home address and the parish emails answer, each with
+its mark (Updated, awaiting parish review, added by the parish), and asks
+"Are these details right?". The answer is
+[required](#answering-each-card). **Change details** shows the fields below,
+after the card; **All correct** hides them and keeps every edit, which the
+card then lists. The card opens on Change details when the home address or
+the opt-out holds an earlier answer, awaits parish review, was added by the
+parish or must be completed, and when the server refused one of them. It
+opens quietly: an address part to complete shows its error by the usual
+rules, after Next or a refusal, and clears as it is filled. Under All
+correct, a field with an error is listed with it on the card, shown in the
+field yet or not, and Next opens Change details on that field; while Change
+details shows the fields, they say it and the card does not.
+
+How the household's card was answered is not sent or stored, unlike a
+Member's: what the Family submits is the same either way. So a later visit
+asks it again, unless an earlier change opens it on Change details. Within a
+visit, All correct is cleared when a refresh changes a fact the card lists.
+
+The registration date
 is ParishSoft's, read in each refresh
 ([background processing](../background-processing/spec.md#parishsoft-refresh),
 [#3306](https://github.com/epiphany40223/parishkit/issues/3306)), and shows
@@ -555,7 +577,7 @@ line, here or on Review, rather than "Not available"
 ([#3260](https://github.com/epiphany40223/parishkit/issues/3260)). A date
 that a refresh brings or changes while a form is open is a source change like
 any other ([Review and submission](#review-and-submission)).
-The fields follow in two
+The fields are in two
 family panels, each with its heading, as on a Member's page
 ([#2690](https://github.com/epiphany40223/parishkit/issues/2690)):
 **Home address** and **Parish email**, the opt-out. The home address's
@@ -691,7 +713,7 @@ shown to Families. For a non-terminal Member, census fields are:
 - home, mobile, and work phone, individually optional;
 - marital status: blank/Unknown, Annulled, Divorced, Married, Single,
   Separated, or Widowed; and
-- primary spoken language, optional: blank ("Not given"), English, Spanish,
+- primary spoken language, optional: blank ("Not provided"), English, Spanish,
   or Another language with required text.
 
 The language is optional since ParishSoft has none for most Members, and
@@ -782,14 +804,26 @@ starts open while one of its fields awaits a competing-value choice, and
 whatever moves focus to a field inside it (Next, Review, a refusal) opens
 it first. The Family's own opening or closing, and an opening to show a
 field, are kept when the form is redrawn; an opening by default lasts only
-while its reason does. The language is one drop-down (Not given, English,
+while its reason does. The language is one drop-down (Not provided, English,
 Spanish, Another language), marked optional; "Which language?" appears
 directly under it, required, only
 while Another language is chosen, and a recorded language that is neither
 English nor Spanish shows as Another language with its text. Another language
 with nothing typed yet stays chosen when the form is redrawn, so Next and
-Review still stop on it; it never becomes "Not given" unless the Family
+Review still stop on it; it never becomes "Not provided" unless the Family
 chooses that.
+
+**One word for a missing value**
+([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). On the
+cards, in the choices and on Review, a value that is empty reads "Not
+provided". Two cases keep their own word,
+because they tell the Family something else:
+
+- "Not available in parish records": the parish's records have no such value
+  to read, so the Family is not shown a blank as if the parish had recorded
+  one. It ends in a period only where it stands alone as a field's status.
+- "Unknown": marital status's blank, which is a choice in its list, and a
+  birth date the Family said it does not know.
 
 ParishSoft reads a Member's gender as a one-character code. The form shows `M`,
 `F` and `U` (any case, outer spaces ignored) as Male, Female and Unspecified,
@@ -831,8 +865,8 @@ one value, a date or Unknown, so a date is never sent with Unknown.
 
 ### Answering each card
 
-Every card on a Member's page must be answered, All correct or Change
-details
+Every card on a Member's page, and the one on Family information, must be
+answered, All correct or Change details
 ([#3319](https://github.com/epiphany40223/parishkit/issues/3319);
 Administrator, 2026-12-16, reversing the decision of 2026-12-10 on
 [#2998](https://github.com/epiphany40223/parishkit/issues/2998)). Either
@@ -850,8 +884,8 @@ page without a card asks nothing more.
   Forward buttons cannot skip a card; it opens the page it stops on. Enter
   on a radio button or checkbox means Next, as it does in a text field, so
   it passes no card either.
-- The card says "Choose All correct or Change details." in its status
-  line's room, with the error mark, and both answers take the error's
+- The card says "Choose All correct or Change details.", or names its own
+  two answers where they differ, in its status line's room, with the error mark, and both answers take the error's
   border, so nothing moves. The page scrolls only as far as it must for
   the whole question, the message included, to show above the button row.
   The message describes the answer that takes focus, so a screen reader
@@ -859,7 +893,7 @@ page without a card asks nothing more.
   move, repeats it for screen readers only. Either answer clears it.
 - Stopping on a card never opens its details.
 
-The answers are sent beside the form's answers and stored with the
+The Members' answers are sent beside the form's answers and stored with the
 response, apart from them ([Response records](../data/spec.md#submission)).
 The server refuses a malformed entry, or one for a card the form did not
 draw, as other malformed input. It accepts a missing one: the browser asks,
@@ -1018,8 +1052,9 @@ the same component as the census card
 2026-12-10, on
 [#2998](https://github.com/epiphany40223/parishkit/issues/2998)). Headed
 "Ministry participation", it lists "Ministries": the Member's
-current Ministries in this campaign, or "None in this campaign" (so for a
-Member whose only Ministries are closed). Then it lists "Limitations:
+current Ministries in this campaign, or "Not in any ministry yet" (so also
+for a Member whose only Ministries are closed, which the form never learns
+of). Then it lists "Limitations:
 Cannot participate in any ministries", in the checkbox's words, while the
 "cannot participate" box is checked (unmarked: parish records hold no such
 flag), and, each marked Updated, "Stopping:" and "Joining:" with the
@@ -1035,6 +1070,21 @@ on the radio button, and the status line, the card's one polite live
 region, keeps room for both of its wordings: "Marked correct. Choose Next
 to continue." for All correct and "Change details below, then choose
 Next." for Change details.
+
+**A Member in no Ministry** has nothing to confirm, so the same card asks
+"Would this person like to join a ministry?", answered **Not now** or **Join
+a ministry**
+([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). An answer
+is required like any other, and is stored as All correct or Change details.
+Join a ministry opens the list of Ministries to join at once, under the
+card. Not now takes back any join ticked there, so that the form never sends
+one the card denies; choosing Join a ministry again brings them back, unless
+updated parish records refreshed the form in between. A Member who asked
+to join in an earlier response opens on Join a ministry, whatever the
+earlier answer. While "cannot participate" is checked
+there is a limitation to confirm, so the card asks "Are these ministries
+right?" instead. The status line reads "Not joining one for now. Choose Next
+to continue." or "Choose ministries below, then choose Next."
 
 The card starts on Change details while a "no longer available" choice
 (below) stands inside it, even over an earlier All correct. Whatever moves
@@ -1065,8 +1115,8 @@ per Ministry in a divided list inside the panel, each stating its choice
 once as **Continue** (the default) or **Stop**. Leaving
 is always honored; the form does not describe it as a request that may be
 declined. Existing memberships are excluded from join choices.
-"Join more ministries", on every device,
-expands/searches the potentially long selected-Ministry list only on demand and
+"Join more ministries" ("Join a ministry" for a Member in none), on every
+device, expands/searches the potentially long selected-Ministry list only on demand and
 supports multiple choices, and the chosen ministries stay listed under
 "Joining:", one per line, while it is collapsed. Selecting and then
 deselecting returns to no requested change. Review lists
@@ -1111,10 +1161,15 @@ height, but never squashed).
 
 Inside the Ministry choices, under their heading and above the continue,
 stop and join choices, each Member may check "Because of
-physical limitations, I/we cannot participate in any ministries at this
-time." While checked, every current Ministry is set to Stop, every join
-choice is cleared, and the Ministry choices
-and the join-more-ministries disclosure are disabled for pointer, keyboard and
+physical limitations, *first name* cannot participate in any ministries at
+this time."; Review says "Cannot participate in any ministries" under the
+person's name. The sentence is about that one person ("this person" until a name is typed, the whole name in a ministry-only
+campaign, whose form has no other), and follows the first name as it is
+typed; the household's "cannot attend" and "cannot contribute" keep "I/we"
+([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Only the
+yes or no is stored, never the sentence. While checked, every current
+Ministry is set to Stop, every join choice is cleared, and the Ministry
+choices and the join-more-ministries disclosure are disabled for pointer, keyboard and
 assistive technology alike. Unchecking restores the Family's own earlier
 choices. The server rejects a response in which such a Member continues or
 joins any Ministry. This answer is recorded with the response and is never
@@ -1349,7 +1404,7 @@ The household's unchanged details list the envelope number first, then the
 registration date when there is one. A Member's follow their page's groups
 and order under small headings: Name (with prefix, suffix, nickname and
 maiden name after the last name), About, Contact, then the Ministries they
-continue in, or "None in this campaign" for one who is in none of the
+continue in, or "Not in any ministry yet" for one who is in none of the
 campaign's and joins none. An optional Member field is left out when it is empty and the Family
 did not change it, so the usually empty prefix, suffix, nickname and maiden
 name do not fill Review with "Not provided"; required fields always show. A

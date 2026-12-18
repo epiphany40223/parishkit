@@ -105,7 +105,12 @@ def test_a_page_with_ministry_participation_names_it(page, component_origin, mak
     # Using the Ministry card and its choices changes nothing: the words
     # never depended on them.
     page.locator("#member-3-ministry-card-edit").check()
-    page.get_by_text("Join more ministries", exact=True).click()
+    joining = page.locator(".ministry-join")
+    if make is ministry_form:
+        joining.get_by_text("Join more ministries", exact=True).click()
+    # A Member in none has the list open already (#3090).
+    expect(joining).to_have_attribute("open", "")
+    page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     says(page, EDIT_MINISTRY)
     page.locator("#member-3-card-ok").check()
     says(page, OK_MINISTRY)

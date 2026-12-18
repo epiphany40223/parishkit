@@ -63,7 +63,11 @@ def test_household_address_and_untouched_opt_out_submit_once(
     prepare(page, component_origin, submit=submit)
     expect(show(page, page.locator("#family-email_opt_out"))).not_to_be_checked()
     # This Family has no registration date, so no line names one (#3260).
-    expect(page.locator(".family-summary")).to_have_text("Envelope number: 123")
+    card = page.locator("#member-household-card")
+    expect(card.locator("dt")).to_have_text(
+        ["Envelope number", "Home address", "Parish emails"]
+    )
+    expect(card.locator("dd").first).to_have_text("123")
     home = address(country="GB", region="", postal_code="SW1A 1AA", city="London")
     fill_address(page, "home_address", home)
     review(page)
@@ -98,7 +102,7 @@ def test_household_address_and_untouched_opt_out_submit_once(
 
 
 def review_value(page, term):
-    """The value Review shows for the Family census fact named ``term``,
+    """The value Review shows for the household fact named ``term``,
     changed or not (#3088)."""
     return page.locator(".review-panel").locator(
         f"xpath=.//dt[normalize-space()='{term}']/following-sibling::dd[1]"
@@ -252,9 +256,9 @@ def test_a_date_a_refresh_brings_shows_and_the_edits_stay(page, component_origin
     review(page)
     button = page.get_by_role("button", name="Submit to Sample Parish")
     button.click()
-    expect(show(page, page.locator(".family-summary"))).to_contain_text(
-        "Registration date: May 6, 2001"
-    )
+    card = show(page, page.locator("#member-household-card"))
+    expect(card.locator("dt").nth(1)).to_have_text("Registration date")
+    expect(card.locator("dd").nth(1)).to_have_text("May 6, 2001")
     expect(page.locator("#family-home_address-line1")).to_have_value("My edited home")
     review(page)
     expect(
@@ -355,7 +359,7 @@ def test_untouched_address_fields_show_errors_only_on_blur_or_review(
 
 
 def address_violations(page, axe_source):
-    """Run the pinned axe scanner on the Family census controls only."""
+    """Run the pinned axe scanner on the Family information controls only."""
     page.evaluate(axe_source)
     return page.evaluate("""async () => (await axe.run(
         {include: [['#household-section']]},
@@ -695,8 +699,8 @@ def test_family_information_is_two_panels(page, component_origin, axe_source, wi
         if field["name"] != "email_opt_out":
             field["value"] = address()
     prepare(page, component_origin, form=form)
-    show(page, page.locator("#household-section"))
-    panels = page.locator("#household-section > .household-panel")
+    panels = page.locator("#member-household-details > .household-panel")
+    show(page, panels)
     expect(panels.locator("> h2")).to_have_text(["Home address", "Parish email"])
     held = {
         "home_address": ["#family-home_address-country", "#family-home_address-line1"],
@@ -801,6 +805,9 @@ def test_an_incomplete_parishsoft_address_asks_the_family(
     expect(page.locator("#family-home_address-line1")).to_have_value(
         "123 Sample Street"
     )
+    # Scanned in view: where it lands depends on the card above it, and the
+    # sticky button row covering it at one scroll is no fault of the control.
+    chosen.evaluate("e => e.scrollIntoView({block: 'center'})")
     assert address_violations(page, axe_source) == []
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert not review(page)

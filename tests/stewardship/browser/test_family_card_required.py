@@ -436,7 +436,9 @@ def test_a_form_from_before_the_answers_were_kept_opens(page, component_origin):
     form = ministry_form()
     del form["card_answers"]
     errors = open_member(page, component_origin, form)
-    expect(page.locator(".card-choice input:checked")).to_have_count(0)
+    shown = page.locator('[data-page="member-3"] .card-choice')
+    expect(shown).to_have_count(2)
+    expect(shown.locator("input:checked")).to_have_count(0)
     answer_cards(page)
     choose_next(page)
     expect(page.locator('[data-page="additional"]')).to_be_visible()

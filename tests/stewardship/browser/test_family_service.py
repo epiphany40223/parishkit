@@ -24,7 +24,7 @@ ATTEND = (
     "at this time."
 )
 SERVE = (
-    "Because of physical limitations, I/we cannot participate in any ministries "
+    "Because of physical limitations, Alex cannot participate in any ministries "
     "at this time."
 )
 GIVE = (

@@ -10,6 +10,7 @@ import pytest
 from ..test_financial_answers import CHECK
 from .test_family_financial import financial_form
 from .test_family_ministry import begin
+from .test_family_remaining_pages import at_end
 from .test_family_response import answer, expect, prepare, review, show
 
 pytestmark = pytest.mark.parametrize(
@@ -79,6 +80,8 @@ def test_review_edit_controls_preserve_answers_and_focus_sections(
         assert not submissions
         assert page.evaluate("localStorage.length + sessionStorage.length") == 0
         review(page)
+    # At the end of the page, so that the sticky row half covers no control.
+    at_end(page)
     page.evaluate(axe_source)
     assert (
         page.evaluate("""async () => (await axe.run(document, {

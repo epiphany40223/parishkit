@@ -43,7 +43,7 @@ def begin(page, origin, form, submit):
 
 
 SERVE = (
-    "Because of physical limitations, I/we cannot participate in any ministries "
+    "Because of physical limitations, Alex cannot participate in any ministries "
     "at this time."
 )
 
@@ -76,11 +76,13 @@ def test_the_ministry_choices_open_under_their_heading(
     expect(heading).to_be_visible()
     expect(page.locator(".ministry-panel .notice")).to_have_count(0)
     expect(page.get_by_text("leaders will see")).to_have_count(0)
+    # Without census the form has only the person's whole name (#3090).
+    serve = SERVE if census else SERVE.replace("Alex", "Alex Example")
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
     order = [page.locator("#member-3-ministry-card"), heading]
     if service:
-        expect(page.get_by_label(SERVE)).to_have_count(1)
-        order.append(page.get_by_label(SERVE))
+        expect(page.get_by_label(serve)).to_have_count(1)
+        order.append(page.get_by_label(serve))
     order.append(choir)
     tops = [item.bounding_box()["y"] for item in order]
     assert tops == sorted(tops) and len(set(tops)) == len(tops)
@@ -287,7 +289,7 @@ def test_proposed_member_can_select_ministry_without_source_identity(
 
     begin(page, component_origin, ministry_form(), submit)
     identifier = fill_new(page)
-    show(page, page.get_by_text("Join more ministries", exact=True).last).click()
+    show(page, page.get_by_text("Join a ministry", exact=True).last).click()
     show(page, page.locator(f"#ministry-{identifier}-join-9")).check()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
