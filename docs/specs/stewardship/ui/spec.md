@@ -714,8 +714,11 @@ asks, for Stewardship's topics:
 - A guide's Common problems section links at least one question or page
   topic section.
 - A link counts for a rule only for the readers who may follow it.
-- `test_admin_help_topics.py` checks these rules once groups 1 to 4 are
-  written. The pull request help check
+- `test_admin_help_topics.py` checks these rules, and that each guide ends
+  with its Common problems. Its `RELATED_LATER` lists the page topics whose
+  pages still draw an About panel: only the Related rule waits for them,
+  and each batch that [retires a panel](#retiring-about-this-page) takes
+  its topics off the list. The pull request help check
   ([keeping help accurate](#keeping-help-accurate)) is unchanged: a topic
   of the first four groups names no page, so it covers only its `covers`
   and `specs`.

@@ -26,7 +26,7 @@ from parishkit.stewardship.accounts.integration_forms import (
     IntegrationForm,
 )
 from parishkit.stewardship.accounts.parish_views import ParishForm
-from parishkit.stewardship.accounts.policy import Capability, Principal
+from parishkit.stewardship.accounts.policy import Capability, Principal, role_level
 from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.campaigns.active_roles import NO_ROLE
@@ -1276,6 +1276,165 @@ def test_the_guide_leads_to_every_menu_entry(every):
                 if address.startswith("page:"):
                     read.add(topics.PageRef.parse(address[5:]).key)
     assert sorted(navigation.MENU_NAMES - read) == []
+
+
+# The cross-links of Stewardship's UI spec ("Help topic groups"), checked
+# below for every kind of reader: a link counts for a rule only for the
+# readers who may follow it, so a Staff reader without the Family pledges
+# designation and a leader of no Ministry are readers of their own.
+CROSS_READERS = [
+    *(access.reader(role) for role in ROLE_LEVELS),
+    access.reader("staff", pledges=False),
+    access.reader("ministry_leader", leads=False),
+]
+# The groups a page topic's Related links, and that together link every
+# page topic: the introduction, the campaign year and By role.
+FIRST_GROUPS = {"intro", "phase", "role"}
+# The first IT topics For Administrators links, besides the guides.
+ADMINISTRATORS_IT = {"system-health", "integrations", "users"}
+# Page topics whose pages still draw an About panel, so whose
+# ``## Related {#related}`` is written with their batch (#3196). Remove each
+# batch's names when its batch lands.
+RELATED_LATER = {
+    # Campaign setup: remove when its batch lands.
+    "campaign-images",
+    "campaign-settings",
+    "go-live",
+    "hosted-files",
+    "ministries",
+    "past-campaigns",
+    "production-activation",
+}
+
+
+def followed(topic, reader, every, anchor=None):
+    """The addresses of ``topic``'s links that ``reader`` may follow, in the
+    sections they read: all of them, or the one at ``anchor``."""
+    return [
+        address
+        for section in topic.sections
+        if role_level(reader.roles) in section.roles
+        and anchor in {None, section.anchor}
+        for token, _callout in topics.inlines(section.tokens)
+        for _line, address in topics.links(token)
+        if rendering.link_target(address, reader, every) is not None
+    ]
+
+
+def links_to(source, target, reader, every):
+    """Whether ``source`` links ``target`` for ``reader``, as Linked from
+    counts it: a ``help:`` link to it or a ``page:`` link to one of its pages."""
+    return access.sees(reader, source) and any(
+        centre._links_to(address, target) for address in followed(source, reader, every)
+    )
+
+
+def readers_of(topic):
+    """The kinds of reader (``CROSS_READERS``) who see ``topic``."""
+    return [reader for reader in CROSS_READERS if access.sees(reader, topic)]
+
+
+def guides(every):
+    """The campaign year's guides: each phase's topic with ``steps``."""
+    return [t for t in every.values() if t.group == "phase" and t.steps]
+
+
+def test_a_page_topic_ends_with_related(every):
+    """Its last section is Related, which links a topic of the first three
+    groups other than the glossary for each of its readers."""
+    pages = {slug for slug, topic in every.items() if topic.group == "page"}
+    assert pages >= RELATED_LATER, "RELATED_LATER names no such page topic"
+    wrong = []
+    for slug in sorted(pages - RELATED_LATER):
+        topic = every[slug]
+        if topic.sections[-1].anchor != "related":
+            wrong.append(f"{slug}.md: doesn't end with ## Related {{#related}}")
+            continue
+        for reader in readers_of(topic):
+            linked = {
+                topics.help_target(address)[0]
+                for address in followed(topic, reader, every, "related")
+                if address.startswith("help:")
+            }
+            if not any(
+                every[name].group in FIRST_GROUPS and name != centre.GLOSSARY
+                for name in linked
+            ):
+                wrong.append(
+                    f"{slug}.md: Related links none for {sorted(reader.roles)}"
+                )
+    assert wrong == []
+
+
+def test_the_first_three_groups_link_every_page_topic(every):
+    """So every page's help can be reached from the introduction, a guide or a
+    role topic, by everyone who reads it."""
+    first = [topic for topic in every.values() if topic.group in FIRST_GROUPS]
+    wrong = [
+        f"{topic.slug}.md, for {sorted(reader.roles)}"
+        for topic in every.values()
+        if topic.group == "page"
+        for reader in readers_of(topic)
+        if not any(links_to(source, topic, reader, every) for source in first)
+    ]
+    assert wrong == []
+
+
+def test_how_stewardship_works_links_each_guide_and_role_topic(every):
+    start = every[centre.START]
+    wanted = guides(every) + [t for t in every.values() if t.group == "role"]
+    wrong = [
+        f"{topic.slug}, for {sorted(reader.roles)}"
+        for topic in wanted
+        for reader in readers_of(topic)
+        if access.sees(reader, start) and not links_to(start, topic, reader, every)
+    ]
+    assert wrong == []
+
+
+def test_each_role_topic_links_what_its_role_reads(every):
+    """Each guide its role reads; For Staff and For Ministry leaders also
+    every page topic their role reads, and For Administrators the first IT
+    topics."""
+    wrong = []
+    for role_topic in (t for t in every.values() if t.group == "role"):
+        role = centre.role_of(role_topic)
+        wanted = guides(every)
+        if role == "administrator":
+            wanted += [every[slug] for slug in sorted(ADMINISTRATORS_IT)]
+        else:
+            wanted += [t for t in every.values() if t.group == "page"]
+        for reader in CROSS_READERS:
+            if role_level(reader.roles) != role:
+                continue
+            wrong += [
+                f"{role_topic.slug}.md -> {topic.slug}, for {sorted(reader.roles)}"
+                for topic in wanted
+                if access.sees(reader, topic)
+                and not links_to(role_topic, topic, reader, every)
+            ]
+    assert wrong == []
+
+
+def test_each_guide_ends_with_common_problems(every):
+    """Which links a question or a page topic's section for each reader."""
+    wrong = []
+    for guide in guides(every):
+        if guide.sections[-1].anchor != centre.PROBLEMS:
+            wrong.append(f"{guide.slug}.md: doesn't end with Common problems")
+            continue
+        for reader in readers_of(guide):
+            sections = [
+                topics.help_target(address)
+                for address in followed(guide, reader, every, centre.PROBLEMS)
+                if address.startswith("help:")
+            ]
+            if not any(
+                anchor and every[name].group in {"faq", "page"}
+                for name, anchor in sections
+            ):
+                wrong.append(f"{guide.slug}.md: none for {sorted(reader.roles)}")
+    assert wrong == []
 
 
 def known(condition, facts):
