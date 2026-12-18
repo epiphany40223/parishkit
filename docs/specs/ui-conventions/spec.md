@@ -492,18 +492,25 @@ the specs do, so copies cannot drift:
   the same whether it is drawn as a whole page, beside the control that
   asked, or in a region the server redraws.
   - A refusal that only waiting clears (an outage, 503, or too many
-    attempts, 429) is the warning notice with the warning icon and
-    `role="status"`.
+    attempts, 429) is the warning notice with the warning icon, said
+    politely: `role="status"`, or, for a notice a script adds, a polite live
+    region that says its words (below).
   - Every other refusal (a value to correct, a changed record, a denial, a
     missing item) is the error notice with the error icon and
     `role="alert"`.
   - The word, the icon's shape and the colour agree
     ([UI-R-022](#buttons-and-status)), and the role agrees with the level,
     so a screen reader hears a temporary refusal politely and a failure at
-    once. A script that adds a `role="status"` notice to the page also says
-    its words in the page's polite live region, since an added status is
-    not read by itself. A modal dialog makes the page behind it inert, so
-    such a notice shown in one is said in a live region of the dialog's own.
+    once. A script that adds a warning notice beside a control says its
+    words in the page's polite live region, since an added status is not
+    read by itself, and the notice then has no role, since a second live
+    region would say them again
+    ([#3360](https://github.com/epiphany40223/parishkit/issues/3360)). A
+    modal dialog makes the page behind it inert, so a warning shown in one
+    is said in a live region of the dialog's own, and that notice too has
+    no role. A page script that says a refusal's reason in a live region of
+    its own (a status line beside the field that asked) says it there only:
+    the notice then has no role, whatever its level.
     A notice that takes focus as it is drawn has no role, since focus reads
     it and a live region would say it a second time.
   - A refusal that must not reveal its reason is one notice for every

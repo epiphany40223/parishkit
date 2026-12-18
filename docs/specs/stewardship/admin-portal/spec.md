@@ -8058,7 +8058,10 @@ acts in place, and a step's outcome or refusal is drawn after the controls
 of its own panel, so nothing moves under
 the pointer ([UX conventions](../ui-conventions/spec.md#no-layout-shift)).
 A refusal takes focus, so a screen reader says its reason, once
-([UX conventions](../ui-conventions/spec.md#in-place-controls)).
+([UX conventions](../ui-conventions/spec.md#in-place-controls)). Opening a
+send's preview moves focus to its heading; after a find or a confirm focus
+returns to "Check again…", and the outcome line ("Found 52 more emails…",
+"12 held emails settled.") is said once.
 Times are browser-local, the due times in the held-email table in the
 [table-cell form](../ui-conventions/spec.md#date-format). After release the
 page is gone, and the Held emails page decides the remaining holds.
@@ -8080,7 +8083,8 @@ same). A "send again" is sent by the
 ordinary planner with the restored link, coalesced with any reminder then due;
 the page itself sends nothing. It says how many emailable Families an undecided
 invitation keeps from getting reminders, keeps a send listed once it is
-decided, and draws every outcome and refusal after the table, so nothing moves under the pointer. Cancel returns focus to the send's
+decided, and draws every outcome and refusal after the table, so nothing moves under the pointer. Opening a send's preview moves focus
+to its heading. Cancel returns focus to the send's
 button that opened the preview; after a confirm that settles the send that
 button is unavailable, so focus moves to the outcome, which takes the
 preview's place below the table, and a screen reader says it once
@@ -8088,7 +8092,8 @@ preview's place below the table, and a screen reader says it once
 refused step focus moves to the reason the same way. Closing a
 preview moves the table only as far as focus needs to show its target.
 With no hold for the current
-campaign it says so. During a review it redirects to the Restore review page,
+campaign it says so, and a step refused then still says why, its reason
+taking focus. During a review it redirects to the Restore review page,
 and a decision whose preview came from before a review began settles nothing.
 Holds of another campaign are not shown: they cannot be decided. The command
 line does not take these decisions (the guard admits only a browser

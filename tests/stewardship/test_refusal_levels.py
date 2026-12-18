@@ -689,6 +689,22 @@ def test_the_in_place_script_keeps_the_python_mapping():
     assert "drawRefusal(note, level, [line]);" in show
     assert '"notice notice-error"' not in show
     assert 'setAttribute("role", "alert")' not in show
+    # A warning's words are said in the page's live region, so its notice
+    # has no role: a second live region would say them again. A page script
+    # that says the reason itself claims the refusal by cancelling
+    # parishkit:refused, sent before the notice is in the page; the notice
+    # then has no role at either level and nothing else is said (#3360).
+    claim = show.index("const claimed = !key.dispatchEvent(")
+    assert "cancelable: true" in show[claim : show.index("}));", claim)]
+    assert claim < show.index("refusalNotes.set(key, note);")
+    assert (
+        'if (claimed || level === REFUSAL_WARNING) note.removeAttribute("role");'
+        in show
+    )
+    assert (
+        "if (!claimed && level === REFUSAL_WARNING) announce(line.textContent);" in show
+    )
+    assert show.count("announce(") == 1
 
 
 # What a dialog says when no refused answer gives a status (#3198), and the
@@ -721,9 +737,13 @@ def test_a_dialogs_refusal_takes_its_status_level():
     refuse = script_function("refuseConfirm")
     assert "drawRefusal(error, level, nodes);" in refuse
     # A drawn refusal's sentences and a warning's spoken copy follow the
-    # level too.
+    # level too. A warning is said in the dialog's own live region only, so
+    # neither its notice nor its lines has a role (UI-R-025, #3360).
     assert 'line.setAttribute("role", level.role);' in refuse
-    assert "if (level === REFUSAL_WARNING) sayInDialog(state, words);" in refuse
+    assert "const warning = level === REFUSAL_WARNING;" in refuse
+    assert 'if (drawn || warning) error.removeAttribute("role");' in refuse
+    assert "if (drawn && !warning) {" in refuse
+    assert "if (warning) sayInDialog(state, words);" in refuse
     assert "notice-error" not in refuse
     assert '"alert"' not in refuse
 

@@ -5,9 +5,11 @@ test_refusal_notices.py). The same refusal drawn in place, beside the
 control whose request was refused (ui-v1.js showRefusal), or in a region the
 server redraws with it (System health's Accept this change once, the
 restore review), takes the same level: an outage (503) or too many attempts
-(429) is the warning notice with the warning icon and role="status", its
-words also said in the page's live region; anything else is the error
-notice with the error icon and role="alert". Here: each level's class, role
+(429) is the warning notice with the warning icon, and anything else is
+the error notice with the error icon and role="alert". A warning drawn in a
+region has role="status"; one the script adds beside its control has no
+role, since its words are said in the page's live region and a role would
+say them a second time (#3360). Here: each level's class, role
 and icon, the icon beside the words, at 320 and 1366 px, light and dark,
 with nothing past the window and no axe violation; that the control does
 not move, the page is not reloaded and focus stays on the control; that a
@@ -27,6 +29,7 @@ from .restore_review_components import PAGE as RESTORE
 from .setup_live_components import LOAD_AGAIN
 from .system_health_components import ACCEPT_CHANGED, ACCEPT_PAGE
 from .test_admin_notices import open_page
+from .test_campaign_stepper import CHANGED_SPOKEN, SNAPSHOT_SPOKEN
 from .test_components import axe_violations
 from .test_export_resolve_in_place import LIVE
 from .test_in_place import MARK, MARKED
@@ -46,6 +49,10 @@ ERROR = ("danger", "alert", "i-error")
 # An error that takes focus has no role, since focus reads it (#3119).
 FOCUSED_ERROR = ("danger", None, "i-error")
 LEVELS = {503: WARNING, 429: WARNING, 409: ERROR, 400: ERROR, 403: ERROR}
+# A warning the script adds beside its control has no role: the page's live
+# region says its words, once (UI-R-025, #3360).
+SAID_WARNING = ("warning", None, "i-warning")
+BESIDE = LEVELS | {503: SAID_WARNING, 429: SAID_WARNING}
 # The typed error each status carries, as a view's JSON answer to a fetch.
 CODES = {
     503: "unavailable",
@@ -104,7 +111,8 @@ def test_an_in_place_refusal_is_drawn_at_its_status_level(
     """Integration settings' Test access (a classic page) refused in place:
     the notice at its status's level after the buttons, the button where it
     was, focus on it, no reload, nothing past the window, no axe violation.
-    A warning's words are said in the page's live region too."""
+    A warning's words are said in the page's live region and nowhere else;
+    an error's role="alert" says it, and no live region does (#3360)."""
     from playwright.sync_api import expect  # imported late: collection needs no browser
 
     problems = open_page(
@@ -116,17 +124,25 @@ def test_an_in_place_refusal_is_drawn_at_its_status_level(
     button = page.get_by_role("button", name="Test access", exact=True)
     button.scroll_into_view_if_needed()
     before = button.bounding_box()
+    page.evaluate(SNAPSHOT_SPOKEN)
     button.click()
     note = page.locator(NOTE)
     visible(note)
     expect(note).to_contain_text(WORDS[status])
-    assert drawn(page) == LEVELS[status]
+    assert drawn(page) == BESIDE[status]
     assert note.evaluate("node => node.previousElementSibling.matches('.actions')")
     assert button.bounding_box() == before
     focused(button)
     assert page.evaluate(MARKED) == "kept"
     if LEVELS[status] is WARNING:
         expect(page.locator(LIVE)).to_contain_text(WORDS[status])
+    # Past ui-v1.js's short announcement delay.
+    page.wait_for_timeout(300)
+    said = page.evaluate(CHANGED_SPOKEN)
+    if LEVELS[status] is WARNING:
+        assert len(said) == 1 and said[0].startswith(WORDS[status]), said
+    else:
+        assert said == []
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert axe_violations(page, axe_source) == []
     # The page's own refused POSTs are the test's; nothing else failed.
@@ -144,7 +160,7 @@ def test_a_later_refusal_replaces_the_notice_at_its_own_level(page, component_or
     button.click()
     note = page.locator(NOTE)
     expect(note).to_contain_text(WORDS[503])
-    assert drawn(page) == WARNING
+    assert drawn(page) == SAID_WARNING
     page.evaluate("document.querySelector('[data-in-place-refusal]').dataset.old = 1")
     button.click()
     expect(note).to_contain_text(WORDS[409])
@@ -172,7 +188,7 @@ def test_a_classic_in_place_notice_looks_as_a_converted_pages(
         levels.append(drawn(page))
         looks.append(read(page, f"main {NOTE}")["look"])
         page.unroute(component_origin + path)
-    assert levels == [LEVELS[status]] * 2
+    assert levels == [BESIDE[status]] * 2
     assert looks[0] == looks[1]
 
 

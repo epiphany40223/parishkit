@@ -158,9 +158,10 @@
   Either dialog ends with its refusal line (data-confirm-error, #3198): the
   family's refusal notice, drawn empty and hidden at the error level
   (web/refusal_levels.py) and filled by ui-v1.js (refuseConfirm) at the
-  level of the refused answer's status. A warning's words are also said in
-  the dialog's own polite live region before it (data-confirm-said), since
-  the page's is inert behind a modal dialog.
+  level of the refused answer's status. A warning's words are said in the
+  dialog's own polite live region before it (data-confirm-said), since the
+  page's is inert behind a modal dialog, and the notice then has no role,
+  so they are said once (UI-R-025, #3360).
 {% endcomment %}{% if review %}<dialog id="{{ dialog_id }}" class="confirm-dialog review-dialog" aria-labelledby="{{ dialog_id }}-title"{% if describedby %} aria-describedby="{{ describedby }}"{% endif %} data-review-dialog data-confirm-fallback="{{ fallback }}" data-review-return="{{ return_url|default:'' }}"{% if redraw_answer %} data-review-redraw="answer"{% elif redraw_body %} data-review-redraw="body"{% elif redraw_leave %} data-review-redraw="leave"{% endif %} data-review-outcome="{{ outcome_id }}" data-working="{% translate 'Applying…' %}" data-applied="{% translate 'Applied.' %}" data-applied-at="{% translate 'Applied at {time}.' %}">
 <h2 id="{{ dialog_id }}-title" tabindex="-1" data-review-title>{% if steps %}<span class="review-step" data-review-step hidden></span><span data-review-title-text>{{ title }}</span>{% else %}{{ title }}{% endif %}</h2>
 <div class="dialog-body" tabindex="0" role="region" aria-labelledby="{{ dialog_id }}-title" data-review-body></div>

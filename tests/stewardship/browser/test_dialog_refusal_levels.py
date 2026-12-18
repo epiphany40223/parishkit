@@ -5,28 +5,34 @@ an action was not done below their buttons (ui-v1.js refuseConfirm). That
 line is the family's refusal notice at the level the refused answer's status
 gives, as a refusal drawn as a page or beside a control is
 (test_refusal_notices.py, test_refusal_levels_in_place.py): an outage (503)
-or too many attempts (429) the warning notice with the warning icon and
-role="status", anything else the error notice with the error icon and
-role="alert". A message that comes without a refused answer has a level of
-its own: a server that could not be reached, and a change saved but not
-applied yet, are warnings; a status that can no longer be read and a change
-that did not apply are errors. A warning's words are also said in the
-dialog's own live region, since the page's is inert behind it. Here too: the
-buttons do not move, nothing passes the window, axe finds nothing, a classic
-page's dialog draws the notice as a converted page's does, and the
-signed-out refusal has its icon in a region and is one notice in a dialog.
-Which level each gets is test_refusal_levels.py's.
+or too many attempts (429) the warning notice with the warning icon,
+anything else the error notice with the error icon and role="alert". A
+message that comes without a refused answer has a level of its own: a server
+that could not be reached, and a change saved but not applied yet, are
+warnings; a status that can no longer be read and a change that did not
+apply are errors. A warning's words are said in the dialog's own live
+region, since the page's is inert behind it, and the notice then has no
+role, so they are said once (UI-R-025, #3360). Here too: the buttons do not
+move, nothing passes the window, axe finds nothing, a classic page's dialog
+draws the notice as a converted page's does, and the signed-out refusal has
+its icon in a region and is one notice in a dialog. Last, each refusal on
+the pages #3360 touched is said once, counting every live region. Which
+level each gets is test_refusal_levels.py's.
 """
 
 import json
 
 import pytest
 
+from .backup_test_components import PAGE as INTEGRATION
+from .conftest import NOW
 from .content_catalog_components import FAILED
 from .content_catalog_components import REFUSED as CATALOG
+from .family_test_components import SEND as FAMILY_TEST
 from .held_emails_components import SIGNED_OUT as HELD_SIGNED_OUT
 from .hosted_file_components import REFUSED as FILES
 from .restore_review_components import SIGNED_OUT as RESTORE_SIGNED_OUT
+from .setup_live_components import LOAD_AGAIN
 from .system_health_components import (
     ACCEPT_REFUSED,
     BACKUP_PAGE,
@@ -34,15 +40,19 @@ from .system_health_components import (
 )
 from .test_admin_notices import open_page
 from .test_components import axe_violations
+from .test_family_test_in_place import ADD_SECOND, search_one
 from .test_in_place import MARK, MARKED
 from .test_refusal_levels_in_place import (
     CODES,
     ERROR,
     FOCUSED_ERROR,
     LEVELS,
+    NOTE,
+    SAID_WARNING,
     WARNING,
     WORDS,
     drawn,
+    refuse,
 )
 from .test_refusal_notices import read
 from .test_review_dialog import fill_new, review
@@ -64,6 +74,26 @@ UNREVIEWED = (
     "The server could not be reached, so nothing was reviewed. Try again in a moment."
 )
 WAITING = "The change is saved but not applied yet, so the list is unchanged for now."
+
+
+# Every live region: a status, an alert or an aria-live element.
+LIVE = '[role="status"], [role="alert"], [aria-live]'
+# The live regions that hold ``words``, outside anything hidden.
+LIVE_HOLDING = f"""(words) => [...document.querySelectorAll('{LIVE}')]
+  .filter((node) => !node.closest('[hidden]') && node.textContent.includes(words))
+  .map((node) => node.textContent.trim())"""
+# Each live region's text now (empty while hidden), to compare with later.
+SNAPSHOT_LIVE = f"""() => {{
+  window.liveBefore = new Map([...document.querySelectorAll('{LIVE}')]
+    .map((node) => [node, node.closest('[hidden]') ? '' : node.textContent.trim()]));
+}}"""
+# The live regions, outside anything hidden, whose text is new since
+# SNAPSHOT_LIVE: what a screen reader says. Unlike CHANGED_SPOKEN, an alert
+# counts too.
+SAID_SINCE = f"""() => [...document.querySelectorAll('{LIVE}')]
+  .filter((node) => !node.closest('[hidden]') && node.textContent.trim()
+    && node.textContent.trim() !== window.liveBefore.get(node))
+  .map((node) => node.textContent.trim())"""
 
 
 def answer_posts(page, answer):
@@ -95,17 +125,23 @@ def ask(page, name):
 
 def check_line(page, level, words):
     """The open dialog's one refusal notice: at ``level`` with its icon
-    beside ``words``, said politely too when it is a warning."""
+    beside ``words``. A warning's words are said in the dialog's own live
+    region, so the notice, and every line in it, has no role; an error's
+    role="alert" is read by itself, and saying it again would repeat it.
+    Either way, one live region holds the words (UI-R-025, #3360)."""
     from playwright.sync_api import expect  # imported late: collection needs no browser
 
     line = page.locator(ERROR_LINE)
     expect(line).to_contain_text(words)
-    assert drawn(page, ERROR_LINE) == level
     if level is WARNING:
+        assert drawn(page, ERROR_LINE) == SAID_WARNING
+        assert line.locator("[role]").count() == 0
         expect(page.locator(SAID)).to_contain_text(words)
     else:
-        # Its role="alert" is read by itself; saying it again would repeat it.
+        assert drawn(page, ERROR_LINE) == level
         assert page.locator(SAID).text_content() == ""
+    holding = page.evaluate(LIVE_HOLDING, words)
+    assert len(holding) == 1, holding
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     return line
 
@@ -341,3 +377,65 @@ def test_a_signed_out_refusal_in_a_dialog_is_one_notice(
     visible(alert.get_by_role("link", name="Sign in again"))
     eventually(page, "document.querySelector('dialog[open]').matches(':modal')")
     assert axe_violations(page, axe_source) == []
+
+
+# The refusals on the pages #3360 touched, by where the refusal is shown.
+SAID_ONCE = [
+    ("test-access", 503),
+    ("test-access", 409),
+    ("load-again", 503),
+    ("dialog", 503),
+    ("dialog", 409),
+    ("family-test", 503),
+    ("family-test", 409),
+]
+
+
+@pytest.mark.parametrize(("where", "status"), SAID_ONCE)
+def test_each_refusal_is_said_once(page, component_origin, where, status):
+    """Each refusal's words are in exactly one live region that changed,
+    counting alerts too: a control's in-place refusal (Integration settings'
+    Test access, setup's Load again), a dialog's (Delete in Pages and
+    emails) and the Family test's refused Add, whose status line says the
+    reason, so its notice has no role at either level and the page's live
+    region says nothing (UI-R-025, #3360). Before, a warning was said twice
+    beside a control and in a dialog, and the refused Add two or three
+    times."""
+    from playwright.sync_api import expect  # imported late: collection needs no browser
+
+    if where == "family-test":
+        results, _field, shown = search_one(page, component_origin, FAMILY_TEST, 2)
+        # The search's own count is said before the snapshot.
+        expect(
+            page.locator(".find-family-pick [data-find-family-status]")
+        ).not_to_be_empty()
+        refuse(page, component_origin, FAMILY_TEST, [status])
+        press = results.get_by_role("button", name=ADD_SECOND)
+    elif where == "dialog":
+        open_page(page, component_origin, CATALOG, width=1366)
+        answer_posts(page, [status])
+        press = ask(page, "Delete Last call")
+        shown = page.locator(ERROR_LINE)
+    else:
+        path, name = {
+            "test-access": (INTEGRATION, "Test access"),
+            "load-again": (LOAD_AGAIN, "Load again"),
+        }[where]
+        # The setup page's times are the fixture clock's, as in
+        # test_refusal_levels_in_place.py.
+        page.clock.install(time=NOW)
+        open_page(page, component_origin, path, width=1366)
+        refuse(page, component_origin, path, [status])
+        press = page.get_by_role("button", name=name, exact=True)
+        shown = page.locator(f"main {NOTE}")
+    page.evaluate(SNAPSHOT_LIVE)
+    press.click()
+    expect(shown).to_contain_text(WORDS[status])
+    # Past ui-v1.js's short announcement delay and the status line's.
+    page.wait_for_timeout(300)
+    said = page.evaluate(SAID_SINCE)
+    assert len(said) == 1 and WORDS[status] in said[0], said
+    if where == "family-test":
+        note = page.locator(f"#family-test-chosen {NOTE}")
+        expect(note).to_contain_text(WORDS[status])
+        assert note.get_attribute("role") is None

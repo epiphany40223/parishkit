@@ -415,8 +415,17 @@ and the Admin sign-in refusals take the same levels:
   so one refusal reads at one level wherever it is drawn. A control's
   request refused in place (ui-v1.js `showRefusal`) is the family notice at
   the level of the answer's status, after the control as before; a
-  warning's words are also said in the page's polite live region, since a
-  `role="status"` added to the page is not read by itself. A region the
+  warning's words are said in the page's polite live region, since a
+  `role="status"` added to the page is not read by itself, and the warning
+  notice then has no role, so they are said once
+  ([#3360](https://github.com/epiphany40223/parishkit/issues/3360)). A dialog's
+  warning (`refuseConfirm`) is said the same way in the dialog's own live
+  region, its notice and lines with no role. Before drawing the notice,
+  `showRefusal` sends the form a cancelable `parishkit:refused` event; a
+  page script that says the reason in its own live region cancels it
+  (Try this email as real Families' Add a Family status line,
+  `find-family-v1.js`), and the notice then has no role at either level
+  and nothing else is said. A region the
   server redraws with its refusal in it (System health's Accept this
   change once and Clear the halt, Mail queue's Stop this send and Send to
   the rest, the restore review and Held emails) draws it through the shared
@@ -911,7 +920,21 @@ never scrolls to show it (Administrator, pk-local review of
   error summary, is no live region, and is the only thing said. Held emails
   and Restore review mark every refusal, so a reason is found the same way
   whatever became of the control
-  ([#3119](https://github.com/epiphany40223/parishkit/issues/3119)).
+  ([#3119](https://github.com/epiphany40223/parishkit/issues/3119)). A form
+  whose outcome line is drawn while focus returns to a control (Restore
+  review's find and confirm, which return it to "Check again…") names that
+  line (`data-in-place-message-from`) instead: the page's live region says
+  its words, and the line has no role, so the outcome is said once
+  ([#3360](https://github.com/epiphany40223/parishkit/issues/3360)). An
+  element marked `data-in-place-focus` can take focus: it is a control, or
+  has `tabindex="-1"` (a preview's heading), since otherwise focus falls to
+  the page's body. None is also a live region, since focus reads it; a
+  template scan checks both. As with Held emails' Confirm above, these
+  forms, whose answer moves focus to a heading or line that is then read,
+  are `data-in-place-spoken`: a held-email preview's opening forms (its
+  heading), Try this email as real Families' Send (its requested notice)
+  and the backup key's "I opened the newest backup" (its status line)
+  ([#3360](https://github.com/epiphany40223/parishkit/issues/3360)).
 - **Views the page script draws.** A view drawn by the page script from data
   the page already holds (from #1656, the
   [Campaign calendar](../admin-portal/spec.md#campaign-calendar)'s month

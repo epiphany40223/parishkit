@@ -8,6 +8,7 @@ routed by its action, as the view would answer it.
 
 import pytest
 
+from .keyboard import tab_to_next
 from .restore_review_components import (
     BLOCKED,
     CHANGED,
@@ -23,12 +24,15 @@ from .restore_review_components import (
     SUPERSEDED,
     TESTING,
 )
+from .test_campaign_stepper import CHANGED_SPOKEN, SNAPSHOT_SPOKEN
 from .waits import painted
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 REGION = "#restore-review"
+# The page's own live region (ui-v1.js announce).
+SAID = "main > div.visually-hidden[role=status]"
 AXE = """async () => (await axe.run(document, {
     runOnly: {type: 'tag', values: ['wcag2a','wcag2aa','wcag21aa','wcag22aa']}
 })).violations.map(({id,impact}) => ({id,impact}))"""
@@ -171,6 +175,95 @@ def test_find_settle_and_preview_release_in_place(page, component_origin):
     assert page.evaluate(
         "document.getElementById('restore-review').contains(document.activeElement)"
     )
+
+
+# Each preview's heading (held-email-groups.html draws three): the
+# preview, the button that opens it and the heading's name.
+PREVIEWS = {
+    "assume": (GROUP_PREVIEW, "Assume these were sent", "Assume 10 emails were sent"),
+    "resend": (RESEND_PREVIEW, "Send these again", "Send 40 emails again"),
+    "inert": (
+        INERT_PREVIEW,
+        "Send these again",
+        "Settle 3 held emails that would not be sent now",
+    ),
+}
+
+
+@pytest.mark.parametrize("size", [(1280, 900), (320, 640)])
+@pytest.mark.parametrize("preview", sorted(PREVIEWS))
+def test_opening_a_preview_focuses_its_heading(page, component_origin, preview, size):
+    """The preview's heading takes focus, so a keyboard or screen-reader user
+    goes on from the choice they opened, and Tab reaches its note next.
+
+    The heading could not take focus (no tabindex), so focus fell to the
+    page's body and the next Tab started again at the page's top (#3360,
+    UI-A-005). Focus reading the heading is the only announcement: the
+    page's live region says nothing (data-in-place-spoken, #3117).
+    """
+    answer, opens, name = PREVIEWS[preview]
+    page.set_viewport_size(dict(zip(("width", "height"), size, strict=True)))
+    # The answer is the view's to whichever send's button was pressed.
+    _routed(page, component_origin, {"group-preview": (200, answer)}, start=REVIEWING)
+    page.goto(component_origin + PAGE)
+    kept = _not_reloaded(page)
+    region = page.locator(REGION)
+    region.get_by_role("button", name=opens, exact=True).first.click()
+    heading = region.get_by_role("heading", name=name)
+    expect(heading).to_be_focused()
+    expect(heading).to_be_in_viewport()
+    # Past ui-v1.js's short announcement delay.
+    page.wait_for_timeout(300)
+    assert page.locator(SAID).text_content() == ""
+    tab_to_next(page)
+    expect(region.get_by_label("Why (kept in the System logs)")).to_be_focused()
+    assert kept()
+
+
+@pytest.mark.parametrize("size", [(1280, 900), (320, 640)])
+@pytest.mark.parametrize("step", ["find", "settle"])
+def test_an_outcome_is_said_once(page, component_origin, step, size):
+    """After Find and after a confirm, focus is on "Check again…" and the
+    page's live region says the outcome line's words, the only words said:
+    the line itself is no live region (#3360, UI-R-010). Before, the line
+    was a status too, so two live regions spoke at once."""
+    page.set_viewport_size(dict(zip(("width", "height"), size, strict=True)))
+    answers = {"list": (200, LISTED), "group-preview": (200, GROUP_PREVIEW)}
+    answers["group-confirm"] = (200, SETTLED)
+    _routed(
+        page, component_origin, answers, start=REVIEWING if step == "settle" else None
+    )
+    page.goto(component_origin + PAGE)
+    kept = _not_reloaded(page)
+    region = page.locator(REGION)
+    if step == "find":
+        control = region.get_by_role(
+            "button", name="Find emails that may have gone out"
+        )
+        words = "Found 52 more emails that may have gone out."
+    else:
+        region.get_by_role(
+            "button", name="Assume these were sent", exact=True
+        ).first.click()
+        # The preview is open, its heading focused, before the note is typed.
+        heading = region.get_by_role("heading", name="Assume 10 emails were sent")
+        expect(heading).to_be_focused()
+        region.get_by_label("Why (kept in the System logs)").fill("In the log.")
+        control = region.get_by_role("button", name="Confirm: assume sent")
+        words = "12 held emails settled."
+    expect(control).to_be_enabled()
+    page.evaluate(SNAPSHOT_SPOKEN)
+    control.click()
+    expect(region.get_by_text(words, exact=True)).to_be_visible()
+    expect(
+        region.get_by_role(
+            "button", name="Check again for emails that may have gone out"
+        )
+    ).to_be_focused()
+    # Past ui-v1.js's short announcement delay.
+    page.wait_for_timeout(300)
+    assert page.evaluate(CHANGED_SPOKEN) == [words]
+    assert kept()
 
 
 def test_a_note_is_required_before_settling(page, component_origin):

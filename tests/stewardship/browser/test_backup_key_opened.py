@@ -5,7 +5,8 @@ the newest backup with the kept private key". It acts in place on that pane
 (UX conventions, "In-place controls"): the confirmation posts the newest
 backup the page showed, the pane is drawn again without the button and its
 status line, which takes focus, says what was recorded, with no reload
-and no jump to the top. The page
+and no jump to the top. Focus reading it is the only announcement: the line
+is no live region and no other says it (UI-R-025, #3360). The page
 fits 320 px and passes axe. Pages and answers are
 ``integration_dialog_components``'.
 """
@@ -27,6 +28,11 @@ pytestmark = pytest.mark.parametrize(
 )
 LABEL = "I opened the newest backup with the kept private key"
 STATUS = "#backup-key-opened-status"
+# The live regions (statuses, alerts, aria-live) whose text holds ``words``.
+SAYING = """(words) => [...document.querySelectorAll(
+    '[role="status"], [role="alert"], [aria-live]')]
+  .filter((node) => node.textContent.includes(words))
+  .map((node) => node.textContent.trim())"""
 
 
 def opened(page, origin, width=1280):
@@ -73,6 +79,11 @@ def test_the_confirmation_acts_in_place(page, component_origin, width):
     assert NEW_FINGERPRINT in page.locator(STATUS).inner_text()
     # The status line takes focus, so focus never falls back to the pane.
     eventually(page, "document.activeElement?.id === 'backup-key-opened-status'")
+    # Focus reads it, so it is no live region, and past ui-v1.js's short
+    # announcement delay no live region says it either.
+    assert page.locator(STATUS).get_attribute("role") is None
+    page.wait_for_timeout(300)
+    assert page.evaluate(SAYING, "Recorded") == []
     assert page.get_by_role("button", name=LABEL).count() == 0
     assert len(bodies) == 1 and f"backup={NEWEST_BACKUP}" in bodies[0]
     assert page.evaluate(MARKED) == "kept"

@@ -56,6 +56,11 @@ pytestmark = pytest.mark.parametrize(
 OUTAGE = "This was not done: the server can't do it right now. Try again in a moment."
 VIEWPORT = {"width": 1280, "height": 720}
 FOCUSED = "selector => document.activeElement === document.querySelector(selector)"
+# The live regions (statuses, alerts, aria-live) whose text holds ``words``.
+SAYING = """(words) => [...document.querySelectorAll(
+    '[role="status"], [role="alert"], [aria-live]')]
+  .filter((node) => node.textContent.includes(words))
+  .map((node) => node.textContent.trim())"""
 ADD_FIRST = "Add Example 1, Anna and Ben"
 ADD_SECOND = "Add Example 2, Anna and Ben"
 # Where the controls the reader uses sit, to show a check moves none of them.
@@ -527,9 +532,10 @@ def test_send_is_unavailable_with_its_reason(page, component_origin):
 def test_send_follows_its_redirect_in_place(page, component_origin):
     """Send posts once (a double click included), follows the redirect back
     to the page and swaps in Open and try: no reload, the requested notice
-    focused and read out, each test by name with its status, the Next panel
-    and Try more Families. The step indicator is outside the regions, so
-    only a reload would change it."""
+    focused, which reads it, and said by no live region (it has no role and
+    Send's form is data-in-place-spoken; UI-R-025, #3117, #3360), each test
+    by name with its status, the Next panel and Try more Families. The step
+    indicator is outside the regions, so only a reload would change it."""
     page.set_viewport_size(VIEWPORT)
     page.goto(component_origin + SEND)
     page.evaluate(MARK)
@@ -541,8 +547,12 @@ def test_send_follows_its_redirect_in_place(page, component_origin):
         f"4 test emails requested for {RECIPIENT}. Their progress updates below "
         "by itself."
     )
-    has_text(page.locator("div.visually-hidden[role=status]"), notice)
     eventually(page, FOCUSED, arg="#family-test-sent")
+    has_text(page.locator("#family-test-sent"), notice)
+    assert page.locator("#family-test-sent").get_attribute("role") is None
+    # Past ui-v1.js's short announcement delay: no live region says it.
+    page.wait_for_timeout(300)
+    assert page.evaluate(SAYING, notice) == []
     hidden(page.get_by_role("heading", name="Choose Families"))
     tests = page.locator("#family-tests")
     visible(tests.get_by_role("heading", name="Test emails"))

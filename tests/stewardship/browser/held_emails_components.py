@@ -34,6 +34,9 @@ INVALID = "/held-emails-invalid"
 BLOCKED = "/held-emails-blocked"
 # No restore held anything for the current campaign.
 NONE = "/held-emails-none"
+# A step refused once no send is left to list (its send gone): the page
+# still says why (#3360).
+NONE_REFUSED = "/held-emails-none-refused"
 
 INVITATION = UUID(int=757)
 REMINDER = UUID(int=758)
@@ -102,4 +105,5 @@ def components(context, admin):
         INVALID: page(held, 10, refused="invalid"),
         BLOCKED: page(blocked, 2),
         NONE: page(()),
+        NONE_REFUSED: page((), refused="invalid"),
     }

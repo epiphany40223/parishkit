@@ -17,6 +17,8 @@
   above them, and the blocked-reminders line keeps two lines (it wraps on a
   phone) whether or not it has text, so nothing moves under the pointer (ui-conventions: no layout
   shift). Sends stay listed once decided, so a row never disappears.
+  The outcome is drawn when no send is listed too, so a step refused then
+  (its send gone) still draws its reason, which takes focus (#3360).
   A converted page (#2770, A5m of #2420): the family look on
   admin-page.html, its layout in stewardship-mail.css; the shared table
   and outcome keep their markup (stewardship-parts.css).
@@ -25,7 +27,6 @@
 {% if not held.groups %}<p data-held-none>{% translate "No held emails. A restore holds emails only while its review is open; none is held for this campaign." %}</p>
 {% else %}<p class="reserve-lines-wrap" data-held-summary>{% if held.reminders_blocked %}<strong>{% blocktranslate count n=held.reminders_blocked trimmed %}{{ n }} Family gets no reminders until its held invitation is decided.{% plural %}{{ n }} Families get no reminders until their held invitations are decided.{% endblocktranslate %}</strong>{% elif not held.undecided %}{% translate "Every held email is decided." %}{% endif %}</p>
 {% include 'stewardship/components/held-email-groups.html' with groups=held.groups after_release=True restore_id=held.restore_id region_id="held-emails" %}
-{% include "stewardship/components/restore-review-outcome.html" with after_release=True %}
-{% endif %}
+{% endif %}{% include "stewardship/components/restore-review-outcome.html" with after_release=True %}
 </section>
 {% endblock %}
