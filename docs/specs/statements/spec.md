@@ -179,9 +179,9 @@ they may run on a developer's machine.
   call stopped at its limit is reported on standard error, and the build
   fails; there is no persistent log to write it to. In the build, the CI
   job's log keeps it; the app's only call is the opener, and a failure to
-  open a result is not worth a log of its own. *Awaiting the
-  Administrator's decision
-  ([#3414](https://github.com/epiphany40223/parishkit/issues/3414)).*
+  open a result is not worth a log of its own. The Administrator
+  approved this on 2026-12-18
+  ([#3414](https://github.com/epiphany40223/parishkit/issues/3414)).
 - **Its own Python.** The apps are built with Python 3.14, not the 3.15 of
   ParishKit's images: on 3.15, cryptography (which pdfplumber uses)
   installs a wheel that needs a DLL PyInstaller does not bundle, so the
