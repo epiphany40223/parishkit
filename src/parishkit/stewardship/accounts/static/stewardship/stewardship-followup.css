@@ -1,0 +1,99 @@
+/*
+ * The Parish data group's Ministry follow-up pages on the converted Admin
+ * base, in the family look (#3072, A6 of #2420): a Ministry request's own
+ * page (ministry-followup.html), which Ministry leaders and Staff use, and
+ * its refusal page (ministry-followup-error.html).
+ *
+ * Each page wraps its content in .followup-page, and every rule here is
+ * held to it, so nothing reaches another converted page. The request, its
+ * contact details, the follow-up form and its history are family panels,
+ * one column a step apart; the notices are the family's, with their icons.
+ * The form keeps its compact layout (#1014): short fields share a
+ * .field-row on a wide screen and stack on a phone, fields that do not
+ * apply stay in place greyed, a field's tip floats below it, and the
+ * reserved lines (a field's error line, the contact time's reading and the
+ * future-time message's line) keep their room, so editing the form moves
+ * nothing (UI-R-011, UI-R-014). The shared partials (the label row, the
+ * toggletip, the error lines, the time reading, the roster tick's toggle and
+ * its confirmation dialog, the Edited chip, the contact lines, the Testing
+ * answers notice) are stewardship-parts.css's. Behaviour stays in ui-v1.js,
+ * through data attributes. Linked from these pages' head blocks only;
+ * tokens only (test_converted_pages.py). Specification:
+ * docs/specs/stewardship/ui/spec.md, "Which pages this governs".
+ */
+
+/* ---- The page ------------------------------------------------------------ */
+
+/* The page's parts, and the request region's, a step apart as one column:
+   a gap, so a part that is not drawn (a notice, the form of a decided
+   request) leaves no space, and a paragraph's own margin adds none. Only
+   the page's own notices (Testing, edits unavailable) drop the family's
+   step between two notices, as the gap spaces them; two notices inside
+   the request panel keep it. */
+.followup-page, .followup-page > #followup-item { display: flex; flex-direction: column; gap: var(--s4); }
+.followup-page > p { margin: 0; }
+.followup-page > .notice + .notice { margin: 0; }
+
+/* ---- The request and its contact details --------------------------------- */
+
+/* A panel's lines a small step apart: its notices, status lines and the
+   roster tick's line and toggle. */
+.followup-page .panel-body > * + * { margin-top: var(--s2); }
+.followup-page .panel-body > :is(p, div) { margin-bottom: 0; }
+.followup-page #followup-roster > :is(p, form) { margin: 0; }
+.followup-page #followup-roster > * + * { margin-top: var(--s2); }
+/* The contact details: each term beside its value, one pair to a row; a
+   long email address breaks rather than widening the page at 320 px. A
+   line above the list (the Testing line, a proposed Member's or "No email
+   or phone given") stands the panel's small step above it. */
+.followup-page #followup-contact dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; font-size: var(--text-md); }
+.followup-page #followup-contact * + dl { margin-top: var(--s2); }
+.followup-page #followup-contact dt { color: var(--text-muted); }
+.followup-page #followup-contact dd { margin: 0; overflow-wrap: anywhere; }
+/* On a phone a term stands over its value. */
+@media (max-width: 40rem) {
+  .followup-page #followup-contact dl { grid-template-columns: minmax(0, 1fr); row-gap: 0; }
+  .followup-page #followup-contact dd + dt { margin-top: var(--s2); }
+}
+
+/* ---- The follow-up form -------------------------------------------------- */
+
+/* Its two fieldsets are parts of the panel's body, the second after a
+   rule; each legend is the part's heading, as wide as its fieldset, so a
+   notes box spans the same width. */
+.followup-page #followup-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.followup-page #followup-form fieldset + fieldset { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.followup-page #followup-form legend { float: left; width: 100%; margin: 0 0 var(--s2); padding: 0; font-size: var(--text-base); }
+.followup-page #followup-form legend ~ * { clear: both; }
+/* A fieldset's help line runs its fieldset's width, as the legend, the
+   notes box and the footer's help lines do, rather than the family's
+   60ch cap. */
+.followup-page #followup-form fieldset > .help { max-width: none; margin: 0 0 var(--s2); }
+/* Short fields side by side (#1014): aligned at the top, since the time
+   keeps its reading line under its box; every label takes the height of a
+   label with an "i" button, so the boxes line up; and each field holds its
+   floating tip. A date is narrower; the time is wide enough for its
+   reading ("Reads as 9:30 AM EDT") on one line. On a phone each field
+   takes its own row. */
+.followup-page .field-row { display: flex; flex-wrap: wrap; align-items: start; gap: var(--s2) var(--s4); margin: var(--s3) 0; }
+.followup-page .field-row > div { position: relative; flex: 0 1 16rem; min-width: 12rem; }
+.followup-page .field-row > div.short { flex-basis: 12rem; }
+.followup-page .field-row > div.field-time { flex-basis: 14rem; }
+.followup-page .field-row > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.75rem; margin: 0 0 var(--s1); }
+.followup-page .field-row > div > .label-row > label { margin: 0; }
+@media (max-width: 40rem) { .followup-page .field-row > div { flex-basis: 100%; } }
+/* The notes boxes take the height their rows give and their fieldset's
+   whole width, as its legend does. */
+.followup-page textarea.compact { min-height: 0; max-width: none; }
+/* The footer: the buttons, then their help lines, one under another. */
+.followup-page .followup-save { flex-direction: column; align-items: stretch; gap: var(--s2); }
+.followup-page .followup-save > .help { max-width: none; margin: 0; }
+
+/* ---- The history --------------------------------------------------------- */
+
+/* Each edit after a rule, its heading the size of body text. */
+.followup-page #followup-history section + section { margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
+.followup-page #followup-history h3 { margin: 0 0 var(--s1); font-size: var(--text-base); }
+.followup-page #followup-history section > :is(p, div) { margin: 0 0 var(--s1); }
+/* Newer history and Older history, a step apart. */
+.followup-page #followup-history nav { display: flex; flex-wrap: wrap; gap: var(--s4); }

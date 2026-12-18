@@ -1,8 +1,9 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}{# The refusal is one family notice at its status's level (#3100). #}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}{# A converted page (#3072): its heading on the base's heading line, with the base's Help control; the refusal is one family notice at its status's level (#3100). #}
 {% block title %}{% blocktranslate with page=page_name %}{{ page }} unavailable{% endblocktranslate %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-followup.css' %}">{% endblock %}
+{% block heading %}{% blocktranslate with page=page_name %}{{ page }} unavailable{% endblocktranslate %}{% endblock %}
 {% block content %}
-<h1>{% blocktranslate with page=page_name %}{{ page }} unavailable{% endblocktranslate %}</h1>{% include "stewardship/help-control.html" %}
-{% if status == 409 %}{% translate "This request changed. Nothing was saved. Reload and review its latest status before trying again." as message %}{% elif status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% elif link %}{% translate "This link isn't valid any more." as message %}{% else %}{% translate "This form could not be read. Nothing was saved." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}
+<div class="followup-page">{% if status == 409 %}{% translate "This request changed. Nothing was saved. Reload and review its latest status before trying again." as message %}{% elif status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% elif link %}{% translate "This link isn't valid any more." as message %}{% else %}{% translate "This form could not be read. Nothing was saved." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}
 {% if request_id and not link %}<p><a href="{% url 'admin:ministry_followup_item' request_id %}">{% translate "Reload this request" %}</a></p>{% endif %}
-<p><a href="{% url 'admin:ministry_report' %}">{% blocktranslate with page=page_name %}Return to {{ page }}{% endblocktranslate %}</a></p>
+<p><a href="{% url 'admin:ministry_report' %}">{% blocktranslate with page=page_name %}Return to {{ page }}{% endblocktranslate %}</a></p></div>
 {% endblock %}

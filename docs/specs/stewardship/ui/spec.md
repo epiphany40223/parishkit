@@ -130,6 +130,35 @@ decides by a page's base template:
   with the chosen tab in the address. Its tables scroll inside their own
   region, and a name or address cut short shows whole on hover
   ([UI-R-030](../../ui-conventions/spec.md#tables)).
+- **A Ministry request's page keeps its compact form.** On the converted
+  base, a Ministry request's own page and its refusal page
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)), which
+  Ministry leaders and Staff both use, draw the request, its contact
+  details, the follow-up form and its history as family panels, and every
+  notice as a family notice with its icon; the refusal page is one family
+  notice at its
+  [refusal level](../../ui-conventions/spec.md#buttons-and-status)
+  (UI-R-025). The form keeps its compact layout: short fields side by side
+  on a wide screen and one under another on a phone, fields that do not
+  apply in place and greyed with their reason in a tip
+  ([UI-R-014](../../ui-conventions/spec.md#controls-and-saving)), and every
+  reserved line (a field's error, the contact time's reading and the
+  future-time message), so editing it moves nothing
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Save,
+  Save and next, the roster tick and the history's pager still act in
+  place ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving)),
+  and what each reader sees is still the server's: a leader sees only
+  their Ministries' requests, and never the roster tick.
+- **Data to fix in ParishSoft's sections are panels.** On the converted
+  base, Data to fix in ParishSoft
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)) draws
+  each [section](../admin-portal/spec.md#data-to-fix-sections) as a family
+  panel, its name in the header, in the sections' fixed order: two side
+  by side where they fit, one under another on a phone. The data line and
+  the panels are still one live region that updates itself
+  ([UI-R-012](../../ui-conventions/spec.md#controls-and-saving)), and a
+  section that cannot count keeps its panel, with its Open link greyed
+  and its reason ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
 - **The schedule pages keep Stewardship's date and time entry.** On the
   converted base, Dates and mail schedules, New and Edit scheduled email,
   the date-change review and the Campaign calendar

@@ -930,23 +930,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
 .filter-bar.timeline-filters > div.fit { flex: 1 1 12rem; }
 .filter-bar.timeline-filters > div.fit > select { width: 100%; }
 .filter-bar button { margin: 0; }
-/* Short form fields side by side (the Ministry follow-up request, #1014).
-   Unlike a filter bar the fields align at the top, since a time field keeps
-   a reading line under its box; every label takes the height of a label
-   with an "i" button, so the boxes line up; and a field's tip floats below
-   its field, so opening it moves nothing. A .short field (a date) is
-   narrower. At phone width each field takes its own row: one column. A
-   textarea marked .compact takes the height its rows give rather than the
-   theme's tall minimum, and its field's whole width (its form's 60rem cap
-   bounds it), as its fieldset's legend does (#1014). */
-.field-row { display: flex; flex-wrap: wrap; align-items: start; gap: .5rem 1rem; margin-block: .75rem; }
-.field-row > div { position: relative; flex: 0 1 16rem; min-width: 12rem; }
-.field-row > div.short { flex-basis: 12rem; }
-/* Wide enough for a time's reading ("Reads as 9:30 AM EDT") on one line. */
-.field-row > div.field-time { flex-basis: 14rem; }
-.field-row > div > label, .field-row > div > .label-row { display: flex; align-items: center; min-height: 1.75rem; margin: 0 0 .25rem; }
-@media (max-width: 40rem) { .field-row > div { flex-basis: 100%; } }
-textarea.compact { min-height: 0; max-width: none; }
 
 /* Progress */
 progress { width: 100%; height: .85rem; appearance: none; border: 0; border-radius: 999px; background: var(--progress-track); color: var(--accent); accent-color: var(--accent); overflow: hidden; }
@@ -1350,19 +1333,6 @@ fieldset:is(.editor-mode, .choice-pair) > legend { float: none; width: auto; mar
    controls unsent while Advanced is shown; it draws no box of its own. */
 fieldset.editor-mode-panel { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
 
-/* A .field-row input (the follow-up contact Date and Time, #1014), when
-   invalid, keeps its size: the second pixel of its error border is drawn
-   as a shadow, so marking it moves nothing (#736). It is taller than its
-   minimum height, so a thicker border would grow it. The ParishSoft
-   refresh schedule editor's rows, which shared this rule, are drawn by
-   stewardship-integrations.css since their page converted (#3074). */
-.field-row input[aria-invalid=true] { border-width: 1px; box-shadow: inset 0 0 0 1px var(--error-border); }
-.field-row input[aria-invalid=true]:focus { box-shadow: inset 0 0 0 1px var(--error-border), 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
-/* Forced colors draw no shadow: an outline inside the border marks it,
-   except under keyboard focus, where the global 3px focus ring shows. */
-@media (forced-colors: active) {
-  .field-row input[aria-invalid=true]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
-}
 /* The Users pages' own rules moved to stewardship-users.css when they
    converted (#3073). */
 /* A previewed file field's refusal is marked inside its border, not with a

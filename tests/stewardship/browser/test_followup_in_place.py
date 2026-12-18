@@ -147,7 +147,9 @@ def test_followup_save_without_a_usable_save_focuses_the_heading(
     else:
         assert page.locator(FOLLOWUP_SAVE).is_disabled()
     assert page.evaluate(MARKED) == "kept"
-    heading = "#followup-item > h2:first-of-type"
+    # The request's heading, the region's first (in its panel's header since
+    # the page converted, #3072).
+    heading = "#followup-request-heading"
     assert page.evaluate(
         "selector => document.activeElement === document.querySelector(selector)",
         heading,
@@ -549,7 +551,11 @@ def test_server_only_error_clears_when_its_field_is_edited(page, component_origi
         outcome.get_attribute("aria-describedby")
         == "followup-outcome-tip followup-outcome-error"
     )
-    assert outcome.evaluate("node => getComputedStyle(node).borderTopWidth") == "2px"
+    # The family's refused mark (UI-A-006, #3072): the error edge doubled by
+    # an inset shadow, so the box keeps its size.
+    assert "0px 0px 0px 1px inset" in outcome.evaluate(
+        "node => getComputedStyle(node).boxShadow"
+    )
     outcome.select_option("joined")
     assert outcome.get_attribute("aria-invalid") == "false"
     assert outcome.get_attribute("aria-describedby") == "followup-outcome-tip"

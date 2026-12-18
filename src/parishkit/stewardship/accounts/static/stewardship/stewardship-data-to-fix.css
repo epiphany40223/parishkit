@@ -1,0 +1,29 @@
+/*
+ * The Parish data group's Data to fix in ParishSoft page on the converted
+ * Admin base, in the family look (#3072, A6 of #2420), with its counts
+ * region (data-to-fix-status.html, which only this page and the status
+ * fragment its poll reads draw).
+ *
+ * The page wraps the region in .data-to-fix-page, and every rule here is
+ * held to it, so nothing reaches another converted page. The region's data
+ * line spans the page; each section is a family panel, its name in the
+ * header, then its count, its Fix line and its Open link. The panels stand
+ * side by side where the page is wide enough for two, in the sections'
+ * fixed order, and one under another on a phone. The greyed Open link and
+ * its reason are the shared disabled control's, drawn by
+ * stewardship-parts.css. The region is redrawn in place by
+ * live-status-v1.js, through data attributes. Linked from this page's head
+ * block only; tokens only (test_converted_pages.py). Specification:
+ * docs/specs/stewardship/ui/spec.md, "Which pages this governs".
+ */
+
+/* ---- The counts region --------------------------------------------------- */
+
+/* The data line across the page, then the section panels, a step apart in
+   as many columns of at least 24rem as fit (one at 320 px). */
+.data-to-fix-page [data-live-status="data-to-fix"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: var(--s4); }
+.data-to-fix-page #data-to-fix-data { grid-column: 1 / -1; margin: 0; max-width: none; }
+/* A section's lines a small step apart: its count, its Fix line and its
+   Open link. */
+.data-to-fix-page .data-to-fix-section .panel-body > p { margin: 0; }
+.data-to-fix-page .data-to-fix-section .panel-body > p + p { margin-top: var(--s2); }
