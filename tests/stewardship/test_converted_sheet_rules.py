@@ -130,7 +130,6 @@ CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
-FOOTER = "step 5: a form page's footer row, the one primary at its end"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
@@ -243,12 +242,6 @@ PAGE_SHEET_REPEATS = {
 # Page rules whose declarations are another rule's under another selector
 # (see declaration_copies()). Rule key -> reason, per sheet.
 DECLARATION_COPIES = {
-    "stewardship-campaign.css": {
-        ".campaign-save > p:first-child": FOOTER,
-    },
-    "stewardship-content.css": {
-        ".content-page .content-preview > p:first-child": FOOTER,
-    },
     "stewardship-go-live.css": {
         ".go-live-page .go-live-counts > summary": CHEVRON,
         ".go-live-page .go-live-counts > summary::before": CHEVRON,
@@ -257,9 +250,6 @@ DECLARATION_COPIES = {
         ".mail-page details:is([data-keep-open], .copy-email) > summary::before": (
             CHEVRON
         ),
-    },
-    "stewardship-options.css": {
-        ".options-save > p:first-child": FOOTER,
     },
     "stewardship-overview.css": {
         ".link-card > a:first-child, .link-card-off": LINK_CARDS,
@@ -875,6 +865,48 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
         )
         == []
     )
+
+
+# Shared components written with fewer than SAME_DECLARATIONS declarations,
+# which declaration_copies() cannot tell from a chance match, so each is
+# named: the shared sheet's rule for each key, and no page rule with the
+# same declarations (#2804 step 5). The settings form's footer row
+# (.form-footer) was written once per Campaign setup page sheet until then.
+# Its rule for the footer's lines (max-width: none; margin: 0) is left out:
+# other footers' help lines take the same two declarations by chance.
+SMALL_COMPONENTS = (".form-footer", ".form-footer > p:first-child")
+
+
+def small_component_copies(shared, sheets):
+    """The page sheets' rules whose declarations are exactly those of a
+    SMALL_COMPONENTS rule of the shared sheet, as (sheet, key) pairs."""
+    wanted = {
+        frozenset(declarations)
+        for key, declarations in rules(shared)
+        if key in SMALL_COMPONENTS
+    }
+    return sorted(
+        (sheet, key)
+        for sheet, css in sheets.items()
+        for key, declarations in rules(css)
+        if frozenset(declarations) in wanted
+    )
+
+
+def test_no_page_rule_repeats_a_small_shared_component():
+    """The shared sheet draws the settings form's footer row, and no page
+    sheet writes its declarations again under another selector (#2804)."""
+    assert sorted({key for key, _ in rules(SHARED)} & set(SMALL_COMPONENTS)) == sorted(
+        SMALL_COMPONENTS
+    )
+    assert small_component_copies(SHARED, PAGE_CSS) == []
+    # Mutation check: the old page copy is found, a rule sharing only some
+    # of the declarations is not.
+    footer = dict(rules(SHARED))[".form-footer"]
+    body = "; ".join(f"{name}: {value}" for name, value in footer)
+    found = small_component_copies(SHARED, {"a.css": f".campaign-save {{ {body} }}"})
+    assert found == [("a.css", ".campaign-save")]
+    assert small_component_copies(SHARED, {"a.css": ".x { text-align: end }"}) == []
 
 
 # The refused marks stewardship-parts.css draws (#2944), each a key as

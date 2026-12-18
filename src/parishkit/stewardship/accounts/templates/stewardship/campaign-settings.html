@@ -65,7 +65,7 @@ in every campaign state (navigation rule 1).
 {% csrf_token %}{% if wizard.direct %}<input type="hidden" name="action" value="save"><input type="hidden" name="request_key" value="{{ wizard.save_key }}">{% else %}<input type="hidden" name="action" value="preview">{% endif %}
 <div class="panel-body">{% include 'stewardship/campaign-fields.html' %}
 {% if wizard.direct %}<p class="help" id="settings-complete-hint" data-complete-hint hidden></p>{% endif %}</div>
-{% if not wizard.direct %}{% if open %}{% translate "Change a setting to save it." as unchanged_hint %}{% else %}{% translate "Nothing on this page can change now; each greyed-out setting's i button says why." as unchanged_hint %}{% endif %}<div class="panel-footer campaign-save"><p>{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="settings-complete-hint" hint=unchanged_hint label=save_label %}</p><p class="help" id="settings-complete-hint" data-complete-hint hidden></p></div>{% endif %}
+{% if not wizard.direct %}{% if open %}{% translate "Change a setting to save it." as unchanged_hint %}{% else %}{% translate "Nothing on this page can change now; each greyed-out setting's i button says why." as unchanged_hint %}{% endif %}<div class="panel-footer form-footer"><p>{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="settings-complete-hint" hint=unchanged_hint label=save_label %}</p><p class="help" id="settings-complete-hint" data-complete-hint hidden></p></div>{% endif %}
 </form>{% endwith %}
 {% if work %}{% include 'stewardship/campaign-work-status.html' %}{% endif %}
 </div>

@@ -8,8 +8,8 @@
  * are family panels and their notices family notices. The editor's fields
  * are Django field groups whose markup the review and refusal machinery
  * shares, so this sheet lays them out as family fields instead of renaming
- * them: a checkbox beside its label, the content boxes the panel's width,
- * Preview changes at the footer's end with its reason beside it. Send to
+ * them: a checkbox beside its label, the content boxes the panel's width
+ * (Preview changes' footer is the shared .form-footer). Send to
  * chosen Families keeps every reserved line (the Add status under Find a
  * Family to add, the Check hint), so nothing moves (UI-R-011). The shared
  * partials these pages draw (the HTML content editor, the email sample, the
@@ -75,12 +75,6 @@
 .content-page .content-form .panel-body > div:has(> input[type=checkbox]) > label { grid-column: 2; grid-row: 1; margin: 0; }
 .content-page .content-form .panel-body > div:has(> input[type=checkbox]) > :not(input, label) { grid-column: 2; }
 .content-page .content-form .panel-body > div:has(> input[type=checkbox]) > .helptext { margin: var(--s1) 0 0; }
-/* Preview changes at the footer's end, as a step's primary is, its
-   unavailable reason beside it; baseline-aligned, so the reason never
-   moves the button, and the complete gate's hint under them. */
-.content-page .content-preview { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
-.content-page .content-preview :is(p, .help) { max-width: none; margin: 0; }
-.content-page .content-preview > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
 
 /* What acts on the whole text, after the form: Reset to the default text, and
    Delete this email or Remove this page's text with its reason while it
