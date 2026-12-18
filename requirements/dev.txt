@@ -25,7 +25,9 @@ cffi==2.1.1 ; platform_python_implementation != 'PyPy'
     #   cryptography
     #   pynacl
 charset-normalizer==3.5.1
-    # via requests
+    # via
+    #   pdfminer-six
+    #   requests
 click==8.5.0
     # via
     #   celery
@@ -52,6 +54,7 @@ cryptography==50.0.1
     # via
     #   parishkit (pyproject.toml)
     #   google-auth
+    #   pdfminer-six
     #   pyjwt
 cycler==0.12.1
     # via matplotlib
@@ -124,12 +127,17 @@ packaging==26.3
     #   kombu
     #   matplotlib
     #   pytest
+pdfminer-six==20260107
+    # via pdfplumber
+pdfplumber==0.11.11
+    # via parishkit (pyproject.toml)
 phonenumbers==9.0.39
     # via parishkit (pyproject.toml)
 pillow==13.0.0
     # via
     #   parishkit (pyproject.toml)
     #   matplotlib
+    #   pdfplumber
 pluggy==1.6.0
     # via
     #   pytest
@@ -179,6 +187,10 @@ pyparsing==3.3.2
     # via
     #   httplib2
     #   matplotlib
+pypdf==7.4.1
+    # via parishkit (pyproject.toml)
+pypdfium2==5.15.2
+    # via pdfplumber
 pyproject-hooks==1.2.0
     # via build
 pytest==9.1.1

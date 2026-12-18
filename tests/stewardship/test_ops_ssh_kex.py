@@ -304,11 +304,14 @@ def test_the_scan_accepts_a_routed_call():
 
 
 def python_files():
-    """Stewardship's Python: the package (Sync's aside), tools/, its ops
-    directory, and the scripts (Sync's aside), by shebang or suffix."""
+    """Stewardship's Python: the package (Sync's and Statements' aside),
+    tools/, its ops directory, and the scripts (Sync's aside), by shebang or
+    suffix. Statements, a desktop app, runs no ssh (#3413)."""
     package = ROOT / "src" / "parishkit"
     paths = [
-        p for p in package.rglob("*.py") if p.relative_to(package).parts[0] != "sync"
+        p
+        for p in package.rglob("*.py")
+        if p.relative_to(package).parts[0] not in ("sync", "statements")
     ]
     paths += sorted((ROOT / "tools").glob("*.py"))
     for directory in [OPS, *sorted((ROOT / "scripts").glob("*/"))]:

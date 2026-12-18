@@ -24,6 +24,11 @@ PREFIXES = (TAG_PREFIX, "v")
 # Deliberately not in PREFIXES: Stewardship's tools (TAG_RE, GLOBS,
 # newest_first) never read a Sync tag as a Stewardship release.
 SYNC_TAG_PREFIX = "sync-v"
+# Statements' release tags (#3413), statements-vX.Y.Z on its own version
+# (src/parishkit/statements/version.py), which start
+# .github/workflows/statements.yml. Not in PREFIXES either, for the same
+# reason.
+STATEMENTS_TAG_PREFIX = "statements-v"
 # Stewardship release tags whose release failed for good and was never
 # published. The tag stays (docs/specs/intro/spec.md, "A release that fails
 # after its tag"), but no site ever ran it, so whatever compares with the

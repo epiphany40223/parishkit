@@ -51,6 +51,12 @@ ParishKit contains reusable Python automation for Catholic parishes.
   them, and that exception's fixed paths, and so its PARISHKIT_ROOT
   part, extend to their own files (that spec's P-13, decided
   2026-12-15).
+- Statements, a desktop app, is an exception to the console-entry-point rule
+  (Administrator, 2026-12-18,
+  [#3413](https://github.com/epiphany40223/parishkit/issues/3413)): it ships
+  only as built Windows and macOS apps, and runs from a checkout as
+  `python -m parishkit.statements`. An entry point would put a desktop app
+  into both server images.
 - Do not commit credentials, secrets, local logs, caches, generated reports, or
   local runtime configuration.
 - Put parish-specific mappings and operational settings in YAML configuration.
@@ -128,9 +134,9 @@ ParishKit contains reusable Python automation for Catholic parishes.
 - Working in git worktrees is fine, especially when coordinating with multiple
   agents or teams. When working in a worktree, avoid repo-global commands such
   as `git stash` or `git worktree prune`.
-- Stewardship and Sync have separate semantic versions, tagged
-  `stewardship-vX.Y.Z` and `sync-vX.Y.Z`. Merging a product's Release Please
-  pull request releases it and creates its tag (see
+- Stewardship, Sync and Statements have separate semantic versions, tagged
+  `stewardship-vX.Y.Z`, `sync-vX.Y.Z` and `statements-vX.Y.Z`. Merging a
+  product's Release Please pull request releases it and creates its tag (see
   [Versioning and releases](docs/specs/intro/spec.md#versioning-and-releases)).
   Do not merge one unless a human has authorized that release. Never create or
   push a release tag by hand, and never edit a version file or changelog by

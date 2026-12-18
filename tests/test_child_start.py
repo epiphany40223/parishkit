@@ -215,7 +215,14 @@ def test_wrapper_ends_with_127_when_the_command_cannot_run(monkeypatch):
 # Package code outside Sync starts every child through start_child (#2671,
 # H10). Sync follows its own host-tooling rules (posix_spawn, #2672).
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "parishkit"
-EXEMPT = {PACKAGE / "child_start.py", PACKAGE / "sync"}
+# Statements starts every child through its own runner, which a desktop app
+# needs (docs/specs/statements/spec.md, "Processes"; #3413): its other
+# modules are scanned like the rest.
+EXEMPT = {
+    PACKAGE / "child_start.py",
+    PACKAGE / "sync",
+    PACKAGE / "statements" / "processes.py",
+}
 SPAWNS = {
     "subprocess": {
         "Popen",

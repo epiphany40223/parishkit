@@ -25,6 +25,8 @@ DOCKERFILE = DEPLOY / "Dockerfile"
 IGNORE = DEPLOY / "Dockerfile.dockerignore"
 DIGEST = re.compile(r"@sha256:[0-9a-f]{64}$")
 STEWARDSHIP = "src/parishkit/stewardship/"
+# The desktop app (#3413), which no image runs.
+STATEMENTS = "src/parishkit/statements/"
 SCAN = ROOT / ".github" / "workflows" / "security-scan.yml"
 RELEASE = ROOT / ".github" / "workflows" / "sync-release.yml"
 GRYPE_CONFIG = "deploy/sync/grype.yaml"
@@ -102,9 +104,9 @@ def test_the_ignore_file_denies_by_default_and_stewardship_last():
 def test_the_context_holds_no_stewardship_file_and_nothing_unexpected(context):
     """Only packaging metadata, Sync's locks, package source and the host
     files the installer copies out (#2225) reach the build, and none of
-    Stewardship's package (the Administrator's rule, #2208): never
-    credentials, local configuration, tests or tools."""
-    assert not [path for path in context if path.startswith(STEWARDSHIP)]
+    Stewardship's package (the Administrator's rule, #2208) or Statements'
+    (#3413): never credentials, local configuration, tests or tools."""
+    assert not [path for path in context if path.startswith((STEWARDSHIP, STATEMENTS))]
     allowed = {
         "pyproject.toml",
         "README.md",
@@ -119,13 +121,15 @@ def test_the_context_holds_no_stewardship_file_and_nothing_unexpected(context):
 
 
 def test_the_context_holds_every_sync_and_shared_package_file(tracked, context):
-    """Every tracked file of the package outside Stewardship is in the
-    build; a new kind of file (a data file, an image) fails here until the
-    ignore file admits it, rather than going missing from the image."""
+    """Every tracked file of the package outside Stewardship and Statements
+    is in the build; a new kind of file (a data file, an image) fails here
+    until the ignore file admits it, rather than going missing from the
+    image."""
     package = [
         path
         for path in tracked
-        if path.startswith("src/parishkit/") and not path.startswith(STEWARDSHIP)
+        if path.startswith("src/parishkit/")
+        and not path.startswith((STEWARDSHIP, STATEMENTS))
     ]
     assert any(path.startswith("src/parishkit/sync/") for path in package)
     assert not [path for path in package if path not in context]

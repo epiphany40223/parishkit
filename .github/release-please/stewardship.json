@@ -24,6 +24,7 @@
         ".github",
         "deploy/sync",
         "docs",
+        "src/parishkit/statements",
         "src/parishkit/sync",
         "tests"
       ]

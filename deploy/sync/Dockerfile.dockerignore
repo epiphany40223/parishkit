@@ -22,4 +22,7 @@
 !deploy/sync/host/*.volume
 !deploy/sync/host/*.network
 deploy/sync/host/*/**
+# Statements is a desktop app (#3413) that no image runs: excluded, like
+# Stewardship below, after every source re-include above.
+src/parishkit/statements/**
 src/parishkit/stewardship/**

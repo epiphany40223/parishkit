@@ -175,7 +175,9 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
     when the shards run, only the baseline's collection, to split it into
     its parts (#2789), runs there instead. A release pull request alone runs
     neither, but the few tests that read its files, which
-    tests/test_ci_affected.py pins (#3334).
+    tests/test_ci_affected.py pins (#3334); a change to Statements' files
+    alone runs only the shared tests that read those (#3413), which it pins
+    too.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     steps = [
@@ -185,7 +187,11 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
             "pytest" in step.get("run", "")
             or "quality_ci baseline" in step.get("run", "")
         )
-        and step.get("name") != "Tests that read the release files"
+        and step.get("name")
+        not in (
+            "Tests that read the release files",
+            "Shared tests that read Statements' files",
+        )
     ]
     assert steps == [fast_contracts_step()]
     step = steps[0]

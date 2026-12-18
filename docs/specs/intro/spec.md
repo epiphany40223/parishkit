@@ -139,6 +139,7 @@ src/parishkit/            Reusable, parish-neutral package code
   pk_sync_ps_to_ggroup.py Google Group membership sync
   pk_sync_ps_to_cc.py     Constant Contact list sync
   stewardship/            Stewardship campaign portal (Django); own specs
+  statements/             Statements desktop app (Tkinter); own specs
 
 scripts/<tool-name>/      One folder per command:
   <tool-name>.py          Executable wrapper (delegates to package entry point)
@@ -597,17 +598,19 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
 
 ## Versioning and releases
 
-- **Two products release, each on its own.** Stewardship and Sync have their
-  own semantic versions, in `src/parishkit/stewardship/version.py` and
-  `src/parishkit/sync/version.py`, their own changelogs, in
-  [`docs/changelog/`](../../changelog/stewardship.md), and their own GitHub
-  Releases. `pyproject.toml`'s version is the Python distribution's: the
-  `pk-*` command-line tools print it, no release follows it, and it is raised
-  by hand when the package changes for whoever installs it. No release
-  attaches that distribution: Stewardship and Sync each ship a container
-  image.
-- **Tags** are `stewardship-vVERSION` and `sync-vVERSION`, on commits of
-  `main`. Stewardship releases up to `v1.23.0` were tagged `vVERSION`; every
+- **Three products release, each on its own.** Stewardship, Sync and
+  Statements
+  ([#3413](https://github.com/epiphany40223/parishkit/issues/3413)) have
+  their own semantic versions, in `src/parishkit/PRODUCT/version.py`, their
+  own changelogs, in [`docs/changelog/`](../../changelog/stewardship.md), and
+  their own GitHub Releases. `pyproject.toml`'s version is the Python
+  distribution's: the `pk-*` command-line tools print it, no release follows
+  it, and it is raised by hand when the package changes for whoever installs
+  it. No release attaches that distribution: Stewardship and Sync each ship a
+  container image, and Statements ships desktop apps for Windows and macOS.
+- **Tags** are `stewardship-vVERSION`, `sync-vVERSION` and
+  `statements-vVERSION`, on commits of `main`. Stewardship releases up to
+  `v1.23.0` were tagged `vVERSION`; every
   tool that looks for earlier releases counts both forms for good (the
   release-order check in `release_evidence.py` ranks them by version; the
   upgrade-parity test takes the nearest under either), and a version is never
@@ -618,9 +621,9 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   holds its commit and that the commit's version file and manifest name it.
 - **Only the release App makes, moves or deletes a release tag.** The
   repository's tag ruleset "Release tags" keeps creating, updating and
-  deleting `stewardship-v*` and `sync-v*` for the GitHub App that Release
-  Please signs in as, its only exception: administrators are refused too. If
-  a tag must go after all, see
+  deleting `stewardship-v*`, `sync-v*` and `statements-v*` for the GitHub
+  App that Release Please signs in as, its only exception: administrators
+  are refused too. If a tag must go after all, see
   [below](#when-a-release-tag-must-go-after-all).
 - **Release Please prepares each release**
   ([#3241](https://github.com/epiphany40223/parishkit/issues/3241)).
@@ -637,7 +640,8 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   `main`'s head every hour for Stewardship and every day for Sync, when `main`
   has moved, and on demand with
   `gh workflow run release-please.yml -f product=PRODUCT`
-  ([why not on every push](#what-release-please-reads)).
+  ([why not on every push](#what-release-please-reads)); Statements', which
+  releases rarely, only on demand.
 - **Merging that pull request is the release**, and the only way to make one:
   nobody creates or pushes a release tag. For Stewardship it is also the only
   step: everything after it runs by itself, and a person is needed again only
@@ -681,6 +685,18 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   full CI run before the merge, and a reviewer's approval of its protected
   environment before it publishes
   ([Sync release guide](../../guides/sync-release.md)).
+- **Statements' release needs no CI evidence.** For its paths, and for
+  its release pull request, `ci.yml` runs only `validate`'s lint and the
+  shared tests that read its files, none of Stewardship's or Sync's
+  checks: its own workflow,
+  `statements.yml`
+  ([#3414](https://github.com/epiphany40223/parishkit/issues/3414)), tests
+  and builds it, and on its tag tests, builds and publishes the apps. Its
+  release is never the repository's latest. Its merge needs the
+  Administrator's word each time. The products share
+  `.release-please-manifest.json`, whose lines are adjacent, so another
+  product's release puts an open Statements release pull request into
+  conflict: dispatch its rebuild after one.
 - **`tools/stewardship-ops/release.sh`** is a convenience for whoever merges
   Stewardship's pull request from a terminal. It checks first what would spend
   a version number (a stale pull request, a required check that has not
@@ -769,15 +785,19 @@ and never for a published release. An administrator:
 
 Each product has its own configuration in `.github/release-please/`.
 Stewardship's package is the whole repository except Sync's own directories,
-`docs/`, `tests/` and `.github/`; Sync's is `src/parishkit/` except
-Stewardship's package. So shared code counts for both. Files decide this,
-never a commit's scope, which has three consequences:
+Statements' package, `docs/`, `tests/` and `.github/`; Sync's is
+`src/parishkit/` except Stewardship's and Statements' packages; Statements'
+is `src/parishkit/statements/` alone, since it uses no shared code. So
+shared code counts for Stewardship and Sync. Files decide this, never a
+commit's scope, which has three consequences:
 
-- **Sync's image and locks are outside its package.** A change only to
-  `deploy/sync/` counts for neither product, and one to `requirements/sync.txt`
-  or `requirements/sync-build.*` counts for Stewardship. To release a fix made
+- **Sync's image and locks are outside its package**, and so are Statements'
+  lock and workflow. A change only to `deploy/sync/` counts for no product,
+  and one to `requirements/sync.txt`, `requirements/sync-build.*` or
+  `requirements/statements.txt` counts for Stewardship. To release a fix made
   there, such as a security fix in Sync's image, have the pull request change
-  a file under `src/parishkit/sync/` as well.
+  a file under `src/parishkit/sync/` (or `src/parishkit/statements/`) as
+  well.
 - **A breaking change must touch one product's files only.** Beside shared
   code it would give the other product a major version too. Put the shared
   part in a pull request of its own.
@@ -842,14 +862,36 @@ commit but a lone pull request's merge: 453 for `main`'s last 500 commits on
 2026-12-15. `main` gains 100 to 125 commits a day and up to 16 merges an hour,
 and the App may make 5,000 calls an hour. So a push only tags merged release
 pull requests, which takes a few calls, and the rebuilds run on a schedule
-(hourly for Stewardship, daily for Sync, skipped while the pull request is
-already on `main`'s head, so its checks are not restarted) and on demand. Each
-product's `commit-search-depth` bounds how far one reads: 1,000 commits for
-Stewardship (8 to 10 days without a release) and 4,000 for Sync (a month or
-more), at most about 4,500 calls for one of each. Beyond its depth Release
-Please silently drops the older commits, so the rebuild first counts them and
-fails instead. Then release the product, or raise its depth: one rebuild may
-read about 5,500 commits, if no other runs within the hour.
+(hourly for Stewardship, daily at 05:47 UTC for Sync, skipped while the pull
+request is already on `main`'s head, so its checks are not restarted) and on
+demand; Statements' only on demand. Each product's `commit-search-depth` bounds
+how far one reads: 1,000 commits for Stewardship (8 to 10 days without a
+release), 4,000 for Sync (a month or more) and 500 for Statements (about 4
+days). An hour holds Stewardship's rebuild and at most one other, Sync's or a
+dispatched one, at most about 4,500 calls (`tests/test_release_please.py` keeps
+the depths so, with a margin of about 470 calls, about half of one Stewardship
+rebuild, which is not to be spent). So never dispatch Statements' rebuild
+between 04:00 and 07:00 UTC, the hours of Sync's rebuild and Stewardship's
+nightly release. A rebuild that hits the App's limit anyway fails, with
+GitHub's rate-limit error, while it is still reading (Release Please reads
+every commit before it writes anything), and is dispatched again.
+
+Release Please reads `main` newest first, in `git log`'s order, and stops at
+the product's last release. Beyond its depth it silently drops the older
+commits, but it keeps only those that change the product's files anyway
+([#3413](https://github.com/epiphany40223/parishkit/issues/3413)), and a
+branch's own commits only add to its merge commit, which carries the same
+change. So the rebuild first looks, among the commits it reads, for one of
+`main`'s own (a first parent) beyond the depth that changes the product's
+files and would change its version or changelog (a breaking change, or a
+`feat`, `fix`, `perf` or `revert` header, in its message or, for a merge, in
+any paragraph of its body), and fails instead, naming it and the depth that
+would reach it. Then release the product, or raise its
+depth for one release in a pull request of its own: one rebuild may read
+about 5,500 commits, if no other runs within the hour. Statements, which
+releases rarely, can lag far behind `main` without harm, but each change to
+it must be released within about 500 commits of `main`, about 4 days
+(Administrator, 2026-12-18): release it soon after its changes merge.
 
 To choose a version by hand, merge a commit with a `Release-As: X.Y.Z` footer
 that changes a file in that product's own directory, `src/parishkit/PRODUCT/`
@@ -910,9 +952,10 @@ Signed-off-by: Real Name <real.name@example.org>
   `feat`, `fix`, `docs`, `test`, `ci`, `build`, `refactor`, `perf`, `style`,
   `chore`, `revert`. The scope is optional; one that is given is a single
   listed area, never empty (`fix():` fails) and never two (`fix(sync,ui):`
-  fails). Scopes: `stewardship`, `sync`, `ui`, `parishsoft`, `cli`, `help`,
-  `deps`, `security`, `release`. The description is imperative, starts in
-  lower case even when its first word is a name, and has no trailing period:
+  fails). Scopes: `stewardship`, `sync`, `statements`, `ui`, `parishsoft`,
+  `cli`, `help`, `deps`, `security`, `release`. The description is
+  imperative, starts in lower case even when its first word is a name, and
+  has no trailing period:
   reword so the name comes later (`fix(parishsoft): retry ParishSoft reads`,
   not `fix(parishsoft): ParishSoft reads retry`). The old area prefixes
   become scopes or types: `stewardship:` becomes `feat(stewardship):`,

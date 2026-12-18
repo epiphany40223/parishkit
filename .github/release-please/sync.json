@@ -23,6 +23,7 @@
         }
       ],
       "exclude-paths": [
+        "src/parishkit/statements",
         "src/parishkit/stewardship"
       ]
     }

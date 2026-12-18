@@ -109,6 +109,7 @@ RELEASE_FILES = (
     ".release-please-manifest.json",
     "src/parishkit/stewardship/version.py",
     "src/parishkit/sync/version.py",
+    "src/parishkit/statements/version.py",
 )
 
 DOCUMENTATION = (

@@ -7,6 +7,9 @@ Under Sync's settings (``--ds parishkit.sync.settings.test``) only
 collected, and Stewardship's CI plugin is not loaded. Under any other settings
 (the ``pyproject.toml`` default is Stewardship's) ``tests/sync`` is not
 collected and everything else is, exactly as before Sync existed.
+``tests/statements`` belongs to neither run: Statements' own workflow runs
+it, without this file (``--confcutdir``), since Statements uses no Django
+and no other ParishKit code (#3413).
 """
 
 import ast
@@ -22,6 +25,7 @@ import pytest
 
 TESTS = Path(__file__).resolve().parent
 SYNC_TESTS = TESTS / "sync"
+STATEMENTS_TESTS = TESTS / "statements"
 # Top-level shared tests that the Sync run also runs.
 SYNC_SHARED_TESTS = (
     TESTS / "test_import_boundary.py",
@@ -393,8 +397,10 @@ def carries_marker(path, mtime_ns, size):
 
 @functools.cache
 def elsewhere(collection_path):
-    """Whether a path under tests/ belongs to the other product's run."""
+    """Whether a path under tests/ belongs to another product's run."""
     path = Path(collection_path).resolve()
+    if path.is_relative_to(STATEMENTS_TESTS):
+        return True
     in_sync = path == SYNC_TESTS or path.is_relative_to(SYNC_TESTS)
     if not sync_run():
         return True if in_sync else None
@@ -529,7 +535,7 @@ def pytest_collection_modifyitems(config, items):
     """A database CI gate must not pass on a pure-profile or empty selection.
 
     A test file named directly on the command line skips the ignore hook, so
-    one that belongs to the other product's run is refused here instead of
+    one that belongs to another product's run is refused here instead of
     running under the wrong Django settings. ``ContainerOnlyGate`` has
     already refused or left out the ``container_only`` files, and skipped or
     left out any marked test that got in (#2743, #2890).
@@ -537,8 +543,10 @@ def pytest_collection_modifyitems(config, items):
     foreign = [item.nodeid for item in items if elsewhere(item.path)]
     if foreign:
         raise pytest.UsageError(
-            f"{foreign[0]} belongs to the other product's run; Sync's tests run "
-            "only with --ds parishkit.sync.settings.test, the rest only without it"
+            f"{foreign[0]} belongs to another product's run; Sync's tests run "
+            "only with --ds parishkit.sync.settings.test, Statements' only with "
+            "--confcutdir tests/statements (statements.yml), the rest only "
+            "without either"
         )
     if config.getoption("--require-no-skips"):
         for argument in config.args:

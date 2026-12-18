@@ -275,8 +275,9 @@ event: it judges every job's `if` and runs every gate's script.
 ### Products: Stewardship and Sync
 
 `decide` runs the classifier through `tools/ci/affected.py` (#2207), which
-wraps `quality_paths` for the two products. Each path is `stewardship`,
-`sync`, `shared` (`src/parishkit` outside both packages, and the top-level
+wraps `quality_paths` for the two server products. Each path is
+`stewardship`, `sync`, `statements` (the desktop app, #3413), `shared`
+(`src/parishkit` outside the product packages, and the top-level
 `tests/*.py`) or `infrastructure` (everything else). Stewardship's groups come
 from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 `tests/sync/`, `deploy/sync/`, `requirements/sync.txt` and
@@ -285,15 +286,26 @@ from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 gets exactly the groups described above. The one test Stewardship's run
 collects that reads Sync's documentation, `tests/test_prototypes.py`, Sync's
 run collects too. Sync's documentation is still infrastructure to release
-evidence, which reads `product_of` and `affects`. Five more outputs decide the
+evidence, which reads `product_of` and `affects`. Six more outputs decide the
 rest:
 
-- `stewardship` is false only for a change to Sync's own paths or
-  documentation alone, which then skips
+- `stewardship` is false only for a change to Sync's or Statements' own
+  paths, Sync's documentation, or Statements' release files (its version
+  file and changelog, with the manifest or not), alone, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group and the pull request
   [help check](../specs/stewardship/ui/spec.md#keeping-help-accurate)
   (`help-check`, a small job that nothing needs).
+- `statements` runs one `validate` step, the shared tests that read
+  Statements' files (the import boundary, the scan for direct program
+  starts, the workflows' container-test variable and the release files'
+  test), for a change to Statements' own paths or release files when
+  `stewardship` is false. Otherwise the suite runs them, or, for a
+  release beside another product's, "Tests that read the release files"
+  runs the release files' test. Statements' code beside its release files
+  runs the Stewardship steps too, which only costs, since Release Please
+  alone edits those files. Statements' own tests and builds run in its
+  workflow, `statements.yml`, for its paths alone.
 - `sync` runs Sync's test jobs, `sync-tests`, `sync-process` and
   `sync-podman`, for Sync's paths, infrastructure, shared non-Python files,
   and shared Python inside the static import closure of Sync's test run.

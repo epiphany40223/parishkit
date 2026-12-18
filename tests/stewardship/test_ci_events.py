@@ -40,7 +40,9 @@ HEAVY = {
 }
 STEWARDSHIP_OUTPUTS = (*quality_paths.GROUPS, "stewardship")
 SYNC_OUTPUTS = ("sync", "sync_browser", "sync_image")
-EVERY = {*STEWARDSHIP_OUTPUTS, *SYNC_OUTPUTS}
+# Statements' one output, which runs a validate step (#3413).
+STATEMENTS_OUTPUTS = ("statements",)
+EVERY = {*STEWARDSHIP_OUTPUTS, *SYNC_OUTPUTS, *STATEMENTS_OUTPUTS}
 ENGINES = "chromium firefox webkit"
 MAIN = "refs/heads/main"
 # A reference to a context, such as needs.sync-tests.result.
@@ -471,6 +473,22 @@ DRIFT = "Migration drift"
         ({"stewardship", "postgresql"}, "true", {FAST, RETAIN, DRIFT}),
         # A Sync-only change: none of Stewardship's.
         (set(SYNC_OUTPUTS), "false", set()),
+        # A Statements-only change, its release pull request's too: only the
+        # shared tests that read its files.
+        (
+            set(STATEMENTS_OUTPUTS),
+            "false",
+            {"Shared tests that read Statements' files"},
+        ),
+        # Beside a Stewardship change, the suite runs those tests.
+        ({"stewardship", "statements"}, "true", {FAST, DRIFT}),
+        # Statements' release beside another product's: the release files'
+        # tests, test_release_please.py among them.
+        (
+            {"stewardship", "statements"},
+            "false",
+            {"Tests that read the release files", DRIFT},
+        ),
     ],
 )
 def test_validate_starts_the_non_database_suite_only_off_a_release(on, baseline, ran):
