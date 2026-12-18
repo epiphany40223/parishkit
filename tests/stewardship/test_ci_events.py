@@ -424,7 +424,8 @@ def test_the_coverage_gate_checks_the_parts_against_validates_split():
         "needs.decide.outputs.baseline != 'false' }}"
     )
     # The step that writes the split runs whenever this one does.
-    assert validate["Fast application and CI contracts"]["if"] == (
+    fast = "Fast contracts beside the non-database suite or its split"
+    assert validate[fast]["if"] == (
         "${{ needs.decide.outputs.stewardship != 'false' && "
         "needs.decide.outputs.baseline != 'false' }}"
     )
@@ -437,20 +438,49 @@ def test_the_coverage_gate_checks_the_parts_against_validates_split():
         "overwrite": True,
         "retention-days": 7,
     }
-    made = validate["Fast application and CI contracts"]["run"]
+    made = validate[fast]["run"]
     assert 'quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json"' in (
         made
     )
     names = list(validate)
-    assert names.index("Fast application and CI contracts") < names.index(
-        "Retain this job's baseline split"
-    )
+    assert names.index(fast) < names.index("Retain this job's baseline split")
     gate = named_steps("stewardship-postgresql")
     assert "validate" in jobs()["stewardship-postgresql"]["needs"]
     assert (
         '--baseline-split "$RUNNER_TEMP/baseline-splits/'
         'stewardship-baseline-split-validate/baseline-split.json" '
     ) in gate["Scoped line and branch coverage"]["run"]
+
+
+FAST = "Fast contracts beside the non-database suite or its split"
+RETAIN = "Retain this job's baseline split"
+DRIFT = "Migration drift"
+
+
+@pytest.mark.parametrize(
+    ("on", "baseline", "ran"),
+    [
+        # A release pull request's change alone (baseline false, #3334):
+        # the tests that read its files, never the complete non-database
+        # suite, which would pass and so undo the saving unseen.
+        ({"stewardship"}, "false", {"Tests that read the release files", DRIFT}),
+        # Any other change without the database group: the contracts and
+        # the complete non-database suite beside them.
+        ({"stewardship"}, "true", {FAST, DRIFT}),
+        # With it: the contracts and the split, which validate keeps.
+        ({"stewardship", "postgresql"}, "true", {FAST, RETAIN, DRIFT}),
+        # A Sync-only change: none of Stewardship's.
+        (set(SYNC_OUTPUTS), "false", set()),
+    ],
+)
+def test_validate_starts_the_non_database_suite_only_off_a_release(on, baseline, ran):
+    """validate's conditional steps follow decide's ``baseline`` (#3334): a
+    release pull request, whose change alone sets ``baseline`` false, starts
+    neither the fast contracts nor the suite beside them."""
+    run = Run(**READY, on=on, outputs={"baseline": baseline})
+    steps = named_steps("validate")
+    gated = {name for name, step in steps.items() if "if" in step}
+    assert {name for name in gated if run.value(steps[name]["if"])} == ran
 
 
 def test_every_reference_names_something_that_exists():

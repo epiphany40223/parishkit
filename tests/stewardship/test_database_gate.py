@@ -155,14 +155,24 @@ def test_ci_explicitly_requires_postgresql_verification():
     )
 
 
+FAST_STEP = "Fast contracts beside the non-database suite or its split"
+
+
+def fast_contracts_step():
+    """validate's step that runs the fast contracts (#3334)."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    (step,) = [s for s in jobs["validate"]["steps"] if s.get("name") == FAST_STEP]
+    return step
+
+
 def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
     """Preflight runs explicit fast modules, never a third complete baseline.
 
-    The only complete non-database run in preflight replaces shard one's
-    baseline when path classification skips the shards, so it never runs
-    alongside that baseline. Beside the fast modules, preflight only
-    collects the baseline to split it into its parts (#2789); the
-    replacement runs those parts (#2860). A release pull request alone runs
+    validate's only complete non-database run replaces the carriers'
+    baseline when path classification skips the shards (#2860), so it never
+    runs alongside that baseline. It runs beside the fast modules (#3334);
+    when the shards run, only the baseline's collection, to split it into
+    its parts (#2789), runs there instead. A release pull request alone runs
     neither, but the few tests that read its files, which
     tests/test_ci_affected.py pins (#3334).
     """
@@ -172,26 +182,25 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
         for step in workflow["jobs"]["validate"]["steps"]
         if (
             "pytest" in step.get("run", "")
-            or "quality_ci baseline " in step.get("run", "")
+            or "quality_ci baseline" in step.get("run", "")
         )
         and step.get("name") != "Tests that read the release files"
     ]
-    replacement = [step for step in steps if "postgresql" in step.get("if", "")]
-    assert [step["if"] for step in replacement] == [
-        "${{ needs.decide.outputs.postgresql == 'false' && "
-        "needs.decide.outputs.stewardship != 'false' && "
-        "needs.decide.outputs.baseline != 'false' }}"
-    ]
-    assert replacement[0]["run"].startswith(
-        "python -m parishkit.stewardship.quality_ci baseline "
-    )
-    scripts = [step["run"] for step in steps if step not in replacement]
-    assert len(scripts) == 1
-    script = scripts[0].replace("\\\n", " ")
-    assert script.count("python -m ") == 2
-    assert "python -m parishkit.stewardship.quality_ci baseline-split " in script
+    assert steps == [fast_contracts_step()]
+    step = steps[0]
+    assert step["env"] == {"POSTGRESQL": "${{ needs.decide.outputs.postgresql }}"}
+    script = step["run"].replace("\\\n", " ")
+    assert script.count("python -m ") == 3
+    # The suite only when decide skips the shards; the split otherwise.
+    assert (
+        'if test "$POSTGRESQL" = false; then\n'
+        "  nice -n 10 python -m parishkit.stewardship.quality_ci baseline "
+        '--output "$RUNNER_TEMP/baseline" &\n'
+        "else\n"
+        "  python -m parishkit.stewardship.quality_ci baseline-split "
+    ) in script
     assert script.count("python -m pytest") == 1
-    tail = script.split("python -m pytest", 1)[1].split(" || ", 1)[0]
+    tail = script.split("python -m pytest", 1)[1].split(" 2>&1 | ", 1)[0]
     command = ["python", "-m", "pytest", *shlex.split(tail)]
     assert command[-2:] == ["--require-no-skips", "-q"]
     paths = command[3:-2]
@@ -201,6 +210,122 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
         for path in paths
     )
     assert "tests/stewardship/test_database_gate.py" in paths
+
+
+# Stands in for `python`, `nice` and `kill` in the fast contracts step: each
+# records its call, one line in $RECORD/calls. The pytest stand-in prints a
+# line on each stream and returns CONTRACTS. The process beside it records
+# its own PID, the PID $! gives the step (the background subshell; its
+# child's parent, as macOS's bash 3.2 has no $BASHPID), and returns BESIDE,
+# or ends by its own SIGTERM (raised in itself: no PID is ever signalled)
+# when BESIDE is "signal". ORDER says which ends
+# first: the other waits for the first one's "ended" mark, then a moment for
+# it to be gone, so a step that did not wait for the beside process would
+# end first, and a "suite" order sends its TERM to, and waits on, a process
+# that has already ended and been reaped. `kill` only records: no signal is
+# ever sent.
+FAST_STUB = r"""
+after() {
+  for _ in $(seq 200); do
+    test -e "$RECORD/$1.ended" && break
+    sleep 0.05
+  done
+  sleep 0.3
+}
+python() {
+  case "$*" in
+    "-m pytest "*)
+      test "$ORDER" = contracts || after beside
+      echo "contracts ran"
+      echo "contracts said" >&2
+      touch "$RECORD/contracts.ended"
+      return "$CONTRACTS" ;;
+  esac
+  "$REAL_PYTHON" -I -c 'import os; print("pid", os.getppid())' >> "$RECORD/calls"
+  echo "beside: $*" >> "$RECORD/calls"
+  test "$ORDER" = suite || after contracts
+  touch "$RECORD/beside.ended"
+  if test "$BESIDE" = signal; then
+    exec "$REAL_PYTHON" -I -c 'import signal; signal.raise_signal(signal.SIGTERM)'
+  fi
+  return "$BESIDE"
+}
+nice() {
+  echo "nice $1 $2" >> "$RECORD/calls"
+  shift 2
+  "$@"
+}
+kill() {
+  echo "kill $*" >> "$RECORD/calls"
+}
+"""
+
+
+@pytest.mark.parametrize("order", ["contracts", "suite"])
+@pytest.mark.parametrize("postgresql", ["true", "false"])
+@pytest.mark.parametrize("contracts", [0, 2])
+@pytest.mark.parametrize("beside", ["0", "1", "signal"])
+def test_the_fast_contracts_fail_the_step_and_stop_the_suite(
+    tmp_path, postgresql, contracts, beside, order
+):
+    """The fast contracts and whatever runs beside them must both pass
+    (#3334). When the shards skip, the complete non-database suite runs
+    beside them at a lower priority, and their failure stops it (TERM to
+    the PID $! gave), saying so; the split beside them is only ever waited
+    for. The step waits for what runs beside the contracts in every case,
+    whichever ends first, however it ends (a failure, or a signal), and
+    also when the contracts fail after it has ended; their own status (not
+    their output filter's) is the step's when they fail."""
+    step = fast_contracts_step()
+    record = tmp_path / "record"
+    record.mkdir()
+    env = {
+        "PATH": os.environ["PATH"],
+        "RUNNER_TEMP": str(tmp_path),
+        "RECORD": str(record),
+        "POSTGRESQL": postgresql,
+        "CONTRACTS": str(contracts),
+        "BESIDE": beside,
+        "ORDER": order,
+        "REAL_PYTHON": sys.executable,
+    }
+    log = tmp_path / "step.log"
+    with log.open("w") as output:
+        # bash -e, as GitHub runs a step that names no shell.
+        result = subprocess.run(
+            ["bash", "-e", "-c", FAST_STUB + step["run"]],
+            env=env,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            timeout=60,
+            check=False,
+        )
+    text = log.read_text()
+    # The contracts' own status, unless what ran beside them failed too.
+    assert result.returncode == (1 if beside != "0" else contracts), text
+    # Both of the contracts' streams, each line marked as theirs.
+    assert "[contracts] contracts ran\n" in text
+    assert "[contracts] contracts said\n" in text
+    calls = (record / "calls").read_text().splitlines()
+    pids = [call.split()[1] for call in calls if call.startswith("pid ")]
+    killed = [call for call in calls if call.startswith("kill ")]
+    module = "beside: -m parishkit.stewardship.quality_ci"
+    if postgresql == "false":
+        expected = {"nice -n 10", f"{module} baseline --output {tmp_path}/baseline"}
+    else:
+        split = f"{tmp_path}/baseline-split.json"
+        expected = {f"{module} baseline-split --output {split}"}
+    stopped = bool(contracts) and postgresql == "false"
+    assert len(pids) == 1 and pids[0].isdigit()
+    assert set(calls) - set(killed) - {f"pid {pids[0]}"} == expected
+    assert killed == ([f"kill -TERM {pids[0]}"] if stopped else [])
+    if stopped:
+        assert (
+            f"::notice::The fast contracts failed (status {contracts}), so the "
+            "complete non-database suite beside them is being stopped after "
+        ) in text
+    else:
+        assert "::notice::" not in text
 
 
 def test_ci_requires_every_operational_container_module():

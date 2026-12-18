@@ -1973,8 +1973,7 @@ def test_a_sync_only_change_runs_only_lint_and_sync_jobs():
     """
     steps = validate_steps()
     gated = {
-        "Fast application and CI contracts",
-        "Complete non-database suite",
+        "Fast contracts beside the non-database suite or its split",
         "Tests that read the release files",
         "Migration drift",
     }

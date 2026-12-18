@@ -101,17 +101,23 @@ BASELINE_SPLIT = "baseline-split.json"
 SHARD_TIMEOUT = 30 * 60
 # Each baseline part's deadline when validate runs them all at once, in
 # place of the carriers, because the database group is skipped
-# (run_baseline, #2860). validate reaches that step about 5 minutes in, so
-# its 35-minute limit leaves about this much, with time for a stop's grace
-# and the migration drift check after. On 2026-12-07 the six parts at once
-# took 103 to 386 s in a 4-CPU Linux container on a developer's machine
-# (51,090 tests); the carriers' parts, measured under coverage on hosted
-# runners, took 344 to 879 s, and coverage roughly doubles a part's time,
-# so hosted runners are projected at about 10 minutes. Like SHARD_TIMEOUT
-# it absorbs slow runners: the margin report (report_margins) warns at
-# MARGIN_WARNING_FRACTION, and then add parts (BASELINE_PARTS) or move the
-# parts back to the carriers.
-ALONE_TIMEOUT = 22 * 60
+# (run_baseline, #2860). On 2026-12-07 the six parts at once took 103 to
+# 386 s in a 4-CPU Linux container on a developer's machine (51,090 tests);
+# the carriers' parts, measured under coverage on hosted runners, took 344
+# to 879 s, and coverage roughly doubles a part's time, so hosted runners
+# were projected at about 10 minutes. In ten pull request runs of
+# 2026-12-17 and 18, started after validate's fast contracts, all six
+# parts took 9.8 to 17.8 minutes, and twice passed the margin warning of
+# the former 22-minute deadline. Since #3334 they start about 4 minutes
+# into validate, beside those contracts, which keep one of the runner's
+# four CPUs for 4 to 8 more minutes. That adds about a quarter of that
+# time to the parts, so the slowest of those runs is projected at about
+# 1,180 s, 76% of this deadline, and validate's 35-minute limit still
+# leaves room for a stop's grace and the migration drift check. Like
+# SHARD_TIMEOUT it absorbs slow runners: the margin report (report_margins)
+# warns at MARGIN_WARNING_FRACTION, and then add parts (BASELINE_PARTS) or
+# move the parts back to the carriers.
+ALONE_TIMEOUT = 26 * 60
 # The share of SHARD_TIMEOUT at which a child that still passed is flagged:
 # the job log gets a `::warning::` annotation and its summary a margin table,
 # but the job never fails for it. The deadline was retuned five times after a
@@ -312,9 +318,9 @@ def write_baseline_split(root, path):
     """Write ``collect_baseline_split``'s document to ``path``.
 
     With the new file ``path`` (outside the checkout) each baseline part
-    collects only its own files (#2789). CI's validate job writes it for its
-    own parts and for ``combine``; a carrier not given one, as in CI
-    (#3334), writes its own. Return the number of tests split.
+    collects only its own files (#2789). CI's validate job writes it for
+    ``combine``; a carrier, or validate's own parts, not given one, as in
+    CI (#3334), write their own. Return the number of tests split.
     """
     path = outside(root, path)
     split = collect_baseline_split(root)
@@ -831,8 +837,9 @@ def run_baseline(root, output, *, split=None):
     process took over 30 minutes in December 2026, past validate's
     35-minute limit. Each part has its own temporary root under ``output``
     and ALONE_TIMEOUT, its output relayed whole with its ``[baseline N/K]``
-    prefix, as on a carrier. ``split`` is validate's split
-    (``write_baseline_split``); given none, the baseline is collected here
+    prefix, as on a carrier. ``split`` is a split made beforehand
+    (``write_baseline_split``); given none, as in validate, which starts
+    this beside its fast contracts (#3334), the baseline is collected here
     first, into ``output``. Return 0 only when every part passed and their
     receipts are together the exact split of one collected baseline
     (``check_baseline``). Every part's failure is named once all have
@@ -849,8 +856,17 @@ def run_baseline(root, output, *, split=None):
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     if split is None:
         split = output / BASELINE_SPLIT
+        started = time.monotonic()
         total = write_baseline_split(root, split)
-        print(f"Split {total:,} baseline tests into {BASELINE_PARTS} parts")
+        # As baseline-split's line: the elapsed time tracks the margin to
+        # BASELINE_COLLECTION_SECONDS, and the flush stamps the log line
+        # when the split ends, not when the first part's output follows.
+        print(
+            f"Split {total:,} baseline tests into {BASELINE_PARTS} parts in "
+            f"{time.monotonic() - started:.0f}s "
+            f"(limit {BASELINE_COLLECTION_SECONDS}s)",
+            flush=True,
+        )
     split = check_baseline_split(root, split, digest)
     parts = list(range(1, BASELINE_PARTS + 1))
     lock = threading.Lock()

@@ -822,22 +822,21 @@ def test_skipped_shards_are_replaced_by_the_non_database_suite():
     assert classify["id"] == "paths"
     # tools/ci/affected.py wraps this module per product (#2207).
     assert "tools/ci/affected.py" in classify["run"]
-    complete = steps[names.index("Complete non-database suite")]
+    complete = steps[
+        names.index("Fast contracts beside the non-database suite or its split")
+    ]
     assert complete["if"] == (
-        "${{ needs.decide.outputs.postgresql == 'false' && "
-        "needs.decide.outputs.stewardship != 'false' && "
+        "${{ needs.decide.outputs.stewardship != 'false' && "
         "needs.decide.outputs.baseline != 'false' }}"
     )
-    # Every baseline part at once, from validate's split (#2860): the whole
-    # suite under the test settings (quality_ci.run_baseline).
-    assert complete["run"] == (
-        "python -m parishkit.stewardship.quality_ci baseline "
-        '--baseline-split "$RUNNER_TEMP/baseline-split.json" '
-        '--output "$RUNNER_TEMP/baseline"'
-    )
-    assert names.index("Fast application and CI contracts") < names.index(
-        "Complete non-database suite"
-    )
+    assert complete["env"]["POSTGRESQL"] == "${{ needs.decide.outputs.postgresql }}"
+    # Every baseline part at once (#2860), beside the fast contracts (#3334):
+    # the whole suite under the test settings (quality_ci.run_baseline).
+    assert (
+        'if test "$POSTGRESQL" = false; then\n'
+        "  nice -n 10 python -m parishkit.stewardship.quality_ci baseline "
+        '--output "$RUNNER_TEMP/baseline" &\n'
+    ) in complete["run"]
 
 
 def test_coverage_combination_runs_only_when_shards_ran():
