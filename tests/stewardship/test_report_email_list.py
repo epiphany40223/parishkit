@@ -6,10 +6,13 @@ Resume, Delete and Skip are built from (report-emails spec, "Report list",
 "Pause and resume", "Command line").
 """
 
+import re
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
+from parishkit.stewardship.help import topics
 from parishkit.stewardship.reports import report_email_changes as changes
 from parishkit.stewardship.reports import report_email_list as rows
 from parishkit.stewardship.web.refusals import UserFacingError, UserFacingStale
@@ -437,3 +440,17 @@ def test_a_past_sends_requests_line_is_what_its_email_said():
     assert rows._list_stages(staged) == "To review 0 · To handle 1"
     assert (rows._list_stages(older), rows._list_count(older)) == (None, 1)
     assert (rows._list_stages(empty), rows._list_count(empty)) == (None, None)
+
+
+def test_the_help_topic_says_how_often_the_list_updates():
+    """The report-emails topic's "updates itself every N seconds" is the
+    page's own re-read interval (data-reread-every), a guard for a number
+    moved from the page's About panel into help (#3196)."""
+    template = (
+        Path(rows.__file__).parents[1]
+        / "accounts/templates/stewardship/report-emails.html"
+    ).read_text(encoding="utf-8")
+    (every,) = re.findall(r'data-reread-every="(\d+)"', template)
+    topic = (topics.DIRECTORY / "report-emails.md").read_text(encoding="utf-8")
+    quoted = re.findall(r"updates itself every (\d+) seconds", " ".join(topic.split()))
+    assert quoted == [str(int(every) // 1000)]

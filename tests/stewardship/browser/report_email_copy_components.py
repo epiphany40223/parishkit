@@ -19,6 +19,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.utils.safestring import mark_safe
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports import chart_rendering
 from parishkit.stewardship.reports.daily_digest import render_daily_digest
 from parishkit.stewardship.reports.digest_comparison import section
@@ -37,6 +38,10 @@ from ..digest_samples import document, funnel_metrics
 PAGE = "/report-email-copy"
 STAFF = "/report-email-copy-staff"
 ITEM = "/report-email-copy-item"
+# Both drawn with their Help control, which opens the report-emails topic at
+# their own section, as pages whose panel went into it (#3196).
+HELP_PAGE = "/page-help/report-email-copy"
+HELP_ITEM = "/page-help/report-email-copy-item"
 SEND = "/admin/mail/report-emails/sends/00000000-0000-0000-0000-000000000007/"
 MADE = datetime(2054, 10, 9, 11, 0, tzinfo=UTC)
 LONG = (
@@ -178,4 +183,15 @@ def components(context, admin):
         PAGE: ("text/html", _page(context, admin, administrator=True)),
         STAFF: ("text/html", _page(context, admin, administrator=False)),
         ITEM: ("text/html", _item(context, admin)),
+        HELP_PAGE: (
+            "text/html",
+            _page(context, helped(admin, "copy"), administrator=True),
+        ),
+        HELP_ITEM: ("text/html", _item(context, helped(admin, "request"))),
     }
+
+
+def helped(admin, section):
+    """The Admin chrome with the Help control that opens the report-emails
+    topic at ``section``."""
+    return admin | {"page_help": rendering.topic_url("report-emails", section)}

@@ -2,7 +2,6 @@
 
 import pytest
 
-from .report_email_copy_components import PAGE as COPY
 from .setup_check_components import keep_start_manual
 from .waits import eventually, visible
 
@@ -262,10 +261,16 @@ PLACEMENT = """() => {
 
 # Representative pages for the control's steadiness (#602): a setup page
 # without Admin chrome, Admin table pages, and a page with a long heading
-# that wraps at phone width (a report email's saved copy, since the saved
-# Daily report's panel went into its help topic, #3196). Background work's
-# and System logs' panels went into theirs too (#3196).
-STEADY_PAGES = ["/setup-credential", "/hosted-files", "/past-campaigns", COPY]
+# that wraps at phone width (Family portal availability, since the saved
+# Daily report's and a report email's saved copy's panels went into their
+# help topic, #3196). Background work's and System logs' panels went into
+# theirs too (#3196).
+STEADY_PAGES = [
+    "/setup-credential",
+    "/hosted-files",
+    "/past-campaigns",
+    "/family-portal",
+]
 # A wide laptop window and a phone.
 STEADY_VIEWPORTS = [{"width": 1366, "height": 768}, {"width": 390, "height": 844}]
 

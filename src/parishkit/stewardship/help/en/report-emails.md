@@ -3,7 +3,7 @@ title: Report emails
 audience: staff
 group: page
 summary: See the emails about the campaign that go to Administrators, Staff and others, and a saved copy of each one sent.
-pages: [report_emails, report_email_send, report_email_send_item, daily_digest_snapshot#daily, weekly_digest_snapshot, weekly_digest_item]
+pages: [report_emails, report_email_send#copy, report_email_send_item#request, daily_digest_snapshot#daily, weekly_digest_snapshot, weekly_digest_item]
 roles: [administrator, staff]
 phase: any
 covers:
@@ -11,10 +11,17 @@ covers:
 ---
 
 A report email tells Administrators, Staff and others how the campaign is
-going, once or on a schedule. It is made of blocks, such as the campaign
-totals or the open Additional information requests. Report emails keep
-sending for a while after the campaign ends, as their schedules say. Times of day are your
-computer's, and the list updates itself.
+going, once or on a repeating schedule. It is made of blocks, such as the
+campaign totals, the response funnel or the open Additional information
+requests, and goes to the people chosen for it.
+
+Report emails keep sending after the campaign ends, as their schedules say,
+until the site is taken down. Times of day are your computer's, and the list
+updates itself every 30 seconds.
+
+The campaign's mail to Families is on
+[Dates and mail schedules](page:schedule_settings). Alerts and receipts
+aren't report emails.
 
 ## Change a report email {#change roles=administrator}
 
@@ -26,8 +33,8 @@ a report:
 - Pause stops its sends until you resume it. Sends missed meanwhile aren't
   made later.
 - Delete stops its sends for good. Its past sends stay listed.
-- Send a test to me sends one copy only to you (in Testing, to the Testing
-  recipient). It isn't a send of the report.
+- Send a test to me sends one copy, as it would be sent now, only to you (in
+  Testing, to the Testing recipient). It isn't a send of the report.
 
 When a report's Status is Needs attention, choose **Check it on Sent mail**.
 Once the campaign is archived, its report emails stop sending and can't
@@ -36,17 +43,27 @@ change.
 ## Open a saved copy {#copy}
 
 Open a report's past sends, then choose **Saved copy** beside a send. It shows
-the figures and requests exactly as the email reported them: later responses
-and ParishSoft changes never change it. **Show the email as it was sent**, at
+the figures and requests exactly as the email reported them, drawn from what
+was saved when the email was made: later responses and ParishSoft changes
+never change it.
+
+Times are in your computer's time zone. **Show the email as it was sent**, at
 the end, shows the email itself.
 
-Each listed request opens what the Family wrote, as it was then, with its
-current state. To follow it up, choose
-**Open this request on Additional information**.
+Each listed request opens its own page, a
+[saved request](help:report-emails#request).
 
 A Daily or Weekly report sent before report emails replaced them opens a
 saved Daily report or Weekly report page. It shows what that email reported;
 a Weekly report also checks each request's current status.
+
+## A saved request {#request}
+
+A saved request is one request as the report email listed it: the Family,
+when they submitted it and everything they wrote, as it was when the email
+was made. Its current state is checked when you open the page. While the
+request still exists, **Open this request on Additional information** shows
+it as it is now.
 
 ## A saved Daily report {#daily}
 

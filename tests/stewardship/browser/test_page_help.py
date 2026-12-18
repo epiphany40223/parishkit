@@ -61,6 +61,10 @@ from .page_help_components import (
 from .pause_components import HELP_PAGE as PAUSE_HELP
 from .pledges_components import HELP_PAGE as PLEDGES_HELP
 from .reminder_workgroup_components import HELP_PAGE as WORKGROUP_HELP
+from .report_email_copy_components import HELP_ITEM as REPORT_ITEM_HELP
+from .report_email_copy_components import HELP_PAGE as REPORT_COPY_HELP
+from .report_email_editor_components import HELP_PAGE as REPORT_ENTRY_HELP
+from .report_emails_components import HELP_PAGE as REPORT_EMAILS_HELP
 from .response_dashboard_components import HELP_PAGE as DASHBOARD_HELP
 from .review_wizard_components import HELP_HOME_PATH, HELP_START_PATH
 from .schedule_list_components import HELP_PAGES as SCHEDULE_HELP
@@ -118,13 +122,18 @@ RETIRED |= {
     DASHBOARD_HELP: ("response-dashboard", "Response dashboard", None),
     TIMELINE_HELP: ("timeline", "Timeline", None),
 }
-# The Integrations and parish settings pages (IT staff's).
+# The Integrations and parish settings pages (IT staff's) and the Report
+# emails pages.
 RETIRED |= {
     INTEGRATIONS_HELP: ("integrations", "Integrations", None),
     GOOGLE_HELP: ("integrations", "Integrations", None),
     PARISHSOFT_HELP: ("connect-parishsoft", "Connect ParishSoft", None),
     BACKUP_KEY_HELP: ("backup-encryption-key", "Backup encryption key", None),
     LOGOS_HELP: ("parish-logos", "Parish logos", None),
+    REPORT_EMAILS_HELP: ("report-emails", "Report emails", None),
+    REPORT_ENTRY_HELP: ("report-email-entry", "New and Edit report email", None),
+    REPORT_COPY_HELP: ("report-emails", "Report emails", "copy"),
+    REPORT_ITEM_HELP: ("report-emails", "Report emails", "request"),
 }
 # Batch 4's pages: the mail pages.
 RETIRED |= {
