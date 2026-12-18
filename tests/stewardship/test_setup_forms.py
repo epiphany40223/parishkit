@@ -186,3 +186,29 @@ def test_backup_values_round_trip_and_refuse_other_shapes():
     ):
         with pytest.raises(ValueError):
             validate_values("backup", bad)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "",
+        "https://example.org/x",
+        "https://docs.google.com/document/d/1AbCdEfGhIjKl",
+        "https://drive.google.com/drive/u/0/my-drive",
+    ],
+)
+def test_a_refused_folder_link_keeps_room_for_its_words(link):
+    """The folder link's reserved error line keeps room for each refusal it
+    can say (error_sizes, file-size-field.html), as the Off-site backups
+    page's does, so one that wraps on a phone moves nothing below (#3409,
+    UI-R-011)."""
+    from parishkit.stewardship.backup_drive import FOLDER_LINK_REFUSALS
+
+    form = backup_form({"enabled": "on", "folder_link": link, "acknowledged": "on"})
+    assert not form.is_valid()
+    assert "folder_link" in form.errors
+    field = form.fields["folder_link"]
+    assert field.template_name == "stewardship/file-size-field.html"
+    assert set(FOLDER_LINK_REFUSALS) <= set(field.error_sizes)
+    assert form.errors["folder_link"]
+    assert set(form.errors["folder_link"]) <= set(field.error_sizes)
