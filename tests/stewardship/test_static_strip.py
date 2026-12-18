@@ -200,34 +200,74 @@ def test_unclassed_token_before_a_slash_never_changes_meaning(source):
     )
 
 
+# These tests guard against runaway work, so they assert the characters
+# the reader scanned (its work budget's ``spent``), not the time it took: a
+# wall-clock bound measures the runner, and flaked under parallel CI load
+# (#3394). Each keeps a generous clock bound only to catch a hang.
+HANG_SECONDS = 30
+
+
+@pytest.fixture
+def budgets(monkeypatch):
+    """Every work budget the reader opens, in order, to read its ``spent``."""
+    opened = []
+
+    class Recorded(static_assets._Budget):
+        """A work budget that records itself when opened."""
+
+        def __init__(self, size):
+            super().__init__(size)
+            opened.append(self)
+
+    monkeypatch.setattr(static_assets, "_Budget", Recorded)
+    return opened
+
+
+# Characters scanned per character of input that a linear read may take.
+# Measured 2026-12-18: 1.00 for plain chains, 2.06-2.10 for chains of
+# calls (each "/" after ")" is read both ways). A reader change that
+# legitimately scans a third time should raise this, with a new measure.
+LINEAR_WORK = 3
+
+
 @pytest.mark.parametrize("count", [1_000, 2_000])
-def test_long_division_chain_reads_in_linear_time(count):
-    """A thousand ``/`` on one line read quickly, with no recursion
-    (#3109 review M1)."""
+def test_long_division_chain_reads_in_linear_time(count, budgets):
+    """A thousand ``/`` on one line read in linear work, with no recursion
+    (#3109 review M1): about two characters scanned per character."""
     for chain in (
         "x = " + " / ".join(["a"] * count) + ";\n// c\n",
         "x = " + " / ".join(f"f(a{index})" for index in range(count)) + ";\n// c\n",
     ):
         started = time.monotonic()
-        assert script(chain) == chain.removesuffix("// c\n") + "\n"
-        assert time.monotonic() - started < 2
+        shipped = script(chain)
+        assert budgets[-1].spent <= LINEAR_WORK * len(chain)
+        assert shipped == chain.removesuffix("// c\n") + "\n"
+        assert time.monotonic() - started < HANG_SECONDS
 
 
-def test_forty_chained_divisions_after_calls_complete_fast():
+def test_forty_chained_divisions_after_calls_complete_fast(budgets):
     """After ``)`` each ``/`` is read both ways; the ways that meet again
-    are read once, so 45 divisions take no longer than one."""
+    are read once, so 45 divisions cost about as much per character as
+    one."""
     chain = "x = " + " / ".join(f"f(a{index})" for index in range(45)) + ";\n"
     started = time.monotonic()
-    assert script(chain + "// c\n") == chain + "\n"
-    assert time.monotonic() - started < 2
+    shipped = script(chain + "// c\n")
+    assert budgets[-1].spent <= LINEAR_WORK * len(chain + "// c\n")
+    assert shipped == chain + "\n"
+    assert time.monotonic() - started < HANG_SECONDS
 
 
-def test_work_past_the_budget_ships_whole():
+def test_work_past_the_budget_ships_whole(budgets):
     """A line built to make every ``/`` scan to its end stops at the work
-    budget and ships whole, quickly."""
+    budget and ships whole: the reader goes past its limit by at most the
+    one scan that crossed it, never on to the end of the quadratic work."""
+    source = "x = " + "(a) /[ " * 3_000 + "\n// c\n"
     started = time.monotonic()
-    assert script("x = " + "(a) /[ " * 3_000 + "\n// c\n") is None
-    assert time.monotonic() - started < 2
+    shipped = script(source)
+    (budget,) = budgets
+    assert budget.limit < budget.spent <= budget.limit + len(source)
+    assert shipped is None
+    assert time.monotonic() - started < HANG_SECONDS
 
 
 def test_any_failure_ships_the_file_whole(monkeypatch):
