@@ -1054,7 +1054,9 @@ the same component as the census card
 "Ministry participation", it lists "Ministries": the Member's
 current Ministries in this campaign, or "Not in any ministry yet" (so also
 for a Member whose only Ministries are closed, which the form never learns
-of). Then it lists "Limitations:
+of), except for a Member in none who cannot participate, who reads only the
+next line ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)).
+Then it lists "Limitations:
 Cannot participate in any ministries", in the checkbox's words, while the
 "cannot participate" box is checked (unmarked: parish records hold no such
 flag), and, each marked Updated, "Stopping:" and "Joining:" with the
@@ -1081,10 +1083,20 @@ card. Not now takes back any join ticked there, so that the form never sends
 one the card denies; choosing Join a ministry again brings them back, unless
 updated parish records refreshed the form in between. A Member who asked
 to join in an earlier response opens on Join a ministry, whatever the
-earlier answer. While "cannot participate" is checked
-there is a limitation to confirm, so the card asks "Are these ministries
-right?" instead. The status line reads "Not joining one for now. Choose Next
-to continue." or "Choose ministries below, then choose Next."
+earlier answer. The "cannot participate" box shows under either answer
+(Administrator, 2026-12-17): under Not now it shows alone, without the
+"Ministry choices" heading or the list, so a Family that answers Not now
+can still tell the parish; under Join a ministry it sits above the list as
+usual. Checking it leaves the question and its answer as they are; while it
+is checked, Join a ministry leaves the list closed. The joins it sets aside
+include any Not now took back, and while it is checked neither answer brings
+them back, so no join is ever sent beside it. Unchecking it returns them by
+the card's answer: under Join a ministry they are ticked again; under Not
+now they stay aside until Join a ministry is chosen. The "no longer
+available" notice (below) shows only under Join a ministry, with the
+choices it points to. The
+status line reads "Not joining one for now. Choose Next to continue." or
+"Choose ministries below, then choose Next."
 
 The card starts on Change details while a "no longer available" choice
 (below) stands inside it, even over an earlier All correct. Whatever moves
@@ -1160,7 +1172,8 @@ height, but never squashed).
 ### Cannot participate in ministries
 
 Inside the Ministry choices, under their heading and above the continue,
-stop and join choices, each Member may check "Because of
+stop and join choices (for a Member in no Ministry, also alone under
+[Not now](#ministry-stewardship)), each Member may check "Because of
 physical limitations, *first name* cannot participate in any ministries at
 this time."; Review says "Cannot participate in any ministries" under the
 person's name. The sentence is about that one person ("this person" until a name is typed, the whole name in a ministry-only
@@ -1405,7 +1418,9 @@ registration date when there is one. A Member's follow their page's groups
 and order under small headings: Name (with prefix, suffix, nickname and
 maiden name after the last name), About, Contact, then the Ministries they
 continue in, or "Not in any ministry yet" for one who is in none of the
-campaign's and joins none. An optional Member field is left out when it is empty and the Family
+campaign's and joins none; one who cannot participate reads only "Cannot
+participate in any ministries", in their box
+([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). An optional Member field is left out when it is empty and the Family
 did not change it, so the usually empty prefix, suffix, nickname and maiden
 name do not fill Review with "Not provided"; required fields always show. A
 field the parish does not have ("Not available in parish records") still

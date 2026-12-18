@@ -436,7 +436,9 @@ def test_ministry_instructions_match_the_family_form_controls():
 
     The Ministry choices sit behind the card's Change details (#2998), so
     the text names the card's two answers, word for word, and not the
-    choices behind them.
+    choices behind them; and, for a person in no Ministry, the two answers
+    of the card that asks whether to join one (#3090). It still opens with
+    the earlier defaults' first sentence (Administrator, 2026-12-18).
     """
     from pathlib import Path
 
@@ -448,7 +450,12 @@ def test_ministry_instructions_match_the_family_form_controls():
     # A card's answers unless it names others, as it does for a Member in no
     # Ministry (#3090).
     assert 'answers: words = ["All correct", "Change details"]' in script
-    for label in ("All correct", "Change details"):
+    assert 'JOIN = "Join a ministry"' in script
+    assert 'answers: ["Not now", JOIN]' in script
+    assert PAGES["ministry"].startswith(
+        "<p>Every talent is a gift from God. Check each person’s ministries"
+    )
+    for label in ("All correct", "Change details", "Join a ministry", "Not now"):
         assert f"<strong>{label}</strong>" in PAGES["ministry"]
     for hidden in (
         "Continue in this ministry",
@@ -590,35 +597,41 @@ def test_content_saved_from_a_retired_default_still_matches_the_default():
         old_page = page_form.values(campaign_id=owner, slot=slot)
         assert old_page != default_values("page", slot, campaign_id=owner)
         assert matches_default(old_page)
-    # So does the Ministry text from before the Ministry card (#2998).
-    (ministry_data,) = retired_data("page", "ministry")
-    ministry_form = _DefaultForm(ministry_data, kind="page", slot="ministry")
-    assert ministry_form.is_valid()
-    old_ministry = ministry_form.values(campaign_id=owner, slot="ministry")
-    assert old_ministry != default_values("page", "ministry", campaign_id=owner)
-    assert matches_default(old_ministry)
+    # So do the Ministry texts from before the Ministry card (#2998) and
+    # before #3090.
+    ministry_data = retired_data("page", "ministry")
+    assert len(ministry_data) == 2
+    for data in ministry_data:
+        ministry_form = _DefaultForm(data, kind="page", slot="ministry")
+        assert ministry_form.is_valid()
+        old_ministry = ministry_form.values(campaign_id=owner, slot="ministry")
+        assert old_ministry != default_values("page", "ministry", campaign_id=owner)
+        assert matches_default(old_ministry)
     assert retired_data("page", "pre_start") == []
 
 
-def _old_ministry(owner):
-    """The Ministry page as a campaign created before #2998 stored it."""
+def _old_ministry(owner, index=0):
+    """The Ministry page as a campaign stored it: created before #2998
+    (``index`` 0), or before #3090 (1)."""
     from parishkit.stewardship.accounts.content_defaults import retired_data
     from parishkit.stewardship.accounts.content_forms import _DefaultForm
 
-    (data,) = retired_data("page", "ministry")
+    data = retired_data("page", "ministry")[index]
     form = _DefaultForm(data, kind="page", slot="ministry")
     assert form.is_valid()
     return form.values(campaign_id=owner, slot="ministry")
 
 
-def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch):
-    """A stored copy of the old Ministry default draws the new one (#2998).
+def test_an_untouched_earlier_ministry_text_draws_as_the_card_default(monkeypatch):
+    """A stored copy of the pre-card Ministry default draws the card's (#2998).
 
     Each campaign stores its own copy of every default page, so a campaign
     created before the Ministry card holds text naming controls that are
     now behind Change details. Drawn on the Family form, in Admin samples
-    and in the editor, that copy is today's default; it is never rewritten,
-    it still reads as Default text, and an edited copy keeps its words.
+    and in the editor, that copy is the default that replaced it, as before
+    #3090: a running site keeps the text it shows, so today's default
+    reaches only campaigns created afterwards. It is never rewritten, it
+    still reads as Default text, and an edited copy keeps its words.
     """
     from types import SimpleNamespace
 
@@ -636,13 +649,15 @@ def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch)
 
     owner = str(uuid4())
     old = _old_ministry(owner)
-    current = default_values("page", "ministry", campaign_id=owner)
+    current = _old_ministry(owner, 1)
+    today = default_values("page", "ministry", campaign_id=owner)
     edited = old | {
         "html": old["html"].replace("Every talent", "Each talent"),
         "text": old["text"].replace("Every talent", "Each talent"),
     }
-    assert drawn_values(old) == current
+    assert drawn_values(old) == current != today
     assert drawn_values(edited) == edited and drawn_values(current) == current
+    assert drawn_values(today) == today
     # Only REDRAWN_PAGES are redrawn; the Welcome page's earlier defaults
     # (#3091) and emails draw as stored.
     for data in content_defaults.retired_data("page", "welcome"):
@@ -667,6 +682,7 @@ def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch)
     pages = page_content.render_pages(1, family, {"ministry", "welcome"}, {})
     assert "<strong>Change details</strong>" in pages["ministry"]
     assert "Continue in this ministry" not in pages["ministry"]
+    assert "<strong>Not now</strong>" not in pages["ministry"]
     # An edited copy, of any page, keeps its own words.
     assert "Each talent" in pages["welcome"]
     rows[0] = SimpleNamespace(slot="ministry", html=edited["html"], text="")
@@ -681,7 +697,7 @@ def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch)
     sample = sample_render(edited, parish=PARISH, campaign=CAMPAIGN)
     assert "Continue in this ministry" in sample["html"]
 
-    # The editor opens on today's default too, so an Admin edits the text
+    # The editor opens on the drawn text too, so an Admin edits the text
     # Families see; the stored record it replaces is untouched.
     monkeypatch.setattr(
         content_views, "_records", lambda *a: [{"id": "r", "values": old}]
@@ -698,6 +714,54 @@ def test_an_untouched_earlier_ministry_text_draws_as_todays_default(monkeypatch)
     assert (label, note) == ("Ministry", None)
     assert previous["values"] == old and shown == current
     assert matches_default(previous["values"])
+
+
+def test_a_running_site_keeps_its_earlier_ministry_text(monkeypatch):
+    """A copy saved from the Ministry default before #3090 keeps its own
+    words even if it was never edited (Administrator, 2026-12-17), on the
+    Family page (render_pages) and in Admin samples, though its slot is
+    redrawn; it still reads as Default text. Only a campaign that starts
+    from today's default names Join a ministry and Not now."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import hosted_file_content, hosted_files
+    from parishkit.stewardship.accounts.content_defaults import drawn_values
+    from parishkit.stewardship.accounts.content_forms import (
+        default_values,
+        matches_default,
+    )
+    from parishkit.stewardship.responses import page_content
+
+    # Frozen: exactly the text shipped before #3090.
+    (old_html,) = [
+        data["html"]
+        for data in content_defaults.retired_data("page", "ministry")
+        if "<strong>All correct</strong>. To stop one" in data["html"]
+    ]
+    assert hashlib.sha256(old_html.encode()).hexdigest() == (
+        "eacb403045ccf1f700ca6d9d1aa8f0764e4ea87cf0b6dc15de9af9ba5c280ada"
+    )
+    owner = str(uuid4())
+    old = _old_ministry(owner, 1)
+    current = default_values("page", "ministry", campaign_id=owner)
+    assert old["html"] == old_html
+    assert matches_default(old) and old != current
+    assert drawn_values(old) == old and drawn_values(current) == current
+
+    rows = [SimpleNamespace(slot="ministry", html=old["html"], text=old["text"])]
+    fake = SimpleNamespace(objects=SimpleNamespace(filter=lambda *a, **k: rows))
+    monkeypatch.setattr(page_content, "ContentVersion", fake)
+    monkeypatch.setattr(hosted_file_content, "links_for", lambda *a, **k: {})
+    monkeypatch.setattr(hosted_files, "public_origin", lambda: "")
+    family = SimpleNamespace(record_id=owner, values={"content_versions": {}})
+    drawn = page_content.render_pages(1, family, {"ministry"}, {})["ministry"]
+    sample = sample_render(old, parish=PARISH, campaign=CAMPAIGN)
+    for html in (drawn, sample["html"]):
+        # Both texts open "Every talent is a gift from God."; the earlier
+        # one's second sentence is its own.
+        assert "Every talent is a gift from God. If this person’s" in html
+        assert "Check each person’s" not in html
+        assert "<strong>Not now</strong>" not in html
 
 
 @pytest.mark.parametrize("slot", ["initial", "reminder"])

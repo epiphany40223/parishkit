@@ -7,6 +7,7 @@ person, and a value nobody gave is "Not provided" everywhere. None of it
 changes what is sent for the same answers.
 """
 
+import random
 from copy import deepcopy
 
 import pytest
@@ -646,40 +647,263 @@ def test_only_the_family_brings_a_join_back(page, component_origin):
     assert errors == []
 
 
+JOIN_QUESTION = "Would this person like to join a ministry?"
+UNABLE = "Cannot participate in any ministries"
+
+
 def test_cannot_participate_in_none(page, component_origin, axe_source):
-    """The box leaves a limitation to confirm, so the ordinary question asks;
-    unticked, the joins it set aside are back."""
+    """The box leaves the question as it is; unticked, the joins it set
+    aside are back. One who cannot participate reads only that, on the card
+    and on Review (Administrator, 2026-12-17)."""
     sent, errors = open_page(page, component_origin, joinless(service_form), "member-3")
     option(page, "edit").check()
     pantry = page.get_by_role("checkbox", name="Food pantry", exact=True)
     pantry.check()
     box = page.get_by_label(SERVE)
     box.check()
-    expect(
-        page.get_by_role("group", name="Are these ministries right?")
-    ).to_be_visible()
+    expect(page.get_by_role("group", name=JOIN_QUESTION)).to_be_visible()
     expect(page.locator("#service-3-cannot-serve-note")).to_have_text(
         "No new ministry will be joined, because of the choice above."
     )
     expect(page.locator(".ministry-join")).not_to_have_attribute("open", "")
     expect(option(page, "edit")).to_be_checked()
+    says(page, JOINING)
     clean(page, axe_source)
     box.uncheck()
-    expect(
-        page.get_by_role("group", name="Would this person like to join a ministry?")
-    ).to_be_visible()
+    expect(page.get_by_role("group", name=JOIN_QUESTION)).to_be_visible()
     expect(pantry).to_be_checked()
     box.check()
     option(page, "ok").check()
-    assert facts(page, "3-ministry") == [
-        ["Ministries", NONE],
-        ["Limitations", "Cannot participate in any ministries"],
-    ]
+    assert facts(page, "3-ministry") == [["Limitations", UNABLE]]
     assert review(page)
+    person = page.locator(".review-panel", has_text="Alex Sample")
+    expect(person.locator(".review-box dd")).to_have_text([UNABLE])
+    details = person.locator(".review-details")
+    details.locator("summary").click()
+    expect(details.locator("h3")).to_have_text(["Name", "About", "Contact"])
+    assert NONE not in person.text_content()
     send(page)
     answers = sent[0]["answers"]
     assert answers["ministries"]["members"] == {"3": {"join": [], "leave": []}}
     assert answers["service"]["members"] == {"3": {"cannot_serve": True}}
+    assert sent[0]["card_answers"]["ministries"] == {"3": "ok"}
+    assert errors == []
+
+
+@pytest.mark.parametrize("width", [320, 390, 1366])
+def test_not_now_keeps_cannot_participate(page, component_origin, axe_source, width):
+    """Under Not now the box shows alone, so a Family that answers Not now
+    can still tell the parish (Administrator, 2026-12-17). Choosing moves
+    nothing above the box, and ticking it keeps the answer."""
+    sent, errors = open_page(
+        page, component_origin, joinless(service_form), "member-3", width=width
+    )
+    option(page, "ok", "3").check()
+    box = page.get_by_label(SERVE)
+    expect(box).to_be_hidden()
+    card(page, "3-ministry").scroll_into_view_if_needed()
+    top = option(page, "ok").evaluate(TOP)
+    option(page, "ok").check()
+    says(page, NOT_NOW)
+    assert option(page, "ok").evaluate(TOP) == pytest.approx(top, abs=0.75)
+    expect(box).to_be_visible()
+    shown = page.locator("#member-3-ministry-details")
+    expect(shown.get_by_role("heading", name="Ministry choices")).to_be_hidden()
+    expect(shown.locator(".ministry-join > summary")).to_be_hidden()
+    clean(page, axe_source)
+    box.check()
+    expect(box).to_be_checked()
+    expect(box).to_be_focused()
+    expect(option(page, "ok")).to_be_checked()
+    expect(page.get_by_role("group", name=JOIN_QUESTION)).to_be_visible()
+    expect(page.locator("#service-3-cannot-serve-note")).to_be_visible()
+    assert facts(page, "3-ministry") == [["Limitations", UNABLE]]
+    clean(page, axe_source)
+    # Join a ministry shows the heading and the list, locked; Not now again
+    # hides them, and the box stays.
+    option(page, "edit").check()
+    expect(shown.get_by_role("heading", name="Ministry choices")).to_be_visible()
+    expect(shown.locator(".ministry-join > summary")).to_have_attribute(
+        "aria-disabled", "true"
+    )
+    expect(page.get_by_label("Search ministries")).to_have_count(0)
+    option(page, "ok").check()
+    expect(box).to_be_checked()
+    assert review(page)
+    send(page)
+    assert sent[0]["answers"]["service"]["members"] == {"3": {"cannot_serve": True}}
+    assert sent[0]["card_answers"]["ministries"] == {"3": "ok"}
+    assert errors == []
+
+
+def test_unticked_under_not_now_sends_no_join(page, component_origin):
+    """A join the box set aside comes back unticked only for Join a ministry:
+    under Not now nothing is sent that the card denies."""
+    sent, errors = open_page(page, component_origin, joinless(service_form), "member-3")
+    option(page, "ok", "3").check()
+    option(page, "edit").check()
+    pantry = page.get_by_role("checkbox", name="Food pantry", exact=True)
+    pantry.check()
+    box = page.get_by_label(SERVE)
+    box.check()
+    option(page, "ok").check()
+    box.uncheck()
+    expect(option(page, "ok")).to_be_checked()
+    assert facts(page, "3-ministry") == [["Ministries", NONE]]
+    assert review(page)
+    assert "Joining" not in page.locator("#family-flow").text_content()
+    page.get_by_role("button", name="Back to edit").click()
+    page.locator('[data-step-link="member-3"]').dispatch_event("click")
+    option(page, "edit").check()
+    expect(pantry).to_be_checked()
+    option(page, "ok").check()
+    assert review(page)
+    send(page)
+    answers = sent[0]["answers"]
+    assert answers["ministries"]["members"] == {"3": {"join": [], "leave": []}}
+    assert answers["service"]["members"] == {"3": {"cannot_serve": False}}
+    assert errors == []
+
+
+def accepted(payload):
+    """Whether the server would take this Member's Ministry answers.
+
+    responses/service.py refuses a join beside "cannot participate"; a Not now
+    card with a join is the form's own rule (the card denies it).
+    """
+    answers = payload["answers"]
+    join = answers["ministries"]["members"]["3"]["join"]
+    unable = answers["service"]["members"]["3"]["cannot_serve"]
+    not_now = payload["card_answers"]["ministries"].get("3") == "ok"
+    return not (join and (unable or not_now))
+
+
+@pytest.mark.parametrize(
+    "then", ["submit", "untick under Join", "untick under Not now"]
+)
+def test_not_now_joins_stay_aside_while_unable(page, component_origin, then):
+    """Joins Not now took back stay aside while the box is ticked (#3090
+    review): Join a ministry brings none back beside "cannot participate".
+    Unticked, they follow the card's answer."""
+    sent, errors = open_page(page, component_origin, joinless(service_form), "member-3")
+    option(page, "ok", "3").check()
+    option(page, "edit").check()
+    pantry = page.get_by_role("checkbox", name="Food pantry", exact=True)
+    pantry.check()
+    option(page, "ok").check()
+    box = page.get_by_label(SERVE)
+    box.check()
+    shown = page.locator("#member-3-ministry-details")
+    joining = shown.locator(".ministry-joining")
+    if then == "untick under Not now":
+        box.uncheck()
+        expect(option(page, "ok")).to_be_checked()
+        expect(joining).to_be_hidden()
+        option(page, "edit").check()
+        expect(pantry).to_be_checked()
+        want = ([9], False)
+    else:
+        option(page, "edit").check()
+        expect(page.locator("#service-3-cannot-serve-note")).to_have_text(
+            "No new ministry will be joined, because of the choice above."
+        )
+        expect(joining).to_be_hidden()
+        expect(pantry).to_have_count(0)
+        assert facts(page, "3-ministry") == [["Limitations", UNABLE]]
+        assert review(page)
+        person = page.locator(".review-panel", has_text="Alex Sample")
+        expect(person.locator(".review-box dd")).to_have_text([UNABLE])
+        assert "Joining" not in page.locator("#family-flow").text_content()
+        want = ([], True)
+        if then == "untick under Join":
+            page.get_by_role("button", name="Back to edit").click()
+            page.locator('[data-step-link="member-3"]').dispatch_event("click")
+            box.uncheck()
+            expect(option(page, "edit")).to_be_checked()
+            expect(pantry).to_be_checked()
+            expect(joining).to_contain_text("Food pantry")
+            want = ([9], False)
+    if then != "submit":
+        assert review(page)
+    send(page)
+    assert accepted(sent[0])
+    answers = sent[0]["answers"]
+    assert answers["ministries"]["members"]["3"]["join"] == want[0]
+    assert answers["service"]["members"]["3"]["cannot_serve"] is want[1]
+    assert errors == []
+
+
+# Seeds whose walks pass through the review's order (a join Not now took
+# back, the box, then Join a ministry), checked against a model of the
+# pre-fix code.
+@pytest.mark.parametrize("seed", [3, 7, 8])
+def test_no_click_order_sends_a_refused_join(page, component_origin, seed):
+    """A seeded random walk over the card's two answers, Food pantry and the
+    box (#3090 review): no join shows beside "cannot participate", and what
+    is sent is always accepted."""
+    walk = random.Random(seed)
+    sent, errors = open_page(page, component_origin, joinless(service_form), "member-3")
+    option(page, "ok", "3").check()
+    box = page.get_by_label(SERVE)
+    pantry = page.get_by_role("checkbox", name="Food pantry", exact=True)
+    steps = []
+    for _ in range(14):
+        controls = ["Not now", "Join a ministry"]
+        if box.is_visible():
+            controls.append("box")
+        if pantry.count() and pantry.is_visible() and pantry.is_enabled():
+            controls.append("pantry")
+        step = walk.choice(controls)
+        steps.append(step)
+        if step == "Not now":
+            option(page, "ok").check()
+        elif step == "Join a ministry":
+            option(page, "edit").check()
+        else:
+            target = box if step == "box" else pantry
+            ticked = target.is_checked()
+            target.set_checked(not ticked)
+            expect(target).to_be_checked(checked=not ticked)
+        terms = [term for term, _ in facts(page, "3-ministry")]
+        assert not ("Limitations" in terms and "Joining" in terms), steps
+        if box.is_visible() and box.is_checked():
+            assert page.locator(".ministry-joining").is_hidden(), steps
+    assert review(page), steps
+    send(page)
+    assert accepted(sent[0]), (steps, sent[0]["answers"])
+    assert errors == []
+
+
+def test_not_now_hides_the_unavailable_notice(page, component_origin):
+    """The "no longer available" notice points at the choices below, so Not
+    now hides it with them; Next comes back to it (#3090 review)."""
+    fresh = joinless(service_form)
+    fresh["ministries"]["options"] = [{"id": 4, "name": "Choir"}]
+    _, errors = open_page(
+        page,
+        component_origin,
+        joinless(service_form),
+        "member-3",
+        submit=refused_with(fresh),
+    )
+    option(page, "ok", "3").check()
+    option(page, "edit").check()
+    page.get_by_role("checkbox", name="Food pantry", exact=True).check()
+    assert review(page)
+    refused(page)
+    page.locator('[data-step-link="member-3"]').dispatch_event("click")
+    discard = page.get_by_role(
+        "button", name="Discard unavailable choices and use the current list"
+    )
+    expect(option(page, "edit")).to_be_checked()
+    expect(discard).to_be_visible()
+    option(page, "ok").check()
+    expect(discard).to_be_hidden()
+    expect(page.get_by_text("Review the current choices below.")).to_be_hidden()
+    expect(page.get_by_label(SERVE)).to_be_visible()
+    page.locator("[data-page-next]").click()
+    expect(option(page, "edit")).to_be_checked()
+    expect(discard).to_be_focused()
     assert errors == []
 
 
