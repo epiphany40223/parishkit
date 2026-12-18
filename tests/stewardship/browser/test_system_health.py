@@ -1,8 +1,11 @@
 """System health in a real browser (ADM-13, #530): accessible, live and quiet."""
 
 import re
+from urllib.parse import urlsplit
 
 import pytest
+
+from parishkit.stewardship.accounts.system_health_views import POLL_MILLISECONDS
 
 from .system_health_components import (
     ACCEPT_CHANGED,
@@ -44,7 +47,7 @@ from .system_health_components import (
     STEADY,
     TILE_PAGES,
 )
-from .waits import eventually, same_place, visible
+from .waits import eventually, jump_until, same_place, visible
 
 
 def expect(locator):
@@ -89,6 +92,49 @@ def background_counts(page):
             }
         ),
     )
+
+
+def _is_check(url):
+    """Whether ``url`` is a System health status check (every component's
+    status address starts /system-health and holds /status); the Admin
+    session's own /admin/session/status is not one."""
+    path = urlsplit(url).path
+    return path.startswith("/system-health") and "/status" in path
+
+
+@pytest.fixture
+def poll(page):
+    """Bring the page's next status checks now, not 10 seconds on (#3359).
+
+    Waiting for the real 10-second polls made this the slowest browser
+    file. The fixture installs Playwright's clock before the test opens a
+    page (the clock still runs at its own pace) and returns
+    ``next_check(count=1)``, which jumps the clock one poll interval at a
+    time until the page has sent ``count`` more checks (waits.jump_until).
+    It returns once the last is sent; the test's own expect then waits for
+    the answer to be drawn. The page keeps its own timers, but its clock
+    moves a poll interval per jump: only the waiting is skipped. A jump
+    cannot show the pace (any delay up to the jump fires), so three tests
+    that jump the clock 11 s pin the 10-second pace:
+    test_a_poll_past_its_hour_slows_down_and_stays_current,
+    test_the_page_load_tiles_recheck_by_themselves_every_five_minutes and
+    test_a_held_page_load_panel_catches_up_on_a_later_poll. One more (a poll
+    changes words but never opens, closes or moves a tile) waits for a real
+    poll without this fixture.
+    """
+    page.clock.install()
+    sent = []
+    page.on(
+        "request",
+        lambda request: sent.append(request.url) if _is_check(request.url) else None,
+    )
+
+    def next_check(count=1):
+        """Jump the clock until ``count`` more status checks are sent."""
+        for _ in range(count):
+            jump_until(page, sent, len(sent) + 1, step=POLL_MILLISECONDS)
+
+    return next_check
 
 
 REGION = '[data-live-status="system-health"]'
@@ -451,7 +497,13 @@ def test_a_poll_changes_words_but_never_opens_closes_or_moves_a_tile(
     """The troubled page's next poll is healthy: summaries and the line
     follow it, a tile that turns Working while open stays open, a tile the
     Administrator closed stays closed, the line and the first row stay put,
-    and the announcer says the new line once."""
+    and the announcer says the new line once.
+
+    The one test that waits for a real poll rather than bringing it forward
+    with the poll fixture (#3359), so a timer firing on the real clock stays
+    covered. It does not pin the 10-second pace (it passes at anything up to
+    30 s); the three tests that jump the clock 11 s pin that (see the poll
+    fixture)."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + PAGE)
     region = page.locator(REGION)
@@ -482,7 +534,9 @@ def test_a_poll_changes_words_but_never_opens_closes_or_moves_a_tile(
     assert region.get_attribute("data-live-pending") is not None
 
 
-def test_open_details_wait_while_the_pointer_is_over_the_grid(page, component_origin):
+def test_open_details_wait_while_the_pointer_is_over_the_grid(
+    page, component_origin, poll
+):
     """The summary rows follow at once; the details, which can change
     height, wait until the pointer leaves the grid."""
     page.set_viewport_size({"width": 1280, "height": 900})
@@ -490,15 +544,19 @@ def test_open_details_wait_while_the_pointer_is_over_the_grid(page, component_or
     mail = _band(page, "mail")
     visible(mail.get_by_text("Mail sender 1 has stopped all Family email"))
     _toggle(page, "source").hover()
-    expect(_word(page, "mail")).to_have_text("Working", timeout=30000)
+    poll()
+    expect(_word(page, "mail")).to_have_text("Working")
     # Held while the pointer is over the grid.
     visible(mail.get_by_text("Mail sender 1 has stopped all Family email"))
     _away(page)
-    expect(mail).not_to_contain_text("has stopped all Family email", timeout=30000)
+    poll()
+    expect(mail).not_to_contain_text("has stopped all Family email")
     visible(mail.get_by_text("Nothing is holding Family email back."))
 
 
-def test_an_unchanged_poll_keeps_the_readers_focus_and_place(page, component_origin):
+def test_an_unchanged_poll_keeps_the_readers_focus_and_place(
+    page, component_origin, poll
+):
     """Polls that bring the same state leave the elements alone.
 
     A keyboard user resting on a link in an open tile keeps focus through
@@ -517,9 +575,11 @@ def test_an_unchanged_poll_keeps_the_readers_focus_and_place(page, component_ori
     checked = page.locator("time[data-live-checked]")
     first = checked.get_attribute("datetime")
     # Two polls, each with the same state.
-    expect(checked).not_to_have_attribute("datetime", first, timeout=30000)
+    poll()
+    expect(checked).not_to_have_attribute("datetime", first)
     second = checked.get_attribute("datetime")
-    expect(checked).not_to_have_attribute("datetime", second, timeout=30000)
+    poll()
+    expect(checked).not_to_have_attribute("datetime", second)
     expect(link).to_be_focused()
     # The same elements: nothing was rebuilt.
     assert page.evaluate("""() =>
@@ -528,7 +588,9 @@ def test_an_unchanged_poll_keeps_the_readers_focus_and_place(page, component_ori
             .dataset.original === 'yes'""")
 
 
-def test_a_change_only_in_a_times_datetime_updates_the_tiles(page, component_origin):
+def test_a_change_only_in_a_times_datetime_updates_the_tiles(
+    page, component_origin, poll
+):
     """Times are compared by their datetime, not by how the browser words them."""
     page.goto(component_origin + DATED)
     since = page.locator(
@@ -536,12 +598,13 @@ def test_a_change_only_in_a_times_datetime_updates_the_tiles(page, component_ori
         " .health-counted time[data-live-since]"
     ).first
     first = since.get_attribute("datetime")
-    expect(since).not_to_have_attribute("datetime", first, timeout=30000)
+    poll()
+    expect(since).not_to_have_attribute("datetime", first)
     expect(since).to_have_text("1 hour ago")
 
 
 def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
-    page, component_origin
+    page, component_origin, poll
 ):
     """Focus outside the tiles stays put; a wide table in an open tile keeps
     its sideways offset when the poll replaces the tile's details."""
@@ -563,15 +626,18 @@ def test_an_update_leaves_focus_outside_and_keeps_a_tables_sideways_scroll(
     outside = page.locator("summary", has_text="About this page")
     outside.focus()
     _away(page)
+    poll()
     expect(
         page.locator("#health-version-details td", has_text="Not running")
-    ).to_have_count(0, timeout=30000)
+    ).to_have_count(0)
     expect(outside).to_be_focused()
     swapped = page.locator("#health-version-details .table-scroll")
     assert swapped.evaluate("(node) => node.scrollLeft") == 40
 
 
-def test_last_checked_does_not_advance_while_a_swap_is_held(page, component_origin):
+def test_last_checked_does_not_advance_while_a_swap_is_held(
+    page, component_origin, poll
+):
     """A selection holds the swap; the page must not claim a fresher check."""
     polls = []
     page.on(
@@ -590,20 +656,22 @@ def test_last_checked_does_not_advance_while_a_swap_is_held(page, component_orig
         selection.addRange(range);
     }"""
     )
-    # Two polls while the selection holds the swap.
+    # Two polls while the selection holds the swap, both answered.
+    poll(2)
     for _ in range(100):
         if len(polls) >= 2:
             break
-        page.wait_for_timeout(250)
+        page.wait_for_timeout(50)
     assert len(polls) >= 2
     assert checked.get_attribute("datetime") == first
     # Once the selection ends, the next poll is adopted and "Last checked" moves.
     page.evaluate("window.getSelection().removeAllRanges()")
-    expect(checked).not_to_have_attribute("datetime", first, timeout=30000)
+    poll()
+    expect(checked).not_to_have_attribute("datetime", first)
 
 
 def test_the_page_says_when_it_is_not_current_and_recovers_in_place(
-    page, component_origin
+    page, component_origin, poll
 ):
     """After three failed checks the line reads Not current with when it
     last checked, every tile turns Not current with its last known state,
@@ -627,7 +695,8 @@ def test_the_page_says_when_it_is_not_current_and_recovers_in_place(
     line = page.evaluate(HOLDER)
     tops = page.evaluate(TOPS)
     dashboard = page.locator("[data-health-dashboard]")
-    expect(dashboard).to_have_attribute("data-not-current", "", timeout=60000)
+    poll(3)
+    expect(dashboard).to_have_attribute("data-not-current", "")
     assert len(failures) >= 3
     expect(page.locator(LINE)).to_contain_text("Not current")
     expect(page.locator(LINE)).to_contain_text("Not checked since")
@@ -662,7 +731,8 @@ def test_the_page_says_when_it_is_not_current_and_recovers_in_place(
                 {childList: true, characterData: true, subtree: true});
     }""")
     page.unroute(f"{component_origin}{STALE_STATUS}")
-    expect(dashboard).not_to_have_attribute("data-not-current", "", timeout=30000)
+    poll()
+    expect(dashboard).not_to_have_attribute("data-not-current", "")
     expect(page.locator(LINE)).to_have_text("3 errors and 1 warning")
     expect(_word(page, "mail")).to_have_text("Error")
     expect(page.locator(ANNOUNCER)).to_have_text(
@@ -689,7 +759,7 @@ INSIDE = """() => {
 
 @pytest.mark.parametrize("width", [320, 660, 1000, 1280])
 def test_not_current_takes_over_troubled_tiles_and_the_line_fits(
-    page, component_origin, width
+    page, component_origin, poll, width
 ):
     """Open Error and Warning bands, and their rows' notches, take the Not
     current border, one width all round; the Not current line fits the
@@ -715,7 +785,8 @@ def test_not_current_takes_over_troubled_tiles_and_the_line_fits(
     )
     assert page.evaluate(look, "#health-mail-details")[0] != neutral
     dashboard = page.locator("[data-health-dashboard]")
-    expect(dashboard).to_have_attribute("data-not-current", "", timeout=60000)
+    poll(3)
+    expect(dashboard).to_have_attribute("data-not-current", "")
     for tile in ("mail", "backups"):
         assert page.evaluate(look, f"#health-{tile}-details") == [neutral, "1px"]
         notch = page.evaluate(
@@ -761,7 +832,7 @@ def test_a_poll_past_its_hour_slows_down_and_stays_current(page, component_origi
     assert kept()
 
 
-def test_a_refused_check_turns_not_current_at_once(page, component_origin):
+def test_a_refused_check_turns_not_current_at_once(page, component_origin, poll):
     """A refused check (signed out) turns the page Not current at once, with
     nothing squeezed into the line's fixed box."""
     page.set_viewport_size({"width": 1280, "height": 900})
@@ -771,7 +842,8 @@ def test_a_refused_check_turns_not_current_at_once(page, component_origin):
     )
     page.goto(component_origin + PAGE)
     dashboard = page.locator("[data-health-dashboard]")
-    expect(dashboard).to_have_attribute("data-not-current", "", timeout=60000)
+    poll()
+    expect(dashboard).to_have_attribute("data-not-current", "")
     expect(page.locator(".live-status-problem")).to_be_hidden()
     box = page.evaluate(INSIDE)
     assert box["said"][3] <= box["line"][3] + 1
@@ -882,7 +954,7 @@ def test_the_mail_tile_says_what_mail_is_doing(
 
 
 def test_a_mail_toggletip_opens_in_place_and_survives_an_unchanged_poll(
-    page, component_origin
+    page, component_origin, poll
 ):
     """Why a wait happens is one click away: the toggletip floats over the
     band, so no summary row moves, and an unchanged poll leaves it open."""
@@ -904,7 +976,8 @@ def test_a_mail_toggletip_opens_in_place_and_survives_an_unchanged_poll(
     # Two polls bring the same state; the open tip and its band stay put.
     checked = page.locator("time[data-live-checked]")
     first = checked.get_attribute("datetime")
-    expect(checked).not_to_have_attribute("datetime", first, timeout=30000)
+    poll()
+    expect(checked).not_to_have_attribute("datetime", first)
     expect(bubble).to_be_visible()
     assert same_place(page.evaluate(TOPS), tops)
     assert kept()
@@ -950,7 +1023,7 @@ def test_a_working_parishsoft_refresh_tile_says_how_current_the_data_is(
 
 
 def test_a_refused_change_holds_its_counts_and_follows_an_acceptance(
-    page, component_origin, axe_source
+    page, component_origin, axe_source, poll
 ):
     """The pk-local state of slice 4. The refusal's item holds its counts,
     Accept this change once sits right under them, and the "Before" help is
@@ -981,7 +1054,8 @@ def test_a_refused_change_holds_its_counts_and_follows_an_acceptance(
     page.evaluate("document.activeElement.blur()")
     _away(page)
     # The next poll: another Administrator accepted the change once.
-    expect(_word(page, "source")).to_have_text("Working", timeout=30000)
+    poll()
+    expect(_word(page, "source")).to_have_text("Working")
     expect(_said(page, "source")).to_have_text(
         "Change accepted once; waiting for the next full refresh"
     )
@@ -1180,20 +1254,21 @@ def test_refusals_show_in_the_dialog(page, component_origin):
     assert kept()
 
 
-def test_the_button_follows_a_request_made_elsewhere(page, component_origin):
+def test_the_button_follows_a_request_made_elsewhere(page, component_origin, poll):
     """The poll greys the button when another request starts waiting."""
     page.goto(component_origin + BACKUP_PAGE + "#health-backups")
     region = page.locator("#backup-now")
     expect(
         region.get_by_role("button", name="Take a backup now", exact=True)
     ).to_be_enabled()
+    poll()
     expect(
         region.get_by_role("button", name="Take a backup now", exact=True)
-    ).to_be_disabled(timeout=30000)
+    ).to_be_disabled()
     visible(region.get_by_text("and is held while a Family email send is in progress."))
 
 
-def test_an_unchanged_poll_leaves_the_button_in_place(page, component_origin):
+def test_an_unchanged_poll_leaves_the_button_in_place(page, component_origin, poll):
     """The first poll bringing the same button keeps the page's own element.
 
     Replacing an unchanged button could lose a click landing just then.
@@ -1204,16 +1279,16 @@ def test_an_unchanged_poll_leaves_the_button_in_place(page, component_origin):
         ".dataset.original = 'yes'"
     )
     checked = page.locator("time[data-live-checked]")
-    expect(checked).not_to_have_attribute(
-        "datetime", checked.get_attribute("datetime"), timeout=30000
-    )
+    first = checked.get_attribute("datetime")
+    poll()
+    expect(checked).not_to_have_attribute("datetime", first)
     assert page.evaluate(
         "document.querySelector('[data-live-mirror-target] form')"
         ".dataset.original === 'yes'"
     )
 
 
-def test_the_button_catches_up_once_the_reader_leaves_it(page, component_origin):
+def test_the_button_catches_up_once_the_reader_leaves_it(page, component_origin, poll):
     """A poll skipped while the button had focus is applied once focus moves.
 
     The polled region then stays the same, so the copy must still be put in
@@ -1224,6 +1299,7 @@ def test_the_button_catches_up_once_the_reader_leaves_it(page, component_origin)
     button = region.get_by_role("button", name="Take a backup now", exact=True)
     button.focus()
     # The first poll brings the waiting request; the focused button is left.
+    poll()
     eventually(
         page,
         """() => document.querySelector(
@@ -1234,7 +1310,8 @@ def test_the_button_catches_up_once_the_reader_leaves_it(page, component_origin)
     expect(button).to_be_enabled()
     expect(button).to_be_focused()
     page.evaluate("document.activeElement.blur()")
-    expect(button).to_be_disabled(timeout=30000)
+    poll()
+    expect(button).to_be_disabled()
     visible(region.get_by_text("and is held while a Family email send is in progress."))
 
 
@@ -1412,7 +1489,7 @@ def test_an_ended_session_is_said_in_the_debug_dialog(page, component_origin):
     assert '"errors"' not in page.content()
 
 
-def test_the_debug_button_follows_a_switch_set_elsewhere(page, component_origin):
+def test_the_debug_button_follows_a_switch_set_elsewhere(page, component_origin, poll):
     """A poll that finds the switch set replaces the button with the status
     line naming who set it and when, but not while the pointer is over the
     tile grid (data-live-mirror-hold), so nothing moves under it."""
@@ -1423,12 +1500,13 @@ def test_the_debug_button_follows_a_switch_set_elsewhere(page, component_origin)
     # Held: a poll that arrives while the pointer rests on the button
     # leaves the button where it is.
     button.hover()
-    with page.expect_response(lambda r: DEBUG_STATUS in r.url, timeout=30000):
-        pass
+    with page.expect_response(lambda r: DEBUG_STATUS in r.url):
+        poll()
     page.wait_for_timeout(250)
     expect(button).to_be_enabled()
     _away(page)
-    expect(button).to_have_count(0, timeout=30000)
+    poll()
+    expect(button).to_have_count(0)
     line = region.locator('[data-debug-status="set"]')
     expect(line).to_contain_text("Debug logging was turned off by other@example.org")
     stamp = line.locator("time").get_attribute("datetime")
@@ -1583,7 +1661,7 @@ def _places(page, heading):
     return moved
 
 
-def test_an_open_preview_survives_a_poll(page, component_origin):
+def test_an_open_preview_survives_a_poll(page, component_origin, poll):
     """The poll swaps the status around the open preview, even while its
     tick box has focus: the preview, its tick, the box's focus and the
     headings stay."""
@@ -1609,6 +1687,7 @@ def test_an_open_preview_survives_a_poll(page, component_origin):
         document.getElementById('accept-change').dataset.marked = 'yes';
     }""")
     # The next poll's status says another Administrator accepted it.
+    poll()
     eventually(
         page,
         """() => {
@@ -1629,7 +1708,9 @@ def test_an_open_preview_survives_a_poll(page, component_origin):
     _beside_the_refusal(page)
 
 
-def test_an_open_preview_of_an_older_refusal_is_marked_changed(page, component_origin):
+def test_an_open_preview_of_an_older_refusal_is_marked_changed(
+    page, component_origin, poll
+):
     """A poll showing another refusal marks the open preview "This changed
     since you looked" on its reserved line and holds Confirm, ticked or
     not; nothing moves."""
@@ -1651,9 +1732,8 @@ def test_an_open_preview_of_an_older_refusal_is_marked_changed(page, component_o
     where = confirm.evaluate("e => e.getBoundingClientRect().top + window.scrollY")
     heading = region.get_by_role("heading", name="Accept this change once", exact=True)
     places = _places(page, heading)
-    expect(note).to_have_text(
-        "This changed since you looked; review it again.", timeout=30000
-    )
+    poll()
+    expect(note).to_have_text("This changed since you looked; review it again.")
     expect(confirm).to_be_disabled()
     # Unticking and ticking again (the tick box's own gate) does not free it.
     box = region.get_by_label("I checked this in ParishSoft, and the change is real.")
@@ -1665,7 +1745,9 @@ def test_an_open_preview_of_an_older_refusal_is_marked_changed(page, component_o
     assert places() == []
 
 
-def test_a_refusal_shown_by_a_poll_brings_its_accept_button(page, component_origin):
+def test_a_refusal_shown_by_a_poll_brings_its_accept_button(
+    page, component_origin, poll
+):
     """A page drawn before the refusal shows no Accept this change once
     (batch 24a); the poll that shows the refusal brings its counts and the
     section together, the button right under them; no reload needed, and
@@ -1678,6 +1760,7 @@ def test_a_refusal_shown_by_a_poll_brings_its_accept_button(page, component_orig
     expect(button).to_have_count(0)
     _away(page)
     # The same poll brings both: never the counts without the section.
+    poll()
     eventually(
         page,
         """() => !!document.querySelector('[data-refused-change]')""",
@@ -1690,7 +1773,7 @@ def test_a_refusal_shown_by_a_poll_brings_its_accept_button(page, component_orig
 
 
 def test_a_refusal_settled_by_a_poll_takes_its_accept_button_with_it(
-    page, component_origin
+    page, component_origin, poll
 ):
     """The reverse of the test above: the poll in which the refusal goes away
     removes the Accept this change once section and the refused counts in
@@ -1701,6 +1784,7 @@ def test_a_refusal_settled_by_a_poll_takes_its_accept_button_with_it(
     expect(button).to_be_enabled()
     expect(page.locator("[data-refused-change]")).to_be_visible()
     _away(page)
+    poll()
     eventually(
         page,
         """() => !document.querySelector('[data-refused-change]')""",
@@ -1713,7 +1797,7 @@ def test_a_refusal_settled_by_a_poll_takes_its_accept_button_with_it(
 
 
 def test_a_lapsed_acceptance_takes_the_section_away_and_says_why(
-    page, component_origin
+    page, component_origin, poll
 ):
     """A refusal accepted once whose acceptance lapses on the next poll can
     never be accepted again, so that poll removes the section and the
@@ -1725,6 +1809,7 @@ def test_a_lapsed_acceptance_takes_the_section_away_and_says_why(
     expect(region.locator("#accept-change-reason")).to_contain_text("Accepted by")
     places = _places(page, page.locator("#health-source-name"))
     _away(page)
+    poll()
     eventually(
         page,
         """() => !!document.querySelector(
@@ -1763,14 +1848,15 @@ def test_a_changed_refusal_is_said_in_the_region(page, component_origin):
 
 
 def test_the_accept_button_follows_an_acceptance_given_elsewhere(
-    page, component_origin
+    page, component_origin, poll
 ):
     """The poll greys the button, naming who accepted, when and until when."""
     page.goto(component_origin + ACCEPT_PAGE)
     region = page.locator("#accept-change")
     button = region.get_by_role("button", name="Accept this change once", exact=True)
     expect(button).to_be_enabled()
-    expect(button).to_be_disabled(timeout=30000)
+    poll()
+    expect(button).to_be_disabled()
     reason = region.locator("#accept-change-reason")
     expect(reason).to_contain_text("Accepted by other@example.org at")
     expect(reason).to_contain_text("The next full refresh will use it")
@@ -1905,7 +1991,7 @@ def _row_of(tops, index):
     return [top for top in tops if top <= tops[index] + 0.5]
 
 
-def test_take_a_backup_now_from_its_tile(page, component_origin):
+def test_take_a_backup_now_from_its_tile(page, component_origin, poll):
     """The pk-local state of slice 5. Closed and Working, the tile names the
     last backup and its off-site copy; opened, Take a backup now confirms
     in the review dialog (#1356) without moving its row, and the next poll's
@@ -1939,7 +2025,8 @@ def test_take_a_backup_now_from_its_tile(page, component_origin):
     page.evaluate("document.activeElement.blur()")
     _away(page)
     # The next poll: the request waits for the Family email send.
-    expect(said).to_contain_text("is held during the email send", timeout=30000)
+    poll()
+    expect(said).to_contain_text("is held during the email send")
     expect(said).to_contain_text("Backup requested at")
     stamp = said.locator("time")
     expected = page.evaluate(
@@ -1953,7 +2040,7 @@ def test_take_a_backup_now_from_its_tile(page, component_origin):
     assert kept()
 
 
-def test_turn_off_debug_logging_from_its_tile(page, component_origin):
+def test_turn_off_debug_logging_from_its_tile(page, component_origin, poll):
     """The pk-local state of slice 5. In Production debug logging in effect
     opens the tile as a Warning whose problem says it once; Turn off debug
     logging confirms in the review dialog (#1356) without moving its row, and
@@ -1990,7 +2077,8 @@ def test_turn_off_debug_logging_from_its_tile(page, component_origin):
     page.evaluate("document.activeElement.blur()")
     _away(page)
     # The next poll: the switch is set and no service logs in debug form.
-    expect(_word(page, "debug")).to_have_text("Working", timeout=30000)
+    poll()
+    expect(_word(page, "debug")).to_have_text("Working")
     said = _said(page, "debug")
     expect(said).to_contain_text("Turned off from this page by other@example.org at")
     stamp = said.locator("time")
@@ -1998,7 +2086,8 @@ def test_turn_off_debug_logging_from_its_tile(page, component_origin):
     expect(band).to_be_visible()
     # The answer's own check came while the pointer was over the grid, so
     # the problems follow on the first poll after it left (#1317).
-    expect(band.locator("[data-problem]")).to_have_count(0, timeout=30000)
+    poll()
+    expect(band.locator("[data-problem]")).to_have_count(0)
     assert same_place(page.evaluate(TOPS)[: len(row)], row)
     assert "UTC" not in band.inner_text()
     assert kept()
@@ -2006,7 +2095,7 @@ def test_turn_off_debug_logging_from_its_tile(page, component_origin):
 
 @pytest.mark.parametrize("width", [320, 1280])
 def test_working_backups_and_debug_tiles_fit_and_pass_axe(
-    page, component_origin, axe_source, width
+    page, component_origin, axe_source, poll, width
 ):
     """Opened while Working, both bands pass axe and fit a phone; a held
     request's help is a toggletip that moves no summary row and stays inside
@@ -2021,7 +2110,8 @@ def test_working_backups_and_debug_tiles_fit_and_pass_axe(
     _away(page)
     # The next poll brings a held request, with its toggletip.
     panel = _band(page, "backups").locator('[data-backup-request="held"]')
-    expect(panel).to_be_visible(timeout=30000)
+    poll()
+    expect(panel).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     tops = page.evaluate(TOPS)
     panel.locator(".tip-toggle").click()
@@ -2035,7 +2125,9 @@ def test_working_backups_and_debug_tiles_fit_and_pass_axe(
     assert _axe(page, axe_source) == []
 
 
-def test_the_held_request_toggletip_survives_an_unchanged_poll(page, component_origin):
+def test_the_held_request_toggletip_survives_an_unchanged_poll(
+    page, component_origin, poll
+):
     """Why a held request can outlast the send is one click away; the tip
     floats over the band, so no summary row moves, and polls that bring the
     same state leave it open."""
@@ -2059,7 +2151,8 @@ def test_the_held_request_toggletip_survives_an_unchanged_poll(page, component_o
     checked = page.locator("time[data-live-checked]")
     for _ in range(2):
         first = checked.get_attribute("datetime")
-        expect(checked).not_to_have_attribute("datetime", first, timeout=30000)
+        poll()
+        expect(checked).not_to_have_attribute("datetime", first)
     expect(bubble).to_be_visible()
     assert same_place(page.evaluate(TOPS), tops)
     assert kept()
@@ -2101,7 +2194,7 @@ TILE_LINES = {
 
 @pytest.mark.parametrize("state", list(TILE_WORDS))
 def test_the_page_load_and_services_tiles_in_each_state(
-    page, component_origin, axe_source, state
+    page, component_origin, axe_source, poll, state
 ):
     """The pk-local states of slice 6 at phone width. Each tile names its
     state and summary; Working tiles start closed and the others open with
@@ -2169,7 +2262,8 @@ def test_the_page_load_and_services_tiles_in_each_state(
     _away(page)
     checked = page.locator("time[data-live-checked]")
     first = checked.get_attribute("datetime")
-    expect(checked).not_to_have_attribute("datetime", first, timeout=30000)
+    poll()
+    expect(checked).not_to_have_attribute("datetime", first)
     expect(page.locator(LINE)).to_contain_text(TILE_LINES[state])
     assert resave.get_attribute("data-kept") == "yes"
     assert kept()
@@ -2339,17 +2433,18 @@ def test_a_held_page_load_panel_catches_up_on_a_later_poll(page, component_origi
     )
 
 
-def _polls(page, count=2):
-    """Wait for ``count`` successful status checks."""
+def _polls(page, poll, count=2):
+    """Bring ``count`` successful status checks, one after another."""
     checked = page.locator("time[data-live-checked]")
     for _ in range(count):
         first = checked.get_attribute("datetime")
-        expect(checked).not_to_have_attribute("datetime", first, timeout=30000)
+        poll()
+        expect(checked).not_to_have_attribute("datetime", first)
 
 
 @pytest.mark.parametrize("width", [320, 1280])
 def test_accept_this_change_once_is_offered_and_polls_keep_it(
-    page, component_origin, axe_source, width
+    page, component_origin, axe_source, poll, width
 ):
     """An open refusal's offer is one enabled button, whenever the
     Administrator signed in (#1547): no sign-in notice names it, it fits
@@ -2364,5 +2459,5 @@ def test_accept_this_change_once_is_offered_and_polls_keep_it(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert _axe(page, axe_source) == []
     _away(page)
-    _polls(page)
+    _polls(page, poll)
     expect(button).to_be_enabled()

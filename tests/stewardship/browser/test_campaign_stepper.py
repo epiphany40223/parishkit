@@ -41,12 +41,19 @@ from .waits import (
     has_attribute,
     has_text,
     hidden,
+    jump_until,
     visible,
 )
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
+
+# The load tests bring the step's polls forward on Playwright's clock instead
+# of waiting the poller's 2 to 10 s between them (#3359): each jump is the
+# poller's longest delay (live-status-v1.js DELAYS), so it fires whichever
+# check is due.
+STEP = 10_000
 
 
 @pytest.mark.parametrize("width", [320, 1280])
@@ -240,6 +247,7 @@ def test_load_step_loads_then_continues_in_place(
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.set_viewport_size({"width": width, "height": 900})
+    page.clock.install()
     page.goto(answer_load(page, component_origin, LOAD, LOADED))
     page.evaluate(MARK)
     stepper = page.locator("#campaign-stepper")
@@ -290,6 +298,7 @@ def test_load_step_loads_then_continues_in_place(
     first_box = region.locator("[data-load-stage]").first.bounding_box()
     # The poll moves the boxes on in place: Start the load and Download
     # done, Save in progress.
+    jump_until(page, polls, 1, step=STEP)
     has_attribute(
         region.locator('[data-load-stage="staging"]'), "data-stage-state", "active"
     )
@@ -308,6 +317,7 @@ def test_load_step_loads_then_continues_in_place(
     )
     assert axe_violations(page, axe_source) == []
     polls.finish()
+    jump_until(page, polls, len(polls) + 1, step=STEP)
     # The run ends: every box done, then the page re-read in place brings
     # the Family count and Continue.
     proceed = row.get_by_role("link", name="Continue to Share options")
@@ -527,6 +537,7 @@ def test_load_with_no_families_has_its_own_state(page, component_origin, width):
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.set_viewport_size({"width": width, "height": 900})
+    page.clock.install()
     page.goto(answer_load(page, component_origin, LOAD, LOAD_EMPTY))
     page.evaluate(MARK)
     region = page.locator("#refresh-run")
@@ -540,6 +551,7 @@ def test_load_with_no_families_has_its_own_state(page, component_origin, width):
     first_box = region.locator("[data-load-stage]").first.bounding_box()
     above, below = summary.bounding_box(), back.bounding_box()
     polls.finish()
+    jump_until(page, polls, 1, step=STEP)
     contains(summary, "The campaign's ParishSoft data loaded, but no Families matched.")
     assert summary.get_by_role("link", name="See the load").get_attribute(
         "href"
@@ -579,6 +591,7 @@ def test_a_queued_load_shows_start_the_load_at_once_and_nothing_moves(
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.set_viewport_size({"width": width, "height": 900})
+    page.clock.install()
     page.goto(answer_load(page, component_origin, LOAD))
     region = page.locator("#refresh-run")
     summary = region.locator("[data-campaign-load-summary]")
@@ -602,15 +615,13 @@ def test_a_queued_load_shows_start_the_load_at_once_and_nothing_moves(
     boxes = [stage_boxes.nth(i).bounding_box() for i in range(5)]
     places = [summary.bounding_box(), count.bounding_box(), back.bounding_box()]
     # A poll answered while the run is still queued keeps saying so.
-    for _ in range(100):
-        if polls:
-            break
-        page.wait_for_timeout(100)
+    jump_until(page, polls, 1, step=STEP)
     assert len(polls) == 1
     page.wait_for_timeout(100)
     assert start_box.get_attribute("data-stage-state") == "active"
     assert count.inner_text() == str(QUEUED)
     polls.finish()
+    jump_until(page, polls, len(polls) + 1, step=STEP)
     has_attribute(download, "data-stage-state", "active")
     assert stage_states(page)[:2] == [("start", "done"), ("fetching", "active")]
     assert start_box.locator(".spinner").count() == 0
@@ -681,6 +692,7 @@ def test_a_new_campaign_opens_on_the_load_the_system_starts(
         LOAD_STATUS_STARTED,
     )
     polls = answer_polls(page, component_origin)
+    page.clock.install()
     page.goto(answer_load(page, component_origin, LOAD_AWAITED, LOADED))
     page.evaluate(MARK)
     region = page.locator("#refresh-run")
@@ -697,25 +709,20 @@ def test_a_new_campaign_opens_on_the_load_the_system_starts(
     places = awaited_places(page)
     # The run is requested and a worker starts it: Start the load Done, the
     # download In progress, from the step's own status. That is its third
-    # answer, after the poller's 2 s, 2 s and 3 s delays, so the wait is
-    # longer than Playwright's 5 s default.
-    from playwright.sync_api import expect
-
-    expect(download).to_have_attribute("data-stage-state", "active", timeout=30_000)
+    # answer, after the poller's 2 s, 2 s and 3 s delays, brought forward.
+    jump_until(page, awaited, 3, step=STEP)
+    has_attribute(download, "data-stage-state", "active")
     assert start_box.get_attribute("data-stage-state") == "done"
     assert len(awaited) >= 3
     for before, now in zip(places, awaited_places(page), strict=True):
         assert_same_box(before, now)
     # From then on the region polls the run's own status.
-    for _ in range(150):
-        if polls:
-            break
-        page.wait_for_timeout(100)
+    jump_until(page, polls, 1, step=STEP)
     assert polls, awaited
     polls.finish()
-    # The poller has backed off to several seconds between reads by now.
+    jump_until(page, polls, len(polls) + 1, step=STEP)
     proceed = row.get_by_role("link", name="Continue to Share options")
-    expect(proceed).to_be_visible(timeout=30_000)
+    visible(proceed)
     has_text(summary, "The campaign's ParishSoft data is loaded.")
     assert [state for _key, state in stage_states(page)] == ["done"] * 5
     for before, now in zip(places, awaited_places(page), strict=True):
@@ -735,12 +742,16 @@ def test_no_system_load_in_time_brings_the_load_button_in_place(
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.set_viewport_size({"width": width, "height": 900})
-    answer_awaited(page, component_origin, LOAD_AWAITED_STATUS, LOAD_OFFER_STATUS)
+    awaited = answer_awaited(
+        page, component_origin, LOAD_AWAITED_STATUS, LOAD_OFFER_STATUS
+    )
+    page.clock.install()
     page.goto(answer_load(page, component_origin, LOAD_AWAITED, LOAD))
     page.evaluate(MARK)
     region = page.locator("#refresh-run")
     places = awaited_places(page)
     start = region.get_by_role("button", name="Load the campaign's ParishSoft data")
+    jump_until(page, awaited, 2, step=STEP)
     visible(start)
     assert (
         region.locator("[data-campaign-load-summary]").inner_text()
@@ -778,6 +789,7 @@ def test_a_load_whose_data_changed_says_so_and_nothing_moves(
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.set_viewport_size({"width": width, "height": 900})
+    page.clock.install()
     page.goto(answer_load(page, component_origin, LOAD, LOAD_FAILED_CHANGED))
     page.evaluate(MARK)
     region = page.locator("#refresh-run")
@@ -786,15 +798,18 @@ def test_a_load_whose_data_changed_says_so_and_nothing_moves(
     back = page.locator("[data-campaign-step-actions] [data-campaign-step-back]")
     stage_boxes = region.locator("[data-load-stage]")
     shown = [LOAD_STATUS_STARTED]
+    reads = []
 
     def answer(route):
         """Serve the run's status as the test moves it on."""
+        reads.append(route.request.url)
         route.fulfill(
             response=route.fetch(url=component_origin + shown[-1], method="GET")
         )
 
     page.route(lambda url: url.split("?")[0] == component_origin + LOAD_STATUS, answer)
     region.get_by_role("button", name="Load the campaign's ParishSoft data").click()
+    jump_until(page, reads, 1, step=STEP)
     has_text(count, "1,000 of 4,000 records checked")
 
     def places():
@@ -805,6 +820,7 @@ def test_a_load_whose_data_changed_says_so_and_nothing_moves(
     before = places()
     # Waiting to retry after the data changed.
     shown.append(LOAD_STATUS_RETRY)
+    jump_until(page, reads, len(reads) + 1, step=STEP)
     contains(count, "Trying again (attempt 3 of 5) at")
     contains(summary, CHANGED)
     assert "Loading the campaign's ParishSoft data…" in summary.inner_text()
@@ -819,6 +835,7 @@ def test_a_load_whose_data_changed_says_so_and_nothing_moves(
     assert axe_violations(page, axe_source) == []
     # Every attempt failed: the poll's answer, then the page re-read in place.
     shown.append(LOAD_STATUS_FAILED_CHANGED)
+    jump_until(page, reads, len(reads) + 1, step=STEP)
     visible(region.get_by_role("button", name="Try again"))
     contains(summary, "The campaign's ParishSoft data did not load.")
     contains(summary, CHANGED)
