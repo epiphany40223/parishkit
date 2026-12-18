@@ -1271,9 +1271,10 @@ jobs:
     # Measured in December 2026: about 34 minutes, 14 of them an in-image
     # rerun of the whole unit suite that validate and the database shards
     # already run on the same tree. The topology step now runs a smoke of
-    # the built image instead (#2790): expected about 3-4 minutes, then about
-    # 14-15 minutes for the operational step, about 20 minutes in total. 35
-    # minutes leaves headroom for busy runners (#2313).
+    # the built image instead (#2790): about 3 minutes before the runtime
+    # and provisioning step, which took 13-17 minutes run one after another
+    # and now runs in two lanes (#3334), expected 8-11. 35 minutes leaves
+    # headroom for busy runners (#2313).
     timeout-minutes: 35
     steps:
       - name: Check out repository
@@ -1316,7 +1317,71 @@ jobs:
       - name: Validate operational runtime and provisioning
         env:
           PARISHKIT_RUN_RUNTIME_TESTS: "1"
-        run: python -m pytest tests/stewardship/test_database_provisioning_container.py tests/stewardship/test_runtime_provisioning_container.py tests/stewardship/test_runtime_ingress_container.py tests/stewardship/test_broker_valkey_container.py tests/stewardship/test_database_layout.py --require-no-skips --durations=10 -q
+          # Each lane's own limit in seconds, so that a hung lane is named
+          # and timed in the log instead of ending in the job's timeout:
+          # over twice the slower lane's longest measured time, and with
+          # the 3 minutes before this step still under the job's 35.
+          LANE_LIMIT: "1500"
+        # Two lanes at once (#3334), by file, balanced by measured call times
+        # (December 2026, run one after another: 766-1004 s in all): lane 1
+        # is the database provisioning tests (about 440-630 s), lane 2 the
+        # other four files (about 330-370 s, nearly all test_database_layout).
+        # A third lane would have to split the provisioning file by test and
+        # would end no run sooner: the operational and browser jobs take
+        # longer. Every test owns UUID-named containers, volumes and Compose
+        # projects and ephemeral host ports, and each lane its own pytest
+        # temporary directory. Only lane 2 creates Docker networks: the
+        # ingress test's subnet is fixed and the layout tests pick free ones
+        # at run time, so a network the other lane created at the same time
+        # could take either. The lanes share only the images.
+        # test_database_gate.py checks both, and that the lanes run every
+        # runtime container file once.
+        run: |
+          lane() {
+            # Run one lane's test files (NAME FILE...) in its own pytest and
+            # temporary directory, within LANE_LIMIT seconds, each output
+            # line prefixed with the lane's name as it comes; return the
+            # lane's status: pytest's, else the output filter's.
+            local name=$1 started=$SECONDS status codes
+            shift
+            # pytest given no files would run the whole tests tree.
+            if test "$#" -eq 0; then
+              echo "[$name] no test files: refusing to run pytest"
+              return 1
+            fi
+            echo "[$name] START $*"
+            set +e
+            timeout --kill-after=30 "${LANE_LIMIT:?}" python -m pytest "$@" \
+              -p no:cacheprovider --basetemp "${RUNNER_TEMP:?}/compose-core-$name" \
+              --require-no-skips --ci-progress --durations=10 -q 2>&1 |
+              sed -u "s/^/[$name] /"
+            codes=("${PIPESTATUS[@]}")
+            set -e
+            status=${codes[0]}
+            # timeout answers 124 after its TERM ended pytest, and 128 plus
+            # the signal when a signal (its KILL 30 s later, or another)
+            # ended it.
+            if test "$status" -eq 124; then
+              echo "[$name] TIMEOUT: stopped pytest ($*) at the ${LANE_LIMIT}s limit after $((SECONDS - started))s"
+            elif test "$status" -gt 128; then
+              echo "[$name] KILLED: pytest ($*) ended by signal $((status - 128)) after $((SECONDS - started))s (limit ${LANE_LIMIT}s)"
+            fi
+            if test "$status" -eq 0; then status=${codes[1]}; fi
+            echo "[$name] END exit $status after $((SECONDS - started))s"
+            return "$status"
+          }
+          lane lane-1 tests/stewardship/test_database_provisioning_container.py &
+          first=$!
+          lane lane-2 tests/stewardship/test_database_layout.py \
+            tests/stewardship/test_runtime_provisioning_container.py \
+            tests/stewardship/test_runtime_ingress_container.py \
+            tests/stewardship/test_broker_valkey_container.py &
+          second=$!
+          # Wait for both, so one lane's failure never orphans the other.
+          status=0
+          wait "$first" || status=1
+          wait "$second" || status=1
+          exit "$status"
 
   stewardship-operational:
     needs: decide

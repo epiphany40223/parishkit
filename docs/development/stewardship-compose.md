@@ -261,6 +261,7 @@ PARISHKIT_RUN_COMPOSE_TESTS=1 PARISHKIT_RUN_COMPOSE_SMOKE=1 python -m pytest tes
 ```
 
 In PowerShell, set both variables through `$env:` before invoking pytest.
+
 The `PARISHKIT_RUN_COMPOSE_TESTS` checks also validate the committed Caddy
 template using the runtime renderer's pinned Caddy image
 (`runtime_topology.CADDY_IMAGE`) and a synthetic hostname.
@@ -287,3 +288,28 @@ rejects production web startup, and restarts web. It tears down only its own
 containers/networks; synthetic host data remains under pytest's temporary
 directory. It never prunes volumes, deletes host data, starts production Caddy,
 requests a certificate, or contacts a provider.
+
+The runtime container tests (each test file that skips unless
+`PARISHKIT_RUN_RUNTIME_TESTS=1`) start real PostgreSQL, Valkey and Caddy
+containers and Compose projects. The operational scenarios and the egress
+probe run in the `stewardship-operational` job; compose-core's "Validate
+operational runtime and provisioning" step runs the other five in two lanes
+at once
+([#3334](https://github.com/epiphany40223/parishkit/issues/3334)): the
+database provisioning tests in one, the database layout, runtime
+provisioning, ingress and broker tests in the other. Each lane is its own
+pytest with its own temporary directory and time limit, its output lines
+start with the lane's name, and the step fails if either lane fails. The
+tests name their containers, volumes and Compose projects by UUID and
+publish only ephemeral host ports, so two lanes on one Docker daemon do not
+collide. Docker networks are the exception: all are created in the second
+lane. The ingress test's subnet is fixed, and the layout tests pick free
+subnets at run time by checking the networks that exist then, so a network
+created in the other lane at the same moment (Compose and a plain
+`docker network create` draw from Docker's default pools, which hold the
+fixed subnet) could take either. Keep any test that creates a Docker
+network, itself or through Compose, in that lane. `test_database_gate.py`
+checks that the lanes run every such file exactly once and that the
+network-creating files share a lane. Locally, run them one
+after another with `PARISHKIT_RUN_RUNTIME_TESTS=1 python -m pytest` and the
+files' paths (build the development image first).
