@@ -22,9 +22,9 @@ def test_access_step_offers_three_address_lists_and_no_domain(page, component_or
         "ministry_addresses",
         "staff_addresses",
     ]
-    # The page's about text sits in a collapsed help panel.
+    # What the step does is the setup help topic's Administrative access
+    # section now (#3196; test_admin_help_topics checks it says so); the
+    # page draws no About panel and offers no domain.
+    assert page.locator("details[data-about-page]").count() == 0
     text = page.locator("main").text_content()
-    assert "Each address you list, under any of the three roles," in text
-    assert "becomes one user with the highest role it is listed under" in text
-    assert "never to a whole domain" in text
     assert "Domains may grant" not in text

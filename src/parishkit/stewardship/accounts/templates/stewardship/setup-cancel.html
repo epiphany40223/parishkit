@@ -3,7 +3,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-setup.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Finishing setup" %}{% endblock %}
 {% block content %}
-{% aboutpage "setup-finishing" %}{% if attempt.state != 'expired' %}<p>{% translate "You confirmed setup. The server is now installing the credentials and applying the configuration in the background. The system stays in Testing mode and no campaign opens to parishioners. This page updates by itself while setup finishes." %}</p>{% else %}<p>{% translate "Worker and mail containers: only if whoever manages the server recreated those containers by hand during this setup, for a key file at its own path, ask them to recreate them again after cleanup, as the “First database and application startup” section of the operator guide describes." %}</p>{% endif %}{% endaboutpage %}
 {% if attempt.state != 'expired' %}<p class="visually-hidden" role="status" data-live-announcer="setup-finishing"></p>{% endif %}
 <div class="setup-page">
 {% if attempt.state == 'expired' %}

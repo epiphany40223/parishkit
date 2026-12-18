@@ -4,7 +4,6 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
 {% block heading %}{% translate "Parish logos" %}{% endblock %}
 {% block content %}
-{% aboutpage "setup-branding" %}<p>{% translate "Upload the parish logo. It gives Family pages a familiar look so Families trust the site." %}</p>{% endaboutpage %}
 <div class="setup-page">
 <p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing mode. This logo is private to this setup login until final activation." %}</span></p>
 {% if assets %}<div class="notice notice-info setup-saved"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p><strong>{% translate "A logo is saved; it is shown in the preview below." %}</strong></p>

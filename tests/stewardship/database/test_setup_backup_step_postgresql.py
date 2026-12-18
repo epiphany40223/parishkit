@@ -70,13 +70,20 @@ def test_the_step_saves_only_its_public_values_and_says_what_it_needs(
         assert page.status_code == 200
         for text in (
             b"Off-site backups (optional)",
-            b"How backups are protected",
             b"Continue without off-site backups for now",
             b"Save and continue",
             b'data-complete-hint="reserve"',
         ):
             assert text in page.content, text
-        assert b"never holds the private key" in page.content
+        # How backups are protected is in the step's section of the setup
+        # topic, which its Help control opens and setup lets it read (#3196).
+        assert (
+            b'data-help-toggle="/admin/help/set-up-stewardship/'
+            b'#help-set-up-stewardship-backup"'
+        ) in page.content
+        topic = browser.get("/admin/help/set-up-stewardship/")
+        assert topic.status_code == 200
+        assert b"never holds the private key" in topic.content
         skipped = post(browser, "/admin/setup/backup", {"version": version()})
         assert skipped.status_code == 302, skipped.content
         assert SetupDraftSection.objects.get(step="backup").values == OFF

@@ -346,18 +346,7 @@ ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read
 # retired as a form (UI-R-005): no other template may gain one, and this
 # list only shrinks, as each batch moves its pages' panels into their help
 # topics. The panel's code goes with the last entry.
-STILL_DRAW_ABOUT = {
-    "restore-review.html",
-    "setup-branding.html",
-    "setup-cancel.html",
-    "setup-confirmation.html",
-    "setup-credential.html",
-    "setup-mail.html",
-    "setup-notification.html",
-    "setup-source.html",
-    "setup-step.html",
-    "setup.html",
-}
+STILL_DRAW_ABOUT = set()
 
 
 def test_no_template_gains_an_about_panel():

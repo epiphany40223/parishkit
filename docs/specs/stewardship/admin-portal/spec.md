@@ -1276,12 +1276,13 @@ save never opens it while an earlier required step still needs work: that
 step opens instead. The wizard gains no test step for it (see **Checking the
 folder** below).
 
-**What it asks.** The step's About panel says, in plain language, that the
+**What it asks.** The step's section of the Set up Stewardship help topic,
+which its Help control opens, says, in plain language, that the
 server makes an encrypted backup every night, that a copy kept somewhere
 else protects the parish if the server is lost, and that copies can be
 turned on now or later from Off-site backups (Google Drive). A short
-paragraph about the backup private key, How backups are protected, follows
-in the same panel ([page help](../ui-conventions/spec.md#page-help))
+paragraph about the backup private key follows
+in the same section ([page help](../ui-conventions/spec.md#page-help))
 whether or not copies are turned on, since it is true of every backup:
 backups are encrypted to
 the backup encryption key the server operator installed; only its private
@@ -1306,8 +1307,8 @@ shows the `openssl` commands that make a new pair on their own computer
      (for example, a Content manager of the folder's shared drive).
    - **The backup private key is kept safe**, a required checkbox: "I know
      where the parish keeps the backup private key, away from this server.
-     Without it no backup can be restored." Its help points to How backups
-     are protected in About this page.
+     Without it no backup can be restored." Its help says the page's Help
+     tells how backups are protected.
 
 Above the form, whether or not the box is ticked, the step shows the
 one-time Google steps of the

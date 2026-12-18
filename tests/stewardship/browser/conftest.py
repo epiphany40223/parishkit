@@ -215,6 +215,7 @@ from .setup_backup_components import POSTS as SETUP_BACKUP_POSTS
 from .setup_backup_components import components as setup_backup_components
 from .setup_check_components import components as setup_check_components
 from .setup_check_components import posts as setup_check_posts
+from .setup_help_components import components as setup_help_components
 from .setup_live_components import POSTS as SETUP_LIVE_POSTS
 from .setup_live_components import components as setup_live_components
 from .setup_order_components import POSTS as SETUP_ORDER_POSTS
@@ -2407,6 +2408,14 @@ def component_responses():
             ),
         )
     )
+    responses.update(
+        setup_help_components(
+            context,
+            admin,
+            setup_draft,
+            finishing_context(checkpoint="validating", prepared=False, credentials=[]),
+        )
+    )
     responses.update(setup_check_components(context, admin, NOW))
     responses.update(in_place_commands_components(context, admin))
     responses.update(campaign_test_components(context, admin))
@@ -2588,8 +2597,8 @@ def component_responses():
     # A hosted image (#346) served from the same origin, like /files/<token>.
     responses[f"/files/{IMAGE_TOKEN}"] = ("image/png", logo.getvalue())
     # Every fixture page with an "About this page" panel (#227), so a browser
-    # test can check the panel's placement on all of them, including fixtures
-    # added later.
+    # test can check that none draws one (#3196), including fixtures added
+    # later.
     responses["/about-page-index"] = (
         "text/plain",
         "\n".join(

@@ -49,22 +49,12 @@ def pages():
                 "step_label": "Who may sign in",
                 "form": SetupAccessForm(),
             },
-            (
-                "Who besides you may sign in to this administration site, and"
-                " with which role. Everyone signs in with a Google account. Each"
-                " address you list, under any of the three roles, becomes one user"
-                " with the highest role it is listed under; no one else is let in."
-                " You can name each user and change their role later on the Users"
-                " page; these lists take effect only when setup finishes.",
-            ),
-            (
-                "Who besides you may sign in to this administration site, and"
-                " with which role. Each address you list, under any of the three"
-                " roles, becomes one user with the highest role it is listed under;"
-                " no one else is let in. You can name each user and change their"
-                " role later on the Users page; these lists take effect only when"
-                " setup finishes.",
-            ),
+            # Its explanation, which named Google sign-in outside LOCAL, moved
+            # to the setup help topic with its About panel (#3196), so the
+            # step has no sentence of its own that differs by profile; it is
+            # still checked for no Google sign-in phrase in LOCAL.
+            (),
+            (),
         ),
     }
 
@@ -228,9 +218,9 @@ def test_no_page_asks_for_a_recent_sign_in(name, local):
         assert phrase not in html
     if name == "setup-credential":
         # Slack has its own combined step now, so this page no longer
-        # mentions it; the Google Workspace prerequisite stays.
+        # mentions it. The Google Workspace prerequisite moved to the setup
+        # help topic with the page's About panel (#3196).
         assert "the slack token" not in html
-        assert "the google workspace key needs the outgoing email" in html
     if name == "setup-slack":
         assert "turn off slack notifications" in html
     if name == "family-portal-maintenance":

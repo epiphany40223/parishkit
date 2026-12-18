@@ -81,9 +81,10 @@ def test_finishing_setup_moves_on_in_place(page, component_origin, axe_source, w
     )
     page.goto(component_origin + "/setup-installation")
     page.evaluate(MARK)
-    # A control outside the region (the About panel's) keeps focus.
-    summary = page.locator("details.about-page > summary")
-    summary.focus()
+    # A control outside the region (Sign out, since the About panel went
+    # into the setup help topic, #3196) keeps focus.
+    outside = page.get_by_role("button", name="Sign out")
+    outside.focus()
     above = place(page, "h1")
     page.clock.fast_forward(2000)
     recorded(page, polls, 1)
@@ -93,7 +94,7 @@ def test_finishing_setup_moves_on_in_place(page, component_origin, axe_source, w
     has_text(shown.locator(".stage-status"), "In progress")
     visible(shown.get_by_text("Checking with the provider."))
     assert "sign-in" not in page.locator("main").inner_text()
-    focused(summary)
+    focused(outside)
     assert page.evaluate(MARKED) == "kept"
     assert same_place(place(page, "h1"), above)
     assert axe_violations(page, axe_source) == []
@@ -108,7 +109,7 @@ def test_finishing_setup_moves_on_in_place(page, component_origin, axe_source, w
     ]
     assert page.get_by_role("button", name="Cancel initial setup").count() == 0
     has_text(page.locator("[data-live-announcer]"), "Setup is complete.")
-    focused(summary)
+    focused(outside)
     assert page.evaluate(MARKED) == "kept"
     page.clock.fast_forward(60000)
     page.wait_for_timeout(200)
