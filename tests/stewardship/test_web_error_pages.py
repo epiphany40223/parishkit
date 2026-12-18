@@ -904,6 +904,115 @@ def test_a_typed_denial_page_whose_session_ended_keeps_sign_in(recheck, answer):
     assert not hasattr(request, "portal_session")
 
 
+# The failures the error page's no-menu fallback absorbs (#3382), by kind.
+# "permission" is the pause banner's inventory, an OSError subclass. Each
+# message is private: the page and the log name only the type.
+CHROME_FAILURES = ["database", "permission", "file", "config", "limiter"]
+
+
+def _chrome_failure(kind):
+    """One failure of ``CHROME_FAILURES``, as the menu's reads raise it."""
+    from parishkit.config import ConfigError
+    from parishkit.stewardship.accounts.limiting import LimiterUnavailable
+
+    return {
+        "database": DatabaseError("private outage"),
+        "permission": PermissionError("private refusal"),
+        "file": OSError("private path"),
+        "config": ConfigError("private setting"),
+        "limiter": LimiterUnavailable("private limiter"),
+    }[kind]
+
+
+def _failing_chrome(monkeypatch, error):
+    """Make the Admin chrome's first read raise ``error``; return its call log.
+
+    ``portal_chrome`` reads the current configuration first, so a failure
+    there stands for any of the menu's reads; the log shows the chrome ran.
+    """
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import admin_context
+
+    calls = []
+
+    class Rows:
+        """``SystemConfiguration.objects`` whose read fails."""
+
+        def select_related(self, *names):
+            """Keep the chain going to ``first``."""
+            return self
+
+        def first(self):
+            """Record the read, then fail as ``error``."""
+            calls.append(type(error))
+            raise error
+
+    monkeypatch.setattr(
+        admin_context, "SystemConfiguration", SimpleNamespace(objects=Rows())
+    )
+    return calls
+
+
+def _chrome_request():
+    """A signed-in Admin page load whose error page draws the menu."""
+    request = _admitted(RequestFactory().get("/admin/users", **PAGE))
+    request.portal_session = object()
+    return request
+
+
+@pytest.mark.parametrize("kind", CHROME_FAILURES)
+@pytest.mark.parametrize(
+    "code,status", [(ErrorCode.UNAVAILABLE, 503), (ErrorCode.STALE, 409)]
+)
+def test_a_failed_menu_still_draws_the_explained_page(
+    monkeypatch, caplog, kind, code, status
+):
+    """The page is drawn again without the menu, as it was refused (#3382).
+
+    It keeps the original status and Retry-After, its one notice at the
+    status's level and no sidebar, and logs the failure's type only.
+    """
+    from parishkit.logging import STRUCTURED_EXTRA_FIELD
+    from parishkit.stewardship.observability import Event, class_name_of
+    from parishkit.stewardship.web.refusal_levels import refusal_level
+
+    error = _chrome_failure(kind)
+    calls = _failing_chrome(monkeypatch, error)
+    original = validation_response([FieldError(code)], status=status)
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        response = through(_chrome_request(), original)
+    body = response.content.decode()
+    assert calls == [type(error)]
+    assert response.status_code == status
+    assert response.get("Retry-After") == original.get("Retry-After")
+    assert (response.get("Retry-After") is not None) is (status == 503)
+    level = refusal_level(status)
+    notice = f'<div class="notice notice-{level.tone}" role="{level.role}">'
+    assert body.count('<div class="notice notice-') == 1
+    assert body.count(notice) == 1
+    assert json.loads(original.content)["errors"][0]["message"] in body
+    assert 'id="sidebar"' not in body
+    assert "private" not in body
+    lines = [r for r in caplog.records if r.msg == Event.REPORT_SHAPING_FAILED]
+    assert [r.levelname for r in lines] == ["WARNING"]
+    logged = getattr(lines[0], STRUCTURED_EXTRA_FIELD)
+    assert logged["error_class"] == class_name_of(error)
+    # The step names the error page's menu, not the open counts' line.
+    assert logged["shaping"] == "error_page_menu"
+    assert "private" not in json.dumps(logged, default=str)
+
+
+@pytest.mark.parametrize("error", [RuntimeError("bug"), ValueError("bug")])
+def test_an_unexpected_menu_failure_still_raises(monkeypatch, error):
+    """Only the closed set is absorbed: a bug in the menu stays loud (#3382)."""
+    calls = _failing_chrome(monkeypatch, error)
+    original = validation_response([FieldError(ErrorCode.UNAVAILABLE)], status=503)
+    with pytest.raises(type(error)):
+        through(_chrome_request(), original)
+    assert calls == [type(error)]
+
+
 # The Family error pages (#3083; the Stewardship UI spec, "Family error
 # pages"): the Family card, in Family words, with one way on.
 FAMILY_CARD = '<body class="fam fam-card">'

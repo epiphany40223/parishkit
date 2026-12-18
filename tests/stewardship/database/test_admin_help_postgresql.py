@@ -143,6 +143,46 @@ def test_a_topic_greys_out_a_page_the_menu_greys_out_now(auth_service, google):
     assert f'href="{reverse("admin:parish_settings")}"' in body
 
 
+def test_an_unreadable_help_file_keeps_the_refusal_page(
+    auth_service, google, monkeypatch, caplog
+):
+    """A failed help-file read drops the menu, not the refusal page (#3382).
+
+    The failure is raised at the help topics' own file read, which the
+    chrome reaches through its Help entry. The greyed-out Share options
+    page still answers 409 with its explanation, without the sidebar it
+    has otherwise, and one WARNING names the error page's menu step.
+    """
+    from parishkit.logging import STRUCTURED_EXTRA_FIELD
+    from parishkit.stewardship.observability import Event
+
+    browser = sign_in(auth_service, google, "administrator")
+    share = reverse("admin:share_settings")
+    drawn = browser.get(share, **HTML)
+    assert drawn.status_code == 409 and 'id="sidebar"' in drawn.content.decode()
+
+    def unreadable(path):
+        """The file read fails as an outage would; the text is private."""
+        raise OSError("private path")
+
+    # ``load_topics`` caches only a success, so the next read reaches the file.
+    topics.load_topics.cache_clear()
+    monkeypatch.setattr(topics, "_read", unreadable)
+    with caplog.at_level("WARNING", logger="parishkit.stewardship"):
+        answer = browser.get(share, **HTML)
+    body = answer.content.decode()
+    assert answer.status_code == 409
+    assert "Share options" in body and 'id="sidebar"' not in body
+    assert "private" not in body
+    lines = [r for r in caplog.records if r.msg == Event.REPORT_SHAPING_FAILED]
+    assert [r.levelname for r in lines] == ["WARNING"]
+    logged = getattr(lines[0], STRUCTURED_EXTRA_FIELD)
+    assert logged["failure_kind"] == "filesystem_unavailable"
+    assert logged["error_class"] == "builtins.OSError"
+    assert logged["shaping"] == "error_page_menu"
+    assert "private" not in json.dumps(logged, default=str)
+
+
 def test_no_phase_is_marked_without_a_campaign(auth_service, google):
     """Nothing is guessed: no card is marked and no campaign is named."""
     body = signed_in()[0].get(CENTRE, **HTML).content.decode()
