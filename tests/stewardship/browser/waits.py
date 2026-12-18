@@ -6,6 +6,7 @@ non-database suite that skips browser tests.
 """
 
 import re
+import weakref
 
 
 def visible(locator):
@@ -175,6 +176,85 @@ def recorded(page, requests, count, *, timeout=10000):
     while len(requests) < count and time.monotonic() < deadline:
         page.wait_for_timeout(50)
     assert len(requests) == count, f"{len(requests)} requests, not {count}"
+
+
+_UNANSWERED = weakref.WeakKeyDictionary()
+
+
+def _unanswered(page):
+    """Return the set of ``page``'s fetch and XHR requests not yet answered.
+
+    The listeners that keep the set are added on first use and stay for the
+    page's life, so a check sent during one ``jump_until`` call is still seen
+    as unanswered by the next. A request sent before that first use is never
+    in the set (finishing it later removes nothing).
+    """
+    calls = _UNANSWERED.get(page)
+    if calls is None:
+        calls = _UNANSWERED[page] = set()
+
+        def sent(request):
+            if request.resource_type in ("fetch", "xhr"):
+                calls.add(request)
+
+        def answered(request):
+            # A plain function: Playwright cannot wrap a builtin such as
+            # calls.discard as an event handler.
+            calls.discard(request)
+
+        page.on("request", sent)
+        page.on("requestfinished", answered)
+        page.on("requestfailed", answered)
+    return calls
+
+
+def jump_until(page, requests, count, *, step, jumps=12, timeout=4000):
+    """Jump ``page.clock`` ``step`` ms at a time until ``requests`` (a list a
+    listener or route handler appends to) holds ``count`` items (#3359).
+
+    For a page that polls (live-status-v1.js) on the clock the test installed
+    before opening it: a test brings each check forward instead of waiting
+    seconds for it. A jump fires the timer that is due, which sends the next
+    check. The page schedules a check only after reading the previous answer,
+    so a jump made while a request is unanswered would fire nothing yet still
+    move the page's clock (``Date.now()``) a whole ``step`` on, toward limits
+    such as live-status-v1.js's 60 s selection hold. So no jump is made while
+    one of the page's fetch or XHR requests is unanswered; after an answer the
+    page gets 50 ms to set its next timer. A jump that sends nothing in
+    300 ms (the answer was not read yet) is repeated. Once the check is sent
+    the jumps stop, so none is sent before the test is ready for it.
+    ``step`` must be at least the page's longest delay between checks.
+
+    The page's own timers run unchanged, but its clock moves ``step`` per
+    jump rather than at the real pace: only the waiting is skipped. At most
+    ``jumps`` jumps within ``timeout`` ms (about 4 s); otherwise it fails.
+    """
+    import time
+
+    unanswered = _unanswered(page)
+    deadline = time.monotonic() + timeout / 1000
+    made = 0
+    while len(requests) < count and made < jumps and time.monotonic() < deadline:
+        if unanswered:
+            # Wait for the answer, then give the page a moment to read it and
+            # set its next timer: a jump before that would be wasted.
+            while unanswered and time.monotonic() < deadline:
+                page.wait_for_timeout(50)
+            page.wait_for_timeout(50)
+            continue
+        page.clock.fast_forward(step)
+        made += 1
+        # A request reaches Python only while Playwright processes events.
+        for _ in range(6):
+            page.wait_for_timeout(50)
+            if len(requests) >= count or unanswered:
+                break
+    assert len(requests) >= count, (
+        f"{made} clock jumps of {step} ms (at most {jumps} in {timeout} ms) "
+        f"and no further check went out: {len(requests)} requests, not {count}"
+        + (f"; {len(unanswered)} request(s) still unanswered" if unanswered else "")
+        + " (did the page stop polling, or does the test's URL filter miss it?)"
+    )
 
 
 def eventually(page, expression, expected=True, *, arg=None, timeout=30000):
