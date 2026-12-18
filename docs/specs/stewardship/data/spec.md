@@ -1621,7 +1621,16 @@ value stays editable while the campaign is live (the structural lock exempts
 it in Python and SQL).
 
 `stewardship_ministry_leaders_v1()` is the one definition of who leads what.
-It is a SECURITY DEFINER function no login may execute directly.
+It is a SECURITY DEFINER function no login may execute directly. It runs with
+JIT off, as the report functions do (frozen migration 0254,
+[#3373](https://github.com/epiphany40223/parishkit/issues/3373)): its query
+reads the two single-row tables `stewardship_system_configuration` and
+`stewardship_source_current`, and while those have no statistics the planner's
+estimate passes the JIT thresholds (inlining and optimization too), so each
+call compiled the query, 60 to 70 ms for a read of a few rows, on every Admin
+request (through the leader scope below), on a user's Timeline and in every
+other caller. A new installation starts that way, and those tables change
+rarely, so autovacuum may leave them unanalyzed for a long time.
 `stewardship_ministry_leader_scope_v1(user)`, also a definer, returns one
 portal user's Ministries, empty unless the user's role is Ministry leader or
 higher (until #952 lands, the interim code reads the current login rule's

@@ -794,6 +794,9 @@ FROZEN = {
     "0253_active_ministry_roles.sql": (
         "4f29ff3c68c8da5bec2b96249d7ccf8dd4f0f270cb825e76f71da1c687a0c6a8"
     ),
+    "0254_leaders_no_jit.sql": (
+        "4a3d596b613ea0a301960309d5ad062d86aaaa6b4bd40b0c802ddac291f7a33a"
+    ),
 }
 
 
