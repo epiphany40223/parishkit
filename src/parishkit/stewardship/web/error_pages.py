@@ -10,6 +10,7 @@ server-owned text is shown: never exception strings or submitted values.
 
 import contextlib
 import json
+import logging
 from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
@@ -483,11 +484,74 @@ def error_page(request, response, *, live=None):
         context.update(local_banner())
     try:
         content = render_to_string("stewardship/error.html", context, request=request)
-    except DatabaseError:
+    except _chrome_failures() as error:
         # Admin chrome reads current configuration. When an outage caused this
         # error, still explain it, without the navigation that needs the data.
+        _record_chrome_failure(error)
         content = render_to_string("stewardship/error.html", context)
     return _page_response(response, content)
+
+
+def _chrome_failures():
+    """The failures that drop an error page's menu, never its explanation (#3382).
+
+    Drawing the page with the request runs the context processors, and
+    ``admin_context.portal_chrome`` builds the menu. If that fails with one
+    of these, the page is drawn again from its own closed context, so the
+    person still reads why the page was refused, with the original status.
+    The set is closed on purpose: any other exception (a template or
+    programming error) still propagates, so real bugs stay loud. Each
+    member, and whether the chrome can raise it today:
+
+    - ``DatabaseError``: every menu read; an outage.
+    - ``OSError``: a process's first read of the help topics' files
+      (``help.topics.load_topics``) for the menu's and the page's Help. It
+      also covers its subclass ``PermissionError``, which the pause banner's
+      mail inventory (``delivery_control_commands.inventory``) raises when
+      its row for the read campaign is gone, as when the current campaign
+      changes mid-request; ``_read_only_admission`` above treats that as
+      "no chrome" too (see ``_record_chrome_failure`` for its log line).
+    - ``ConfigError``, ``LimiterUnavailable``: a missing runtime or a
+      limiter (Valkey) outage. The chrome's own reads catch both today
+      (``admin_context._setup_pending``, ``branding_context.display_parish``),
+      but the rest of the request path treats them as outages (the access
+      gate, ``_read_only_admission``), so a later read that lets one
+      through still gets the explained page.
+    """
+    # Imported here, as ``_read_only_admission`` does: the accounts package
+    # imports this module.
+    from parishkit.config import ConfigError
+    from parishkit.stewardship.accounts.limiting import LimiterUnavailable
+
+    return (DatabaseError, OSError, ConfigError, LimiterUnavailable)
+
+
+def _record_chrome_failure(error):
+    """Log that an error page was drawn without its menu (#3382).
+
+    A WARNING process-log line naming the failure's type and closed kind,
+    never its message, under the reviewed display-step event the menu's
+    open counts use (``admin_context._record_open_counts_failure``), so an
+    outage the fallback hides still shows in the logs. Its ``shaping`` step,
+    ``error_page_menu``, tells it apart from those counts' line.
+
+    The kind comes from the type's family, so the inventory's
+    ``PermissionError`` (its row gone mid-request) reads
+    ``filesystem_unavailable`` with ``error_class``
+    ``builtins.PermissionError``, as a help file the process may not read
+    would. An operator tells them apart by what else fails: an unreadable
+    help file also fails the menu of every other Admin page (a server error
+    there), while the inventory's case is one line for one request.
+    """
+    from parishkit.stewardship.observability import Event, emit_failure
+
+    emit_failure(
+        error,
+        event=Event.REPORT_SHAPING_FAILED,
+        level=logging.WARNING,
+        shaping="error_page_menu",
+        name_class=True,
+    )
 
 
 def _page_response(response, content):

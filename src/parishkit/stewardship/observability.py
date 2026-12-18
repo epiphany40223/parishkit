@@ -281,6 +281,9 @@ SHAPING_STEPS = frozenset(
         # A submitted Ministry choice left with no request (#3307,
         # responses.ministry_requests).
         "ministry_submit",
+        # An Admin error page drawn without its menu because the menu's
+        # reads failed (#3382, web.error_pages.error_page).
+        "error_page_menu",
     }
 )
 # Why a consumer drained and exited to be admitted again
