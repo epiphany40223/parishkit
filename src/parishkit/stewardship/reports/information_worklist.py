@@ -352,6 +352,25 @@ def stage_counts(counts):
     }
 
 
+def nothing_to_export(stage, counts, table):
+    """Whether the export pane's file would hold no request (#3427).
+
+    The file holds the view's rows, except that To review and Ignored are
+    both "not needed" in it (``EXPORT_FILTERS``), so either Stage exports
+    both: the file is empty only when both stages are. History's file is
+    every request, current or not, though its table lists only the ones no
+    longer current, so it is empty only when every stage is. ``counts`` are
+    each stage's under the search, History's included, as ``requests``
+    gives them.
+    """
+    if stage == Stage.HISTORY.value:
+        return not any(counts.values())
+    both = (Stage.TO_REVIEW.value, Stage.IGNORED.value)
+    if stage in both:
+        return not any(counts.get(value) for value in both)
+    return table.empty
+
+
 def worklist_page(
     counts, query, table, action, *, mutable, prefix="information", testing=False
 ):
@@ -398,6 +417,7 @@ def worklist_page(
         ),
         testing=testing,
     )
+    worklist.export_empty = nothing_to_export(query.stage, counts, table)
     history = Stage.HISTORY.value
     worklist.stage_choices.insert(
         -1, (history, f"History ({counts.get(history, 0):,})")

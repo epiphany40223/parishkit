@@ -4,8 +4,10 @@
   small export buttons (export_actions), each posting its format and the
   browser's time zone unasked. Its hidden filters follow every in-place Apply,
   sort or page change (data-table-sync), so it downloads the list the table
-  shows. A file of Testing answers (#3151) says so itself.
+  shows. A file of Testing answers (#3151) says so itself. While that list
+  is empty the buttons are unavailable, saying "Nothing to export yet."
+  (export_actions' empty, #3427), and follow it as it fills.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:census_changes_export' %}">{% csrf_token %}
 {% for key,value in query_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-{% export_actions "csv" "xlsx" "pdf" name="census" label=_("Export these changes") %}</form></div>
+{% export_actions "csv" "xlsx" "pdf" name="census" label=_("Export these changes") empty=table.empty %}</form></div>

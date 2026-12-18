@@ -34,7 +34,9 @@
     above it stays blank rather than also saying "No rows" (empty_said,
     #3427); the selection bar stays drawn, so nothing moves when
     rows arrive (UI-R-011);
-  - the stream's export pane below the table (worklist.export_template).
+  - the stream's export pane below the table (worklist.export_template),
+    whose buttons are unavailable while there is nothing to export (the
+    export_actions tag's ``empty``, #3427).
 
   A row's icons are decision toggles (UX conventions, "Decision toggles",
   #2131), the same at every stage: offered (it opens the decision dialog,

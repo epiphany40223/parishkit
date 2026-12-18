@@ -5,8 +5,10 @@
   the browser's time zone. Its hidden filters, the Stage included, follow
   every in-place Apply, sort or page change (data-table-sync), so it
   downloads the answers the table shows. A file of Testing answers (#3151)
-  says so itself.
+  says so itself. While the table is empty the buttons are unavailable,
+  saying "Nothing to export yet." (export_actions' empty, #3427), and
+  follow it as it fills.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:limitations_export' %}">{% csrf_token %}
 {% for key,value in query_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
-{% export_actions "csv" "xlsx" "pdf" name="limitations" label=_("Export both tables") %}</form></div>
+{% export_actions "csv" "xlsx" "pdf" name="limitations" label=_("Export both tables") empty=table.empty %}</form></div>

@@ -2541,6 +2541,21 @@ export below it. Its parts:
   height, and the selection bar stays drawn, so nothing moves when
   rows arrive ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
   An in-place answer that empties the list announces the row's words.
+- While the file would hold nothing, Export XLSX, CSV and PDF are
+  unavailable, focusable and described by the line "Nothing to export yet."
+  right under them
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)). The
+  exports follow the applied filters, so they follow the rows the filters
+  select: every in-place Apply, sort, page or decision redraws them, and
+  they come back without a reload once rows arrive. Additional
+  information's To review and Ignored export together, so its buttons stay
+  available while either stage has a request, and its History exports
+  every request, current or not. Its **Include complete Staff workflow
+  history** box is unavailable with the buttons, described by the same
+  line ([UI-R-014](../../ui-conventions/spec.md#controls-and-saving)).
+- An export posted for an empty list anyway (a page drawn before the list
+  emptied, `pk-admin post` or a hand-made form) still answers with a file
+  that holds only its headings, as it always has, rather than a refusal.
 
 No summary tiles or charts sit above the table on a review worklist: the
 counts are in the Stage filter's choices and on My review work. A stream's

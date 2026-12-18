@@ -7134,7 +7134,10 @@ row's `download` option) (Administrator, 2026-11-09,
 A format the download cannot
 take right now (Ministry requests' PDF above its row limit) is shown
 unavailable, named by a line below the row that says why; while other campaign work
-holds exports, every button is unavailable with its reason (#563). The
+holds exports, every button is unavailable with its reason (#563); and while a
+review worklist has nothing to export, every button is unavailable and says
+"Nothing to export yet." on the line right under the row
+([empty worklist](../review-pipeline/spec.md#review-worklist), #3427). The
 clicked button shows it is busy, the row's other buttons wait with it, and
 the file downloads in place, with any waiting note or refusal in the row's
 reserved status line ([downloads happen in place](#downloads-happen-in-place)). A row

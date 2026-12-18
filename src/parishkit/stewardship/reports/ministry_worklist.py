@@ -1206,6 +1206,9 @@ def worklist_context(
         else None,
     )
     worklist.stage_choices = stage_choices(counts, leader)
+    # The export holds the view's whole selection (``total``), so it has
+    # nothing to give while that is empty (#3427).
+    worklist.export_empty = not shown
     # Its review region reads the remembered view, so a redrawn row's links
     # keep the way back to it (#2174).
     if token:

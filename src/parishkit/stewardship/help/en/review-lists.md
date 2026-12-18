@@ -88,8 +88,10 @@ It then says “Changed by someone else”.
 ## Download the list {#download}
 
 Choose an export button below the table. The file holds the items your
-filters show. [Additional information](help:additional-information#download)
-has one difference.
+filters show. While they show none, the buttons are unavailable and say
+“Nothing to export yet.”
+[Additional information](help:additional-information#download) has one
+difference.
 
 Opening a list and each download are
 [recorded](help:questions#recorded).

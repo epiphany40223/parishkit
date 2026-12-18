@@ -53,7 +53,8 @@ and its note. Decide the request on the list.
 ## Download the requests {#download}
 
 Choose an export button below the table. To review and Ignored are exported
-together. To add every Staff decision, tick
+together, so the buttons stay available while either has a request. History
+exports every request, current or not. To add every Staff decision, tick
 **Include complete Staff workflow history**.
 
 [Stages, in short](help:review-work#stages) explains the stages.

@@ -9,10 +9,17 @@
   in-place Apply, sort or page change (data-table-sync). The tip says what
   the buttons cannot: To review and Ignored are both follow-up not needed in
   the file, so either Stage exports both. A file of Testing answers (#3151)
-  says so itself.
+  says so itself. While the file would hold no request (w.export_empty,
+  information_worklist.nothing_to_export, so To review with only Ignored
+  requests still exports) the buttons are unavailable, saying "Nothing to
+  export yet." (export_actions' empty, #3427), and follow every in-place
+  answer. The history box then changes nothing that can be used, so it
+  stays in place, unavailable (disabled, as while other work holds the
+  campaign) and described by the same reason (UI-R-014); data-sync-disabled
+  makes it take each answer's availability and keep the reader's tick.
 {% endcomment %}<div class="export-pane">
 <form id="table-export" data-table-sync method="post" action="{% url 'admin:information_export' %}">{% csrf_token %}
 {% for key,value in export_fields.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
 <input type="hidden" name="request_key" value="{{ request_key }}">
-<label><input type="checkbox" name="history" value="yes"{% if not mutable %} disabled{% endif %}> {% translate "Include complete Staff workflow history" %}</label>
-{% translate "To review and Ignored are both recorded as follow-up not needed, so either Stage exports both." as tip %}{% export_actions "csv" "xlsx" "pdf" name="information" label=_("Export complete results") enabled=mutable describedby=mutable|yesno:",information-locked" tip=tip %}</form></div>
+<label><input type="checkbox" id="information-export-history" name="history" value="yes" data-sync-disabled{% if not mutable or w.export_empty %} disabled{% endif %}{% if w.export_empty %} aria-describedby="information-export-empty"{% endif %}> {% translate "Include complete Staff workflow history" %}</label>
+{% translate "To review and Ignored are both recorded as follow-up not needed, so either Stage exports both." as tip %}{% export_actions "csv" "xlsx" "pdf" name="information" label=_("Export complete results") enabled=mutable describedby=mutable|yesno:",information-locked" tip=tip empty=w.export_empty %}</form></div>
