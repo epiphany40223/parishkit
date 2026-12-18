@@ -227,14 +227,67 @@ jobs:
         if: ${{ steps.evidence.outputs.docs != '0' }}
         # Markdown lint and the documentation tests take minutes.
         timeout-minutes: 30
+        env:
+          EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
+          RELEASE_COMMIT: ${{ needs.check-tag.outputs.commit }}
         run: |
           # release_evidence.py lists the tests. A release pull request's
           # changelog and version files differ from any run's but one on the
-          # tag itself, which had these checks.
+          # tag itself, which had these checks. When nothing else differs
+          # (the usual release: the evidence is main's run just before the
+          # release pull request merged), every other file was linted and
+          # tested by the evidence run, so only the changed changelogs are
+          # linted and only the tests that read the release files run
+          # (#3334). Other differing paths ("whole") run the whole check.
+          # So does any failure or doubt (a failed or timed-out decision, a
+          # "doubt" answer, an unexpected or blank line), with a warning, so
+          # a broken decision cannot quietly cost every release its saving.
+          scope="" markdown="" docs_tests="" failed=""
+          if answer="$(python tools/stewardship-ops/release_evidence.py docs-tests \
+            --evidence "${EVIDENCE_COMMIT}" --commit "${RELEASE_COMMIT}")"; then
+            { IFS= read -r scope || true; IFS= read -r markdown || true; IFS= read -r docs_tests || true; } <<<"${answer}"
+          else
+            failed="release_evidence.py docs-tests failed (status $?)"
+          fi
+          # A blank test list would make pytest run the whole tests tree, so
+          # it counts as a malformed answer (spaces stripped, as below).
+          if test -z "${failed}"; then
+            case "${scope}" in
+              release) test -n "${docs_tests// /}" || failed="its release answer listed no tests" ;;
+              whole) ;;
+              doubt) failed="it found a doubt (its log line above says what)" ;;
+              *) failed="an unexpected answer ('${scope}')" ;;
+            esac
+          fi
+          if test -z "${failed}" && test "${scope}" = release; then
+            echo "Documentation check: only the release files differ from ${EVIDENCE_COMMIT}'s tree; linting '${markdown}' and running ${docs_tests}."
+            if test -n "${markdown// /}"; then
+              python -m pymarkdown --config .pymarkdown.json scan ${markdown}
+              linted="pymarkdown on ${markdown}"
+            else
+              echo "No Markdown differs: Markdown lint skipped."
+              linted="no Markdown lint (no Markdown differs)"
+            fi
+            python -m pytest ${docs_tests} --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q
+            echo "checks=${linted} and pytest ${docs_tests}, as only the release files differ from the evidence run's tree" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if test -n "${failed}"; then
+            echo "::warning::Documentation check: the whole check, as the decision to trim it failed: ${failed}"
+            why="as the decision to trim them failed: ${failed}"
+          else
+            echo "Documentation check: the whole check, as paths besides the release files differ from ${EVIDENCE_COMMIT}'s tree."
+            why="as paths besides the release files differ from the evidence run's tree"
+          fi
           docs_tests="$(python tools/stewardship-ops/release_evidence.py docs-tests | tr '\n' ' ')"
+          docs_tests="${docs_tests% }"
+          # An empty list would make pytest run the whole tests tree.
+          if test -z "${docs_tests// /}"; then
+            echo "::error::release_evidence.py docs-tests listed no tests"; exit 1
+          fi
           python -m pymarkdown --config .pymarkdown.json scan $(git ls-files '*.md')
           python -m pytest ${docs_tests} --ds=parishkit.stewardship.settings.test -p no:cacheprovider -q
-          echo "checks=pymarkdown on every tracked Markdown file and pytest ${docs_tests}" >> "$GITHUB_OUTPUT"
+          echo "checks=pymarkdown on every tracked Markdown file and pytest ${docs_tests}, ${why}" >> "$GITHUB_OUTPUT"
 
       # Another product's own paths (#2208) cannot affect this product's
       # jobs, so the evidence run may predate them, but the whole-tree

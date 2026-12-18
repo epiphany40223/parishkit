@@ -1649,6 +1649,160 @@ def test_docs_tests_exist_and_print(capsys):
     assert capsys.readouterr().out.split() == list(evidence.DOCS_TESTS)
 
 
+# A release pull request's files (#3241), and what else lies in the tree.
+RELEASE_TREE = (
+    ".release-please-manifest.json",
+    "src/parishkit/stewardship/version.py",
+    "src/parishkit/sync/version.py",
+    "docs/changelog/stewardship.md",
+    "docs/changelog/sync.md",
+    "docs/guides/guide.md",
+    "src/parishkit/stewardship/cli.py",
+)
+
+
+def release_trees(tmp_path, changed, removed=()):
+    """A checkout whose head changes changed (and removes removed) from a
+    tree holding RELEASE_TREE; return the checkout, the base and the head."""
+    work = checkout_with_remote(tmp_path)
+    base = commit_files(work, "base", *RELEASE_TREE)
+    for path in changed:
+        (work / path).parent.mkdir(parents=True, exist_ok=True)
+        (work / path).write_text("changed\n")
+    for path in removed:
+        (work / path).unlink()
+    return work, base, commit_files(work, "release")
+
+
+def docs_answer(capsys, work, base, head):
+    """`docs-tests --evidence base --commit head`'s three lines and log."""
+    argv = ["docs-tests", "--checkout", str(work), "--evidence", base]
+    assert evidence.main([*argv, "--commit", head]) == 0
+    captured = capsys.readouterr()
+    return captured.out.split("\n")[:-1], captured.err
+
+
+WHOLE = ["whole", "", " ".join(evidence.DOCS_TESTS)]
+# The whole check for something that should not happen: release.yml warns.
+DOUBT = ["doubt", *WHOLE[1:]]
+
+
+@pytest.mark.parametrize(
+    ("changed", "markdown"),
+    [
+        # Release Please's pull request for each product.
+        (RELEASE_TREE[:2] + RELEASE_TREE[3:4], "docs/changelog/stewardship.md"),
+        ((RELEASE_TREE[0], RELEASE_TREE[2], RELEASE_TREE[4]), "docs/changelog/sync.md"),
+        # Both products released since the evidence.
+        (RELEASE_TREE[:5], "docs/changelog/stewardship.md docs/changelog/sync.md"),
+        # No changelog: nothing to lint, the version files still tested.
+        (RELEASE_TREE[:2], ""),
+    ],
+)
+def test_docs_check_for_release_files_alone_runs_their_readers(
+    tmp_path, capsys, changed, markdown
+):
+    """Only release files differ from the evidence tree: only the changed
+    changelogs are linted and only RELEASE_DOCS_TESTS run (#3334)."""
+    work, base, head = release_trees(tmp_path, changed)
+    lines, log = docs_answer(capsys, work, base, head)
+    assert lines == ["release", markdown, " ".join(evidence.RELEASE_DOCS_TESTS)]
+    assert "documentation check: release, because only release files differ" in log
+    assert all(path in log for path in changed)
+
+
+def test_the_release_docs_tests_are_some_of_the_docs_tests():
+    """The trimmed check runs a non-empty part of the whole one."""
+    assert evidence.RELEASE_DOCS_TESTS
+    assert set(evidence.RELEASE_DOCS_TESTS) <= set(evidence.DOCS_TESTS)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        # Docs-safe, so still evidence, but read by the documentation tests.
+        "docs/guides/guide.md",
+        "docs/guides/new.md",
+        "src/parishkit/stewardship/cli.py",
+        "src/parishkit/sync/cli.py",
+        ".github/release-please/config.json",
+        "CLAUDE.md",
+    ],
+)
+def test_docs_check_for_any_other_path_is_the_whole_check(tmp_path, capsys, other):
+    """Any path besides the release files runs the whole check, as before."""
+    work, base, head = release_trees(tmp_path, [*RELEASE_TREE[:2], other])
+    lines, log = docs_answer(capsys, work, base, head)
+    assert lines == WHOLE
+    assert f"paths besides the release files differ between {base} and {head}: " in log
+    assert other in log
+
+
+def test_docs_check_is_the_whole_check_when_nothing_differs(tmp_path, capsys):
+    """No differing path contradicts the evidence step's count: a doubt."""
+    work, base, _ = release_trees(tmp_path, [])
+    lines, log = docs_answer(capsys, work, base, base)
+    assert lines == DOUBT
+    assert f"no path differs between {base} and {base}" in log
+
+
+def test_docs_check_is_the_whole_check_when_git_cannot_compare(tmp_path, capsys):
+    """An evidence commit the checkout lacks: no comparison, whole check."""
+    work, _, head = release_trees(tmp_path, RELEASE_TREE[:2])
+    lines, log = docs_answer(capsys, work, "0" * 40, head)
+    assert lines == DOUBT
+    assert f"cannot compare {'0' * 40} with {head}" in log
+
+
+def test_docs_check_is_the_whole_check_for_another_checkout_tree(tmp_path, capsys):
+    """The checks read the checkout, so it must hold the tagged tree."""
+    work, base, head = release_trees(tmp_path, RELEASE_TREE[:2])
+    git(work, "checkout", "-q", base)
+    lines, log = docs_answer(capsys, work, base, head)
+    assert lines == DOUBT
+    assert f"does not hold {head}'s tree" in log
+
+
+def test_docs_check_is_the_whole_check_for_a_removed_release_file(tmp_path, capsys):
+    """A release file gone from the tagged tree is no release pull request's."""
+    work, base, head = release_trees(
+        tmp_path, RELEASE_TREE[:2], removed=["docs/changelog/stewardship.md"]
+    )
+    lines, log = docs_answer(capsys, work, base, head)
+    assert lines == DOUBT
+    assert f"release files missing from {head}: docs/changelog/stewardship.md" in log
+
+
+def test_docs_check_answers_nothing_on_a_failure(monkeypatch, capsys):
+    """Past a git limit (3), on any other failure (1) or with one commit
+    alone or an empty one (2), nothing is printed: release.yml runs the
+    whole check."""
+    argv = ["docs-tests", "--evidence", "E", "--commit", "C"]
+
+    def timed_out(*args):
+        raise evidence.TimedOut("git diff-tree passed its limit")
+
+    def broken(*args):
+        raise ValueError("boom")
+
+    monkeypatch.setattr(evidence, "docs_scope", timed_out)
+    assert evidence.main(argv) == evidence.TIMEOUT_STATUS
+    monkeypatch.setattr(evidence, "docs_scope", broken)
+    assert evidence.main(argv) == 1
+    assert "cannot decide the documentation check: ValueError('boom')" in (
+        capsys.readouterr().err
+    )
+    assert evidence.main(argv[:3]) == 2
+    assert evidence.main(["docs-tests", *argv[3:]]) == 2
+    # Both given but empty (release.yml with unset variables) is no
+    # decision, not the plain list release.yml would read as an answer.
+    assert evidence.main(["docs-tests", "--evidence", "", "--commit", ""]) == 2
+    assert evidence.main(["docs-tests", "--evidence", ""]) == 2
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "needs both --evidence and --commit" in captured.err
+
+
 def test_list_runs_retries_a_failed_gh_call(monkeypatch):
     """Two failed gh calls are retried; a third success returns its runs."""
     results = iter(

@@ -1502,10 +1502,30 @@ and the documentation-reading tests (`release_evidence.py docs-tests` lists
 them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py`,
 `test_local_script.py` and `test_release_please.py`, no database) on the
 tagged tree before building, and the release notes name those checks. A
-release pull request always changes its changelog, so they always run. They
-should never fail there: every pull request that changed what they read ran
-them, and the release pull request's own run checks its changelog and version
-files with `test_release_please.py`.
+release pull request always changes its changelog, so some check always runs.
+When nothing but a release pull request's files differ from the evidence tree
+(its version files, the manifest and the changelogs, `affected.py`'s
+`release_only`), which is the usual release, every other file is the one the
+evidence run linted and tested. Then `release.yml` lints only the changed
+changelogs and runs only the documentation tests that read those files
+(`RELEASE_DOCS_TESTS`: `test_release_please.py`)
+([#3334](https://github.com/epiphany40223/parishkit/issues/3334)).
+`tests/test_ci_affected.py` holds that list equal to the documentation
+tests its reader finder sees reading a release file, less its `NAMES_ONLY`.
+The finder sees a test that imports a version module or names a release
+file's path. It misses a read through an application module, a path built
+from parts and a glob (a link checker over every Markdown file in `docs/`
+would read the changelogs), and `NAMES_ONLY` exempts `test_build.py` and
+`test_ops_scripts.py`; such a reader is added to the list by hand. Any other
+differing path runs the whole check. So does any doubt (a decision that fails
+or times out, a comparison git cannot make, no differing path, a release file
+missing from the tagged tree, a checkout that does not hold the tagged tree,
+an unexpected answer), with a warning in the run. The step's log says which
+check ran and why, and the release notes say whether other paths differed or
+the decision failed. These checks should never fail there:
+every pull request that changed what they read ran them, and the release
+pull request's own run checks its changelog and version files with
+`test_release_please.py`.
 
 Another product's own paths are not covered by the evidence run either. They
 cannot affect the released product's jobs, but `ruff`, the import-boundary
