@@ -134,6 +134,37 @@ exit 0
 """
 
 
+# How long the host-side script may run against the stand-ins.
+REMOTE_LIMIT = 60
+
+
+class Calls(list):
+    """The recorded docker calls, keeping the run they came from (#3378).
+
+    A failed lookup or exit status prints the script's exit status, its
+    output and every call, so a recurrence names its own cause.
+    """
+
+    def __init__(self, calls, status, output):
+        """Keep the calls, the exit status and the combined output."""
+        super().__init__(calls)
+        self.status, self.output = status, output
+
+    def report(self):
+        """The run as text, each long call cut to its start and its end.
+
+        The end of a call names its services; the start, the command.
+        """
+        shown = "\n".join(
+            f"  {i}: {call if len(call) <= 300 else call[:150] + ' ... ' + call[-150:]}"
+            for i, call in enumerate(self)
+        )
+        return (
+            f"exit status {self.status}\n--- output ---\n{self.output}\n"
+            f"--- recorded docker calls ---\n{shown}"
+        )
+
+
 def run_remote(
     tmp_path,
     noop,
@@ -150,10 +181,12 @@ def run_remote(
     the script must end with; `compose` is the rendered compose.json text;
     `image` is the released image to deploy (the ninth argument), and
     `digests` what the stand-in reports as that image's RepoDigests.
+    The calls come back as `Calls`, which `first` reports on a miss.
     """
     import os
     import shutil
     import subprocess
+    import time
 
     import pytest
 
@@ -186,42 +219,72 @@ def run_remote(
     log.touch()
     script = tmp_path / "remote.sh"
     script.write_text(remote)
-    result = subprocess.run(
-        [
-            bash,
-            str(script),
-            str(tmp_path / "build"),
-            "ghcr.io/example/stewardship",
-            "dev-tag",
-            str(root),
-            "stewardship",
-            str(tmp_path / "deployment.yaml"),
-            "00000000-0000-4000-8000-000000000000",
-            "0",
-            *([image] if image else []),
-        ],
-        env={
-            **os.environ,
-            "PATH": f"{bin_dir}:{os.environ['PATH']}",
-            "FAKE_LOG": str(log),
-            "FAKE_NOOP": noop,
-            "FAKE_REPO": "ghcr.io/example/stewardship",
-            "FAKE_COMPOSE": str(services / "compose.json"),
-            "FAKE_CADDYFILE": str(services / "Caddyfile"),
-            **({"FAKE_DIGESTS": digests} if digests is not None else {}),
-            **{"FAKE_" + name.upper(): "1" for name in fake},
-        },
-        text=True,
-        capture_output=True,
-        timeout=60,
+    args = [
+        bash,
+        str(script),
+        str(tmp_path / "build"),
+        "ghcr.io/example/stewardship",
+        "dev-tag",
+        str(root),
+        "stewardship",
+        str(tmp_path / "deployment.yaml"),
+        "00000000-0000-4000-8000-000000000000",
+        "0",
+        *([image] if image else []),
+    ]
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "FAKE_LOG": str(log),
+        "FAKE_NOOP": noop,
+        "FAKE_REPO": "ghcr.io/example/stewardship",
+        "FAKE_COMPOSE": str(services / "compose.json"),
+        "FAKE_CADDYFILE": str(services / "Caddyfile"),
+        **({"FAKE_DIGESTS": digests} if digests is not None else {}),
+        **{"FAKE_" + name.upper(): "1" for name in fake},
+    }
+    started = time.monotonic()
+    try:
+        result = subprocess.run(
+            args,
+            env=env,
+            text=True,
+            capture_output=True,
+            timeout=REMOTE_LIMIT,
+        )
+    except subprocess.TimeoutExpired as error:
+        # subprocess.run has killed the script: name what, the limit and the
+        # time taken, with whatever it printed and called before then.
+        elapsed = time.monotonic() - started
+        output = "".join(
+            part.decode(errors="replace") if isinstance(part, bytes) else part or ""
+            for part in (error.stdout, error.stderr)
+        )
+        calls = Calls(log.read_text().splitlines(), "killed", output)
+        pytest.fail(
+            "TIMEOUT: the dev deploy's host-side script killed after "
+            f"{elapsed:.1f}s (limit {REMOTE_LIMIT}s)\n{calls.report()}"
+        )
+    calls = Calls(
+        log.read_text().splitlines(),
+        result.returncode,
+        result.stdout + result.stderr,
     )
-    assert result.returncode == status, result.stderr
-    return log.read_text().splitlines(), result.stdout + result.stderr
+    assert result.returncode == status, f"expected {status}; {calls.report()}"
+    return calls, calls.output
 
 
 def first(calls, fragment):
-    """Index of the first recorded docker call containing the fragment."""
-    return next(i for i, call in enumerate(calls) if fragment in call)
+    """Index of the first recorded docker call containing the fragment.
+
+    A miss fails naming the fragment and, for `Calls`, the whole run
+    (#3378), rather than ending in a bare StopIteration.
+    """
+    found = next((i for i, call in enumerate(calls) if fragment in call), None)
+    if found is None:
+        run = calls.report() if isinstance(calls, Calls) else repr(calls)
+        pytest.fail(f"no recorded docker call contains {fragment!r}; {run}")
+    return found
 
 
 def test_downtime_holds_only_what_needs_web_stopped(tmp_path):
