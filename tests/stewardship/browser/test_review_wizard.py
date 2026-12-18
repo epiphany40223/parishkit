@@ -725,3 +725,74 @@ def test_unsaved_edit_typing_is_still_noted_when_redrawn(page, component_origin)
     hidden(dialog)
     assert "decide=accept" in sent[-1]
     visible(page.locator("[data-edits-lost]"))
+
+
+# The focused element: its name (its label, or the start of its words),
+# whether it is a control (not a focusable scroll region), a row's decision
+# or in the bottom row, its top and bottom, the pinned bottom row's top, and
+# the bottom of the shell's sticky top bar (0 where it is not drawn).
+FOCUSED = """() => {
+  const control = document.activeElement;
+  const box = control.getBoundingClientRect();
+  const bar = document.querySelector('.topbar');
+  const sticky = bar && getComputedStyle(bar).position === 'sticky';
+  const labelledBy = (control.getAttribute('aria-labelledby') || '').split(' ')
+    .map((id) => document.getElementById(id)).filter(Boolean)
+    .map((label) => label.textContent.trim()).join(' ');
+  return {
+    name: control.getAttribute('aria-label') || labelledBy
+      || control.textContent.trim().replace(/\\s+/g, ' ').slice(0, 60),
+    control: control.matches(
+      'a, button, input, select, textarea, summary, [data-clip-tip]'),
+    decision: control.hasAttribute('data-row-action'),
+    bottomRow: Boolean(control.closest('[data-review-nav="bottom"]')),
+    top: box.top,
+    bottom: box.bottom,
+    rowTop: document.querySelector('[data-review-nav="bottom"]')
+      .getBoundingClientRect().top,
+    barBottom: sticky ? bar.getBoundingClientRect().bottom : 0,
+  };
+}"""
+
+
+@pytest.mark.parametrize("size", [(320, 600), (390, 700), (1366, 600)])
+@pytest.mark.parametrize("path", PAGE_PATHS)
+def test_tab_never_leaves_focus_under_the_bottom_row(
+    page, component_origin, path, size
+):
+    """Tab from the top row through each page's section to the bottom row
+    stops every control it focuses clear of the bottom row pinned over the
+    screen's foot, and of the phone's sticky top bar: keyboard focus is
+    never hidden under the page's own controls (WCAG 2.2 2.4.11, UI-A-001;
+    #2354). A focusable scroll region (a wide table's) need only show
+    enough to see it has focus: Firefox leaves one that is partly on
+    screen where it is, and one taller than the room cannot be whole."""
+    width, height = size
+    page.set_viewport_size({"width": width, "height": height})
+    page.goto(component_origin + path)
+    page.locator('[data-review-nav="top"] button').last.focus()
+    decisions = 0
+    for _ in range(100):
+        page.keyboard.press("Tab")
+        focused = page.evaluate(FOCUSED)
+        if focused["bottomRow"]:
+            break
+        decisions += focused["decision"]
+        where = f"{focused['name']!r} at {width}x{height}"
+        if not focused["control"]:
+            shown = min(focused["bottom"], focused["rowTop"]) - max(
+                focused["top"], focused["barBottom"]
+            )
+            assert shown >= 24, (f"{where} is hidden", focused)
+            continue
+        assert focused["bottom"] <= focused["rowTop"] + 0.5, (
+            f"{where} is under the bottom row",
+            focused,
+        )
+        assert focused["top"] >= focused["barBottom"] - 0.5, (
+            f"{where} is under the top bar",
+            focused,
+        )
+    else:
+        pytest.fail("Tab never reached the bottom row")
+    assert decisions, "Tab focused no decision"

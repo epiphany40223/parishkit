@@ -160,6 +160,14 @@
 .review-wizard-page { display: flex; flex-direction: column; min-height: 100dvh; }
 .review-wizard-body { flex: 1 0 auto; }
 .review-wizard-nav-bottom { position: sticky; bottom: 0; z-index: 3; margin-bottom: 0; padding-block: var(--s2); border-top: 1px solid var(--border); background: var(--surface); }
+/* Keyboard focus is never hidden under that pinned row (WCAG 2.2 2.4.11,
+   UI-A-001, #2354): a control that Tab or a script scrolls to stops above
+   it, as on the Family form (stewardship-family-form.css). The padding is
+   the row's own height, its border, padding, progress line, bar and
+   button, from the same tokens, so it follows the density, plus a small
+   gap. This sheet also styles the review worklists, which have no such
+   row, hence the :has(). */
+html:has(.review-wizard-nav-bottom) { scroll-padding-bottom: calc(1px + 3 * var(--s2) + var(--text-md) * 1.5 + var(--s1) + .375rem + var(--s3) + var(--control-h)); }
 .review-wizard-section > section > h2, .review-contact > h2 { margin: var(--s4) 0 var(--s2); font-size: var(--text-lg); }
 
 /* ---- A review worklist (components/review-worklist.html, #2767) ----------- */

@@ -3197,6 +3197,10 @@ which closes the earlier open point about runs started at History.
   clicking Next repeatedly never has the button move under the pointer
   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The
   progress text is fixed-width in its slot and the same in both rows.
+  The page's bottom scroll padding is the pinned row's height, so a
+  control that Tab or a script scrolls to stops above that row, as on the
+  Family form, and keyboard focus is never hidden under it (WCAG 2.2
+  2.4.11, [UI-A-001](../../ui-conventions/spec.md#accessibility)).
 - **Decision buttons.** The section's decision buttons follow the
   portal-wide toggle pattern of
   [#2131](https://github.com/epiphany40223/parishkit/issues/2131): a
