@@ -29,6 +29,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.branding_views import LogoUploadForm, logo_frames
+from parishkit.stewardship.help import rendering
 
 PAGE = "/admin/parish/logos/"
 BUNDLE = UUID("75000000-0000-4000-8000-0000000000d1")
@@ -36,6 +37,8 @@ REQUEST = UUID("75000000-0000-4000-8000-0000000000e1")
 REVIEW = "/branding-dialog-review"
 APPLIED = "/branding-dialog-applied"
 SETTLED = "/branding-dialog-settled"
+# Parish logos drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/parish-logos"
 SETTLED_ADVANCED = "/branding-dialog-settled-advanced"
 REFUSED = "/branding-dialog-refused"
 REFUSED_SIZE = "/branding-dialog-refused-size"
@@ -67,7 +70,7 @@ def components(context, admin):
         for index, label in enumerate(("Make changes", "Review", "Apply"))
     ]
 
-    def page(current, form=None, stored="basic", refresh=SETTLED):
+    def page(current, form=None, stored="basic", refresh=SETTLED, chrome=admin):
         """Parish logos with ``current`` logos saved from the ``stored``
         mode, redrawn from ``refresh``; ``form`` is a refused upload's."""
         drawn = form or LogoUploadForm(initial={"base_digest": "a" * 64})
@@ -78,7 +81,7 @@ def components(context, admin):
                 "stewardship/branding-settings.html",
                 context
                 | {
-                    "admin_chrome": admin | {"flow_steps": steps},
+                    "admin_chrome": chrome | {"flow_steps": steps},
                     "form": drawn,
                     "logos": logo_frames(current),
                     "page_url": PAGE,
@@ -102,6 +105,9 @@ def components(context, admin):
     )
     return {
         PAGE: page([]),
+        HELP_PAGE: page(
+            [], chrome=admin | {"page_help": rendering.topic_url("parish-logos")}
+        ),
         REVIEW: (
             "text/html",
             render_to_string(

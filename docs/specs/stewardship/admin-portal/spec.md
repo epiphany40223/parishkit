@@ -3302,8 +3302,9 @@ X25519 key. This page's part:
   for review and confirmation; the review shows the old and new
   fingerprints.
 - **The steps on the page (#2548).** The page is written for a mid-level IT
-  admin who has not used `openssl` before. Its About this page says, in
-  plain words, that every backup is encrypted with the parish's public key,
+  admin who has not used `openssl` before. Its help topic
+  (`backup-encryption-key`) says, in plain words, that every backup is
+  encrypted with the parish's public key,
   that only the matching private key can open one, and that the key pair is
   made on the key maker's own computer (the trusted person the parish
   chose, [operations](../operations/spec.md#backup-encryption-key)), never

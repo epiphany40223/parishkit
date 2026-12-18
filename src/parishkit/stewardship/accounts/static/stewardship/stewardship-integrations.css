@@ -3,7 +3,7 @@
  * converted Admin base, in the family look (#3074, A8 of #2420; slice 5).
  *
  * Integrations and an integration's settings wrap their content after the
- * About panel in .integration-page, Change status in .change-page. The
+ * heading in .integration-page, Change status in .change-page. The
  * status lines are family notices; the settings form and the removal are
  * panels without a header, whose fields are Django field groups laid out
  * here as family fields: the label, its help line, the box, then the box's

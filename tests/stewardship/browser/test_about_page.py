@@ -104,6 +104,7 @@ NO_PANEL = {
     "/source-refresh",
     "/campaign-mail",
     "/live-family-tests-later",
+    "/backup-key",
     "/delivery-refusal",
     "/delivery-pause",
     "/presence",

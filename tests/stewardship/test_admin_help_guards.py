@@ -48,6 +48,8 @@ FAMILY_PAGES = {
 ADMIN_TEMPLATES = sorted(
     path.name for path in TEMPLATES.glob("*.html") if path.name not in FAMILY_PAGES
 )
+# The template library that defines {% aboutpage %}.
+TAG_LIBRARY = TEMPLATES.parents[1] / "templatetags/stewardship.py"
 # The pane and internal-term guards also read the nested templates
 # (components/, widgets/), where a removed pane once lived; the other guards
 # are written for whole pages. Family pages are skipped as above.
@@ -346,8 +348,6 @@ ABOUT_PAGES = sorted(name for name in ADMIN_TEMPLATES if "{% aboutpage " in read
 # topics. The panel's code goes with the last entry.
 STILL_DRAW_ABOUT = {
     "artwork-settings.html",
-    "backup-key.html",
-    "branding-settings.html",
     "campaign-create.html",
     "campaign-settings.html",
     "content-catalog.html",
@@ -358,8 +358,6 @@ STILL_DRAW_ABOUT = {
     "go-live-families.html",
     "go-live-prepare.html",
     "hosted-files.html",
-    "integration-settings.html",
-    "integrations.html",
     "ministries.html",
     "past-campaigns.html",
     "production-progress.html",
@@ -405,8 +403,14 @@ def test_the_list_of_about_panels_only_shrinks():
 
 
 def test_the_about_scan_finds_the_panels():
-    """A renamed tag must not make the placement guard pass vacuously."""
-    assert len(ABOUT_PAGES) > 30
+    """A renamed tag must not make the placement guard pass vacuously.
+
+    The scan reads every Admin template and looks for the tag the template
+    library still defines. A count of the panels found no longer works: the
+    #3196 batches take the frozen list towards none, and the list's own
+    test already checks that the scan finds each listed template."""
+    assert len(ADMIN_TEMPLATES) > 100
+    assert "\ndef aboutpage(parser, token):" in TAG_LIBRARY.read_text()
 
 
 @pytest.mark.parametrize("name", ABOUT_PAGES)

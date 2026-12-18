@@ -22,3 +22,9 @@ Paste the folder's link into **Google Drive folder link**, choose **Test
 access**, and once the test succeeds, **Save**, then **Apply**. Once copies
 are set up, **Turn off off-site copies** stops them and leaves the copies
 already in Google Drive.
+
+## Related {#related}
+
+- [Before the campaign: set up the system](help:before-the-campaign#set-up)
+- [Backup encryption key](help:backup-encryption-key)
+- [Integrations](help:integrations)

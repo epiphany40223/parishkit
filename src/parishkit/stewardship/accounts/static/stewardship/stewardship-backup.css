@@ -3,8 +3,9 @@
  * family look (#3074, A8 of #2420; slice 1): Backup encryption key and
  * Restore review.
  *
- * Each page wraps its content after the About panel in .backup-page; its
- * panels are the family's. Below them, the parts only Backup encryption key
+ * Each page wraps its content after the heading (and Restore review's About
+ * panel) in .backup-page; its panels are the family's. Below them, the
+ * parts only Backup encryption key
  * draws: the computer choice (components/key-computer.html), the code boxes
  * with their Copy buttons (components/copy-command.html), the numbered
  * steps and the key's two fields. The shared partials (the review dialog

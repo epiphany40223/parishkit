@@ -8,8 +8,9 @@ roles: [administrator]
 phase: any
 ---
 
-The logos come in four sizes: the favicon in the browser tab, an icon, the
-menu logo beside the parish name at the top of every page, and the large logo.
+The logos come in four sizes, from smallest to largest: the favicon in the
+browser tab, an icon, the menu logo beside the parish name at the top of every
+page, and the large logo.
 **Current logos** shows them.
 
 ## Replace the logos {#replace}
@@ -19,6 +20,12 @@ menu logo beside the parish name at the top of every page, and the large logo.
   legible at 32 pixels. A size left empty keeps its image.
 
 The page opens in the mode that saved the current logos. Each size lists its
-formats and limits. Choose **Upload and review logos**, check every size, then
-choose **Apply**. If any chosen file is refused, nothing is uploaded. The
-original files and their metadata are not kept.
+own formats and limits beside it, and a file that breaks them is refused.
+Choose **Upload and review logos**, check every size, then choose **Apply**.
+Nothing is uploaded until every chosen file is accepted. The original files
+and their metadata are not kept.
+
+## Related {#related}
+
+- [Before the campaign: set up the system](help:before-the-campaign#set-up)
+- [Parish settings](help:parish-settings)

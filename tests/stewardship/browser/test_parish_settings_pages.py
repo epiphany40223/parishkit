@@ -55,8 +55,9 @@ HEADINGS = {
     logos.REFUSED: LOGOS,
     logos.REFUSED_SIZE: LOGOS,
 }
-# The pages with an About panel after the heading.
-ABOUT = {FILES, LOGOS}
+# The pages with an About panel after the heading (Parish logos' went into
+# its help topic, #3196).
+ABOUT = {FILES}
 # The level of each family notice a page draws in its content, in order.
 LEVELS = {
     hosted.LIBRARY: ["warning", "info"],

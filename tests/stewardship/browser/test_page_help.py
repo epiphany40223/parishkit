@@ -28,6 +28,7 @@ from . import (
     source_form_components,
     system_health_components,
 )
+from .branding_components import HELP_PAGE as LOGOS_HELP
 from .campaign_test_components import HELP_PAGE as CAMPAIGN_MAIL_HELP
 from .census_components import HELP_PAGE as CENSUS_HELP
 from .comparison_components import HELP_PAGE as COMPARISON_HELP
@@ -42,6 +43,10 @@ from .in_place_components import PRESENCE_HELP
 from .information_components import HELP_PAGES as INFORMATION_HELP
 from .information_components import ITEM as INFORMATION_ITEM
 from .information_components import PATH as INFORMATION
+from .integration_dialog_components import BACKUP_KEY_HELP
+from .integration_page_components import HELP_GOOGLE as GOOGLE_HELP
+from .integration_page_components import HELP_LIST as INTEGRATIONS_HELP
+from .integration_page_components import HELP_PARISHSOFT as PARISHSOFT_HELP
 from .limitations_components import HELP_PAGE as LIMITATIONS_HELP
 from .page_help_components import (
     CONVERTED,
@@ -112,6 +117,14 @@ RETIRED |= {
     FINANCIAL_HELP: ("financial-stewardship", "Financial stewardship", None),
     DASHBOARD_HELP: ("response-dashboard", "Response dashboard", None),
     TIMELINE_HELP: ("timeline", "Timeline", None),
+}
+# The Integrations and parish settings pages (IT staff's).
+RETIRED |= {
+    INTEGRATIONS_HELP: ("integrations", "Integrations", None),
+    GOOGLE_HELP: ("integrations", "Integrations", None),
+    PARISHSOFT_HELP: ("connect-parishsoft", "Connect ParishSoft", None),
+    BACKUP_KEY_HELP: ("backup-encryption-key", "Backup encryption key", None),
+    LOGOS_HELP: ("parish-logos", "Parish logos", None),
 }
 # Batch 4's pages: the mail pages.
 RETIRED |= {

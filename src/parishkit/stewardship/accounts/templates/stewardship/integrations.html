@@ -1,16 +1,15 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}{% comment %}
   Integrations: each outside service, whether it is set up, and the way to
   its settings page. A converted page (#3074, the System pages, A8 of #2420):
-  the family look on admin-page.html, which draws the heading; the list is
-  one family panel, a row per integration, laid out by
-  stewardship-integrations.css. Every word is as before.
+  the family look on admin-page.html, which draws the heading and the Help
+  control that opens the integrations topic (#3196: no About panel); the
+  list is one family panel, a row per integration, laid out by
+  stewardship-integrations.css.
 {% endcomment %}
 {% block title %}{% translate "Integrations" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-integrations.css' %}">{% endblock %}
 {% block heading %}{% translate "Integrations" %}{% endblock %}
 {% block content %}
-{% aboutpage "integrations" %}<p>{% translate "The outside services this system connects to: ParishSoft for parish data, Google Workspace for email, Slack for alerts and Google Drive for off-site backups. Select one to change its settings or replace its key." %}</p>
-<p>{% translate "The settings shown are the ones in use now. When you save a new key, it is checked with the service before it is used, but that check does not prove that email or Slack alerts will be delivered. To check email, send a test email from the campaign's email tests page." %}</p>{% endaboutpage %}
 <div class="integration-page">
 <div class="panel"><ul class="integration-list">{% for integration in integrations %}<li>
 {% if integration.target == 'backup' %}{% url 'admin:integration_settings' integration.target as backup_url %}{% if integration.configured %}<a href="{{ backup_url }}">{{ integration.label }}</a> — {% translate "Configured." %} <a href="{{ backup_url }}">{% translate "Change" %}</a>{% else %}{{ integration.label }} — {% translate "Not set up." %} <a href="{{ backup_url }}">{% translate "Set up off-site backups" %}</a>{% endif %}
