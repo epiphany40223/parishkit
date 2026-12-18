@@ -31,7 +31,8 @@ start, is removed in favour of the provisioner's rendered topologies.
 Multi-architecture images, SBOM and provenance attestations (OPS-09.03's
 release extras) and key rotation are cut from v1 by the launch scope.
 Provenance attestation was added after the launch (#392), with a smoke run
-of the pushed image; see
+of the pushed image, and then (#3216) a keyless signature, the SBOM
+attestation and the release record that the shared updater reads; see
 [below](#the-pushed-digest-is-smoke-tested-and-attested). The weekly
 Security scan workflow checks the application image, the pinned PostgreSQL,
 Valkey and Caddy images and the dependency locks for published vulnerabilities
@@ -80,25 +81,65 @@ needs no secret, database or network service. The runner already holds the
 image it built, so pulling the digest only confirms that GHCR serves it; the
 bytes run are the pushed bytes either way.
 
-The job then signs build provenance for that digest with
+Since #3216 the image job also asks the pushed image which PostgreSQL,
+Valkey and Caddy images it pins, then stops: it holds `packages: write` and
+nothing that can sign. A `describe-image` job, which can only read the
+repository, makes the image's SPDX SBOM with `anchore/sbom-action` (as
+Sync's build job does: the syft binary it downloads never runs beside a
+signing token). Then the `sign-release` job, the only one with
+`id-token: write` and `attestations: write`, signs and attests. Every action
+in these jobs is pinned by commit.
+
+It signs build provenance for that digest with
 `actions/attest-build-provenance` (#392 M2): the attestation records the
 repository, `release.yml`, the tag ref and commit, and the GitHub-hosted
-runner, and is kept in GitHub's attestation store, signed through the
-public-good Sigstore instance because the repository is public. It is not
-pushed to GHCR, so the run log names no second `…@sha256:` reference beside
-the image's. Signing normally takes seconds; the step is limited to ten
-minutes so a stalled signing cannot hold the runner. Only this job holds
-`id-token: write` and `attestations: write`.
+runner, and is signed through the public-good Sigstore instance because the
+repository is public. It is kept in GitHub's attestation store, for
+`gh attestation verify` below, and, since #3216, pushed to GHCR beside the
+image, for a host's cosign. `release.sh` takes the digest only from the push
+step's `Application image:` line, so the attestation's own reference in the
+log is never taken for it. Signing normally takes seconds; each signing step
+is limited to ten minutes so a stalled one cannot hold the runner.
 
-The digest artifact is uploaded only after both steps pass, so a failed
-smoke run or attestation leaves no GitHub Release naming the image; the
+The signing job also gives the release what the
+[host-tooling spec](../specs/host-tooling/spec.md#release-assets) requires
+of it (HT-R-007), as
+[Sync's release](../specs/sync/deployment/spec.md#release-and-image) does:
+a keyless cosign signature of the digest and an attestation of the SBOM,
+both in GHCR; then `release.json`
+([the release record](../specs/host-tooling/spec.md#the-release-record),
+written by `tools/ci/release_record.py`, whose docstring lists its fields)
+and `SHA256SUMS`, each with its own build-provenance attestation kept as a
+Sigstore bundle (`release.json.sigstore.json`, `SHA256SUMS.sigstore.json`).
+The record names the image the image job pushed, the PostgreSQL, Valkey and
+Caddy images that image pins (asked of it as the upgrade asks it), and the
+previous release as the oldest it upgrades from. `check-tag` refuses the
+release before anything is built unless that previous release is a lower
+version, published and not a prerelease, since the record can never be
+corrected. The signing job then checks all of it as a host will
+([Verification](../specs/host-tooling/spec.md#verification), steps 3 and
+4), for this workflow at this exact tag, and checks that cosign refuses
+another release's identity. The publish job checks what it downloads
+against job outputs, since the SBOM action's JavaScript environment holds
+the run's artifact token and so could replace an artifact, but not a job
+output: the release notes must have the checksum the `validate` job
+output, and the record must name the image the image job output. It writes
+the notes' `Application image:` line from that output too. Then it uploads
+the four files to the draft before it publishes it, never replacing one;
+when an earlier attempt of that job already uploaded one, it must be the
+very same file.
+
+The publish job runs only after all of these jobs pass, so a failed smoke
+run, signature, attestation or check leaves no GitHub Release naming the
+image; the
 pushed `:<version>` and `:<commit>` tags remain in GHCR, unreferenced, as
 after any failed release run. Fix the cause and release a new version
 ([A release that fails after its tag](../specs/intro/spec.md#versioning-and-releases)).
 When the failure was transient (a GHCR or Sigstore outage, say), re-running
-the failed jobs instead is fine, but it rebuilds and pushes a new digest after
-`release.sh` has already refused: take that digest from the release notes and
-run the verification below by hand before deploying it.
+the failed jobs instead is fine. If the image job is among them, that
+rebuilds and pushes a new digest after `release.sh` has already refused:
+take that digest from the release notes and run the verification below by
+hand before deploying it.
 
 Before deploying, verify the attestation:
 
@@ -112,6 +153,21 @@ gh attestation verify oci://ghcr.io/OWNER/REPOSITORY/stewardship@sha256:DIGEST \
 Releases up to 1.23.0 were tagged `vX.Y.Z`, so verify one of those (for a
 rollback, say) with `--source-ref refs/tags/vX.Y.Z`. The image tag is the
 bare version either way (`stewardship:1.24.0`).
+
+A host, or anyone without `gh`, checks the same release with cosign, as
+the release workflow's "Verify as a host will" step does: for `ID`
+`https://github.com/OWNER/REPOSITORY/.github/workflows/release.yml@refs/tags/stewardship-vX.Y.Z`
+and the issuer `https://token.actions.githubusercontent.com`,
+`cosign verify-blob-attestation --bundle release.json.sigstore.json --type
+https://slsa.dev/provenance/v1` on `release.json` (and the same for
+`SHA256SUMS`), `sha256sum --check SHA256SUMS` (in the workflow,
+`tools/ci/release_record.py check`, which also checks the record's fields),
+then `cosign verify` and
+`cosign verify-attestation` (types `https://slsa.dev/provenance/v1` and
+`https://spdx.dev/Document/v2.3`) on the image `release.json` names, each
+with `--certificate-identity ID --certificate-oidc-issuer ISSUER`. Releases
+before the first one with `release.json` have no signature, record or
+attestations in GHCR, so these fail for them; that is expected.
 
 It needs `gh` signed in to GitHub, but needs no registry login of its own;
 the repository is public. The

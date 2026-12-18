@@ -47,12 +47,16 @@ after that commit's full validation, pushes
 records the pushed digest in the GitHub Release, since the deployment names
 the image by digest. Before the digest is recorded, the workflow pulls the
 pushed digest back and runs it offline (its version, `collect-static` and the
-bundled `pg_dump`), then attests its build provenance; a failure of either
-publishes no release (#392). The release helper and the upgrade runbook
-verify that attestation with `gh attestation verify` before the digest is
-deployed. The image is all a release ships: its GitHub Release has notes,
-which name the digest, and no Python wheel or sdist (Administrator,
-2026-12-15, #3241: nothing used them; those of releases up to 1.48.0 stay).
+bundled `pg_dump`), then signs it and attests its build provenance and SBOM,
+and writes, attests and verifies the release record, as the host-tooling
+spec's [release assets](../../host-tooling/spec.md#release-assets)
+(HT-R-007) require (#3216); a failure of any of them publishes no release
+(#392). The release helper and the upgrade runbook verify the provenance
+with `gh attestation verify` before the digest is deployed. Besides the
+image, a release ships only its record: its GitHub Release has notes, which
+name the digest, and the record's assets, and no Python wheel or sdist
+(Administrator, 2026-12-15, #3241: nothing used them; those of releases up
+to 1.48.0 stay).
 Merging the release pull request is the release, and needs a human's
 authorization
 ([Versioning and releases](../../intro/spec.md#versioning-and-releases)). For

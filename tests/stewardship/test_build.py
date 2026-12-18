@@ -218,10 +218,15 @@ def test_a_release_attaches_no_python_distribution():
     (#3241), so the release builds neither. Ordinary CI still builds the
     wheel: test_configuration_schema.py's
     test_wheel_includes_frozen_schema_catalog, in the non-database suite,
-    with the locked frontend."""
+    with the locked frontend. Its only assets are the release record's
+    (#3216; tests/test_release_please.py runs the step that uploads them)."""
     text = (ROOT / ".github/workflows/release.yml").read_text()
-    for gone in ("python -m build", "dist/", "wheel", "sdist", "release upload"):
+    for gone in ("python -m build", "dist/", "wheel", "sdist"):
         assert gone not in text, gone
+    uploads = re.findall(r"gh release upload .*", text)
+    assert uploads == [
+        'gh release upload "${GITHUB_REF_NAME}" "release-record/${asset}" ||'
+    ]
     assert "build" in locked_requirements("dev.txt")
 
 
@@ -366,7 +371,11 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
     # job of its own first (tests/test_release_please.py runs its steps).
     assert job["needs"] == "check-tag"
     first = release["jobs"]["check-tag"]
-    assert first["outputs"] == {"commit": "${{ steps.tag.outputs.commit }}"}
+    assert first["outputs"] == {
+        "commit": "${{ steps.tag.outputs.commit }}",
+        # The release this one upgrades from, for the release record (#3216).
+        "previous": "${{ steps.previous.outputs.previous }}",
+    }
     assert first["steps"][0]["with"]["fetch-depth"] == 0
     tag = release_step("check-tag", "Validate release tag")
     assert tag["id"] == "tag"
@@ -539,6 +548,8 @@ def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):
                 "EVIDENCE_DOCS": "0",
                 "EVIDENCE_ATTEMPT": attempt,
                 "EVIDENCE_OWN": own,
+                # The step records the notes' checksum (#3216).
+                "GITHUB_OUTPUT": os.devnull,
             },
             capture_output=True,
             text=True,
@@ -669,6 +680,8 @@ def test_release_notes_name_rechecks_only_when_some_ran(tmp_path):
                 "EVIDENCE_DOCS": "1",
                 "RECHECKS": checks,
                 "RECHECK_WARNING": warning,
+                # The step records the notes' checksum (#3216).
+                "GITHUB_OUTPUT": os.devnull,
             },
             capture_output=True,
             text=True,
