@@ -1,6 +1,7 @@
 ---
 title: Parish logos
 audience: it
+group: page
 summary: Replace the favicon, icon, menu logo and large logo, from one image or size by size.
 pages: [branding_settings]
 roles: [administrator]

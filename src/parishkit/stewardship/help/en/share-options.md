@@ -1,6 +1,7 @@
 ---
 title: Share options
 audience: staff
+group: page
 summary: Choose the ways a Family can say it will give its pledge.
 pages: [share_settings]
 roles: [administrator]

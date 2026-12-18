@@ -6,9 +6,16 @@ give the rules. A topic is one file, ``en/<topic>.md``:
 - YAML front matter between two ``---`` lines, with these keys:
   ``title``; ``audience`` (``staff`` or ``it``); ``summary``, one sentence;
   ``pages``, the navigation-registry keys of the pages it is the help of;
-  ``roles``, who sees it; and ``phase`` (``before``, ``during``, ``after`` or
-  ``any``). A page that one address pattern serves several of is named with
-  its argument: ``integration_settings/parishsoft``. A page's entry may end
+  ``roles``, who sees it; ``phase`` (``before``, ``during``, ``after`` or
+  ``any``); and ``group``, where the help centre shows it: ``intro`` (the
+  introduction and its concepts, and the glossary), ``phase`` (a topic of the
+  campaign year, with its phase; the one with ``steps`` is its phase's
+  guide), ``role`` (one for each role), ``faq`` (questions: each ``##``
+  heading ends in ``?``) or ``page``. Only a page topic names ``pages``, and
+  it names one at least; a topic of ``intro``, ``role`` or ``faq`` has
+  ``phase: any`` (Stewardship's UI spec, "Help topic groups"). A page that
+  one address pattern serves several of is named with its argument:
+  ``integration_settings/parishsoft``. A page's entry may end
   in the anchor of one of the topic's ``##`` headings, such as
   ``review_wizard_page#pages``: that page's Help control opens the topic
   there, and at its top otherwise. ``steps`` is optional,

@@ -1,6 +1,7 @@
 ---
 title: Census changes
 audience: staff
+group: page
 summary: Decide the changes Families made to their details, and bring ParishSoft up to date.
 pages: [census_changes]
 roles: [administrator, staff]

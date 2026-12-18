@@ -1,6 +1,7 @@
 ---
 title: Users
 audience: it
+group: page
 summary: Add, change and delete who may sign in, import and email Ministry leaders, and read a user's timeline.
 pages: [users, user_new, user_edit, user_delete, user_leader_import, user_leader_emails, user_timeline]
 roles: [administrator]

@@ -334,13 +334,14 @@ def test_search_words_are_folded_and_split():
 def test_topics_are_grouped_by_menu_group_in_its_order(tmp_path):
     front = (
         "---\ntitle: {title}\naudience: staff\nsummary: S.\npages: [{page}]\n"
-        "roles: [administrator]\nphase: any\n---\nWords.\n"
+        "roles: [administrator]\nphase: any\ngroup: page\n---\nWords.\n"
     )
     for title, key in (
         ("Z logs", "logs"),
         ("B go", "go_live"),
         ("A go", "campaign_settings"),
-        ("Plain", ""),
+        # Home is a page of no menu group.
+        ("Plain", "index"),
     ):
         slug = title.lower().replace(" ", "-")
         (tmp_path / f"{slug}.md").write_text(front.format(title=title, page=key))

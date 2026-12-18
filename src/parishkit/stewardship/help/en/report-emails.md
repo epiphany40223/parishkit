@@ -1,6 +1,7 @@
 ---
 title: Report emails
 audience: staff
+group: page
 summary: See the emails about the campaign that go to Administrators, Staff and others, and a saved copy of each one sent.
 pages: [report_emails, report_email_send, report_email_send_item, daily_digest_snapshot#daily, weekly_digest_snapshot, weekly_digest_item]
 roles: [administrator, staff]

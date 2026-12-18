@@ -1,6 +1,7 @@
 ---
 title: Connect ParishSoft
 audience: it
+group: page
 summary: Make the first connection, replace the API key, check it and schedule refreshes.
 pages: [integration_settings/parishsoft]
 roles: [administrator]

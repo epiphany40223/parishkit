@@ -1,6 +1,7 @@
 ---
 title: Campaign calendar
 audience: staff
+group: page
 summary: See every campaign email by date, and move an invitation or reminder to another day.
 pages: [schedule_calendar]
 roles: [administrator]

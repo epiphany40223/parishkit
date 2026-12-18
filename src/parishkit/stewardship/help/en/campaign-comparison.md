@@ -1,6 +1,7 @@
 ---
 title: Campaign comparison
 audience: staff
+group: page
 summary: Compare this campaign with past campaigns on the same campaign day.
 pages: [campaign_comparison]
 roles: [administrator, staff]

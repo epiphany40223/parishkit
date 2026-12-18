@@ -1,10 +1,11 @@
 ---
 title: For Ministry leaders
 audience: staff
+group: role
 summary: Sign in, find your review work, and decide the requests for your Ministries.
 pages: []
 roles: [administrator, staff, ministry_leader]
-phase: during
+phase: any
 ---
 
 If you lead a Ministry, this is all you need.

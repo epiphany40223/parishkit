@@ -1,6 +1,7 @@
 ---
 title: No-reminders WorkGroup
 audience: staff
+group: page
 summary: Name a ParishSoft WorkGroup whose Families get no reminder emails.
 pages: [reminder_workgroup]
 roles: [administrator]

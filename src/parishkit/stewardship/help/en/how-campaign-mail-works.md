@@ -1,6 +1,7 @@
 ---
 title: How campaign mail works
 audience: staff
+group: intro
 summary: What the campaign emails, how a send reaches the Families, and what each email's result means.
 pages: []
 roles: [administrator, staff]

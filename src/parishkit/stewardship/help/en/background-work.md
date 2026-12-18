@@ -1,6 +1,7 @@
 ---
 title: Background work
 audience: it
+group: page
 summary: See the tasks the system runs behind the scenes, and why one is waiting or failed.
 pages: [background, background_task_page]
 roles: [administrator]

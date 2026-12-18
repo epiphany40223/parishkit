@@ -1,6 +1,7 @@
 ---
 title: Timeline
 audience: staff
+group: page
 summary: See everything about one Family in this campaign, in tabs.
 pages: [timeline]
 roles: [administrator, staff]

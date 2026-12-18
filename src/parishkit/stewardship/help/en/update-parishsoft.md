@@ -1,6 +1,7 @@
 ---
 title: Update ParishSoft
 audience: staff
+group: page
 summary: Check, then send to ParishSoft, the accepted changes waiting at Ready to update.
 pages: [update_parishsoft]
 roles: [administrator]

@@ -1,6 +1,7 @@
 ---
 title: Campaign images
 audience: staff
+group: page
 summary: Add an optional banner for the emails and an icon for each Family page.
 pages: [artwork_settings, artwork_upload]
 roles: [administrator]

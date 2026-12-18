@@ -1,6 +1,7 @@
 ---
 title: Campaign settings
 audience: staff
+group: page
 summary: Choose what the Family form asks and when the campaign runs.
 pages: [campaign_settings, campaign_create, content_history, content_history_revision]
 roles: [administrator]

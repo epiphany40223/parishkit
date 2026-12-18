@@ -1,6 +1,7 @@
 ---
 title: Families the form cannot open
 audience: it
+group: page
 summary: Find the Families whose ParishSoft data the Family form can't accept, and what to correct.
 pages: [source_form]
 roles: [administrator]

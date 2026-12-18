@@ -1,6 +1,7 @@
 ---
 title: System logs
 audience: it
+group: page
 summary: Search what the system did and who changed what, follow related entries, and share or export a view.
 pages: [logs]
 roles: [administrator]

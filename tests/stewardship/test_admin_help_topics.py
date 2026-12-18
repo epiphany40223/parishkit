@@ -62,6 +62,7 @@ summary: Who may sign in.
 pages: [users]
 roles: [administrator]
 phase: any
+group: page
 ---
 """
 
@@ -279,57 +280,137 @@ def test_bad_front_matter_is_named_with_its_line(front, expected):
     assert any(problem.startswith(expected) for problem in problems_of("W.\n", front))
 
 
-# The body starts on line 9 of the file, after FRONT.
+def grouped(group, phase="any", pages="[]"):
+    """FRONT as a topic of ``group``, with ``phase`` and ``pages``."""
+    return (
+        FRONT.replace("group: page", f"group: {group}")
+        .replace("phase: any", f"phase: {phase}")
+        .replace("[users]", pages)
+    )
+
+
+@pytest.mark.parametrize(
+    "front,body,expected",
+    [
+        (
+            FRONT.replace("group: page\n", ""),
+            "W.\n",
+            ["users.md:1: 'group' is missing"],
+        ),
+        (
+            grouped("topics"),
+            "W.\n",
+            ["users.md:8: 'group' must be one of intro, phase, role, faq, page"],
+        ),
+        # Only a page topic names pages (UI-R-009), and it names one at least.
+        (grouped("page"), "W.\n", ["users.md:5: a page topic (group: page) names"]),
+        (
+            grouped("intro", pages="[users]"),
+            "W.\n",
+            ["users.md:5: a page topic (group: page) names"],
+        ),
+        # A page that isn't in the registry is named once, as itself.
+        (
+            grouped("page", pages="[nowhere]"),
+            "W.\n",
+            ["users.md:5: 'nowhere' isn't a page"],
+        ),
+        (
+            grouped("phase"),
+            "W.\n",
+            ["users.md:7: a topic of the campaign year (group: phase) has its"],
+        ),
+        *(
+            (
+                grouped(group, phase="during"),
+                "W.\n",
+                [f"users.md:7: a topic of group {group!r} has phase: any"],
+            )
+            for group in ("intro", "role", "faq")
+        ),
+        # A question topic's ## headings are questions; ### ones need not be.
+        (
+            grouped("faq"),
+            "W.\n\n## Why? {#why}\n\n### Note {#note}\n\n## Words {#words}\n\nA.\n",
+            ["users.md:16: a question topic's ## heading is a question"],
+        ),
+    ],
+)
+def test_a_topics_group_is_checked(front, body, expected):
+    """Stewardship's UI spec, "Help topic groups": every problem is named,
+    with its line, and nothing else is."""
+    found = problems_of(body, front)
+    assert len(found) == len(expected), found
+    for problem, start in zip(found, expected, strict=True):
+        assert problem.startswith(start), found
+
+
+@pytest.mark.parametrize(
+    "group,phase,pages",
+    [
+        ("intro", "any", "[]"),
+        ("role", "any", "[]"),
+        ("faq", "any", "[]"),
+        *(("phase", phase, "[]") for phase in ("before", "during", "after")),
+        *(("page", phase, "[users]") for phase in topics.PHASES),
+    ],
+)
+def test_each_group_reads_with_its_phase_and_pages(group, phase, pages):
+    topic, problems = topics.parse_topic("users", grouped(group, phase, pages) + "W.\n")
+    assert list(problems) == [] and topic.group == group
+
+
+# The body starts on line 10 of the file, after FRONT.
 @pytest.mark.parametrize(
     "body,expected",
     [
-        ("", "users.md:9: the topic has no text"),
-        ("# Users {#users}\n", "users.md:9: a heading must be ## or ###"),
-        ("W.\n\n## Add\n", "users.md:11: a heading must end in its anchor"),
-        ("## Add {#Add}\n", "users.md:9: a heading must end in its anchor"),
+        ("", "users.md:10: the topic has no text"),
+        ("# Users {#users}\n", "users.md:10: a heading must be ## or ###"),
+        ("W.\n\n## Add\n", "users.md:12: a heading must end in its anchor"),
+        ("## Add {#Add}\n", "users.md:10: a heading must end in its anchor"),
         (
             "## A {#a}\n\n## B {#a}\n",
-            "users.md:11: the anchor 'a' is used twice",
+            "users.md:12: the anchor 'a' is used twice",
         ),
         (
             "## A {#a roles=staff}\n",
-            "users.md:9: a section's roles must be some of the topic's",
+            "users.md:10: a section's roles must be some of the topic's",
         ),
-        ("## A {#a roles=boss}\n", "users.md:9: 'boss' isn't a role"),
+        ("## A {#a roles=boss}\n", "users.md:10: 'boss' isn't a role"),
         (
             "## A {#a}\n\n### B {#b roles=staff}\n",
-            "users.md:11: only a ## heading keeps its section",
+            "users.md:12: only a ## heading keeps its section",
         ),
-        ("W.\n\n---\n", "users.md:11: a help topic can't hold a hr"),
-        ("W.\nthen ![x](a.png)\n", "users.md:10: a help topic can't hold a image"),
-        ("> Ask someone.\n", "users.md:9: a quote must start with **Ask IT:**"),
-        (">\n", "users.md:9: a quote must start with **Ask IT:**"),
-        ("W.\n\n```sh\nls\n```\n", "users.md:11: a help topic can't hold a fence"),
-        ("W.\n\n    ls\n", "users.md:11: a help topic can't hold a code_block"),
+        ("W.\n\n---\n", "users.md:12: a help topic can't hold a hr"),
+        ("W.\nthen ![x](a.png)\n", "users.md:11: a help topic can't hold a image"),
+        ("> Ask someone.\n", "users.md:10: a quote must start with **Ask IT:**"),
+        (">\n", "users.md:10: a quote must start with **Ask IT:**"),
+        ("W.\n\n```sh\nls\n```\n", "users.md:12: a help topic can't hold a fence"),
+        ("W.\n\n    ls\n", "users.md:12: a help topic can't hold a code_block"),
         # Bold inside bold, which Markdown allows in three ways.
-        ("> **Ask **x** IT:** y\n", "users.md:9: bold can't be inside bold"),
-        ("> **Ask IT:** ****x****\n", "users.md:9: bold can't be inside bold"),
-        ("W.\nand __a **b** c__\n", "users.md:10: bold can't be inside bold"),
-        ("**a [**b**](page:users)**\n", "users.md:9: bold can't be inside bold"),
+        ("> **Ask **x** IT:** y\n", "users.md:10: bold can't be inside bold"),
+        ("> **Ask IT:** ****x****\n", "users.md:10: bold can't be inside bold"),
+        ("W.\nand __a **b** c__\n", "users.md:11: bold can't be inside bold"),
+        ("**a [**b**](page:users)**\n", "users.md:10: bold can't be inside bold"),
         # A heading or a quote inside another block would cut it in two.
         (
             "> **Ask IT:** a\n>\n> ## B {#b}\n",
-            "users.md:11: a heading can't be in a quote or a list",
+            "users.md:12: a heading can't be in a quote or a list",
         ),
-        ("- ## B {#b}\n", "users.md:9: a heading can't be in a quote or a list"),
+        ("- ## B {#b}\n", "users.md:10: a heading can't be in a quote or a list"),
         (
             "> **Ask IT:** a\n> > **Ask IT:** b\n",
-            "users.md:10: a quote can't be in a quote or a list",
+            "users.md:11: a quote can't be in a quote or a list",
         ),
-        ("- a\n\n  > **Ask IT:** b\n", "users.md:11: a quote can't be in a quote"),
-        ("- a\n  - b\n    - c\n", "users.md:11: a list can be in a list, but no"),
-        (">" * 60 + " a\n", "users.md:9: a quote can't be in a quote or a list"),
-        ("- " * 60 + "a\n", "users.md:9: a list can be in a list, but no deeper"),
-        ("## {#a}\n", "users.md:9: a heading must have words"),
-        ("W.\n\n## **** {#a}\n", "users.md:11: ** here isn't bold"),
-        ("W.\n**Save.\n", "users.md:10: ** here isn't bold"),
-        ("W.\n[](page:users)\n", "users.md:10: a link must have words"),
-        ("[ ](page:users)\n", "users.md:9: a link must have words"),
+        ("- a\n\n  > **Ask IT:** b\n", "users.md:12: a quote can't be in a quote"),
+        ("- a\n  - b\n    - c\n", "users.md:12: a list can be in a list, but no"),
+        (">" * 60 + " a\n", "users.md:10: a quote can't be in a quote or a list"),
+        ("- " * 60 + "a\n", "users.md:10: a list can be in a list, but no deeper"),
+        ("## {#a}\n", "users.md:10: a heading must have words"),
+        ("W.\n\n## **** {#a}\n", "users.md:12: ** here isn't bold"),
+        ("W.\n**Save.\n", "users.md:11: ** here isn't bold"),
+        ("W.\n[](page:users)\n", "users.md:11: a link must have words"),
+        ("[ ](page:users)\n", "users.md:10: a link must have words"),
     ],
 )
 def test_a_bad_body_is_named_with_its_line(body, expected):
@@ -352,7 +433,7 @@ def test_a_bad_body_is_named_with_its_line(body, expected):
 def test_a_link_to_nowhere_is_named_with_its_line(tmp_path, address, expected):
     _topics, problems = read(tmp_path, users=f"{FRONT}One\n[two]({address}).\n")
     assert problems == [problem for problem in problems if expected in problem] != []
-    assert problems[0].startswith("users.md:10: ")
+    assert problems[0].startswith("users.md:11: ")
 
 
 def test_a_list_in_a_list_and_bold_in_a_link_are_read():
@@ -367,7 +448,7 @@ def test_a_file_that_is_not_utf_8_is_named_with_its_line(tmp_path):
         {},
         [
             "other.md:1: the file must be UTF-8 text",
-            "users.md:10: the file must be UTF-8 text",
+            "users.md:11: the file must be UTF-8 text",
         ],
     )
 
@@ -375,7 +456,7 @@ def test_a_file_that_is_not_utf_8_is_named_with_its_line(tmp_path):
 def test_line_ends_of_any_system_are_read_alike(tmp_path):
     """A Unicode line separator is a character of its line, as Markdown has it."""
     text = f"{FRONT}One\u2028\x0cone\n\n# Two {{#two}}\n"
-    expected = "users.md:11: a heading must be ## or ###; the title is the page's"
+    expected = "users.md:12: a heading must be ## or ###; the title is the page's"
     for end in ("\n", "\r\n", "\r"):
         (tmp_path / "users.md").write_bytes(text.replace("\n", end).encode())
         assert topics.read_topics(tmp_path)[1] == [expected]
@@ -577,7 +658,7 @@ def test_a_person_sees_only_topics_of_pages_they_may_open(tmp_path):
         users=FRONT + "W.\n",
         census=everyone.replace("[users]", "[census_changes]") + "W.\n",
         requests=everyone.replace("[users]", "[ministry_report]") + "W.\n",
-        guide=everyone.replace("[users]", "[]") + "W.\n",
+        guide=everyone.replace("[users]", "[]").replace(": page", ": intro") + "W.\n",
     )
     assert problems == []
 

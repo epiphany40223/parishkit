@@ -1,6 +1,7 @@
 ---
 title: Sent mail
 audience: staff
+group: page
 summary: Find any email the system sent or is about to send, and settle one that failed or may not have arrived.
 pages: [deliveries, delivery#one]
 roles: [administrator]

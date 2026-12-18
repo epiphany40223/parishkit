@@ -1,6 +1,7 @@
 ---
 title: Family email history
 audience: staff
+group: page
 summary: See each invitation and reminder sent to Families, and how it turned out.
 pages: [family_email_sends]
 roles: [administrator]

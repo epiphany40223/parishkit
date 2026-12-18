@@ -1,6 +1,7 @@
 ---
 title: After the campaign
 audience: staff
+group: phase
 summary: Finish the review work and read the results.
 pages: []
 roles: [administrator, staff]

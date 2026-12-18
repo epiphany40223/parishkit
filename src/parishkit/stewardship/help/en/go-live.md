@@ -1,6 +1,7 @@
 ---
 title: Go live
 audience: staff
+group: page
 summary: Check the campaign, delete the Testing data and confirm Production, in four steps.
 pages: [go_live, go_live_prepare, go_live_confirm, go_live_families]
 roles: [administrator]

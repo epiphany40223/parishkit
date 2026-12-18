@@ -1,6 +1,7 @@
 ---
 title: Refused addresses
 audience: staff
+group: page
 summary: See the addresses that refuse campaign email, and clear one once its mailbox works again.
 pages: [delivery_refusals, delivery_refusal#clear]
 roles: [administrator]

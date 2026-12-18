@@ -117,7 +117,8 @@ def test_a_section_the_reader_may_not_read_opens_the_topic_at_its_top(
     """A page's section kept to some roles: the others open the top."""
     (tmp_path / "users.md").write_text(
         "---\ntitle: Users\naudience: staff\nsummary: Who may sign in.\n"
-        "pages: [users#add]\nroles: [administrator, staff]\nphase: any\n---\n"
+        "pages: [users#add]\nroles: [administrator, staff]\nphase: any\n"
+        "group: page\n---\n"
         "Start.\n\n## Add {#add roles=administrator}\n\nText.\n",
         encoding="utf-8",
     )
@@ -415,7 +416,8 @@ def test_the_panel_draws_a_topics_headings_a_level_lower():
     found = topics.parse_topic(
         "users",
         "---\ntitle: U\naudience: it\nsummary: S.\npages: [users]\n"
-        "roles: [administrator]\nphase: any\n---\n## A {#a}\n\n### B {#b}\n",
+        "roles: [administrator]\nphase: any\ngroup: page\n---\n"
+        "## A {#a}\n\n### B {#b}\n",
     )[0]
     html = rendering.sanitize(
         rendering.draw(found, ADMINISTRATOR, {"users": found}, rendering.PANEL_LEVELS)

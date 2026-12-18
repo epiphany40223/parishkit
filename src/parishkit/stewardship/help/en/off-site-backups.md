@@ -1,6 +1,7 @@
 ---
 title: Off-site backups
 audience: it
+group: page
 summary: Copy each encrypted backup to a Google Drive folder, so a lost server doesn't lose the backups.
 pages: [integration_settings/backup]
 roles: [administrator]

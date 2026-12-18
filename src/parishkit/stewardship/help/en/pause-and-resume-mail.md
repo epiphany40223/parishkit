@@ -1,6 +1,7 @@
 ---
 title: Pause and resume mail
 audience: staff
+group: page
 summary: Hold the campaign's email while something is wrong with it, then let it go again.
 pages: [delivery_control]
 roles: [administrator]

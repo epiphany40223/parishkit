@@ -1,6 +1,7 @@
 ---
 title: Pages and emails
 audience: staff
+group: page
 summary: Write the Family pages and the emails, and send yourself a test.
 pages: [content_catalog, content_edit, content_revision, content_delete, campaign_mail#test, campaign_mail_families#chosen]
 roles: [administrator]

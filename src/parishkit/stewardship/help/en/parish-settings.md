@@ -1,6 +1,7 @@
 ---
 title: Parish settings
 audience: it
+group: page
 summary: Set the parish's name, website, time zone, telephone, giving page and date format.
 pages: [parish_settings]
 roles: [administrator]
