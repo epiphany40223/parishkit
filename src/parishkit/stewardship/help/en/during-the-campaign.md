@@ -81,3 +81,44 @@ address, once someone has checked that it works again.
 > [System health](page:system_health), [Background work](page:background) and
 > [System logs](page:logs), and manage
 > [Automation access](page:automation_access).
+
+## Common problems {#problems}
+
+### A Family says it got no email {#no-email}
+
+On [Campaign Family directory](page:family_directory), find the Family:
+[how mail reaches it](help:family-directory#reach) says whether it gets
+email, a letter or neither.
+[Why a Family gets no email](help:how-campaign-mail-works#none) lists the
+other reasons, such as an address the mail service refused.
+
+### A Family can't open the form {#cant-open}
+
+A Member's ParishSoft data may hold a value the form can't accept, such as a
+birth date that isn't a real date. Correct it in ParishSoft; the Family can
+open the form after the next refresh. If you are Staff, ask an Administrator
+which Member and field to correct.
+
+> **Ask IT:** [Families the form cannot open](help:families-the-form-cannot-open)
+> names each Family and the field to correct.
+
+### A review list counts more than a report {#counts}
+
+The list keeps the Families no longer in this campaign, whose answers still
+need a decision. See
+[Why does a review list count more than a report?](help:questions#counts)
+
+### A download opens a page instead of a file {#export-page}
+
+Every export button downloads its file on the page it is on. Only an old
+export's address, opened directly, shows a page that downloads it instead.
+For a current file, choose the export button on its page again. If you are
+Staff and need the old file, ask an Administrator.
+
+> **Ask IT:** The [Export status page](help:report-export#download) says how
+> long the file can be downloaded.
+
+### A Timeline shows a sign-in the Family didn't make {#scanner}
+
+A mail scanner may have checked the Family's link. See
+[the question about it](help:questions#scanner).

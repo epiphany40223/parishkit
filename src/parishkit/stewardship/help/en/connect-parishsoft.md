@@ -13,8 +13,9 @@ ParishSoft issued to the parish.
 
 ## First connection {#first}
 
-The setup wizard makes the first connection, at its ParishSoft connection
-step. The step needs only the API key.
+The setup wizard makes the first connection, at its
+[ParishSoft connection](help:set-up-stewardship#parishsoft) step. The step
+needs only the API key.
 
 1. Paste the key and save it. The wizard asks ParishSoft which organizations
    the key reaches, usually in a few seconds.
@@ -38,8 +39,9 @@ The new key must reach the same organization.
 2. Paste the key into **New ParishSoft API key**, choose **Save**, then
    **Apply** in the confirmation.
 3. Wait for the status line at the top of the page. The key is checked with
-   ParishSoft in the background, usually within a minute, and the line reads
-   “Key updated.”
+   ParishSoft in the background, usually within a minute, and switched to
+   automatically: the line reads “Key updated.” If the check fails, the
+   current key stays in use ([if it fails](help:connect-parishsoft#fails)).
 
 A refresh schedule change can't be saved together with a new key. Save the
 schedule first.
@@ -64,7 +66,8 @@ Families, Members and Ministries.
 Under **Refresh schedule**, choose a **Basic schedule**, or **Advanced** for
 rules, skipped times and a list of times as text. Times are in the current
 campaign's time zone, or the parish's when there is no campaign. **Next seven
-days** lists the refreshes the schedule gives.
+days** lists the refreshes the schedule gives. Choose **Save**, check the
+changes, then choose **Apply**.
 
 While **Skip refreshes around Family emails** is ticked, no scheduled refresh
 starts as a reminder is prepared or a Family email is sent. The nightly full
@@ -78,8 +81,8 @@ refresh still runs, and so does a refresh you start yourself.
   previous key is still in use. Paste a key that reaches the organization
   named on the page, or ask ParishSoft for one.
 - **The change did not finish within an hour:** it was undone. Try again.
-- **Switching to the new key did not finish:** refreshes are stopped. Choose
-  **Finish switching to the new key** now.
+- **Switching to the new key did not finish:** the page says so in red, and
+  refreshes are stopped. Choose **Finish switching to the new key** now.
 - **Connection says failing:** check the server's outbound HTTPS and DNS to
   `ps-fs-external-api-prod.azurewebsites.net`, then read
   [System logs](page:logs), which say whether ParishSoft could not be
@@ -93,3 +96,9 @@ a scheduled full refresh is late.
 The key is sealed as you apply it, checked, then installed on the server. It
 is never shown again, not even to you; the audit log records the change
 without the key. To rotate it, paste a new one.
+
+## Related {#related}
+
+- [Before the campaign: set up the system](help:before-the-campaign#set-up)
+- [Integrations](help:integrations)
+- [Refresh from ParishSoft](help:refresh-from-parishsoft)

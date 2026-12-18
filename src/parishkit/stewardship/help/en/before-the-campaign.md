@@ -25,9 +25,13 @@ on [Parish settings](page:parish_settings), its
 [Hosted files](page:hosted_files).
 
 > **Ask IT:** Ask your IT person to run the setup wizard, which connects
-> ParishSoft, email and, if you want them, Slack and off-site backups.
-> [Connect ParishSoft](help:connect-parishsoft#first) covers its ParishSoft
-> part. Later, they use [Integrations](page:integrations).
+> ParishSoft, email and, if you want them, Slack and
+> [off-site backups](help:off-site-backups).
+> [Set up Stewardship](help:set-up-stewardship) covers each step, and
+> [Connect ParishSoft](help:connect-parishsoft#first) its ParishSoft part.
+> Later, they use [Integrations](page:integrations), and keep the private
+> key of the [backup encryption key](help:backup-encryption-key) off the
+> server.
 
 ## Add the people who use the portal {#people}
 
@@ -71,11 +75,12 @@ Every page and email starts with default text. Change what you like on
 
 On [Dates and mail schedules](page:schedule_settings), choose
 **New scheduled email** for the invitation, then for each reminder. Every
-reminder goes out after the invitation. **Campaign calendar** shows every
-send by date.
+reminder goes out after the invitation.
+[Campaign calendar](page:schedule_calendar) shows every send by date.
 
 [Report emails](page:report_emails) go to Administrators, Staff and others
-you choose. Set up the ones you want here too.
+you choose. Set up the ones you want here too, with
+[New report email](page:report_email_new).
 
 ## Try everything in Testing mode {#try}
 
@@ -85,6 +90,8 @@ On [Pages and emails](page:content_catalog), choose
 **Try the Family form as a chosen Family** to fill the form in yourself.
 Everything goes to the
 [Testing recipient](help:glossary#testing-recipient), never to a Family.
+[Practising in Testing mode](help:testing-mode) says what Testing does, and
+what going live deletes.
 
 ## Go live {#go-live}
 
@@ -95,3 +102,32 @@ because most of them lock.
 and Activation. Starting deletes the Testing data for good. Nothing reaches
 Families until you confirm Production. Follow the rest on
 [Production activation](page:production_progress).
+
+## Common problems {#problems}
+
+### A test email didn't arrive {#no-test}
+
+Every test goes to the Testing recipient, so look in the Testing recipient's
+inbox. Delivered means only that the mail service took it. See
+[Send yourself a test](help:pages-and-emails#test), and look the email up on
+[Sent mail](help:sent-mail#find).
+
+### Trying an email as real Families is greyed out {#not-ready}
+
+It waits until the Testing rehearsal has started and a full ParishSoft
+refresh has made the Family links, and it says why. See
+[Try this email as real Families](help:pages-and-emails#chosen).
+
+### A campaign setting can't be changed {#locked}
+
+Most settings lock once the campaign goes live or is scheduled to.
+[Once the campaign is live](help:campaign-settings#live) lists what can still
+change. A change that says Not applied changed nothing:
+[Change status](help:change-status) says why.
+
+### Go live won't start {#go-live-check}
+
+Its first step lists each thing to fix, most with a link to the page that
+fixes it. It needs a sample test of an invitation or reminder, sent after
+your last change. See
+[Check](help:go-live#check).

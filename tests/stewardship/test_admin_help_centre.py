@@ -77,13 +77,14 @@ def test_each_role_has_its_parts():
     }
     leaders = "For Ministry leaders"
     assert parts == {
+        # Their own role's topic first, then the others' (#3196).
         ADMINISTRATOR: (
             ["before", "during", "after"],
-            [leaders],
-            ["staff"],
+            ["For Administrators", "For Staff", leaders],
+            ["staff", "it"],
             ["staff", "it"],
         ),
-        STAFF: (["during", "after"], [leaders], ["staff"], ["staff"]),
+        STAFF: (["during", "after"], ["For Staff", leaders], ["staff"], ["staff"]),
         LEADER: ([], [leaders], ["staff"], ["staff"]),
         # Their start page is the one page they open.
         LEADS_NOTHING: ([], [leaders], ["staff"], ["staff"]),
@@ -189,10 +190,12 @@ def test_the_steps_link_their_sections(actor):
 def test_each_question_the_reader_sees_links_its_answer(actor):
     """Questions lists every ## heading of a question topic its reader sees,
     under its audience's label, and nothing else."""
+    seen = access.visible(actor, topics.load_topics().values())
     expected = [
         rendering.topic_url(topic.slug, section.anchor)
-        for topic in access.visible(actor, topics.load_topics().values())
-        if topic.group == "faq"
+        for audience in centre.AUDIENCES
+        for topic in sorted(seen, key=lambda topic: topic.title)
+        if topic.group == "faq" and topic.audience == audience
         for section in topic.sections
         if section.title and role_level(actor.roles) in section.roles
     ]
@@ -204,6 +207,8 @@ def test_each_question_the_reader_sees_links_its_answer(actor):
         "</section>\n  </div>"
     )[0]
     assert ">For Staff and Ministry leaders</span>" in questions
+    # Questions for IT staff is an Administrator's alone.
+    assert (">For IT staff</span>" in questions) is (actor is ADMINISTRATOR)
     for url in expected:
         assert f'href="{url}"' in questions
     # A leader reads only the questions kept to no role.
@@ -351,8 +356,10 @@ def test_glossary_terms_say_which_topics_use_them():
         "Pages and emails",
         "Parish settings",
         "Pause and resume mail",
+        "Practising in Testing mode",
         "Report emails",
         "Sent mail",
+        "Set up Stewardship",
         "Users",
     )
     for actor in EVERYONE:
@@ -386,7 +393,8 @@ def test_the_audience_filter_is_drawn_for_two_audiences_only():
     html = page(ADMINISTRATOR)
     values = re.findall(r'name="help-show" value="(\w*)"', html)
     panels = re.findall(r'data-help-audience="(\w+)"', html)
-    assert values == ["", "staff", "it"] and panels == ["staff", "staff", "it"]
+    assert values == ["", "staff", "it"]
+    assert panels == ["staff", "it", "staff", "it"]
     beside = html.partition('class="help-find"')[2].partition('id="help-results"')[0]
     assert 'id="help-search"' in beside and 'name="help-show"' in beside
     # The guides and role topics are not filtered.
@@ -617,6 +625,7 @@ def test_linked_from_is_by_the_centres_parts_and_for_the_reader():
     or link the reader may not follow does not count."""
     assert linked("for-ministry-leaders", ADMINISTRATOR) == {
         "Getting started": ["During the campaign", "How Stewardship works"],
+        "By role": ["For Staff"],
         "Page help": ["Ministry requests", "Review one at a time", "Your start page"],
     }
     # A leader reads no campaign year guide.
@@ -665,7 +674,7 @@ def test_linked_from_leaves_out_a_link_its_reader_may_not_follow(tmp_path, monke
     assert titles("staff") == {"By role": ["To-Topic"]}
 
 
-def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not():
+def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not(monkeypatch):
     topic = topics.load_topics()["for-ministry-leaders"]
     html = render_to_string(
         "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, topic)
@@ -679,14 +688,11 @@ def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not():
         help_views.panel_context(ADMINISTRATOR, topic),
     )
     assert "Linked from" not in panel
-    # A topic no other topic links has no such part.
-    lonely = next(
-        topic
-        for topic in access.visible(ADMINISTRATOR, topics.load_topics().values())
-        if not centre.linked_from(topic.slug, ADMINISTRATOR)
-    )
+    # A topic no other topic links has no such part. The cross-links leave
+    # no such topic (test_admin_help_topics.py), so none links this one here.
+    monkeypatch.setattr(centre, "linked_from", lambda _slug, _actor: ())
     html = render_to_string(
-        "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, lonely)
+        "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, topic)
     )
     assert "Linked from" not in html
 

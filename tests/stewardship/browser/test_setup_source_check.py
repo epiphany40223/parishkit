@@ -136,8 +136,10 @@ def test_a_failed_check_says_what_to_do(page, component_origin, path, text, link
 
 
 def test_before_a_check_the_page_offers_it_with_plain_words(page, component_origin):
-    """The About text says the check is quick and the load comes at Finish
-    setup; nothing says it loads everything now or fixes the time zone."""
+    """Nothing says the check loads everything now or fixes the time zone.
+    That it is quick and the load comes at Finish setup is the setup help
+    topic's Check parish data section now (#3196), which
+    test_admin_help_topics checks."""
     keep_start_manual(page)
     page.goto(component_origin + CHECK_INITIAL)
     main = page.locator("main")
@@ -145,9 +147,7 @@ def test_before_a_check_the_page_offers_it_with_plain_words(page, component_orig
     visible(page.get_by_role("button", name="Check parish data"))
     # The in-place form names its region, so an ordinary load lands on it.
     assert page.locator("form[data-in-place]").get_attribute("action").endswith(REGION)
-    page.locator("details summary", has_text="About this page").click()
-    contains(main, "It usually takes a few seconds.")
-    contains(main, "The parish data itself is loaded when you finish setup.")
+    assert page.locator("details[data-about-page]").count() == 0
     text = main.inner_text()
     assert "Campaigns offer" not in text
     assert "time zone" not in text

@@ -32,3 +32,19 @@ paused. Give a reason, then choose Apply, or choose **Keep it scheduled**.
 Cancelling cancels the mail not yet sent and makes the campaign a Testing
 draft again, so its settings can change. Testing data deleted earlier is not
 restored, and going live again starts from Check.
+
+## Read the counts {#counts}
+
+For a campaign that went live at once, under **Preview compared with
+preparation outcomes**, **Confirmed preview** is what Confirm Production
+counted when you confirmed, and **Prepared** is what the background work has
+set up. Family counts are taken as each group of Families is prepared.
+
+The Daily and Weekly Admin message counts are the report emails made later,
+including any cancelled since, and stay partial until that work finishes. If
+preparation restarted, its counts use the settings of that run.
+
+## Related {#related}
+
+- [During the campaign: watch the mail go out](help:during-the-campaign#mail)
+- [Before the campaign: go live](help:before-the-campaign#go-live)

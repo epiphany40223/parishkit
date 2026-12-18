@@ -2,7 +2,8 @@
 {% comment %}
   The Go live page's Prepare step (admin-portal spec, "Go live page"; #1585
   slice 3; go_live_prepare_views.prepare). One frame, as Check's: the
-  heading, the About panel, the Go live step bar, the step's content and
+  heading (its Help control opens the go-live topic at #prepare, #3196: no
+  About panel), the Go live step bar, the step's content and
   one action row (the secondary Stop go-live first, then exactly one
   primary, or none while there is nothing to do), with the reserved status
   line under it. No Back: Check cannot be redone without stopping.
@@ -39,9 +40,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-go-live.css' %}">{% if not admin_chrome.campaign_wizard %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}">{% endif %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Go live" %}{% endblock %}
 {% block content %}
-{% aboutpage "go-live-prepare" %}<p>{% translate "This step runs by itself: the system deletes the Testing data, refreshes the ParishSoft data and then checks that every Family has its link. The boxes show each part in order: not started, in progress, done or failed. This page updates by itself, so you can leave it and come back." %}</p>
-<p>{% translate "The Family links are made before go-live, so going live prepares no new ones. Nothing reaches Families until you confirm Production on the next step." %}</p>
-<p>{% translate "Retry tries a failed part again and changes no data. Refresh and check again requests a new ParishSoft refresh, which adds any missing Family link, and checks the links again; it does not delete Testing data again. Stop go-live returns the campaign to a Testing draft; Testing data already deleted is not restored." %}</p>{% endaboutpage %}
 {% if stage.state == 'running' %}{% translate "Preparing to go live." as headline %}{% elif stage.state == 'failed' %}{% translate "A step failed after its automatic retries." as headline %}{% elif stage.state == 'again' %}{% translate "Going live needs a new ParishSoft refresh." as headline %}{% elif stage.state == 'ready' %}{% translate "Ready to confirm." as headline %}{% elif stage.state == 'closed' %}{% translate "The campaign has ended, so it cannot go live." as headline %}{% elif stage.state == 'stopped' and stage.stopped_by_other %}{% translate "Another Administrator stopped go-live." as headline %}{% elif stage.state == 'stopped' %}{% translate "Go-live was stopped." as headline %}{% elif stage.state == 'confirmed' %}{% translate "Production is confirmed." as headline %}{% else %}{% translate "Not available yet: Start go-live on the Check step first." as headline %}{% endif %}
 <div class="go-live-page">
 <div id="go-live-prepare" data-in-place-region data-live-status="go-live-prepare"{% if live_pending %} data-live-pending{% endif %}{% if live_running %} data-live-running{% endif %}{% if live_interval %} data-live-interval="{{ live_interval }}"{% endif %} data-live-give-up="{{ live_limit }}" data-live-announce="{{ headline }}" data-go-live-prepare="{{ stage.state }}">

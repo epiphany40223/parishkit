@@ -85,7 +85,7 @@ Where an item is in its review, such as To review or Confirmed.
 
 Practice before [Production](help:glossary#production). Campaign email goes
 to the [Testing recipient](help:glossary#testing-recipient), never to
-Families.
+Families. See [Practising in Testing mode](help:testing-mode).
 
 ## Testing recipient {#testing-recipient}
 

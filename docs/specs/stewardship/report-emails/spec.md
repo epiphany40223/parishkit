@@ -1166,11 +1166,11 @@ the Send a weekly report now page, which are removed with no redirect
 ([#864](https://github.com/epiphany40223/parishkit/issues/864)); the digest
 editors on Dates and mail schedules are removed when its editor ships ([delivery plan](#delivery-plan)).
 
-The page starts with its [page help](../ui-conventions/spec.md#page-help)
-About panel: what a report email is, that each is made of blocks, who can
-receive one, that times are this computer's, that sends continue after the
-campaign ends until the site is taken down, and that the campaign's other
-automatic mail (Family mail, receipts, alerts) is elsewhere.
+The heading's Help control opens its help topic (`report-emails`): what a
+report email is, that each is made of blocks, who can receive one, that
+times are this computer's, that sends continue after the campaign ends
+until the site is taken down, and that the campaign's other automatic mail
+(Family mail, receipts, alerts) is elsewhere.
 
 ### Report list
 
@@ -1771,8 +1771,8 @@ and it is drawn in the date format the email was compiled in
 says what the email said however much later it is opened. In order:
 
 - **Heading:** the report's name and date, as the email's subject names
-  them, then the [page help](../ui-conventions/spec.md#page-help) About
-  panel.
+  them, with the Help control, which opens the `report-emails` topic at
+  its saved copy section.
 - **About this send:** a panel of that name holding a key/value list
   ([#2771](https://github.com/epiphany40223/parishkit/issues/2771)).
   "All data is as of the end of

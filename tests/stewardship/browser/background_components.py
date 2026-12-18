@@ -14,6 +14,7 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.campaign_wizard import task_stages
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.models import TASK_STATES
 from parishkit.stewardship.jobs.queue_wait import QueueWait
 from parishkit.stewardship.jobs.task_reads import EVENT_SORTING, TASK_SORTING
@@ -26,6 +27,9 @@ from parishkit.stewardship.web.tables import window_table
 # task_wording.PHASES), each as long as its column holds.
 UNNAMED = "quarterly_" + "reconciliation_" * 3 + "preparation"
 UNNAMED_PHASE = "reconciling_" * 4 + "records"
+# The list and a refresh's page drawn with their Help control (#3196).
+HELP_LIST = "/page-help/background"
+HELP_TASK = "/page-help/background-task"
 # The list's rows: type, state, phase, current, total, whether it has a
 # heartbeat, and the refresh's kind.
 ROWS = [
@@ -66,7 +70,7 @@ def components(context, admin):
     now = context["server_now"]
     page = context | {"admin_chrome": admin}
 
-    def listing(rows, state, counts):
+    def listing(rows, state, counts, **extra):
         """The list showing ``rows`` under Task state ``state``."""
         tasks = [
             {
@@ -101,7 +105,8 @@ def components(context, admin):
                 "states": ("nonterminal", "all", *TASK_STATES),
                 "selected_state": state,
                 "table": table,
-            },
+            }
+            | extra,
         )
 
     def task(kind, state, steps, *, active=True, label=None, latest=None, **extra):
@@ -155,6 +160,11 @@ def components(context, admin):
             "stewardship/background-task.html", page | values | extra
         )
 
+    def helped(anchor):
+        """The chrome with the Help control, opening Background work at
+        ``anchor`` (its top when None)."""
+        return admin | {"page_help": rendering.topic_url("background-work", anchor)}
+
     mail, refresh = "family_mail_prepare", "source_refresh"
     failed = [*HISTORY, ("permanent_failure", "failed", "preparing", 1000, 1031)]
     downloading = [
@@ -166,6 +176,7 @@ def components(context, admin):
         "/background-none": listing([], "nonterminal", (0, 0, 0, 0)),
         "/background-states": listing(ROWS, "all", (2, 1, 1, 1)),
         "/background-filtered": listing([], "cancelled", (2, 1, 1, 1)),
+        HELP_LIST: listing(ROWS, "all", (2, 1, 1, 1), admin_chrome=helped(None)),
         # A task's page in each state.
         "/background-task-queued": task(
             "report_exact_export",
@@ -199,6 +210,13 @@ def components(context, admin):
         # A ParishSoft refresh, with its stage boxes.
         "/background-task-downloading": task(
             refresh, "running", downloading, label="Full refresh"
+        ),
+        HELP_TASK: task(
+            refresh,
+            "running",
+            downloading,
+            label="Full refresh",
+            admin_chrome=helped("task"),
         ),
         "/background-task-refresh-failed": task(
             refresh,

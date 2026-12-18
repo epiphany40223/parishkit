@@ -113,8 +113,7 @@ BACKUP = {
         "(Google Drive) in Integrations."
     ),
     "acknowledged": _(
-        "See How backups are protected in About this page. Required while "
-        "copies are on."
+        "This page's Help says how backups are protected. Required while copies are on."
     ),
 }
 # The one line that stays under Copy each backup to Google Drive; BACKUP's

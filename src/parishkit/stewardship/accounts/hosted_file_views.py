@@ -289,12 +289,6 @@ def _library(request, *, form=None, status=200, notice=None):
             "uploaded_placeholder": (
                 hosted_files.placeholder(uploaded.slug) if uploaded else ""
             ),
-            "example_link": '<a href="{{ file.ministry-guide }}">'
-            + _("Ministry guide (PDF)")
-            + "</a>",
-            "example_image": '<img src="{{ file.parish-picnic }}" alt="'
-            + _("Families at the parish picnic")
-            + f'" width="{EMAIL_FULL_WIDTH}">',
             "notice": notice,
             # A refused upload's errors, for the page's error summary: an
             # in-place Upload (#519) moves it into the Upload panel, focuses

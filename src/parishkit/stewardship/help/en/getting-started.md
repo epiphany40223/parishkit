@@ -16,7 +16,8 @@ brings ParishSoft up to date.
 ## Who uses this portal {#who}
 
 - Administrators set the campaign up and send its mail. They can see and
-  change everything.
+  change everything. [For Administrators](help:for-administrators) is their
+  guide.
 - Staff do the daily review work and read the reports.
 - Ministry leaders see only the requests for the Ministries they lead.
 
@@ -27,6 +28,7 @@ see nothing, and every campaign email goes to the
 [Testing recipient](help:glossary#testing-recipient) instead.
 [Going live](help:before-the-campaign#go-live) moves it to
 [Production](help:glossary#production), and real Families get their mail.
+[Practising in Testing mode](help:testing-mode) says what Testing does.
 
 ## The campaign year {#year}
 
@@ -36,4 +38,5 @@ see nothing, and every campaign email goes to the
 3. [After the campaign](help:after-the-campaign): finish the review work and
    keep the results.
 
-Ministry leaders need only [For Ministry leaders](help:for-ministry-leaders).
+Staff start with [For Staff](help:for-staff). Ministry leaders need only
+[For Ministry leaders](help:for-ministry-leaders).

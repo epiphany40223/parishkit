@@ -128,8 +128,8 @@ def test_live_sessions_are_the_first_table(page, component_origin):
     section = first.locator("xpath=ancestor::section[1]")
     heading = ":scope > .panel-header > h2"
     assert section.locator(heading).inner_text() == "Live sessions"
-    # Nothing on the page (pairing, approval) comes before it: after the
-    # About panel, the first part of the page's column with anything in it
+    # Nothing on the page (pairing, approval) comes before it: the first
+    # part of the page's column with anything in it
     # is the Live sessions panel (the notices region, with nothing pending,
     # is drawn with nothing inside; #3073). Any element or words put first
     # (a form, a paragraph, a section of another kind) fail this.

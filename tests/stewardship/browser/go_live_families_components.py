@@ -10,10 +10,14 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.campaigns.cleanup_preview import TESTING_FAMILY_SORTING
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.tables import window_table
 
 PATH = reverse("admin:go_live_families")
+# The list with its Help control, which opens the go-live topic at #testing
+# (#3196: no About panel).
+HELP_PAGE = "/page-help/go-live-families"
 ROWS = [
     {"duid": 1000 + index, "name": name}
     for index, name in enumerate(
@@ -30,8 +34,8 @@ ROWS = [
 def components(context, admin):
     """The list by DUID (the default), and by Family Z-A."""
 
-    def page(rows, sort):
-        """Render the list in ``sort``'s order."""
+    def page(rows, sort, chrome=admin):
+        """Render the list in ``sort``'s order, in the Admin ``chrome``."""
         table = window_table(
             PageWindow(1, 50),
             rows,
@@ -46,7 +50,7 @@ def components(context, admin):
                 "stewardship/go-live-families.html",
                 context
                 | {
-                    "admin_chrome": admin,
+                    "admin_chrome": chrome,
                     "table": table,
                     "campaign": {"active_configuration": {"name": "Stewardship"}},
                 },
@@ -62,6 +66,11 @@ def components(context, admin):
         PATH: served,
         # No Family has Testing responses left (#227 empty state).
         "/go-live-families-none": page([], "duid")[1],
+        HELP_PAGE: page(
+            ROWS,
+            "duid",
+            admin | {"page_help": rendering.topic_url("go-live", "testing")},
+        )[1],
         f"{PATH}?{first.heading_query('name')}": ascending,
         f"{PATH}?{by_name_table.heading_query('name')}": descending,
     }

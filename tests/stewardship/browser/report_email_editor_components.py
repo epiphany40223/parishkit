@@ -23,11 +23,14 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports import report_email_editor as editor
 
 NEW = "/report-email-new"
 EDIT = "/report-email-edit"
 EDIT_SKIPPED = "/report-email-edit-skipped"
+# New report email drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/report-email-entry"
 NEW_REFUSED = "/report-email-new-refused"
 EDIT_CHARTS = "/report-email-edit-charts"
 # Edit of a report with every block (test_report_email_blocks.py).
@@ -359,6 +362,14 @@ def components(context, admin):
     edit = _page(context, admin, WEEKLY)
     return {
         NEW: ("text/html", _page(context, admin, None)),
+        HELP_PAGE: (
+            "text/html",
+            _page(
+                context,
+                admin | {"page_help": rendering.topic_url("report-email-entry")},
+                None,
+            ),
+        ),
         NEW_DAILY: ("text/html", _page(context, admin, None, start="daily")),
         NEW_REFUSED: ("text/html", _page(context, admin, None, PASSED)),
         NEW_GROUPS_REFUSED: (

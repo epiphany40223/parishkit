@@ -7,8 +7,6 @@ it up to date with the check's status.{% endcomment %}
 <div id="setup-stepper-region" data-in-place-region>{% include 'stewardship/setup-wizard.html' %}</div>{% endblock %}
 {% block heading %}{% translate "Check parish data" %}{% endblock %}
 {% block content %}
-{% aboutpage "setup-source" %}<p>{% translate "Check that ParishSoft answers with the connection you entered. The system asks ParishSoft for your parish organization's name and how many Families and Members it holds. It reads no Family or Member details and changes nothing in ParishSoft. It usually takes a few seconds." %}</p>
-<p>{% translate "The parish data itself is loaded when you finish setup. That load takes several minutes, about ten for a parish of a few thousand Families." %}</p>{% endaboutpage %}
 {% comment %}Starting (#2271): in the "initial" and "stale" states the form
 carries data-auto-start, and ui-v1.js submits it once on arrival, so the
 check starts without a press; its button is the same press by hand.{% endcomment %}

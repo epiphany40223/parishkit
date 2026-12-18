@@ -26,6 +26,39 @@ A Family whose invitation is held gets no reminders until the invitation is
 decided; deciding it lets them go out again. Each decision is final, and is
 kept in [System logs](page:logs).
 
+## Restore review {#restore-review}
+
+After the site is put back to an earlier backup, it stays closed until an
+Administrator releases it from the Restore review page, which takes every
+other page's place. Families can't sign in, no Family email is sent, and
+Staff and Ministry leaders see a notice that the site is being restored.
+
+Anything recorded after the backup was taken is not in the restored data:
+Family responses, changes made by Staff or Administrators, emails sent and
+ParishSoft refreshes. The page shows when the backup was taken and when the
+site was restored.
+
+In Production, choose **Find emails that may have gone out**. It holds the
+invitations and reminders that were due and aren't recorded as sent, and
+sends nothing. Compare each held send with the mail service's sent log for
+the time since the backup, then decide it as above. In Testing, nothing is
+held.
+
+An email that was being handed to the mail service when the backup was
+taken isn't held. The page says how many there are; after release, settle
+them from the delivery warning on Background work.
+
+**Release the site** stays unavailable while an email still needs a hold:
+find them again if more appear, for example after a ParishSoft refresh.
+
+Release opens the site as it was restored, and a campaign start or close
+date that passed during the review then takes effect. Undecided emails stay
+held, and you decide them on Held emails afterwards (Home links it). The
+release is kept in System logs.
+
+> **Ask IT:** If **Release the site** says a campaign change or a purge is
+> still running, ask whoever manages the server.
+
 ## Related {#related}
 
 - [How campaign mail works](help:how-campaign-mail-works#problems)

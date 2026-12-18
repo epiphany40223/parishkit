@@ -6,23 +6,17 @@
 {% block content %}{% comment %}
 Update ParishSoft (census_publication_views). A converted page (#3072, the
 Parish data pages, A6 of #2420): the family look on admin-page.html, which
-draws the heading. The About panel comes first; the rest is wrapped in
-.parishsoft-page, and the page sheet stewardship-parishsoft.css, linked
-from this group's ParishSoft pages only, spaces it: what waits as a panel,
-Check ParishSoft with its reserved reason line and the check's status
-below it, then the newest check with its table. The shared partials drawn
-here (the Background task's status, the table navigator, the review
+draws the heading, with the Help control that opens the update-parishsoft
+topic (#3196: no About panel). The page is wrapped in .parishsoft-page,
+and the page sheet stewardship-parishsoft.css, linked from this group's
+ParishSoft pages only, spaces it: what waits as a panel, Check ParishSoft
+with its reserved reason line and the check's status below it, then the
+newest check with its table. The shared partials drawn here (the Background task's status, the table navigator, the review
 dialog and its outcome line) keep their markup, drawn by
 stewardship-parts.css. The URL, view, forms, POST targets, audit, server
 checks, live status polling, in-place answers and every reserved line are
 as they were on the classic base.
 {% endcomment %}
-{% aboutpage "update-parishsoft" %}<p>{% translate "This page writes Ready to update census changes into ParishSoft: changes accepted on Census changes that ParishSoft's API can write. Only Member contact details can be written: names, birth date, language, email and phones. Gender, Family addresses and every other census change, and Ministry rosters, are entered by hand from Census changes. An update never clears a value, never changes a Family's code or link and never sends mail." %}</p>
-<p>{% translate "Check ParishSoft reads each affected Member from ParishSoft again and shows what the update would do with each Ready to update change, without writing anything. It runs in the background, and this page shows its progress below the button and then the check's results." %}</p>
-<p>{% translate "Will be written: ParishSoft still holds the value the change was compared with. ParishSoft already holds it: ParishSoft already holds the value, so nothing is written: the change is marked Updated in ParishSoft, and the next refresh confirms it. Conflict: ParishSoft changed since the Family answered; decide it again on Census changes. Cannot check: ParishSoft could not be read for this Member; check again later. Held back: a change on a Member that has a Conflict or Cannot check, since a Member is written whole or not at all." %}</p>
-<p>{% translate "Update writes the newest check's changes once you confirm it, within an hour of the check. Its progress shows under the summary, and the Outcome column then says what happened to each change: Updated in ParishSoft (and Confirmed once a refresh shows it), Not written because something changed since the check, or Failed with the reason. After an update that wrote something, ParishSoft is refreshed so Census changes shows the new values. If an update stops before it finishes, Run again tries the Members it did not finish." %}</p>
-<p>{% translate "The page shows the newest check, whoever made it; times use your computer's time zone. Values are shown in full, as on Census changes, and opening this page is recorded." %}</p>
-{% if not enabled %}<p>{% translate "Updating ParishSoft is switched off, so nothing is read or written here. Ready to update changes wait on Census changes." %}</p>{% endif %}{% endaboutpage %}
 <div class="parishsoft-page">{% if not enabled %}<div class="notice notice-info" id="publication-off"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><p class="notice-body">{% translate "Updating ParishSoft is switched off, so nothing is read or written here. Ready to update changes wait on Census changes." %}</p></div>
 {% else %}
 {# What waits, in a region of its own, so the in-place re-read when a check ends updates it; data-keep-height keeps that re-read from moving the button below. #}<div id="publication-waiting" data-in-place-region data-keep-height><section class="panel">

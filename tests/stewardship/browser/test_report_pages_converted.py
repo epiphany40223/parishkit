@@ -6,20 +6,20 @@ look. Each state here loads no ui-v1.css and draws no classic body, fits
 1366 and 320 px with no sideways page scroll and nothing past the page
 column (the UI conventions' "Product facts": every page works at 320 px; a
 wide table scrolls inside its own region, UI-R-030), passes axe in light and
-dark (UI-A-002), and keeps the heading the base draws. Past campaigns keeps
-its About panel first after the heading. A refusal page draws one family
-notice at its status's level, its icon beside its words (UI-R-025,
-UI-R-022). Each page's own layout is read too: Past campaigns' column a
-step between its parts, Add an archive file's heading at its panel's top
-as This campaign's archive's is, and at 1366 px every column but the last
-beside the pinned Remove (its headings wrap between words); the export's
-details each a cell, its label over its value; a refusal's way back a step
-below its notice. The Review dialog's card lists its figures and notes as
-labels beside their values (over them on a phone), and a long file name
-with no space in it wraps inside its value. What each page does is held
-by its own tests
-(``test_past_campaigns.py``, ``test_report_workspace.py``,
-``test_live_status_in_place.py``, ``test_refusal_notices.py``).
+dark (UI-A-002), and keeps the heading the base draws, with no About panel
+after it (Past campaigns' words are in its help topic, #3196). A refusal
+page draws one family notice at its status's level, its icon beside its
+words (UI-R-025, UI-R-022). Each page's own layout is read too: Past
+campaigns' column a step between its parts, Add an archive file's heading
+at its panel's top as This campaign's archive's is, and at 1366 px every
+column but the last beside the pinned Remove (its headings wrap between
+words); the export's details each a cell, its label over its value; a
+refusal's way back a step below its notice. The Review dialog's card lists
+its figures and notes as labels beside their values (over them on a
+phone), and a long file name with no space in it wraps inside its value.
+What each page does is held by its own tests (``test_past_campaigns.py``,
+``test_report_workspace.py``, ``test_live_status_in_place.py``,
+``test_refusal_notices.py``).
 """
 
 import pytest
@@ -198,8 +198,8 @@ def test_each_page_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet or body, no sideways
-    scroll, nothing past the page column, the base's heading (with Past
-    campaigns' About panel right after it), each notice at its level with
+    scroll, nothing past the page column, the base's heading (with no About
+    panel after it, #3196), each notice at its level with
     its icon beside its words (UI-R-022, UI-R-025), the words only that
     state says, no axe violation and no script error."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
@@ -213,7 +213,7 @@ def test_each_page_fits_and_passes_axe_on_the_family_base(
         "sideways": False,
         "past": [],
         "heading": HEADINGS[path],
-        "about": path.startswith(past.PAGE),
+        "about": False,
     }
     found = [(n["level"], n["icon"], n["beside"]) for n in notices]
     assert found == [(level, ICONS[level], True) for level in LEVELS.get(path, [])]

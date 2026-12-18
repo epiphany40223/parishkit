@@ -3,7 +3,7 @@ title: Background work
 audience: it
 group: page
 summary: See the tasks the system runs behind the scenes, and why one is waiting or failed.
-pages: [background, background_task_page]
+pages: [background, background_task_page#task]
 roles: [administrator]
 phase: any
 covers:
@@ -11,9 +11,11 @@ covers:
 ---
 
 The work the system does behind the scenes, such as ParishSoft refreshes,
-email preparation and report exports. **Task state** filters the list, which
-updates itself every 30 seconds. Select a task to see what it is doing, or why
-it failed.
+email preparation and report exports. Most tasks start and finish by
+themselves. Select a task to see what it is doing, or why it failed.
+
+**Task state** filters the list, which updates itself every 30 seconds and
+keeps the view you chose. Watching the page doesn't extend your sign-in.
 
 - A task waiting to try again hit a temporary problem, such as ParishSoft or
   the email provider not answering, and retries by itself.
@@ -22,7 +24,19 @@ it failed.
 - **Last activity** is when a running task last reported that it was still
   working.
 
+## A task's page {#task}
+
 A task's page updates itself while the task runs, and lists its history. A
 failed export cleanup, Family mail preparation or report task may offer a
-retry there. A refresh's progress counts records checked, not records changed;
-once it finishes, its page says how many changed.
+retry there.
+
+A [refresh](help:refresh-from-parishsoft) places every ParishSoft record into
+a complete new copy, reusing unchanged records rather than storing them again.
+So its progress counts records checked, not records changed; once it
+finishes, its page says how many changed. A refresh changes nothing in
+ParishSoft and sends no mail.
+
+## Related {#related}
+
+- [For Administrators: keep the system running](help:for-administrators#system)
+- [During the campaign: when something looks wrong](help:during-the-campaign#wrong)

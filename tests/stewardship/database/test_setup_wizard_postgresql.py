@@ -2,7 +2,10 @@
 
 # ruff: noqa: F811 -- pytest resolves the imported fixture dependencies.
 
+import re
+
 import pytest
+from django.test import Client
 
 from parishkit.stewardship.accounts.setup_lookups import current_lookup
 from parishkit.stewardship.accounts.setup_models import SetupAttempt
@@ -66,6 +69,58 @@ def test_background_work_stays_readable_during_setup(setup_http, google):
             browser, f"/admin/system/background/{task.run_id}/export-cleanup-retry/", {}
         )
         assert command.status_code == 503
+
+
+def test_only_the_setup_topic_is_readable_during_setup(setup_http, google):
+    """The wizard's pages draw a Help control at their own section of Set up
+    Stewardship, which the Administrator may read as a page and as the
+    panel's read; the help centre and every other topic stay closed until
+    setup completes, and the sidebar draws no Help (#3196)."""
+    topic = "/admin/help/set-up-stewardship/"
+    panel = {"HTTP_X_PARISHKIT_READ": "passive", "HTTP_X_PARISHKIT_REGION": "help"}
+    with web_login():
+        browser = started()
+        for path, anchor in (
+            ("/admin/setup", ""),
+            ("/admin/setup/parish", "#help-set-up-stewardship-parish"),
+            (
+                "/admin/setup/credentials/parishsoft",
+                "#help-set-up-stewardship-parishsoft",
+            ),
+        ):
+            body = browser.get(path).content
+            assert f'data-help-toggle="{topic}{anchor}"'.encode() in body, path
+            assert b'href="/admin/help/"' not in body, path
+        page = browser.get(topic)
+        assert page.status_code == 200
+        assert b"Set up Stewardship" in page.content
+        # The centre is closed, so neither its link nor Linked from is drawn.
+        assert b"Linked from" not in page.content
+        read = browser.get(topic, **panel)
+        assert read.status_code == 200
+        assert read["Cache-Control"].startswith("no-store")
+        assert b"<h3>Set up Stewardship</h3>" in read.content
+        for closed in (
+            "/admin/help/",
+            "/admin/help/users/",
+            "/admin/help/SET-UP-STEWARDSHIP/",
+            "/admin/help/held-emails/",
+        ):
+            response = browser.get(closed)
+            assert response.status_code == 302, closed
+            assert response["Location"] == "/admin/setup"
+        # The panel's read of another topic is refused the same way.
+        response = browser.get("/admin/help/users/", **panel)
+        assert response.status_code == 302
+        assert response["Location"] == "/admin/setup"
+        # The topic links no Admin page: each is closed until setup completes.
+        assert re.findall(rb'href="(/admin/[^"]*)"', read.content) == []
+        # Signed out, the topic is the shared signed-out answer, page or panel.
+        signed_out = Client(enforce_csrf_checks=True)
+        for headers in ({}, panel):
+            response = signed_out.get(topic, **headers)
+            assert response.status_code == 403
+            assert b"<h3>Set up Stewardship</h3>" not in response.content
 
 
 def test_save_and_continue_follows_the_one_ordered_list(setup_http, google):

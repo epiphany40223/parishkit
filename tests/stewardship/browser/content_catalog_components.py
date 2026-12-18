@@ -18,6 +18,9 @@ Rendered from the real template, so the browser checks need no database:
 
 ``POSTS`` lists the fixture server's answers to the pages' POSTs; it is
 filled in by ``components``, before the server starts.
+
+``HELP_PAGE`` is ``CATALOG`` with its Help control, which opens the
+pages-and-emails topic (#3196: no About panel).
 """
 
 import json
@@ -25,7 +28,10 @@ from uuid import uuid4
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.help import rendering
+
 CATALOG = "/content-catalog"
+HELP_PAGE = "/page-help/content-catalog"
 BULK = "/content-catalog-bulk"
 REFUSED = "/content-catalog-refused"
 FAILED = "/content-catalog-failed"
@@ -167,8 +173,12 @@ def components(context, admin):
             },
         }
     )
+    helped = context | {
+        "admin_chrome": admin | {"page_help": rendering.topic_url("pages-and-emails")}
+    }
     return {
         CATALOG: _page(values, rows, refresh_url=f"{CATALOG}-one-deleted"),
+        HELP_PAGE: _page(helped, rows, refresh_url=CATALOG),
         f"{CATALOG}-one-deleted": _page(
             values, [used, other], refresh_url=f"{CATALOG}-one-deleted"
         ),

@@ -42,3 +42,7 @@ can also drag the dots beside the number. Press Esc to stop a drag.
 
 To delete an option, choose its trash can. It stays, crossed out, until you
 save. **Undo** brings it back. A new row with nothing in it goes at once.
+
+## Related {#related}
+
+- [Before the campaign: choose Ministries and Share options](help:before-the-campaign#choices)

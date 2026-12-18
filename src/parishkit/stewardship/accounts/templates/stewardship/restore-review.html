@@ -3,13 +3,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-backup.css' %}">{% endblock %}
 {% block heading %}{% translate "Restore review" %}{% endblock %}
 {% block content %}
-{% aboutpage "restore-review" %}<p>{% translate "The site was put back to an earlier backup. Anything recorded after that backup is not in the restored data, including emails that may already have gone out. The site stays closed until you release it: Families cannot sign in, no Family email is sent, and Staff and Ministry leaders see a notice that the site is being restored." %}</p>
-<dl>
-<dt>{% translate "Held emails" %}</dt><dd>{% translate "Invitations and reminders that were due and are not recorded as sent in the backup. Some may have gone out after the backup was taken. A held email is never sent unless you choose Send again. Compare each send with the mail provider's sent log for the time since the backup." %}</dd>
-<dt>{% translate "Assume these were sent" %}</dt><dd>{% translate "Use this when the provider's log shows the emails went out. They are not sent again." %}</dd>
-<dt>{% translate "Send these again" %}</dt><dd>{% translate "Use this when the emails did not go out, or when a second copy is acceptable. Families who already got one will get a second. Each Family gets the same code and link as before: a restore never changes them." %}</dd>
-<dt>{% translate "Release the site" %}</dt><dd>{% translate "Opens the site again as it was restored; a campaign start or close date that passed during the review then takes effect. Emails you have not decided on stay held and are not sent. Every decision and the release are kept in the System logs." %}</dd>
-</dl>{% endaboutpage %}
 {% comment %}
   One in-place region (#537): every form below posts to this page and the
   answer is swapped in by ui-v1.js. A step's outcome (found, settled, or a

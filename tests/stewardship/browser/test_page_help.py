@@ -18,21 +18,46 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from . import (
+    automation_components,
+    background_components,
+    data_to_fix_components,
+    live_status_components,
+    log_components,
+    publication_components,
+    source_form_components,
+    system_health_components,
+)
+from .artwork_components import HELP_PAGE as IMAGES_HELP
+from .branding_components import HELP_PAGE as LOGOS_HELP
+from .campaign_create_components import HELP_PAGE as CREATE_HELP
+from .campaign_settings_components import HELP_PAGE as SETTINGS_HELP
 from .campaign_test_components import HELP_PAGE as CAMPAIGN_MAIL_HELP
 from .census_components import HELP_PAGE as CENSUS_HELP
 from .comparison_components import HELP_PAGE as COMPARISON_HELP
+from .content_catalog_components import HELP_PAGE as CATALOG_HELP
+from .content_page_components import EDITOR_HELP
 from .delivery_components import HELP_PAGES as DELIVERY_HELP
 from .digest_components import HELP_PAGE as DIGEST_HELP
 from .directory_components import HELP_PAGE as DIRECTORY_HELP
 from .family_test_components import HELP_PAGE as FAMILY_TEST_HELP
 from .financial_components import HELP_PAGE as FINANCIAL_HELP
 from .followup_components import HELP_PAGES, ITEM, LEADER, REQUESTS
+from .go_live_components import CONFIRM, GO_LIVE, PREPARE, PRODUCTION
+from .go_live_components import HELP_PAGES as GO_LIVE_HELP
+from .go_live_families_components import HELP_PAGE as GO_LIVE_FAMILIES_HELP
 from .held_emails_components import HELP_PAGE as HELD_HELP
+from .hosted_file_components import HELP_PAGE as HOSTED_HELP
 from .in_place_components import PRESENCE_HELP
 from .information_components import HELP_PAGES as INFORMATION_HELP
 from .information_components import ITEM as INFORMATION_ITEM
 from .information_components import PATH as INFORMATION
+from .integration_dialog_components import BACKUP_KEY_HELP
+from .integration_page_components import HELP_GOOGLE as GOOGLE_HELP
+from .integration_page_components import HELP_LIST as INTEGRATIONS_HELP
+from .integration_page_components import HELP_PARISHSOFT as PARISHSOFT_HELP
 from .limitations_components import HELP_PAGE as LIMITATIONS_HELP
+from .ministry_leaders_components import HELP_PAGE as MINISTRIES_HELP
 from .page_help_components import (
     CONVERTED,
     ERROR,
@@ -43,14 +68,24 @@ from .page_help_components import (
     TOPICS,
     answer,
 )
+from .past_campaign_components import HELP_PAGE as PAST_HELP
 from .pause_components import HELP_PAGE as PAUSE_HELP
 from .pledges_components import HELP_PAGE as PLEDGES_HELP
 from .reminder_workgroup_components import HELP_PAGE as WORKGROUP_HELP
+from .report_email_copy_components import HELP_ITEM as REPORT_ITEM_HELP
+from .report_email_copy_components import HELP_PAGE as REPORT_COPY_HELP
+from .report_email_editor_components import HELP_PAGE as REPORT_ENTRY_HELP
+from .report_emails_components import HELP_PAGE as REPORT_EMAILS_HELP
 from .response_dashboard_components import HELP_PAGE as DASHBOARD_HELP
+from .restore_review_components import PAGE as RESTORE_REVIEW
 from .review_wizard_components import HELP_HOME_PATH, HELP_START_PATH
 from .schedule_list_components import HELP_PAGES as SCHEDULE_HELP
 from .send_history_components import HELP_PAGE as SEND_HISTORY_HELP
 from .send_progress_components import HELP_PAGE as MAIL_QUEUE_HELP
+from .setup_help_components import FINISHING as SETUP_FINISHING
+from .setup_help_components import GOOGLE as SETUP_GOOGLE
+from .setup_help_components import OVERVIEW as SETUP_OVERVIEW
+from .setup_help_components import PARISH as SETUP_PARISH
 from .signed_in_components import HELP_PAGE as SESSIONS_HELP
 from .timeline_components import HELP_PAGE as TIMELINE_HELP
 from .user_components import HELP_LIST as USERS_HELP
@@ -103,6 +138,19 @@ RETIRED |= {
     DASHBOARD_HELP: ("response-dashboard", "Response dashboard", None),
     TIMELINE_HELP: ("timeline", "Timeline", None),
 }
+# The Integrations and parish settings pages (IT staff's) and the Report
+# emails pages.
+RETIRED |= {
+    INTEGRATIONS_HELP: ("integrations", "Integrations", None),
+    GOOGLE_HELP: ("integrations", "Integrations", None),
+    PARISHSOFT_HELP: ("connect-parishsoft", "Connect ParishSoft", None),
+    BACKUP_KEY_HELP: ("backup-encryption-key", "Backup encryption key", None),
+    LOGOS_HELP: ("parish-logos", "Parish logos", None),
+    REPORT_EMAILS_HELP: ("report-emails", "Report emails", None),
+    REPORT_ENTRY_HELP: ("report-email-entry", "New and Edit report email", None),
+    REPORT_COPY_HELP: ("report-emails", "Report emails", "copy"),
+    REPORT_ITEM_HELP: ("report-emails", "Report emails", "request"),
+}
 # Batch 4's pages: the mail pages.
 RETIRED |= {
     CAMPAIGN_MAIL_HELP: ("pages-and-emails", "Pages and emails", "test"),
@@ -144,6 +192,42 @@ RETIRED |= {
     SESSIONS_HELP: ("signed-in-sessions", "Signed-in sessions", None),
     PRESENCE_HELP: ("family-portal", "The Family portal", "presence"),
 }
+# Batch 6's pages: Campaign setup and the Parish data pages it uses.
+RETIRED |= {
+    CREATE_HELP: ("campaign-settings", "Campaign settings", "create"),
+    SETTINGS_HELP: ("campaign-settings", "Campaign settings", None),
+    CATALOG_HELP: ("pages-and-emails", "Pages and emails", None),
+    EDITOR_HELP: ("pages-and-emails", "Pages and emails", None),
+    IMAGES_HELP: ("campaign-images", "Campaign images", None),
+    HOSTED_HELP: ("hosted-files", "Hosted files", None),
+    PAST_HELP: ("past-campaigns", "Past campaigns", None),
+    MINISTRIES_HELP: ("ministries", "Ministries", None),
+    "/page-help/family-portal": ("family-portal", "The Family portal", None),
+}
+# Batch 6's go-live pages: Go live's steps, Testing responses and
+# Production activation.
+RETIRED |= {
+    GO_LIVE_HELP[GO_LIVE]: ("go-live", "Go live", None),
+    GO_LIVE_HELP[PREPARE]: ("go-live", "Go live", "prepare"),
+    GO_LIVE_HELP[CONFIRM]: ("go-live", "Go live", "confirm"),
+    GO_LIVE_FAMILIES_HELP: ("go-live", "Go live", "testing"),
+    GO_LIVE_HELP[PRODUCTION]: (
+        "production-activation",
+        "Production activation",
+        None,
+    ),
+}
+# The setup wizard and the Restore review, outside the page registry, in the
+# chrome they get while the portal is closed for them.
+RETIRED |= {
+    SETUP_OVERVIEW: ("set-up-stewardship", "Set up Stewardship", None),
+    SETUP_PARISH: ("set-up-stewardship", "Set up Stewardship", "parish"),
+    SETUP_GOOGLE: ("set-up-stewardship", "Set up Stewardship", "google-workspace"),
+    SETUP_FINISHING: ("set-up-stewardship", "Set up Stewardship", "finishing"),
+    RESTORE_REVIEW: ("held-emails", "Held emails", "restore-review"),
+}
+# The pages drawn while the portal is closed for setup or a restore review.
+CLOSED = {SETUP_OVERVIEW, SETUP_PARISH, SETUP_GOOGLE, SETUP_FINISHING, RESTORE_REVIEW}
 # The heading's lines of a review wizard page, which never move (#2354).
 LINES = """() => ['h1', '.data-line', '.review-wizard-nav'].map((selector) => {
     const box = document.querySelector(selector).getBoundingClientRect();
@@ -557,13 +641,50 @@ def test_the_open_panel_fits_and_is_accessible(
     assert page.evaluate(AXE) == []
 
 
+# The System health group's pages (#3196), in the IT voice.
+RETIRED |= {
+    system_health_components.HELP_PAGE: ("system-health", "System health", None),
+    background_components.HELP_LIST: ("background-work", "Background work", None),
+    background_components.HELP_TASK: ("background-work", "Background work", "task"),
+    log_components.HELP_PAGE: ("system-logs", "System logs", None),
+    data_to_fix_components.HELP_PAGE: (
+        "data-to-fix",
+        "Data to fix in ParishSoft",
+        None,
+    ),
+    source_form_components.HELP_PAGE: (
+        "families-the-form-cannot-open",
+        "Families the form cannot open",
+        None,
+    ),
+    live_status_components.REFRESH_HELP: (
+        "refresh-from-parishsoft",
+        "Refresh from ParishSoft",
+        None,
+    ),
+    publication_components.HELP_PAGE: ("update-parishsoft", "Update ParishSoft", None),
+    automation_components.HELP_ACCESS: (
+        "automation-access",
+        "Automation access",
+        None,
+    ),
+    automation_components.HELP_APPROVAL: (
+        "automation-access",
+        "Automation access",
+        "approve",
+    ),
+}
+
+
 @pytest.mark.parametrize("path", sorted(RETIRED))
 def test_a_retired_panels_page_has_help_and_no_panel(
     page, component_origin, reads, path
 ):
-    """Batches 1 to 5 of #3196: each page draws its Help control, opening
-    its own topic (at the page's section, where its entry names one), and no
-    About this page panel."""
+    """Every batch of #3196, the setup wizard and the Restore review
+    included: each page draws its Help control, opening its own topic (at
+    the page's section, where its entry names one), and no About this page
+    panel. While setup or a review closes the help centre, the panel offers
+    no All help topics."""
     page.set_viewport_size({"width": 1366, "height": 800})
     slug, title, anchor = RETIRED[path]
     page.goto(component_origin + path)
@@ -578,6 +699,46 @@ def test_a_retired_panels_page_has_help_and_no_panel(
         focused(page.locator(f"#help-{slug}-{anchor}"))
     else:
         focused(page.locator("#help-panel-heading"))
+    centre = panel.get_by_role("link", name="All help topics")
+    assert centre.count() == (0 if path in CLOSED else 1)
     page.keyboard.press("Escape")
     hidden(panel)
     focused(control)
+
+
+# The h1's and the Help control's boxes, and whether the page scrolls sideways.
+FIT = """() => {
+    const box = (selector) => {
+        const found = document.querySelector(selector).getBoundingClientRect();
+        return {left: found.left, right: found.right, top: found.top,
+                bottom: found.bottom};
+    };
+    return {h1: box('h1'), help: box('[data-help-toggle]'),
+            wide: document.documentElement.scrollWidth > innerWidth};
+}"""
+
+
+@pytest.mark.parametrize("path", sorted(CLOSED))
+def test_a_closed_portals_page_fits_at_320_px(page, component_origin, reads, path):
+    """The setup wizard's stepper and the Restore review's own header lay
+    out unlike the other pages: at 320 px nothing scrolls sideways, before
+    or with the panel open, and the Help control is on screen and clear of
+    the heading (UI-R-006)."""
+    page.set_viewport_size({"width": 320, "height": 800})
+    page.goto(component_origin + path)
+    fit = page.evaluate(FIT)
+    assert not fit["wide"]
+    h1, help_box = fit["h1"], fit["help"]
+    assert help_box["left"] >= 0 and help_box["right"] <= 320
+    apart = (
+        help_box["left"] >= h1["right"]
+        or help_box["right"] <= h1["left"]
+        or help_box["top"] >= h1["bottom"]
+        or help_box["bottom"] <= h1["top"]
+    )
+    assert apart, fit
+    page.locator("[data-help-toggle]").click()
+    visible(
+        page.get_by_role("complementary", name="Help").get_by_role("heading", level=3)
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

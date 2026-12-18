@@ -21,7 +21,7 @@
 
 /* ---- The page ------------------------------------------------------------ */
 
-/* The state's panel a step under the step bar, or under the About panel. */
+/* The state's panel a step under the step bar, or under the heading. */
 .go-live-page .go-live-step { margin: var(--s4) 0 0; }
 /* The panel's parts a step apart, the stage boxes too. */
 .go-live-page .go-live-step > * + * { margin-top: var(--s3); }

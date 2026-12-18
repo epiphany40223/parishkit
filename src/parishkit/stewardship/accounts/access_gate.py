@@ -7,6 +7,8 @@ from django.shortcuts import render
 from django.utils.deprecation import MiddlewareMixin
 
 from parishkit.config import ConfigError
+from parishkit.stewardship.help.control import DURING
+from parishkit.stewardship.help.rendering import topic_url
 from parishkit.stewardship.web.namespaces import is_admin
 from parishkit.stewardship.web.security import login_denial
 
@@ -133,21 +135,32 @@ class AccessGateMiddleware(MiddlewareMixin):
         return None
 
     def _unavailable(self, request, kind, admin, principal):
-        """An Admin may reach only the matching owning workflow and its subroutes."""
+        """An Admin may reach only the matching owning workflow and its subroutes.
+
+        An Administrator may also read that workflow's one help topic
+        (``help.control.DURING``; #3196): the setup topic during setup, Held
+        emails, with its Restore review section, during a restore review. A
+        GET or HEAD of exactly its address, as its page and as the Help
+        panel's read; the help centre and every other topic stay closed. The
+        topic view still checks the reader's role, and topics hold no parish
+        data.
+        """
         if admin and "administrator" in principal.roles:
             destination = "/admin/" + kind
-            if request.path_info == destination or (
-                kind == "setup"
-                and (
-                    _setup_path(request.path_info)
-                    or (
-                        request.method in {"GET", "HEAD"}
-                        and BACKGROUND_READS.fullmatch(request.path_info)
+            read = request.method in {"GET", "HEAD"}
+            if (
+                request.path_info == destination
+                or (read and request.path_info == topic_url(DURING[kind]))
+                or (
+                    kind == "setup"
+                    and (
+                        _setup_path(request.path_info)
+                        or (read and BACKGROUND_READS.fullmatch(request.path_info))
                     )
                 )
             ):
                 return None
-            if request.method in {"GET", "HEAD"}:
+            if read:
                 return HttpResponseRedirect(destination)
         return status_page(request, kind=kind, admin=admin)
 

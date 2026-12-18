@@ -3,6 +3,7 @@
 import json
 import re
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -518,11 +519,13 @@ def test_search_gates_apply_and_ministry_is_chosen_by_name():
 
 def test_search_help_says_only_a_short_word_reads_the_whole_range():
     """Since the trigram indexes (#765) only a search for fewer than three
-    letters or digits in a row reads every entry; the help says so (#1572)."""
-    html = " ".join(_render(LogQuery()).split())
-    assert "fewer than three letters or digits in a row" in html
-    assert "so a narrower range answers it faster" in html
-    assert "A search reads every entry" not in html
+    letters or digits in a row reads every entry; the help says so (#1572),
+    in the page's Help topic since its About panel went (#3196)."""
+    topic = Path(__file__).parents[2] / "src/parishkit/stewardship/help/en"
+    words = " ".join((topic / "system-logs.md").read_text().split())
+    assert "fewer than three letters or digits in a row" in words
+    assert "so narrow the range first" in words
+    assert "A search reads every entry" not in words
 
 
 def test_the_activity_choice_offers_sign_in_activity_in_plain_words():
@@ -696,8 +699,6 @@ def test_a_reader_without_configuration_gets_no_change_link():
 def test_the_change_and_task_links_share_one_grid_slot():
     """No entry has both, so they share the second row's middle slot and
     the column keeps its five slots (#2280)."""
-    from pathlib import Path
-
     import parishkit.stewardship.accounts as accounts
 
     static = Path(accounts.__file__).parent / "static/stewardship"

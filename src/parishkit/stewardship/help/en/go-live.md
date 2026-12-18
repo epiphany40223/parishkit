@@ -3,7 +3,7 @@ title: Go live
 audience: staff
 group: page
 summary: Check the campaign, delete the Testing data and confirm Production, in four steps.
-pages: [go_live, go_live_prepare, go_live_confirm, go_live_families]
+pages: [go_live, go_live_prepare#prepare, go_live_confirm#confirm, go_live_families#testing]
 roles: [administrator]
 phase: before
 ---
@@ -22,8 +22,11 @@ count. If the campaign's dates have passed,
 choose **Review campaign dates**.
 
 A line says what going live now would do: start at once and send about so many
-Family emails, or wait for the start. **View Testing responses** lists the
-Families whose Testing answers will be deleted.
+Family emails, or wait for the start. Who gets mail is checked again when the
+mail is prepared, so a later ParishSoft change can change those numbers.
+
+**View Testing responses** lists the Families whose Testing answers will be
+deleted. Testing responses and emails don't count once the campaign is live.
 
 Going live ends Testing. If the campaign waits for its start, Cancel
 go-live on Production activation brings Testing back until then; Family
@@ -46,12 +49,15 @@ settings lock while going live.
 
 This step runs by itself: **Delete Testing data** (with the files exported
 from Testing answers), then
-**Refresh ParishSoft data**, then **Check Family links**. Nothing reaches
-Families yet.
+**Refresh ParishSoft data**, then **Check Family links**. Each box says Not
+started, In progress, Done or Failed. Nothing reaches Families until you
+confirm Production. Going live makes no Family links itself: loading
+ParishSoft data makes them.
 
 - **Retry** tries a failed deletion again and changes no data.
 - **Refresh and check again** appears only when this step asks for a new
-  refresh: it gets current ParishSoft data and checks the links again.
+  refresh: it gets current ParishSoft data, adds any missing Family link and
+  checks the links again. It doesn't delete Testing data again.
 
 Scheduled ParishSoft refreshes pause while you go live, until an hour after
 the refresh and deletion finish, and for three hours at most. If the pause
@@ -62,14 +68,28 @@ ends before you confirm, choose Refresh and check again.
 This step shows what confirming would do now: whether the campaign starts at
 once or is scheduled, and the emails due at once.
 
-Choose **Confirm Production** and type Production. It checks everything again
-and refuses if anything shown changed. It also refuses if any Testing data was
+Choose **Confirm Production** and type Production. Before anything reaches
+Families, it checks readiness and the site's public web address again, and
+refuses if anything shown changed. It also refuses if any Testing data was
 made after the deletion: stop go-live and start it again, which deletes that
-too. From the campaign's start, Families can
-open the form and emails go out. This can't be undone once the campaign
-starts.
+too.
+
+From the campaign's start, Families can open the form and emails go out.
+This can't be undone once the campaign starts.
 
 ## Stop go-live {#stop}
 
 Until you confirm, **Stop go-live** returns to Check. The campaign stays a
-Testing draft, and deleted Testing data is not restored.
+Testing draft, and deleted Testing data is not restored. Every Family code
+and link keeps working.
+
+## Testing responses {#testing}
+
+[Testing responses](page:go_live_families) lists the Families that still have
+Testing responses to delete. Going live deletes those responses, not the
+Families or the Family codes they use once the campaign is live.
+
+## Related {#related}
+
+- [Before the campaign: try everything in Testing mode](help:before-the-campaign#try)
+- [Before the campaign: go live](help:before-the-campaign#go-live)

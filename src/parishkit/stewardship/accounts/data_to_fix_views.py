@@ -489,7 +489,6 @@ def _read(request, *, page):
             "uncounted": uncounted(rows),
         }
         if page:
-            context["can_refresh"] = allows(actor, Capability.CONFIGURE)
             request._stewardship_entry_count = entry_count(rows, campaign)
             response = render(request, TEMPLATE, context)
         else:

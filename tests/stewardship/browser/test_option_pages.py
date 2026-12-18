@@ -4,12 +4,12 @@ A5c part 4 of #2420: Share options, Campaign images (with the upload's
 error re-render) and the No-reminders WorkGroup stand on admin-page.html in
 the family look. Each state here loads no ui-v1.css or stepper-v1.css, fits
 1366 and 320 px with no sideways page scroll (UI-R-030), passes axe in light
-and dark (UI-A-002), keeps the heading the base draws with its About panel
-first after it (Share options has none), and keeps a family notice's icon
-beside its text. A refused field says why under its box. Each review
-dialog (Share options' compact review, a Campaign image's upload and its
-removal, the WorkGroup's confirmation) opens inside the window at the review
-width, its title and buttons in view, and passes axe; a Campaign image sits
+and dark (UI-A-002), keeps the heading the base draws with no About panel
+after it (their words are in help topics, #3196), and keeps a family
+notice's icon beside its text. A refused field says why under its box. Each
+review dialog (Share options' compact review, a Campaign image's upload and
+its removal, the WorkGroup's confirmation) opens inside the window at the
+review width, its title and buttons in view, and passes axe; a Campaign image sits
 on a light plate in dark. Their behaviour (the change and complete gates,
 the reviews and Apply in place, the direct saves inside the wizard, the
 slots' reserved lines) is the existing browser and database tests',
@@ -86,9 +86,6 @@ PAGES = {
     workgroup.SETTLED: WORKGROUP,
     workgroup.REFUSED: WORKGROUP,
 }
-# The pages with no About panel: the No-reminders WorkGroup lost its panel
-# to its help topic (#3196).
-NO_ABOUT = {SHARE, WORKGROUP}
 
 # The page's own layout, as test_content_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
@@ -134,6 +131,9 @@ EXPECTED = {
     "classic": False,
     "sideways": False,
     "past": [],
+    # No page here draws an About panel: their words are in help topics
+    # (#3196).
+    "next": False,
     "apart": [],
     "primaryAtEnd": True,
 }
@@ -147,15 +147,12 @@ def test_an_option_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and the About panel right after it; a notice's
+    with the base's heading and no About panel after it (#3196); a notice's
     icon stays beside its text at 320 px too, and the stepper's primary
     keeps the action row's end (UI-R-040)."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     heading = PAGES[path]
-    assert page.evaluate(LAYOUT) == EXPECTED | {
-        "heading": heading,
-        "next": heading not in NO_ABOUT,
-    }
+    assert page.evaluate(LAYOUT) == EXPECTED | {"heading": heading}
     assert axe_violations(page, axe_source) == []
     assert problems == []
 

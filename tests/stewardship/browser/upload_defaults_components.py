@@ -110,8 +110,6 @@ def _library(context, admin, rows, *, form=None, uploaded=None, sort=None, **val
             "refresh_url": LIBRARY,
             "uploaded": uploaded,
             "uploaded_placeholder": placeholder(uploaded.slug) if uploaded else "",
-            "example_link": '<a href="{{ file.guide }}">Guide (PDF)</a>',
-            "example_image": '<img src="{{ file.picnic }}" alt="Picnic" width="600">',
             "notice": None,
             "errors": summary_errors(form) if form.is_bound else [],
             "count": len(rows),

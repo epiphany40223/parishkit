@@ -215,6 +215,7 @@ from .setup_backup_components import POSTS as SETUP_BACKUP_POSTS
 from .setup_backup_components import components as setup_backup_components
 from .setup_check_components import components as setup_check_components
 from .setup_check_components import posts as setup_check_posts
+from .setup_help_components import components as setup_help_components
 from .setup_live_components import POSTS as SETUP_LIVE_POSTS
 from .setup_live_components import components as setup_live_components
 from .setup_order_components import POSTS as SETUP_ORDER_POSTS
@@ -1750,7 +1751,6 @@ def component_responses():
                 ),
                 "pending": {"running": False, "waiting": False},
                 "request_key": uuid4(),
-                "lateness_minutes": 30,
             },
         ),
         (
@@ -1762,7 +1762,6 @@ def component_responses():
                 ),
                 "pending": {"running": True, "waiting": False},
                 "request_key": uuid4(),
-                "lateness_minutes": 30,
             },
         ),
         (
@@ -1785,7 +1784,6 @@ def component_responses():
                 ),
                 "pending": {"running": False, "waiting": False},
                 "request_key": uuid4(),
-                "lateness_minutes": 30,
             },
         ),
         (
@@ -2323,21 +2321,29 @@ def component_responses():
     responses.update(report_email_copy_components(context, admin))
     responses.update(information_components(context, admin))
     responses.update(log_components(context, admin))
-    # Family portal availability while open (#563).
-    responses["/family-portal"] = (
-        "text/html",
-        render_to_string(
-            "stewardship/family-portal-maintenance.html",
-            context
-            | {
-                "admin_chrome": admin,
-                "state": SimpleNamespace(
-                    closed=False, message="", since=None, actor_id=None
-                ),
-                "message_limit": 500,
-            },
+    # Family portal availability while open (#563), and drawn again with its
+    # Help control, which opens the family-portal topic (#3196).
+    for path, chrome in (
+        ("/family-portal", admin),
+        (
+            "/page-help/family-portal",
+            admin | {"page_help": rendering.topic_url("family-portal")},
         ),
-    )
+    ):
+        responses[path] = (
+            "text/html",
+            render_to_string(
+                "stewardship/family-portal-maintenance.html",
+                context
+                | {
+                    "admin_chrome": chrome,
+                    "state": SimpleNamespace(
+                        closed=False, message="", since=None, actor_id=None
+                    ),
+                    "message_limit": 500,
+                },
+            ),
+        )
     responses.update(directory_components(context, admin))
     responses.update(followup_components(context, admin))
     responses.update(source_form_components(context, admin))
@@ -2400,6 +2406,14 @@ def component_responses():
                 prepared=False,
                 credentials=[],
             ),
+        )
+    )
+    responses.update(
+        setup_help_components(
+            context,
+            admin,
+            setup_draft,
+            finishing_context(checkpoint="validating", prepared=False, credentials=[]),
         )
     )
     responses.update(setup_check_components(context, admin, NOW))
@@ -2583,8 +2597,8 @@ def component_responses():
     # A hosted image (#346) served from the same origin, like /files/<token>.
     responses[f"/files/{IMAGE_TOKEN}"] = ("image/png", logo.getvalue())
     # Every fixture page with an "About this page" panel (#227), so a browser
-    # test can check the panel's placement on all of them, including fixtures
-    # added later.
+    # test can check that none draws one (#3196), including fixtures added
+    # later.
     responses["/about-page-index"] = (
         "text/plain",
         "\n".join(

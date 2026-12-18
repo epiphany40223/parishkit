@@ -25,9 +25,12 @@ from parishkit.stewardship.accounts.data_to_fix_views import (
     visible_sections,
 )
 from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.help import rendering
 
 PATH = "/data-to-fix-administrator"
 STAFF_PATH = "/data-to-fix-staff"
+# The Administrator's page drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/data-to-fix"
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1011),
     state="active",
@@ -90,11 +93,13 @@ def later_status():
 
 
 def components(context, admin):
-    """The page as an Administrator and as Staff see it."""
+    """The page as an Administrator and as Staff see it, and with Help."""
     served = {}
-    for path, roles in (
-        (PATH, ADMINISTRATOR),
-        (STAFF_PATH, {"staff"}),
+    helped = {"page_help": rendering.topic_url("data-to-fix")}
+    for path, roles, extra in (
+        (PATH, ADMINISTRATOR, {}),
+        (STAFF_PATH, {"staff"}, {}),
+        (HELP_PAGE, ADMINISTRATOR, helped),
     ):
         actor = Principal(UUID(int=1), frozenset(roles))
         items = admin_context._navigation_items(
@@ -118,8 +123,8 @@ def components(context, admin):
                     "sections": sections,
                     "breadcrumbs": breadcrumbs,
                     "admin": "administrator" in roles,
-                },
-                "can_refresh": "administrator" in roles,
+                }
+                | extra,
             }
             | _counts(rows),
         )

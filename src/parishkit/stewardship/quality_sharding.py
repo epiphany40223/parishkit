@@ -106,7 +106,6 @@ BROWSER_ENGINE_SECONDS = {
 BROWSER_FILE_EXTRA_SECONDS = {
     "test_system_health.py": 545,
     "test_campaign_stepper.py": 146,
-    "test_about_page.py": 112,
     "test_export_in_place.py": 74,
     "test_one_step_indicator.py": 57,
     "test_mail_pages.py": 55,

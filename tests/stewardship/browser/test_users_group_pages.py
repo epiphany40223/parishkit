@@ -4,17 +4,16 @@ A7 of #2420: Users, New and Edit user, and a user's Timeline (part 1), and
 Signed-in sessions, Automation access and its approval page (part 2) stand
 on admin-page.html in the family look. Each state here loads no ui-v1.css,
 fits 1366 and 320 px with no sideways page scroll (the UI conventions'
-"Product facts": every page works at 320 px; a wide table scrolls inside
-its own region, UI-R-030), passes axe in light and dark (UI-A-002), and
-keeps the heading the base draws with any About panel first after it
-(after a refused form's summary; only the Automation pages keep one,
-#3196). Every family notice has its icon beside its text
-(UI-R-022), and every reserved line keeps its line while empty (UI-R-011).
-Email Ministry leaders' See the email sample is drawn light in the dark
-scheme, as the email is read. The pages' behaviour (deleting in place, the
-review dialogs, the ParishSoft name lookup, the Family pledges designation,
-the leaders' import and email, signing a session out, revoking, the
-notices' acknowledgements and the approval's code gate) is
+"Product facts": every page works at 320 px; a wide table scrolls inside its
+own region, UI-R-030), passes axe in light and dark (UI-A-002), and keeps
+the heading the base draws with no About panel after it (every page's went
+into its help topic, #3196). Every family notice has its icon beside its
+text (UI-R-022), and every reserved line keeps its line while empty
+(UI-R-011). Email Ministry leaders' See the email sample is drawn light in
+the dark scheme, as the email is read. The pages' behaviour (deleting in
+place, the review dialogs, the ParishSoft name lookup, the Family pledges
+designation, the leaders' import and email, signing a session out, revoking,
+the notices' acknowledgements and the approval's code gate) is
 test_users_page.py's, test_leader_import_page.py's,
 test_leader_emails_page.py's, test_leader_import_then_email.py's,
 test_signed_in_sessions.py's, test_automation.py's and
@@ -168,7 +167,7 @@ def test_a_users_page_fits_and_passes_axe_on_the_family_base(
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet, no sideways scroll,
     nothing past the page column, no axe violation, the base's heading with
-    any About panel right after it, each notice with its icon beside its
+    no About panel after it, each notice with its icon beside its
     text (UI-R-022), each reserved line holding its line (UI-R-011), and
     the words only that state says."""
     # The refused New user looks its address up again as it is shown, and
@@ -179,9 +178,8 @@ def test_a_users_page_fits_and_passes_axe_on_the_family_base(
     styled(page)
     assert page.evaluate(LAYOUT) == EXPECTED | {
         "heading": PAGES[path],
-        # Only the Automation pages keep a panel; the others' went into
-        # their help topics (#3196).
-        "about": PAGES[path] in {ACCESS, APPROVAL},
+        # No page keeps a panel: each went into its help topic (#3196).
+        "about": False,
         "notices": int(path in NOTICED),
     }
     if path in SAYS:

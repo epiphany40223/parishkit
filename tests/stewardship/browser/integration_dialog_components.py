@@ -65,6 +65,7 @@ from parishkit.stewardship.accounts.integration_forms import (
     IntegrationForm,
 )
 from parishkit.stewardship.backup_sealing import KEY_REFUSALS
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.source.refresh_rules import stored_settings
 
 from .refresh_schedule_components import BASIC, _schedule
@@ -105,6 +106,9 @@ BACKUP_KEY_SETTLED = "/backup-key-dialog-settled"
 # after "I opened the newest backup with the kept private key".
 BACKUP_KEY_WAITING = "/backup-key-dialog-waiting"
 BACKUP_KEY_OPENED = "/backup-key-dialog-opened"
+# The paste step drawn with its Help control, as a page whose panel went
+# into its topic (#3196).
+BACKUP_KEY_HELP = "/page-help/backup-key"
 NEWEST_BACKUP = UUID("75000000-0000-4000-8000-000000002637")
 OLD_FINGERPRINT = "0123456789abcdef"
 NEW_FINGERPRINT = "fedcba9876543210"
@@ -284,6 +288,11 @@ def components(context, admin, now):
     applied = SimpleNamespace(state="applied", request_id=REQUEST, failure_code="")
     return {
         BACKUP_KEY: backup_key(OLD_FINGERPRINT),
+        BACKUP_KEY_HELP: backup_key(
+            OLD_FINGERPRINT,
+            admin_chrome=admin
+            | {"page_help": rendering.topic_url("backup-encryption-key")},
+        ),
         BACKUP_KEY_PROOF: backup_key(OLD_FINGERPRINT, **proof),
         BACKUP_KEY_REFUSED: backup_key(
             OLD_FINGERPRINT,

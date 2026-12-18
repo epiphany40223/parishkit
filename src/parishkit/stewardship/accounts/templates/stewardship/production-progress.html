@@ -35,16 +35,14 @@
   data line. The state's content is a family panel; the step bar and the
   action row are stewardship-stepper.css's, the stage boxes and the review
   dialog stewardship-parts.css's, and the rest stewardship-go-live.css's,
-  held to the .go-live-page wrapper.
+  held to the .go-live-page wrapper. The heading's Help control opens the
+  production-activation topic (#3196: no About panel).
 {% endcomment %}
 {% block title %}{% translate "Production activation" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-go-live.css' %}">{% if not admin_chrome.campaign_wizard %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}">{% endif %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Production activation" %}{% endblock %}
 {% block data_line %}{{ campaign.active_configuration.name }}{% endblock %}
 {% block content %}
-{% aboutpage "production-progress" %}<p>{% translate "This page follows the campaign after Production is confirmed. A campaign that went live at once prepares its initial campaign mail here; one confirmed before its start date follows the normal mail schedules from its start. This page updates by itself, so you can leave it and come back." %}</p>
-<p>{% translate "Confirmed preview is what the final go-live check counted. Prepared is what the background work has actually set up. Family counts are recorded as preparation runs. Admin report counts are the report emails the later report work creates, including ones that were cancelled, and stay partial until that work finishes. If preparation was restarted, its counts use the settings in effect for that run." %}</p>
-<p>{% translate "Cancel go-live is offered only while a scheduled campaign has not started and live mail delivery is not paused. It returns the campaign to a Testing draft; Testing data deleted earlier is not restored, and going live again starts from Check." %}</p>{% endaboutpage %}
 {% if state == 'preparing' or state == 'retrying' %}{% translate "Campaign active. Preparing initial campaign mail." as headline %}{% elif state == 'failed' %}{% translate "Campaign active. Initial campaign mail failed." as headline %}{% elif state == 'prepared' %}{% translate "Campaign active. Initial campaign mail is prepared." as headline %}{% elif state == 'scheduled' %}{% translate "Campaign scheduled." as headline %}{% elif state == 'closed' %}{% translate "Campaign closed." as headline %}{% else %}{% translate "Campaign active." as headline %}{% endif %}
 {% url 'admin:deliveries' as outgoing_url %}
 <div class="go-live-page">

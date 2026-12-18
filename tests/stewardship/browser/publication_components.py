@@ -23,6 +23,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.views import PUBLICATION_CHECK, UPDATE_RUN
 from parishkit.stewardship.reports import census_publication as publication
 from parishkit.stewardship.reports.census_changes import shape
@@ -58,6 +59,8 @@ TESTING = "/publication-testing"
 AWAY = "/publication-away"
 CHECK_FAILED = "/publication-check-failed"
 CHECK_UNCONFIRMED = "/publication-check-unconfirmed"
+# The page drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/update-parishsoft"
 COUNTS = {"write_fields": 2, "write_entities": 2, "blocked_entities": 1}
 
 
@@ -183,6 +186,7 @@ def components(context, admin):
         away=0,
         unconfirmed=False,
         key=5281,
+        chrome=admin,
     ):
         """The page with ``gate`` holding Check ParishSoft, the check in
         ``state`` below it, and with ``plan``, the newest check's table,
@@ -219,6 +223,7 @@ def components(context, admin):
         return render_to_string(
             "stewardship/update-parishsoft.html",
             page
+            | {"admin_chrome": chrome}
             | (run(state, unconfirmed) if state else {})
             | extra
             | {
@@ -244,6 +249,9 @@ def components(context, admin):
     ]
     pages = {
         PUBLICATION: draw(),
+        HELP_PAGE: draw(
+            chrome=admin | {"page_help": rendering.topic_url("update-parishsoft")}
+        ),
         REQUESTED: draw(state="queued"),
         CHECK_STATUS: fragment(run("running")),
         CHECK_FINISHED_STATUS: fragment(run("succeeded")),

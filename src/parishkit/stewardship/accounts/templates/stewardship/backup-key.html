@@ -62,7 +62,9 @@
   The words are the Admin portal spec's.
 
   A converted page (#3074, the System pages, A8 of #2420): the family look
-  on admin-page.html, which draws the heading. The rest is wrapped in
+  on admin-page.html, which draws the heading and the Help control that
+  opens the backup-encryption-key topic (#3196: no About panel; which
+  openssl each computer uses is said there). The rest is wrapped in
   .backup-page: the caution is a family notice, the key in use and the
   change's step family panels. stewardship-backup.css lays them out, with
   the computer choice and the code boxes, which only this page draws.
@@ -71,7 +73,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-backup.css' %}">{% endblock %}
 {% block heading %}{{ label }}{% endblock %}
 {% block content %}
-{% aboutpage "backup-key" %}<p>{% translate "Every backup is encrypted with your parish's public key before it is written. Only the matching private key, which your parish keeps on its own computer, away from this server, can open a backup." %}</p><p>{% translate "The key pair is made on your own computer, never on this server, with the standard openssl command. It must be version 3.5 or newer." %}</p><p>{% translate "On a Mac, that is Homebrew's (the one built into macOS cannot make this kind of key). On Windows, it is the one Git for Windows adds, run in Git Bash; on Linux, the system's, if it is new enough." %}</p>{% endaboutpage %}
 <div class="backup-page"><div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Never give this server the private key." %}</p></div>
 <div id="backup-key-current" data-in-place-region><section class="panel" aria-labelledby="current-key">
 <div class="panel-header"><h2 id="current-key">{% translate "Key in use" %}</h2></div><div class="panel-body">

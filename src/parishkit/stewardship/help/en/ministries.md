@@ -34,8 +34,17 @@ refresh. A leader can sign in only once they are a user: import them on
 ## Leaders with no usable email {#email}
 
 A leader whose ParishSoft contact record has no usable email address can't
-sign in or be imported until one is added in ParishSoft.
+sign in or be imported until one is added in ParishSoft. Both tabs name them
+so you can fix them.
 
-Leaders shows “No usable email in ParishSoft” as their email. On Leaders by
-Ministry, a Ministry ends with “No leader with a usable email in ParishSoft”,
-“No leader is a user” or “No leader in ParishSoft” when that is so.
+Leaders shows “No usable email in ParishSoft” as their email, and Leaders by
+Ministry says “no usable email” after their name. There, a Ministry ends with
+“No leader with a usable email in ParishSoft” when none of its leaders has
+one, “No leader is a user” when none is a user, or “No leader in ParishSoft”
+when ParishSoft lists none.
+
+## Related {#related}
+
+- [Before the campaign: choose Ministries and Share options](help:before-the-campaign#choices)
+- [Before the campaign: add the people who use the portal](help:before-the-campaign#people)
+- [During the campaign: help Ministry leaders](help:during-the-campaign#leaders)

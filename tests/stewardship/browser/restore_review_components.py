@@ -6,12 +6,15 @@ test routes each POST, by its action, to one of these answers.
 """
 
 from datetime import timedelta
+from types import SimpleNamespace
 from uuid import UUID
 
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import restore_review_views
+from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.campaigns.restore_review import HeldGroup, ReviewState
+from parishkit.stewardship.help import control
 
 PAGE = "/admin/maintenance"
 LISTED = "/restore-review-listed"
@@ -43,6 +46,7 @@ RELEASE_NEEDS_HOLDS = "/restore-review-release-needs-holds"
 RELEASE_REFUSED = "/restore-review-release-refused"
 
 INVITATION = UUID(int=537)
+ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
 REMINDER = UUID(int=538)
 
 
@@ -93,7 +97,18 @@ def components(context, admin):
             REMINDER, "reminder", None, unreviewed=1, resend_blocked="superseded"
         ),
     )
-    chrome = admin | {"sections": [], "breadcrumbs": [], "restored": True}
+    # The chrome during a review: no menu and no Help in the sidebar's foot,
+    # since the help centre is closed, but the page's own Help control at
+    # Held emails' Restore review section (#3196), as control.page_help
+    # gives an Administrator.
+    match = SimpleNamespace(url_name="maintenance", namespace="admin", kwargs={})
+    chrome = admin | {
+        "sections": [],
+        "breadcrumbs": [],
+        "restored": True,
+        "help_url": None,
+        "page_help": control.page_help(ADMINISTRATOR, match, "maintenance"),
+    }
 
     def page(state, release_refusal="", **step):
         """The page as the view renders it after one step.

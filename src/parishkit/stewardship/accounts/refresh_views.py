@@ -25,7 +25,6 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.jobs.models import NONTERMINAL_STATES, TaskRun
-from parishkit.stewardship.jobs.operational_sources import configured_policy
 from parishkit.stewardship.jobs.views import REFRESH_RUN, _task_read
 from parishkit.stewardship.observability import current_correlation
 from parishkit.stewardship.source.errors import (
@@ -116,8 +115,6 @@ def read_refresh_page(service):
         "full_refresh": full_refresh_status(
             refresh_schedule(configuration), timezone.now(), notice=True
         ),
-        # The lateness margin the about text names (#510).
-        "lateness_minutes": configured_policy().source_stale_seconds // 60,
     }
 
 

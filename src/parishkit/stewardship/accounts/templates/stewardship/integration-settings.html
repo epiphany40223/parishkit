@@ -29,8 +29,11 @@
   display (#1568).
 
   A converted page (#3074, the System pages, A8 of #2420): the family look
-  on admin-page.html, which draws the heading. After the About panel (or
-  Off-site backups' setup help), everything is in .integration-page,
+  on admin-page.html, which draws the heading and the Help control that
+  opens the page's topic (#3196: no About panel; ParishSoft's is
+  connect-parishsoft, Off-site backups' off-site-backups, the others'
+  integrations). Everything, Off-site backups' setup help first, is in
+  .integration-page,
   laid out by stewardship-integrations.css: the status lines are family
   notices (integration-summary.html, backup-status-lines.html), the form
   and the removal are panels, and the refresh schedule editor and its
@@ -42,7 +45,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-integrations.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% if schedule %}<script src="{% static 'stewardship/refresh-schedule-v1.js' %}" defer></script>{% endif %}{% endblock %}
 {% block heading %}{{ label }}{% endblock %}
 {% block content %}
-{% if target != 'backup' %}{% aboutpage "integration-settings" %}<p>{% translate "Saving settings shows you the changes to confirm first. Saving a new key checks it with the provider, then switches to it automatically; if the check fails, the current key stays in use. If this page ever says in red that switching to a new key did not finish, select Finish switching to the new key right away: the integration stops until you do." %}</p>{% endaboutpage %}{% endif %}
 <div class="integration-page">
 {% if target == 'backup' %}{% include 'stewardship/backup-settings-help.html' %}{% endif %}
 {# The status line is a region (#519): Dismiss on a finished key change (integration-summary.html) refreshes it in place, and live-status-v1.js watches the fresh one while it is still pending. #}

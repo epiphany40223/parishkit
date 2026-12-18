@@ -26,11 +26,14 @@ from parishkit.stewardship.accounts.integration_forms import (
     IntegrationForm,
 )
 from parishkit.stewardship.accounts.parish_views import ParishForm
-from parishkit.stewardship.accounts.policy import Capability, Principal
+from parishkit.stewardship.accounts.policy import Capability, Principal, role_level
+from parishkit.stewardship.accounts.setup_forms import STEP_FORMS
+from parishkit.stewardship.accounts.setup_slack_step import SetupSlackStepForm
 from parishkit.stewardship.accounts.user_views import UserForm
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 from parishkit.stewardship.campaigns.active_roles import NO_ROLE
-from parishkit.stewardship.help import access, centre, rendering, topics
+from parishkit.stewardship.help import access, centre, control, rendering, topics
+from parishkit.stewardship.jobs.operational_policy import IncidentPolicy
 from parishkit.stewardship.pipeline import TERMS, Stage, Stream, role_actions
 from parishkit.stewardship.reports import (
     census_changes,
@@ -45,7 +48,7 @@ from parishkit.stewardship.reports.ministry_worklist import stage_choices
 from parishkit.stewardship.web.review_worklist import WORDS
 
 from .test_admin_page_names import COMMENT, TEMPLATE_DIR, TEMPLATES
-from .test_admin_wording import RETIRED
+from .test_admin_wording import KEPT, RETIRED
 
 PACKAGE = Path(topics.__file__).parents[1]
 ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
@@ -544,10 +547,12 @@ def test_a_leader_of_no_ministry_is_drawn_no_link_they_may_not_open(every):
     none = rendering.topic_html("for-ministry-leaders", LEADS_NOTHING)
     assert 'href="/admin/help/ministry-requests/#' in leads
     assert "Review in bulk</a>" in leads and "Review one at a time</a>" in leads
-    # Their start page and a glossary term, which everyone may open.
+    # Their start page, a glossary term and Questions, which everyone may
+    # open.
     assert re.findall(r'href="([^"]*)"', none) == [
         "/admin/",
         "/admin/help/glossary/#help-glossary-testing-mode",
+        "/admin/help/questions/",
     ]
     assert re.sub(r"<[^>]*>", "", none) == re.sub(r"<[^>]*>", "", leads)
 
@@ -1112,6 +1117,47 @@ TABLE_LABELS["campaign_settings"] = {
     *(str(field.label) for field in CampaignSettingsForm.base_fields.values()),
 }
 
+# The template of each page outside the registry that has help (#3196,
+# help.control.OUTSIDE): the setup wizard's and the Restore review's.
+OUTSIDE_TEMPLATES = {
+    "setup": "setup.html",
+    "setup_finishing": "setup-cancel.html",
+    "setup_step": "setup-step.html",
+    "setup_credential": "setup-credential.html",
+    "setup_mail": "setup-mail.html",
+    "setup_notification": "setup-notification.html",
+    "setup_branding": "setup-branding.html",
+    "setup_source": "setup-source.html",
+    "setup_confirmation": "setup-confirmation.html",
+    "maintenance": "restore-review.html",
+}
+# The templates those pages draw by name in a variable: Finishing setup's
+# status, its steps (in their stage boxes) and Cancel setup.
+OUTSIDE_MODULE_TEMPLATES = {
+    "setup_finishing": (
+        "setup-finishing-status.html",
+        "setup-finishing-step.html",
+        "setup-cancel-form.html",
+    )
+}
+
+
+def outside_labels(route, argument):
+    """Every label a page outside the registry can draw.
+
+    Its templates', read for its one argument (a setup step or a key's
+    target), and for a setup step its form's fields, which form.as_div
+    draws.
+    """
+    facts = {"step": argument} if route == "setup_step" else {"target": argument}
+    seen, labels = set(), set()
+    for name in (OUTSIDE_TEMPLATES[route], *OUTSIDE_MODULE_TEMPLATES.get(route, ())):
+        labels |= template_labels(name, seen, facts if argument else {})
+    if route == "setup_step":
+        form = SetupSlackStepForm if argument == "slack" else STEP_FORMS[argument]
+        labels |= {str(field.label) for field in form.base_fields.values()}
+    return labels
+
 
 @pytest.fixture(scope="module")
 def every():
@@ -1275,6 +1321,151 @@ def test_the_guide_leads_to_every_menu_entry(every):
     assert sorted(navigation.MENU_NAMES - read) == []
 
 
+# The cross-links of Stewardship's UI spec ("Help topic groups"), checked
+# below for every kind of reader: a link counts for a rule only for the
+# readers who may follow it, so a Staff reader without the Family pledges
+# designation and a leader of no Ministry are readers of their own.
+CROSS_READERS = [
+    *(access.reader(role) for role in ROLE_LEVELS),
+    access.reader("staff", pledges=False),
+    access.reader("ministry_leader", leads=False),
+]
+# The groups a page topic's Related links, and that together link every
+# page topic: the introduction, the campaign year and By role.
+FIRST_GROUPS = {"intro", "phase", "role"}
+# The first IT topics For Administrators links, besides the guides.
+ADMINISTRATORS_IT = {"system-health", "integrations", "users"}
+
+
+def followed(topic, reader, every, anchor=None):
+    """The addresses of ``topic``'s links that ``reader`` may follow, in the
+    sections they read: all of them, or the one at ``anchor``."""
+    return [
+        address
+        for section in topic.sections
+        if role_level(reader.roles) in section.roles
+        and anchor in {None, section.anchor}
+        for token, _callout in topics.inlines(section.tokens)
+        for _line, address in topics.links(token)
+        if rendering.link_target(address, reader, every) is not None
+    ]
+
+
+def links_to(source, target, reader, every):
+    """Whether ``source`` links ``target`` for ``reader``, as Linked from
+    counts it: a ``help:`` link to it or a ``page:`` link to one of its pages."""
+    return access.sees(reader, source) and any(
+        centre._links_to(address, target) for address in followed(source, reader, every)
+    )
+
+
+def readers_of(topic):
+    """The kinds of reader (``CROSS_READERS``) who see ``topic``."""
+    return [reader for reader in CROSS_READERS if access.sees(reader, topic)]
+
+
+def guides(every):
+    """The campaign year's guides: each phase's topic with ``steps``."""
+    return [t for t in every.values() if t.group == "phase" and t.steps]
+
+
+def test_a_page_topic_ends_with_related(every):
+    """Its last section is Related, which links a topic of the first three
+    groups other than the glossary for each of its readers."""
+    pages = {slug for slug, topic in every.items() if topic.group == "page"}
+    wrong = []
+    for slug in sorted(pages):
+        topic = every[slug]
+        if topic.sections[-1].anchor != "related":
+            wrong.append(f"{slug}.md: doesn't end with ## Related {{#related}}")
+            continue
+        for reader in readers_of(topic):
+            linked = {
+                topics.help_target(address)[0]
+                for address in followed(topic, reader, every, "related")
+                if address.startswith("help:")
+            }
+            if not any(
+                every[name].group in FIRST_GROUPS and name != centre.GLOSSARY
+                for name in linked
+            ):
+                wrong.append(
+                    f"{slug}.md: Related links none for {sorted(reader.roles)}"
+                )
+    assert wrong == []
+
+
+def test_the_first_three_groups_link_every_page_topic(every):
+    """So every page's help can be reached from the introduction, a guide or a
+    role topic, by everyone who reads it."""
+    first = [topic for topic in every.values() if topic.group in FIRST_GROUPS]
+    wrong = [
+        f"{topic.slug}.md, for {sorted(reader.roles)}"
+        for topic in every.values()
+        if topic.group == "page"
+        for reader in readers_of(topic)
+        if not any(links_to(source, topic, reader, every) for source in first)
+    ]
+    assert wrong == []
+
+
+def test_how_stewardship_works_links_each_guide_and_role_topic(every):
+    start = every[centre.START]
+    wanted = guides(every) + [t for t in every.values() if t.group == "role"]
+    wrong = [
+        f"{topic.slug}, for {sorted(reader.roles)}"
+        for topic in wanted
+        for reader in readers_of(topic)
+        if access.sees(reader, start) and not links_to(start, topic, reader, every)
+    ]
+    assert wrong == []
+
+
+def test_each_role_topic_links_what_its_role_reads(every):
+    """Each guide its role reads; For Staff and For Ministry leaders also
+    every page topic their role reads, and For Administrators the first IT
+    topics."""
+    wrong = []
+    for role_topic in (t for t in every.values() if t.group == "role"):
+        role = centre.role_of(role_topic)
+        wanted = guides(every)
+        if role == "administrator":
+            wanted += [every[slug] for slug in sorted(ADMINISTRATORS_IT)]
+        else:
+            wanted += [t for t in every.values() if t.group == "page"]
+        for reader in CROSS_READERS:
+            if role_level(reader.roles) != role:
+                continue
+            wrong += [
+                f"{role_topic.slug}.md -> {topic.slug}, for {sorted(reader.roles)}"
+                for topic in wanted
+                if access.sees(reader, topic)
+                and not links_to(role_topic, topic, reader, every)
+            ]
+    assert wrong == []
+
+
+def test_each_guide_ends_with_common_problems(every):
+    """Which links a question or a page topic's section for each reader."""
+    wrong = []
+    for guide in guides(every):
+        if guide.sections[-1].anchor != centre.PROBLEMS:
+            wrong.append(f"{guide.slug}.md: doesn't end with Common problems")
+            continue
+        for reader in readers_of(guide):
+            sections = [
+                topics.help_target(address)
+                for address in followed(guide, reader, every, centre.PROBLEMS)
+                if address.startswith("help:")
+            ]
+            if not any(
+                anchor and every[name].group in {"faq", "page"}
+                for name, anchor in sections
+            ):
+                wrong.append(f"{guide.slug}.md: none for {sorted(reader.roles)}")
+    assert wrong == []
+
+
 def known(condition, facts):
     """Whether an ``{% if %}`` condition is True or False; None if not known.
 
@@ -1409,9 +1600,15 @@ def test_every_control_a_topic_names_is_on_its_page(every):
     """
     labels = {}
     wrong = []
+    # A section that is the Help of a page outside the registry (#3196):
+    # its controls are that page's.
+    outside = {}
+    for (route, argument), found in control.OUTSIDE.items():
+        outside.setdefault(found, set()).update(outside_labels(route, argument))
     for topic in every.values():
         for section in topic.sections:
             pages = set(topic.pages)
+            own = outside.get((topic.slug, section.anchor), set())
             for token, _callout in topics.inlines(section.tokens):
                 pages |= {
                     topics.PageRef.parse(address[5:])
@@ -1426,7 +1623,9 @@ def test_every_control_a_topic_names_is_on_its_page(every):
                         continue
                     for page in pages - labels.keys():
                         labels[page] = page_labels(page)
-                    if not any(words in labels[page] for page in pages):
+                    if words not in own and not any(
+                        words in labels[page] for page in pages
+                    ):
                         wrong.append(f"{where(topic, line)}: {words!r} is on no page")
     assert wrong == []
 
@@ -1440,6 +1639,59 @@ def test_no_ministry_leader_is_sent_to_it(every):
             if read and (callout or re.search(r"\bIT\b", topics.plain(token))):
                 wrong.append(f"{where(topic, line)}: a Ministry leader reads this")
     assert wrong == []
+
+
+def section_words(topic, anchor):
+    """The plain words of ``topic``'s section ``anchor``, its lines joined."""
+    return " ".join(
+        " ".join(topics.plain(token).split())
+        for section, _line, token, _callout in texts(topic)
+        if section.anchor == anchor
+    )
+
+
+# What the setup wizard's and the Restore review's retired About panels said
+# that a reader must still find, by the section the page's Help opens (#3196).
+RETIRED_PANEL_FACTS = {
+    ("set-up-stewardship", "access"): (
+        "highest role it is listed under",
+        "never by a whole domain",
+        "keeps its Administrator access",
+        "the Users page",
+    ),
+    ("set-up-stewardship", "testing"): ("can't be changed after setup",),
+    ("set-up-stewardship", "google-workspace"): (
+        "https://mail.google.com/",
+        "Outgoing email settings and the Testing recipient saved first",
+    ),
+    ("set-up-stewardship", "source"): (
+        "usually takes a few seconds",
+        "loaded when setup finishes",
+        "changes nothing in ParishSoft",
+    ),
+    ("set-up-stewardship", "backup"): (
+        "never holds the private key",
+        "without it no backup can be restored",
+    ),
+    ("set-up-stewardship", "keys"): ("never shown again", "Integrations"),
+    ("set-up-stewardship", "finish"): ("can't change the locked settings",),
+    ("held-emails", "restore-review"): (
+        "Families can't sign in",
+        "no Family email is sent",
+        "sent log",
+        "Undecided emails stay held",
+    ),
+}
+
+
+@pytest.mark.parametrize("where_", sorted(RETIRED_PANEL_FACTS), ids=str)
+def test_the_retired_setup_and_restore_panels_facts_are_in_their_sections(
+    every, where_
+):
+    """Each fact is in the section the page's Help opens, not just somewhere."""
+    slug, anchor = where_
+    words = section_words(every[slug], anchor)
+    assert [f for f in RETIRED_PANEL_FACTS[where_] if f not in words] == []
 
 
 def test_the_parishsoft_host_is_the_one_refreshes_use(every):
@@ -1507,6 +1759,23 @@ def test_the_never_changes_parishsoft_scan_finds_the_claim(text, claim):
     assert bool(NEVER_CHANGES_PARISHSOFT.search(text)) is claim
 
 
+def test_quoted_alert_defaults_are_the_configurations(every):
+    """A topic that quotes an ``operational_alerts`` setting's default, as
+    "`operational_alerts.source_stale_seconds` (30 minutes by default)",
+    quotes ``IncidentPolicy``'s own (a guard the help audit asks for, #3196:
+    the panel it replaced read the live value)."""
+    quoted = re.compile(r"operational_alerts\.(\w+) \((\d+) minutes by default\)")
+    default = IncidentPolicy()
+    found, wrong = [], []
+    for topic in every.values():
+        for _section, line, token, _callout in texts(topic):
+            for name, minutes in quoted.findall(topics.plain(token)):
+                found.append(name)
+                if int(minutes) != getattr(default, name) // 60:
+                    wrong.append(f"{where(topic, line)}: {name} is {minutes}")
+    assert "source_stale_seconds" in found and wrong == []
+
+
 def test_a_topics_summary_is_one_short_sentence(every):
     """And so is each of its steps'."""
     wrong = [
@@ -1555,7 +1824,10 @@ def test_it_words_are_found():
 
 
 def test_topics_use_no_retired_word(every):
-    """The retired words of the UX conventions, with their replacements there."""
+    """The retired words of the UX conventions, with their replacements there.
+
+    Wording kept on purpose is left out first, as on the pages: "IT staff",
+    the audience of Questions for IT staff, is not the Staff role."""
     wrong = []
     for topic in every.values():
         found = [*lines(topic)] + [
@@ -1563,6 +1835,7 @@ def test_topics_use_no_retired_word(every):
             for _section, line, token, _callout in texts(topic)
         ]
         for line, text in found:
+            text = KEPT.sub("", text)
             for term, pattern in RETIRED.items():
                 # A word retired in one area only is paired with its paths.
                 if isinstance(pattern, tuple):

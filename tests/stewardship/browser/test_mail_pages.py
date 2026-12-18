@@ -9,8 +9,9 @@ email, and the saved daily and weekly report pages from before the report
 emails (#2771), stand on admin-page.html in the family look. Each state
 here loads no ui-v1.css, fits 1366 and 320 px with no sideways page scroll (UI-R-030),
 passes axe in light and dark (UI-A-002), and keeps the heading the base
-draws with its About panel first after it (the weekly report pages have
-none). Their behaviour (previews,
+draws with its About panel first after it where it still has one (the
+weekly report pages never had one; #3196 moved the others' into help).
+Their behaviour (previews,
 Confirm, Stop this send and Send to the rest in place, polls and re-reads,
 filters, bulk actions, answers, clearance and held-email decisions) is in
 their own browser tests (test_send_progress.py, test_delivery_pause.py,
@@ -114,22 +115,9 @@ PAGES = {
     "/weekly-digest-testing": "Weekly report",
     "/weekly-detail": "Weekly report item",
 }
-# The pages with no About panel: the saved weekly report pages, and the mail
-# pages whose panel went into their help topic (#3196).
-NO_ABOUT = {"/weekly-digest", "/weekly-digest-testing", "/weekly-detail"} | {
-    path
-    for path, heading in PAGES.items()
-    if heading
-    not in {
-        "Family portal availability",
-        "Report emails",
-        "Daily report — October 8, 2054",
-        "Saved request",
-        "New report email",
-        "Weekly report",
-        "Daily report",
-    }
-}
+# The pages with no About panel: every page here, since the mail, report
+# email and Family portal pages' panels went into their help topics (#3196).
+NO_ABOUT = set(PAGES)
 # Edit report email's content editor asks for the generated plain text,
 # which this offline server does not answer (test_content_editor.py tests
 # it); that refused request is the page's only expected problem.
@@ -218,9 +206,8 @@ def test_a_mail_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and, on a page that still has one, the About
-    panel right after it; a notice's icon stays beside its text, at 320 px
-    too (Family components)."""
+    with the base's heading and no About panel after it; a notice's icon
+    stays beside its text, at 320 px too (Family components)."""
     page.add_init_script(RECORD_REFUSALS)
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     layout = page.evaluate(LAYOUT)

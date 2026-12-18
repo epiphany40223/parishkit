@@ -30,6 +30,7 @@ from parishkit.stewardship.accounts.share_forms import (
     ShareOptions,
     default_share_options,
 )
+from parishkit.stewardship.help import topics
 
 from .backup_keys import OLD_STORED_KEY, private_key, private_pem, public_pem
 from .test_share_forms import data_for, form_for
@@ -446,6 +447,16 @@ def test_the_passphrase_choice_is_one_step():
     assert (
         "open Make a new key pair on your own computer, below, for the steps." in html
     )
+
+
+def test_the_help_topic_asks_for_the_pages_openssl_version():
+    """The backup-encryption-key topic quotes the version the page's check
+    step asks for, so the two can't drift apart (a guard for a number moved
+    from the page's About panel into help, #3196)."""
+    page = re.search(r"It must print OpenSSL ([\d.]+) or newer", backup_key_page())
+    topic = (topics.DIRECTORY / "backup-encryption-key.md").read_text(encoding="utf-8")
+    quoted = re.findall(r"`openssl` command, version ([\d.]+) or\s+newer", topic)
+    assert quoted == [page.group(1)]
 
 
 def test_the_last_step_gives_the_key_holder_rule_in_its_own_paragraph():

@@ -48,20 +48,6 @@ EMPTY_PAGES = {
     ),
     "/source-form-none": ("Every campaign Family can open the form,",),
 }
-# Pages whose About this page panel was retired for the Help control (#3196):
-# the Help control is checked in test_page_help.py, so there is no panel to count.
-# Batch 1's Follow-up request pages, then batch 2's review lists and
-# Information request pages.
-# Then the mail pages, an email's page among them.
-NO_PANEL = {
-    "/followup-item-new",
-    "/followup-item-past-end",
-    "/delivery-no-evidence",
-} | {
-    path
-    for path in EMPTY_PAGES
-    if path.startswith(("/census-changes-", "/information-", "/limitations-report-"))
-}
 
 
 @pytest.mark.parametrize("path", sorted(EMPTY_PAGES))
@@ -73,12 +59,9 @@ def test_empty_state_says_why_and_stays_put(page, component_origin, path):
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + path)
     page.evaluate("document.fonts.ready.then(() => true)")
-    panel = page.locator("details[data-about-page]")
-    if path in NO_PANEL:
-        expect(panel).to_have_count(0)
-    else:
-        expect(panel).to_have_count(1)
-        expect(panel).not_to_have_attribute("open", "")
+    # No page draws an About this page panel: each went into its help topic,
+    # whose Help control test_page_help.py checks (#3196).
+    expect(page.locator("details[data-about-page]")).to_have_count(0)
     messages = [page.locator("main").get_by_text(text) for text in EMPTY_PAGES[path]]
     for message in messages:
         expect(message).to_have_count(1)

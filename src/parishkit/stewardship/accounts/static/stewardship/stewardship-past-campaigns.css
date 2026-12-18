@@ -2,7 +2,7 @@
  * The Parish data group's Past campaigns page on the converted Admin base,
  * in the family look (#3072, A6 of #2420; slice 4).
  *
- * The page wraps everything after its About panel in .past-campaigns-page,
+ * The page wraps everything after its heading in .past-campaigns-page,
  * and every rule here is held to it, its table or its review dialog
  * (#archive-review-dialog, drawn after the column), so nothing reaches
  * another converted page. The imported campaigns' table, its pinned row

@@ -23,6 +23,7 @@ from parishkit.stewardship.accounts.integration_forms import (
     IntegrationForm,
 )
 from parishkit.stewardship.backup_drive import DriveFailure
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 
 from .refresh_schedule_components import ORGANIZATION, PRODUCTION, _schedule
@@ -38,6 +39,11 @@ BACKUP_CHECKING = "/integration-backup-checking"
 BACKUP_CHECKING_STATUS = "/integration-backup-checking/status"
 FOLDER = "https://drive.google.com/drive/folders/synthetic-folder"
 REQUEST = UUID("30740000-0000-4000-8000-000000000005")
+# The list, ParishSoft's settings and Google Workspace mail's drawn with
+# their Help control, as a page whose panel went into its topic (#3196).
+HELP_LIST = "/page-help/integrations"
+HELP_PARISHSOFT = "/page-help/integration-parishsoft"
+HELP_GOOGLE = "/page-help/integration-google"
 # Each integration, set up or not, as integration_list gives them: every
 # kind of row the list draws.
 SET_UP = {"parishsoft", "google_workspace", "backup"}
@@ -46,7 +52,11 @@ SET_UP = {"parishsoft", "google_workspace", "backup"}
 def components(context, admin, now):
     """Every page above, keyed by its path."""
 
-    def settings(target, form, **values):
+    def helped(slug):
+        """The Admin chrome with the Help control that opens ``slug``."""
+        return admin | {"page_help": rendering.topic_url(slug)}
+
+    def settings(target, form, chrome=admin, **values):
         """``target``'s settings page with ``form``, as the view draws it."""
         return (
             "text/html",
@@ -54,7 +64,7 @@ def components(context, admin, now):
                 "stewardship/integration-settings.html",
                 context
                 | {
-                    "admin_chrome": admin,
+                    "admin_chrome": chrome,
                     "target": target,
                     "label": LABELS[target],
                     "summary": None,
@@ -98,6 +108,24 @@ def components(context, admin, now):
                 "stewardship/integrations.html",
                 context | {"admin_chrome": admin, "integrations": rows},
             ),
+        ),
+        HELP_LIST: (
+            "text/html",
+            render_to_string(
+                "stewardship/integrations.html",
+                context
+                | {"admin_chrome": helped("integrations"), "integrations": rows},
+            ),
+        ),
+        HELP_PARISHSOFT: settings(
+            "parishsoft",
+            parishsoft,
+            chrome=helped("connect-parishsoft"),
+            organization=ORGANIZATION,
+            **_schedule(parishsoft.schedule, now),
+        ),
+        HELP_GOOGLE: settings(
+            "google_workspace", google, chrome=helped("integrations")
         ),
         PARISHSOFT: settings(
             "parishsoft",

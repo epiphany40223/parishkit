@@ -26,3 +26,8 @@ the page then says Not applied, with your reason.
 
 A cancelled change can't be resumed. To change the end date later, review it
 again on [Campaign settings](page:campaign_settings).
+
+## Related {#related}
+
+- [Campaign settings: change a setting](help:campaign-settings#change)
+- [Before the campaign: create the campaign](help:before-the-campaign#create)

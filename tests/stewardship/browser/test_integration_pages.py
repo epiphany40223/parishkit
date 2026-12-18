@@ -63,8 +63,9 @@ PAGES = {
 
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's
-# (outside a box that scrolls on its own), the heading, whether the About
-# panel (or Off-site backups' help) follows the page header, and each family
+# (outside a box that scrolls on its own), the heading, whether the page's
+# own content (Off-site backups' help among it) follows the page header with
+# no About panel between (#3196 moved the panels into help), and each family
 # notice that lacks its icon or body or whose icon is not beside its text.
 LAYOUT = """() => {
   const shown = (selector) => [...document.querySelectorAll(selector)]
@@ -93,7 +94,7 @@ LAYOUT = """() => {
       .map((el) => `${el.tagName}.${el.className}#${el.id}`).slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
     first: header.nextElementSibling?.matches(
-      'details[data-about-page], .integration-page, .change-page') ?? false,
+      '.integration-page, .change-page') ?? false,
     apart,
   };
 }"""
@@ -107,8 +108,8 @@ def test_the_page_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit and UI-A-002 on the converted base, in every state:
     no classic sheet, nothing past the page column, no axe violation, the
-    base's heading with the About panel (or the page's own content) after
-    it, and each notice with its icon beside its text (UI-R-022)."""
+    base's heading with the page's own content after it, and each notice
+    with its icon beside its text (UI-R-022)."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     heading, words = PAGES[path]

@@ -2,8 +2,9 @@
 {% comment %}
   The Go live page's Confirm Production step (admin-portal spec, "Go live
   page"; #1585 slice 4; go_live_confirm_views.confirmation). One frame, as
-  Check's and Prepare's: the heading, the About panel, the Go live step
-  bar, the step's content and one action row (the secondary Stop go-live
+  Check's and Prepare's: the heading (its Help control opens the go-live
+  topic at #confirm, #3196: no About panel), the Go live step bar, the
+  step's content and one action row (the secondary Stop go-live
   first, then exactly one primary, or none while there is nothing to do),
   with the reserved status line under it. No Back: Prepare cannot be redone
   without stopping.
@@ -41,9 +42,6 @@
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-go-live.css' %}">{% if not admin_chrome.campaign_wizard %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}">{% endif %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Go live" %}{% endblock %}
 {% block content %}
-{% aboutpage "go-live-confirm" %}<p>{% translate "This is the last step before the campaign goes live. It shows what confirming would do now: whether the campaign becomes active at once or is scheduled for its start, and how many emails are sent at once. The preview updates by itself." %}</p>
-<p>{% translate "Confirm Production asks you to type Production. Before anything reaches Families it checks readiness and the site's public web address again, and it refuses if anything shown here changed meanwhile." %}</p>
-<p>{% translate "Testing data deleted earlier cannot be restored. Stop go-live returns the campaign to a Testing draft; every Family code and link keeps working." %}</p>{% endaboutpage %}
 {% if confirm.state == 'ready' %}{% translate "Ready to confirm Production." as headline %}{% elif confirm.state == 'problems' %}{% translate "Something needs attention before going live." as headline %}{% elif confirm.state == 'hold_ended' %}{% translate "ParishSoft refreshes resumed while this waited." as headline %}{% elif confirm.state == 'closed' %}{% translate "The campaign has ended, so it cannot go live." as headline %}{% elif confirm.state == 'moved' %}{% translate "Not available yet: the Family links are not checked yet." as headline %}{% elif confirm.state == 'stopped' and stage.stopped_by_other %}{% translate "Another Administrator stopped go-live." as headline %}{% elif confirm.state == 'stopped' %}{% translate "Go-live was stopped." as headline %}{% elif confirm.state == 'confirmed' and confirm.confirmed_by_other %}{% translate "Another Administrator already confirmed Production." as headline %}{% elif confirm.state == 'confirmed' %}{% translate "Production is confirmed." as headline %}{% else %}{% translate "Not available yet: Start go-live on the Check step first." as headline %}{% endif %}
 <div class="go-live-page">
 <div id="go-live-confirm" data-in-place-region data-live-status="go-live-confirm"{% if live_pending %} data-live-pending data-live-interval="{{ live_interval }}"{% endif %} data-live-give-up="{{ live_limit }}" data-live-announce="{{ headline }}" data-go-live-confirm="{{ confirm.state }}">

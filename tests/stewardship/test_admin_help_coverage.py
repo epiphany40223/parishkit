@@ -320,9 +320,6 @@ NOT_ADMIN_HELP = (
     "denied.html",
     "error.html",
     "local-sign-in.html",
-    # The setup wizard, which is no Admin page (admin_navigation.NON_PAGES)
-    # and explains each step on the step; integrations covers its mail test.
-    "setup*.html",
     # Shared parts that template tags and form widgets draw on many pages.
     "components/clamped-value.html",
     "components/export-actions.html",

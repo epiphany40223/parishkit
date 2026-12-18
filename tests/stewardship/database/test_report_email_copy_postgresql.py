@@ -22,6 +22,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.outbox_models import OutboxMessage
 from parishkit.stewardship.reports.report_email_models import ReportEmailSnapshot
 from parishkit.stewardship.responses.models import AdditionalInformationItem
@@ -315,6 +316,13 @@ def test_a_listed_request_has_its_own_page_and_the_copy_never_changes(
             ]
             assert "<h1>Saved request</h1>" in text
             assert "Return to Report emails" not in text
+            # Each page's Help control opens the report-emails topic at its
+            # own section, which holds the page's About panel's words (#3196).
+            for page, section in ((first, "copy"), (text, "request")):
+                html = page if isinstance(page, str) else page.content.decode()
+                address = rendering.topic_url("report-emails", section)
+                assert f'data-help-toggle="{address}"' in html, section
+                assert "data-about-page" not in html
             assert browser.get(f"{path}items/{listed}/?x=1").status_code == 400
             assert browser.get(f"{path}items/{uuid4()}/").status_code == 403
             # A request that is gone has no live page to offer.

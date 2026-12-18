@@ -25,7 +25,6 @@ from parishkit.stewardship.jobs.campaign_mail_values import document_parish
 from parishkit.stewardship.jobs.send_progress import owed_afresh
 from parishkit.stewardship.storage import StaleRecordError
 from parishkit.stewardship.web.content import (
-    offered_placeholders,
     prepare_content,
     removed_markup,
     sanitize_html,
@@ -511,7 +510,6 @@ def _page(
             # Names the page or email in the Admin breadcrumb trail.
             "breadcrumb_label": label,
             "visual": visual,
-            "placeholders": offered_placeholders(form.kind, form.slot),
             "default_url": default_url,
             "saved": saved,
             "started_from_default": started,

@@ -38,6 +38,9 @@ indicator at Make changes, as the view places it (``EDIT_STEPS``); the
 locked page shows none.
 
 ``POSTS`` lists the fixture server's answers to the pages' Apply POSTs.
+
+``HELP_PAGE`` is ``DRAFT`` with its Help control, which opens the
+campaign-settings topic (#3196: no About panel).
 """
 
 import json
@@ -64,6 +67,7 @@ from parishkit.stewardship.accounts.campaign_views import (
     lock_settings,
 )
 from parishkit.stewardship.campaigns.active_roles import OPEN_ANSWERS, RosterRole
+from parishkit.stewardship.help import rendering
 
 DRAFT = "/campaign-settings-editor"
 DRAFT_REVIEW = "/campaign-settings-editor-review"
@@ -82,6 +86,7 @@ LOCKED = "/campaign-settings-locked"
 APPLIED = "/campaign-settings-change-applied"
 NOT_APPLIED = "/campaign-settings-change-not-applied"
 ELSEWHERE = "/campaign-settings-elsewhere"
+HELP_PAGE = "/page-help/campaign-settings"
 REQUEST = UUID("11190000-0000-4000-8000-000000001119")
 # Why the installer refused the live change, as Change status says it.
 END_REFUSAL = (
@@ -150,17 +155,25 @@ def components(context, admin):
     """Every page above, keyed by its path (see the module docstring)."""
 
     def page(
-        form, *, state, path, refresh=None, live=False, opened=True, scheduled=False
+        form,
+        *,
+        state,
+        path,
+        refresh=None,
+        live=False,
+        opened=True,
+        scheduled=False,
+        chrome=admin,
     ):
-        """Campaign settings around ``form``, posting to ``path``;
-        ``scheduled`` is a draft with mail schedules."""
+        """Campaign settings around ``form``, posting to ``path``, in the
+        Admin ``chrome``; ``scheduled`` is a draft with mail schedules."""
         return (
             "text/html",
             render_to_string(
                 "stewardship/campaign-settings.html",
                 context
                 | {
-                    "admin_chrome": admin
+                    "admin_chrome": chrome
                     | {"flow_steps": EDIT_STEPS if opened else []},
                     "campaign": {
                         "pk": REQUEST,
@@ -257,8 +270,10 @@ def components(context, admin):
             ELSEWHERE: (303, "/in-place-other", ""),
         }
     )
+    helped = admin | {"page_help": rendering.topic_url("campaign-settings")}
     return {
         DRAFT: page(_form(VALUES), state="draft", path=DRAFT, refresh=DRAFT_SETTLED),
+        HELP_PAGE: page(_form(VALUES), state="draft", path=DRAFT, chrome=helped),
         DRAFT_SCHEDULED: page(
             _form(VALUES), state="draft", path=DRAFT_SCHEDULED, scheduled=True
         ),

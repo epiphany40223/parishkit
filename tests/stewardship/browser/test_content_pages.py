@@ -5,8 +5,8 @@ review, Content history and its earlier versions, Preview and test email
 and Try this email as real Families stand on admin-page.html in the family look.
 Each state here loads no ui-v1.css or stepper-v1.css, fits 1366 and 320 px
 with no sideways page scroll (UI-R-030), passes axe in light and dark
-(UI-A-002), keeps the heading the base draws with its About panel first
-after it (Content history has none), and keeps a family notice's icon
+(UI-A-002), keeps the heading the base draws with no About panel after it
+(their words are in help topics, #3196), and keeps a family notice's icon
 beside its text. An email sample stays in the light scheme in dark, as the
 email is read, and its plain text wraps on a phone. The dialogs (Delete
 email templates, the editor's review, which scrolls in its body with its
@@ -77,9 +77,6 @@ PAGES = {
     content.FAMILY_NOTICES: FAMILIES,
     content.FAMILY_LINKS: FAMILIES,
 }
-# The pages with no About panel: the two email test pages lost theirs to
-# their help topic (#3196).
-NO_ABOUT = {HISTORY, EARLIER, MAIL, FAMILIES}
 
 # The page's own layout, as test_schedule_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
@@ -126,6 +123,9 @@ EXPECTED = {
     "classic": False,
     "sideways": False,
     "past": [],
+    # No page here draws an About panel: their words are in help topics
+    # (#3196).
+    "next": False,
     "apart": [],
     "primaryAtEnd": True,
 }
@@ -139,17 +139,14 @@ def test_a_content_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and the About panel right after it; a notice's
+    with the base's heading and no About panel after it (#3196); a notice's
     icon stays beside its text at 320 px too, and the stepper's primary
     keeps the action row's end (UI-R-040)."""
     # The editor asks for its generated plain text.
     generated_text(page)
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     heading = PAGES[path]
-    assert page.evaluate(LAYOUT) == EXPECTED | {
-        "heading": heading,
-        "next": heading not in NO_ABOUT,
-    }
+    assert page.evaluate(LAYOUT) == EXPECTED | {"heading": heading}
     assert axe_violations(page, axe_source) == []
     assert problems == []
 

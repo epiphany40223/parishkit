@@ -10,12 +10,14 @@ phase: during
 
 This page sends [Ready to update](help:review-work#stages) changes to
 ParishSoft: Members' names, birth dates, language, email and phones. Every
-other census change is typed in by hand, from
-[Census changes](page:census_changes). An update never removes a value and
-never sends mail.
+other census change, such as gender or a Family's address, is typed in by
+hand from [Census changes](page:census_changes), and so are Ministry roster
+changes. An update never removes a value, never changes a Family's code or
+link, and never sends mail.
 
-The page shows the newest check, whoever made it. Values are shown in full,
-and opening this page is recorded.
+The page shows the newest check, whoever made it, with times in your
+computer's time zone. Values are shown in full, as on Census changes, and
+opening this page is recorded.
 
 ## Check first {#check}
 
@@ -65,3 +67,8 @@ button's place, then **Apply**. It never sends a change twice.
 
 > **Ask IT:** If this page says updating is switched off, ask your IT person
 > to switch it on.
+
+## Related {#related}
+
+- [During the campaign: do the review work](help:during-the-campaign#review)
+- [Review work overview: the steps](help:review-work#steps)

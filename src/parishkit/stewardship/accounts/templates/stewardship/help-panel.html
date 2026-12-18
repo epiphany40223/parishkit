@@ -8,6 +8,9 @@
   control to go to. Its base is the help centre's address, under which every
   topic's lies; the panel reads a topic there with the region header the
   topic's view answers with the topic alone (help_views.help_topic).
+  During setup and a restore review the help centre is closed, and only the
+  one page's topic opens (help.control.DURING), so the foot leaves out All
+  help topics, which would only lead back to that page (#3196).
 {% endcomment %}{% url 'admin:help' as help_centre %}<aside class="help-panel" id="help-panel" aria-labelledby="help-panel-heading" data-help-panel data-help-base="{{ help_centre }}" hidden>
   <div class="help-panel-top">
     <h2 id="help-panel-heading" tabindex="-1" data-help-heading>{% translate "Help" %}</h2>
@@ -20,7 +23,7 @@
     <div class="help-panel-topic" data-help-topic></div>
   </div>
   <div class="help-panel-foot">
-    <a href="{{ help_centre }}">{% translate "All help topics" %}</a>
+    {% if not admin_chrome.setup_pending and not admin_chrome.restored %}<a href="{{ help_centre }}">{% translate "All help topics" %}</a>{% endif %}
     <a href="{{ page_help }}" data-help-full target="_blank" rel="noopener">{% translate "Open in full page" %}<span class="visually-hidden"> {% translate "(new tab)" %}</span></a>
   </div>
 </aside>

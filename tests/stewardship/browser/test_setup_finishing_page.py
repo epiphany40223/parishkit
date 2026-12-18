@@ -2,7 +2,8 @@
 
 Each state loads no ui-v1.css, fits 1366 and 320 px with no sideways page
 scroll (the UI conventions' "Product facts"), passes axe in light and dark
-(UI-A-002), opens with About this page, shows each notice with its icon
+(UI-A-002), draws no About this page (its help is the setup topic's
+Finishing setup section, #3196), shows each notice with its icon
 beside its words (UI-R-022), keeps room between every button and the words
 above and below it, and has at most one green button (UI-R-020). What the
 page does is checked where it was before: test_setup_live_status.py,
@@ -60,7 +61,7 @@ STATES = {
 
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's,
-# the heading, whether About this page comes right after it, each shown
+# the heading, whether an About this page panel is drawn (#3196), each shown
 # notice's tone and icon (the icon drawn, and beside the words; the state's
 # own, so not a caution inside the Cancel setup panel), each shown
 # button and its look, and every button closer than 8 px to the words above
@@ -101,7 +102,7 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: label(header.querySelector('h1')),
-    about: header.nextElementSibling.matches('details.about-page'),
+    about: document.querySelector('details.about-page') !== null,
     notices,
     buttons: buttons.map((b) => [label(b), look(b)]),
     touching,
@@ -116,7 +117,7 @@ def layout(notices, buttons):
         "sideways": False,
         "past": [],
         "heading": "Finishing setup",
-        "about": True,
+        "about": False,
         "notices": notices,
         "buttons": buttons,
         "touching": [],

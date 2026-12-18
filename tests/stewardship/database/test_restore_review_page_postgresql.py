@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import pytest
 from django.db import connection, transaction
+from django.test import Client
 
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -72,6 +73,62 @@ def test_the_gate_sends_the_administrator_to_the_review(under_review):
     text = page.content.decode()
     assert "Restore review" in text and "The backup was taken at" in text
     assert "Find emails that may have gone out" in text
+
+
+def test_only_the_restore_reviews_help_is_readable_during_the_review(under_review):
+    """The page's Help control opens Held emails at its Restore review
+    section, which the Administrator may read as a page and as the panel's
+    read; the help centre and every other topic redirect to the review, and
+    the sidebar draws no Help (#3196)."""
+    browser = under_review
+    topic = "/admin/help/held-emails/"
+    panel = {"HTTP_X_PARISHKIT_READ": "passive", "HTTP_X_PARISHKIT_REGION": "help"}
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        body = browser.get(PAGE).content
+        read = browser.get(topic, **panel)
+        page = browser.get(topic)
+        closed = {
+            path: browser.get(path)
+            for path in (
+                "/admin/help/",
+                "/admin/help/users/",
+                "/admin/help/HELD-EMAILS/",
+                "/admin/help/set-up-stewardship/",
+            )
+        }
+        closed_read = browser.get("/admin/help/users/", **panel)
+    assert (
+        b'data-help-toggle="/admin/help/held-emails/#help-held-emails-restore-review"'
+        in body
+    )
+    assert b'href="/admin/help/"' not in body
+    assert read.status_code == 200
+    assert b'id="help-held-emails-restore-review"' in read.content
+    assert page.status_code == 200 and b"Linked from" not in page.content
+    # Its other Admin links, and the trail's Help, would only lead back to
+    # the review, so they are drawn as words: only the topic links itself.
+    assert re.findall(rb'href="(/admin/[^"]*)"', read.content) == []
+    assert b"System logs" in read.content
+    text = page.content.decode()
+    topic_part = text[text.index('class="panel help-body"') : text.index("page-foot")]
+    assert all(
+        link.startswith(topic)
+        for link in re.findall(r'href="(/admin/[^"]*)"', topic_part)
+    )
+    assert "How campaign mail works" in topic_part
+    assert 'href="/admin/help/"' not in text
+    for path, response in closed.items():
+        assert response.status_code == 302 and response["Location"] == PAGE, path
+    # The panel's read of another topic is refused the same way (help.js
+    # reads with redirect: "error", so it is never drawn).
+    assert closed_read.status_code == 302 and closed_read["Location"] == PAGE
+    # Signed out, the topic is the shared signed-out answer, page or panel.
+    signed_out = Client(enforce_csrf_checks=True)
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        for headers in ({}, panel):
+            response = signed_out.get(topic, **headers)
+            assert response.status_code == 403
+            assert b"help-held-emails-restore-review" not in response.content
 
 
 def test_list_settle_and_release_end_on_home(under_review):
@@ -175,6 +232,12 @@ def test_staff_see_a_plain_notice(auth_service, google):
     assert response.status_code == 503
     assert b"The site is being restored" in response.content
     assert b"Release the site" not in response.content
+    # Nor do they read the review's help: only an Administrator may (#3196).
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        topic = staff.get("/admin/help/held-emails/")
+    assert topic.status_code == 503
+    assert b'id="help-held-emails-restore-review"' not in topic.content
+    assert b"The site is being restored" in topic.content
 
 
 def test_a_malformed_step_is_refused_in_place(under_review):

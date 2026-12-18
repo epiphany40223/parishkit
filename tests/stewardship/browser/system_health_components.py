@@ -12,6 +12,7 @@ from parishkit.stewardship.accounts.system_health_views import (
     POLL_MILLISECONDS,
     RECHECK_MILLISECONDS,
 )
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.mail_halt_clear import (
     ClearPreview,
     ClearState,
@@ -44,6 +45,8 @@ from .go_live_components import RESAVE
 
 PAGE = "/system-health"
 HEALTHY = "/system-health-healthy"
+# The troubled page drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/system-health"
 STATUS = "/system-health/status"
 # A healthy page whose polls bring the same state again.
 STEADY = "/system-health-steady"
@@ -775,12 +778,20 @@ def components(context, admin):
             found | {"status_url": RECHECK_LOADED, "loaded_echoed": False}
         )
     extra[RECHECK_LOADED] = status(found)
+    helped = chrome | {"page_help": rendering.topic_url("system-health")}
     return extra | {
         PAGE: (
             "text/html",
             render_to_string(
                 "stewardship/system-health.html",
                 values(True, status_url=TROUBLED_STATUS),
+            ),
+        ),
+        HELP_PAGE: (
+            "text/html",
+            render_to_string(
+                "stewardship/system-health.html",
+                values(True, status_url=TROUBLED_STATUS) | {"admin_chrome": helped},
             ),
         ),
         STALE: (

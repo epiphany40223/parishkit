@@ -9,15 +9,23 @@ phase: before
 ---
 
 Every Family page and email starts with default text. You can change any of
-them, but you don't have to.
+them, or reset one to its default text, but you don't have to. Each Family
+page, and the confirmation email, has one current text.
 
 ## Edit a page or email {#edit}
 
-Choose a Family page's name, or Edit beside an email. Choose
-**Preview changes** to see a fictional sample, then choose Apply. The old text
-is kept for past campaigns. Schedules that send the email switch to the new
-text. Families who already got it don't get it again, and a
+Choose a Family page's name, or Edit in an email's Actions column. Choose
+**Preview changes** to see a fictional sample, with sample links that open
+nothing, then choose Apply. The editor sends no email.
+
+Apply saves a new copy and keeps the old one, so a past campaign still shows
+the text it used. Schedules that send the email switch to the new text.
+Families who already got it don't get it again, and a
 [stopped send](help:mail-queue#stop) stays stopped.
+
+In the campaign wizard, Save and go back saves instead. To see an email
+filled in with sample data there, use
+[Preview and test email](help:pages-and-emails#test).
 
 **Reset to the default text** fills in the default, asking first if you have
 typed something. Nothing changes until you apply it.
@@ -26,6 +34,10 @@ To take an email away, choose Delete this email at the end of its page; on a
 Family page it is Remove this page's text. You see what goes before anything
 changes. An email that a mail schedule sends can't be deleted until the
 schedule sends another.
+
+On Pages and emails, an email no schedule sends has Delete in its Actions
+column too, or tick several and choose **Delete selected**. Either asks first,
+and deletes nothing if any chosen email is now sent by a schedule.
 
 ## Write the text {#write}
 
@@ -60,6 +72,22 @@ and 7 for a numbered list.
 
 You can edit once the campaign is live, but not while go-live or other
 campaign work is running.
+
+## What a placeholder holds {#placeholders}
+
+In the HTML source, a placeholder is its name inside double braces. Choose
+one from **Placeholder**, which puts in its name; only the ones it offers for
+this page or email work. A placeholder names the same people in an email and
+on a page:
+
+- Heads of household, `head_salutation`: the household's heads, such as Alex
+  and Sam Sample. Its older name, `family_member_names`, still works.
+- Everyone in the Family, `all_family_member_names`: every active Member,
+  such as Alex, Sam and Jordan Sample.
+- Family name, `family_name`: the household's name.
+
+A hosted file's link is its placeholder too, such as `file.parish-map`
+inside double braces. Copy it from [Hosted files](page:hosted_files).
 
 ## Add an image {#images}
 

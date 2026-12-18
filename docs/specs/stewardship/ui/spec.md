@@ -475,7 +475,9 @@ decides by a page's base template:
 - **Past campaigns, the latest-data export and the worklists' refusals
   keep what they do.** On the converted base
   ([#3072](https://github.com/epiphany40223/parishkit/issues/3072), slice
-  4 of the Parish data pages) Past campaigns keeps its About panel, its
+  4 of the Parish data pages) Past campaigns keeps its About panel (its
+  help topic since
+  [#3196](https://github.com/epiphany40223/parishkit/issues/3196)), its
   table of imported years with Remove pinned in view while the table
   scrolls ([UI-R-033](../../ui-conventions/spec.md#tables)) and its long
   headings wrapping between words, as on the classic page, so fewer
@@ -714,8 +716,8 @@ asks, for Stewardship's topics:
 - A guide's Common problems section links at least one question or page
   topic section.
 - A link counts for a rule only for the readers who may follow it.
-- `test_admin_help_topics.py` checks these rules once groups 1 to 4 are
-  written. The pull request help check
+- `test_admin_help_topics.py` checks these rules, and that each guide ends
+  with its Common problems. The pull request help check
   ([keeping help accurate](#keeping-help-accurate)) is unchanged: a topic
   of the first four groups names no page, so it covers only its `covers`
   and `specs`.
@@ -849,8 +851,9 @@ emails at the next mail window", so:
   that a module it imports names, a template that a template tag draws, or a
   shared part that the topic describes. A test fails for a template that no
   Admin page draws and no topic covers, unless it is listed as no topic's
-  (Family and public pages, sign-in and error pages, the setup wizard and
-  shared parts). The `stewardship.help` package's docstring gives the
+  (Family and public pages, sign-in and error pages, and shared parts; the
+  setup wizard's templates are the Set up Stewardship topic's, by its
+  `covers`). The `stewardship.help` package's docstring gives the
   format.
 - **Spec links.** A topic stays task-focused and never restates a spec. Where
   it sums up a rule, its optional `specs` front matter names the governing
@@ -910,24 +913,34 @@ shared panel of
   of each panel it removes, and the topic section it moved to or why it
   was left out. The independent review checks the ledger against the
   panels.
-- **No new panel.** A test lists the templates that still draw a panel. It
-  fails for any other template that draws one, and the list may only
-  shrink. The pull request that adds it also rewords the messages in
-  `test_admin_help_guards.py` that tell an author to move text into an
+- **No new panel.** A test listed the templates that still drew a panel,
+  failed for any other template that drew one, and let the list only
+  shrink. The pull request that added it also reworded the messages in
+  `test_admin_help_guards.py` that told an author to move text into an
   About panel (`{% aboutpage %}`), so they name the page's help topic or a
-  field tip instead.
+  field tip instead. With #3196's last batch no Admin page draws a panel:
+  the test fails for any template that draws one, and a browser test for
+  any component fixture that does. The panel's code (the tag, its script
+  and its styles) goes in a later pull request.
 - **The setup wizard and the restore review** stand outside the page
-  registry and before the help centre's sign-in, so neither has a page
-  topic. The help check lists the setup wizard's templates as no topic's
-  ([keeping help accurate](#keeping-help-accurate)). The restore review
-  (`restore-review.html`) is not in that list: the check counts it as
-  covered by Held emails, whose view module also draws it, though the
-  held-emails topic does not describe it. The Administrator decided on
-  2026-12-14 that both get topics and a Help control: a "Set up
-  Stewardship" topic with a section per step, and a "Restore review"
-  section in Held emails, written for the IT voice. The Help control opens
-  the topic during setup and restore, since topics hold no parish data.
-  Both keep their panels until their batch, which goes last.
+  registry, so no topic names them in its `pages`; `help/control.py` gives
+  their topics instead (Administrator, 2026-12-14). The "Set up
+  Stewardship" topic, for IT staff, has a section for each wizard step,
+  named for the step's key and headed by its label, and one for Finishing
+  setup; Held emails has a "Restore review" section. That section is in
+  Held emails' own plain voice, not the IT voice the 2026-12-14 decision
+  named, since a topic keeps one voice ([Voices](#help-topic-groups)); its
+  one IT step is an Ask IT callout. Each page's Help control opens its own
+  section, for an Administrator only. While setup or a review closes the
+  portal, the access gate lets an Administrator read that one topic, as a
+  page and as the panel's read, since topics hold no parish data. The help
+  centre and every other topic stay closed, so the sidebar draws no Help,
+  the panel no All help topics, and the topic page no Help in its trail
+  and no Linked from; the topic's links to other Admin pages and topics
+  are drawn as their plain words. The help check counts the setup
+  wizard's templates as the setup topic's
+  ([keeping help accurate](#keeping-help-accurate)), and
+  `restore-review.html` as Held emails'.
 
 ### Decisions of 2026-12-14
 

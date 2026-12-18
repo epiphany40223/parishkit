@@ -5,11 +5,12 @@ Ministry tabs, stands on admin-page.html in the family look. Each state
 here loads no ui-v1.css, fits 1366 and 320 px with no sideways page scroll
 (the UI conventions' "Product facts": every page works at 320 px; a wide
 table scrolls inside its own region, UI-R-030), passes axe in light and
-dark (UI-A-002), and keeps the heading the base draws with its About panel
-first after it. The tab row is the family's: one line that scrolls
-sideways inside its own box at 320 px, the chosen tab marked by the
-accent. A long value cut short shows whole in its title (UI-R-030), and
-the tabs still work by keyboard in place, the chosen tab in the address.
+dark (UI-A-002), and keeps the heading the base draws with no About panel
+after it (its words are in the ministries help topic, #3196). The tab row
+is the family's: one line that scrolls sideways inside its own box at
+320 px, the chosen tab marked by the accent. A long value cut short shows
+whole in its title (UI-R-030), and the tabs still work by keyboard in
+place, the chosen tab in the address.
 The tabs' other behaviour (each tab opened in place, the tables' sorting,
 the export rows) is test_ministry_leaders_tabs.py's, unchanged.
 """
@@ -97,7 +98,7 @@ EXPECTED = {
     "sideways": False,
     "past": [],
     "heading": "Ministries",
-    "about": True,
+    "about": False,
     "oneLine": True,
     "marked": True,
     "untitled": [],
@@ -113,7 +114,7 @@ def test_the_ministries_page_fits_and_passes_axe_on_the_family_base(
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet, no sideways scroll,
     nothing past the page column, no axe violation, the base's heading with
-    the About panel right after it, the family's tab row on one line with
+    no About panel after it (#3196), the family's tab row on one line with
     the chosen tab marked, each cut-short value whole in its title, and the
     words only that state says."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)

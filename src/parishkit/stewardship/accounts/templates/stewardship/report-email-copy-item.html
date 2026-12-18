@@ -1,11 +1,10 @@
 {% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% comment %}One request a report send listed (#1946, report-emails spec "Saved copies"): the request as the send captured it, its current state, and a link to the live request on Additional information.
-A converted page (#2771, A5m part 3 of #2420): the family look on admin-page.html, its layout in stewardship-mail.css.{% endcomment %}
+A converted page (#2771, A5m part 3 of #2420): the family look on admin-page.html, its layout in stewardship-mail.css. The heading's Help control opens the report-emails topic at its saved request section (#3196: no About panel).{% endcomment %}
 {% block title %}{% translate "Saved request" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-mail.css' %}">{% endblock %}
 {% block heading %}{% translate "Saved request" %}{% endblock %}
 {% block content %}
-{% aboutpage "report-email-copy-item" %}<p>{% translate "This is one request as the report email listed it: the Family, when they submitted it and everything they wrote, as it was when the email was made. Its current state is checked when you open this page. To follow it up, open it on Additional information." %}</p>{% endaboutpage %}
 <div class="mail-page">
 <div class="panel"><div class="panel-body">
 <dl class="facts" data-copy-item>

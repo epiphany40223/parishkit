@@ -14,6 +14,7 @@ from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.policy import Capability
 from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.deployment import ServiceRole
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs import views as job_views
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.source.refresh_models import (
@@ -99,17 +100,27 @@ def test_a_manual_refresh_is_confirmed_keyed_and_coalesced(auth_service, google)
         assert ">Cancel<" not in page
         # The run's page and the task list both say which kind of refresh
         # this is, and the refresh page explains a full refresh, never
-        # quick updates (#1122).
+        # quick updates (#1122). What a refresh's counts mean is in the
+        # task page's help topic, which its Help control opens (#3196).
         task_page = browser.get(f"/admin/system/background/{root}/").content.decode()
         assert "Full refresh" in task_page
-        assert "records checked, not records changed" in task_page
+        help_url = rendering.topic_url("background-work", "task")
+        assert f'href="{help_url}"' in task_page
+        topic = browser.get(help_url.partition("#")[0]).content.decode()
+        assert "records checked, not records changed" in " ".join(topic.split())
         assert (
             "(Full refresh)"
             in browser.get("/admin/system/background/").content.decode()
         )
         refresh_page = browser.get(URL).content.decode()
-        assert "usually takes a few minutes" in refresh_page
         assert "quick update" not in refresh_page.lower()
+        # The page's help, which its Help control opens, says how long one
+        # takes (#3196).
+        help_url = rendering.topic_url("refresh-from-parishsoft")
+        assert f'href="{help_url}"' in refresh_page
+        topic = " ".join(browser.get(help_url).content.decode().split())
+        assert "usually takes a few minutes" in topic
+        assert "quick update" not in topic.lower()
     assert TaskRun.objects.filter(task_type=TASK_TYPE).count() == 1
     request = SourceRefreshRequest.objects.get()
     assert (request.kind, str(request.task_root_id)) == ("full", root)

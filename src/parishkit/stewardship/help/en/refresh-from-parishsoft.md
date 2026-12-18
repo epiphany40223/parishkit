@@ -11,13 +11,15 @@ phase: any
 A full refresh re-reads every Family, Member and Ministry from ParishSoft,
 including Ministry rosters and giving, and uses the result once it completes.
 It changes nothing in ParishSoft and sends no mail. The refresh schedule on
-[ParishSoft](page:integration_settings/parishsoft) keeps the data current.
+[ParishSoft](page:integration_settings/parishsoft) keeps the data current;
+this page runs one now, instead of waiting for the next.
 
 ## Refresh now {#now}
 
 Choose **Refresh now**. The refresh runs in the background, and its progress
-shows below the button. The progress counts every record checked; once the
-refresh finishes, its Background task says how many changed.
+shows below the button. It re-reads everything, so it usually takes a few
+minutes. The progress counts every record checked; once the refresh finishes,
+its Background task says how many changed.
 
 While a refresh runs, the one you request follows it. A request while a full
 refresh waits to run may join that run.
@@ -28,8 +30,9 @@ refresh waits to run may join that run.
   last full refresh.
 - “Connection” says only whether ParishSoft answers.
 - A late scheduled full refresh is shown here, and Administrators are alerted
-  once it is more than a set number of minutes late. During a Family email
-  send it is held, and runs when the send ends.
+  once it is later than the configuration's
+  `operational_alerts.source_stale_seconds` (30 minutes by default). During a
+  Family email send it is held, and runs when the send ends.
 - When a full refresh did not finish, **See what went wrong** opens its
   Background task. Changes made in ParishSoft since the last full refresh that
   finished appear after the next one.
@@ -37,11 +40,21 @@ refresh waits to run may join that run.
 ## Load a new campaign's data {#load}
 
 At the campaign setup wizard's load step, this page reads the campaign's
-Families, Family codes and giving with one full refresh.
+Families, Family codes and giving with one full refresh. It usually takes a
+few minutes.
 
 Choose **Load the campaign's ParishSoft data**. The boxes show each part of
-the load, and the page updates by itself, even if you leave and come back.
-Once it is done, continue: going live needs the data.
+the load in order: not started, in progress, done or failed. The page updates
+by itself, so there is nothing more to press, and the load goes on if you
+leave and come back.
+
+Once it is done, continue: going live needs the data, and the scheduled
+refreshes then keep it current.
 
 If the load fails, **See what went wrong** opens its Background task, and
 **Try again** starts a new load.
+
+## Related {#related}
+
+- [Before the campaign: create the campaign](help:before-the-campaign#create)
+- [For Administrators: keep the system running](help:for-administrators#system)

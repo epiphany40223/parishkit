@@ -206,3 +206,13 @@ def test_delivery_refuses_any_other_image(html, origin):
     """Trailing, embedded, foreign, linked, tiny, square or repeated images fail."""
     with pytest.raises(ValueError):
         delivery(html, origin)
+
+
+def test_the_help_topic_names_the_upload_limit():
+    """The campaign-images topic's size limit is the upload's own (#3196:
+    the retired About panel said it), so a changed limit changes the topic."""
+    from parishkit.stewardship.help.topics import DIRECTORY
+    from parishkit.stewardship.web.content import MAX_IMAGE_BYTES
+
+    text = " ".join((DIRECTORY / "campaign-images.md").read_text().split())
+    assert f"of up to {MAX_IMAGE_BYTES // (1024 * 1024)} MB" in text

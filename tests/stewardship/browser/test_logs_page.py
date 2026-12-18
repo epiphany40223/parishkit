@@ -4,9 +4,10 @@ A8 of #2420, slice 3: System logs and its error page stand on
 admin-page.html in the family look. Each state here loads no ui-v1.css, fits
 1366 and 320 px with no sideways page scroll (the UI conventions' "Product
 facts"; the table scrolls inside its own region, UI-R-030), passes axe in
-light and dark (UI-A-002), and keeps the heading the base draws with its
-About panel first after it. A Critical row is marked by more than its tint
-(UI-R-022), and the filters' hint row keeps its height (UI-R-011). The page's
+light and dark (UI-A-002), and keeps the heading the base draws, with no
+About panel after it (its help is the Help control's topic, #3196). A
+Critical row is marked by more than its tint (UI-R-022), and the filters'
+hint row keeps its height (UI-R-011). The page's
 behaviour is test_system_logs.py's, test_logs_in_place.py's,
 test_log_filter_refusals.py's and test_log_row_icons.py's, unchanged.
 """
@@ -101,15 +102,16 @@ LAYOUT = """() => {
 }"""
 
 
-def fits(page, axe_source, problems, heading, *, about):
-    """The page's layout is whole, and axe and the console find nothing."""
+def fits(page, axe_source, problems, heading):
+    """The page's layout is whole, with no About panel, and axe and the
+    console find nothing."""
     assert page.evaluate(LAYOUT) == {
         "classic": False,
         "sideways": False,
         "past": [],
         "over": [],
         "heading": heading,
-        "about": about,
+        "about": False,
         "apart": [],
         "tight": [],
     }
@@ -129,7 +131,7 @@ def test_system_logs_fits_and_passes_axe_on_the_family_base(
     violation."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
-    fits(page, axe_source, problems, "System logs", about=True)
+    fits(page, axe_source, problems, "System logs")
     assert PAGES[path] in page.locator("main .page").inner_text()
 
 
@@ -146,7 +148,7 @@ def test_the_error_page_fits_and_passes_axe_on_the_family_base(
     (#3100)."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
-    fits(page, axe_source, problems, "System logs unavailable", about=False)
+    fits(page, axe_source, problems, "System logs unavailable")
     level = "warning[role=status]" if path in OUTAGES else "danger[role=alert]"
     # The session dialog's own alert is passed over, as the script does.
     notice = page.locator(f"main .notice-{level}:not(dialog *)")

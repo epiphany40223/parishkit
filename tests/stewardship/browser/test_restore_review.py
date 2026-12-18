@@ -25,7 +25,7 @@ from .restore_review_components import (
     TESTING,
 )
 from .test_campaign_stepper import CHANGED_SPOKEN, SNAPSHOT_SPOKEN
-from .waits import painted
+from .waits import hidden, painted
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -115,8 +115,11 @@ def test_review_pages_are_accessible_at_phone_and_desktop_widths(
         expect(
             page.get_by_role("heading", name="Restore review", level=1)
         ).to_be_visible()
-        # The help is there, closed until asked for.
-        assert page.locator("details.about-page").get_attribute("open") is None
+        # The help is the page's Help control, its panel closed until asked
+        # for; no About this page panel (#3196).
+        assert page.locator("details.about-page").count() == 0
+        assert page.locator("[data-help-toggle]").count() == 1
+        hidden(page.locator("[data-help-panel]"))
 
 
 def test_find_settle_and_preview_release_in_place(page, component_origin):

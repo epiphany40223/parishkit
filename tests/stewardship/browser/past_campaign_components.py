@@ -31,6 +31,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports import past_campaign_views as views
 from parishkit.stewardship.reports.archive_exports import (
     CLOSED_TODAY,
@@ -40,6 +41,9 @@ from parishkit.stewardship.reports.archive_exports import (
 from parishkit.stewardship.web.tables import whole_table
 
 PAGE = "/past-campaigns"
+# The page with its Help control, which opens the past-campaigns topic
+# (#3196: no About panel).
+HELP_PAGE = "/page-help/past-campaigns"
 REVIEW = reverse("admin:past_campaign_review")
 APPLY = reverse("admin:past_campaign_import")
 REMOVE = reverse("admin:past_campaign_removal")
@@ -214,6 +218,13 @@ def components(context, admin):
     )
     return {
         PAGE: page(context_for([final, partial])),
+        HELP_PAGE: page(
+            context_for([final, partial])
+            | {
+                "admin_chrome": admin
+                | {"page_help": rendering.topic_url("past-campaigns")}
+            }
+        ),
         f"{PAGE}-apply": page(context_for([final, partial], refresh_url=DONE)),
         DONE: page(context_for([final, replaced], refresh_url=DONE)),
         REMOVED: page(context_for([final])),

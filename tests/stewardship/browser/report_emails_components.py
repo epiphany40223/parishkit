@@ -15,6 +15,7 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.report_email_list import (
     ATTENTION_REASON,
     IN_PROGRESS_REASON,
@@ -24,6 +25,8 @@ from parishkit.stewardship.reports.report_email_list import (
 from parishkit.stewardship.web.tables import paginate
 
 PAGE = "/report-emails"
+# The Administrator's page drawn with its Help control (#3196).
+HELP_PAGE = "/page-help/report-emails"
 STAFF = "/report-emails-staff"
 LONG = "/report-emails-long"
 NOW = datetime(2054, 10, 20, 12, 0, tzinfo=UTC)
@@ -217,6 +220,14 @@ def components(context, admin):
             _page(context, admin, administrator=True, paging=WEEKLY_50, url=LONG),
         ),
         STAFF: ("text/html", _page(context, admin, administrator=False)),
+        HELP_PAGE: (
+            "text/html",
+            _page(
+                context,
+                admin | {"page_help": rendering.topic_url("report-emails")},
+                administrator=True,
+            ),
+        ),
     }
 
 

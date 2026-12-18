@@ -10,21 +10,29 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/setup-mail.html
 ---
 
-[Integrations](page:integrations) lists the outside services, each with the
-settings in use now. ParishSoft has [its own topic](help:connect-parishsoft),
-and so do [off-site backups](help:off-site-backups) and the [backup encryption
+[Integrations](page:integrations) lists the outside services this system
+connects to: ParishSoft for parish data, Google Workspace for email, Slack for
+alerts and Google Drive for off-site backups, with each one's state. Select
+one that is set up to open its page, which shows the settings in use now and
+where you change them or replace its key.
+
+ParishSoft has [its own topic](help:connect-parishsoft), and so do
+[off-site backups](help:off-site-backups) and the [backup encryption
 key](help:backup-encryption-key).
 
 ## Change settings or a key {#change}
 
 Choose **Save**, check the changes, then choose **Apply**. A new key is
-checked with its service first, then used; if the check fails, the current key
-stays.
+checked with its service first, then switched to automatically; if the check
+fails, the current key stays in use.
 
 The check doesn't prove that email or Slack alerts arrive, so send a test
-afterwards. If the page says in red that switching to a new key did not
-finish, choose **Finish switching to the new key** at once: the integration
-stops until you do.
+afterwards. To check email, send a sample test from Preview and test email
+([Pages and emails](help:pages-and-emails#test) says how).
+
+If the page says in red that switching to a new key did not finish, choose
+**Finish switching to the new key** at once: the integration stops until you
+do.
 
 ## Google Workspace mail {#workspace}
 
@@ -46,3 +54,10 @@ Alerts that need an Administrator go to one Slack channel. Enter its **Slack
 channel ID**, not its name (a webhook URL doesn't work), invite the app's bot
 to it, and paste the bot token, which starts with `xoxb-`. Once Slack is set
 up, **Remove Slack** stops the alerts.
+
+## Related {#related}
+
+- [Before the campaign: set up the system](help:before-the-campaign#set-up)
+- [Connect ParishSoft](help:connect-parishsoft)
+- [Off-site backups](help:off-site-backups)
+- [Backup encryption key](help:backup-encryption-key)

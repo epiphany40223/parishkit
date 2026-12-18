@@ -16,7 +16,8 @@ Anyone with a file's link can open it, so never upload anything private.
 Under **Upload a file**, choose the file, then **Upload**. PDF, Word (.docx),
 Excel (.xlsx), PowerPoint (.pptx), PNG, JPEG and still GIF files are accepted,
 up to 10 MB each, and 100 files and 200 MB in all. Older Office files (.doc,
-.xls, .ppt), files with macros and animated images are refused.
+.xls, .ppt), files with macros and animated images are refused. A large
+upload needs a reasonably fast connection.
 
 An iPhone's HEIC photos are refused too:
 [save the photo as a JPEG first](help:pages-and-emails#images).
@@ -56,3 +57,9 @@ switch the pages and emails to it, then delete the old one.
 Its stored copy is gone, usually after a restore, and its link shows the “no
 longer available” page. Upload it again, switch the pages and emails to the
 new one, then delete the missing entry.
+
+## Related {#related}
+
+- [Before the campaign: set up the system](help:before-the-campaign#set-up)
+- [Pages and emails: what a placeholder holds](help:pages-and-emails#placeholders)
+- [Pages and emails: add an image](help:pages-and-emails#images)

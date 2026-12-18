@@ -677,3 +677,18 @@ def test_hosted_images_are_styled_whatever_their_attribute_order():
         f'<img style="max-width:100%;height:auto;border:0;" alt="Picnic" src="{ORIGIN}'
         in (document)
     )
+
+
+def test_the_help_topic_names_the_librarys_own_limits():
+    """The hosted-files topic's limits are the library's (#3196: they were the
+    retired About panel's words), so a changed limit changes the topic."""
+    from parishkit.stewardship.accounts import hosted_file_models as models
+    from parishkit.stewardship.help.topics import DIRECTORY
+
+    text = " ".join((DIRECTORY / "hosted-files.md").read_text().split())
+    mebibyte = 1024 * 1024
+    assert f"up to {models.MAX_FILE_BYTES // mebibyte} MB each" in text
+    assert (
+        f"{models.MAX_FILES} files and {models.MAX_LIBRARY_BYTES // mebibyte} MB in all"
+    ) in text
+    assert f"fitted within {models.MAX_IMAGE_SIDE:,} pixels" in text

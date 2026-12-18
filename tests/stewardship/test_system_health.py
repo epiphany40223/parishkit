@@ -62,6 +62,13 @@ TEMPLATES = (
     Path(__file__).parents[2]
     / "src/parishkit/stewardship/accounts/templates/stewardship"
 )
+# The page's Help topics, which took over its About panel (#3196).
+HELP = Path(__file__).parents[2] / "src/parishkit/stewardship/help/en"
+
+
+def topic_words(slug):
+    """A help topic's Markdown, its lines joined with single spaces."""
+    return " ".join((HELP / f"{slug}.md").read_text().split())
 
 
 def row(service="web", process="main", *, age=0, started=600, **values):
@@ -1323,8 +1330,8 @@ def test_take_a_backup_now_opens_its_confirmation_in_the_review_dialog():
     assert 'describedby="backup-review-summary"' in page
     assert 'outcome_id="backup-now-outcome"' in page and "redraw_body=True" in page
     assert 'translate "Take a backup now?" as backup_title' in page
-    # The request's retention moved to the page's help, out of the preview.
-    assert "follows the usual retention rules" in page
+    # The request's retention is in the page's Help topic, not the preview.
+    assert "follows the usual retention rules" in topic_words("system-health")
 
 
 def test_the_backup_confirmation_says_only_what_the_page_does_not():
@@ -1407,8 +1414,8 @@ def test_turn_off_debug_logging_is_offered_while_a_service_has_it_on():
     assert 'apply_action="debug_off_confirm"' in page
     assert 'describedby="debug-off-review-summary"' in page
     assert 'translate "Turn off debug logging?" as debug_off_title' in page
-    # What the switch leaves alone moved to the page's help.
-    assert "before it first reads the switch" in page
+    # What the switch leaves alone is in the page's Help topic.
+    assert "before it first reads the switch" in topic_words("system-health")
     # The polled copy carries the same enabled button for the mirror.
     assert '<template data-live-mirror="debug-off-button">' in body
     # The intro's toggletip says what the switch does, not how a set switch
@@ -3005,23 +3012,19 @@ def test_a_resave_finding_is_its_tiles_problem_item_with_the_list():
 
 
 def test_the_page_load_tips_and_about_say_why_the_tiles_do_not_follow_the_poll():
-    """A toggletip beside each sentence, and "About this page" explains what
-    keeps a Family from the form. Nothing tells the reader to reload the
-    page (#1790): the tiles are checked again about every 5 minutes."""
+    """A toggletip beside each sentence, and the page's Help topic (#3196)
+    links the one that explains what keeps a Family from the form. Nothing
+    tells the reader to reload the page (#1790): the tiles are checked again
+    about every 5 minutes."""
     page_body = loaded_page(2, [RECOMMENDED])
     tip = "This is checked about every 5 minutes, not every 10 seconds"
     tiles = page_body[page_body.index('id="health-source-form"') :]
     assert tiles.count(tip) == 2
     assert "Reload the page" not in page_body
-    from pathlib import Path
-
-    template = (
-        Path(__file__).parents[2]
-        / "src/parishkit/stewardship/accounts/templates/stewardship/system-health.html"
-    ).read_text()
-    assert '<dt>{% translate "Families the form cannot open" %}</dt>' in template
-    assert "the next ParishSoft refresh" in template
-    assert "are checked about every 5 minutes instead" in template
+    health = topic_words("system-health")
+    assert "(help:families-the-form-cannot-open)" in health
+    assert "after the next refresh" in topic_words("families-the-form-cannot-open")
+    assert "are checked about every 5 minutes" in health
 
 
 def test_the_page_load_tiles_follow_only_a_slow_recheck():
