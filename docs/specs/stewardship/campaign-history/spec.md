@@ -456,7 +456,9 @@ export is.
 Past campaigns gets a section, **This campaign's archive**, below the
 imported table. It names the current campaign, says whether a download now
 would be final or partial and through which day, and offers **Download
-campaign archive**. The About this page panel says that the file holds
+campaign archive**. The `past-campaigns` help topic (the About this page
+panel until [#3196](https://github.com/epiphany40223/parishkit/issues/3196))
+says that the file holds
 Family-level giving, belongs only in the parish's restricted archive folder
 in Google Drive, can be imported here once the next campaign is current,
 and must be downloaded before the next campaign is created, since only the
@@ -532,9 +534,9 @@ kept (Yes/No), Imported (local time, by whom), and a
 Remove row action. Below it, **Add an archive file** takes one `.xlsx` file
 and a **Keep Family rows** checkbox, ticked by default, whose field tip
 says the rows are needed for the renewal figure and never leave the Admin
-portal. The About this page panel explains the archive files, where they come
-from and the privacy rule, and that a file of the full 20 MiB needs about
-6 Mbit/s of upload speed (a typical 2 MB file needs well under 1 Mbit/s).
+portal. The `past-campaigns` help topic explains the archive files, where
+they come from and the privacy rule, and that a file of the full 20 MiB
+needs about 6 Mbit/s of upload speed (a typical 2 MB file needs well under 1 Mbit/s).
 Several years are added one file at a time.
 The slice that adds this page, and the one that adds the report, add their
 rows to the admin-portal [menu groups](../admin-portal/spec.md#menu-groups)
@@ -626,7 +628,7 @@ follows the hosted-file upload's protections and adds two:
   hosted files;
 - the proxy's 30-second body-read timeout is shared by every route and stays
   unchanged, so a 20 MiB file needs about 6 Mbit/s of upload speed, which
-  the About panel says.
+  the `past-campaigns` help topic says.
 
 The whole request fits well inside the web server's 370-second request
 timeout (`runtime_budget.server_timeout_seconds`): at most 30 seconds to

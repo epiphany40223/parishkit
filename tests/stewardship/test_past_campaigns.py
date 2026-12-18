@@ -253,3 +253,33 @@ def test_problems_name_places_never_values():
 def test_the_table_dates_are_compact():
     """Day 1 uses the parish format's compact variant, as dense tables do."""
     assert views._compact(date(2024, 9, 14)) != ""
+
+
+def test_the_help_topic_names_the_upload_limit_and_the_speed_it_needs():
+    """The past-campaigns topic's size limit is the upload's own, and its
+    upload speed is what that file needs to arrive within the web server's
+    body read timeout (#3196: the retired About panel said both), so a
+    changed limit or timeout changes the topic."""
+    import inspect
+    import re
+
+    from parishkit.stewardship import runtime_ingress
+    from parishkit.stewardship.help.topics import DIRECTORY
+    from parishkit.stewardship.reports.archive_models import MAX_ARCHIVE_BYTES
+
+    text = " ".join((DIRECTORY / "past-campaigns.md").read_text().split())
+    source = inspect.getsource(runtime_ingress._caddyfile)
+    seconds = int(re.search(r"read_body (\d+)s", source).group(1))
+    megabytes = MAX_ARCHIVE_BYTES // (1024 * 1024)
+
+    def speed(size):
+        """Megabits a second to send ``size`` bytes in ``seconds``."""
+        return size * 8 / seconds / 1_000_000
+
+    assert f"up to {megabytes} MB" in text
+    assert (
+        f"A {megabytes} MB file needs an upload speed of about "
+        f"{round(speed(MAX_ARCHIVE_BYTES))} Mbit/s"
+    ) in text
+    assert "a typical 2 MB file needs well under 1 Mbit/s" in text
+    assert speed(2 * 1024 * 1024) < 1

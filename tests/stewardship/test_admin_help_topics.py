@@ -1297,12 +1297,7 @@ ADMINISTRATORS_IT = {"system-health", "integrations", "users"}
 # batch's names when its batch lands.
 RELATED_LATER = {
     # Campaign setup: remove when its batch lands.
-    "campaign-images",
-    "campaign-settings",
     "go-live",
-    "hosted-files",
-    "ministries",
-    "past-campaigns",
     "production-activation",
 }
 

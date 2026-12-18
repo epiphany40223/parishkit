@@ -62,9 +62,9 @@ def test_listing_links_campaign_settings_ministry_selections():
 def test_listing_links_campaign_column_and_intro():
     """The column reads "In current campaign" and links to Ministry selections.
 
-    The page's introduction waits in the closed About panel (#227); the
-    one-sentence hint that inclusion changes elsewhere stays visible, with
-    its link, above the table.
+    The page's introduction is in its help topic (#3196: no About panel);
+    the one-sentence hint that inclusion changes elsewhere stays visible,
+    with its link, above the table.
     """
     rows = [ministry("Choir", 1, included=True), ministry("Ushers", 2, included=False)]
     html = page(
@@ -80,10 +80,8 @@ def test_listing_links_campaign_column_and_intro():
         },
     )
     assert "In current campaign" in html
-    start = html.index('data-about-page="ministries"')
-    about, visible = html[start:].split("</details>", 1)
-    assert "It changes nothing." in about and "It changes nothing." not in visible
-    assert "Choose this campaign's Ministries in" in visible
+    assert "data-about-page" not in html and "It changes nothing." not in html
+    assert "Choose this campaign's Ministries in" in html
     assert html.count(f'href="{URL}"') == 3
 
 

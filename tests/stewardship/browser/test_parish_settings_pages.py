@@ -4,17 +4,16 @@ A6 of #2420: Hosted files, Change placeholder name, Parish settings and
 Parish logos stand on admin-page.html in the family look. Each state here
 loads no ui-v1.css and draws no classic body, fits 1366 and 320 px with no
 sideways page scroll and nothing past the page column outside a table's own
-scroll box (the UI conventions' "Product facts"; a wide table scrolls in its
-own region, UI-R-030), passes axe in light and dark (UI-A-002), and keeps
-the heading the base draws, with the About panel right after it where the
-page has one. Each family notice in the page's content keeps its classic
-level, its icon beside its words (UI-R-022): Hosted files' standing caution
-a warning, the upload's confirmation information, a full library's reason
-a warning; a file in use on Change placeholder name an error; Parish
-settings' time zone caution a warning. A refused field says why under its
-box (UI-R-011), and Parish logos' review dialog fits the window with its
-buttons in view. What each page does is held by its own tests
-(``test_hosted_files.py``, ``test_parish_settings_dialog.py``,
+scroll box (the UI conventions' "Product facts"; a wide table scrolls in
+its own region, UI-R-030), passes axe in light and dark (UI-A-002), and
+keeps the heading the base draws. Each family notice in the page's content
+keeps its classic level, its icon beside its words (UI-R-022): Hosted
+files' standing caution a warning, the upload's confirmation information, a
+full library's reason a warning; a file in use on Change placeholder name
+an error; Parish settings' time zone caution a warning. A refused field
+says why under its box (UI-R-011), and Parish logos' review dialog fits the
+window with its buttons in view. What each page does is held by its own
+tests (``test_hosted_files.py``, ``test_parish_settings_dialog.py``,
 ``test_branding_dialog.py`` and those they name).
 """
 
@@ -55,9 +54,9 @@ HEADINGS = {
     logos.REFUSED: LOGOS,
     logos.REFUSED_SIZE: LOGOS,
 }
-# The pages with an About panel after the heading (Parish logos' went into
-# its help topic, #3196).
-ABOUT = {FILES}
+# The pages with an About panel after the heading: none, since Hosted
+# files' and Parish logos' went into their help topics (#3196).
+ABOUT = set()
 # The level of each family notice a page draws in its content, in order.
 LEVELS = {
     hosted.LIBRARY: ["warning", "info"],

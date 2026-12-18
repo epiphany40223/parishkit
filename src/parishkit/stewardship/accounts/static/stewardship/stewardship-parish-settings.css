@@ -2,9 +2,8 @@
  * Hosted files, Change placeholder name, Parish settings and Parish logos
  * on the converted Admin base, in the family look (#3072, A6 of #2420).
  *
- * Each page wraps its content after the heading (and Hosted files' About
- * panel) in a page class of its own (.hosted-files-page,
- * .parish-settings-page, .parish-logos-page),
+ * Each page wraps its content after the heading in a page class of its
+ * own (.hosted-files-page, .parish-settings-page, .parish-logos-page),
  * whose parts stand a step apart. Their forms are family panels marked
  * .parish-form, whose fields are Django field groups laid out here as
  * family fields: the label, its help line, the box, then the box's

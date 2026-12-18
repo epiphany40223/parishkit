@@ -3,28 +3,47 @@ title: Campaign settings
 audience: staff
 group: page
 summary: Choose what the Family form asks and when the campaign runs.
-pages: [campaign_settings, campaign_create, content_history, content_history_revision]
+pages: [campaign_settings, campaign_create#create, content_history, content_history_revision]
 roles: [administrator]
 phase: before
 ---
 
 Campaign settings decide what the Family form asks (the census, Ministries, a
-pledge and additional information) and when the campaign runs.
+pledge and additional information) and when the campaign runs. Each setting
+is shown once.
+
+The page text and emails, the mail schedules and the share choices each have
+a page of their own in the Campaign setup menu:
+[Pages and emails](help:pages-and-emails),
+[Dates and mail schedules](help:mail-schedules) and
+[Share options](help:share-options).
 
 ## Create the campaign {#create}
 
 Before the first campaign, Home offers Create the campaign. It makes the
-campaign a draft in [Testing mode](help:glossary#testing-mode): no email
-reaches a Family until you go live. Every page and email starts with default
-text. The campaign's Families and Family codes come with the next full
-ParishSoft refresh.
+campaign a draft in [Testing mode](help:glossary#testing-mode): Families see
+nothing, and no email reaches a Family, until you go live. Every page and
+email starts with default text. The campaign's Families and Family codes come
+with the next full ParishSoft refresh.
+
+The campaign's time zone starts as your browser's, when the list has it, and
+you can choose any other. You can change it on Campaign settings while the
+campaign is a draft.
+
+Once the campaign is created, change its
+[pages and emails](help:pages-and-emails),
+[share options](help:share-options),
+[mail schedules](help:mail-schedules) and
+[images](help:campaign-images), then [go live](help:go-live).
 
 ## Change a setting {#change}
 
 A setting that can't change now is greyed out where it is, and its i button
-says why. Choose **Save** to review your changes, then choose Apply. Nothing
-is saved until you apply. In the campaign wizard, **Save and continue** saves
-and opens the next step.
+says why. Choose **Save** to review all your changes on this page at once; a
+small change shows one line for each setting. Then choose Apply. Nothing is
+saved until you apply and the review says Applied.
+
+In the campaign wizard, **Save and continue** saves and opens the next step.
 
 On a draft that has mail schedules, change the dates and time zone on their
 own: Save then reviews them with the schedules. Days are in the campaign's time
@@ -68,3 +87,9 @@ visit. Once the campaign closes, nothing here can change.
   [Try this email as real Families](help:pages-and-emails#chosen).
 - **See Content history**: read-only samples of the campaign's pages and
   emails.
+
+## Related {#related}
+
+- [Before the campaign: create the campaign](help:before-the-campaign#create)
+- [Before the campaign: choose Ministries and Share options](help:before-the-campaign#choices)
+- [Testing mode and Production](help:getting-started#modes)

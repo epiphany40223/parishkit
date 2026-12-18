@@ -4,7 +4,8 @@ A5c part 1 of #2420: both pages, and the Campaign setup stepper and its
 action row on them, stand on admin-page.html in the family look. Each state
 here loads no ui-v1.css or stepper-v1.css, fits 1366 and 320 px with no
 sideways page scroll (UI-R-030), passes axe in light and dark (UI-A-002),
-and keeps the heading the base draws with its About panel first after it.
+and keeps the heading the base draws, with no About panel after it (its
+words are in the campaign-settings help topic, #3196).
 Their behaviour (the change and complete gates, the review dialog, the
 direct save, the live end-date check, the work status, the Families count,
 the step bar and the discard question) is the existing browser and
@@ -45,7 +46,7 @@ PAGES = {
 # The page's own layout: whether a classic sheet is loaded, whether the page
 # scrolls sideways, every element whose right edge passes the page column's
 # (outside a table's own scroll region), what follows the page header (a
-# refused form's error summary, then the About panel), each
+# refused form's error summary, then whether an About panel does), each
 # family notice whose icon is not beside its text, and, with the stepper,
 # whether its action row's primary sits at the row's end.
 LAYOUT = """() => {
@@ -91,7 +92,7 @@ def test_a_campaign_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and the About panel right after it; a notice's
+    with the base's heading and no About panel after it (#3196); a notice's
     icon stays beside its text, at 320 px too (Family components), and the
     stepper's primary keeps the action row's end (UI-R-040)."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
@@ -101,7 +102,7 @@ def test_a_campaign_page_fits_and_passes_axe_on_the_family_base(
         "sideways": False,
         "past": [],
         "heading": PAGES[path],
-        "next": True,
+        "next": False,
         "apart": [],
         "primaryAtEnd": True,
     }

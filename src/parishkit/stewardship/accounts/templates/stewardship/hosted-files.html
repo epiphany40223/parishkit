@@ -4,23 +4,17 @@
 {% block heading %}{% translate "Hosted files" %}{% endblock %}
 {% block content %}{% comment %}
 Hosted files (hosted_file_views). A converted page (#3072, A6 of #2420):
-the family look on admin-page.html, which draws the heading. After the
-About panel everything is in .hosted-files-page, laid out by
+the family look on admin-page.html, which draws the heading and the Help
+control that opens the hosted-files topic (#3196: no About panel; its
+limits are held to hosted_file_models' by test_hosted_files.py).
+Everything else is in .hosted-files-page, laid out by
 stewardship-parish-settings.css: the standing caution, the upload's
 confirmation and the page's refusal are family notices at their classic
 levels (a warning, information and an error), Upload a file is a family
 panel, and the file table and its confirmation are the shared partials
 stewardship-parts.css draws, its row actions pinned in view while the
 table scrolls (UI-R-033).
-{% endcomment %}{% aboutpage "hosted-files" %}<p>{% translate "Files you can link from Family pages and emails." %}</p>
-<p>{% translate "To link to a file, choose words in a page or email, then Link above the text, then Hosted file. In the HTML source, you can copy its placeholder instead, for example:" %} <code>{{ example_link }}</code></p>
-<p>{% translate "To show an image, use Image above the text in Pages and emails. In the HTML source, you can copy its image tag instead and describe the image in alt, or leave alt empty if the image is only decoration." %} <code>{{ example_image }}</code></p>
-<p>{% translate "PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), PNG, JPEG and still GIF files are accepted, up to 10 MB each, 100 files and 200 MB in all. Older Office files (.doc, .xls, .ppt), files with macros and animated images are not. Images are copied without their hidden details (such as location) and fitted within 2,048 pixels. A large upload needs a reasonably fast connection." %}</p>
-<p>{% translate "A file's link never changes, even if you change its placeholder name. Many email programs hide images until the reader allows them, so keep important information in the text too." %}</p>
-<p>{% translate "Each unused file has Edit, to change its placeholder name, and Delete in its Actions column. Delete, or Delete selected for the ticked files, asks first, then removes the files from the list; if any chosen file is in use, nothing is deleted." %}</p>
-<p>{% translate "A file can't be deleted, or have its placeholder name changed, while a page or email still uses it. Deleting a file breaks its link everywhere, including in emails already sent, which then show a “no longer available” page. To replace a file, upload the new one, change the pages and emails to use it, then delete the old one. Anyone with a link can open the file, so never upload anything private." %}</p>
-<p>{% translate "A file marked Missing is still listed, but its stored copy is gone from the server, usually after a backup was restored; its link shows the “no longer available” page. Upload the file again, change the pages and emails to use the new one, then delete the missing entry." %}</p>
-{% endaboutpage %}
+{% endcomment %}
 <div class="hosted-files-page">
 <div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Anyone with a file's link can open it, so never upload anything private." %}</p></div>
 {% comment %}

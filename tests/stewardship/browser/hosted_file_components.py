@@ -25,6 +25,7 @@ from parishkit.stewardship.accounts.hosted_file_views import (
     UploadForm,
 )
 from parishkit.stewardship.accounts.hosted_files import placeholder
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.web.tables import paginate
 
 # One small image the component server also serves, as the public route would.
@@ -34,6 +35,9 @@ BULK = "/hosted-files-bulk"
 REFUSED = "/hosted-files-refused"
 RENAME = "/hosted-file-rename"
 RENAME_USED = "/hosted-file-rename-used"
+# The library with the Admin chrome and its Help control, which opens the
+# hosted-files topic (#3196: no About panel).
+HELP_PAGE = "/page-help/hosted-files"
 DELETE = reverse("admin:hosted_file_delete")
 # The refusal's own explanation, which the dialog shows.
 REFUSAL = "A chosen file is now used by a page, an email or unsent mail."
@@ -98,12 +102,6 @@ def components(context, admin):
             "table": paginate(rows, {}, sorting=LIBRARY_SORTING),
             "uploaded": None,
             "uploaded_placeholder": "",
-            "example_link": (
-                '<a href="{{ file.ministry-guide }}">Ministry guide (PDF)</a>'
-            ),
-            "example_image": (
-                '<img src="{{ file.parish-picnic }}" alt="Picnic" width="534">'
-            ),
             "notice": None,
             "count": 3,
             "total": 370368,
@@ -112,8 +110,9 @@ def components(context, admin):
         }
     )
 
-    def page(shown, refresh_url, action=DELETE):
-        """The library listing ``shown``, redrawn from ``refresh_url``.
+    def page(shown, refresh_url, action=DELETE, chrome=None):
+        """The library listing ``shown``, redrawn from ``refresh_url``, in
+        the Admin ``chrome`` if given.
 
         Its usage line counts ``shown``, and its upload notice names the
         picnic image while that is listed, as the view's ``?uploaded=`` does.
@@ -131,7 +130,8 @@ def components(context, admin):
                 "total": sum(r["file"].size for r in shown),
                 "uploaded": picnic,
                 "uploaded_placeholder": placeholder("parish-picnic") if picnic else "",
-            },
+            }
+            | ({"admin_chrome": chrome} if chrome else {}),
         )
         return "text/html", html.replace(f'action="{DELETE}"', f'action="{action}"')
 
@@ -160,6 +160,11 @@ def components(context, admin):
     by_name = "/hosted-files?" + library["table"].heading_query("name")
     return {
         LIBRARY: page(rows, f"{LIBRARY}-one-deleted"),
+        HELP_PAGE: page(
+            rows,
+            LIBRARY,
+            chrome=admin | {"page_help": rendering.topic_url("hosted-files")},
+        ),
         f"{LIBRARY}-one-deleted": page([guide, parish_map], f"{LIBRARY}-one-deleted"),
         # Only the file in use: rows, none of them selectable (#1332).
         f"{LIBRARY}-all-used": page([guide], f"{LIBRARY}-all-used"),

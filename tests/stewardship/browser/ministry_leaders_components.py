@@ -42,10 +42,14 @@ from parishkit.stewardship.accounts.ministry_views import (
     TABS_ID,
     ministry_tabs,
 )
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.web.part_status import part_status
 from parishkit.stewardship.web.tables import paginate
 
 PAGE = "/ministries-leaders"
+# The Catalog with its Help control, which opens the ministries topic (#3196:
+# no About panel).
+HELP_PAGE = "/page-help/ministries"
 CAMPAIGN = f"{PAGE}-campaign"
 EMPTY = f"{PAGE}-empty"
 FILTERED = f"{PAGE}-filtered"
@@ -238,6 +242,14 @@ def components(context, admin):
                 "not_users": 1,
                 "no_email": 1,
             },
+        ),
+        HELP_PAGE: render(
+            {},
+            catalog
+            | {
+                "admin_chrome": admin | {"page_help": rendering.topic_url("ministries")}
+            },
+            HELP_PAGE,
         ),
         CAMPAIGN: render({}, linked, CAMPAIGN),
         EMPTY: render({}, catalog_of([]), EMPTY),

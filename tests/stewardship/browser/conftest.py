@@ -2320,21 +2320,29 @@ def component_responses():
     responses.update(report_email_copy_components(context, admin))
     responses.update(information_components(context, admin))
     responses.update(log_components(context, admin))
-    # Family portal availability while open (#563).
-    responses["/family-portal"] = (
-        "text/html",
-        render_to_string(
-            "stewardship/family-portal-maintenance.html",
-            context
-            | {
-                "admin_chrome": admin,
-                "state": SimpleNamespace(
-                    closed=False, message="", since=None, actor_id=None
-                ),
-                "message_limit": 500,
-            },
+    # Family portal availability while open (#563), and drawn again with its
+    # Help control, which opens the family-portal topic (#3196).
+    for path, chrome in (
+        ("/family-portal", admin),
+        (
+            "/page-help/family-portal",
+            admin | {"page_help": rendering.topic_url("family-portal")},
         ),
-    )
+    ):
+        responses[path] = (
+            "text/html",
+            render_to_string(
+                "stewardship/family-portal-maintenance.html",
+                context
+                | {
+                    "admin_chrome": chrome,
+                    "state": SimpleNamespace(
+                        closed=False, message="", since=None, actor_id=None
+                    ),
+                    "message_limit": 500,
+                },
+            ),
+        )
     responses.update(directory_components(context, admin))
     responses.update(followup_components(context, admin))
     responses.update(source_form_components(context, admin))

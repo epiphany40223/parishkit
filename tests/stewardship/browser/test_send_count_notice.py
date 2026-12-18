@@ -157,15 +157,11 @@ def test_the_invitations_editor_warns_while_its_text_uses_the_count(
     assert problems == []
 
 
-def test_about_this_page_explains_the_count(page, component_origin):
-    """The list names it with words that read well for any number."""
-    open_page(page, component_origin, EDITOR_INITIAL, width=1366)
-    about = page.locator("details[data-about-page]")
-    about.locator("summary").click()
-    visible(about.get_by_text("Families who have already responded: 212"))
-    # An editor that does not offer it says nothing of it and has no warning.
-    page.goto(component_origin + EDITOR_STALE)
-    assert page.locator("[data-about-page]").get_by_text("responded").count() == 0
+def test_a_reminders_editor_draws_no_count_warning(page, component_origin):
+    """A Reminder's editor whose text does not use the count draws no
+    warning. The words that read well for any number are in the
+    pages-and-emails help topic's #responded section now (#3196)."""
+    open_page(page, component_origin, EDITOR_STALE, width=1366)
     assert page.locator(NOTICE).count() == 0
 
 

@@ -33,6 +33,9 @@ next Campaign setup step, the stepper's Share options fixture page
 (``stepper_components.PATH``), which the dialog opens once Apply is applied.
 
 ``POSTS`` lists the fixture server's answer to the page's Apply POST.
+
+``HELP_PAGE`` is ``PAGE`` with its Help control, which opens the
+campaign-settings topic at Create the campaign (#3196: no About panel).
 """
 
 import json
@@ -52,6 +55,7 @@ from parishkit.stewardship.accounts.admin_editing import (
 )
 from parishkit.stewardship.accounts.campaign_forms import CampaignSettingsForm
 from parishkit.stewardship.campaigns.active_roles import RosterRole
+from parishkit.stewardship.help import rendering
 
 from .stepper_components import PATH as STEPPER
 
@@ -65,6 +69,7 @@ ROLE_GONE = "/campaign-create-confirm-role-gone"
 # The removed role's name in ROLE_GONE's refusal.
 GONE_ROLE = "Retired coordinator of volunteers"
 ONWARD = "/campaign-create-confirm-onward"
+HELP_PAGE = "/page-help/campaign-create"
 REQUEST = UUID("13560000-0000-4000-8000-000000001356")
 APPLIED = f"{PAGE}?request={REQUEST}"
 # The values a test types, which the confirmation must never repeat.
@@ -124,8 +129,9 @@ def _form(data=None, families=None):
 def components(context, admin):
     """Every page above, keyed by the exact path and query it is fetched at."""
 
-    def page(form, receipt=None, *, created=False):
-        """Create the campaign around ``form``, or the status of ``receipt``."""
+    def page(form, receipt=None, *, created=False, chrome=admin):
+        """Create the campaign around ``form``, or the status of ``receipt``,
+        in the Admin ``chrome``."""
         return (
             "text/html",
             render_to_string(
@@ -134,7 +140,7 @@ def components(context, admin):
                 | {
                     # Before the campaign exists the page is step 1; the
                     # status once it is created draws no stepper.
-                    "admin_chrome": admin
+                    "admin_chrome": chrome
                     | {
                         "flow_steps": admin_navigation.steps(
                             SimpleNamespace(
@@ -173,8 +179,10 @@ def components(context, admin):
         **COUNTING,
         "name": "",
     }
+    helped = admin | {"page_help": rendering.topic_url("campaign-settings", "create")}
     return {
         PAGE: page(_form()),
+        HELP_PAGE: page(_form(), chrome=helped),
         REVIEW: (
             "text/html",
             render_to_string(

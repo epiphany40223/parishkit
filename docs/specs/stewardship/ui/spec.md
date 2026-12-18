@@ -475,7 +475,9 @@ decides by a page's base template:
 - **Past campaigns, the latest-data export and the worklists' refusals
   keep what they do.** On the converted base
   ([#3072](https://github.com/epiphany40223/parishkit/issues/3072), slice
-  4 of the Parish data pages) Past campaigns keeps its About panel, its
+  4 of the Parish data pages) Past campaigns keeps its About panel (its
+  help topic since
+  [#3196](https://github.com/epiphany40223/parishkit/issues/3196)), its
   table of imported years with Remove pinned in view while the table
   scrolls ([UI-R-033](../../ui-conventions/spec.md#tables)) and its long
   headings wrapping between words, as on the classic page, so fewer

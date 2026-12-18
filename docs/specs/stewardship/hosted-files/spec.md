@@ -488,9 +488,10 @@ form-action routes classified as non-pages. Page text uses plain words: the
 slug is labelled **Placeholder name**.
 
 The page leads with a one-line notice ("Anyone with a file's link can open it,
-so never upload anything private."); its introduction ("Files you can link
-from Family pages and emails.") opens the About panel, following the Admin
-[page help](../ui-conventions/spec.md#page-help) rules. Then:
+so never upload anything private."); its heading's Help control opens the
+`hosted-files` help topic (its About panel until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)), following
+the Admin [page help](../ui-conventions/spec.md#page-help) rules. Then:
 
 - **Upload form**: a file field (`accept` lists the permitted extensions, as a
   hint only) and a **Placeholder name** field with the hint "Lowercase
@@ -536,12 +537,13 @@ from Family pages and emails.") opens the About panel, following the Admin
     and no selection box; its Used in column says where it is used.
 - **Empty state**: "No files yet. Upload a PDF, Office document or image to
   link it from pages and emails."
-- **About this page** panel: how to write a link and an inline image, with
-  examples; accepted types and limits; what Edit, Delete and Delete selected
-  do, and that nothing is deleted when a chosen file is in use; why links
-  stay the same after a rename;
-  that deleting a file breaks links in emails already sent; alt text and
-  email-image advice; and how to replace a file.
+- **Help**: the `hosted-files` help topic (its About this page panel until
+  [#3196](https://github.com/epiphany40223/parishkit/issues/3196)): how to
+  link a file and show an image; accepted types and limits; what Edit, Delete
+  and Delete selected do, and that nothing is deleted when a chosen file is
+  in use; why links stay the same after a rename; that deleting a file breaks
+  links in emails already sent; alt text and email-image advice; and how to
+  replace a file.
 
 Copy buttons use the clipboard API (the Admin portal [requires
 JavaScript](../ui-conventions/spec.md#javascript-requirement)); the read-only
@@ -612,7 +614,8 @@ it, and its **Link** tool lists every file ([the content editor](../admin-portal
   Django's file-upload settings keep spooling files over 5 MB to the web
   container's `/tmp` tmpfs. The proxy's 30-second body-read timeout is
   unchanged. A 10 MB upload therefore needs roughly 3 Mbit/s of upload speed,
-  which the About panel mentions. Caddy buffers `/files/` responses as
+  which the `hosted-files` help topic mentions ("A large upload needs a
+  reasonably fast connection"). Caddy buffers `/files/` responses as
   described under [public serving](#public-serving).
 - **Backup and restore**: hosted files live in the media tree, which the
   [backup](../operations/spec.md#backup) file set (`ARCHIVED_TREES` in
@@ -648,7 +651,7 @@ it, and its **Link** tool lists every file ([the content editor](../admin-portal
   web root. Reads refuse links and mismatched files.
 - Tokens are 256-bit and random, per file and never per recipient. Links are
   public by design, so no secret or personal document belongs in the library;
-  the About panel says so.
+  the page's standing notice says so.
 - Content can embed images only from this library through placeholders.
   Literal or third-party image links are removed, so parish content cannot
   carry remote tracking content.

@@ -11,33 +11,36 @@ pytestmark = pytest.mark.parametrize(
 
 
 def test_about_panel_remembers_opened_and_closed(page, component_origin):
-    """Opening the panel survives a reload; closing clears the stored choice."""
+    """Opening the panel survives a reload; closing clears the stored choice.
+
+    Measured on a setup step, which still draws a panel (the editor's went
+    into the pages-and-emails help topic, #3196)."""
     from playwright.sync_api import expect
 
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
-    page.goto(component_origin + "/content-settings")
+    page.goto(component_origin + "/setup-credential")
     panel = page.locator("details[data-about-page]")
     summary = panel.locator("summary")
-    placeholders = panel.get_by_text("Use a placeholder name")
+    words = panel.get_by_text("How it is kept")
     # Help is hidden by default (#227), and opening the page writes nothing.
     expect(panel).not_to_have_attribute("open", "")
-    expect(placeholders).to_be_hidden()
+    expect(words).to_be_hidden()
     assert page.evaluate("localStorage.length") == 0
 
     summary.click()
-    visible(placeholders)
+    visible(words)
     # The choice is saved from the asynchronous "toggle" event.
     eventually(page, "() => localStorage.length", 1)
     page.reload()
     expect(panel).to_have_attribute("open", "")
-    visible(placeholders)
+    visible(words)
 
     summary.click()
-    expect(placeholders).to_be_hidden()
+    expect(words).to_be_hidden()
     eventually(page, "() => localStorage.length", 0)
     page.reload()
-    expect(placeholders).to_be_hidden()
+    expect(words).to_be_hidden()
     assert not failures
 
 
@@ -45,7 +48,7 @@ def test_about_panel_clears_the_old_closed_marker(page, component_origin):
     """A "closed" choice stored when panels started open is simply forgotten."""
     from playwright.sync_api import expect
 
-    page.goto(component_origin + "/content-settings")
+    page.goto(component_origin + "/setup-credential")
     key = page.locator("details[data-about-page]").get_attribute("data-about-page")
     page.evaluate(f"localStorage.setItem('pk-about-page:{key}', 'closed')")
     page.reload()
@@ -259,18 +262,11 @@ PLACEMENT = """() => {
 }"""
 
 
-# Representative pages for the control's steadiness (#602): a setup page
-# without Admin chrome, Admin table pages, and a page with a long heading
-# that wraps at phone width (Family portal availability, since the saved
-# Daily report's and a report email's saved copy's panels went into their
-# help topic, #3196). Background work's and System logs' panels went into
-# theirs too (#3196).
-STEADY_PAGES = [
-    "/setup-credential",
-    "/hosted-files",
-    "/past-campaigns",
-    "/family-portal",
-]
+# Representative pages for the control's steadiness (#602): setup pages
+# without Admin chrome, the only pages besides go-live's that still draw a
+# panel (Campaign setup's, Background work's, System logs' and the saved
+# report pages' went into their help topics, #3196).
+STEADY_PAGES = ["/setup-credential", "/setup", "/setup-confirmation"]
 # A wide laptop window and a phone.
 STEADY_VIEWPORTS = [{"width": 1366, "height": 768}, {"width": 390, "height": 844}]
 

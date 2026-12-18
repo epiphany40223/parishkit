@@ -13,8 +13,10 @@ Rendered from the real templates, so the converted-page checks
   Re-save recommended warning, with a placeholder only inside the removed
   markup); ``EDITOR_BLOCKED`` one that can't be sent until fixed, with a
   refused Preview's own explanation too (two danger notices).
-- ``EDITOR_INITIAL``: the Initial invitation's editor with its real
-  placeholder list; nothing in its text uses ``families_responded`` yet.
+- ``EDITOR_INITIAL``: the Initial invitation's editor, whose Placeholder
+  list offers ``families_responded``; nothing in its text uses it yet.
+- ``EDITOR_HELP``: the Reminder's editor with its Help control, which opens
+  the pages-and-emails topic (#3196: no About panel).
 - ``FAMILY_NOTICES``: Send to chosen Families before the Testing rehearsal
   starts, while campaign work holds the tests and just after a send, so
   every notice it can show is drawn; ``FAMILY_LINKS`` the same before the
@@ -28,7 +30,8 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.campaign_family_test_views import FamilyTestForm
 from parishkit.stewardship.accounts.content_forms import ContentForm
-from parishkit.stewardship.web.content import offered_placeholders, sanitize_html
+from parishkit.stewardship.help import rendering
+from parishkit.stewardship.web.content import sanitize_html
 
 from .family_test_components import family_tests_page
 
@@ -39,6 +42,7 @@ EDITOR_DEFAULT = "/content-editor-default"
 EDITOR_STALE = "/content-editor-stale"
 EDITOR_BLOCKED = "/content-editor-blocked"
 EDITOR_INITIAL = "/content-editor-initial"
+EDITOR_HELP = "/page-help/content-editor"
 FAMILY_NOTICES = "/family-tests-notices"
 FAMILY_LINKS = "/family-tests-links"
 # One unbroken plain-text line longer than a phone is wide.
@@ -88,7 +92,6 @@ def _editor(context, admin, slot="reminder", **values):
             },
             "label": "Reminder",
             "visual": sanitize_html(SAVED),
-            "placeholders": ["family_name", "parish_name"],
             "form": form,
             "change_gate": True,
             "post_url": "/content-editor-post",
@@ -156,7 +159,10 @@ def components(context, admin):
             admin,
             slot="initial",
             label="Initial invitation",
-            placeholders=offered_placeholders("email", "initial"),
+        ),
+        EDITOR_HELP: _editor(
+            context,
+            admin | {"page_help": rendering.topic_url("pages-and-emails")},
         ),
         FAMILY_NOTICES: family_tests_page(
             context, admin, epoch_ready=False, **families

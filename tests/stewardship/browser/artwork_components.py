@@ -31,6 +31,9 @@ welcome icon removed) once a removal is applied.
 ``SMALL_ICON`` is ``PAGE`` with a 64-pixel welcome icon, smaller than the
 Family pages draw a page icon, so its preview's width can be checked
 against theirs (#3001).
+
+``HELP_PAGE`` is ``PAGE`` with its Help control, which opens the
+campaign-images topic (#3196: no About panel).
 """
 
 from types import SimpleNamespace as Value
@@ -50,6 +53,7 @@ from parishkit.stewardship.accounts.artwork_views import (
     name_unavailable,
 )
 from parishkit.stewardship.campaigns.configuration import ARTWORK_SLOTS
+from parishkit.stewardship.help import rendering
 
 PAGE = "/admin/campaign/images/"
 BUNDLE = UUID("75000000-0000-4000-8000-0000000000b1")
@@ -64,6 +68,7 @@ SETTLED = "/artwork-settled"
 STEP = "/artwork-step"
 STEP_SETTLED = "/artwork-step-settled"
 SMALL_ICON = "/artwork-small-icon"
+HELP_PAGE = "/page-help/artwork-settings"
 # The answers the fixture server gives the page's POSTs; the upload's and
 # the refused upload's are added by ``components``.
 POSTS = {PAGE: (303, APPLIED, "")}
@@ -85,10 +90,10 @@ def components(context, admin):
         for index, label in enumerate(("Make changes", "Review", "Apply"))
     ]
 
-    def page(current, forms=None, wizard=None, refresh=SETTLED):
-        """Campaign images with ``current`` ({slot: asset}) set; ``forms``
-        holds a refused upload's bound form; ``refresh`` is where its slots
-        are redrawn from."""
+    def page(current, forms=None, wizard=None, refresh=SETTLED, chrome=admin):
+        """Campaign images with ``current`` ({slot: asset}) set, in the Admin
+        ``chrome``; ``forms`` holds a refused upload's bound form;
+        ``refresh`` is where its slots are redrawn from."""
         forms = forms or {}
 
         def form(slot):
@@ -113,7 +118,7 @@ def components(context, admin):
             "stewardship/artwork-settings.html",
             context
             | {
-                "admin_chrome": admin
+                "admin_chrome": chrome
                 | {"flow_steps": steps, "campaign_wizard": wizard},
                 "campaign": campaign,
                 "slots": slots,
@@ -172,6 +177,13 @@ def components(context, admin):
     )
     return {
         PAGE: ("text/html", page({"welcome": welcome})),
+        HELP_PAGE: (
+            "text/html",
+            page(
+                {"welcome": welcome},
+                chrome=admin | {"page_help": rendering.topic_url("campaign-images")},
+            ),
+        ),
         STEP: (
             "text/html",
             page({"welcome": welcome}, wizard=step(), refresh=STEP_SETTLED),

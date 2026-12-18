@@ -10,17 +10,23 @@ phase: any
 
 [Campaign comparison](page:campaign_comparison) compares this campaign with
 the past campaigns imported here. Each is one archive file: an Excel workbook
-(.xlsx) in the stewardship archive format, one per campaign year.
+(.xlsx) in the stewardship archive format, one per campaign year. The files of
+earlier campaigns were converted from the old system's exports; later
+campaigns are exported from this system when they close.
 
 The files hold each Family's giving, so keep them only in the parish's
 restricted archive folder in Google Drive. Only the totals and pledge bands
 are kept here, with each responding Family's id and first response day while
-**Keep Family rows** is ticked. The file itself is not kept, and the
-comparison shows totals only.
+**Keep Family rows** is ticked. The file itself is not kept.
+
+Nothing about a single Family leaves the Admin portal: the comparison shows
+totals only.
 
 ## Import a year {#import}
 
-1. Under **Add an archive file**, choose the year's file, up to 20 MB.
+1. Under **Add an archive file**, choose the year's file, up to 20 MB. A
+   20 MB file needs an upload speed of about 6 Mbit/s; a typical 2 MB file
+   needs well under 1 Mbit/s.
 2. Leave **Keep Family rows** ticked for Campaign comparison's renewal figure.
 3. Choose **Review**. It checks the whole file and shows what it holds and
    what Apply will do. A file that can't be imported lists its problems by
@@ -51,3 +57,8 @@ why.
 Download the final file before the next campaign is created, because only the
 current campaign can be exported. Import it here once the next campaign is
 current.
+
+## Related {#related}
+
+- [After the campaign: keep a copy](help:after-the-campaign#keep)
+- [Campaign comparison: how campaigns line up](help:campaign-comparison#days)

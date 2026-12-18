@@ -4006,7 +4006,9 @@ current campaign" column, link to where a campaign's Ministries are chosen:
 Campaign settings → Ministry selections, for a draft and a live campaign
 alike (see
 [Changing a live campaign's Ministries](#changing-a-live-campaigns-ministries));
-the longer explanation is in the page's About panel.
+the longer explanation is in the `ministries` help topic, which the
+heading's Help control opens (the page's About panel until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 
 There is no local active/inactive state for a Ministry (Administrator
 decision, 2026-10-13,
@@ -6069,7 +6071,10 @@ only.
 The editor of one page or email (a table's Edit, or a Family page's link)
 stays a full page: [the content editor](#the-content-editor), with the email's
 subject and campaign banner choice above it.
-About this page lists the placeholders that page or email can use. While an
+Its **Placeholder** tool lists the placeholders that page or email can use,
+and the `pages-and-emails` help topic says what they hold (its About this
+page listed them until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)). While an
 Initial invitation's text uses `families_responded`, a warning says the
 number is normally 0 there
 ([#3261](https://github.com/epiphany40223/parishkit/issues/3261)). It refuses

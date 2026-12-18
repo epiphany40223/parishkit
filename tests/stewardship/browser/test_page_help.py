@@ -28,10 +28,15 @@ from . import (
     source_form_components,
     system_health_components,
 )
+from .artwork_components import HELP_PAGE as IMAGES_HELP
 from .branding_components import HELP_PAGE as LOGOS_HELP
+from .campaign_create_components import HELP_PAGE as CREATE_HELP
+from .campaign_settings_components import HELP_PAGE as SETTINGS_HELP
 from .campaign_test_components import HELP_PAGE as CAMPAIGN_MAIL_HELP
 from .census_components import HELP_PAGE as CENSUS_HELP
 from .comparison_components import HELP_PAGE as COMPARISON_HELP
+from .content_catalog_components import HELP_PAGE as CATALOG_HELP
+from .content_page_components import EDITOR_HELP
 from .delivery_components import HELP_PAGES as DELIVERY_HELP
 from .digest_components import HELP_PAGE as DIGEST_HELP
 from .directory_components import HELP_PAGE as DIRECTORY_HELP
@@ -39,6 +44,7 @@ from .family_test_components import HELP_PAGE as FAMILY_TEST_HELP
 from .financial_components import HELP_PAGE as FINANCIAL_HELP
 from .followup_components import HELP_PAGES, ITEM, LEADER, REQUESTS
 from .held_emails_components import HELP_PAGE as HELD_HELP
+from .hosted_file_components import HELP_PAGE as HOSTED_HELP
 from .in_place_components import PRESENCE_HELP
 from .information_components import HELP_PAGES as INFORMATION_HELP
 from .information_components import ITEM as INFORMATION_ITEM
@@ -48,6 +54,7 @@ from .integration_page_components import HELP_GOOGLE as GOOGLE_HELP
 from .integration_page_components import HELP_LIST as INTEGRATIONS_HELP
 from .integration_page_components import HELP_PARISHSOFT as PARISHSOFT_HELP
 from .limitations_components import HELP_PAGE as LIMITATIONS_HELP
+from .ministry_leaders_components import HELP_PAGE as MINISTRIES_HELP
 from .page_help_components import (
     CONVERTED,
     ERROR,
@@ -58,6 +65,7 @@ from .page_help_components import (
     TOPICS,
     answer,
 )
+from .past_campaign_components import HELP_PAGE as PAST_HELP
 from .pause_components import HELP_PAGE as PAUSE_HELP
 from .pledges_components import HELP_PAGE as PLEDGES_HELP
 from .reminder_workgroup_components import HELP_PAGE as WORKGROUP_HELP
@@ -175,6 +183,18 @@ RETIRED |= {
     USER_TIMELINE_HELP: ("users", "Users", "timeline"),
     SESSIONS_HELP: ("signed-in-sessions", "Signed-in sessions", None),
     PRESENCE_HELP: ("family-portal", "The Family portal", "presence"),
+}
+# Batch 6's pages: Campaign setup and the Parish data pages it uses.
+RETIRED |= {
+    CREATE_HELP: ("campaign-settings", "Campaign settings", "create"),
+    SETTINGS_HELP: ("campaign-settings", "Campaign settings", None),
+    CATALOG_HELP: ("pages-and-emails", "Pages and emails", None),
+    EDITOR_HELP: ("pages-and-emails", "Pages and emails", None),
+    IMAGES_HELP: ("campaign-images", "Campaign images", None),
+    HOSTED_HELP: ("hosted-files", "Hosted files", None),
+    PAST_HELP: ("past-campaigns", "Past campaigns", None),
+    MINISTRIES_HELP: ("ministries", "Ministries", None),
+    "/page-help/family-portal": ("family-portal", "The Family portal", None),
 }
 # The heading's lines of a review wizard page, which never move (#2354).
 LINES = """() => ['h1', '.data-line', '.review-wizard-nav'].map((selector) => {
