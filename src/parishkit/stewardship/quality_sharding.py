@@ -284,6 +284,15 @@ def browser_partition(cases, engine, index=1, count=1):
 # checks; distribute their waiting time instead of shortening it. One
 # coupling: quality_ci keeps its hang stack dump at least twice the largest
 # hint in these maps, so a much slower hint asks for that review.
+#
+# #3334 refitted these maps and DEFAULT_SECONDS by the same rule after #3374
+# made the database tests cheaper, from four full PostgreSQL runs of
+# 2026-12-17 and 18 (pull request runs 50174846217, 50248285981,
+# 50283953380 and 50283975350): each test's median after dividing out its
+# runner's speed (the median, over that job's tests, of each one's seconds
+# against its own median), the functions of 15 s or more that were off
+# joining below. docs/guides/stewardship-test-efficiency.md ("Refitting the
+# hints") says how to measure again.
 SLOW_TEST_SECONDS = {
     "test_cancel_cleans_catalog_and_its_final_load_but_keeps_bound_receipts": 100,
     "test_real_finalization_producer_and_compiled_worker": 11,
@@ -293,14 +302,14 @@ SLOW_TEST_SECONDS = {
     "test_prepared_receipt_does_not_replace_current_consumer_proof": 7,
     "test_final_load_has_new_fences_and_exact_selected_financial_coverage": 10,
     "test_original_cancel_between_final_pages_stops_staging": 5,
-    "test_wrong_mounted_key_prevents_final_provider_reads": 5,
+    "test_wrong_mounted_key_prevents_final_provider_reads": 4,
     # The existing short fake-provider budget now removes an unrelated wait.
     "test_real_worker_removes_only_expired_setup_rows": 10,
     "test_reference_family_population_does_not_expand_interactive_queries": 35,
     "test_production_lookup_and_sessions_at_reference_population": 30,
-    "test_reference_population_capture_is_one_query_and_within_page_budget": 67,
+    "test_reference_population_capture_is_one_query_and_within_page_budget": 47,
     "test_forced_shutdown_waits_for_real_deadline_then_never_resends": 36,
-    "test_blocked_prefix_advances_without_rescanning": 23,
+    "test_blocked_prefix_advances_without_rescanning": 15,
     "test_installed_request_expiry_restores_prior_before_terminal_receipt": 6,
     "test_crash_after_ack_decision_completes_even_after_deadline": 6,
     "test_metrics_expiry_restores_prior_without_persisting_its_hash": 6,
@@ -310,7 +319,7 @@ SLOW_TEST_SECONDS = {
     # about 5 s locally, 16 s in CI (#2739).
     "test_a_realistic_population_goes_idle_cheaply": 16,
     # Measured in #1200; each had been weighted as an ordinary case (then 1 s).
-    "test_closure_functions_list_every_granted_routine_the_swap_closure_adds": 158,
+    "test_closure_functions_list_every_granted_routine_the_swap_closure_adds": 182,
     "test_scope_cost_on_a_history_sized_roster": 47,
     "test_a_stop_between_claim_and_send_holds_the_message_until_restart": 5,
     "test_complete_capture_is_not_the_interactive_page": 30,
@@ -320,19 +329,62 @@ SLOW_TEST_SECONDS = {
     # built the campaign itself.
     "test_a_closed_campaigns_held_mail_is_resolved_through_post": 7,
     # Measured in #2739, each more than 25 s above DEFAULT_SECONDS.
-    "test_database_grants_wait_for_the_swap_closures_functions": 38,
+    "test_database_grants_wait_for_the_swap_closures_functions": 53,
     "test_sql_admits_three_load_agains_and_refuses_a_fourth": 33,
     # Each of its three parts reads every Admin page one way. As one test it
     # took 294 s on the median runner; locally a part now takes 0.21 times as
     # long as the whole did, under the same coverage measurement (#3367).
     "test_no_page_or_secret_form_leaks_a_secret_csrf_token_or_family_data": 65,
-    # Measured in #3365 (the closure case above too).
-    "test_the_cases_of_the_issues": 80,
+    # Measured in #3365 (the closure case above too). Its sibling
+    # test_the_cases_of_the_issues has a hint per case in CASE_SECONDS.
     "test_random_sequences_follow_the_model": 33,
     # Three subprocess migrations into two extra databases (issue #487);
     # about 130 s on a packed runner (#1200), 146 s median and up to 215 s
-    # in #2739's runs.
-    "test_previous_release_upgraded_matches_fresh_install": 146,
+    # in #2739's runs, 178 s in #3334's.
+    "test_previous_release_upgraded_matches_fresh_install": 178,
+    # #3334: unhinted tests of 15 s or more, each off by more than 30% or 15 s
+    # from its module's weight or DEFAULT_SECONDS.
+    "test_a_misspelled_rename_keeps_the_old_set_until_a_refresh_finds_it": 32,
+    "test_recipient_refusals_are_at_the_field": 29,
+    "test_a_reminder_stopped_redated_and_stopped_again_keeps_its_new_time": 27,
+    "test_start_go_live_reviews_and_applies_and_records_the_irreversible_step": 26,
+    "test_directory_response_filters_follow_the_dashboard_rows": 25,
+    "test_an_outage_pause_lifts_after_its_cooldown": 24,
+    "test_load_again_runs_the_failed_final_load_again_and_setup_completes": 24,
+    "test_cancel_go_live_through_its_review": 22,
+    "test_the_page_and_pk_admin_export_the_same_timeline": 22,
+    "test_the_rest_get_the_invitation_and_skip_the_reminders_already_sent": 22,
+    "test_a_pause_is_resumed_through_get_and_post": 21,
+    "test_cancel_after_a_failed_load_again_disposes_of_every_run": 21,
+    "test_check_follows_a_stop_through_failure_retry_and_end": 21,
+    "test_dispatch_cancels_a_prepared_reminder_the_family_skips": 21,
+    "test_resume_cancels_a_delivered_workgroup_familys_prepared_reminder": 21,
+    "test_retry_failed_mail_preparation": 21,
+    "test_a_schedule_edit_in_the_lead_window_sends_each_family_once": 20,
+    "test_an_idle_loop_takes_no_work_order_lock": 20,
+    "test_resume_skips_workgroup_reminders_and_keeps_the_invitation": 20,
+    "test_each_loop_reads_its_own_settings": 19,
+    "test_resume_keeps_a_renamed_workgroups_families_until_a_refresh": 19,
+    "test_a_census_backed_campaign_is_navigable_without_naming_the_campaign": 18,
+    "test_a_newer_stop_with_nobody_left_does_not_hide_an_older_one": 18,
+    "test_a_reminder_is_sent_to_the_rest": 18,
+    "test_an_abandoned_test_delivery_is_cancelled_once_its_attempts_are_spent": 18,
+    "test_any_order_of_steps_leaves_one_open_change": 18,
+    "test_family_and_leader_mail_due_together": 18,
+    "test_native_queue_detail_and_edit_without_assignment": 18,
+    "test_two_consumers_never_send_an_email_twice": 18,
+    "test_a_boundary_falling_due_starts_on_that_loop": 17,
+    "test_a_paused_production_send_to_the_rest_waits_for_resume": 17,
+    "test_a_response_in_the_lead_window_cancels_that_familys_reminder": 17,
+    "test_batches_send_faster_than_one_at_a_time": 17,
+    "test_download_form_queues_each_format_from_a_protected_capture": 17,
+    "test_prepared_reminder_is_sent_once_with_unchanged_credentials": 17,
+    "test_the_mail_queue_sends_a_stopped_send_to_the_rest_in_place": 17,
+    "test_a_change_to_the_email_keeps_the_send_stopped_until_sent_to_the_rest": 16,
+    "test_a_pause_in_the_lead_window_holds_every_prepared_reminder": 16,
+    "test_a_reminder_prepared_ahead_is_not_sent_during_a_pending_rename": 16,
+    "test_edit_entered_by_hand_and_bulk_post_their_own_forms": 16,
+    "test_timeline_for_administrators_and_staff": 16,
 }
 
 # Per-test fixture construction is often more expensive than the assertion.
@@ -342,46 +394,173 @@ SLOW_TEST_SECONDS = {
 # hints affect distribution only, never which tests must execute. The modules
 # of SNAPSHOT_AFFINITY's groups below weigh what their tests take restoring a
 # snapshot, not building it (#2742); see there.
+#
+# #3334 refitted the map, in name order: every module whose other tests (those
+# no hint above covers) were off their weight by 30 s or more and 30% in all,
+# at their mean, rounded (at least 1). #3374 left many modules' tests well
+# under a second, and some (sending and refreshing) far over the default, so
+# the map is long; a module within that of DEFAULT_SECONDS has no entry.
 MODULE_SECONDS = {
-    "test_delivery_closed_postgresql.py": 8,
-    "test_go_live_cleanup_postgresql.py": 4,
-    "test_mail_health_postgresql.py": 7,
-    "test_withdrawal_postgresql.py": 6,
-    "test_withdrawal_work_postgresql.py": 2,
+    "test_accept_once_postgresql.py": 7,
+    "test_activation_postgresql.py": 1,
     "test_activation_sql_races_postgresql.py": 5,
     "test_activation_views_postgresql.py": 8,
+    "test_active_roles_postgresql.py": 4,
+    "test_added_member_links_postgresql.py": 4,
+    "test_address_retry_postgresql.py": 5,
+    "test_admin_generic_exact_exports_postgresql.py": 11,
+    "test_admin_generic_postgresql.py": 6,
+    "test_admin_generic_report_emails_postgresql.py": 7,
+    "test_admin_generic_worklists_postgresql.py": 7,
+    "test_admin_input_refusal_log_postgresql.py": 1,
+    "test_admin_reachability_postgresql.py": 10,
+    "test_alert_repeat_backoff_postgresql.py": 1,
+    "test_audit_ownership_postgresql.py": 1,
+    "test_automation_fresh_confirmation_postgresql.py": 7,
+    "test_automation_sessions_postgresql.py": 1,
+    "test_background_grants_postgresql.py": 1,
+    "test_backup_offsite_postgresql.py": 1,
+    "test_backup_request_postgresql.py": 1,
+    "test_bootstrap_postgresql.py": 1,
+    "test_campaign_archive_download_postgresql.py": 6,
+    "test_campaign_comparison_postgresql.py": 6,
+    "test_campaign_end_counts_postgresql.py": 5,
+    "test_campaign_postgresql.py": 1,
+    "test_campaign_review4_postgresql.py": 1,
+    "test_campaign_review_guards_postgresql.py": 1,
+    "test_cancel_event_author_postgresql.py": 1,
+    "test_card_answers_postgresql.py": 5,
+    "test_census_addition_undo_postgresql.py": 4,
+    "test_census_addition_withdraw_postgresql.py": 5,
+    "test_census_additions_postgresql.py": 4,
+    "test_census_conflict_postgresql.py": 4,
+    "test_census_edit_postgresql.py": 4,
+    "test_census_pipeline_review_postgresql.py": 4,
+    "test_census_publication_postgresql.py": 5,
+    "test_census_refresh_sources_postgresql.py": 5,
+    "test_census_reports_taken_back_postgresql.py": 8,
+    "test_census_reports_walk_postgresql.py": 21,
+    "test_census_resolution_postgresql.py": 4,
+    "test_census_review_postgresql.py": 4,
+    "test_census_taken_back_postgresql.py": 7,
+    "test_census_terminal_undo_postgresql.py": 5,
+    "test_census_undo_open_changes_postgresql.py": 7,
+    "test_census_worklist_page_postgresql.py": 4,
+    "test_cleanup_tasks_postgresql.py": 4,
+    "test_cleared_value_conflict_postgresql.py": 8,
+    "test_comparison_exports_postgresql.py": 8,
+    "test_configuration_postgresql.py": 1,
+    "test_confirmation_guards_postgresql.py": 5,
+    "test_confirmation_readiness_postgresql.py": 23,
+    "test_confirmation_sql_postgresql.py": 4,
+    "test_db_snapshots_postgresql.py": 1,
+    "test_debug_off_switch_postgresql.py": 1,
+    "test_delivery_closed_postgresql.py": 5,
     "test_delivery_control_postgresql.py": 26,
     "test_delivery_digest_recovery_postgresql.py": 23,
-    "test_confirmation_readiness_postgresql.py": 23,
-    "test_confirmation_guards_postgresql.py": 5,
-    "test_confirmation_sql_postgresql.py": 4,
-    "test_automation_fresh_confirmation_postgresql.py": 7,
+    "test_delivery_guards_postgresql.py": 1,
+    "test_delivery_resolution_postgresql.py": 4,
+    "test_delivery_views_postgresql.py": 3,
+    "test_directories_postgresql.py": 3,
+    "test_email_opt_out_prefill_postgresql.py": 4,
+    "test_entered_incorrectly_postgresql.py": 6,
+    "test_family_census_postgresql.py": 1,
+    "test_family_mail_bulk_postgresql.py": 6,
+    "test_family_mail_prepare_ahead_postgresql.py": 10,
+    "test_family_mail_test_postgresql.py": 5,
+    "test_family_mail_worker_postgresql.py": 4,
+    "test_family_send_rest_postgresql.py": 10,
+    "test_family_send_stop_postgresql.py": 5,
+    "test_financial_guard_postgresql.py": 1,
+    "test_financial_report_postgresql.py": 5,
+    "test_financial_responses_postgresql.py": 4,
     "test_go_live_check_postgresql.py": 6,
+    "test_go_live_cleanup_postgresql.py": 4,
     "test_go_live_confirm_postgresql.py": 5,
-    "test_testing_pause_postgresql.py": 2,
-    "test_admin_generic_postgresql.py": 6,
-    "test_schedule_test_link_postgresql.py": 2,
+    "test_go_live_prepare_postgresql.py": 5,
+    "test_google_postgresql.py": 1,
+    "test_hosted_files_postgresql.py": 1,
+    "test_ignored_member_requests_postgresql.py": 4,
+    "test_integration_views_postgresql.py": 1,
+    "test_kept_response_postgresql.py": 5,
+    "test_leader_email_bulk_postgresql.py": 5,
+    "test_leader_emails_postgresql.py": 4,
+    "test_limiter_recovery_postgresql.py": 1,
+    "test_limiting_postgresql.py": 1,
+    "test_live_ministries_postgresql.py": 5,
+    "test_local_sign_in_postgresql.py": 1,
+    "test_log_detail_postgresql.py": 1,
+    "test_mail_daily_limit_postgresql.py": 3,
+    "test_mail_health_postgresql.py": 7,
+    "test_member_requests_postgresql.py": 3,
+    "test_ministry_contacts_postgresql.py": 7,
+    "test_ministry_count_links_postgresql.py": 5,
+    "test_ministry_followup_postgresql.py": 6,
+    "test_ministry_reports_postgresql.py": 7,
+    "test_ministry_responses_postgresql.py": 4,
+    "test_ministry_review_postgresql.py": 6,
+    "test_ministry_submit_postgresql.py": 5,
+    "test_ministry_terminal_undo_postgresql.py": 5,
+    "test_new_member_id_correction_postgresql.py": 5,
+    "test_open_form_opener_postgresql.py": 5,
+    "test_outbox_boundaries_postgresql.py": 1,
+    "test_outbox_postgresql.py": 1,
+    "test_pledge_conflicts_postgresql.py": 4,
+    "test_pledge_refresh_postgresql.py": 4,
+    "test_pledge_review_postgresql.py": 4,
+    "test_pledge_terminal_undo_postgresql.py": 4,
+    "test_publication_tasks_postgresql.py": 4,
+    "test_publication_worker_postgresql.py": 4,
+    "test_published_refresh_postgresql.py": 5,
+    "test_receipt_dispatch_postgresql.py": 3,
+    "test_recovery_postgresql.py": 1,
+    "test_refresh_checks_postgresql.py": 5,
+    "test_reminder_workgroup_postgresql.py": 10,
+    "test_reminder_workgroup_rename_postgresql.py": 9,
+    "test_remove_mailing_address_postgresql.py": 7,
+    "test_removed_value_refresh_postgresql.py": 5,
+    "test_report_conversion_postgresql.py": 5,
+    "test_report_delivery_postgresql.py": 7,
+    "test_report_email_copy_postgresql.py": 6,
+    "test_report_email_editor_postgresql.py": 4,
+    "test_report_pipeline_postgresql.py": 1,
+    "test_report_recovery_coverage_postgresql.py": 1,
+    "test_report_schedules_postgresql.py": 10,
+    "test_report_workspace_postgresql.py": 8,
+    "test_requests_postgresql.py": 1,
+    "test_resubmission_phase_order_postgresql.py": 5,
+    "test_review_live_postgresql.py": 5,
+    "test_review_round2_postgresql.py": 1,
+    "test_review_wizard_postgresql.py": 5,
+    "test_reviewed_form_additions_postgresql.py": 5,
+    "test_reviewed_form_postgresql.py": 5,
+    "test_roster_entries_postgresql.py": 5,
+    "test_secret_requests_postgresql.py": 1,
+    "test_send_rest_after_reminder_postgresql.py": 16,
+    "test_series_in_force_postgresql.py": 4,
+    "test_settle_leader_emails_postgresql.py": 5,
+    "test_setup_backup_step_postgresql.py": 6,
     "test_setup_completion_postgresql.py": 1,
     "test_setup_final_execution_postgresql.py": 5,
-    "test_security_fanout_postgresql.py": 2,
-    "test_security_dispatch_postgresql.py": 2,
-    # #3365: the modules whose tests together took 200 s or more off their
-    # weight in the shard logs of 2026-12-13 to 17.
-    "test_census_reports_taken_back_postgresql.py": 8,
-    "test_census_taken_back_postgresql.py": 7,
-    "test_census_undo_open_changes_postgresql.py": 10,
-    "test_cleared_value_conflict_postgresql.py": 8,
-    "test_family_mail_prepare_ahead_postgresql.py": 10,
-    "test_review_round2_postgresql.py": 1,
-    "test_send_rest_after_reminder_postgresql.py": 16,
-    # #3367: the modules, with the one above, where parametrized cases that
-    # each built the same campaign became one test. These are the other
-    # tests' means in four full runs of 2026-12-17.
-    "test_campaign_comparison_postgresql.py": 6,
-    "test_card_answers_postgresql.py": 5,
-    "test_comparison_exports_postgresql.py": 8,
-    "test_family_census_postgresql.py": 1,
-    "test_leader_emails_postgresql.py": 4,
+    "test_setup_users_postgresql.py": 1,
+    "test_shifted_scan_reason_postgresql.py": 1,
+    "test_source_corpus_evidence_postgresql.py": 1,
+    "test_source_payloads_postgresql.py": 1,
+    "test_source_requests_postgresql.py": 1,
+    "test_storage_postgresql.py": 1,
+    "test_submit_failure_postgresql.py": 1,
+    "test_system_health_records_postgresql.py": 1,
+    "test_task_status_postgresql.py": 1,
+    "test_taskrun_postgresql.py": 1,
+    "test_testing_before_start_postgresql.py": 3,
+    "test_testing_exports_postgresql.py": 3,
+    "test_testing_review_actions_postgresql.py": 4,
+    "test_testing_review_streams_postgresql.py": 4,
+    "test_timeline_reviews_postgresql.py": 5,
+    "test_timeout_logging_postgresql.py": 1,
+    "test_unattributed_giving_postgresql.py": 1,
+    "test_wide_menu_logo_postgresql.py": 1,
+    "test_withdrawal_postgresql.py": 6,
 }
 
 # Database tests that restore one prepared-database snapshot (#2742). A
@@ -484,10 +663,17 @@ SNAPSHOT_AFFINITY = {
     ),
 }
 
-# Only the loaded case retains a real source lease. Do not assign the unloaded
-# case its sibling's 90-second expiry cost simply because they share a name.
+# Cases of one test function that cost very different amounts, each weighed
+# on its own (an exact case's hint wins over its function's).
 CASE_SECONDS = {
+    # Only the loaded case retains a real source lease. Do not assign the
+    # unloaded case its sibling's 90-second expiry cost simply because they
+    # share a name.
     "test_cancel_cleans_catalog_and_its_final_load_but_keeps_bound_receipts[False]": 5,
+    # Measured in #3365 at 80 s for the function; in #3334's runs the member
+    # case took 132 to 135 s and the new member case 39 to 55 s.
+    "test_the_cases_of_the_issues[member]": 134,
+    "test_the_cases_of_the_issues[new member]": 47,
 }
 
 # Every other database test's seconds. In #2739's runs the tests without a
@@ -495,9 +681,13 @@ CASE_SECONDS = {
 # had been weighted. Replayed on those runs with the refitted hints above, a
 # one-second default left the carriers, which take the last and cheapest
 # looking tests, 25 to 40% over their half share. Three, slightly high,
-# keeps them at it and puts the slowest ordinary partition 14% over the
-# mean on average across the runs, against 30% with the old hints.
-DEFAULT_SECONDS = 3
+# kept them at it and put the slowest ordinary partition 14% over the
+# mean on average across the runs, against 30% with the old hints. After
+# #3374 the tests without a hint took 2.3 s on average (median 1.4 s), and
+# with the modules above refitted around it (#3334) the rest average two.
+# The carriers no longer depend on it: their baseline parts, not their
+# database share, end last.
+DEFAULT_SECONDS = 2
 
 
 # The leading partitions that carry the CPU-heavy non-database baseline's
@@ -558,15 +748,22 @@ def job_count(count, per_job=PARTITIONS_PER_JOB):
 # A ready pull request's applied database test selection (#2844) runs in as
 # few shard jobs as it needs: each ordinary partition is planned at about
 # this many estimated seconds (``estimated_seconds``), a little under a full
-# run's share. By the hints, the 10,014 tests of 2026-12-17 take about
+# run's share. By the hints, the 10,014 tests of 2026-12-17 took about
 # 34,000 s, 1,000 s an ordinary partition of 35, whose tests really take
 # about 800 s on an ordinary runner and 1,100 on a slow one, against
-# quality_ci.SHARD_TIMEOUT's 1,800 s (#3365). The
+# quality_ci.SHARD_TIMEOUT's 1,800 s (#3365); this was 900. #3334's refit
+# brought the estimates near the real seconds: the 9,983 tests of 2026-12-18
+# weigh about 28,300 s instead of 33,900, so this fell by the same ratio. A
+# small selection (up to about 45 modules) keeps its job count; a larger one
+# can move by one job either way, as the modules were refitted unevenly and
+# its estimate is now nearer its real seconds. In random selections of 60
+# modules, 24 of 400 moved: one went from 3,372 old estimated seconds at
+# 900 a partition (three jobs) to 3,105 new ones at 750 (four). The
 # margin is for tests the selector cannot size: those main added since the
 # map (at most about 1% of the suite's seconds a day) and a new test file's
 # parametrized cases (quality_select.unknown_seconds counts each function
 # once).
-SELECTED_PARTITION_SECONDS = 900
+SELECTED_PARTITION_SECONDS = 750
 
 
 def selected_count(seconds, count, per_job=PARTITIONS_PER_JOB):
@@ -692,24 +889,32 @@ def partition(
 # showed in their part's slowest 20 at all), so they lost their hints;
 # cases that took 15 s or more gained one. #3133 refitted them by the same
 # rule from the runs named below, and added test_quality_select.py's eight
-# cases of 25 s or more, most of that file's time.
+# cases of 25 s or more, most of that file's time. #3334 refitted them by the
+# same rule (each runner's speed divided out, as for the rates below) from
+# the carrier logs of eleven full runs of 2026-12-17 and 18 (pull request
+# runs 50122505817, 50155069475, 50170183835, 50174846217, 50206536283,
+# 50222445675, 50248285981, 50283953380 and 50283975350, dispatches
+# 50197945606 and 50236742026), and added the cases of 15 s or more in files
+# without a rate: test_quality_select.py's newest real-tree case took 214 s
+# at a weight of 1/32 s, and its part was the slowest in most of those runs.
 BASELINE_CASE_SECONDS = {
-    "test_real_tree_measured_qualifying_diff_runs_only_the_carriers": 106,
+    "test_real_tree_src_change_narrows_unless_beside_the_helper": 214,
+    "test_real_tree_measured_qualifying_diff_runs_only_the_carriers": 48,
     "test_real_tree_fake_gmail_helper_keeps_every_shard_job": 58,
     "test_real_tree_help_topic_keeps_every_shard_job": 49,
-    "test_real_test_parishsoft_source_change_selects_its_database_tests": 45,
-    "test_real_suite_import_graph_traces_shared_test_helpers": 33,
+    "test_real_test_parishsoft_source_change_selects_its_database_tests": 74,
+    "test_real_suite_import_graph_traces_shared_test_helpers": 47,
     "test_real_tree_template_rule_with_a_synthetic_map": 29,
-    "test_real_database_test_modules_stay_out_of_shared_test_code": 29,
+    "test_real_database_test_modules_stay_out_of_shared_test_code": 40,
     "test_real_tree_module_rule_with_a_synthetic_map": 29,
-    "test_real_source_test_modules_stay_out_of_shared_test_code": 26,
+    "test_real_source_test_modules_stay_out_of_shared_test_code": 44,
     "test_the_scan_reads_every_kind_of_admin_text": 16,
     # #2794 stopped laying out every row of its 306-page PDF (95 s before).
     "test_annual_and_multi_year_documents_render_all_observations[3653]": 25,
-    "test_no_product_imports_another_and_shared_code_imports_neither": 20,
+    "test_no_product_imports_another_and_shared_code_imports_neither": 31,
     "test_reference_volume_preserves_latest_pledges_and_first_responses"
-    "[historical]": 13,
-    "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 12,
+    "[historical]": 21,
+    "test_reference_volume_preserves_latest_pledges_and_first_responses[current]": 18,
     "test_release_refuses_a_tree_that_needs_an_earlier_release": 16,
     "test_stewardship_python_starts_no_ssh": 16,
     "test_only_the_gateway_builds_the_put_session_and_only_the_worker_writes": 15,
@@ -725,33 +930,50 @@ BASELINE_CASE_SECONDS = {
 # out, for the files of 30 s or more at twice the default or more; the
 # upgrade script's rose with #3129 and fell when #3139 made its stand-ins
 # cheaper. A new file of slow cases, or one split off a file here, needs its
-# own entry.
+# own entry. #3334 refitted the rates off by 30% or 15 s in all and gave one
+# to every other file whose weight was off by 15 s or more, from the eleven
+# runs above (its affinity group's setup counted, in proportion to the
+# files' seconds, where it has one).
 # docs/guides/stewardship-test-efficiency.md says how to measure again.
 BASELINE_FILE_CASE_SECONDS = {
     f"tests/{name}.py": Fraction(seconds)
     for name, seconds in {
         "stewardship/test_backup": "2.2",
         "stewardship/test_browser_ci": "0.2",
+        "stewardship/test_daily_digest_content": "0.22",
+        "stewardship/test_database_gate": "0.96",
+        "stewardship/test_export_columns": "1.1",
+        "stewardship/test_family_mail_session": "0.58",
         "stewardship/test_local_branch_inventory": "6.5",
+        "stewardship/test_local_faketime": "0.45",
         "stewardship/test_local_script": "0.25",
         "stewardship/test_local_topology": "0.7",
-        "stewardship/test_ops_scripts": "1.9",
+        "stewardship/test_log_contract": "1",
+        "stewardship/test_ministry_submit_rule": "2.5",
+        "stewardship/test_offline_boundaries": "1.2",
+        "stewardship/test_ops_pid_checks": "0.06",
+        "stewardship/test_ops_scripts": "1.5",
         "stewardship/test_participation_rendering": "0.3",
         "stewardship/test_pk_admin": "0.4",
         "stewardship/test_pk_restore": "0.7",
-        "stewardship/test_quality_ci": "0.5",
-        "stewardship/test_quality_paths": "0.6",
+        "stewardship/test_quality_ci": "0.57",
+        "stewardship/test_quality_paths": "0.83",
+        "stewardship/test_quality_select": "0.08",
+        "stewardship/test_refusal_levels": "0.12",
         "stewardship/test_runtime_provisioning": "4.5",
-        "stewardship/test_runtime_retarget": "5",
+        "stewardship/test_runtime_retarget": "6.1",
+        "stewardship/test_runtime_topology": "0.51",
         "stewardship/test_source_cadence": "0.5",
-        "stewardship/test_upgrade_script": "1.4",
-        "test_ci_affected": "0.8",
+        "stewardship/test_upgrade_script": "1.1",
+        "test_ci_affected": "1",
     }.items()
 }
 # Every other baseline node: the same runs' average, with the database tests
 # it only skips (about 5 ms each) counted in. It was 1/16 s before #3133 took
-# the slow files out.
-BASELINE_DEFAULT_SECONDS = Fraction(1, 32)
+# the slow files out, and 1/32 s until #3334 measured 1/44 s: at 1/32 s the
+# files of many quick cases (the browser page files, the Admin table and help
+# guards) weighed up to twice their time.
+BASELINE_DEFAULT_SECONDS = Fraction(1, 44)
 
 # Baseline tests that share one expensive setup per process (#2801). Each
 # baseline part is its own pytest process, so a setup shared through
@@ -769,9 +991,10 @@ _BUILD = "tests/stewardship/test_build.py::"
 BASELINE_AFFINITY = {
     # repository_modules/repository_units, one cached scan of the package:
     # the first of these in a part took 34.6 to 36.5 s in all four parts of
-    # CI run 47634433843; #2794 cut the scan to about 6.3/9.1 of that.
+    # CI run 47634433843; #2794 cut the scan to about 6.3/9.1 of that. In
+    # #3334's runs the file took 34 s more than its cases' weight.
     "test_build package scan": (
-        24,
+        34,
         (
             f"{_BUILD}test_namespace_imports_name_their_submodule",
             f"{_BUILD}test_image_lock_covers_every_import_of_the_shipped_package",
@@ -781,8 +1004,9 @@ BASELINE_AFFINITY = {
         ),
     ),
     # The module-scoped package_sources fixture parses the package: 11.3 and
-    # 11.8 s of setup in the two parts of that run that showed it.
-    "task creator sources": (12, ("tests/stewardship/test_task_creators.py",)),
+    # 11.8 s of setup in the two parts of that run that showed it; the file
+    # took 25 s more than its cases' weight in #3334's runs.
+    "task creator sources": (25, ("tests/stewardship/test_task_creators.py",)),
     # test_quality_paths.reachable(), the browser tests' import closure, which
     # test_ci_affected reuses: in #2739's runs the first test in a part to
     # need it took 14 to 52 s (median 32 s), and when the two files were in
