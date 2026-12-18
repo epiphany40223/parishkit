@@ -1,11 +1,20 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Data to fix in ParishSoft" %}{% endblock %}
-{% block head %}<script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
-{% block content %}
-<h1>{% translate "Data to fix in ParishSoft" %}</h1>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-data-to-fix.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
+{% block heading %}{% translate "Data to fix in ParishSoft" %}{% endblock %}
+{% block content %}{% comment %}
+Data to fix in ParishSoft (data_to_fix_views, #1011). A converted page
+(#3072, the Parish data pages, A6 of #2420): the family look on
+admin-page.html, which draws the heading. The About panel comes first; the
+counts region follows in .data-to-fix-page, which the page sheet
+stewardship-data-to-fix.css lays out: its data line, then one family panel
+per section. The URL, view, the passive status fragment and its polling,
+the announcer, the sections a role sees and their links are as they were on
+the classic base.
+{% endcomment %}
 {% aboutpage "data-to-fix" %}<p>{% translate "Each kind of problem below is corrected in ParishSoft. Once corrected, it leaves this page after the next ParishSoft refresh." %}{% if can_refresh %} <a href="{% url 'admin:source_refresh' %}">{% translate "Refresh from ParishSoft" %}</a>{% endif %}</p>
 {% if "refused_addresses" in keys %}<p>{% translate "A refused email address can also be cleared by an Administrator, once someone has checked that the mailbox works again." %}</p>{% endif %}
 <p>{% translate "The counts update by themselves about once a minute while this page is open. Each block links the page that lists those problems. You see only the kinds of problem whose list you can open." %}</p>{% endaboutpage %}
-<p class="visually-hidden" role="status" data-live-announcer="data-to-fix"></p>
-{% include "stewardship/data-to-fix-status.html" %}
+<div class="data-to-fix-page"><p class="visually-hidden" role="status" data-live-announcer="data-to-fix"></p>
+{% include "stewardship/data-to-fix-status.html" %}</div>
 {% endblock %}

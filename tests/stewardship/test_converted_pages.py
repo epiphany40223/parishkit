@@ -227,6 +227,11 @@ CONVERTED_GROUPS = {
         # A6 slice 2, Ministries with its three tab panels, which only it
         # draws (#3072).
         "ministries.html",
+        # A6 slice 3, a Ministry request's own page and its refusal page,
+        # and Data to fix in ParishSoft (#3072).
+        "ministry-followup.html",
+        "ministry-followup-error.html",
+        "data-to-fix.html",
     ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
@@ -345,6 +350,12 @@ CONVERTED_PARTS_GROUPS = {
         # A6 slice 2: the shared tabs, drawn by converted pages alone once
         # Ministries converted, so ui-v1.css no longer draws them (#3072).
         "components/tabs.html",
+        # A6 slice 3: a Ministry request's Entered by hand toggle and its
+        # undo's note, which only its own page draws, and Data to fix's
+        # counts region, with the fragment its poll reads (#3072).
+        "roster-tick.html",
+        "components/roster-clear-note.html",
+        "data-to-fix-status.html",
     },
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
@@ -363,6 +374,8 @@ FRAGMENTS = {
     "integration-status.html": "integration-settings.html",
     "backup-status.html": "integration-settings.html",
     "refresh-schedule-check.html": "integration-settings.html",
+    # Data to fix in ParishSoft's counts region (#3072).
+    "data-to-fix-status.html": "data-to-fix.html",
 }
 # The parts Python names, so no template does: an action's answer, and a
 # System health tile's panel (system_health.Tile.panel, by the tile's key),

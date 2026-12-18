@@ -32,8 +32,10 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.actor_names import account_name, initial
 from parishkit.stewardship.accounts.admin_navigation import page_label
-from parishkit.stewardship.accounts.policy import Principal
+from parishkit.stewardship.accounts.policy import Capability, Principal, allows
+from parishkit.stewardship.accounts.user_rows import role_labels
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.leader_coverage import leader_status
 from parishkit.stewardship.reports.ministries import outcome_label
@@ -45,6 +47,7 @@ from parishkit.stewardship.reports.ministry_followup import (
 )
 from parishkit.stewardship.reports.ministry_followup_views import (
     REFUSALS,
+    _page_name,
     _refusal_error,
     count_links,
     undo_words,
@@ -60,6 +63,10 @@ from parishkit.stewardship.reports.response_metrics import ResponseScope
 from parishkit.stewardship.workflows.followup import FollowupRefusal, outcomes_for
 from parishkit.stewardship.workflows.models import STAFF_STATES
 from parishkit.stewardship.workflows.review import placement
+from parishkit.stewardship.workflows.roster import can_tick
+from parishkit.stewardship.workflows.roster import mark as roster_mark
+
+from .review_work_components import chrome
 
 CAMPAIGN, REQUEST = UUID(int=92), UUID(int=93)
 ITEM = reverse("admin:ministry_followup_item", args=[REQUEST])
@@ -142,6 +149,21 @@ GATED_REQUESTS = "/ministry-requests-gated"
 # leader sees them: only published contact details, on the list and on one
 # request's page.
 TESTING, TESTING_ITEM = "/ministry-requests-testing", "/followup-item-testing"
+# A request's page as each kind of reader sees it, with that reader's own
+# menu and session card (#3072): a live request as a Ministry leader of its
+# Ministry (the leader's page name and help line) and as Staff (the tick's
+# help line); and an accepted join, which takes the roster tick, as each
+# sees it (Staff get the tick, the leader does not).
+LEADER_ITEM, STAFF_ITEM = "/followup-item-leader", "/followup-item-staff"
+LEADER_ACCEPTED, STAFF_ACCEPTED = (
+    "/followup-accepted-leader",
+    "/followup-accepted-staff",
+)
+# A replaced request for a Ministry removed from the campaign (#3072).
+REPLACED_ITEM = "/followup-item-replaced"
+# A Member no longer in ParishSoft, for a Ministry removed from the
+# campaign: two notices next to each other in the request panel (#3072).
+GONE_REMOVED_ITEM = "/followup-gone-removed-item"
 # Batch 1 of #3196: each page as above, drawn with its Help control.
 HELP_PAGES = {
     REQUESTS: "/page-help/ministry-requests",
@@ -179,6 +201,29 @@ LONG_MINISTRY = "105-Religious Education Catechists and Aides"
 
 STAFF = Principal(UUID(int=97), frozenset({"staff"}))
 LEADS = Principal(UUID(int=98), frozenset({"ministry_leader"}), frozenset({9}))
+# Their Users-page Names, for the session card at the sidebar's foot.
+READER_NAMES = {STAFF: "Example, Sam", LEADS: "Example, Lee"}
+
+
+def reader_account(principal):
+    """The sidebar's session card for ``principal``, as the context
+    processor's ``_account`` builds it from the user's Name and roles."""
+    name = account_name(READER_NAMES[principal], "reader@example.org")
+    role = role_labels(principal.roles)[0]
+    return {"name": name, "initial": initial(name), "role": role}
+
+
+def reader_values(principal):
+    """The request page's reader-dependent context, from the same calls the
+    view makes (``ministry_followup_views._page_response``): whether the
+    reader sets the roster tick, is a leader, gets the campaign marks, and
+    the page's name. None of it is passed by hand."""
+    return dict(
+        can_tick=can_tick(principal),
+        leader=is_leader(principal),
+        campaign_marks=allows(principal, Capability.MINISTRY_FOLLOWUP),
+        page_name=_page_name(principal),
+    )
 
 
 # The sample requests' Family record, whose hub a Member name opens.
@@ -779,6 +824,8 @@ def components(context, admin):
     }
     items = {
         GONE_ITEM: values | dict(item=gone_rows[0], form=form, history=[revision]),
+        GONE_REMOVED_ITEM: values
+        | dict(item=gone_rows[0] | dict(in_campaign=False), history=[revision]),
         SET_ASIDE_ITEM: values | dict(item=past[-1], form=form, history=[revision]),
         # A request with no saved follow-up yet (#227 empty state).
         "/followup-item-new": values | dict(item=row, form=form, history=[]),
@@ -860,6 +907,13 @@ def components(context, admin):
         # A request an Edit carried forward for another Ministry (#2257).
         EDITED_ITEM: values
         | dict(item=row | dict(reviewed_ministry_name="Another Ministry"), form=form),
+        # A request the Family has since replaced, for a Ministry since
+        # removed from the campaign: two information notices (#3072).
+        REPLACED_ITEM: values
+        | dict(
+            item=past[1] | dict(open=False, in_campaign=False, latest=False),
+            history=[revision],
+        ),
         # The request page at its real address, before and after a save that
         # moved it to In progress and added an edit to its history.
         ITEM: values | dict(item=row, form=form, history=[revision], next_history=2),
@@ -983,6 +1037,32 @@ def components(context, admin):
         )
         for path, data in items.items()
     }
+    # A live request and an accepted join as a leader of its Ministry and
+    # as Staff see them, each with their own menu and session card (#3072).
+    # The accepted join is marked by the roster's own ``mark`` (no tick set
+    # yet), which makes it take the tick; who sees the tick is the view's
+    # ``can_tick``, through ``reader_values``.
+    accepted = roster_mark(dict(closed), {})
+    for path, principal, item, data in (
+        (LEADER_ITEM, LEADS, row, dict(form=form, next_history=2)),
+        (STAFF_ITEM, STAFF, row, dict(form=form, next_history=2)),
+        (LEADER_ACCEPTED, LEADS, accepted, dict(roster_key=UUID(int=104))),
+        (STAFF_ACCEPTED, STAFF, accepted, dict(roster_key=UUID(int=104))),
+    ):
+        _configuration, reader_chrome = chrome(admin, principal, {})
+        reader_chrome["account"] = reader_account(principal)
+        result[path] = (
+            "text/html",
+            render_to_string(
+                "stewardship/ministry-followup.html",
+                context
+                | {"admin_chrome": reader_chrome}
+                | values
+                | dict(item=item, history=[revision])
+                | data
+                | reader_values(principal),
+            ),
+        )
     for status in (400, 409, 503):
         result[f"/followup-error-{status}"] = (
             "text/html",

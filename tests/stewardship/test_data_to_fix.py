@@ -511,9 +511,57 @@ def test_the_counts_region_polls_the_passive_fragment():
     assert region.count('class="panel data-to-fix-section"') == 5
     # The page's own content, without the Admin layout's JavaScript-off
     # notice (which must ask for a reload once JavaScript is on).
-    content = html[html.index("<h1>") : html.index("</section></div>")]
+    content = html[html.index("<h1>") : html.rindex("</section>")]
     assert "reload" not in content.lower()
     assert "reload" not in str(data_to_fix_views.FAILED).lower()
+
+
+def test_a_section_without_its_own_words_keeps_the_region_whole():
+    """Each section's panel header and body open and close in one place,
+    outside the per-section branches (#3072), so a section key with no
+    branch of its own (one added later) still draws a whole panel, its
+    label as its heading, inside the counts region, and the region still
+    holds every section after it."""
+    from html.parser import HTMLParser
+
+    class Region(HTMLParser):
+        """Each section's data-section and how deep the live region's
+        ``<div>`` nesting is at its start; and that depth after the last."""
+
+        def __init__(self):
+            super().__init__()
+            self.depth, self.sections, self.region = 0, [], None
+
+        def handle_starttag(self, tag, attrs):
+            attrs = dict(attrs)
+            if tag == "div" and attrs.get("data-live-status") == "data-to-fix":
+                self.region = self.depth
+            if tag == "div":
+                self.depth += 1
+            if tag == "section" and "data-section" in attrs:
+                self.sections.append((attrs["data-section"], self.depth))
+
+        def handle_endtag(self, tag):
+            if tag == "div":
+                self.depth -= 1
+
+    rows = [_row("form_cannot_open", count=0)]
+    rows += [{"key": "later", "label": "Later work", "url": "/y/", "count": 0}]
+    rows += [_row("roster_changes", count=0)]
+    region = render(rows)
+    region = region[region.index("<div data-live-status") :]
+    parser = Region()
+    parser.feed(region[: region.rindex("</section>") + len("</section>")])
+    # Every section, the unknown one included, sits one level inside the
+    # region's <div>, and the region is still open after the last section.
+    assert parser.sections == [
+        ("form_cannot_open", 1),
+        ("later", 1),
+        ("roster_changes", 1),
+    ]
+    assert parser.depth == 1
+    assert '<h2 id="data-to-fix-later">Later work</h2>' in region
+    assert '<a href="/y/">Open Later work</a>' in region
 
 
 def test_the_announced_sentence_is_the_total():

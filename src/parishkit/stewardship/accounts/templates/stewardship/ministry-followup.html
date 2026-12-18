@@ -1,24 +1,40 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Follow-up request" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Follow-up request" %}</h1>{% include "stewardship/help-control.html" %}
-{% comment %}The page's help is the ministry-requests topic's section for a request's own page, which the Help control opens (#3196, batch 1: no About panel). The ParishSoft data date is data, so it stays on the page.{% endcomment %}{% if metadata.source_as_of %}<p id="followup-data">{% translate "Names come from ParishSoft data as of" %} <time datetime="{{ metadata.source_as_of|date:'c' }}" data-local-instant>{{ metadata.source_as_of|date:'c' }}</time>.</p>{% endif %}
-{# A Testing rehearsal's request says so (#3151); its form works as a live one's does. #}{% if testing %}<p class="notice notice-warning" data-testing-answers>{% include "stewardship/components/testing-answers-words.html" %}</p>
-{% endif %}{% if not mutable %}<p class="notice" id="followup-locked">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so follow-up edits are unavailable until it finishes or is cancelled; going live can take days. You can still read the requests and their history." %}</p>{% endif %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-followup.css' %}">{% endblock %}
+{% block heading %}{% translate "Follow-up request" %}{% endblock %}
+{% block data_line %}{% if metadata.source_as_of %}{% translate "Names come from ParishSoft data as of" %} <time datetime="{{ metadata.source_as_of|date:'c' }}" data-local-instant>{{ metadata.source_as_of|date:'c' }}</time>.{% endif %}{% endblock %}
+{% block content %}{% comment %}
+A Ministry request's own page (ministry_followup_views), for Staff,
+Administrators and the Ministry leaders of its Ministry. A converted page
+(#3072, the Parish data pages, A6 of #2420): the family look on
+admin-page.html, which draws the heading, the page's Help control (the
+ministry-requests topic's section for a request's own page, #3196, batch 1:
+no About panel) and the data line, the ParishSoft data date, which is data
+and so stays on the page. The rest is wrapped in .followup-page, which the
+page sheet stewardship-followup.css lays out: the request, its contact
+details, the follow-up form and the history are family panels, and every
+notice is a family notice with its icon. The URL, view, forms, POST targets,
+request keys, in-place regions, reserved lines, audit and server checks
+are as they were on the classic base.
+{% endcomment %}<div class="followup-page">
+{# A Testing rehearsal's request says so (#3151); its form works as a live one's does. #}{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}
+{% if not mutable %}<p class="notice notice-warning" id="followup-locked"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "Other campaign work (a restore review, or a cleanup, purge or go-live step) is under way, so follow-up edits are unavailable until it finishes or is cancelled; going live can take days. You can still read the requests and their history." %}</span></p>{% endif %}
 <div id="followup-item" data-in-place-region>
-<h2>{% if item.member_name %}{{ item.member_name }}{% else %}{{ item.member_label }}{% endif %} — {{ item.ministry_name }}</h2>
-{% if item.source_mark %}<p class="notice" id="followup-not-in-source">{{ item.source_mark.0 }}: {{ item.source_mark.1 }}. {% translate "There is nothing to record for this request, and Ministry leaders don't see it. If ParishSoft lists the Member in this Family again, the request comes back as it was." %}</p>{% endif %}
-{% if item.set_aside %}<p class="notice" id="followup-set-aside">{% translate "This New Member is Ignored in Census changes, so this request is set aside with them and nobody can decide it. If Staff undo the Ignore, the request comes back as it was." %}</p>{% endif %}
-{% if item.in_campaign is False %}<p class="notice">{% translate "Removed from this campaign" %}. {% translate "An Administrator removed this Ministry from the campaign after this request was made. The request stays here until you close it." %}</p>{% endif %}
+<section class="panel followup-request" aria-labelledby="followup-request-heading"><div class="panel-header"><h2 id="followup-request-heading">{% if item.member_name %}{{ item.member_name }}{% else %}{{ item.member_label }}{% endif %} — {{ item.ministry_name }}</h2></div>
+<div class="panel-body">
+{% if item.source_mark %}<p class="notice notice-info" id="followup-not-in-source"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{{ item.source_mark.0 }}: {{ item.source_mark.1 }}. {% translate "There is nothing to record for this request, and Ministry leaders don't see it. If ParishSoft lists the Member in this Family again, the request comes back as it was." %}</span></p>{% endif %}
+{% if item.set_aside %}<p class="notice notice-info" id="followup-set-aside"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "This New Member is Ignored in Census changes, so this request is set aside with them and nobody can decide it. If Staff undo the Ignore, the request comes back as it was." %}</span></p>{% endif %}
+{% if item.in_campaign is False %}<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Removed from this campaign" %}. {% translate "An Administrator removed this Ministry from the campaign after this request was made. The request stays here until you close it." %}</span></p>{% endif %}
 <p>{% if item.parish_added %}{% if item.action == 'join' %}{% translate "Added by the parish: join" %}{% else %}{% translate "Added by the parish: leave" %}{% endif %}{% elif item.action == 'join' %}{% translate "Asked to join" %}{% else %}{% translate "Asked to leave" %}{% if item.cannot_serve %} ({% translate "cannot participate in any Ministries (physical limitations)" %}){% endif %}{% endif %}; {% translate "submitted" %} <time datetime="{{ item.submitted_at|date:'c' }}" data-local-instant>{{ item.submitted_at|date:'c' }}</time></p>
 <p>{% translate "Contact status:" %} {{ item.state_label }}{% if item.outcome_label %} — {{ item.outcome_label }}{% endif %}</p>
 {% if item.source_resolved %}<p>{% translate "Done automatically: the current ParishSoft roster already shows this change." %}</p>{% endif %}
 {# An Edit's Ministry: the decision as "Accepted" with the shared Edited chip (#2257), never "(edited)" text. #}{% if item.reviewed_ministry_name %}<p>{% translate "Accepted" %}<span class="visually-hidden">,</span> {% include "stewardship/components/edited-chip.html" %} {% blocktranslate with name=item.reviewed_ministry_name %}into {{ name }}: the reviewer carried this request forward for {{ name }} in place of the Ministry the Family chose.{% endblocktranslate %}</p>{% endif %}
 {% if item.roster_eligible and can_tick %}<div id="followup-roster">{% include "stewardship/roster-tick.html" with row=item %}</div>{% endif %}
-{% if not item.latest and not item.set_aside %}<p class="notice">{% translate "The Family has since replaced or withdrawn this request. It is shown for history only." %}</p>{% endif %}
-{# The Member's contact details (#1157), so the reader knows which Member a shared name means and how to reach them. The view reads them through the Ministry report's scoped SQL: a Ministry leader gets the requesting Member's own values on a standing live request (#1591; never on a Testing one, #3151), otherwise only values the Member allows to be shared (Not published otherwise). #}
-<section id="followup-contact" aria-labelledby="followup-contact-heading"><h2 id="followup-contact-heading">{% translate "Contact details" %}</h2>
-{% if testing and leader %}{% include "stewardship/components/testing-contacts.html" %}{% endif %}{% if contact %}{% if contact.proposed %}<p>{% translate "The Family added this Member on the form, so they are not in ParishSoft yet: these are the details the Family entered." %}</p>{% endif %}
+{% if not item.latest and not item.set_aside %}<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "The Family has since replaced or withdrawn this request. It is shown for history only." %}</span></p>{% endif %}
+</div></section>
+{# The Member's contact details (#1157), so the reader knows which Member a shared name means and how to reach them. The view reads them through the Ministry report's scoped SQL: a Ministry leader gets the requesting Member's own values on a standing live request (#1591; never on a Testing one, #3151), otherwise only values the Member allows to be shared (Not published otherwise). Each term and its value side by side, one pair to a row. #}
+<section id="followup-contact" class="panel" aria-labelledby="followup-contact-heading"><div class="panel-header"><h2 id="followup-contact-heading">{% translate "Contact details" %}</h2></div>
+<div class="panel-body">{% if testing and leader %}{% include "stewardship/components/testing-contacts.html" %}{% endif %}{% if contact %}{% if contact.proposed %}<p>{% translate "The Family added this Member on the form, so they are not in ParishSoft yet: these are the details the Family entered." %}</p>{% endif %}
 {# Email and phones through the shared contact component (#2398), as Ministry requests' Member cell and Review one at a time draw them: mail and call links, phones labelled by kind. A Member whose details were read and hold neither gets the component's one muted "No email or phone given" line above the list, in place of its Email and Phones entries (#2414); details not read keep their Unavailable entries. #}{% translate "Unavailable" as unavailable %}{% if not contact|contact_none_given %}<dl><dt>{% translate "Email" %}</dt><dd>{% include "stewardship/components/member-contact.html" with contact=contact contact_part="emails" contact_blank=unavailable %}</dd>
 <dt>{% translate "Phones" %}</dt><dd>{% include "stewardship/components/member-contact.html" with contact=contact contact_part="phones" contact_blank=unavailable %}</dd>
 {% else %}<p>{% include "stewardship/components/member-contact.html" with contact=contact %}</p><dl>{% endif %}
@@ -26,11 +42,13 @@
 <dt>{% translate "Gender" %}</dt><dd>{{ contact.gender|default:_("Unavailable") }}</dd>
 <dt>{% translate "Age" %}</dt><dd>{% if contact.age is not None %}{{ contact.age|number }} ({% translate "as of" %} {{ contact.report_date|parish_date }}){% else %}{% translate "Unavailable" %}{% endif %}</dd>
 {% else %}<dt>{% translate "Current Ministry role" %}</dt><dd>{{ contact.current_role|default:_("Unavailable") }}</dd>{% endif %}</dl>
-{% else %}<p>{% translate "No contact details are available for this request." %}</p>{% endif %}</section>
+{% else %}<p>{% translate "No contact details are available for this request." %}</p>{% endif %}</div></section>
 {% if item.open and not item.source_mark and not item.set_aside %}
-<form id="followup-form" method="post" action="{% url 'admin:ministry_followup_update' item.id %}#followup-item" data-require-complete data-in-place="followup-save" data-in-place-message="{% translate 'Follow-up saved.' %}">{% csrf_token %}
+{# The form is one family panel: its two fieldsets in the body, the second after a rule, and its buttons with their help lines in the footer. #}
+<form id="followup-form" class="panel" method="post" action="{% url 'admin:ministry_followup_update' item.id %}#followup-item" data-require-complete data-in-place="followup-save" data-in-place-message="{% translate 'Follow-up saved.' %}">{% csrf_token %}
 <input type="hidden" name="expected_version" value="{{ form.expected_version }}"><input type="hidden" name="request_key" value="{{ request_key }}">
 <input type="hidden" name="queue" value="{{ queue_token }}"><input type="hidden" name="next" value="{{ next_id|default:'' }}">
+<div class="panel-body">
 {# Compact layout (#1014): short fields share a .field-row on desktop and stack at phone width. Fields that do not apply stay in place, greyed and not sent (data-enabled-when, keeping what they show, as #959 does), with the reason in a tip, so a choice never moves the fields after it (no layout shift); a server error under a field keeps its line (field-error-line) after it clears. #}
 <fieldset{% if not mutable %} disabled{% endif %}><legend>{% translate "Follow-up" %}</legend>
 <p class="help" id="followup-state-help">{% if can_tick %}{% translate "Recording a request as done here does not change the ParishSoft roster; enter the change in ParishSoft by hand." %}{% else %}{% translate "Recording a request as done here does not change the ParishSoft roster; Staff enter roster changes in ParishSoft." %}{% endif %}</p>
@@ -52,15 +70,18 @@
 <div class="field-error-line"><span class="field-error-size" aria-hidden="true">{{ future_message }}</span>{% if 'contact_date' in field_error.fields or 'contact_time' in field_error.fields %}<ul class="errorlist" id="contact-error" data-source="{{ field_error.code }}"><li>{{ field_error.message }}</li></ul>{% else %}<ul class="errorlist" id="contact-error" hidden><li></li></ul>{% endif %}</div>
 <div><label for="contact-notes">{% translate "What happened" %}</label><textarea id="contact-notes" name="contact_notes" maxlength="2000" rows="2" class="compact" data-enabled-when="contact_channel!=">{{ form.contact_notes }}</textarea></div>
 </fieldset>
+</div>
+<div class="panel-footer followup-save">
 <div class="actions">{% button type="submit" id="followup-save" name="then" value="save" aria-describedby=mutable|yesno:"followup-save-hint,followup-save-hint followup-locked" enabled=mutable %}{% translate "Save follow-up" %}{% endbutton %}
 {# Save and next answers with the next request's page, which replaces this panel in place (data-in-place-moves, #534). The two branches differ only in that attribute (the button tag takes no conditional attribute name). #}
 {% translate 'Follow-up saved.' as saved_message %}{% if next_id %}{% button type="submit" id="followup-save-next" variant="secondary" name="then" value="next" data-in-place-moves data-in-place-message=saved_message aria-describedby=mutable|yesno:"followup-save-hint followup-next-help,followup-save-hint followup-next-help followup-locked" enabled=mutable %}{% translate "Save and next" %}{% endbutton %}{% else %}{% button type="submit" id="followup-save-next" variant="secondary" name="then" value="next" data-in-place-native data-in-place-message=saved_message aria-describedby=mutable|yesno:"followup-save-hint followup-next-help,followup-save-hint followup-next-help followup-locked" enabled=mutable %}{% translate "Save and next" %}{% endbutton %}{% endif %}</div>
 <p class="help" id="followup-next-help">{% if next_id %}{% blocktranslate with page=page_name %}Save and next saves this request and opens the next request to review in your {{ page }} list.{% endblocktranslate %}{% else %}{% blocktranslate with page=page_name %}No requests to review follow this one in your {{ page }} list, so Save and next saves it and returns to the list.{% endblocktranslate %}{% endif %}</p>
-<p class="help" id="followup-save-hint" data-complete-hint hidden></p></form>
-{% else %}{% if not item.open and not item.set_aside %}<p>{% blocktranslate with page=page_name %}This request is decided. To change the decision, choose its filled icon on {{ page }}.{% endblocktranslate %}</p>{% endif %}{% if item.notes %}<div>{{ item.notes|linebreaksbr }}</div>{% endif %}{% endif %}
-{# The history pages in place by itself (data-in-place-only), so it never replaces the form above or what the reader has typed; a Save still refreshes the whole panel (#519). #}
-<div id="followup-history" data-in-place-region>
-<h2>{% translate "Follow-up history" %}</h2>
+<p class="help" id="followup-save-hint" data-complete-hint hidden></p></div></form>
+{% elif not item.open and not item.set_aside or item.notes %}<div class="panel followup-decided">{% if not item.open and not item.set_aside %}<p>{% blocktranslate with page=page_name %}This request is decided. To change the decision, choose its filled icon on {{ page }}.{% endblocktranslate %}</p>{% endif %}{% if item.notes %}<div>{{ item.notes|linebreaksbr }}</div>{% endif %}</div>{% endif %}
+{# The history pages in place by itself (data-in-place-only), so it never replaces the form above or what the reader has typed; a Save still refreshes the whole panel (#519). Each edit is a block of the panel's body, one after another. #}
+<div id="followup-history" data-in-place-region class="panel">
+<div class="panel-header"><h2>{% translate "Follow-up history" %}</h2></div>
+<div class="panel-body">
 {% for revision in history %}<section aria-label="{% translate 'Follow-up edit' %} {{ forloop.counter }}">
 <h3>{% actor_link revision.actor_label %} — <time datetime="{{ revision.created_at|date:'c' }}" data-local-instant>{{ revision.created_at|date:'c' }}</time></h3>
 <p>{{ revision.state_label }}{% if revision.outcome_label %} — {{ revision.outcome_label }}{% endif %}{% if revision.assignee_label %}; {% translate "assigned to" %} {% actor_link revision.assignee_label %}{% endif %}{% if revision.bulk %} {% translate "(bulk)" %}<span class="visually-hidden">{% blocktranslate with page=page_name %}: recorded for several requests at once on {{ page }}{% endblocktranslate %}</span>{% endif %}</p>
@@ -69,7 +90,8 @@
 <div>{{ revision.notes|linebreaksbr }}</div></section>
 {% empty %}<p>{% if previous_history %}{% translate "No follow-up edits on this page of the history. Use Newer history to see the rest." %}{% else %}{% translate "No follow-up edits yet. Each follow-up you save, with Save follow-up or Save and next, is listed here." %}{% endif %}</p>{% endfor %}
 <nav aria-label="{% translate 'Follow-up history pages' %}">{% if previous_history %}<a href="{% url 'admin:ministry_followup_item' item.id %}?page={{ previous_history }}{% if queue_token %}&amp;queue={{ queue_token }}{% endif %}#followup-history" data-in-place="history-newer" data-in-place-fallback="history-older" data-in-place-only data-in-place-message="{% translate 'Newer history shown.' %}">{% translate "Newer history" %}</a>{% endif %} {% if next_history %}<a href="{% url 'admin:ministry_followup_item' item.id %}?page={{ next_history }}{% if queue_token %}&amp;queue={{ queue_token }}{% endif %}#followup-history" data-in-place="history-older" data-in-place-fallback="history-newer" data-in-place-only data-in-place-message="{% translate 'Older history shown.' %}">{% translate "Older history" %}</a>{% endif %}</nav>
-</div>
+</div></div>
 </div>
 <p><a href="{% url 'admin:ministry_report' %}{% if queue_token %}?queue={{ queue_token }}{% endif %}">{% blocktranslate with page=page_name %}Return to {{ page }}{% endblocktranslate %}</a></p>
+</div>
 {% endblock %}
