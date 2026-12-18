@@ -152,9 +152,11 @@ sign-in link steps. Rejected there: a
 collapsed "Having trouble signing in?" disclosure, which is still extra text
 when the refusal page already reaches anyone who fails to sign in. The
 guidance's wording is kept in one place in code
-(`accounts/google_account_help.py`), so the [Users page](#users-table) and a
-later leader email ([#1592](https://github.com/epiphany40223/parishkit/issues/1592))
-repeat it rather than restate it. The
+(`accounts/google_account_help.py`), so the leader email
+([#1592](https://github.com/epiphany40223/parishkit/issues/1592)) repeats
+it rather than restating it, and a test checks that the
+[Users page](#users-table)'s help topic repeats which address to use word
+for word. The
 [leader sign-in guide](../../../guides/stewardship-leader-sign-in.md) is the
 same help for an Administrator to send to leaders.
 
@@ -499,13 +501,16 @@ Acknowledgment checkboxes and incomplete forms hold their submit buttons as the
 Field errors and live checks follow the
 [field error conventions](../ui-conventions/spec.md#field-errors-and-live-checks).
 
-The mail schedule pages start with a short guide (in the About panel): what
+The mail schedule pages' Help control opens the `mail-schedules` help topic
+([#3196](https://github.com/epiphany40223/parishkit/issues/3196)): what
 each mail type is, that exactly one initial invitation is required before
-go-live, that reminders are optional, that Administrator report emails are on
-[Report emails](../report-emails/spec.md#report-emails-page), that submission
-receipts and critical alerts are sent automatically and never scheduled, the time zone send times are entered in
-(this computer's on every schedule page; see [time
-entry](../ui-conventions/spec.md#time-entry)), and the current campaign dates. Wherever a schedule is
+go-live, that reminders are optional, that submission
+receipts and critical alerts are sent automatically and never scheduled, and
+the time zone send times are entered in (this computer's on every schedule
+page; see [time entry](../ui-conventions/spec.md#time-entry)). The list
+names [Report emails](../report-emails/spec.md#report-emails-page) for
+Administrator report emails, and each page shows the current campaign
+dates. Wherever a schedule is
 edited (the date-change review and the
 New and Edit scheduled email pages below), its fields show only those its mail
 type uses (initial invitation and reminder: date, time and email) and offer
@@ -4861,7 +4866,7 @@ every campaign state. There is no second, read-only copy of the settings.
 
 The regular **Dates and mail schedules** page
 ([#878](https://github.com/epiphany40223/parishkit/issues/878)) is a list. Under
-its heading, About panel and campaign name, one line gives the campaign dates
+its heading, Help control and campaign name, one line gives the campaign dates
 (with a link to change them in Campaign settings while they may still change).
 There is no separate campaign window panel. Every editor this page opens
 follows the shared [schedules](../ui-conventions/spec.md#schedules) rules.
@@ -5800,7 +5805,7 @@ snapshot from what the server already records.
   [backups panel](#backups-panel) reads), from when it started to when it
   completed, whether scheduled or requested. The backup schedule is a cron
   entry on the server that the application cannot read, so a backup still
-  to come is never drawn; the About text says so.
+  to come is never drawn; the `campaign-calendar` help topic says so.
 - **Go-live started** and **Production activated** are the campaign's
   [go-live](#go-live-page) milestones: for each Production activation, when its
   go-live began and when Production was activated.
@@ -10126,11 +10131,12 @@ for their address. With none it says "Every Ministry leader has signed
 in.", so the line is always there, keeps one height in every form (a narrow
 screen reserves two lines for the count that may wrap), and a redraw
 moves nothing below it. It is counted from the rows the
-page already reads, adding no query. The About panel says users
-sign in with a Google Account for their address and repeats the
-[Google Account guidance](#login-and-denial-behavior) word for word, so an
-Administrator can pass it on (in the local laptop environment, only while
-it offers Google sign-in beside its test sign-in links).
+page already reads, adding no query. The `users` help topic, which the
+page's Help control opens, says users sign in with a Google Account for
+their address and repeats the
+[Google Account guidance](#login-and-denial-behavior) (which address to
+use word for word), so an Administrator can pass it on (the page's About panel did until
+[#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 
 Each row is one line. An email or Name is shown whole while the table has
 room for it, and is otherwise cut short with an ellipsis; the full value
@@ -10590,7 +10596,7 @@ place, and the other tabs'
 Import never changes an existing user, never grants more than Ministry
 leader, and so raises no security alert; the last-Administrator guard is
 unaffected. Each imported Name stays editable on that user's Edit page.
-Import itself sends nothing to the leaders; the About panel's
+Import itself sends nothing to the leaders; the `users` help topic's
 [Google Account guidance](#login-and-denial-behavior) is what to pass on to
 a leader whose address has no Google Account (#1593).
 

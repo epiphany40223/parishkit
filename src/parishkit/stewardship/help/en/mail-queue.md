@@ -76,4 +76,4 @@ that can go now comes first.
 
 - [During the campaign: watch the mail go out](help:during-the-campaign#mail)
 - [How campaign mail works](help:how-campaign-mail-works)
-- [Does a mail page keep me signed in?](help:questions#signed-in)
+- [Does watching a page keep me signed in?](help:questions#signed-in)

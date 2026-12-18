@@ -330,7 +330,6 @@ NOT_ADMIN_HELP = (
     # Shared parts that template tags and form widgets draw on many pages.
     "components/clamped-value.html",
     "components/export-actions.html",
-    "components/google-account-help.html",
     "components/menu-link.html",
     "components/table-actions.html",
     "table-sort-*.html",

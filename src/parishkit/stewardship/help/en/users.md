@@ -2,7 +2,7 @@
 title: Users
 audience: it
 summary: Add, change and delete who may sign in, import and email Ministry leaders, and read a user's timeline.
-pages: [users, user_new, user_edit, user_delete, user_leader_import, user_leader_emails, user_timeline]
+pages: [users, user_new#change, user_edit#change, user_delete, user_leader_import, user_leader_emails, user_timeline#timeline]
 roles: [administrator]
 phase: any
 ---
@@ -23,7 +23,9 @@ pledge, its code and Open form, and the Pledges review work. Other Staff see
 campaign totals only. Administrators always have it; Ministry leaders can't.
 
 The page has three tabs, each with its count: Users, Leaders to add and
-Email leaders.
+Email leaders. On the Users tab, **Last successful sign-in** is the latest
+sign-in that was allowed and opened a session; a refused attempt doesn't
+count. Times are in your computer's time zone.
 
 ## Add or change a user {#change}
 
@@ -32,7 +34,8 @@ Email leaders.
    are suggested for the Name. Choose the role, and for Staff whether they
    **Can see individual Family pledges**.
 3. Choose **Add the user**, or **Save** on Edit user, check the change and
-   choose **Apply**. Nothing takes effect until the status says Applied.
+   choose **Apply**. Nothing takes effect until the status says Applied, and
+   you then return to Users.
 
 Making someone an Administrator tells every other Administrator. Your own
 user, and the only Administrator, must stay an Administrator. To change an
@@ -58,11 +61,20 @@ offers to email them how to sign in, or says why it can't now. **Not now**
 skips the email, and **Email them now**, beside the import's status line,
 offers it again.
 
+Many leaders' addresses have no Google Account yet. The email tells each
+leader, in words you can pass on yourself: "Sign in with the email address
+the parish gave access to. It doesn't have to be a Gmail address, but it
+needs a Google Account."
+
+If they still can't sign in, the email tells them to ask whoever manages
+access to this portal, so tell them who that is.
+
 ## Email Ministry leaders {#email}
 
 The Email leaders tab sends each chosen Ministry leader user one email: that they can sign in, with which address, and how many requests are open in
 each Ministry they lead. It names no parishioner. Tick leaders, choose **Email
-selected** and apply the review. Nothing is ever sent automatically.
+selected** and apply the review. Nothing is ever sent automatically, on
+import or on a schedule.
 
 In [Testing mode](help:glossary#testing-mode) the counts are of the requests
 in the current Testing rehearsal, and every email goes only to the
@@ -81,15 +93,37 @@ have never signed in; their **Last successful sign-in** reads Never.
 
 Select a user's email address to open their Timeline: their sign-ins and
 sign-outs, Admin actions, role changes and every email sent to the address,
-newest first. Pages they opened are listed only when **Kind** is Pages viewed.
-**Kind**, **From** and **Through** narrow the lines; the summary covers
-everything.
+newest first; select the When heading to reverse the order. Times are in
+your computer's time zone.
+
+Pages they opened are listed only when **Kind** is Pages viewed, so they don't
+crowd out the rest. **Kind**, **From** and **Through** narrow the lines; the
+summary covers everything.
+
+Admin actions and pages viewed use the System logs' wording, shortened to
+what the person did. When an Administrator signs out someone else's session,
+it is the Administrator's action; the other person's timeline shows their
+session ending. A role change shows when the change that made it was applied.
 
 Sign-ins, actions and emails follow the address, so a user deleted and added
-again shows the earlier ones too. Delivered means the mail service accepted
-the email, not that it reached the inbox. When the address is on a ParishSoft
-Family's or Member's contact record, that Family's summary and form activity
-are shown too.
+again shows the earlier ones too. An email is listed when it was meant for
+this address; a Testing email went to the Testing recipient instead.
+[Delivered](help:glossary#delivered) means the mail service accepted it, not
+that it reached the inbox.
 
-**See sign-in activity in System logs** opens the sign-in activity in [System
-logs](page:logs).
+When the address is on a ParishSoft Family's or Member's contact record, that
+Family's Timeline summary is shown below the user's, and its emails,
+sign-ins, form steps and submissions are listed with the Family's name. A
+Family email that also went to this address is listed once, as the Family's.
+
+On the Users tab, **See sign-in activity in System logs** opens everyone's
+sign-in activity in [System logs](page:logs); on a timeline, **See this
+user's entries in System logs** opens just this user's. A user with more than
+one recorded Google account has one such link per account instead, named
+System logs of account 1, 2 and so on.
+
+## Related {#related}
+
+- [How Stewardship works: who uses this portal](help:getting-started#who)
+- [Before the campaign: add the people who use the portal](help:before-the-campaign#people)
+- [Signed-in sessions](help:signed-in-sessions)

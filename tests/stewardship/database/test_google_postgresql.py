@@ -219,7 +219,7 @@ def test_a_refused_account_is_told_its_verified_address(auth_service, google):
     assert "<h1>No access with this account</h1>" in body
     assert NO_ACCESS.format("outsider@example.net") in body
     assert "Need access? Ask the parish staff member" in body
-    assert "data-google-account-help" not in body
+    assert "Sign in with the email address the parish gave access to" not in body
     assert "Sign-in is unavailable" not in body
     assert '<a href="/">Family campaign portal</a>' in body
     assert "outsider" not in str(response.cookies)

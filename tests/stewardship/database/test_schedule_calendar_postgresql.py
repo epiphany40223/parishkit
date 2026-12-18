@@ -741,8 +741,9 @@ def test_the_calendar_reads_refreshes_backups_and_milestones_changing_nothing(
         r'<li data-calendar-send data-label="Reminder 1".*?</li>', page
     )[0]
     assert "<span data-calendar-note>Sent during a backup</span>" in reminder_item
-    # The table stays sends only, and the About text says where they come from.
+    # The table stays sends only; the page's Help, the campaign-calendar
+    # topic since its About panel went (#3196), says where they come from.
     table = page.split('id="calendar-sends-caption"', 1)[1]
     assert "Backup" not in table and "ParishSoft refresh" not in table
-    assert "The backup schedule is set on the server" in page
+    assert 'data-help-toggle="/admin/help/campaign-calendar/"' in page
     assert ConfigurationChangeRequest.objects.count() == before

@@ -43,16 +43,15 @@ and for the only Administrator, with the reason in the line under the roles,
 which is always there (#563); the server refuses that change anyway. The recorded Google identities of the address each get a
 Sign-in activity button (#953), posting the identity, never in an address.
 A converted page (#3073, A7 of #2420): the family look on admin-page.html,
-which draws the heading. The About panel comes first; the rest is wrapped in
-.users-page, laid out by the page sheet stewardship-users.css. The form is
+which draws the heading and its Help control, which opens the users topic
+at its "Add or change a user" section (#3196: no About panel). The page is
+wrapped in .users-page, laid out by the page sheet stewardship-users.css. The form is
 a family panel, its fields in the body and its buttons with their reserved
 lines in the footer; the disabled-account line is a family danger notice
 and Sign-in activity a family panel. The fields keep their classic markup,
 which ui-v1.js and users-v2.js read; the review dialog and its outcome line
 are the shared partials', drawn by stewardship-parts.css.
 {% endcomment %}
-{% aboutpage "user-entry" %}<p>{% translate "A user is one email address with a Name and one role. The person signs in with the account of that address. The Name is a label for this portal; it is not tied to a ParishSoft Member." %}</p>
-<p>{% if new %}{% translate "Nothing takes effect until you confirm the new user and the status says Applied. Then you return to Users. Making someone an Administrator also tells every other Administrator." %}{% else %}{% translate "Save asks you to confirm each change, from its old value to its new one; nothing takes effect until you apply it and the status says Applied. Then you return to Users. Making someone an Administrator also tells every other Administrator." %}{% endif %}</p>{% endaboutpage %}
 <div class="users-page">
 <form method="post" action="{{ post_url }}" class="panel user-entry" id="user-entry-form" data-review-open="user-review" data-require-complete{% if not new %} data-require-change="base_digest"{% endif %}{% if new %} data-user-entry data-names-url="{{ names_url }}" data-names-none="{% translate 'No ParishSoft Member lists this address.' %}" data-names-found="{% translate 'Suggested from ParishSoft: {names}' %}" data-names-waiting="{% translate 'Looking up ParishSoft names for this address…' %}" data-names-failed="{% translate "Couldn't look up ParishSoft names. Enter the Name yourself." %}"{% endif %}>{% csrf_token %}<input type="hidden" name="action" value="preview"><input type="hidden" name="base_digest" value="{{ base_digest }}">
 <div class="panel-body">{{ form.non_field_errors }}

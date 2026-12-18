@@ -16,6 +16,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts import signed_in_views as views
 from parishkit.stewardship.accounts.signed_in_sessions import SORTING
+from parishkit.stewardship.help import rendering
 
 NOW = datetime(2026, 10, 11, 15, tzinfo=UTC)
 PAGE = reverse("admin:signed_in_sessions")
@@ -27,6 +28,8 @@ STAFF = UUID(int=903)
 # ended: the redirect's page carries the hidden announcement (#953).
 SORTED = PAGE + "?sort=user"
 ALREADY_ENDED = SORTED + "&outcome=already_ended"
+# #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/signed-in-sessions"
 POSTS = {PAGE: (303, SIGNED_OUT, ""), SORTED: (303, ALREADY_ENDED, "")}
 
 
@@ -79,6 +82,8 @@ def components(context, admin):
                 "text/html",
                 _page(context, admin, token),
             )
+    helped = admin | {"page_help": rendering.topic_url("signed-in-sessions")}
+    responses[HELP_PAGE] = ("text/html", _page(context, helped, SORTING.default))
     # The already-ended answer: the session is gone from the list, and the
     # page says it had already ended.
     responses[ALREADY_ENDED] = (

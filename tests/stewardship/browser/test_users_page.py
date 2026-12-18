@@ -17,12 +17,16 @@ from urllib.parse import parse_qs
 
 import pytest
 
+from parishkit.stewardship.accounts import google_account_help
+
 from .test_components import axe_violations
+from .test_page_help import serve_topics
 from .user_components import (
     EDIT,
     EDIT_ONLY,
     EDIT_OWN,
     EDIT_PLEDGES,
+    HELP_LIST,
     LEADERS_TAB,
     LEADERS_WIDE,
     LIST,
@@ -571,8 +575,9 @@ def test_google_account_guidance_shows_where_sign_in_fails(page, component_origi
     a different address needs a Google Account, in its own wording rather
     than the shared guidance; the Admin sign-in page (#2115) and the other
     refusals show neither. On Users, the line under the table counts the
-    Ministry leader who never signed in, and the About panel shows the
-    guidance (#1593) for the Administrator to pass on.
+    Ministry leader who never signed in, and the page's Help shows the
+    guidance (#1593) for the Administrator to pass on, in the users topic
+    (#3196).
     """
     page.goto(component_origin + "/denied-admin")
     heading = page.get_by_role("heading", level=1)
@@ -590,7 +595,8 @@ def test_google_account_guidance_shows_where_sign_in_fails(page, component_origi
         "/denied-admin-limited",
     ):
         page.goto(component_origin + path)
-        assert page.locator("[data-google-account-help]").count() == 0, path
+        guidance = page.get_by_text("Sign in with the email address the parish")
+        assert guidance.count() == 0, path
     page.set_viewport_size({"width": 320, "height": 900})
     page.goto(component_origin + LIST)
     line = page.locator("#users-never-signed-in")
@@ -607,9 +613,11 @@ def test_google_account_guidance_shows_where_sign_in_fails(page, component_origi
         heights.add(line.bounding_box()["height"])
     assert len(heights) == 1, heights
     page.set_viewport_size({"width": 1280, "height": 900})
-    about = page.locator("details[data-about-page]")
-    about.locator("summary").click()
-    visible(about.locator("[data-google-account-help]"))
+    serve_topics(page, [])
+    page.goto(component_origin + HELP_LIST)
+    page.locator("[data-help-toggle]").click()
+    panel = page.get_by_role("complementary", name="Help")
+    visible(panel.get_by_text(str(google_account_help.WHICH_ADDRESS)))
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

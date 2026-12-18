@@ -18,7 +18,9 @@ from django.test import RequestFactory
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import signed_in_views as views
+from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.signed_in_sessions import SORTING
+from parishkit.stewardship.help import rendering
 
 NOW = datetime(2026, 10, 11, 12, tzinfo=UTC)
 PAGE = "/admin/users/sessions/"
@@ -196,8 +198,11 @@ def test_only_the_already_ended_page_carries_the_announcement(page):
     )
 
 
-def test_the_help_links_the_pages_it_names(page):
-    """Users and System logs, named in the help, are links (rule 6, #521)."""
-    _, html = page()
-    assert f'<a href="{reverse("admin:users")}">Users</a> page' in html
-    assert f'<a href="{reverse("admin:logs")}">System logs</a> under' in html
+def test_the_help_links_the_pages_it_names():
+    """Users and System logs, named in the help, are links (rule 6, #521):
+    in the signed-in-sessions topic, the page's Help since its About panel
+    went (#3196)."""
+    reader = Principal(UUID(int=1), frozenset({"administrator"}))
+    html = rendering.topic_html("signed-in-sessions", reader)
+    assert f'<a href="{reverse("admin:users")}">Users</a>' in html
+    assert f'<a href="{reverse("admin:logs")}">System logs</a>' in html

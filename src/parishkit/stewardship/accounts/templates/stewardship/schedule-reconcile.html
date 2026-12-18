@@ -48,9 +48,10 @@ time zone is a setting; neither is converted. Each send date's window check
 (#1787) reads the campaign window fields here, so a send date is judged
 against the dates and zone being proposed, and a saved schedule they leave
 outside has its editor opened with the date refused.
+The heading's Help control opens the mail-schedules topic (the page is
+Dates and mail schedules' own address), whose "Change the campaign dates"
+section explains this review (#3196: no About panel).
 {% endcomment %}
-{% aboutpage "schedules" %}{% include 'stewardship/schedule-guide.html' with window_text=schedules.window_text %}
-<p>{% translate "Review changes shows what would change and the work it affects; nothing takes effect until you choose Apply and it says Applied." %}</p>{% endaboutpage %}
 <div class="schedule-page">
 <div id="schedule-dates" data-in-place-region>
 {% if window.proposed %}<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "The proposed dates below have not been saved. Resolve the schedules and review the complete change before applying it." %}</p></div></div>{% endif %}

@@ -165,8 +165,9 @@ def test_the_own_row_note_counts_every_page(auth_service, google):
 def test_the_page_counts_leaders_who_never_signed_in(auth_service, google):
     """The line under the table counts Ministry leaders never signed in (#1593).
 
-    Staff without a sign-in are not counted; the About panel carries the
-    shared Google Account guidance for the Administrator to pass on.
+    Staff without a sign-in are not counted; the page's Help opens the users
+    topic, which carries the shared Google Account guidance for the
+    Administrator to pass on (its About panel did until #3196).
     """
     add_rules(
         auth_service.store,
@@ -182,7 +183,7 @@ def test_the_page_counts_leaders_who_never_signed_in(auth_service, google):
         '<p class="help" id="users-never-signed-in">'
         "2 Ministry leaders have never signed in.</p>"
     ) in body
-    assert body.count("data-google-account-help") == 1
+    assert 'data-help-toggle="/admin/help/users/"' in body
 
 
 @pytest.mark.parametrize("role", ["staff", "ministry_leader"])

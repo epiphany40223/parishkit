@@ -15,26 +15,14 @@ them lists. Each tab's own dialog, forms and status line are in its panel,
 outside its table's region where a redraw must keep them, so an import and
 the email that follows it never need another tab. live-status-v1.js watches
 the leaders' notice while they cannot be read.
-The About panel repeats the shared Google Account guidance
-(google_account_help tag) for the Administrator to pass on (the sign-in
-refusal page has its own wording since #2116); the local
-laptop environment shows it only when it offers Google sign-in.
 A converted page (#3073, A7 of #2420): the family look on admin-page.html,
-which draws the heading. The About panel comes first; each tab's content is
+which draws the heading and its Help control, which opens the users topic
+(#3196: no About panel; the topic repeats the shared Google Account
+guidance for the Administrator to pass on). Each tab's content is
 wrapped in .users-page, laid out by the page sheet stewardship-users.css,
 linked from the Users pages only. The three tables are the shared table
 parts whole (the navigator, sort headings, row actions, the selection bar,
 .data-table and its cells), drawn by stewardship-parts.css with no rule of
 this page's own.
 {% endcomment %}
-{% aboutpage "users" %}<p>{% if local_environment %}{% translate "Everyone who may sign in to the Admin portal. Each user is one email address with a Name and one role; an address that is not a user can't sign in." %}{% else %}{% translate "Everyone who may sign in to the Admin portal with Google. Each user is one email address with a Name and one role; an address that is not a user can't sign in." %}{% endif %}</p>
-<p>{% translate "Roles are levels, and each includes everything below it. A Ministry leader sees only the Ministries they lead in ParishSoft. Staff also see every Ministry. An Administrator can see and change everything, including this page." %}</p>
-<p>{% translate "New user adds someone; Edit changes a user's Name or role. Either shows what would change before you apply it, and nothing takes effect until the status says Applied. Delete asks first; the person can no longer sign in, and their open sessions end on their next request. To change an address, delete the user and add the new address." %}</p>
-<p>{% translate "A successful sign-in is one that was allowed and opened a session; a refused attempt is not counted. Times are shown in your computer's time zone." %}</p>
-<p>{% translate "Leaders to add lists the people who lead one of this campaign's Ministries in ParishSoft but can't sign in yet. Import selected or Import all shows them as new Ministry leader users before anything is saved; anyone who became a user meanwhile is skipped. Import never changes an existing user." %}</p>
-<p>{% translate "Once an import is applied, the same dialog offers to email exactly those leaders how to sign in. Not now skips that, and Email them now, beside the import's status line, offers it again." %}</p>
-<p>{% translate "Email leaders sends each chosen Ministry leader user one email saying they can sign in, which address to sign in with, and how many requests are open in each Ministry they lead. It names no parishioner. Nothing is sent until you apply its review, and nothing is ever sent automatically, on import or on a schedule. Last emailed says when a leader was last emailed here and how that email has ended so far; Sent mail lists these emails too." %}</p>
-{% if google_sign_in or not local_environment %}<p>{% translate "Users sign in with a Google Account for their own address. It need not be a Gmail address, but many Ministry leaders' addresses have no Google Account yet, and Import alone doesn't tell them anything, so let them know:" %}</p>
-{% google_account_help %}{% endif %}
-<p>{% translate "The line under the users table counts the Ministry leaders who have never signed in; their Last successful sign-in reads Never." %}</p>{% endaboutpage %}
 {% translate "Users views" as tabs_label %}{% include "stewardship/components/tabs.html" with tabs_id=tabs_id label=tabs_label tabs=tabs %}{% endblock %}

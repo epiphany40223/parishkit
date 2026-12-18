@@ -27,6 +27,7 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts.presence import PRESENCE_SORTING
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.views import TASK_SORTING
 from parishkit.stewardship.web.contracts import PageWindow
 from parishkit.stewardship.web.tables import window_table
@@ -38,6 +39,9 @@ PRESENCE = reverse("admin:presence")
 # Families than the page first showed.
 BACKGROUND_LATER = "/in-place-background-later"
 PRESENCE_LATER = "/in-place-presence-later"
+# #3196: Families on the form now drawn with its Help control, which opens
+# the family-portal topic at its section.
+PRESENCE_HELP = "/page-help/presence"
 # A Rows per page choice of 25, and the routed answer to its re-read.
 BACKGROUND_25_LATER = "/in-place-background-25-later"
 # Routed answers that leave the background table 3 tasks, which fit one page,
@@ -285,6 +289,14 @@ def components(context, admin):
             background_page(1, 2, tasks=50, total=12345)[1],
         ),
         PRESENCE: html("stewardship/presence.html", presence_context),
+        PRESENCE_HELP: html(
+            "stewardship/presence.html",
+            presence_context
+            | {
+                "admin_chrome": admin
+                | {"page_help": rendering.topic_url("family-portal", "presence")}
+            },
+        ),
         PRESENCE_LATER: html("stewardship/presence.html", presence_page(2)[1]),
         f"{PRESENCE}?{shown.size_name}={shown.size_value}&{shown.sort_name}="
         f"{shown.sort}": html("stewardship/presence.html", presence_page(2)[1]),

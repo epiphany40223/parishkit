@@ -10,7 +10,7 @@
   {% comment %}
   Only the button and the Family portal link (#2115): the Google Account
   guidance is on the not-authorized page, where a refused leader lands, and
-  in the Users page About panel.
+  in the Users help topic (help/en/users.md).
   {% endcomment %}
   {% if not local_environment or google_sign_in %}<form method="post" action="{% url 'admin:login' %}">
     {% csrf_token %}{% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}{% button type="submit" %}{% translate "Sign in with Google" %}{% endbutton %}

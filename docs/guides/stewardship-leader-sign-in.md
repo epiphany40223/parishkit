@@ -1,6 +1,6 @@
 # Signing in as a Ministry leader
 
-This guide is for Administrators to pass on to Ministry leaders (and Staff) who will use the Stewardship Admin portal, and for operators answering "I can't sign in" ([#1593](https://github.com/epiphany40223/parishkit/issues/1593)). The portal itself shows the same advice in the Users page's About panel, and its "No access with this account" page (where a leader signed in with an address that has no access lands) names the address Google signed them in with; the [login and denial behavior](../specs/stewardship/admin-portal/spec.md#login-and-denial-behavior) specification says where and controls the behavior.
+This guide is for Administrators to pass on to Ministry leaders (and Staff) who will use the Stewardship Admin portal, and for operators answering "I can't sign in" ([#1593](https://github.com/epiphany40223/parishkit/issues/1593)). The portal itself gives the same advice in the Users page's Help topic, and its "No access with this account" page (where a leader signed in with an address that has no access lands) names the address Google signed them in with; the [login and denial behavior](../specs/stewardship/admin-portal/spec.md#login-and-denial-behavior) specification says where and controls the behavior.
 
 ## For the Administrator
 
@@ -30,4 +30,4 @@ Either Google account then signs in with the same access, once its address has a
 
 - "Couldn't find your Google Account" on Google's page means the address has no Google Account: step 2.
 - "No access with this account" on the portal means Google signed the person in, but with an address that is not a user (or is one whose access was removed; the page does not say which). The page shows the address Google verified: compare it with the address on the Users page. Sign-in activity in System logs usually records such refusals.
-- Changing the address means deleting the user and adding the new address (see the Users page's About panel). To let someone sign in with a second Google account instead, see [a Google account with another address](#a-google-account-with-another-address).
+- Changing the address means deleting the user and adding the new address (see the Users page's Help topic). To let someone sign in with a second Google account instead, see [a Google account with another address](#a-google-account-with-another-address).

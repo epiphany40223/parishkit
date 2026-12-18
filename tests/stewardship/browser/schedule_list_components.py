@@ -135,6 +135,8 @@ checks need no database:
   to ``INITIAL_DELETE``, refused with ``REFUSAL`` in the server's words.
   ``EDIT_FROM_CALENDAR`` is ``EDIT`` opened from the calendar's October,
   whose Cancel and Apply return there.
+- ``HELP_PAGES``: the list, New scheduled email, the date-change review and
+  the calendar drawn with their Help control (#3196), each opening its topic.
 
 ``POSTS`` lists the fixture server's answers to the pages' POSTs; it is
 filled in by ``components``, before the server starts.
@@ -195,7 +197,6 @@ from parishkit.stewardship.accounts.schedule_forms import (
     ScheduleWindow,
     email_names,
     schedule_order,
-    window_text,
 )
 from parishkit.stewardship.accounts.schedule_table import (
     SORTING,
@@ -208,6 +209,7 @@ from parishkit.stewardship.accounts.schedule_views import (
     series_rules,
 )
 from parishkit.stewardship.accounts.series_edits import plan, rule_text
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports import report_email_list
 from parishkit.stewardship.web.refusals import send_time_passed
 from parishkit.stewardship.web.tables import whole_table
@@ -290,6 +292,14 @@ DATES_PAST = "/schedule-dates-past"
 # The Mondays a Repeating pane gives inside the proposed dates (#1944).
 PANE_DAYS = ("2054-10-12", "2054-10-19")
 CALENDAR = "/schedule-calendar"
+# #3196: each page drawn with its Help control: its address, and the topic
+# (and section) the control opens.
+HELP_PAGES = {
+    LIST: ("/page-help/schedule-list", "mail-schedules"),
+    NEW: ("/page-help/schedule-new", "mail-schedules"),
+    DATES: ("/page-help/schedule-dates", "mail-schedules"),
+    CALENDAR: ("/page-help/schedule-calendar", "campaign-calendar"),
+}
 # The calendar with its operational events (#1808).
 CALENDAR_EVENTS = "/schedule-calendar-events"
 REFRESH_TIMES = ("02:00", "08:00")
@@ -527,7 +537,6 @@ def _list(values, owner, emails, rows, *, sort="when", **extra):
         "refresh_url": LIST,
         "new_url": NEW,
         "delete_url": DELETE,
-        "window_text": window_text(owner["values"]),
     } | extra
     return (
         "text/html",
@@ -687,7 +696,6 @@ def _entry(
             "list_url": list_url,
             "apply_url": apply_url,
             "delete_url": delete_url,
-            "window_text": window_text(owner["values"]),
             "initial_taken": initial_taken,
         }
         | entry_times(owner["values"], rows, schedule_row, NOW, bound=False)
@@ -734,7 +742,6 @@ def _email_refused(values, owner, emails, rows, schedule_row):
         "post_url": f"{EDIT_EMAIL_REFUSED}/review",
         "list_url": LIST,
         "apply_url": APPLY,
-        "window_text": window_text(owner["values"]),
         "errors": _summary(entry, None, email),
     } | entry_times(owner["values"], rows, schedule_row, NOW, bound=False)
     return render_to_string("stewardship/schedule-entry.html", values | context)
@@ -771,7 +778,6 @@ def _invalid(values, owner, emails, rows):
         "post_url": f"{NEW_INVALID}/review",
         "list_url": LIST,
         "apply_url": APPLY,
-        "window_text": window_text(owner["values"]),
         "errors": _summary(entry, repeat),
     } | entry_times(owner["values"], rows, None, NOW, bound=True)
     return render_to_string("stewardship/schedule-entry.html", values | context)
@@ -812,7 +818,6 @@ def _rule_refused(values, owner, emails, rows):
         "post_url": f"{NEW_RULE_REFUSED}/review",
         "list_url": LIST,
         "apply_url": APPLY,
-        "window_text": window_text(owner["values"]),
         "errors": _summary(entry, repeat),
     } | entry_times(owner["values"], rows, None, NOW, bound=True)
     return render_to_string("stewardship/schedule-entry.html", values | context)
@@ -1129,7 +1134,24 @@ def components(context, admin):
             "schedules": sorted(row["id"] for row in reminders),
         },
     }
+
+    def helped(path):
+        """The page's context with its Help control (``HELP_PAGES``)."""
+        _address, *topic = HELP_PAGES[path]
+        return context | {
+            "admin_chrome": admin | {"page_help": rendering.topic_url(*topic)}
+        }
+
     responses = {
+        HELP_PAGES[LIST][0]: _list(helped(LIST), owner, emails, rows),
+        HELP_PAGES[NEW][0]: _entry(
+            helped(NEW), owner, emails, rows, post_url=f"{NEW}/review"
+        ),
+        HELP_PAGES[DATES][0]: (
+            "text/html",
+            _dates(helped(DATES), owner, emails, rows, post_url=f"{DATES}/review"),
+        ),
+        HELP_PAGES[CALENDAR][0]: _calendar(helped(CALENDAR), owner, emails, rows),
         LIST: _list(values, owner, emails, rows, refresh_url=f"{LIST}-one-deleted"),
         f"{LIST}?sort=-when": _list(values, owner, emails, rows, sort="-when"),
         f"{LIST}?sort=when": _list(values, owner, emails, rows),
