@@ -190,7 +190,8 @@ STATES = (
 # outcome; Sent mail and the Mail message page show the state, which
 # adds where a "Still sending" email is, so a delivery problem (waiting to
 # retry) stays visible. "Delivered" means the mail service accepted the
-# email; the pages' About panels say that does not prove it reached the inbox.
+# email; the glossary and the how-campaign-mail-works help topic say that
+# does not prove it reached the inbox (#3196).
 OUTCOMES = {
     "delivered": _("Delivered"),
     "permanent_failure": _("Failed"),

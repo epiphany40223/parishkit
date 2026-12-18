@@ -2,7 +2,7 @@
 title: Sent mail
 audience: staff
 summary: Find any email the system sent or is about to send, and settle one that failed or may not have arrived.
-pages: [deliveries, delivery]
+pages: [deliveries, delivery#one]
 roles: [administrator]
 phase: any
 ---
@@ -10,6 +10,16 @@ phase: any
 Each row is one email of any kind: Family invitations, reminders, receipts
 and tests, report emails, notices to Administrators, and Ministry leader
 emails. Choose an email's time under **When** to open its own page.
+
+## Read a row {#row}
+
+**When** is the time of the email's latest change, such as its delivery. Sort
+by When to see the newest first.
+
+**Recipient** is the Family the email is for, by its name in the latest
+ParishSoft data, with its Family DUID in the next column. An email to a person,
+such as an Administrator's report or a Ministry leader's sign-in email, shows
+their Name on [Users](page:users), or their address.
 
 ## Find an email {#find}
 
@@ -19,36 +29,65 @@ emails. Choose an email's time under **When** to open its own page.
   Delivery, lists the emails you can still act on.
 - **From** and **Through** are whole days in your computer's time zone.
 - **Production** and **Testing** choose which emails show. The page starts
-  with the current mode.
+  with the current mode. Testing email goes only to the
+  [Testing recipient](help:glossary#testing-recipient).
 
 Then choose **Apply filters**. A Family's name on a Production email opens
 its [Timeline](help:timeline), and a user's name opens theirs. Any other
 recipient lists everything sent to them.
+
+Needs attention holds Not sure it arrived, and Failed unless it was recorded as
+not sent. A notice or Ministry leader email is in it only while Not sure it
+arrived, since its page never sends it again. An archived campaign's emails
+are left out: their pages offer nothing to do.
+
+Not delivered lists the emails that finished without delivery (Failed and
+Not sent), and Still sending those still on their way.
 
 ## Read the Delivery column {#delivery}
 
 - Delivered: the mail service accepted the email. That doesn't prove it
   reached the inbox.
 - Not sure it arrived: the mail service didn't confirm either way. It is
-  never tried again by itself.
-- Failed: the email could not be sent.
-- Still sending: on its way. If it is stuck, its page offers
-  **Try again now**.
+  never tried again by itself: open it to decide what to do.
+- Failed: the email could not be sent. Its page says whether it can be sent
+  again.
+- Still sending: on its way, so nothing is needed. The words in brackets say
+  where it is: queued, waiting to retry, or being handed to the mail service.
+  If it is stuck, its page offers **Try again now**.
+- Not sent (cancelled): cancelled before it was sent.
 
 A mark such as "1 address refused" means the mail service refused one of the
 Family's addresses for good. The email can still show Delivered, because
 another address took it. The mark opens the Family's
-[refused addresses](page:delivery_refusals).
+[refused addresses](page:delivery_refusals). The Review refused addresses
+link under the heading counts the ones not yet resolved.
+[How campaign mail works](help:how-campaign-mail-works#results) says more.
+
+## Notes above the list {#waiting}
+
+A note says when some Family email is waiting on a sending limit: the site's
+own daily limit, Gmail's limit, or a receiving mail service asking for fewer
+emails. Those emails go out by themselves when the wait ends. The
+note links [System health](page:system_health).
+
+Another note says a report email is waiting, when an earlier copy to one of
+its recipients may already have been delivered. Open the earlier email it
+links and settle it. The report then goes out by itself.
 
 ## Fix many emails at once {#bulk}
 
 After a mail outage, tick the emails, then choose **Send again** for failed
 ones, or **Record as not sent** for Not sure it arrived ones that the mail
 service's own records show weren't sent. Sending again keeps the codes and
-links Families already have.
+links Families already have. Only the current campaign's emails that one of
+these covers have a box.
 
-Each action shows how many emails it covers and asks for a note. Nothing
-changes until you confirm it.
+Select all N matching selects every such email the filters list, on every
+page: for example, choose Failed under Delivery first. Each action shows how
+many emails it covers and asks for a note. Nothing changes until you confirm
+it. Each email is then checked on its own, and one that changed since is
+skipped.
 
 ## Settle one email {#one}
 
@@ -57,8 +96,27 @@ email needs nothing. A failed one, or one Not sure it arrived, usually asks a
 question, such as **What did you find?** or **Send it again?**. Each answer
 saves your note under **Admin evidence and decisions** and does one thing.
 
+[One email goes to all of a Family's addresses at
+once](help:how-campaign-mail-works#send), so each address shows what the
+latest try recorded for it.
+
+When the mail service takes an invitation or reminder but refuses an address
+for now, the same email, with the same code and link, is tried again for that
+address alone for about 17 hours, and the address says "refused for now,
+trying again". One that says only "refused for now" isn't sent this email
+again.
+
 If a delivered Production Family email later bounces (a "delivery failed"
-reply reaches the sending mailbox), report the address under
-**Did this email bounce?**. It is
-set aside for this Family, as a refused address is. Reporting sends nothing
-and doesn't change the Family's code or link.
+reply reaches the sending mailbox), report the address under **Did this email
+bounce?**. It is set aside for this Family, as a refused address is, and
+listed on [Refused addresses](page:delivery_refusals).
+
+Reporting sends nothing and doesn't change the Family's code or link. The
+report shows in that panel at once, and in the page's Refused addresses line
+the next time you open the page.
+
+## Related {#related}
+
+- [During the campaign: watch the mail go out](help:during-the-campaign#mail)
+- [How campaign mail works](help:how-campaign-mail-works)
+- [Does a mail page keep me signed in?](help:questions#signed-in)

@@ -19,8 +19,10 @@ from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
 from parishkit.stewardship.accounts.reminder_workgroup_views import WorkGroupForm
+from parishkit.stewardship.help import rendering
 
 NAME = "Active: Stewardship 2027"
+HELP_PAGE = "/page-help/reminder-workgroup"
 DIGEST = "a" * 64
 EDITOR = "/reminder-workgroup-off"
 CONFIRM = "/reminder-workgroup-confirm"
@@ -46,11 +48,11 @@ def components(context, admin):
         "off": (None, None),
     }
 
-    def page(current, evidence, digest=DIGEST, data=None):
-        """The page for ``current`` at ``digest``; with ``data``, the page a
-        refused Review draws again (status 400), with its errors' summary.
-        Save and Apply post to ``EDITOR``; the page's regions are redrawn
-        from ``SETTLED``."""
+    def page(current, evidence, digest=DIGEST, data=None, chrome=admin):
+        """The page for ``current`` at ``digest``, in the Admin chrome
+        ``chrome``; with ``data``, the page a refused Review draws again
+        (status 400), with its errors' summary. Save and Apply post to
+        ``EDITOR``; the page's regions are redrawn from ``SETTLED``."""
         form = WorkGroupForm(
             data, initial={"name": current or "", "base_digest": digest}
         )
@@ -62,6 +64,7 @@ def components(context, admin):
                 "stewardship/reminder-workgroup.html",
                 values
                 | {
+                    "admin_chrome": chrome,
                     "form": form,
                     "current": current,
                     "evidence": evidence,
@@ -98,4 +101,7 @@ def components(context, admin):
         ),
     )
     responses[SETTLED] = page(NAME, None, digest="b" * 64)
+    # #3196: the page with the WorkGroup found, drawn with its Help control.
+    helped = admin | {"page_help": rendering.topic_url("no-reminders-workgroup")}
+    responses[HELP_PAGE] = page(*states["found"], chrome=helped)
     return responses

@@ -6,11 +6,14 @@ from uuid import UUID
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.send_history import ListedSend, SendKey, SendRow
 from parishkit.stewardship.jobs.send_progress import RATE_WINDOW, SendCounts, progress
 from parishkit.stewardship.web.tables import paginate
 
 PAGE = "/family-email-sends"
+# #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/family-email-sends"
 
 
 def _row(now, definition, kind, mode, *, number=None, live=False, **values):
@@ -91,8 +94,10 @@ def components(context, admin):
             {"label": "Family email history", "url": None},
         ],
     }
-    return {
-        PAGE: (
+
+    def page(chrome):
+        """The page in the Admin chrome ``chrome``."""
+        return (
             "text/html",
             render_to_string(
                 "stewardship/family-email-sends.html",
@@ -104,4 +109,6 @@ def components(context, admin):
                 },
             ),
         )
-    }
+
+    helped = chrome | {"page_help": rendering.topic_url("family-email-history")}
+    return {PAGE: page(chrome), HELP_PAGE: page(helped)}

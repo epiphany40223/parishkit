@@ -61,6 +61,14 @@ LIST_ACTION = "/deliveries-names"
 REPORT_EMAIL_ID = UUID(int=1872)
 REPORT_EMAIL = reverse("admin:delivery", args=[REPORT_EMAIL_ID])
 REPORT_WAITING_LIST = "/deliveries-report-waiting"
+# #3196: pages drawn again with their Help control, by the fixture they
+# copy, each with its address and the topic (and section) Help opens.
+HELP_PAGES = {
+    "/deliveries": ("/page-help/deliveries", "sent-mail"),
+    "/delivery": ("/page-help/delivery", "sent-mail", "one"),
+    "/delivery-refusals": ("/page-help/delivery-refusals", "refused-addresses"),
+    "/delivery-refusal": ("/page-help/delivery-refusal", "refused-addresses", "clear"),
+}
 
 
 # A Sent mail page that posts to, and draws, its own address (#1571).

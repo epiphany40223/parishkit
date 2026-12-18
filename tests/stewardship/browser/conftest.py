@@ -78,6 +78,7 @@ from parishkit.stewardship.accounts.share_forms import (
     default_share_options,
 )
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.help import rendering
 from parishkit.stewardship.jobs.delivery_metadata import mode_split
 from parishkit.stewardship.jobs.views import EVENT_SORTING, TASK_SORTING
 from parishkit.stewardship.reports.chart_assets import VENDORED
@@ -125,6 +126,7 @@ from .content_page_components import components as content_page_components
 from .content_review_components import POSTS as CONTENT_REVIEW_POSTS
 from .content_review_components import components as content_review_components
 from .data_to_fix_components import components as data_to_fix_components
+from .delivery_components import HELP_PAGES as DELIVERY_HELP_PAGES
 from .delivery_components import POSTS as DELIVERY_POSTS
 from .delivery_components import components as delivery_components
 from .digest_components import components as digest_components
@@ -2284,18 +2286,22 @@ def component_responses():
             ),
         )
     for path, template, extra in delivery_components(NOW):
-        responses[path] = (
-            "text/html",
-            render_to_string(
-                f"stewardship/{template}.html",
-                context
-                | {
-                    "admin_chrome": admin
-                    | {"delivery_unknown": mode_split({"production": 1}, "production")}
-                }
-                | extra,
-            ),
-        )
+        chrome = admin | {
+            "delivery_unknown": mode_split({"production": 1}, "production")
+        }
+        shown = {path: chrome}
+        # A page drawn again with its Help control (#3196).
+        if path in DELIVERY_HELP_PAGES:
+            address, *topic = DELIVERY_HELP_PAGES[path]
+            shown[address] = chrome | {"page_help": rendering.topic_url(*topic)}
+        for address, page_chrome in shown.items():
+            responses[address] = (
+                "text/html",
+                render_to_string(
+                    f"stewardship/{template}.html",
+                    context | {"admin_chrome": page_chrome} | extra,
+                ),
+            )
     responses.update(digest_components(context, admin))
     responses.update(report_components(context, admin))
     responses.update(report_email_components(context, admin))

@@ -86,8 +86,9 @@ PAGES = {
     workgroup.SETTLED: WORKGROUP,
     workgroup.REFUSED: WORKGROUP,
 }
-# The pages with no About panel.
-NO_ABOUT = {SHARE}
+# The pages with no About panel: the No-reminders WorkGroup lost its panel
+# to its help topic (#3196).
+NO_ABOUT = {SHARE, WORKGROUP}
 
 # The page's own layout, as test_content_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element

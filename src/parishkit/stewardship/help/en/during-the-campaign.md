@@ -24,6 +24,9 @@ Once the campaign is live, look in a few times a week.
   while. Closing it doesn't stop email. Check
   [Families on the form now](page:presence) first.
 
+[How campaign mail works](help:how-campaign-mail-works) says what each
+email's result means, and why a Family gets no email.
+
 ## Follow responses {#responses}
 
 [Response dashboard](page:response_dashboard) shows how many Families have

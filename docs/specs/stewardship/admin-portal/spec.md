@@ -9228,7 +9228,7 @@ Apply it would not fit one row at 1280 pixels
 ([#227](https://github.com/epiphany40223/parishkit/issues/227)); it stood
 at the end of the heading's line before the page converted
 ([#2770](https://github.com/epiphany40223/parishkit/issues/2770)). In the
-page's reading order it follows the heading and its About panel. It
+page's reading order it follows the heading and its Help control. It
 defaults to the system's current operating mode: Testing on a system in
 Testing mode (before Production is activated), Production on a Production
 system, so every link into the page from the status bar, Home, the Mail
@@ -9565,9 +9565,10 @@ from Sent mail's Recipient link; this page is about one email.
    shown as just "refused for now" is no longer tried (a receipt, Testing
    mail, an email sent before follow-ups existed, or a follow-up that
    ended). When the email reached only some addresses, the outcome panel
-   says so ("Delivered to 1 of 2 addresses."). The page's About panel explains these
-   labels, that one email goes to all addresses at once, and the automatic
-   retry of an address refused for now (#806). Before the
+   says so ("Delivered to 1 of 2 addresses."). The page's Help (the
+   Sent mail topic, #3196) explains these labels, that one email goes to
+   all addresses at once, and the automatic retry of an address refused
+   for now (#806). Before the
    rendering's first finished attempt, or when its evidence does not
    validate, no outcome is shown. The outcomes come from the attempt's
    validated delivery evidence and its follow-up through two more definer

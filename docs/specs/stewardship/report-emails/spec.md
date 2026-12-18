@@ -607,8 +607,8 @@ Report sends use the shared machinery unchanged:
   when more than one does. That page's outcome panel ends with the notice
   "A later send of this report is waiting for this email's outcome",
   pointing to the panel's question, or, when none is asked (the email is
-  still on its way), saying nothing needs doing yet. Sent mail's About
-  panel explains the note. The Report
+  still on its way), saying nothing needs doing yet. Sent mail's Help
+  topic explains the note. The Report
   emails page's [past sends](#past-sends) show such a send as Sending,
   as any send whose emails are not all settled is; Sent mail's note says
   why it waits. The read

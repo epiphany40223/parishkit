@@ -34,6 +34,7 @@ from parishkit.stewardship.accounts.campaign_mail_views import (
     CampaignMailForm,
 )
 from parishkit.stewardship.accounts.content_forms import default_values, sample_render
+from parishkit.stewardship.help import rendering
 
 from ..campaign_factory import campaign
 
@@ -47,6 +48,8 @@ WIZARD = reverse("admin:campaign_mail", args=[UUID(int=5403)])
 WIZARD_SENT = f"{WIZARD}?sent=1"
 WIZARD_SETTLED = f"{WIZARD}?settled=1"
 WIZARD_DONE = f"{WIZARD}?done=1"
+# #3196: the page drawn with its Help control.
+HELP_PAGE = "/page-help/campaign-mail"
 # Campaign setup's steps before Preview and test email, all completed.
 KEYS = [step.key for step in campaign_wizard.PAGES]
 EARLIER_STEPS = set(KEYS[: KEYS.index("mail_test")])
@@ -87,13 +90,14 @@ def components(context, admin):
     }
     shown = sample()
 
-    def mail(address, *, pending=False, latest=None, wizard=None):
+    def mail(address, *, pending=False, latest=None, wizard=None, helped=False):
         """The test page drawn as the view draws it, with ``latest`` (a test
         state) as the newest test above the
         earlier accepted one. ``wizard``
         (whether the step is done) draws it in Campaign setup, with no
         earlier test. An accepted ``latest`` counts, so the go-live badge
-        reads Done for go-live; before it, Needed to go live (#3227)."""
+        reads Done for go-live; before it, Needed to go live (#3227).
+        ``helped`` draws its Help control (#3196)."""
         items = [earlier] if wizard is None else []
         if latest:
             items = [
@@ -108,6 +112,9 @@ def components(context, admin):
                 earlier,
             ]
         chrome = {}
+        if helped:
+            address = rendering.topic_url("pages-and-emails", "test")
+            chrome = {"admin_chrome": admin | {"page_help": address}}
         if wizard is not None:
             done = EARLIER_STEPS | ({"mail_test"} if wizard else set())
             chrome = {
@@ -143,6 +150,7 @@ def components(context, admin):
 
     responses = {
         PAGE: mail(PAGE, latest=None),
+        HELP_PAGE: mail(PAGE, latest=None, helped=True),
         # The pending page names its own address as its poll address, so a
         # test can answer its polls (see the module docstring).
         SENT: mail(SENT, pending=True, latest="queued"),

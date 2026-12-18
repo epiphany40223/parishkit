@@ -46,11 +46,11 @@ def test_outgoing_mail_marks_emails_with_refused_addresses(page, component_origi
     )
 
 
-def test_link_line_stays_on_screen_with_the_about_panel_open(page, component_origin):
-    """An Administrator who keeps Sent mail's About panel open still sees
-    the link line on a laptop screen (#938): the panel's long help opens
-    below the heading, and the link sits above it, so the help cannot push
-    it below the fold. Visible is not enough; the link must be inside the
+def test_link_line_is_on_screen_without_scrolling(page, component_origin):
+    """The link line is on a laptop screen as the page opens (#938): it is
+    the heading's data line, so nothing above the list can push it below the
+    fold (the long About panel that once could went into the sent-mail help
+    topic, #3196). Visible is not enough; the link must be inside the
     window without scrolling. The line no longer repeats the menu's Mail
     queue and Family email history (navigation rule 11, #2143)."""
     from playwright.sync_api import expect
@@ -58,14 +58,8 @@ def test_link_line_stays_on_screen_with_the_about_panel_open(page, component_ori
     viewport = {"width": 1280, "height": 720}
     page.set_viewport_size(viewport)
     page.goto(component_origin + "/deliveries-names")
-    page.evaluate("localStorage.setItem('pk-about-page:sent-mail', 'open')")
-    page.reload()
     page.evaluate("document.fonts.ready.then(() => true)")
-    panel = page.locator("details[data-about-page='sent-mail']")
-    expect(panel).to_have_attribute("open", "")
-    # The open help really is long enough to reach past the window.
-    help_box = panel.locator(".about-page-body").bounding_box()
-    assert help_box["y"] + help_box["height"] > viewport["height"]
+    expect(page.locator("details[data-about-page]")).to_have_count(0)
     assert page.evaluate("scrollY") == 0
     link = page.get_by_role("link", name="Review refused addresses (3 unresolved)")
     box = link.bounding_box()

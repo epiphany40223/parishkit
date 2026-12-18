@@ -36,7 +36,9 @@ Ministry requests each response asked for, and review actions, newest first.
 
 [Delivered](help:glossary#delivered) means the mail service accepted the
 email; [Not sure it arrived](help:glossary#not-sure), that it didn't confirm
-either way. An Administrator can open an email to see its delivery history.
+either way. [How campaign mail works](help:how-campaign-mail-works#results)
+says what each email result means. An Administrator can open an email to see
+its delivery history.
 
 A sign-in can also be a mail scanner checking the Family's link. One Staff
 made with Open form reads Staff opened the form.

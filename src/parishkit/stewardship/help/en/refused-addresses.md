@@ -2,16 +2,26 @@
 title: Refused addresses
 audience: staff
 summary: See the addresses that refuse campaign email, and clear one once its mailbox works again.
-pages: [delivery_refusals, delivery_refusal]
+pages: [delivery_refusals, delivery_refusal#clear]
 roles: [administrator]
 phase: during
 ---
 
 When the mail service refuses an address for good, campaign email stops going
 to it for that Family. An address marked **Bounce reported** was reported on
-an email's page instead, and is set aside the same way. On
-[Sent mail](page:deliveries), **Review refused addresses** opens this list and
-counts the unresolved ones.
+an email's page instead, and is set aside the same way.
+
+On [Sent mail](page:deliveries), **Review refused addresses** opens this list
+and counts the unresolved ones, and an email's "address refused" mark opens
+it for that Family alone.
+
+## Read the list {#list}
+
+Each row is one refusal of an address: when it was refused, the Family's name
+in the latest ParishSoft data, and its Family DUID. The same address can have
+more than one row. Sorting by Family or Family DUID keeps each Family's
+addresses together, and Families the latest ParishSoft data no longer has come
+last.
 
 - **Exact Family DUID** shows one Family's addresses.
 - **Open email** shows the email that recorded the refusal. It can still show
@@ -20,8 +30,13 @@ counts the unresolved ones.
 ## Clear a refusal {#clear}
 
 First check with the Family that the mailbox works again. Choose the address
-to open its page. Say how you checked, tick the confirmation, then choose
-**Clear verified refusal**.
+to open its page. Say how you checked and tick the confirmation: until you
+do both, **Clear verified refusal** is unavailable.
 
 Clearing sends no email and removes only this refusal. The same address can
 have other refusals that still stop email to it, so check the list afterward.
+
+## Related {#related}
+
+- [During the campaign: watch the mail go out](help:during-the-campaign#mail)
+- [How campaign mail works](help:how-campaign-mail-works#none)

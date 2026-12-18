@@ -97,6 +97,8 @@ MIGRATION = (
 # The preview's lines for the reminders, and Stop this send's caution.
 SKIPPED = escape(str(rests.REMINDERS_SKIPPED))
 LATE = str(rests.REMINDER_LATE)
+# Family email history, which counts each send's held Families.
+HISTORY = "/admin/mail/family-history/"
 
 
 def reminder(index=0):
@@ -287,8 +289,14 @@ def test_the_rest_get_the_invitation_and_skip_the_reminders_already_sent(
             _now(),
         )
         assert (held.waiting, held.remaining, held.in_progress) == (EXTRA, 0, False)
+        # The Mail queue's Family send panel follows the new invitation
+        # send, which holds nothing itself; reminder 1's held Families show
+        # on Family email history, the record of every send.
         page = admin.get(PAGE).content.decode()
-        assert "Held: invitation not sent yet, failed, stopped or not sure" in page
+        panel = page.split('id="send-progress"', 1)[1].split("</section>", 1)[0]
+        assert ">Invitation email</h2>" in panel
+        assert "Held: invitation not sent yet" not in panel
+        assert f"<dt>Held</dt><dd>{EXTRA}</dd>" in admin.get(HISTORY).content.decode()
         preview = post(admin, action="stop_preview").content.decode()
         named = preview.split("data-stop-preview data-live-hold-open>")[1]
         assert named.startswith("\n<p>Invitation email")

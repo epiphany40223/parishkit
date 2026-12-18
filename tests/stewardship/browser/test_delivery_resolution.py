@@ -261,7 +261,7 @@ def test_email_page_shows_what_each_address_got(page, component_origin):
     text = page.locator("main").inner_text()
     line = "To: head@example.org (delivered), spouse@example.org (refused for now)"
     # The longer explanation of an address refused for now is in the page's
-    # About panel, so only the count shows here.
+    # help topic (#3196), so only the count shows here.
     reached = "Delivered to 1 of 2 addresses."
     assert line in text and reached in text
     # The count is the outcome panel's summary, above the addresses (#1563).

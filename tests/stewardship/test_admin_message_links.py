@@ -109,19 +109,10 @@ def test_a_change_failing_validation_links_system_logs():
     assert f'check <a href="{reverse("admin:logs")}">System logs</a>.</p>' in html
 
 
-def test_the_schedules_link_on_family_email_history_follows_the_menu():
-    """Dates and mail schedules is linked, and greyed on an archived campaign."""
-    about = "earliest reminder on "
-    link = (
-        f'<a href="{reverse("admin:schedule_settings")}">Dates and mail schedules</a>'
-    )
-    html = render_to_string("stewardship/family-email-sends.html", {})
-    assert f"{about}{link}. A reminder" in html
-    greyed = {"admin_chrome": _greyed("schedule_settings")}
-    html = render_to_string("stewardship/family-email-sends.html", greyed)
-    assert link not in html
-    assert f'{about}<span class="disabled-control">' in html
-
+# Family email history's link to Dates and mail schedules, and Pause and
+# resume mail's "resolved on the Sent mail page, not here", were in their
+# About panels; their Help topics say it now (#3196), and a topic's page
+# link is greyed as the menu greys it (#3202, test_admin_page_help).
 
 # The counts Pause and resume mail shows for overdue Family email and digests.
 FAMILY = ("selected", "coalesced", "skipped", "blocked", "deferred", "unmaterialized")
@@ -146,7 +137,6 @@ def _choices(**choices):
 @pytest.mark.parametrize(
     "context, words",
     [
-        ({}, f"resolved on the {OUTGOING} page, not here."),
         (
             {"available": True, "family_recovery": _counts(FAMILY, deferred=1)},
             f"invitation on the {OUTGOING} page, or the restore hold",

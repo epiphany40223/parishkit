@@ -5,10 +5,7 @@
 {# The address and its Family are the heading's data line; the shared Family-name link (#1570) opens the Family's Timeline. #}
 {% block data_line %}{{ refusal.address }} · {% family_link family_id family_name %} · {% translate "Family DUID:" %} {{ refusal.family_duid|duid }}{% endblock %}
 {% block content %}
-{% comment %}A converted page (#2770, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css.{% endcomment %}
-{% aboutpage "delivery-refusal" %}<p>{% translate "The same address may have other refusals that still stop email to it; check the Refused addresses list afterward. Clearing does not send any email." %}</p>
-<p>{% translate "The Family's name comes from the latest ParishSoft data. Open the email that recorded the refusal to see its delivery history; it may show Delivered, because another address of the Family accepted it." %}</p>
-<p>{% translate "Clear verified refusal stays unavailable until you describe how you verified the mailbox and tick the confirmation. Clearing happens in place: this page shows the result where you are." %}</p>{% endaboutpage %}
+{% comment %}A converted page (#2770, A5m of #2420): the family look on admin-page.html, its layout in stewardship-mail.css. The heading's Help control opens the refused-addresses topic at "Clear a refusal" (#3196: no About panel).{% endcomment %}
 <div class="mail-page">
 {% if refusal.kind == 'reported_bounce' %}<p>{% translate "Reported as bounced by an Administrator" %} · <time datetime="{{ refusal.created_at|instant }}" data-local-instant>{{ refusal.created_at|instant }}</time></p>
 <p>{{ refusal.evidence_note }}</p>{% endif %}
