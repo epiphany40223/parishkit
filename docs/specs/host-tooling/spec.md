@@ -17,28 +17,24 @@ installer) and
 [#2226](https://github.com/epiphany40223/parishkit/issues/2226) (Sync
 updater).
 
-**Status: draft under review; every proposed item is decided.** Items
-marked *Decided* record the Administrator's decisions of 2026-12-14 on
-issues #3214, #3215 and #3216, and of 2026-12-15 on #3216 and this
-spec's pull request
-([#3230](https://github.com/epiphany40223/parishkit/pull/3230)) (each
-gives its date and source), including the direction that the engine is
-common and the manual-prerequisites design (P-16b), or an existing
-Stewardship policy those decisions reaffirmed. The P-items were the
-choices this draft asked the Administrator to make;
-[Decisions](#decisions) lists them all, and
+**Status: draft under review.** *Decided* marks an Administrator's
+decision (2026-12-14 to 2026-12-17, on #3214, #3215, #3216 and
+[#3230](https://github.com/epiphany40223/parishkit/pull/3230); each gives
+its date and source) or an existing Stewardship policy they reaffirmed,
+and covers only what the decision says. *Proposed* marks a detail
+awaiting the Administrator. Everything else is the draft's design.
+[Decisions](#decisions) lists every decision, and
 [Rejected approaches](#rejected-approaches) the alternatives not taken.
-Everything else is the draft's design, reviewed with the spec as a
-whole.
 
 ## Scope and precedence
 
 - **Governs** the installer, the updater and their bootstrap for Sync,
   Stewardship and every later ParishKit product installed on a VM: the
-  shared engine and its hook contracts, the platform checks, delivery, questions and re-runs, release resolution
-  and verification, host state and locks, disk, the maintenance barrier,
-  snapshots and rollback, the update policy, logging and status, and the
-  periodic installer tests.
+  shared engine and its hook contracts, the platform checks, delivery,
+  questions and re-runs, release resolution and verification, host
+  state and locks, disk, the maintenance barrier, snapshots and rollback,
+  the checks before and after a change and the schema fingerprint, the
+  update policy, logging and status, and the periodic installer tests.
 - **Not in scope:** what a product does inside its containers, its
   portal's pages (each product's UI specs), its admin automation (the
   [automation spec](../automation/spec.md) leaves host tools out), and
@@ -74,14 +70,11 @@ systemd; x86_64 (arm64 later,
 [#2958](https://github.com/epiphany40223/parishkit/issues/2958)).
 
 The table is the supported set. Dates are the vendors' published dates
-(checked 2026-12-15), except Debian 13's, which is an estimate: Debian
-publishes no end date for a release until the next one is out, and its
-security support ends about a year after Debian 14, which has no
-release date yet; the date used is three years after its 2025-08-09
-release, as endoflife.date estimates it. Each release of the tools carries the table, so a
-later release replaces the estimate once Debian announces the date.
-Versions marked "to confirm" are checked on a real image in the
-platform-layer PR, which updates this table.
+(checked 2026-12-15), except Debian 13's: Debian publishes none until
+the next release is out, so the date is three years after its 2025-08-09
+release, as endoflife.date estimates it, replaced by a later release of
+the tools once announced. Versions marked "to confirm" are checked on a
+real image in the platform-layer PR, which updates this table.
 
 | Release | End of support used | Host Python | OpenSSH | Notes |
 |---|---|---|---|---|
@@ -120,7 +113,13 @@ platform-layer PR, which updates this table.
   layout, and the tools are built so that two products can share one.
   - **Another product warns.** The installer's check for another
     ParishKit product on the server warns, naming it and that sharing a
-    server is not advised; it does not refuse.
+    server is not advised; it does not refuse. *(Proposed)* Another
+    product is one whose tools' own state or units exist
+    ([HT-R-018](#host-state-and-locks)'s paths, such as
+    `/var/lib/parishkit-sync/` or a `parishkit-sync-*` unit). The older
+    ParishKit command-line tools, a ParishKit Python package and
+    `/opt/parishkit` do not count, so the existing installation's host
+    passes.
   - **Podman only.** Two products share a server only when both run on
     Podman. A server with Docker Stewardship and Sync, in either order
     of install, is refused with [HT-R-002](#checks-and-refusals)'s
@@ -143,12 +142,10 @@ platform-layer PR, which updates this table.
 
 - **HT-R-001 Check before any change.** *Decided (2026-12-14, #3216):*
   on an unsupported host the installer stops before changing anything.
-  The installer checks the host
-  completely before it changes anything, in this order: Linux, the
-  host's Python, root (as
-  [Sync's Runtime](../sync/host-tooling/spec.md#runtime) does; a Python
-  too old also names the host's release and the supported set, since an
-  unsupported release is its usual cause); x86_64;
+  It checks the host completely first, in this order: Linux, the host's
+  Python, root (as [Sync's Runtime](../sync/host-tooling/spec.md#runtime)
+  does; a Python too old also names the host's release and the
+  supported set, its usual cause); x86_64;
   systemd as PID 1 (`/run/systemd/system` is a directory); the release,
   from `/etc/os-release`'s `ID` and `VERSION_ID` matched exactly against
   the table (never `ID_LIKE`); the release not past its end date by the
@@ -182,17 +179,16 @@ platform-layer PR, which updates this table.
     conditionally; changed from the proposal):* permissive mode only
     logs and blocks nothing, so it is allowed with a warning (at the
     terminal and in the install log) if it causes no problems; if it
-    does, it is refused like enforcing mode. The platform-checks PR
-    decides which: on a real RHEL-family VM in permissive mode it runs a
-    first install and a re-run, and compares them with the same VM with
-    SELinux disabled; the updater's PR repeats this for an update. Any
-    step that fails or behaves differently, or any AVC denial logged for
-    a ParishKit process, counts as a problem. Each PR records its
-    outcome on this rule, as allowed with a warning or refused. If the
-    updater's PR finds a problem after the platform PR allowed
-    permissive mode, new installs are refused from then on, while the
-    updater warns and goes on for installed hosts, as P-2d does for a
-    host past its end date.
+    does, it is refused like enforcing mode; the platform-checks PR was
+    to test it on a real RHEL-family VM. *Proposed change:* the
+    installer's PR tests it instead, since no host is installed in
+    permissive mode before the installer exists: a first install, a
+    re-run and an update on a permissive VM, compared with the same VM
+    with SELinux disabled; a failed or different step, or an AVC denial
+    for a ParishKit process, is a problem. The PR records the outcome
+    here. Until then, and if a problem is found later, the updater
+    warns on a permissive host and goes on, as P-2d does; in the second
+    case new installs are refused from then on.
 - **HT-R-004 Post-quantum SSH.** *Decided (2026-12-14):* the host's
   OpenSSH offers a hybrid post-quantum key exchange, checked as a
   capability, not by version, as the operator tools already require: any
@@ -215,19 +211,25 @@ platform-layer PR, which updates this table.
     goes on, rather than refusing.
   - Each release carries the table, so extending a date needs a new
     release.
-- **HT-R-036 Check only.** `parishkit-PRODUCT-install --check` runs the
-  platform checks (HT-R-001 to HT-R-005, the end date as P-2d says for
-  an installed host, and the other-product check), prints each result
-  with HT-R-002's wording, and stops: it asks nothing, pulls no image
-  and changes nothing (through the bootstrap: `| sudo bash -s --
-  --check`), and exits non-zero when a check refuses. It skips
-  the product's own checks, which an installed product's own ports would
-  fail. It runs on an installed host too.
-  - *Why:* the one-off migration (P-12) and an operator weighing a host
-    need the platform verdict without an install.
-  - *Test:* on fake hosts that pass and fail each check, `--check`
-    reports the same verdicts as an install would and records no host
-    operation.
+- **HT-R-036 Check only.** `parishkit-PRODUCT-install --check-host`,
+  and *(Proposed)* `parishkit-PRODUCT-update --check-host` from the
+  updater's first entry point (the updater ships before the installer,
+  see [Order of work](#order-of-work)), run the platform checks
+  (HT-R-001 to HT-R-005, the end date as P-2d says for an installed
+  host, and the other-product check), print each result with
+  HT-R-002's wording, and stop: they ask nothing, contact no server,
+  pull no image and change nothing (the installer's through the
+  bootstrap too: `| sudo bash -s -- --check-host`), and exit non-zero
+  when a check refuses. They skip the product's own checks, which an
+  installed product's own ports would fail. Both run on an installed
+  host. *(Proposed)* The updater's also prints the update policy it
+  would use (P-9's file, or the defaults and why).
+  - *Why:* the one-off migration (P-12), which has only the updater,
+    and an operator weighing a host need the platform verdict without
+    an install.
+  - *Test:* on fake hosts that pass and fail each check,
+    `--check-host` reports the same verdicts as an install would and
+    records no host operation.
 
 ### Distribution layer
 
@@ -268,8 +270,8 @@ for every change.
   code. Otherwise that week's run is skipped, and the skip is logged
   with its reason. When it runs, it covers each supported release: a
   first install from the bootstrap, a re-run, one refusal per platform
-  check, and (once the updater exists) an update from the previous
-  release, a refused release and a failed update. Containers cannot
+  check, and an update from the previous release, a refused release
+  and a failed update. Containers cannot
   exercise systemd and the firewall fully, so at least one real VM per
   family runs too. Per-change CI keeps the logic and structural tests.
 
@@ -289,17 +291,24 @@ statement of what its upgrade needs.
   - its images on GHCR by digest, with a keyless Sigstore signature and
     provenance and SBOM attestations pushed to the registry (as
     [Sync's release](../sync/deployment/spec.md#release-and-image) does);
-  - `release.json` (see [The release record](#the-release-record));
-  - the installer zipapp, `parishkit-PRODUCT-install-X.Y.Z.pyz`, its
-    sha256 in `SHA256SUMS`, and its build-provenance attestation as a
-    Sigstore bundle asset;
-  - the one-command script (below, "the bootstrap script"),
+  - `release.json` (see [The release record](#the-release-record)) and
+    `schema-fingerprint.json`, the schema the release leaves behind
+    ([HT-R-045](#the-schema-fingerprint)), each with its sha256 in
+    `SHA256SUMS` and its build-provenance attestation as a Sigstore
+    bundle asset;
+  - from the installer's first release on (the updater ships first,
+    see [Order of work](#order-of-work)), the installer zipapp,
+    `parishkit-PRODUCT-install-X.Y.Z.pyz`, its sha256 in `SHA256SUMS`,
+    and its build-provenance attestation as a Sigstore bundle asset;
+  - and with it the one-command script (below, "the bootstrap script"),
     `parishkit-PRODUCT-install-X.Y.Z.sh`, with its own sha256 in
     `SHA256SUMS` and its own build-provenance attestation, as the
     installer has.
 - **Stewardship's release workflow** (`.github/workflows/release.yml`)
   gains what Sync's has and it lacks today: the cosign signature, the
-  SBOM, attestations pushed to the registry and `release.json`.
+  SBOM, attestations pushed to the registry and `release.json`; and, as
+  both products' workflows do, the attestations of `release.json` and
+  the schema fingerprint.
   Stewardship's releases stay marked Latest; Sync's never are.
 - **Who makes the release:** Release Please tags it and creates the draft,
   with the changelog as its notes; the product's release workflow adds the
@@ -312,20 +321,15 @@ statement of what its upgrade needs.
 the form `curl -fsSL <version-pinned URL> | sudo bash`, which asks what
 it needs.
 
-- **What the one command trusts.** Its root of trust is TLS to GitHub
-  and the integrity of the release's assets, the same as a download in a
-  browser. Nothing on the host can check the script that arrives on the
-  pipe before bash runs it, so whoever can write the release's assets
-  (repository write access, or a compromised release-workflow token) can
-  replace the script, and a replaced script can stamp any checksum and
-  identity it likes. The script's own checks (HT-R-008) are defence in
-  depth: they stop a corrupt download, or an installer or cosign
-  swapped on its own, but not a swapped script. "Version-pinned" means
-  the URL names one release tag and the script installs only that
-  release; until immutable releases (P-23) are on, a release deleted and
-  made again under the same tag would serve new assets at the same URL,
-  and "none ever replaced" (HT-R-007) is a process rule, not an enforced
-  one.
+- **What the one command trusts.** TLS to GitHub and the integrity of
+  the release's assets, as a browser download does. Nothing on the host
+  can check the piped script before bash runs it, so whoever can write
+  the release's assets (repository write access, or a compromised
+  release-workflow token) can replace it, stamps included; its own
+  checks (HT-R-008) stop a corrupt download or a swapped installer or
+  cosign, not a swapped script. "Version-pinned" means one release tag;
+  until immutable releases (P-23) are on, a release made again under
+  the same tag would serve new assets at the same URL.
 - **The cautious path** checks the script itself before root runs it.
   On any machine with `gh`, download the script and check its own
   attestation against the release's workflow, then copy it to the VM
@@ -438,8 +442,9 @@ it needs.
   re-checks the host and rewrites the release's host files from its
   verified image. A newer release is refused with the one upgrade path
   to use instead, `parishkit-PRODUCT-update --now --to X.Y.Z`
-  ([HT-R-033](#host-state-and-locks)); the installer and the updater
-  ship together (see [Order of work](#order-of-work)). An older release is refused (no
+  ([HT-R-033](#host-state-and-locks)), which exists on every host the
+  installer meets, since the updater ships first (see
+  [Order of work](#order-of-work)). An older release is refused (no
   downgrade); each product's own way back is in its module.
 - **HT-R-014 Nothing is reset.** No run of the installer or the updater
   deletes or regenerates a product's data, keys, keyrings or identity
@@ -452,21 +457,45 @@ it needs.
   have no mode for taking over an installation made by hand. The one
   Stewardship installation made by hand moves to the updater by a
   one-off migration run by hand, and nothing for it is committed: no
-  mode, no tests and no runbook text. It first runs the installer's
-  generic, committed `--check` (HT-R-036) on the host, and goes on only
-  if every platform check passes; the release the host runs must be in
-  the [supported set](#supported-set). Its result is a host the updater
-  accepts: one that passes HT-R-001's platform checks (the end date as
-  P-2d says) and has a `state.json` naming the release that runs
-  ([HT-R-033](#host-state-and-locks)).
+  mode, no tests and no runbook text. *Proposed:* its steps, in this
+  order, each stopping the migration when it fails; the scripted
+  upgrade stays the host's upgrade path until step 3, and its last run
+  delivers a release that carries the updater (slice 6's or later,
+  [Order of work](#order-of-work)):
+  1. Verify that release's image with cosign (HT-R-017), extract its
+     updater zipapp to a temporary directory and run
+     `update --check-host` (HT-R-036) from there, so nothing is
+     installed on a host that fails. Every platform check must pass.
+  2. Install the updater and its timer out of the verified image
+     ([HT-R-028](#timer-and-policy)), the timer not enabled, and make
+     HT-R-018's directories. The policy directory already exists (the
+     host half makes it, [Stewardship](#stewardship)); check its owner
+     and mode (P-9).
+  3. End the nightly scripted deploy for this host. From here no
+     scripted upgrade runs against it.
+  4. Run `update --check-schema` (HT-R-042, read-only), given P-13's
+     runtime root and YAML path. A difference stops the migration: the
+     nightly deploy is restored, and the difference goes to the
+     Administrator, whose remedy is a later release delivered by that
+     deploy (HT-R-042), before the migration is run again.
+  5. Run `update --record-running --root ROOT --yaml YAML`
+     ([HT-R-033](#host-state-and-locks)), which writes `state.json`
+     under the locks; its install ID is the deployment UUID.
+  6. The Administrator saves the update settings in the portal: the
+     window and its time zone, the deferral, and the campaign hold
+     (chosen, not defaulted, since the installation's campaign runs in
+     January). `update --check-host` must print that policy.
+  7. Enable the timer.
 
 ## Releases
 
 ### The release record
 
-`release.json` is a release asset, read as untrusted until verified (as
-Sync's [R-OTH-6](../sync/host-tooling/spec.md#other-safety-requirements)
-says). Each product keeps its own image fields (Sync's are in its
+`release.json` is a release asset, used only once its attestation is
+verified ([Verification](#verification) step 3; Sync's
+[R-OTH-6](../sync/host-tooling/spec.md#other-safety-requirements)
+trusted only the image digests). Each product keeps its own image
+fields (Sync's are in its
 [deployment spec](../sync/deployment/spec.md#release-and-image);
 Stewardship's name its application image and the PostgreSQL, Valkey and
 Caddy images it pins, each by digest) and every product adds:
@@ -486,7 +515,15 @@ Caddy images it pins, each by digest) and every product adds:
     default, and strongly preferred) or `during` (possible only while
     the site is down: a last resort, which the release notes justify),
     with, for `during`, the step it waits at and its time limit
-    ([Manual prerequisites](#manual-prerequisites)).
+    ([Manual prerequisites](#manual-prerequisites));
+  - *(Proposed)* `accepted_schema_differences`: a list, empty for
+    almost every release; each entry names the release whose
+    fingerprint it is compared with (a running release, or a release
+    that failed on a host, [HT-R-046](#host-state-and-locks)), an
+    object (kind and name), the expected digest (`null` for an extra
+    object), the live digest (`null` for a missing object), and the
+    issue that explains it and records the Administrator's approval.
+    Only HT-R-042's comparison reads it.
 
 ### Resolution
 
@@ -501,31 +538,37 @@ Caddy images it pins, each by digest) and every product adds:
   accepts the running one, and the next run goes on from there.
   - *Test:* a fixed release list with drafts, prereleases, withdrawn,
     failed, too-young and stepping releases resolves to the expected
-    one.
+    one; a `release.json` that fails verification stops it before any
+    of its fields is read.
 - **HT-R-016 No downgrades.** Neither tool installs a release older than
   the running one, except the product's own rollback to the release it
   replaced.
-- **HT-R-032 A failed release is not retried by itself.** When an
-  update to a release fails after its barrier (rolled back, or left for
-  a person), the updater records that release as failed on this host, in
+- **HT-R-032 A failed release is not retried by itself.** When an update
+  to a release fails after its barrier (rolled back, or left for a
+  person), the updater records that release as failed on this host, in
   `state.json` and the status file (the release, the time, the step that
   failed and the outcome). No later run, in any window, tries that
   release again automatically; the updater resolves only releases newer
-  than it, and none is eligible until one is published. A person's
-  explicit retry (the host's `update --now`, see P-21) clears the mark. Meanwhile the portal's Home says "The update to X
-  failed on DATE at STEP; automatic updates wait for a newer release or
-  for an operator", the update log says the same at each check, and the
-  failure's own notice (HT-R-026) is not repeated each window. A refusal
-  before the barrier (busy, disk, a manual prerequisite) is not a
-  failure, nor is a run abandoned with the release unchanged
-  ([HT-R-035](#the-engine-and-its-hooks)); either is tried again as
-  usual.
+  than it, and none is eligible until one is published. The mark clears,
+  logged, only when that release itself runs: a person's explicit retry
+  of it succeeds (`update --now --to` it, P-21, or `--resume`, HT-R-046)
+  or `--record-running` records it. Nothing else clears it; a restore to
+  an older release keeps it (HT-R-033). Meanwhile the portal's Home says
+  "The update to X failed on DATE at STEP; automatic updates wait for a
+  newer release or for an operator" (while a failed `changing` record
+  exists, HT-R-031's "held for a person" instead), the update log says
+  the same at each check, and the failure's own notice (HT-R-026) is not
+  repeated each window. A refusal before the barrier (busy, disk, a
+  manual prerequisite) is not a failure, nor is a run abandoned with the
+  release unchanged ([HT-R-035](#the-engine-and-its-hooks)); either is
+  tried again as usual.
   - *Why:* without it a release that fails is still the newest eligible
     one, and every window would take the site down, take a pre-upgrade
     backup and fail again.
   - *Test:* after a failed update a resolution with no newer release
-    finds nothing, a newer release is eligible, and `--now` clears the
-    mark.
+    finds nothing, a newer release is eligible, a successful
+    `--now --to` the failed release clears the mark, and a restore to
+    the replaced release keeps it.
 - **P-4, deferral.** *Decided (2026-12-14):* releases are installed only
   once at least N days old. *Decided (2026-12-15, #3216):* N is 2 days
   by default and the Administrator can set it from 0 to 30. With N = 0
@@ -534,33 +577,26 @@ Caddy images it pins, each by digest) and every product adds:
   releases as soon as possible sets N = 0, an hourly cadence and a wide
   window ([HT-R-029](#timer-and-policy)).
 - **P-5, withdrawing a release.** *Decided (2026-12-15, #3216):* a bad
-  release is withdrawn by marking its GitHub
-  Release a prerelease, with the reason in its notes; updaters skip it,
-  and its installer refuses to install it. A host running it moves to
-  the next newer release once one is published, skipping the deferral;
-  until then it stays on the withdrawn release (no downgrade,
-  HT-R-016), and Home warns that the running release was withdrawn,
-  with the reason. Whether immutable releases (P-23) still let a
-  published release be marked a prerelease is to confirm in GitHub's
-  immutable-releases documentation before they are turned on; if they
-  do not, P-5 returns to the Administrator before immutable releases
-  are turned on ([Order of work](#order-of-work) step 1). A host
-  whose checks are off (P-21) learns of a withdrawal only from a
-  hand-run `update --now`.
+  release is withdrawn by marking its GitHub Release a prerelease, with
+  the reason in its notes; updaters skip it, and its installer refuses
+  to install it. A host running it moves to the next newer release once
+  one is published, skipping the deferral; until then it stays on the
+  withdrawn release (no downgrade, HT-R-016), and Home warns that the
+  running release was withdrawn, with the reason. Whether immutable
+  releases (P-23) still let a published release be marked a prerelease
+  is to confirm in GitHub's documentation before they are turned on; if
+  not, P-5 returns to the Administrator first. A host whose checks are
+  off (P-21) learns of a withdrawal only from a hand-run `update --now`.
 - **P-16, manual prerequisites.** *Decided (2026-12-14):* a major
-  release or a long migration needs no manual go-ahead.
-  *Decided (2026-12-15, #3216):* a release whose
-  `manual_prerequisites` is not empty (operator input the updater cannot
-  supply, such as Stewardship's users upgrade or a PostgreSQL major
-  version) is not installed until they are supplied, with a notice
-  naming the guide section to follow, which stays until then; later
-  releases wait behind it.
+  release or a long migration needs no manual go-ahead. *Decided
+  (2026-12-15, #3216):* a release whose `manual_prerequisites` is not
+  empty (operator input the updater cannot supply, such as Stewardship's
+  users upgrade or a PostgreSQL major version) is not installed until
+  they are supplied, with a notice naming the guide section to follow,
+  which stays until then; later releases wait behind it.
   - **P-16b, supplying them.** *Decided (2026-12-15, #3230):* the
-    engine collects them ([Manual prerequisites](#manual-prerequisites)):
-    those needed before the site goes down through the portal ahead of
-    the window, or at the terminal; those possible only while it is
-    down by a pause in an interactive `update --now`. Each product only
-    declares its prerequisites.
+    engine collects them, and each product only declares them
+    ([Manual prerequisites](#manual-prerequisites)).
 
 ### Verification
 
@@ -569,19 +605,22 @@ cryptographic and attestation checks that prove it is a genuine
 ParishKit artifact, before anything installs or runs it. The rules
 that do it, in the order a host meets them:
 
-1. **The bootstrap script** arrives over HTTPS only; its own
-   attestation can be checked before root runs it on
-   [the cautious path](#the-one-command), which says what the one
-   command trusts.
+1. **The bootstrap script** arrives over HTTPS only; its own attestation
+   can be checked before root runs it on [the cautious
+   path](#the-one-command), which says what the one command trusts.
 2. **The installer and cosign** are checked against the bootstrap's
    stamped sha256 values, and the installer's provenance against the
    exact release identity ([HT-R-008](#the-one-command)).
-3. **`release.json`** is read as untrusted until the image it names is
-   verified ([The release record](#the-release-record)).
+3. **`release.json`** is checked against `SHA256SUMS`, and its
+   provenance bundle with the pinned cosign against the exact release
+   identity, before any field of it is used; the images it names are
+   still verified on their own (step 4).
 4. **The images** are verified with cosign, then pulled and run by
    digest only (HT-R-017, below).
 5. **The updater and Stewardship's host half** come out of that
    verified image ([HT-R-028](#timer-and-policy), P-11).
+6. **The schema fingerprint** is checked as `release.json` is (step 3)
+   ([HT-R-045](#the-schema-fingerprint)).
 
 A failed check stops the run with nothing installed or run. The same
 chain applies to the timer's runs and to a hand-run `update --now`.
@@ -630,42 +669,109 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   *Decided (2026-12-15, #3216, P-24).* On a host with the tools'
   `state.json`, no tool may change the product while the installer or
   updater does, or leave `state.json` naming a release that does not
-  run. A host without `state.json` (the local environment) is
-  unchanged.
+  run. A host without `state.json` (the local environment) is unchanged.
   - **P-24, one upgrade path.** *Decided (2026-12-15, #3216):* there is
     a single upgrade path, the updater's engine. It runs from the timer,
     or by hand as `parishkit-PRODUCT-update --now`, which installs the
     eligible release, or with `--to X.Y.Z`, which names the target (P-21
     says what a hand-run skips). Stewardship's separate scripted upgrade
     (`tools/stewardship-upgrade.sh`, run over ssh) retires once the
-    updater ships; its host half stays, as the engine's first coarse
-    `change` hook (P-11), and the local environment's `deploy` keeps
-    running it in its local mode. The deployment runbook's manual
-    upgrade procedure stays the current procedure until the updater
-    ships; then it is removed and replaced by a pointer to
-    `update --now`, with no copy kept as a reference: the engine's own
-    documentation and the [hook contracts](#the-engine-and-its-hooks)
-    are the reference. Its sections for manual prerequisites (such as
-    the users upgrade) stay, as P-16's guide sections.
+    updater ships (*Proposed:* once the one existing installation has
+    moved to it, [Order of work](#order-of-work) slice 7); its host half
+    stays, as the engine's first coarse `change` hook (P-11) and in the
+    local environment's `deploy`. The deployment runbook's manual
+    upgrade procedure then becomes a pointer to `update --now`, with no
+    copy kept (the [hook contracts](#the-engine-and-its-hooks) are the
+    reference); its manual-prerequisite sections (such as the users
+    upgrade) stay, as P-16's guide sections.
   - **Recovery tools.** Stewardship's scripted rollback and
-    `pk-restore` are recovery tools, not upgrades. Each takes the
+    `pk-restore` are recovery tools, not upgrades: they take the same
+    locks and update `state.json`. *(Proposed)* Each takes the
     server-wide lock and the intent and deployment locks of
     [HT-R-018](#host-state-and-locks) exclusively for its whole run
-    (waiting bounded, then refusing with what holds them), refuses while
-    a `changing` record exists, and on finishing writes `state.json`
-    naming the release that now runs (which clears HT-R-032's mark when
-    that release is not the failed one). The deployment runbook's
-    rollback and restore sections gain these steps.
+    (waiting bounded, then refusing with what holds them), takes over a
+    `changing` record only once it is marked failed (HT-R-046: the
+    catastrophic path), and on finishing writes `state.json` naming the
+    release that now runs and removes that record, logged, keeping
+    HT-R-032's mark. The deployment runbook's rollback and restore
+    sections gain these steps.
   - **Backstop.** Every updater run first compares the release
     `state.json` names with the image the product's running containers
     were created from; a difference with no `changing` record is a
-    refusal, with a notice naming both and the installer re-run that
-    records the running release.
+    refusal, with a notice naming both and the way to record the
+    running release once a person has found why it changed.
+    *Proposed:* that way is `parishkit-PRODUCT-update --record-running`,
+    from the updater's first release, so the remedy exists before the
+    installer does. Under the core's locks, with no `changing` record or
+    one marked failed (HT-R-046), it reads `running_release`, verifies
+    that release's image as HT-R-017 does (so only a genuine release is
+    recorded), writes `state.json` naming it (on a host without one,
+    with `--root` and `--yaml`, P-13, and the product's install ID),
+    removes a failed record only once HT-R-027's HTTPS check passes,
+    and logs each change; it changes nothing else. Once the installer
+    ships, its repair re-run (HT-R-013) does the same.
   - *Test:* each recovery tool, on a fake managed host, waits for and
-    then refuses held locks, refuses a `changing` record, and leaves
-    `state.json` naming what runs; the updater refuses a `state.json`
-    that names another release than the running one; an installer
-    re-run with a newer release is refused, naming `update --now`.
+    then refuses held locks, refuses a `changing` record not marked
+    failed and takes over a failed one, and leaves `state.json` naming
+    what runs, after which a timer run does not pick the failed release;
+    the updater refuses a `state.json` that names another release than
+    the running one, and `--record-running` records a verified running
+    release, refuses an unverified one and keeps a failed record while
+    the HTTPS check fails; an installer re-run with a newer release is
+    refused, naming `update --now`.
+- **HT-R-046 An unfinished change.** *(Proposed, applying P-7 and the
+  fail-forward policy: a person decides.)*
+  - **The record.** The core writes the `changing` record before
+    `barrier_on`, naming the run, the running and target releases, and
+    updates it as the run goes on: the stage (`barrier`, `backup`,
+    `change`), whether the writers are stopped (from `quiesce`, or the
+    coarse hook's report), and from `change`'s report `migrations`
+    (`none`, `partial` or `finished`; a kill in `change` with no report
+    is `partial`) and whether a background service started. Outside a
+    resume, a deferral or an abandonment removes it after `barrier_off`,
+    and success as the new release is recorded (HT-R-019); a failure
+    left for a person marks it failed and keeps it.
+  - **The next run** reads it in stage 1 and again under the locks. A
+    record whose change never started (a run cut short in the barrier
+    or the backup) is undone as an abandonment, logged and notified, and
+    the run goes on. A record at `change` that is not marked failed (a
+    run killed mid-change) is marked failed now. A failed record is a
+    refusal that changes nothing and leaves the site as it is: it names
+    the target, the stage, the time and the commands below, the log
+    says so at each check, and the notice is not repeated (HT-R-032).
+    No timer run, and no newer release, goes past it.
+  - **Going forward.** `update --now --resume` continues the recorded
+    change to its target; `--resume --to X.Y.Z` continues it to a newer
+    release (the fix) whose `min_from_version` the record's running
+    release meets. Either keeps the recorded pre-change copy and makes
+    every check of stages 3 and 4, except the busy checks and the
+    barrier when the record shows the writers stopped: then nothing can
+    be in flight, so they would protect nothing (P-21). The comparison
+    before the change follows `migrations`: `none`, with the record's
+    running release's fingerprint; `partial`, none, logged, so the
+    comparison after (HT-R-043) decides; `finished`, with the record's
+    target's, accepting the new target's entries that name it
+    (HT-R-042). A resume sets the record's target to the release it
+    tried, and `migrations` from its own report. Under
+    P-11's coarse hook the host half is run again whole, which is safe
+    to repeat. Success removes the record (HT-R-032 says when the mark
+    clears); any other outcome (refused, busy, abandoned or failed)
+    keeps it failed, never calls `barrier_off` and leaves the site as
+    it was, logged as such.
+  - **Finishing by hand,** a person then runs `update --record-running`
+    (above). **Going back** (the catastrophic path) is the scripted
+    rollback or `pk-restore`, which take over a failed record.
+  - *Why:* otherwise fail forward and the catastrophic restore start
+    only by deleting the record by hand, and a run cut short after
+    `barrier_on` leaves the scheduler stopped unseen.
+  - *Test:* a record at `barrier` is undone and the run goes on; one at
+    `change` is marked failed; a failed one refuses every timer run, a
+    newer release included; `--resume` runs the busy checks and the
+    barrier unless the writers were recorded stopped, compares as each
+    `migrations` state says and finishes it; `--resume --to` does the
+    same to that release and records it as the target; a resume that is
+    refused, busy, abandoned or fails keeps the record failed without
+    `barrier_off`.
 - **P-13, paths and `PARISHKIT_ROOT`.** *Decided (2026-12-15,
   #3230):* the tools' own files keep the fixed paths above, as
   [Sync's departures](../sync/host-tooling/spec.md#departures-from-the-repositorys-conventions)
@@ -689,8 +795,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   both count.
 - **P-15, Stewardship's images.** *Decided (2026-12-15, #3230):* after
   an update the host keeps the running release and the replaced one,
-  plus one more (today four more), with the disk check before the
-  pull.
+  plus one more (today four more), with the disk check before the pull.
 
 ## Maintenance barrier
 
@@ -700,19 +805,15 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   `busy` hook answers "busy" or "idle", with the reasons, from a one-off of
   the running image; busy defers the run.
 - **HT-R-023 Block, check again, then stop writers.** Once idle, the
-  product's barrier (`barrier_on`) first stops new work from starting. Then the busy
-  check runs again: work can start between the first check and that
-  point, and nothing else would see it. If the second check finds work
-  in flight, or work that started after the first check, the barrier
-  undoes what it did (`barrier_off`: restarts what it stopped, or
-  leaves maintenance mode) and the run is deferred like a busy one, with nothing changed.
-  Only when it is still idle does `quiesce` let any work in flight
-  end (Sync's drain limit; Stewardship's stop grace) and stop whatever
-  writes the product's data, so nothing writes it across the change.
-  The product's `barrier_on` is the point where new work can no longer
-  start: Sync's maintenance mode; for Stewardship, which has no in-app
-  maintenance mode, once the scheduler has stopped and before the worker
-  and mail-dispatch stop (see [Stewardship](#stewardship)).
+  product's `barrier_on` stops new work from starting (Sync's
+  maintenance mode; Stewardship's scheduler stop,
+  [Stewardship](#stewardship)). Then the busy check runs again, since
+  work can start between the first check and that point. If it finds
+  work in flight, or work that started after the first check,
+  `barrier_off` undoes the barrier and the run is deferred, with
+  nothing changed. Only when it is still idle does `quiesce` let work
+  in flight end (Sync's drain limit; Stewardship's stop grace) and
+  stop whatever writes the product's data.
   - *Test:* work that starts between the first check and the barrier
     is found by the second check, and the run is deferred with the
     product running as before.
@@ -727,13 +828,18 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   database snapshot, Stewardship's required pre-upgrade backup with its
   off-host copy. Without it the change does not start, and the site goes
   back to running unchanged.
-- **HT-R-026 Rollback is the product's.** After a failed health check the
-  product's `rollback` hook decides: Sync restores its snapshot and the previous
-  release automatically
+- **HT-R-026 Rollback is the product's.** After a failed health check
+  the product's `rollback` hook decides: Sync restores its snapshot and
+  the previous release automatically
   ([updater](../sync/deployment/spec.md#updater)); Stewardship follows
   [its rules](#stewardship), which never restore a database
   automatically. Every rollback, and every failure left for a person, is
-  logged and notified.
+  logged and notified. *(Proposed)* A notice never depends on a
+  service the run stopped: the core calls `notify`, which sends it from
+  the host ([Stewardship](#stewardship) says how). One that cannot be
+  sent is logged at the journal's `crit` priority and marked undelivered
+  in the status file (Home shows it once the portal is back), and each
+  later run tries it again, at most hourly, until it is sent.
 - **HT-R-027 Health through HTTPS.** A change succeeds only when the new
   release answers through the host's own Caddy under the public HTTPS
   name, with the real certificate validated against the system's
@@ -743,11 +849,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   `curl --resolve NAME:443:127.0.0.1 https://NAME/PATH`, under Sync's
   [R-OTH-8](../sync/host-tooling/spec.md#other-safety-requirements)
   download rules. Each product's `health` hook names `PATH` and what
-  counts as an answer: Sync its health endpoint through Caddy; Stewardship its origin
-  page `/`, since its Caddy denies `/health/` publicly (as the
-  deployment runbook's
-  [first installation](../../guides/stewardship-deployment-runbook.md#first-installation)
-  says), with `pk-stewardship health` run inside `web` as its own check.
+  counts as an answer ([Product modules](#product-modules)).
 
 ## The engine and its hooks
 
@@ -760,10 +862,12 @@ needs at each standard step.
   the whole update run: policy and timing, release resolution, the
   verification chain, locks, `state.json` and the `changing` record,
   the disk check, image pulls by digest, time limits, retries and
-  failure marking, manual prerequisites, logging and status, and the
-  order of the steps. A product's module is only its hook
-  implementations and some static data (its packages, its host files,
-  its release-record image fields); it never re-implements a stage.
+  failure marking, manual prerequisites, the checks before and after a
+  change ([HT-R-040](#checks-before-and-after-a-change)), logging and
+  status, and the order of the steps. A product's module is only its
+  hook implementations and some static data (its packages, its host
+  files, its release-record image fields, any extra lock it names); it
+  never re-implements a stage.
   - *Test:* a fake product whose hooks record their calls sees them in
     the order below for an install, a re-run, an update, a deferred
     update, an abandoned one and a failed one, and no hook runs after
@@ -785,7 +889,8 @@ needs at each standard step.
     only under the core's locks and is safe to repeat after an
     interruption. No hook takes the core's locks, writes `state.json`
     or the `changing` record, prompts anyone (the core asks,
-    HT-R-010) or logs except through the core.
+    HT-R-010) or logs except through the core (a coarse hook's own
+    transcript aside, which the core names, P-11).
   - **What a failure means,** one of four outcomes:
     - *refused:* nothing changed; not a failed release (HT-R-032);
       tried again at the next check;
@@ -799,14 +904,37 @@ needs at each standard step.
       CRITICAL when the site is left down.
   - **May be empty:** a hook marked "yes" may be left out, and the core
     goes on as if it returned ok with nothing; every other hook is
-    required.
+    required (HT-R-039).
+  - **A coarse hook.** *Proposed:* a module may declare that one hook
+    covers the stages of others (Stewardship's `change`, P-11). A
+    covered hook may then be left out, unless the installer needs it;
+    in an update the core runs none of the covered stages and takes
+    their outcomes from the coarse hook's report.
   - *Test:* for each hook, a fake that refuses, fails, overruns its
     limit or is left out gives the outcome its row names.
+- **HT-R-039 A missing hook fails the product's CI.** *Decided
+  (2026-12-16, #3216):* a product module that leaves out a required
+  hook fails that product's own CI, never an update. One shared
+  contract test, run in each product's CI over its registered module,
+  checks every required hook of [Hooks](#hooks) is there. *Proposed:*
+  or covered by a declared coarse hook (HT-R-035), which must name each
+  stage it covers exactly once and only stages that have hooks; the
+  same test fails a declared hook without its limit; and, as a
+  backstop, the engine makes the same check when it starts, before it
+  takes a lock or reads anything else: a module that fails it is a
+  refusal with nothing changed, logged as a defect of the release.
+  - *Why:* a new product gets every check by filling in its hooks
+    (HT-R-040); a hook it forgot must show in its pull request, not on
+    a site in the maintenance window.
+  - *Test:* a fake module without a required hook, or without a
+    declared hook's limit, fails the contract test, and the engine
+    refuses it before any hook runs; Stewardship's module, its coarse
+    `change` covering `backup` and `health`, passes it.
 
 ### The install sequence
 
 1. **Check:** HT-R-001 to HT-R-005 and the other-product check (where
-   `--check` stops, HT-R-036), then `host_checks`.
+   `--check-host` stops, HT-R-036), then `host_checks`.
 2. **Ask:** the core asks the `questions`, checks and saves the answers
    (HT-R-010 to HT-R-012). A re-run reads `running_release` and applies
    HT-R-013 first.
@@ -818,7 +946,12 @@ needs at each standard step.
    and its timer out of the verified image (HT-R-028).
 6. **Start:** `first_start`.
 7. **Verify:** the HTTPS check (HT-R-027) at `health`'s path, and its
-   own checks.
+   own checks; *(Proposed)* on a first install, the database compared
+   with the release's fingerprint as after an update
+   ([HT-R-043](#checks-before-and-after-a-change)). A difference stops
+   the install before `state.json`, naming the differences, with the
+   release before its first-use setup (it has served no one and sent
+   nothing); a re-run repeats the install and compares again.
 8. **Finish:** the core writes `state.json` and prints `handoff`'s
    lines.
 
@@ -827,33 +960,300 @@ needs at each standard step.
 Each update run is one pass through these stages, each logged (see
 [Logging and status](#logging-and-status)):
 
-1. **Check:** the core reads the policy, decides whether it is time,
-   and resolves the eligible release ([Resolution](#resolution)).
+1. **Check:** the core reads the policy and any failed `changing`
+   record (which ends every run but `--resume` there, logged as held
+   for a person, HT-R-046), decides
+   whether it is time, and resolves the eligible release
+   ([Resolution](#resolution)), verifying each `release.json`
+   ([Verification](#verification) step 3) before any of its fields is
+   used; later stages and `--check-schema` use only that verified copy.
 2. **Decide:** nothing to do, refused (a manual prerequisite not yet
    supplied, P-16, or `preflight`), deferred (outside the window,
-   held) or go.
-3. **Prepare, with the site up:** the core takes the locks, checks
-   there is no unfinished change, compares `state.json` with
-   `running_release` (HT-R-033), runs `prune` and checks the disk
+   held, or a first, cheap `busy` that spares a busy site stage 3's
+   work) or go.
+3. **Prepare, with the site up:** the core takes the locks, reads any
+   unfinished change ([HT-R-046](#host-state-and-locks)), compares
+   `state.json` with `running_release` (HT-R-033), tests the extra
+   locks (an extra lock held defers), runs `prune` and checks the disk
    against `disk_needs` (HT-R-020), verifies and pulls the `images`,
-   and checks each prerequisite's answer again
-   ([Manual prerequisites](#manual-prerequisites)).
+   verifies the running and target releases' schema fingerprints,
+   compares the database with the running release's
+   ([HT-R-042](#checks-before-and-after-a-change)), checks the internet
+   link against `link_needs` (HT-R-041), and checks each prerequisite's
+   answer again ([Manual prerequisites](#manual-prerequisites)).
 4. **Gate and barrier** ([HT-R-022, HT-R-023](#maintenance-barrier)):
-   `busy`, `barrier_on`, `busy` again (busy: `barrier_off`, deferred),
-   then `quiesce`.
+   the window again (a timer run now past its end is deferred to the
+   next window, since stage 3 can take an hour) and the extra locks,
+   `busy`, the `changing` record (HT-R-046), `barrier_on`, `busy` again
+   (busy: `barrier_off`, deferred), then `quiesce`.
 5. **Pre-change copy** (HT-R-025): `backup`.
-6. **Change:** the core writes the `changing` record, then `change`; a
-   `during` prerequisite pauses the run at the stage it declares.
+6. **Change:** `change`; a `during` prerequisite pauses the run at the
+   stage it declares. Then the comparison with the target release's
+   fingerprint ([HT-R-043](#checks-before-and-after-a-change)).
 7. **Start and verify:** `start`, the HTTPS check (HT-R-027) at
    `health`'s path with its own checks, then `resume`.
 8. **Finish or fail:** the core records the new release under
    [HT-R-019's protocol](#host-state-and-locks); or `rollback`, and the
-   release is marked failed (HT-R-032).
-9. **Report:** the outcome to the log and the status file, and
-   `notify`.
+   release is marked failed (HT-R-032) and, if left for a person, the
+   `changing` record too (HT-R-046).
+9. **Report:** the outcome to the log and the status file, and `notify`.
 
 *Decided (2026-12-14):* the fail-forward policy, the pre-upgrade backup
 and the busy check apply to every release, a major one included.
+
+### Checks before and after a change
+
+*Decided (2026-12-16, #3216, the Administrator's question and
+direction):* the updater itself makes the checks that the scripted
+upgrade makes today, before and after the change, and goes back where
+it can; they are built once, in the shared core, for Stewardship, Sync
+and every later product, and no product copies them. This applies the
+common engine (HT-R-034) to the checks.
+
+| Check | Rule | The core | The product | When it fails |
+|---|---|---|---|---|
+| The running version meets the target's `min_from_version` | [HT-R-015](#resolution) | all of it | `running_release` | refused |
+| Free disk space | [HT-R-020](#disk-budget) | the prune, the measure and the refusal | `prune`, `disk_needs` | refused |
+| No other update, install, restore or unfinished change | [HT-R-018](#host-state-and-locks), [HT-R-033](#host-state-and-locks), [HT-R-046](#host-state-and-locks) | the locks, the `changing` record and the refusal | none | refused |
+| No backup or backup upload running | [P-6](#timer-and-policy) | tests each extra lock in stage 3 and again just before `barrier_on`: taken without waiting and released at once, never held | names its extra locks (Stewardship: the scheduled-backup lock and the off-site copy lock, #235) | deferred |
+| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral | `busy`, `barrier_on`, `barrier_off` | deferred |
+| The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
+| The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
+| The database as the new release should leave it | HT-R-043 | the same comparison, before any background service starts | `schema_read` | failed |
+| Health through HTTPS | [HT-R-027](#snapshots-and-rollback) | all of it | `health`: its path and own checks | failed |
+| Going back | [HT-R-026](#snapshots-and-rollback) | decides when, records it, notifies | `rollback`: how, and the product's own conditions (Stewardship: P-7) | left for a person |
+
+- **HT-R-040 The checks are the core's.** The core owns the list of
+  checks above, their order (that of [A run](#a-run)), their time
+  limits, their messages (in HT-R-002's form), their logging (HT-R-030)
+  and what follows from each failure (HT-R-035's outcomes). A product
+  supplies a hook only for what is truly its own, and a new product gets
+  every check by filling in its hooks (HT-R-039). `preflight` stays for
+  a product's extra conditions, such as Stewardship's off-site
+  precondition on Production (P-8). Every check applies to a hand-run
+  `update --now` too (P-21); *(Proposed)* a deferral there stops the
+  run, saying why.
+  - *Why:* a copy of a check drifts, a fix in one product stays
+    missing in the other, and a later product would start without it.
+  - *Test:* with the fake product of HT-R-034, each check that fails
+    gives the outcome its row names, at its stage, and no later hook
+    runs.
+- **HT-R-041 The internet link before anything stops.** *Decided
+  (2026-12-16, #3216):* in stage 3, with the site up, the core checks
+  the link when `link_needs` says the run must upload data after the
+  stop (Stewardship: the pre-upgrade backup's off-host copy,
+  HT-R-025), and defers the run, never fails it, when the link would
+  not carry it. *Proposed (the measures):* ten HTTPS handshakes to each
+  endpoint the hook names (endpoints in parallel, under Sync's
+  [R-OTH-8](../sync/host-tooling/spec.md#other-safety-requirements)),
+  each limited to 10 seconds; more than two refusals, resets, failed
+  handshakes or timeouts at one endpoint defer the run. An upload
+  estimate (the hook's size over its recent rate) above half the
+  uploading step's limit defers it too. The check uploads nothing and
+  is capped at 120 seconds; reaching the cap defers. A hook with
+  nothing to upload (Sync today) skips the check, logged. The log and
+  Home name the measures.
+  - *Why:* today a poor link is noticed only once the off-site copy is
+    slow or fails, with the background services already stopped.
+  - *Test:* fake endpoints that refuse or drop three connections defer
+    the run; one that answers each handshake slowly but inside the limit
+    does not (a satellite link's second-long round trip passes); a slow
+    recent rate defers it, and no recent rate checks only the loss,
+    logged; a resolver that never answers ends at the cap and defers; an
+    empty `link_needs` skips the check; none uploads anything.
+- **HT-R-042 The database as the running release left it.** *Decided
+  (2026-12-16, #3216, gap 1):* in stage 3, with the site up and before
+  anything stops, the core compares the live database, read-only, with
+  the running release's [schema fingerprint](#the-schema-fingerprint),
+  and refuses, naming the differences. *Proposed (the details):*
+  - **Who reads.** `schema_read` runs from a one-off of the running
+    release's image, so the code that made that fingerprint in CI
+    reads the live database.
+  - **The refusal** names each object that differs: its kind and name,
+    whether it is missing, extra or changed, and the expected and live
+    digests (the first 50 in the message, with the total, and all of
+    them in the log). It is not a failed release (HT-R-032); each later
+    check refuses again, and Home says so until the comparison passes,
+    with the notice sent once.
+  - **Accepted differences.** No option skips the comparison,
+    `update --now` included (P-21). The target release's verified
+    `release.json` may list exact differences it accepts
+    (`accepted_schema_differences`,
+    [The release record](#the-release-record)): a difference is
+    accepted only when an entry names the release compared with, the
+    same object and both of the same digests (both always compared),
+    and each accepted difference is logged and shown on Home with its
+    issue. Any other difference still refuses. A release lists one when
+    a difference is known to be harmless (a reader's fault) or when its
+    own `change` repairs it; either way HT-R-043 then holds it to the
+    target's fingerprint, which accepts nothing. So the remedy for a
+    refusal is a newer release, published through the usual review,
+    never an edit of the production database to match. Each entry is
+    approved by the Administrator on its issue and proven by the
+    release workflow before publishing (HT-R-045's gate, run from the
+    named release with the difference applied, must reach the target's
+    fingerprint), so an entry cannot turn a refusal with the site up
+    into a failure with it down. An entry must be in every release
+    that accepts the named release as `min_from_version`, since a host
+    may step through any of them (HT-R-015).
+  - **Read-only, by hand.** `parishkit-PRODUCT-update --check-schema`
+    verifies the running and eligible releases' `release.json` (as stage
+    1 does) and the running release's fingerprint, makes this comparison
+    (with the accepted differences of the eligible release, if any) and
+    prints its result, changing nothing. On a host without `state.json`
+    (P-12) it takes the runtime root and YAML path as options (P-13).
+  - **No fingerprint.** A running release older than the product's
+    first fingerprinted release (a floor each release of the tools
+    carries) skips this check, logged with the reason. A later release
+    whose fingerprint is missing is a refusal, so a deleted asset
+    cannot switch the check off.
+  - *Why:* nothing compared the whole schema before a change (the
+    [duty table](#stewardship) says what is read today), so a database
+    changed by hand, or left by a migration that half-failed, would be
+    migrated as if it were as expected.
+  - *Test:* a live schema with an extra, a missing and a changed object
+    is refused with all three named and nothing stopped; an equal one
+    goes on; an entry matching one difference exactly accepts that one
+    only, and one with another digest, another release or a `null` on
+    the wrong side accepts nothing; a release below the floor skips,
+    and one above it without a fingerprint refuses; `--check-schema`
+    changes nothing.
+- **HT-R-043 The database as the new release should leave it.**
+  *Decided (2026-12-16, #3216, gap 2):* in stage 6, after `change` and
+  before `start`, so before any background service of the new release
+  starts, the core makes the same comparison with the target release's
+  fingerprint, `schema_read` running from a one-off of the target's
+  image. A difference is a failure (HT-R-035), under P-7 for
+  Stewardship, and the notice names the differences. *(Proposed)* It
+  runs for every release, whether or not its `schema_change` is set,
+  and accepts nothing (HT-R-042's entries do not apply here).
+  - **Under a coarse hook.** *Proposed:* while P-11's first phase
+    lasts, Stewardship's coarse `change` makes this comparison itself,
+    since the background services start inside it, and the core does
+    not repeat it. This is the one statement of that contract:
+    - **Run by the engine.** The core sets `PARISHKIT_UPDATE_RUN_ID`
+      (its run ID) for the host half, its one signal for every
+      first-phase difference, its fixed argument list unchanged: it
+      skips its pulls, leaves the scheduler to the core (stopped
+      before, never restarted on an abandonment), and compares.
+      Without it (the scripted upgrade, the local environment's
+      `deploy`) it behaves as today and reports `schema=skipped`,
+      logged as "not run by the engine".
+    - **The fingerprint.** The core writes the verified target
+      fingerprint into the run's directory under the state directory
+      (HT-R-018) and names it in `PARISHKIT_SCHEMA_FINGERPRINT`; run by
+      the engine without it, the host half abandons before it stops
+      anything.
+    - **The comparison.** After the migrations and grants, before any
+      background service starts, the host half runs the core's
+      comparison as a one-off of the new image, the file mounted
+      read-only. A difference is a failure, named in its transcript.
+      Its last line reports `schema=equal`, `schema=different` or
+      `schema=skipped`, with how far it got (P-11).
+    - **A missing result.** Run by the engine, a report that reached
+      the migrations without `schema=equal` is a failure, a missing
+      result included, so an older or misconfigured host half cannot
+      skip the comparison unseen; one that stopped before them is
+      judged by how far it got (an abandonment stays one).
+  - *Why:* each frozen migration checks only what it installs itself;
+    nothing compared the whole.
+  - *Test:* a `change` that leaves an extra object fails the run before
+    `start`, naming the object, with no background service started; a
+    coarse hook that reached the migrations and reports
+    `schema=skipped`, or no result, fails the run; one that abandoned
+    before them, with no result, is abandoned.
+
+### The schema fingerprint
+
+*Decided (2026-12-16, #3216):* the fingerprint's format and the
+comparison are common; CI makes each release's fingerprint with the
+same code that reads the live database, and publishes it with the
+release. HT-R-044 and HT-R-045 are this draft's design of that
+decision, *Proposed* until the Administrator approves them.
+
+- **HT-R-044 One format, a reader per engine.** *(Proposed)*
+  - **The container** is one canonical JSON document (UTF-8, keys
+    sorted, no insignificant whitespace) with `format`
+    (`parishkit-schema-fingerprint`), `format_version` (an integer),
+    `product`, `release`, `engine` (`postgresql` or `sqlite`) and its
+    version, and `objects`: for each kind, each object's stable name
+    mapped to the sha256 of its canonical definition. Per-object digests
+    are what let the comparison name an object. It holds definitions
+    only: never data, credentials, or identifiers that differ between
+    installs of the same release (such as PostgreSQL OIDs).
+  - **`format_version`** is raised whenever the container or a
+    reader's rendering changes. A guard test holds a digest of the
+    container code and of each reader's queries, and fails when either
+    changes without `format_version` being raised in the same change.
+  - **What it covers:** tables and views; columns (type, nullability,
+    default, collation, order); checks, keys and foreign keys; indexes,
+    and whether each is valid; function bodies and settings
+    (`SECURITY DEFINER`, `SET search_path` and the other clauses);
+    triggers, and whether each is enabled; row policies; sequences;
+    owners and rights, column rights included; and the applied
+    migrations, by name only. A kind the engine lacks (SQLite has no
+    owners, rights, functions or policies) is empty.
+  - **The same definitions give the same digest, whatever the
+    history.** A reader renders what a definition means, never the
+    order a database's history stored it in: every access-control list
+    (a table's, a column's, a sequence's, a function's) is the sorted
+    set of its `aclexplode` entries `(grantee, grantor, privilege,
+    grantable)`, never the stored list, whose order records which
+    grantee came first; so is any other list whose order means nothing.
+    An upgraded database and a fresh install with the same rights give
+    equal fingerprints (HT-R-045's gate).
+  - **The readers** are the products' `schema_read` hooks, the only
+    code that renders a definition: PostgreSQL's catalog for Stewardship
+    ([Stewardship](#stewardship)); for Sync, SQLite's column, index and
+    foreign-key pragmas, with `sqlite_master`'s SQL text only for
+    checks, triggers and views, which no pragma reports (that text
+    keeps each object as the Django version that made it wrote it).
+    Each reader renders and hashes each object; the container and the
+    comparison are the core's.
+  - **The comparison:** two fingerprints are equal when their
+    `format_version`, `engine` and `objects` are; the engine's version
+    is recorded for diagnosis only, as each release pins its database
+    image. A different `format_version` or `engine` cannot be compared
+    and counts as a difference, named as such.
+  - *Test:* a reader gives byte-identical fingerprints for two fresh
+    installs of one release; changing one column default, function
+    setting, grant, trigger state or index changes that object's digest
+    and no other; the same grants made in two different orders give
+    equal digests; the guard test fails a changed query without a new
+    `format_version`.
+- **HT-R-045 Made in CI, published signed.** *(Proposed)* The product's
+  release workflow makes the fingerprint with the release's own image: a fresh
+  install by its own install path (its migrations, logins and grants,
+  as a site's are made), on the database image the release pins, read
+  by `schema_read`. It publishes it as `schema-fingerprint.json` with
+  its sha256 and provenance attestation (HT-R-007); a workflow that
+  cannot make it publishes no release.
+  - **Upgrade parity on the real path, before publishing.** The same
+    workflow installs the previous published release by its own install
+    path, upgrades it to the new release as a site's `change` does (the
+    migrations, then the runtime grants, Stewardship's
+    `database-grants` included), and reads it with the new release's
+    `schema_read`. Its fingerprint must equal the one about to be
+    published, or no release is published and the step names the
+    objects that differ. (Today's upgrade-parity test runs only the
+    migrations, as the test superuser.)
+  - **A restored database is another history.** A CI test restores a
+    backup of a fresh install by the product's own restore path
+    (Stewardship: `pk-restore`'s reload, the dump's grants and then
+    `database-grants --after-restore`) and requires the same
+    fingerprint as the fresh install.
+  - **On the host.** The updater verifies a fingerprint
+    ([Verification](#verification)), a failure being a refusal before
+    anything stops, and keeps the
+    verified copy of each release it installs in its state directory
+    (HT-R-018); the running release's fingerprint is that copy, or is
+    fetched and verified like the target's.
+  - *Test:* the release workflow's structural test finds the
+    fingerprint step, the upgrade-parity gate on the real install path
+    (and its run for each accepted difference, HT-R-042), the assets
+    and their attestations; the gate fails a release whose upgraded
+    database differs; a fingerprint or `release.json` that fails
+    verification is refused before anything stops.
 
 ### Hooks
 
@@ -864,23 +1264,25 @@ and the busy check apply to every release, a major one included.
 | `setup` | answers → the product's host pieces in place, data kept (HT-R-014) | yes | declared | the install stops with nothing started; a re-run goes on | no |
 | `first_start` | answers, release → the release running (on a repair, again) | yes | declared | the install stops; a re-run finishes it | no |
 | `handoff` | → lines to print: where to sign in, what to keep off the host | no | short | logged only | yes |
-| `running_release` | → the release the running containers were created from | no | short | refused | no |
+| `running_release` | → the image digest the running containers were created from; the core maps it to a release by the image's version label and that release's verified `release.json`, which must name the digest | no | short | refused | no |
 | `images` | the verified release record → the digests to verify and pull | no | short | refused | no |
-| `health` | → the path and answer HT-R-027 checks, and the product's own checks' results | no | short | install: stops; update: failed | no |
+| `health` | → the path and answer HT-R-027 checks, and the product's own checks' results | no | short | install: stops; update: failed | no (unless a coarse hook covers it, HT-R-035) |
 | `preflight` | target release → go, or refused with reasons | no | short | refused | yes |
 | `validate_prerequisite` | prerequisite ID, answer → valid, or why not | no | short | refused | yes (type and bounds only) |
 | `prune` | running and target releases → the images to keep; removes only the product's disposable data | yes | declared | refused | yes (keeps the running release's images) |
 | `disk_needs` | target release → space for its images and the pre-change copy | no | short | refused | no |
+| `schema_read` | the release whose image reads → the live schema as HT-R-044's fingerprint, read in one read-only transaction | no | short | before the barrier: refused; after `change`: failed | no |
+| `link_needs` | target release → the bytes to upload after the stop, the endpoints they go to (host names, port 443), the rate recent uploads achieved (bytes a second, or none when there were none lately) and the limit of the step that uploads them; or nothing | no | short | refused | yes (nothing to upload) |
 | `busy` | → idle, or busy with reasons; no answer counts as busy | no | short | deferred | no |
 | `barrier_on` | → new work blocked, undoably | yes | declared | `barrier_off`, deferred | no |
 | `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person | no |
 | `quiesce` | → work in flight ended, writers stopped | yes | declared (the drain or stop grace) | abandoned | yes |
-| `backup` | → the pre-change copy and where it is | yes | declared | abandoned | no |
+| `backup` | → the pre-change copy and where it is | yes | declared | abandoned | no (unless a coarse hook covers it, HT-R-035) |
 | `change` | target release, the copy → the new release in place; how far it got | yes | declared | failed | no |
 | `start` | → the new release serving its health check, with no background work | yes | declared | failed | yes |
 | `resume` | → the barrier lifted on the new release | yes | declared | failed | yes |
 | `rollback` | the failure, `change`'s report → rolled back, or left for a person | yes | declared | left for a person | yes (left for a person) |
-| `notify` | outcome → the product's own notices, beyond the status file | no | short | logged only | yes |
+| `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
 
 ### Manual prerequisites
 
@@ -922,11 +1324,10 @@ the engine collects them, and each product only declares its own.
   file (HT-R-031).
 - *Test:* a release with an unanswered `before` prerequisite is not
   eligible, and once answered installs at the next window; a bad answer
-  on the host refuses before the barrier; `--now` without a terminal
-  and with an answer missing stops with nothing changed; the timer
-  never starts a `during` release; a pause ends on `--confirm` and
-  fails at its limit; no secret's value is in any file the engine
-  writes.
+  on the host refuses before the barrier; `--now` without a terminal and
+  with an answer missing stops with nothing changed; the timer never
+  starts a `during` release; a pause ends on `--confirm` and fails at
+  its limit; no secret's value is in any file the engine writes.
 
 ## The updater
 
@@ -938,10 +1339,9 @@ the engine collects them, and each product only declares its own.
   gets the container socket or any way to start a change.
 - **HT-R-029 The policy.** *Decided (2026-12-14):* updates are on by
   default and daily for a new install; the Administrator chooses the
-  cadence or turns automatic updates off (two settings since
-  2026-12-15, P-21); during a live campaign the Administrator chooses
-  whether to hold updates, and the default is to keep updating. The
-  policy holds:
+  cadence or turns automatic updates off (two settings since 2026-12-15,
+  P-21); during a live campaign the Administrator chooses whether to
+  hold updates, and the default is to keep updating. The policy holds:
   - `check`, "Check for new releases" (on by default);
   - `install`, "Install updates automatically" (on by default), and
     its cadence (`hourly`, `daily` by default, or `weekly`);
@@ -950,8 +1350,8 @@ the engine collects them, and each product only declares its own.
   - for Stewardship, `campaign_hold`.
   The window applies to every cadence: an hourly cadence checks each
   hour inside the window, and a window may span the whole day. A change
-  starts only inside the window and, once started, finishes past its
-  end. `campaign_hold`
+  starts (at `barrier_on`, [A run](#a-run) stage 4) only inside the
+  window and, once started, finishes past its end. `campaign_hold`
   applies whenever it is on, whether or not a campaign is live: neither
   the updater nor the portal judges "live" for it. The Administrator
   turns it on for a campaign and off afterwards in the portal's
@@ -960,31 +1360,33 @@ the engine collects them, and each product only declares its own.
   policy whether it is time, so a policy change needs no new unit. A
   host that is off through a window waits for the next one.
 - **Jitter.** Each host checks at an offset derived from its install
-  ID, within the first half of the window (for an hourly cadence, of
+  ID (in `state.json`; Stewardship's is its deployment UUID), within
+  the first half of the window (for an hourly cadence, of
   each hour), so installations do not all pull at once and a deferred
   run has time to retry.
 - **P-6, window and retries.** *Decided (2026-12-15, #3216):* the
-  default window is 02:00 to 05:00 daily, stored
-  as local times with the IANA time zone of the Administrator who set it
-  (and shown in each viewer's browser time, per
-  [UI-R-018](../ui-conventions/spec.md#controls-and-saving)); a busy product is
-  retried every 15 minutes inside the window, then the next window; the
-  run also waits for a scheduled backup to finish. A named zone needs
-  the system's time-zone database, which the standard library's
-  `zoneinfo` reads (no Python package may supply it), so the installer
-  installs the distribution's `tzdata` package; a zone that cannot be
-  loaded is a damaged policy (the last good copy, or the default window
-  in UTC, is used) and Home names the zone. So the window does not move
-  at daylight-saving changes.
+  default window is 02:00 to 05:00 daily, stored as local times with the
+  IANA time zone of the Administrator who set it (and shown in each
+  viewer's browser time, per
+  [UI-R-018](../ui-conventions/spec.md#controls-and-saving)); a busy
+  product is retried every 15 minutes inside the window, then the next
+  window; the run also waits for a scheduled backup to finish (the
+  extra-lock row of [the checks](#checks-before-and-after-a-change)). A
+  named zone needs the system's time-zone database, which the standard
+  library's `zoneinfo` reads (no Python package may supply it), so the
+  installer installs the distribution's `tzdata` package. So the window
+  does not move at daylight-saving changes. *(Proposed)* With no policy
+  file, the default window is in the host's zone (the IANA name
+  `/etc/localtime` links to, or UTC when it names none). A zone that
+  cannot be loaded is a damaged policy: the last good copy, or else that
+  default, is used, and Home names the zone.
 - **P-9, where the policy lives.** *Decided (2026-12-15, #3230):* each
-  portal's settings (Stewardship: an
-  Administrator-only System settings section; Sync: its Settings) write a
-  small, non-secret policy file through a directory mounted into the
-  container; the updater reads it as untrusted and bounded, and uses its
-  last good copy, or the default, when it cannot. Since the container's
-  user can write there and root reads it, root reads it as Sync's
-  [R-OTH-11](../sync/host-tooling/spec.md#other-safety-requirements)
-  and
+  portal's settings (Stewardship: an Administrator-only System settings
+  section; Sync: its Settings) write a small, non-secret policy file
+  through a directory mounted into the container; the updater reads it
+  as untrusted and bounded, and uses its last good copy, or the
+  default, when it cannot. Root reads it as Sync's
+  [R-OTH-11](../sync/host-tooling/spec.md#other-safety-requirements) and
   [R-DUR-3](../sync/host-tooling/spec.md#durability-and-power-cuts)
   require: only a regular file of its one fixed name, opened without
   following a link, from a directory whose owner (the product's
@@ -1045,15 +1447,18 @@ notices.
   log's new lines into its logs (Stewardship: a new "Updates" category
   in System logs; Sync: its logs), a Home line (last check, last update,
   installed version) and its alerts, CRITICAL when a failure leaves the
-  site down. The updater needs no database login, so it logs even with
-  the database down; entries reach the portal when its worker runs.
+  site down. The updater holds no database login, so it logs even with
+  the database down (*Proposed:* `schema_read`'s one-off uses the
+  product's read-only login, Stewardship's inspect login, for one
+  connection); entries reach the portal when its worker runs, and a
+  notice for a site left down goes from the host (HT-R-026). Before
+  P-12 (no status file), Home says automatic updates are not set up.
 - **The install log** keeps the same JSON-line form, at the path above.
 
 ## Product modules
 
-Each module lists only its hook implementations
-([Hooks](#hooks)); the steps themselves are the product's, in its own
-specs.
+Each module lists only its hook implementations ([Hooks](#hooks)); the
+steps themselves are the product's, in its own specs.
 
 ### Stewardship
 
@@ -1083,8 +1488,10 @@ Install hooks:
   the backup and uploader cron lines (P-8).
 - **`first_start`:** the first deployment's order
   ([startup and upgrades](../stewardship/operations/spec.md#startup-and-upgrades)).
-- **`health`:** the origin page `/`, with `pk-stewardship health` run
-  inside `web` as its own check (HT-R-027 says why).
+- **`health`:** the origin page `/`, since Caddy denies `/health/`
+  publicly (the deployment runbook's
+  [first installation](../../guides/stewardship-deployment-runbook.md#first-installation)),
+  with `pk-stewardship health` run inside `web` as its own check.
 - **`handoff`:** the Admin sign-in URL, and what to keep off the host
   (the YAML, the UUID, beside the backup private key). The rest stays
   in the setup wizard.
@@ -1125,21 +1532,57 @@ from the timer or by hand with `update --now`
   Caddy images it pins, each by digest.
 - **`prune`:** P-15's keep list. **`disk_needs`:** the new images and
   the pre-upgrade backup.
+- **`schema_read`:** `schema_inventory.py`'s `inventory()`, which
+  already makes per-object digests for Stewardship's own
+  `public.stewardship_*` objects, reused, not copied: the [schema
+  baseline](../../guides/stewardship-schema.md#equivalence-and-regression-evidence)
+  test and the upgrade-parity test of the [post-launch schema
+  policy](../stewardship/operations/spec.md#post-launch-schema-policy)
+  keep using it, so CI, those tests and the host read a schema with one
+  piece of code. The hook's wrapper, not `inventory()`, adds the applied
+  migrations (`django_migrations`, by name), so `schema-baseline.json`
+  (a count and a digest per kind, those tests' fixture, not the release
+  fingerprint) does not change with every migration.
+  - **Rights in a canonical order** (HT-R-044). Today `inventory()`
+    renders rights as the stored lists (`relacl::text`, `attacl::text`,
+    `proacl::text`), whose order differs between an upgraded site and
+    a fresh install. Slice 1 changes those three columns to the sorted
+    `aclexplode` set, so the `relations`, `columns` and `functions`
+    digests of `schema-baseline.json` change once, in that PR,
+    re-captured as the
+    [schema guide](../../guides/stewardship-schema.md#equivalence-and-regression-evidence)
+    says, the rights themselves unchanged.
+  - **What it leaves out:** what the inventory does not read today:
+    types, extensions, comments and objects outside
+    `public.stewardship_*` (as the upgrade-parity test lists), the
+    `public` schema's owner and rights, database-level and default
+    privileges (`pg_default_acl`), and the roles' attributes and
+    memberships. The upgrade check already covers much of that: the
+    logins' attributes, memberships and isolation, excess grants,
+    `CREATE` rights, the writer guard and stray operators.
+- **`link_needs`:** on Production, the pre-upgrade backup's off-host
+  copy: about the size of the last nightly backup, the off-site
+  provider's endpoints, the rate the uploader's recent copies achieved,
+  and the host half's limit for that copy; nothing elsewhere.
+- **Extra locks:** the scheduled backup's lock and the off-site copy
+  lock (#235), tested as [the checks](#checks-before-and-after-a-change)
+  say. The core never holds them, since the host half takes both itself
+  (a held lock would leave its `flock` waiting out its limit); a backup
+  or upload that starts after the test is waited for by the host half,
+  within its limit, as today.
 - **`busy`:** *Decided (2026-12-14):* busy while a Family send, a task
   run or a message submission is in flight (what `predeploy-check.sh`
   checks today).
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
-- **`barrier_on` and `barrier_off`:** stop and start the scheduler, the
-  point where no scheduled send or task can start
-  ([HT-R-023](#maintenance-barrier)). `web` keeps serving until
-  `change`, so a task an Administrator queues between the second busy
-  check and the worker's stop can still start; `quiesce`'s stop grace
-  (up to 30 minutes) lets it finish, and the hook logs any task or send
-  the stop ended before it finished (how the worker reports such a task
-  is to confirm in the module PR).
+- **`barrier_on` and `barrier_off`:** stop and start the scheduler
+  ([HT-R-023](#maintenance-barrier)). `web` serves until `change`, so a
+  task an Administrator queues before the worker's stop can still
+  start; `quiesce`'s stop grace lets it finish.
 - **`quiesce`:** stops the worker, mail-dispatch and the other
-  background services, with their stop grace.
+  background services, with their stop grace (up to 30 minutes), and
+  logs any task or send the stop ended unfinished (how the worker
+  reports one is to confirm in the module PR).
 - **`backup`:** the required pre-upgrade backup and its off-host copy,
   then the off-site copy lock (#235), held to the end of the change.
 - **`change`:** stops `web` (Caddy serves the maintenance page),
@@ -1147,19 +1590,36 @@ from the timer or by hand with `update --now`
   files.
 - **`start`:** `web` and Caddy. **`resume`:** the background services,
   only after the HTTPS check (P-7).
-- **`rollback`:** P-7's rules, below. **`notify`:** empty; the portal
-  reads the status file and the log (P-10).
+- **`rollback`:** P-7's rules, below.
+- **`notify`:** *(Proposed)* a one-off with mail-dispatch's login
+  (`pk_stewardship_mail_dispatch`), from the replaced release's image,
+  or the target's once a migration started, even partway (if that fails,
+  `crit`, HT-R-026), needing only PostgreSQL, which a failure leaves
+  running. It records the outcome as an operational alert keyed by the
+  run ID, so the portal, reading the status file and the log (P-10),
+  raises no second one; it sends only that alert, itself, by operational
+  mail to the alert recipients (and Slack where configured), never
+  draining queued messages, so no Family mail goes; and it marks the
+  alert sent or undelivered before it ends, so mail-dispatch's recovery
+  never resends it. A held mail halt or an open delivery circuit counts
+  as undelivered. The module PR adds the command, its operational event
+  and any grant it needs (a forward migration).
+- **The policy directory.** *(Proposed)* The release that adds its
+  Compose mount (slice 6) also has the host half, as root, make
+  `/etc/parishkit-stewardship/policy/` with P-9's owner and mode
+  before it renders the Compose file, on every host and in every mode
+  (the scripted upgrade, the engine and the local `deploy`), since the
+  mount does not create it
+  (`runtime_topology.bind`'s `create_host_path: False`).
 - **P-8, off-site copies.** *Decided (2026-12-15, #3216):* `setup`
   adds the backup and uploader cron lines
   ([nightly backup](../../guides/stewardship-backup-runbook.md#the-nightly-backup),
   [off-site copies](../../guides/stewardship-backup-runbook.md#off-site-copies-to-google-drive)),
   and automatic updates on Production need the off-site uploader
   configured, since the production upgrade already abandons without an
-  off-host copy; until then the updater reports available releases
-  only. So a new install, though its policy is on and daily as decided,
-  installs no update by itself until its off-site copies to Google
-  Drive are configured (backup runbook), and Home says "Automatic
-  updates wait for off-site backup copies" until they are.
+  off-host copy. Until then, a new install included, the updater only
+  reports available releases, and Home says "Automatic updates wait
+  for off-site backup copies".
 - **Fail forward.** *Decided (Stewardship's existing fail-forward
   policy, in its operations spec and the deployment runbook's
   [Rollback](../../guides/stewardship-deployment-runbook.md#rollback),
@@ -1179,8 +1639,9 @@ from the timer or by hand with `update --now`
   emailed by it and none of its tasks wrote data the older code could
   misread; and the previous image's upgrade check allows it. Otherwise
   it fails forward: the site stays behind (or goes back behind) Caddy's
-  maintenance page, and a CRITICAL notice goes out for a person. To
-  keep that first case as wide as it safely can, `start` brings up only
+  maintenance page, and a CRITICAL notice goes out for a person
+  ([HT-R-046](#host-state-and-locks) says what that person can run).
+  To keep that first case as wide as it safely can, `start` brings up only
   `web` and Caddy, and `resume` starts the background services after
   the HTTPS check. Today's host half starts them all before its final
   checks, so while it runs as P-11's coarse hook, every failure in
@@ -1200,26 +1661,42 @@ the signed image, is the first implementation of its change, not a
 second path. In the first phase it fills one coarse hook, `change`, run
 as one supervised child with its own limit, from the timer and for
 `update --now` alike. It covers the stages `quiesce`, `backup`,
-`change`, `start`, `health` and `resume`, which Stewardship leaves
-empty meanwhile; the core runs every stage around it with the hooks
-written in Python from the start (`preflight`, `running_release`,
-`images`, `prune`, `disk_needs`, `busy`, `barrier_on`, `barrier_off`,
-`rollback`). Its last line reports how far it got (its phase, whether a
-migration started, whether a background service started): an
-abandonment that its own failure handling undid before `web` stopped is
+`change`, `start`, `health` and `resume`, which the module declares as
+covered by its coarse `change` (HT-R-035), so the contract test
+(HT-R-039) accepts the required `backup` and `health` left out; and it
+makes the comparison after the migrations and grants, under
+[HT-R-043](#checks-before-and-after-a-change)'s contract. The core runs
+every stage around it with the hooks written in Python from the start
+(`preflight`, `running_release`, `images`, `prune`, `disk_needs`,
+`schema_read`, `link_needs`, `busy`, `barrier_on`, `barrier_off`,
+`rollback`, `notify`). Its last line reports how far it got (its phase,
+whether a migration started, whether a background service started, and
+the comparison's result): a failure it undid before `web` stopped is
 *abandoned*, anything later *failed*. Before it runs unattended, its
-public-origin probe gains HT-R-027's `--resolve` to the local Caddy,
-since today it reaches the public name through DNS. Each duty the core
-owns is done once, by one side:
+public-origin probe gains HT-R-027's `--resolve` to the local Caddy.
+
+Its own refusals before anything stops run later in the first phase.
+Today they run in its step 1, with the site up; inside the coarse
+`change` they run after `barrier_on` has stopped the scheduler, before
+the host half stops anything else. They are the upgrade check, the
+database access-rule (hba) check (#2111), the precondition of
+migration 0171, the backup key check (#2548) and the service-image
+refusals. So in the first phase each of them is an abandonment: the
+scheduler stops and starts again, the run is retried in the next
+window, not every 15 minutes, and a refusal that repeats is notified
+once, as HT-R-042's is. They are `preflight`'s eventual content: the
+port (P-11, below) moves each one into `preflight`, with the site up,
+so none is dropped. Each duty the core owns is done once, by one side:
 
 | Duty | Today (host half, or the scripted upgrade) | First phase |
 |---|---|---|
-| Locks and host state | the off-site copy lock (#235) only | the core takes the server-wide, intent and deployment locks and writes `changing` (before the child starts, removed again when it reports an abandonment) and `state.json` around the child; the host half keeps the copy lock, Stewardship's interlock with its uploader |
+| Locks and host state | the backup and off-site copy locks (#235) only | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
 | Busy check | the operator runs `predeploy-check.sh` by hand | the core, twice, through `busy` |
 | Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped |
 | Maintenance page | Caddy serves it once step 2 stops `web` | unchanged, in the host half |
 | Pre-upgrade backup and off-site copy | step 1, abandoning without them | unchanged, in the host half; the core's `preflight` checks only that the uploader is configured (P-8) |
+| Schema and link checks | the version and the migration ledger; step 1's upgrade check, which proves read-only that the grants, the logins, the writer guard and the operators match the target image; each frozen file's own closing check; no comparison of the whole schema and no link check | the core, before anything stops (HT-R-041, HT-R-042); after the change, the host half, under [HT-R-043](#checks-before-and-after-a-change)'s contract |
 | Health and origin probe | step 6's checks, the origin through DNS | the host half, the origin through `--resolve`; the core does not repeat the HTTPS check and takes the child's result as `health` |
 | Rollback | a separate run of the scripted rollback | `rollback` runs the host half in its rollback mode, only when the child's report shows P-7's conditions hold; otherwise it fails forward |
 | Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with `prune`'s keep list (HT-R-020, P-15); the updater does not run that script |
@@ -1245,72 +1722,101 @@ hold and stopping the old pair; `backup`, the SQLite snapshot;
 `change`, `migrate` and the release's host files; `start`, the new pair
 in maintenance mode; `resume`, leaving maintenance mode; `rollback`,
 the snapshot and the previous release, automatically; `prune`, the
-previous snapshot. Sync's work is paused; when it resumes, its
+previous snapshot; `schema_read`, its SQLite schema
+([HT-R-044](#the-schema-fingerprint)); `link_needs`, empty, since its
+snapshot stays on the host. Sync's work is paused; when it resumes, its
 remaining installer slices and its updater
 ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) are
-built as these hooks, its other hooks (`busy` among them) are settled
-then, and its platform check (Ubuntu 24.04 only today) becomes the
-[supported set](#supported-set).
+built as these hooks, its other hooks (`busy` and `notify` among them)
+are settled then, and its platform check (Ubuntu 24.04 only today)
+becomes the [supported set](#supported-set).
 
 ## Order of work
 
-*Decided (2026-12-14, #3216):* this spec, reviewed; then the shared
-installer with Stewardship as its first user; then the shared updater;
-Sync adopts both when its work resumes. The Administrator decides timing
-on the board. The slices this draft proposes:
+*Decided (2026-12-17, #3216; replaces the order of 2026-12-14, which put
+the installer before the updater):* this spec, reviewed; signed
+releases with `release.json`; the shared updater, Stewardship first;
+the shared installer; Sync adopts both when its work resumes; the CI
+changes of [#3334](https://github.com/epiphany40223/parishkit/issues/3334)
+before all of it. The Administrator decides timing on the board. The
+slices this draft proposes:
 
 1. Stewardship's release workflow: signatures, attestations in the
-   registry and `release.json`. (Draft-then-publish is done for both
-   products, #3241, so P-23's immutable releases can then be turned on.)
+   registry, `release.json` and the schema fingerprint with their
+   attestations (HT-R-007, HT-R-045), the fingerprint's common format
+   and comparison (HT-R-044), and Stewardship's reader with its rights
+   in canonical order, re-capturing `schema-baseline.json` once; the
+   upgrade-parity gate on the real install path and the restore test
+   (HT-R-045). (Draft-then-publish is done for both products, #3241,
+   so P-23's immutable releases can then be turned on.)
 2. Move `src/parishkit/sync/host/` to a product-neutral package (for
-   example `parishkit.hosttools`) with a product descriptor and the
-   engine's hook interface ([Hooks](#hooks)), after Sync's open slice
-   ([#2992](https://github.com/epiphany40223/parishkit/pull/2992))
-   lands; the product-neutral sections of Sync's host-tooling spec move
-   here with it.
-3. The distribution layer and the platform checks, with `--check`
-   (HT-R-036), P-14's other-product check, server-wide lock and
-   combined memory and disk check, and P-2b's permissive-mode test on a
-   real RHEL-family VM.
-4. Questions and saved answers.
-5. The runtime interface and its Docker adapter.
-6. Stewardship's installer hooks, then the bootstrap and its release
-   assets (with the bootstrap's own checksum and attestation). The
-   deployment runbook gains a procedure for moving an installation to
-   another public name.
-7. The periodic installer job.
-8. The update run with `update --now` and manual prerequisites,
-   Stewardship's update hooks (the scheduler stop and second busy
-   check, and the host half as the coarse `change` hook with its origin
-   probe through the local Caddy, P-11), and its portal pages. With it,
+   example `parishkit.hosttools`) with a product descriptor, the
+   engine's hook interface ([Hooks](#hooks)) and HT-R-039's contract
+   test, coarse hooks included; the product-neutral sections of Sync's
+   host-tooling spec move here with it.
+3. The distribution layer and the platform checks, with the updater's
+   entry point carrying only `--check-host` (HT-R-036; the update run
+   comes in slice 6), P-14's other-product check and the server-wide
+   lock.
+4. The runtime interface and its Docker adapter.
+5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
+   manual prerequisites reuse at the terminal and through
+   `--answers FILE` (HT-R-037).
+6. The update run with `update --now`, `--resume`, `--check-schema`,
+   `--record-running`, the unfinished change (HT-R-046), manual
+   prerequisites, the notice from the host (HT-R-026) and the checks
+   before and after a change (HT-R-040 to HT-R-043); Stewardship's
+   update hooks (the scheduler stop and second busy check,
+   `schema_read`, `link_needs`, `notify`, and the host half as the
+   coarse `change` hook, with its origin probe through the local Caddy
+   and HT-R-043's contract, P-11); the policy directory, made by the
+   host half, with its Compose mount; and its portal pages. With it,
    the scripted rollback and `pk-restore` gain HT-R-033's locks and
-   `state.json` update, the deployment runbook's manual upgrade
-   procedure is replaced by a pointer to `update --now` (P-24), and the
-   scripted upgrade retires. The one existing installation then moves
-   to the updater by P-12's one-off migration, outside the repository.
-9. The Python port of Stewardship's host half, splitting the coarse
-   hook into the fine ones (P-11).
-10. Sync on the shared core.
+   `state.json` update, and the scripted upgrade refuses a host that
+   has the tools' `state.json`, naming `update --now`. The scripted
+   upgrade otherwise stays, unchanged, as the existing installation's
+   upgrade path until P-12's migration.
+7. Retiring the scripted upgrade, once P-12's one-off migration
+   (outside the repository) has moved the one existing installation
+   to the updater: its laptop half (`tools/stewardship-upgrade.sh`)
+   is removed, and the deployment runbook's manual upgrade procedure is
+   replaced by a pointer to `update --now` (P-24). The host half stays,
+   as the coarse hook and the local environment's `deploy`.
+8. Stewardship's installer hooks, the installer's `--check-host` and
+   its combined memory and disk check (HT-R-021), then the bootstrap
+   and its release assets (with the bootstrap's own checksum and
+   attestation), and P-2b's permissive-mode test on a real RHEL-family
+   VM. The deployment runbook gains a procedure for moving an
+   installation to another public name.
+9. The periodic installer job (P-2e).
+10. The Python port of Stewardship's host half, splitting the coarse
+    hook into the fine ones and moving its own refusals into
+    `preflight` (P-11), at any time after slice 6.
+11. Sync on the shared core.
 
-Steps 6 to 8 are built in that order, but the installer and the updater
-ship in the same release: no release has an installer that refuses
-upgrades (HT-R-013) without an updater to name. Until that release, the
-existing scripted upgrade (and the release kits) remain the upgrade
-path, and no host has a `state.json`.
+**The updater ships first.** Slice 6's release is the first that
+carries the updater; until it, the existing scripted upgrade (and the
+release kits) remain the upgrade path, and no host has a `state.json`.
+The changeover never leaves two upgrade paths able to change one host:
+[P-12](#re-runs)'s steps say how, and from `state.json` on the
+scripted upgrade refuses the host (slice 6), while HT-R-033's backstop
+would refuse the updater's next run if one had run.
+
+When the installer ships (slice 8), its re-run refuses a newer
+release by naming `update --now` (HT-R-013), which every installed host
+then has, and its assets join each release (HT-R-007).
 
 ## Decisions
 
 Every P-item, each decided by the Administrator on 2026-12-15 (on #3216
-and this spec's pull request, #3230). The numbers follow the #3216
-inventory; P-18 to P-24 were new in this draft. "Changed" marks a
-decision that differs from the draft's proposal; the section holds the
-decision as made.
+and #3230), numbered as in the #3216 inventory (P-18 to P-24 new in
+this draft). "Changed" marks a decision that differs from the proposal.
 
 | Item | Status | Decision | Section |
 |---|---|---|---|
 | P-1 | Decided | Each product keeps its container runtime, behind one interface; Stewardship moves to Podman later (#3231) | [Supported set](#supported-set) |
 | P-2a | Decided | Ubuntu 24.04 and 26.04, Debian 13, RHEL, Rocky and Alma 10; not Ubuntu 22.04 or Debian 12 | [Supported set](#supported-set) |
-| P-2b | Decided, conditionally, changed | SELinux permissive allowed with a warning unless testing shows it causes problems, then refused | [Checks and refusals](#checks-and-refusals) |
+| P-2b | Decided, conditionally, changed | SELinux permissive allowed with a warning unless testing shows it causes problems, then refused (proposed: the test moves to the installer's PR) | [Checks and refusals](#checks-and-refusals) |
 | P-2c | Decided | Post-quantum check reads `ssh -Q kex` and `sshd -T` | [Checks and refusals](#checks-and-refusals) |
 | P-2d | Decided | Updater and installer re-runs keep serving an installed EOL host, and warn | [Checks and refusals](#checks-and-refusals) |
 | P-2e | Decided, changed | Weekly periodic installer job, run only when something it tests changed since its last success (a skip is logged); a VM per family | [Periodic installer tests](#periodic-installer-tests) |
@@ -1339,6 +1845,17 @@ decision as made.
 | P-23 | Decided | Turn on GitHub's immutable releases once both workflows publish from drafts (joint with Sync) | [The one command](#the-one-command) |
 | P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and update `state.json` | [Host state and locks](#host-state-and-locks) |
 
+The Administrator's directions and decisions beyond the P-items, all
+on #3216 (with #3230 for 2026-12-15):
+
+| Date | Decision | Section |
+|---|---|---|
+| 2026-12-14 | Shared tooling for both products; updates on and daily by default; a deferral; no manual go-ahead for a major release; the campaign hold is the Administrator's choice; the platforms; the installer before the updater (replaced on 2026-12-17) | [Supported set](#supported-set), [Timer and policy](#timer-and-policy) |
+| 2026-12-15 | One common engine; each product supplies hooks for each standard step | [The engine and its hooks](#the-engine-and-its-hooks) |
+| 2026-12-16 | The updater makes, before and after a change, the checks the scripted upgrade makes today, and goes back where it can; the database is compared with the running release's schema fingerprint before anything stops (gap 1) and with the new release's after the change, before any background service starts (gap 2); an internet link check that defers | [Checks before and after a change](#checks-before-and-after-a-change), [The schema fingerprint](#the-schema-fingerprint) |
+| 2026-12-16 | The checks are common code in the shared core, for every product; a product supplies a hook only for what is its own; a missing required hook fails the product's own CI, never an update; `preflight` stays for a product's extra conditions | [Checks before and after a change](#checks-before-and-after-a-change), [HT-R-039](#the-engine-and-its-hooks) |
+| 2026-12-17 | The updater before the installer: the spec; signed releases with `release.json`; the shared updater, Stewardship first; the shared installer; Sync adopts both; #3334's CI changes before all of it | [Order of work](#order-of-work) |
+
 ## Rejected approaches
 
 - **Two installers or two updaters,** one per product: rejected by the
@@ -1353,9 +1870,32 @@ decision as made.
 - **A bootstrap that follows `main` or "latest":** what runs would not be
   a release anyone verified.
 - **Watchtower-style updaters, the container socket in the web app,
-  deploying by tag:** as
-  [Sync's deployment spec](../sync/deployment/spec.md#rejected-approaches)
-  says.
+  deploying by tag:** as [Sync's deployment
+  spec](../sync/deployment/spec.md#rejected-approaches) says.
+- **Per-product copies of the checks before and after a change,** each
+  product making its own: rejected by the Administrator on 2026-12-16
+  (#3216); the checks are the core's (HT-R-040).
+- **A fingerprint made on the host,** from the live database at install
+  or at the first update: it would bless any difference already there.
+  CI makes it from the release's own fresh install (HT-R-045).
+- **Per-kind digests only,** the form of Stewardship's
+  `schema-baseline.json`: they cannot name the objects that differ.
+- **An option that skips the schema comparison before a change**
+  (a flag on `update --now`, or a policy setting): P-21's hand-run
+  skips no safety check; a newer release that lists the exact
+  differences it accepts is the remedy (HT-R-042).
+- **Retrying an unfinished change automatically:** P-7 leaves a failure
+  to a person; HT-R-046's `--resume` is that person's way forward.
+- **Alerts only through the portal** after a failure: its worker is
+  stopped then, so nobody would be told (HT-R-026).
+- **A third-party speed-test service for the link check:** another
+  outside service each host would contact on every run, measuring a
+  path other than the one the upload takes; the product's own recent
+  uploads measure that path.
+- **The installer before the updater** (the order of 2026-12-14):
+  replaced on 2026-12-17, since no new install is expected before
+  February 2027 and the existing installation can use the updater at
+  once.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):
@@ -1393,17 +1933,14 @@ By P-item, the alternatives the Administrator did not take on
 - **P-11:** porting the host half to Python before the first automatic
   update.
 - **P-12:** an installer mode that takes over installations made by
-  hand, and keeping the scripted upgrade for existing installs: only one
-  such installation exists, so a committed mode with its tests and
-  runbook text would cost more than a one-off migration.
+  hand, and keeping the scripted upgrade for existing installs: for
+  the only such installation, a one-off migration costs less.
 - **P-13:** rooting the tools' own files under `PARISHKIT_ROOT`, giving
   up the fixed layout.
 - **P-14:** refusing a second product on a server (the draft's
-  proposal); Docker Stewardship beside Podman Sync, since Docker's
-  firewall chains can break Podman's networking; and, for the shared
-  front door, path prefixes and other ports
-  ([#3232](https://github.com/epiphany40223/parishkit/issues/3232) gives
-  why).
+  proposal); Docker Stewardship beside Podman Sync (Docker's firewall
+  chains can break Podman's networking); and path prefixes or other
+  ports for the shared front door (#3232 gives why).
 - **P-15:** keeping four previous Stewardship images, at a larger and
   less predictable disk peak.
 - **P-16:** skipping such a release silently and installing the next
