@@ -31,7 +31,7 @@ import re
 import pytest
 
 from .test_converted_pages import CONVERTED_SHEETS
-from .test_stewardship_accent import STATIC, read
+from .test_stewardship_accent import FAMILY_SHEET, STATIC, read
 
 PARTS = "stewardship-parts.css"
 # The selectors a group's page sheet still draws differently from the shared
@@ -130,7 +130,6 @@ CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
-FOOTER = "step 5: a form page's footer row, the one primary at its end"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
@@ -243,12 +242,6 @@ PAGE_SHEET_REPEATS = {
 # Page rules whose declarations are another rule's under another selector
 # (see declaration_copies()). Rule key -> reason, per sheet.
 DECLARATION_COPIES = {
-    "stewardship-campaign.css": {
-        ".campaign-save > p:first-child": FOOTER,
-    },
-    "stewardship-content.css": {
-        ".content-page .content-preview > p:first-child": FOOTER,
-    },
     "stewardship-go-live.css": {
         ".go-live-page .go-live-counts > summary": CHEVRON,
         ".go-live-page .go-live-counts > summary::before": CHEVRON,
@@ -257,9 +250,6 @@ DECLARATION_COPIES = {
         ".mail-page details:is([data-keep-open], .copy-email) > summary::before": (
             CHEVRON
         ),
-    },
-    "stewardship-options.css": {
-        ".options-save > p:first-child": FOOTER,
     },
     "stewardship-overview.css": {
         ".link-card > a:first-child, .link-card-off": LINK_CARDS,
@@ -875,6 +865,137 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
         )
         == []
     )
+
+
+# Shared components written with fewer than SAME_DECLARATIONS declarations,
+# which declaration_copies() cannot tell from a chance match, so each is
+# named: the shared sheet's rule for each key, and no page rule with the
+# same declarations (#2804 step 5). The settings form's footer row
+# (.form-footer) was written once per Campaign setup page sheet until then.
+# Its rule for the footer's lines (max-width: none; margin: 0) is left out:
+# other footers' help lines take the same two declarations by chance.
+SMALL_COMPONENTS = (".form-footer", ".form-footer > p:first-child")
+
+
+def small_component_copies(shared, sheets):
+    """The page sheets' rules whose declarations are exactly those of a
+    SMALL_COMPONENTS rule of the shared sheet, as (sheet, key) pairs."""
+    wanted = {
+        frozenset(declarations)
+        for key, declarations in rules(shared)
+        if key in SMALL_COMPONENTS
+    }
+    return sorted(
+        (sheet, key)
+        for sheet, css in sheets.items()
+        for key, declarations in rules(css)
+        if frozenset(declarations) in wanted
+    )
+
+
+def test_no_page_rule_repeats_a_small_shared_component():
+    """The shared sheet draws the settings form's footer row, and no page
+    sheet writes its declarations again under another selector (#2804)."""
+    assert sorted({key for key, _ in rules(SHARED)} & set(SMALL_COMPONENTS)) == sorted(
+        SMALL_COMPONENTS
+    )
+    assert small_component_copies(SHARED, PAGE_CSS) == []
+    # Mutation check: the old page copy is found, a rule sharing only some
+    # of the declarations is not.
+    footer = dict(rules(SHARED))[".form-footer"]
+    body = "; ".join(f"{name}: {value}" for name, value in footer)
+    found = small_component_copies(SHARED, {"a.css": f".campaign-save {{ {body} }}"})
+    assert found == [("a.css", ".campaign-save")]
+    assert small_component_copies(SHARED, {"a.css": ".x { text-align: end }"}) == []
+
+
+def _is_fieldset(selector):
+    """Whether a selector's subject (its last compound, read with its :is()
+    and :where() lists expanded) is a fieldset."""
+    for each in _expanded(selector):
+        while (flat := re.sub(r"\([^()]*\)", "", each)) != each:
+            each = flat
+        if re.match(r"fieldset(?![\w-])", re.split(r"\s*[>+~]\s*|\s+", each)[-1]):
+            return True
+    return False
+
+
+def plain_fieldset(family):
+    """The family layer's own fieldset declarations (parishkit.css), but
+    its margin: what every fieldset on an Admin page already has."""
+    found = [
+        dict(declarations)
+        for context, selectors, declarations in blocks(family)
+        if not context and selectors == ("fieldset",)
+    ]
+    assert len(found) == 1
+    return {name: value for name, value in found[0].items() if name != "margin"}
+
+
+def _plain_value(name, value):
+    """A declaration's value in one spelling: no !important, and a zero
+    length or a border of none written as 0."""
+    value = re.sub(r"\s*!important\s*$", "", value.strip().lower())
+    if re.fullmatch(r"0(?:px|rem|em)?", value) or (
+        name == "border" and value == "none"
+    ):
+        return "0"
+    return value
+
+
+def fieldset_resets(plain, sheets):
+    """The page sheets' fieldset rules that repeat the family's plain
+    fieldset: a rule setting at least two of its declarations to the
+    family's value, as (sheet, key, property) for each. One such value
+    alone is usually an override (`.schedule-page fieldset.panel { padding:
+    0 }` undoes the panel's padding), so it is allowed. Only rules naming
+    `fieldset` are checked; a class that reaches a fieldset without the tag
+    is not (good enough)."""
+    wanted = {name: _plain_value(name, value) for name, value in plain.items()}
+    found = []
+    for sheet, css in sheets.items():
+        for context, selectors, declarations in blocks(css):
+            if not any(map(_is_fieldset, selectors)):
+                continue
+            same = sorted(
+                {
+                    name
+                    for name, value in declarations
+                    if name in wanted and _plain_value(name, value) == wanted[name]
+                }
+            )
+            if len(same) >= 2:
+                key = f"{context} {', '.join(selectors)}".strip()
+                found.extend((sheet, key, name) for name in same)
+    return sorted(found)
+
+
+def test_no_page_sheet_repeats_the_familys_plain_fieldset():
+    """A fieldset on an Admin page is plain already (no padding, border or
+    least width, parishkit.css), so a page sheet's rule for one sets only
+    what differs, such as its margin (#2804 step 5): five sheets each wrote
+    the whole reset again. A rule repeating two or more of the family's
+    values is the copy; one value alone is an override and is allowed."""
+    plain = plain_fieldset(read(FAMILY_SHEET))
+    assert {"padding", "border", "min-width"} <= set(plain)
+    assert fieldset_resets(plain, PAGE_CSS) == []
+    # Mutation check: a copy is found however the fieldset is reached and
+    # however its values are spelt; one value, a value of the page's own, or
+    # a rule for a fieldset's child, is not.
+    sheets = {
+        "a.css": ".x fieldset.y { margin: 0; padding: 0; border: 0 }"
+        " :is(.z, fieldset.w) { border: none !important; min-width: 0px }"
+        " .x fieldset { padding: 0 var(--s4); border: 0 }"
+        " .x fieldset > legend { padding: 0; border: 0 }"
+        " .x fieldset:not(.v) { min-width: 0 }"
+        " .schedule-page fieldset.panel { padding: 0 }"
+    }
+    assert fieldset_resets(plain, sheets) == [
+        ("a.css", ".x fieldset.y", "border"),
+        ("a.css", ".x fieldset.y", "padding"),
+        ("a.css", ":is(.z, fieldset.w)", "border"),
+        ("a.css", ":is(.z, fieldset.w)", "min-width"),
+    ]
 
 
 # The refused marks stewardship-parts.css draws (#2944), each a key as

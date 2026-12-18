@@ -701,6 +701,14 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 /* A Review or Save button's unavailable reason after it
    (review-changes-button.html): its space kept while hidden. */
 .unchanged-hint[data-idle] { visibility: hidden; }
+/* A settings form's footer (.form-footer: Campaign settings, Share
+   options, the No-reminders WorkGroup, the page and email editor): the
+   one primary at its end, as the stepper's action row keeps its primary,
+   its unavailable reason beside it (baseline-aligned, so a longer reason
+   never moves the button) and the complete gate's hint under them. */
+.form-footer { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
+.form-footer :is(p, .help) { max-width: none; margin: 0; }
+.form-footer > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
 /* The Basic and Advanced switch (components/editor-mode.html): the family's
    .segmented, as the binary choice above. */
 fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }

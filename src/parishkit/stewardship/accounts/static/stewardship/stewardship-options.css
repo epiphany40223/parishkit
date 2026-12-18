@@ -185,13 +185,8 @@
 
 /* ---- Save ------------------------------------------------------------------ */
 
-/* The footer keeps Save at its end, as the stepper's action row keeps its
-   primary, its unavailable reason beside it (baseline-aligned, so the
-   reason never moves the button) and the complete gate's hint under them. */
-.options-save { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
-.options-save :is(p, .help) { max-width: none; margin: 0; }
-.options-save > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
-/* Inside the wizard the hint ends the body instead. */
+/* Save's footer is the shared .form-footer (stewardship-parts.css). Inside
+   the wizard the complete gate's hint ends the body instead. */
 .options-form .panel-body > [data-complete-hint] { margin: var(--s3) 0 0; }
 
 /* ---- Campaign images: each slot ------------------------------------------- */
@@ -244,8 +239,9 @@
    caption above it. */
 .options-page .artwork-remove .btn { margin-inline-start: calc(-1 * var(--s2) - 1px); padding-inline: var(--s2); }
 /* The upload's controls sit in a plain fieldset only so a slot whose
-   Family page the campaign never shows can grey them all at once (#563). */
-.options-page fieldset.artwork-upload { min-width: 0; margin: 0; padding: 0; border: 0; }
+   Family page the campaign never shows can grey them all at once (#563):
+   the family's plain fieldset (parishkit.css), without its room under it. */
+.options-page fieldset.artwork-upload { margin: 0; }
 .options-page fieldset.artwork-upload > div { margin: 0 0 var(--s3); }
 .options-page .artwork-upload + .help { margin: var(--s1) 0 0; }
 /* The slot's status line (review-outcome.html) also says why an upload was

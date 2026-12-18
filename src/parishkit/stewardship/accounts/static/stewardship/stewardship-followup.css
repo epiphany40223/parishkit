@@ -60,8 +60,9 @@
 
 /* Its two fieldsets are parts of the panel's body, the second after a
    rule; each legend is the part's heading, as wide as its fieldset, so a
-   notes box spans the same width. */
-.followup-page #followup-form fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+   notes box spans the same width. Each is the family's plain fieldset
+   (parishkit.css), without its room under it. */
+.followup-page #followup-form fieldset { margin: 0; }
 .followup-page #followup-form fieldset + fieldset { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--border); }
 .followup-page #followup-form legend { float: left; width: 100%; margin: 0 0 var(--s2); padding: 0; font-size: var(--text-base); }
 .followup-page #followup-form legend ~ * { clear: both; }
