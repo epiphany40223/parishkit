@@ -2,12 +2,17 @@
 
 import pytest
 from django import forms
+from django.utils.functional import Promise
 
 from parishkit.stewardship.accounts import field_tips, setup_help
 from parishkit.stewardship.accounts.campaign_forms import CampaignForm
 from parishkit.stewardship.accounts.setup_branding_views import SetupLogoForm
 from parishkit.stewardship.accounts.setup_credential_views import SetupCredentialForm
 from parishkit.stewardship.accounts.setup_forms import FORMS
+from parishkit.stewardship.responses import capabilities
+from parishkit.stewardship.responses.capabilities import Handling
+
+from .test_admin_help_topics import NEVER_CHANGES_PARISHSOFT
 
 
 def visible(form):
@@ -83,6 +88,83 @@ def test_mail_and_testing_help_states_the_operational_facts():
     assert "real information" in testing
     workspace = full_help(SetupCredentialForm("google_workspace").fields["candidate"])
     assert "service_account" in workspace and "oauth2.googleapis.com" in workspace
+
+
+# Every field the capability registry marks as written by ParishSoft's API,
+# with the words the ParishSoft key help names it by (#3415). A field the
+# registry adds to, or drops from, the API route fails the test below until
+# this table and the help change with it.
+API_FIELD_WORDS = {
+    ("member", "first_name"): "names",
+    ("member", "middle_name"): "names",
+    ("member", "last_name"): "names",
+    ("member", "nickname"): "names",
+    ("member", "maiden_name"): "names",
+    ("member", "birth_date"): "birth dates",
+    ("member", "language"): "language",
+    ("member", "email"): "email addresses",
+    ("member", "home_phone"): "phone numbers",
+    ("member", "mobile_phone"): "phone numbers",
+    ("member", "work_phone"): "phone numbers",
+}
+
+
+def parishsoft_key_help():
+    """The full help of the setup wizard's ParishSoft key field."""
+    return full_help(SetupCredentialForm("parishsoft").fields["candidate"])
+
+
+def test_parishsoft_key_help_says_the_key_also_writes():
+    """The key's help names the census write and its switch (#3415).
+
+    An IT person grants or judges the key on this text, so it must not say the
+    system only reads ParishSoft while Update ParishSoft can write to it.
+    """
+    help_text = parishsoft_key_help()
+    assert "write" in help_text and "Update ParishSoft" in help_text
+    assert "parishsoft_publication" in help_text
+    assert not NEVER_CHANGES_PARISHSOFT.search(help_text)
+
+
+def test_the_key_help_names_every_field_parishsoft_writes():
+    """The key help's field list follows the capability registry (#3415)."""
+    written = {
+        (entity, field)
+        for entity, fields in capabilities._REGISTRY.items()
+        for field, rule in fields.items()
+        if rule.handling is Handling.API
+    }
+    assert written == set(API_FIELD_WORDS)
+    help_text = parishsoft_key_help()
+    assert [w for w in set(API_FIELD_WORDS.values()) if w not in help_text] == []
+
+
+def test_no_setup_field_help_says_the_system_never_changes_parishsoft():
+    """No setup_help text repeats the read-only claim (#3415).
+
+    It reads the module's tables (nested ones too) and its standalone help
+    strings, such as BACKUP_ENABLED_HINT and CREATION_TIMEZONE.
+    """
+
+    def strings(value):
+        """Every help string in a table, reading nested tables too."""
+        if isinstance(value, dict):
+            for item in value.values():
+                yield from strings(item)
+        else:
+            yield str(value)
+
+    helps = {
+        name: value
+        for name, value in vars(setup_help).items()
+        if name.isupper() and isinstance(value, (dict, str, Promise))
+    }
+    assert {"BACKUP_ENABLED_HINT", "CREATION_TIMEZONE_HINT", "CREDENTIALS"} <= set(
+        helps
+    )
+    texts = [text for value in helps.values() for text in strings(value)]
+    assert len(texts) > 40
+    assert [text for text in texts if NEVER_CHANGES_PARISHSOFT.search(text)] == []
 
 
 @pytest.mark.parametrize("target", ["parishsoft", "slack"])
