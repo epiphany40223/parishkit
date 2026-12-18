@@ -128,6 +128,34 @@ def test_main_prints_the_fit_and_each_jobs_share_of_the_budget(
     assert len(out) == pr_start + len(hints.BROWSER_PR_JOBS)
 
 
+def test_main_fetches_a_runs_browser_logs(tmp_path, monkeypatch, capsys):
+    """--run fetches every attempt's browser job logs through quality_hint_logs."""
+    lines = []
+    for (engine, node), seconds in synthetic(ENGINES, FILES, {}).items():
+        lines += [partition(engine), end(node, seconds)]
+    log = tmp_path / "job.log"
+    log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def fetch(runs, prefix, cache):
+        assert (runs, prefix, cache) == (["42"], "stewardship-browser-engine", tmp_path)
+        return [("42", {"id": 1}, log)]
+
+    monkeypatch.setattr(hints, "fetch_logs", fetch)
+    argv = ["quality_browser_hints", "--run", "42", "--cache", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", argv)
+    hints.main()
+    assert capsys.readouterr().out.startswith(f"BROWSER_ENGINE_SECONDS = {ENGINES!r}")
+
+
+def test_main_needs_logs_or_a_run(monkeypatch, capsys):
+    """Neither job logs nor --run is a usage error."""
+    monkeypatch.setattr(sys, "argv", ["quality_browser_hints"])
+    with pytest.raises(SystemExit) as raised:
+        hints.main()
+    assert raised.value.code == 2
+    assert "give job logs or --run" in capsys.readouterr().err
+
+
 def test_main_fails_without_measured_tests(tmp_path, monkeypatch, capsys):
     """A log with no CI_PROGRESS END lines (such as a setup failure) exits 1."""
     log = tmp_path / "job.log"

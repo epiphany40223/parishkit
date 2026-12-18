@@ -1,10 +1,13 @@
 """Refit the browser partition hints from CI job logs (#2051).
 
 Usage: python -m parishkit.stewardship.quality_browser_hints JOB.log ...
+   or: python -m parishkit.stewardship.quality_browser_hints --run RUN_ID
 
 Each JOB.log is one stewardship-browser-engine job's log, as
 ``gh api --allow-escape-sequences repos/OWNER/REPO/actions/jobs/ID/logs``
-prints it. The tool reads every test's ``CI_PROGRESS ... END <node>
+prints it; ``--run`` fetches every attempt's browser job logs of a run
+instead (quality_hint_logs, shared with quality_database_hints). The tool
+reads every test's ``CI_PROGRESS ... END <node>
 elapsed=Ns`` seconds, fits quality_sharding's BROWSER_ENGINE_SECONDS and
 BROWSER_FILE_EXTRA_SECONDS to them, and prints both as Python to paste into
 quality_sharding. It then replays the checked-in BROWSER_JOBS, then the pull
@@ -16,12 +19,15 @@ tests.
 """
 
 import argparse
+import contextlib
 import re
 import statistics
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
 from .quality_browser import JOB_SECONDS
+from .quality_hint_logs import END, fetch_logs
 from .quality_sharding import (
     BROWSER_JOBS,
     BROWSER_PR_JOBS,
@@ -33,8 +39,7 @@ from .quality_sharding import (
 
 # A partition's first line names its engine; an unsplit engine has no INDEX/COUNT.
 PARTITION = re.compile(r"CI_BROWSER_PARTITION (\w+)(?: \d+/\d+)?:")
-# Node IDs may contain spaces, so the node is everything up to " elapsed=".
-END = re.compile(r"CI_PROGRESS \S+ END (\S.*) elapsed=([0-9.]+)s\s*$")
+BROWSER_JOB = "stewardship-browser-engine"
 
 
 def measured_seconds(logs):
@@ -152,7 +157,18 @@ def replay(measured, jobs=BROWSER_JOBS):
 def main():
     """Print the refitted hints and the replay of BROWSER_JOBS and BROWSER_PR_JOBS."""
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("logs", nargs="+", type=Path, help="browser job logs")
+    parser.add_argument("logs", nargs="*", type=Path, help="browser job logs")
+    parser.add_argument(
+        "--run",
+        action="append",
+        default=[],
+        help="fetch this CI run's browser job logs, every attempt (repeatable)",
+    )
+    parser.add_argument(
+        "--cache",
+        type=Path,
+        help="keep the fetched logs here (default: a temporary directory)",
+    )
     parser.add_argument(
         "--threshold",
         type=float,
@@ -160,10 +176,17 @@ def main():
         help="seconds above the fit that earn a file extra seconds (default 10)",
     )
     args = parser.parse_args()
-    measured = measured_seconds(
-        path.read_text(encoding="utf-8", errors="replace").splitlines()
-        for path in args.logs
-    )
+    if not args.logs and not args.run:
+        parser.error("give job logs or --run")
+    with contextlib.ExitStack() as stack:
+        paths = list(args.logs)
+        if args.run:
+            cache = args.cache or stack.enter_context(tempfile.TemporaryDirectory())
+            paths += [path for _, _, path in fetch_logs(args.run, BROWSER_JOB, cache)]
+        measured = measured_seconds(
+            path.read_text(encoding="utf-8", errors="replace").splitlines()
+            for path in paths
+        )
     if not measured:
         parser.exit(1, "No CI_PROGRESS END lines found in the logs\n")
     engines, extras = fit_hints(file_totals(measured), args.threshold)
