@@ -636,11 +636,11 @@ def test_the_aria_disabled_exclusion_leaves_class_hovers_alone(page, component_o
     """The shared hover rule skips aria-disabled buttons with :where(), so
     it stays as weak as it was before (#1656): the per-class hover looks
     below still beat it, drawn in the classic tokens as the bridge sets
-    them (#2662). The probe stands on a classic page (Parish settings),
-    since the calendar (#2772) and the ParishSoft refresh schedule editor
-    (#3074) are converted."""
+    them (#2662). The probe stands on a classic page (a setup step), since
+    the calendar (#2772), the ParishSoft refresh schedule editor (#3074) and
+    Parish settings (#3072) are converted."""
     page.emulate_media(color_scheme="light")
-    page.goto(component_origin + "/parish-dialog")
+    page.goto(component_origin + "/setup-parish")
     # Delete: dark red, not the shared accent hover.
     assert hover_look(
         page, '<button type="button" class="button-danger">Delete</button>'

@@ -461,16 +461,19 @@ def test_logo_preview_bounds_match_the_saved_sizes():
     from parishkit.stewardship.accounts import branding_slots
     from parishkit.stewardship.web.content import LOGO_SIZES
 
+    # Parish logos (a converted page since #3072) draws each size's image
+    # cap from stewardship-parts.css, which may declare no custom property,
+    # so each bound is written out there.
     static = Path(branding_slots.__file__).parent / "static/stewardship"
-    css = (static / "ui-v1.css").read_text(encoding="utf-8")
-    bounds = dict(
-        (name, (int(width), height))
+    parts = (static / "stewardship-parts.css").read_text(encoding="utf-8")
+    bounds = {
+        name: (int(width), height)
         for name, width, height in re.findall(
-            r"\[data-logo-size=(\w+)\] \{ --logo-width: (\d+)px; "
-            r"--logo-height: ([^;]+); \}",
-            css,
+            r"\[data-logo-size=(\w+)\] \.file-preview-box img \{ "
+            r"max-width: min\(100%, (\d+)px\); max-height: min\(100%, ([^)]+)\); \}",
+            parts,
         )
-    )
+    }
     assert set(bounds) == set(LOGO_SIZES) == set(SLOTS)
     for name, (width, height) in LOGO_SIZES.items():
         assert bounds[name][0] == width

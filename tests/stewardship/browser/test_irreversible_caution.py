@@ -73,9 +73,8 @@ def cancel_change(page):
 
 # Each caution: its page, how its dialog opens, and its words.
 CAUTIONS = {
-    # The confirmation dialog's caution, on classic pages: Delete hosted
-    # files, Remove past campaign years, and Change status's Cancel this
-    # change...
+    # The confirmation dialog's caution: Delete hosted files, Remove past
+    # campaign years, and Change status's Cancel this change...
     "hosted-files": (
         LIBRARY,
         button("Delete parish-picnic"),
@@ -237,6 +236,7 @@ CONVERTED_CASES = (
     "go-live-confirm",
     "go-live-start",
     "go-live-stop",
+    "hosted-files",
     "production-cancel",
     "schedule-changes",
     "schedule-delete",

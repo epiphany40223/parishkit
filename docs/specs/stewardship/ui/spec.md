@@ -255,6 +255,29 @@ decides by a page's base template:
   Dark panel side by side, and the banner in one light panel; an empty
   slot shows one empty box of the same size
   ([image previews](../ui-conventions/spec.md#image-previews), #3001).
+- **Hosted files, Parish settings and Parish logos keep their reviews,
+  previews and reserved lines.** On the converted base, Hosted files and
+  Change placeholder name, Parish settings and Parish logos
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072)) draw
+  their forms and Operating mode as family panels and each notice of their
+  own as a family notice at the level its classic notice had, with its
+  icon ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)): the
+  standing cautions (a file's link opens it for anyone; what a new Parish
+  time zone changes) and a full library's reason are warnings, an upload's
+  confirmation is information, and a file in use on Change placeholder
+  name is an error. The file table keeps its selection bar, its
+  confirmation and its row actions pinned in view while it scrolls
+  ([UI-R-033](../../ui-conventions/spec.md#tables)), and each thumbnail
+  its Light and Dark panels. Upload, Change name, Save and Upload and
+  review logos keep their gates' reserved hints, a refused field says why
+  on its reserved line under its box
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), and
+  Parish settings and Parish logos keep their reviews in the one
+  [review dialog](../ui-conventions/spec.md#review-dialog). Parish logos
+  keeps each current logo's fixed frame and each chosen image's fixed
+  [preview](../ui-conventions/spec.md#image-previews) box, the menu logo
+  in a Light and a Dark panel and each other size in one light panel,
+  so a logo chosen, refused or applied moves nothing.
 - **Go live keeps one step bar and its reserved lines.** On the converted
   base, Go live's Check, Prepare and Confirm Production steps, Testing
   responses and Production activation

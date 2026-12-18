@@ -1,0 +1,89 @@
+/*
+ * Hosted files, Change placeholder name, Parish settings and Parish logos
+ * on the converted Admin base, in the family look (#3072, A6 of #2420).
+ *
+ * Each page wraps its content after the About panel in a page class of its
+ * own (.hosted-files-page, .parish-settings-page, .parish-logos-page),
+ * whose parts stand a step apart. Their forms are family panels marked
+ * .parish-form, whose fields are Django field groups laid out here as
+ * family fields: the label, its help line, the box, then the box's
+ * reserved error line, so a refusal coming moves nothing (UI-R-011).
+ * Hosted files keeps its placeholder boxes wide enough to read and its
+ * thumbnails' Light and Dark panels at their content's width; Parish logos
+ * keeps each current logo's frame its size's width, so logos appearing or
+ * changing never move the form below. The shared partials these pages draw
+ * (the table and its navigator, selection bar, row actions and
+ * confirmation, the chosen-image preview, the Basic and Advanced switch,
+ * the review dialog and its status line) are stewardship-parts.css's.
+ * Linked from these pages' head blocks only; tokens only
+ * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
+ * "Which pages this governs".
+ */
+
+/* ---- The pages ------------------------------------------------------------ */
+
+/* The parts a step apart. A region drawn empty (no upload notice, no
+   refusal) adds no space: its margins collapse into the next part's. */
+.hosted-files-page > * + *, .parish-settings-page > * + *, .parish-logos-page > * + * { margin-top: var(--s4); }
+/* A form's status line (review-outcome.html) sits close under its form. */
+:is(.parish-settings-page, .parish-logos-page) > .review-outcome { margin-top: var(--s2); }
+/* A panel's sentences (Operating mode). */
+#testing-mode .panel-body > p { margin: 0; }
+#testing-mode .panel-body > p + p { margin-top: var(--s2); }
+
+/* ---- A form's fields ------------------------------------------------------- */
+
+/* The body's parts in one column a step apart; a hidden input or a hidden
+   hint takes no place in it. */
+.parish-form > .panel-body { display: flex; flex-direction: column; gap: var(--s4); }
+.parish-form > .panel-body > * { margin: 0; }
+.parish-form > .panel-body > .btn { align-self: flex-start; }
+/* A field group: its label (and "i"), its help line and its box, with the
+   reserved error line Django draws before the box moved under it. */
+.parish-form div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea)) { display: flex; flex-direction: column; }
+.parish-form div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea)) > :is(.field-error-line, .errorlist) { order: 1; }
+.parish-form div > .errorlist { margin: var(--s1) 0 0; }
+.parish-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+/* The gate's hints under the action row. */
+.parish-form > .panel-body > .help + .help { margin-top: calc(-1 * var(--s3)); }
+
+/* ---- Hosted files ----------------------------------------------------------- */
+
+/* The upload's action line: Upload, or the full library's notice above it,
+   then the gate's reserved hint. */
+#hosted-file-upload-action > * + * { margin-top: var(--s2); }
+#hosted-file-upload-action > .help { margin: var(--s1) 0 0; }
+/* The usage line under the upload panel. */
+#hosted-file-usage { margin-bottom: 0; font-size: var(--text-md); }
+/* A thumbnail at its small size, each in its Light and Dark panels (#3001),
+   which keep their content's width, so a narrow column never squeezes
+   them; on a phone they stack. */
+.hosted-files-page img.hosted-file-thumbnail { width: 48px; height: auto; }
+.hosted-files-page .data-table .theme-pair { grid-template-columns: repeat(2, max-content); }
+@media (max-width: 40rem) { .hosted-files-page .data-table .theme-pair { grid-template-columns: max-content; } }
+/* A placeholder or image tag, wide enough to read, its Copy under it. */
+.hosted-files-page input.hosted-file-copy { width: 18rem; max-width: 100%; min-height: var(--control-h-sm); font-family: var(--font-mono); font-size: var(--text-sm); }
+.hosted-files-page .hosted-file-copy + .btn { margin: var(--s1) 0 var(--s2); }
+/* A file's uses, a short list in its cell. */
+.hosted-files-page .data-table td > ul { margin: 0; padding-inline-start: var(--s4); }
+
+/* ---- Parish logos: the current logos ------------------------------------- */
+
+/* One fixed-size frame per size, each as wide as its bound and its panels
+   (two for the menu logo, one for each other size, #3001) or the column,
+   wrapping by the window's width alone; the caption one line. */
+.logo-frames { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 var(--s4); }
+.logo-frame { flex: 0 0 min(100%, 8rem); min-width: 0; margin: 0; }
+.logo-frame[data-logo-size=icon] { flex-basis: min(100%, 10.5rem); }
+.logo-frame[data-logo-size=menu] { flex-basis: min(100%, 68rem); }
+.logo-frame[data-logo-size=large] { flex-basis: min(100%, 66.5rem); }
+.logo-frame .file-preview-box { margin-bottom: var(--s1); }
+.logo-frame > figcaption { overflow: hidden; margin: 0 0 var(--s3); font-size: var(--text-md); text-overflow: ellipsis; white-space: nowrap; }
+/* Each upload's preview sits on its field (components/file-preview.html). */
+#branding-upload-form [data-editor-mode-panel] > div + div { margin-top: var(--s4); }
+#branding-upload-form fieldset.editor-mode-panel { min-width: 0; margin: 0; padding: 0; border: 0; }
+#branding-upload-form fieldset.editor-mode-panel > legend { margin: 0 0 var(--s3); font-size: var(--text-base); }
+/* The review's logos, each scaled to fit the dialog, its caption under it. */
+#branding-review img.branding-preview { max-width: 100%; height: auto; }
+#branding-review figure { margin: var(--s3) 0; }
+#branding-review figcaption { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }

@@ -238,6 +238,15 @@ CONVERTED_GROUPS = {
         "ministry-followup-error.html",
         "data-to-fix.html",
     ),
+    # The rest of Parish data, side by side with its other slices: Hosted
+    # files and Change placeholder name, Parish settings and Parish logos
+    # (#3072).
+    "parish-settings": (
+        "hosted-files.html",
+        "hosted-file-rename.html",
+        "parish-settings.html",
+        "branding-settings.html",
+    ),
 }
 CONVERTED = tuple(page for pages in CONVERTED_GROUPS.values() for page in pages)
 # Partials that converted pages alone draw, so they may use the family's
@@ -362,6 +371,9 @@ CONVERTED_PARTS_GROUPS = {
         "components/roster-clear-note.html",
         "data-to-fix-status.html",
     },
+    # Their review answers keep their classic markup, which
+    # stewardship-parts.css draws (#3072).
+    "parish-settings": set(),
 }
 CONVERTED_PARTS = set().union(*CONVERTED_PARTS_GROUPS.values())
 # Converted parts no template includes: review answers a view renders into a

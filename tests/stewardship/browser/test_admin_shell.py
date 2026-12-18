@@ -15,6 +15,7 @@ import pytest
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 
 from .keyboard import tab_to_next, tab_to_previous
+from .settings_components import PARISH_CLASSIC
 from .shell_components import BARE_PATH, HELP, PATH
 from .test_components import axe_violations
 from .test_dark_scheme import rgb
@@ -232,20 +233,21 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
     context.close()
 
 
-# Classic pages of different kinds, each now in the shell (#2662): a form
-# with a review dialog, a setup step, and a setup step with a secret field.
-# Each is swapped for a page still classic when the revamp's group that
-# holds it converts (#2420); each line names its group. Background work,
-# System logs and the Integration settings pages (the list, the dense table
-# and the secret field's first sample) converted in A8 (#3074). The other
-# Parish data pages left classic draw parts the bridge restyles on purpose
-# (Parish logos' image panels, Past campaigns' irreversible caution), so
-# these stand for the classic body until A6 and A9 convert them too.
+# Classic pages of different kinds, each now in the shell (#2662): a form,
+# a setup step, and a setup step with a secret field. Each is swapped for a
+# page still classic when the revamp's group that holds it converts
+# (#2420); each line names its group. Background work, System logs and the
+# Integration settings pages (the list, the dense table and the secret
+# field's first sample) converted in A8 (#3074). The Parish data pages left
+# classic draw parts the bridge restyles on purpose (Past campaigns'
+# irreversible caution), so these stand for the classic body until A9
+# converts them too.
 CLASSIC = (
-    # Parish settings, the form with its review dialog: Parish data (A6,
-    # #3072). It took Share options' place once Share options converted
+    # Parish settings' form on admin-base.html, a fixture page that stays
+    # classic (settings_components). It took the real page's place once
+    # Parish settings converted (#3072), which had taken Share options'
     # (#2774).
-    "/parish-dialog",
+    PARISH_CLASSIC,
     # A setup step, the setup wizard (A9, #3075).
     "/setup-check-failed",
     # A setup credential step, the classic secret field with Show and Hide

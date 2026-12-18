@@ -32,8 +32,8 @@ pytestmark = pytest.mark.parametrize(
 WIDTHS = [320, 390, 683, 1366]
 HOSTED = "/admin/parish/files/"
 # Each page with one or two icon buttons to a row, and the narrowest of
-# WIDTHS at which its column is pinned: Hosted files is still a classic page,
-# whose two 44 px buttons need a little more room (classic-bridge.css).
+# WIDTHS at which its column is pinned (Hosted files, whose two classic
+# 44 px buttons needed 390, is converted since #3072).
 PINNED = {
     CHOSEN: 320,
     "/users": 320,
@@ -43,7 +43,7 @@ PINNED = {
     "/campaign-stepper-schedules": 320,
     "/schedule-calendar": 320,
     "/past-campaigns": 320,
-    HOSTED: 390,
+    HOSTED: 320,
 }
 # Pages whose rows take more: three or more icon buttons, or decisions in
 # words.

@@ -7,7 +7,10 @@ real review fragment of a renamed parish with a new timezone) or
 ``PARISH_REFUSED`` (the page drawn again with a telephone's error, status
 400). Its Apply is redirected by the fixture server to ``PARISH_APPLIED``,
 the change's status page, Applied; the form's region is then redrawn from
-``PARISH_SETTLED``, the renamed parish at version ``"b" * 64``. Share
+``PARISH_SETTLED``, the renamed parish at version ``"b" * 64``.
+``PARISH_CLASSIC`` is its form alone on the classic base (admin-base.html,
+``CLASSIC_FORM``), a classic form for tests of the classic body since the
+page converted (#3072). Share
 options: ``SHARE`` is the page at
 version ``"a" * 64``, posting to itself; a test answers its Review with
 ``SHARE_REVIEW`` (the real review fragment of a renamed first option) or
@@ -25,6 +28,7 @@ would strand.
 from types import SimpleNamespace
 from uuid import UUID
 
+from django.template import engines
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts.admin_editing import summary_errors
@@ -47,6 +51,17 @@ PARISH_REVIEW = "/parish-dialog-review"
 PARISH_REFUSED = "/parish-dialog-refused"
 PARISH_APPLIED = "/parish-dialog-applied"
 PARISH_SETTLED = "/parish-dialog-settled"
+PARISH_CLASSIC = "/parish-dialog-classic"
+# The settings form in a panel on admin-base.html, as the classic page drew
+# it (a Django tag stays on one line).
+CLASSIC_FORM = (
+    "{% extends 'stewardship/admin-base.html' %}{% load stewardship %}"
+    "{% block title %}Parish settings{% endblock %}{% block content %}"
+    "<h1>Parish settings</h1>"
+    '<form method="post" class="panel">{% csrf_token %}{{ form.as_div }}'
+    '{% button type="submit" %}Review changes{% endbutton %}</form>'
+    "{% endblock %}"
+)
 SHARE = "/share-in-place"
 SHARE_REVIEW = "/share-in-place-review"
 SHARE_REFUSED = "/share-in-place-refused"
@@ -246,6 +261,18 @@ def components(context, admin):
     applied = SimpleNamespace(state="applied", request_id=REQUEST, failure_code="")
     return {
         PARISH: parish(ParishForm(initial=VALUES | {"base_digest": "a" * 64})),
+        PARISH_CLASSIC: (
+            "text/html",
+            engines["django"]
+            .from_string(CLASSIC_FORM)
+            .render(
+                context
+                | {
+                    "admin_chrome": admin,
+                    "form": ParishForm(initial=VALUES | {"base_digest": "a" * 64}),
+                }
+            ),
+        ),
         PARISH_REVIEW: (
             "text/html",
             render_to_string(

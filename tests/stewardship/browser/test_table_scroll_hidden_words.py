@@ -91,6 +91,8 @@ PAGES = {
     # table and the Families the form cannot open, sorted by heading.
     "/publication-checked": "Update ParishSoft",
     "/admin/system/source-form/": "Families the form cannot open",
+    # Hosted files (#3072, slice 3): the file table, sorted by heading.
+    "/hosted-files": "Hosted files",
     # Ministries (#3072, slice 2): the Leaders and Leaders by Ministry
     # tabs' tables, sorted by heading.
     "/ministries-leaders?tab=leaders": "Ministries",

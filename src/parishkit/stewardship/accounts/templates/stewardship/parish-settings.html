@@ -1,17 +1,27 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Parish settings" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Parish settings" %}</h1>{% include "stewardship/help-control.html" %}
-<section id="testing-mode" class="panel"><h2>{% translate "Operating mode" %}</h2>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-parish-settings.css' %}">{% endblock %}
+{% block heading %}{% translate "Parish settings" %}{% endblock %}
+{% block content %}{% comment %}
+Parish settings (parish_views). A converted page (#3072, A6 of #2420): the
+family look on admin-page.html, which draws the heading and its Help
+control. Operating mode and the settings form are family panels, and the
+time zone's caution a family warning notice, as the classic page's plain
+notice was; stewardship-parish-settings.css lays them out. The review
+dialog and its status line are the shared partials stewardship-parts.css
+draws.
+{% endcomment %}<div class="parish-settings-page">
+<section id="testing-mode" class="panel" aria-labelledby="testing-mode-title"><div class="panel-header"><h2 id="testing-mode-title">{% translate "Operating mode" %}</h2></div><div class="panel-body">
 <p>{{ configuration.mode|capfirst }}</p>
 {% if configuration.mode == 'testing' %}<p>{% translate "Testing recipient:" %} {{ configuration.testing_recipient }}</p>{% endif %}
-<p>{% translate "Production activation is a separate campaign readiness workflow, not a profile setting." %}</p></section>
-<p class="notice">{% translate "Changing the Parish time zone affects general presentation and the fallback zone for a new campaign draft, used when the browser reports none. Existing campaign time zones, dates, schedules and historical reports do not change." %}</p>
-{% comment %}Save is unavailable until the form differs from the saved settings (data-require-change, #921). Save is the form's Review, labelled as a compact review's (UX conventions, "A compact review when Review adds only the old value", #1356); it posts the form without a page load (data-review-open, UX conventions "Review dialog", #750): an accepted review opens the shared review dialog below with parish-settings-review.html, whose Apply posts the signed preview here, follows the change and, once it is applied, redraws the form's region from this page's address at the applied version; the status line under the form says what was applied. A Review refused for a field's value keeps the dialog shut: ui-v1.js marks each field and shows the summary from this page drawn again. Any other refusal (a stale page, an out-of-date preview) shows inside the dialog and never redraws the form. Save also waits for every field to be valid (data-require-complete, #1577): a field's shared format rule (web/field_rules.py) is checked as it is left, its message in the field's reserved line, and the hint after Save says what is missing.{% endcomment %}<div id="settings-editor" data-in-place-region data-refresh-url="{{ refresh_url }}"><form id="settings-form" method="post" action="{{ page_url }}" class="panel" data-review-open="parish-review" data-require-change="base_digest" data-require-complete data-missing-hint="{% translate 'Fill in the parish name, website, time zone and telephone correctly to save.' %}">
-  {% csrf_token %}<input type="hidden" name="action" value="preview">
+<p>{% translate "Production activation is a separate campaign readiness workflow, not a profile setting." %}</p></div></section>
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Changing the Parish time zone affects general presentation and the fallback zone for a new campaign draft, used when the browser reports none. Existing campaign time zones, dates, schedules and historical reports do not change." %}</p></div>
+{% comment %}Save is unavailable until the form differs from the saved settings (data-require-change, #921). Save is the form's Review, labelled as a compact review's (UX conventions, "A compact review when Review adds only the old value", #1356); it posts the form without a page load (data-review-open, UX conventions "Review dialog", #750): an accepted review opens the shared review dialog below with parish-settings-review.html, whose Apply posts the signed preview here, follows the change and, once it is applied, redraws the form's region from this page's address at the applied version; the status line under the form says what was applied. A Review refused for a field's value keeps the dialog shut: ui-v1.js marks each field and shows the summary from this page drawn again. Any other refusal (a stale page, an out-of-date preview) shows inside the dialog and never redraws the form. Save also waits for every field to be valid (data-require-complete, #1577): a field's shared format rule (web/field_rules.py) is checked as it is left, its message in the field's reserved line, and the hint after Save says what is missing.{% endcomment %}<div id="settings-editor" data-in-place-region data-refresh-url="{{ refresh_url }}"><form id="settings-form" method="post" action="{{ page_url }}" class="panel parish-form" data-review-open="parish-review" data-require-change="base_digest" data-require-complete data-missing-hint="{% translate 'Fill in the parish name, website, time zone and telephone correctly to save.' %}">
+  {% csrf_token %}<input type="hidden" name="action" value="preview"><div class="panel-body">
   {{ form.as_div }}
-  {% translate "Change a setting to save it." as unchanged_hint %}{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="settings-complete-hint" hint=unchanged_hint label=save_label %}<p class="help" id="settings-complete-hint" data-complete-hint hidden></p>
-</form></div>
+  <div class="actions">{% translate "Change a setting to save it." as unchanged_hint %}{% translate "Save" as save_label %}{% include 'stewardship/components/review-changes-button.html' with describedby="settings-complete-hint" hint=unchanged_hint label=save_label %}</div><p class="help" id="settings-complete-hint" data-complete-hint hidden></p>
+</div></form></div>
 {% include 'stewardship/components/review-outcome.html' with outcome_id="parish-outcome" %}
 {% translate "Save the Parish settings?" as review_title %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="parish-review" title=review_title apply_url=page_url outcome_id="parish-outcome" fallback="settings-form" describedby="parish-review-summary" %}
+</div>
 {% endblock %}

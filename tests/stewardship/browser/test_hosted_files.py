@@ -10,11 +10,8 @@ from urllib.parse import parse_qs
 
 import pytest
 
-from parishkit.stewardship.web.design_tokens import COLORS
-
 from .hosted_file_components import BULK, LIBRARY, REFUSAL, REFUSED
 from .test_components import axe_violations
-from .test_dark_scheme import rgb
 from .waits import eventually, has_value, hidden, painted, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -153,11 +150,13 @@ def test_delete_asks_then_redraws_the_library_in_place(
     assert usage.inner_text().startswith("3 of 100 files, 361.7")
     notice = page.locator("#hosted-file-uploaded")
     assert "Uploaded parish-picnic.png" in notice.inner_text()
-    # A confirmation is an information notice, not a warning (#732).
-    assert notice.locator(".notice").evaluate(NOTICE_COLOURS) == [
-        rgb(COLORS["accent-soft"]),
-        rgb(COLORS["accent"]),
-    ]
+    # A confirmation is an information notice, not a warning (#732): the
+    # family's, with its icon, unlike the page's standing caution (#3072).
+    confirmation = notice.locator(".notice")
+    assert confirmation.get_attribute("class") == "notice notice-info"
+    assert confirmation.locator(":scope > svg.icon").count() == 1
+    caution = page.locator(".hosted-files-page > .notice-warning")
+    assert confirmation.evaluate(NOTICE_COLOURS) != caution.evaluate(NOTICE_COLOURS)
     delete = page.get_by_role("button", name="Delete parish-picnic")
     identifier = delete.get_attribute("value")
     delete.click()

@@ -474,7 +474,9 @@ SHOWN = """() => [...document.querySelectorAll('.theme-pair')]
 @pytest.mark.parametrize("width", [320, 1366])
 @pytest.mark.parametrize(
     "path",
-    [artwork.SETTLED, logos.SETTLED, "/hosted-files"],
+    # The classic sample is setup's Parish logos step since Parish logos
+    # converted (#3072).
+    [artwork.SETTLED, "/setup-branding-saved", "/hosted-files"],
     ids=["converted", "classic", "table"],
 )
 def test_without_light_dark_only_the_light_panel_shows(

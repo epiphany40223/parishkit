@@ -156,7 +156,10 @@ def test_each_parish_logo_field_has_its_preview_above_it(
     for place in before:
         assert place["next"], place
         assert place["frames"] <= place["form"] <= place["box"][0], place
-        assert place["box"][1] <= place["label"] <= place["field"], place
+        # Firefox can place the label a ten-thousandth of a pixel above the
+        # box's bottom edge it touches (float noise in its layout), so the
+        # two are compared to a hundredth of a pixel.
+        assert place["box"][1] <= place["label"] + 0.01 <= place["field"], place
         assert shown(page, place["id"]) is None
     for place in before:
         page.locator(f"#{place['id']}").set_input_files(real_png())
