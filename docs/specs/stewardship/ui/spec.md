@@ -434,6 +434,29 @@ decides by a page's base template:
     line, the seven-day grid's shapes and its outlook below the form.
   - Change status keeps the change's status panel, which Create the
     campaign draws too, and Cancel this change's dialog.
+- **Past campaigns, the latest-data export and the worklists' refusals
+  keep what they do.** On the converted base
+  ([#3072](https://github.com/epiphany40223/parishkit/issues/3072), slice
+  4 of the Parish data pages) Past campaigns keeps its About panel, its
+  table of imported years with Remove pinned in view while the table
+  scrolls ([UI-R-033](../../ui-conventions/spec.md#tables)) and its long
+  headings wrapping between words, as on the classic page, so fewer
+  columns sit under Remove, This
+  campaign's archive and Add an archive file as panels, the archive's
+  reserved status line, and Review's reserved hint and review dialog
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)), whose
+  card lists its figures and notes as labels beside their values (stacked
+  on a phone), a long file name wrapping whole. A
+  latest-data export's page draws its status as the report export's page
+  does: a panel that updates itself, a failure and the campaign-work lock
+  as family notices with their icons
+  ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), and the
+  values it was requested with as the family's facts. The refusal pages of
+  Census changes, Pledges, Limitations and Additional information are one
+  family notice each at their
+  [refusal levels](../../ui-conventions/spec.md#buttons-and-status)
+  (UI-R-025; an outage a warning), with their ways back a step below it
+  in the shared refusal column.
 - **Help moves page by page**, apart from the base template; see
   [help](#help).
 - A page converts whole, in one pull request. A test lists the converted

@@ -1,13 +1,26 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Past campaigns" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Past campaigns" %}</h1>
-{% aboutpage "past-campaigns" %}<p>{% translate "Campaign comparison compares this campaign with the past campaigns imported here. Each past campaign is one archive file: an Excel workbook (.xlsx) in the stewardship archive format, one per campaign year, kept in the parish's restricted archive folder. The files of earlier campaigns were converted from the old system's exports; later campaigns will be exported from this system when they close." %}</p>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-past-campaigns.css' %}">{% endblock %}
+{% block heading %}{% translate "Past campaigns" %}{% endblock %}
+{% block content %}{% comment %}
+Past campaigns (past_campaign_views). A converted page (#3072, the Parish
+data pages, A6 of #2420; slice 4): the family look on admin-page.html,
+which draws the heading. The About panel comes first; the rest follows in
+.past-campaigns-page, which the page sheet stewardship-past-campaigns.css
+spaces as one column: the imported campaigns' table, then This campaign's
+archive and Add an archive file, each a panel with its heading inside,
+which stewardship-parts.css draws as the family's. The table, its row
+actions (pinned while the table scrolls, UI-R-033), the confirmation and
+review dialogs (the review dialog after the column, so its own margins
+centre it), the review's status line and the "i" tips are shared partials
+stewardship-parts.css draws. The URL, view, sorting, downloads, review, apply, removal, audit
+and server checks are as they were on the classic base.
+{% endcomment %}{% aboutpage "past-campaigns" %}<p>{% translate "Campaign comparison compares this campaign with the past campaigns imported here. Each past campaign is one archive file: an Excel workbook (.xlsx) in the stewardship archive format, one per campaign year, kept in the parish's restricted archive folder. The files of earlier campaigns were converted from the old system's exports; later campaigns will be exported from this system when they close." %}</p>
 <p>{% translate "Add a year by choosing its file and Review. Review checks the whole file and shows what it holds and what Apply will do; nothing is imported until you choose Apply. A file that cannot be imported lists its problems by sheet and cell, never the values in them. Add several years one file at a time." %}</p>
 <p>{% translate "A file for a year that is already imported replaces that year, after you confirm it; this is also how a corrected file is imported. A partial file (exported while its campaign was still running) never replaces a final one. The same file imported again changes nothing. Remove deletes a year's figures; the year can be imported again later." %}</p>
 <p>{% translate "The files hold each Family's giving, so they are private. Only the totals, the pledge bands and, when Keep Family rows is ticked, each Family's id and first response day are kept here; the file itself is not kept. Nothing about a single Family leaves the Admin portal: the comparison shows totals only." %}</p>
 <p>{% translate "A file can be up to 20 MB. A file of the full 20 MB needs about 6 Mbit/s of upload speed; a typical 2 MB file needs well under 1 Mbit/s." %}</p>
-<p>{% translate "This campaign's archive makes the same kind of file for the current campaign: Download campaign archive writes its workbook from this system's responses and the report's daily figures. While the campaign runs, the file is partial and covers every day up to yesterday. Once the campaign has closed, the file is final: through its end date, or, for a campaign closed before its end date, through its last full day. That is right away when no response arrived on the day it closed, and otherwise the next day, so the final file always holds every response. The file holds each Family's giving, so it belongs only in the parish's restricted archive folder in Google Drive. Download the final file before the next campaign is created: only the current campaign can be exported. It can be imported here once the next campaign is current." %}</p>{% endaboutpage %}
+<p>{% translate "This campaign's archive makes the same kind of file for the current campaign: Download campaign archive writes its workbook from this system's responses and the report's daily figures. While the campaign runs, the file is partial and covers every day up to yesterday. Once the campaign has closed, the file is final: through its end date, or, for a campaign closed before its end date, through its last full day. That is right away when no response arrived on the day it closed, and otherwise the next day, so the final file always holds every response. The file holds each Family's giving, so it belongs only in the parish's restricted archive folder in Google Drive. Download the final file before the next campaign is created: only the current campaign can be exported. It can be imported here once the next campaign is current." %}</p>{% endaboutpage %}<div class="past-campaigns-page">
 {% comment %}
 The imported years are an action table (ui-conventions, "Row actions and
 confirmation"): its region holds the Remove form, the table and the
@@ -20,7 +33,7 @@ table's form from the dialog.
 {% endcomment %}<div id="{{ table.anchor }}" data-table-region data-refresh-url="{{ refresh_url }}">
 {% if table.rows %}{% url 'admin:past_campaign_removal' as removal_url %}<form method="post" action="{{ removal_url }}" id="past-campaign-actions" data-row-actions>{% csrf_token %}</form>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="past-campaigns-caption">
-<table class="data-table whole-words">
+<table class="data-table whole-words past-campaigns-table">
 <caption id="past-campaigns-caption">{% translate "Imported campaigns" %}</caption>
 <thead><tr>{% translate "Year" as heading %}{% sort_heading table "year" heading %}{% translate "Campaign" as heading %}{% sort_heading table "campaign" heading %}{% translate "Final or partial" as heading %}{% sort_heading table "final" heading %}{% translate "Day 1" as heading %}{% sort_heading table "start" heading %}{% translate "Days" as heading %}{% sort_heading table "days" heading "numeric" %}{% translate "Families responded" as heading %}{% sort_heading table "families" heading "numeric" %}{% translate "Annual pledges" as heading %}{% sort_heading table "pledged" heading "numeric" %}{% translate "Campaign Families" as heading %}{% sort_heading table "active" heading "numeric" %}{% translate "Family rows kept" as heading %}{% sort_heading table "kept" heading %}{% translate "Imported" as heading %}{% sort_heading table "imported" heading %}<th scope="col">{% translate "Actions" %}</th></tr></thead>
 <tbody>{% for row in table.rows %}<tr>
@@ -80,5 +93,5 @@ script places before the field, as Django draws one.
 {% if year_problem %}{% button type="submit" enabled=False aria-describedby="archive-year-reason" %}{% translate "Review" %}{% endbutton %}<p class="help" id="archive-year-reason">{% translate "Unavailable: this campaign's year can't be worked out, so last year can't be told apart." %} <a href="{% url 'admin:campaign_settings' %}">{% translate "Set the year label in Campaign settings" %}</a></p>
 {% else %}{% button type="submit" aria-describedby="archive-review-hint" %}{% translate "Review" %}{% endbutton %}<p class="help" id="archive-review-hint" data-complete-hint="reserve"></p>{% endif %}
 {% include "stewardship/components/review-outcome.html" with outcome_id="archive-outcome" %}</form></div>
-{% translate "Review archive file" as review_title %}{% url 'admin:past_campaign_import' as apply_url %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="archive-review-dialog" title=review_title apply_url=apply_url outcome_id="archive-outcome" fallback="archive-upload" %}
+</div>{% translate "Review archive file" as review_title %}{% url 'admin:past_campaign_import' as apply_url %}{% include "stewardship/components/confirm-dialog.html" with review=True dialog_id="archive-review-dialog" title=review_title apply_url=apply_url outcome_id="archive-outcome" fallback="archive-upload" %}
 {% endblock %}

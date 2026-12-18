@@ -1,0 +1,48 @@
+/*
+ * The Parish data group's Past campaigns page on the converted Admin base,
+ * in the family look (#3072, A6 of #2420; slice 4).
+ *
+ * The page wraps everything after its About panel in .past-campaigns-page,
+ * and every rule here is held to it, its table or its review dialog
+ * (#archive-review-dialog, drawn after the column), so nothing reaches
+ * another converted page. The imported campaigns' table, its pinned row
+ * actions (UI-R-033), the "i" tips, the confirmation and review dialogs,
+ * the review's status line, the file field's error list and the two panels
+ * (a heading inside each) are the shared partials', drawn by
+ * stewardship-parts.css and the family's sheets. This sheet spaces the
+ * page's parts as one column, lets the table's long headings take two
+ * lines and lays out the review card's two lists. Behaviour stays in
+ * ui-v1.js, through data attributes. Linked from this page's head block
+ * only; tokens only (test_converted_pages.py).
+ * Specification:
+ * docs/specs/stewardship/ui/spec.md, "Which pages this governs".
+ */
+
+/* The table's region and the two panels a step apart, as one column: a gap,
+   so their own margins add none. */
+.past-campaigns-page { display: flex; flex-direction: column; gap: var(--s5); margin-top: var(--s4); }
+.past-campaigns-page > * { margin: 0; }
+/* Add an archive file's heading at the panel's top, as This campaign's
+   archive's is: the form's hidden token comes first, so the shared panel
+   rule would space the heading as a second line. */
+.past-campaigns-page #archive-upload > h2 { margin-top: 0; }
+
+/* The imported campaigns' headings wrap between words ("Families" over
+   "responded"), as they did on the classic page, so at 1366 px the table
+   shows all but its last columns beside the pinned Remove rather than
+   hiding three behind it. A sort heading may wrap between words (the UX
+   conventions, "Button labels"); its cells still never wrap a number or a
+   date (.numeric, .nowrap). */
+.past-campaigns-table thead th { white-space: normal; }
+
+/* The review card's figures and notes (past-campaigns-review.html): the
+   labels in one column beside their values, stacked on a phone, as the
+   Reports pages' data notes are. A value breaks anywhere rather than run
+   past the dialog, so a long file name with no spaces shows whole. */
+#archive-review-dialog :is(.review-figures, .review-notes) { display: grid; grid-template-columns: minmax(6rem, max-content) minmax(0, 1fr); gap: var(--s2) var(--s6); margin: var(--s3) 0 var(--s4); font-size: var(--text-md); }
+#archive-review-dialog :is(.review-figures, .review-notes) dt { font-weight: 600; color: var(--text-muted); }
+#archive-review-dialog :is(.review-figures, .review-notes) dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+  #archive-review-dialog :is(.review-figures, .review-notes) { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+  #archive-review-dialog :is(.review-figures, .review-notes) dd { margin-bottom: var(--s2); }
+}

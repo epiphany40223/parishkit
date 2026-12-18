@@ -748,15 +748,11 @@ def test_remaining_live_status_pages_update_themselves():
             r"\{% include 'stewardship/[\w-]+-status\.html' %\}", head
         ), name
         if name.startswith("report-"):
-            # The converted export page's lock is a family warning notice
-            # (#2761); classic Exact values keeps its plain notice.
-            notice = {
-                "report-export.html": "notice notice-warning",
-                "report-exact.html": "notice",
-            }[name]
+            # Both export pages are converted (#2761, #3072): the lock is a
+            # family warning notice.
             assert (
                 '<div id="export-lock" data-in-place-region>{% if not mutable %}'
-                f'<p class="{notice}" id="export-locked">'
+                '<p class="notice notice-warning" id="export-locked">'
             ) in text, name
 
 

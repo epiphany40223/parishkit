@@ -494,6 +494,13 @@ td > .live-changed:not([hidden]) + br { display: none; }
    fields (#2971). */
 .notice-error > ul > li + li { margin-top: var(--s1); }
 .page > .notice-error { margin-bottom: var(--s4); }
+/* A refusal page's column (an Admin error page that draws only its refusal
+   notice and its ways back, such as the review worklists', #3072): the
+   notice and each way back a step apart, as the Reports refusals' and the
+   Background and ParishSoft pages' columns space theirs, so a link never
+   sits on the notice's border. */
+.refusal-page { display: flex; flex-direction: column; gap: var(--s4); }
+.refusal-page > * { margin: 0; }
 /* A classic notice a partial or ui-v1.js draws without the family's icon
    and body (the delivery holds notice, a review's note, the edits-lost,
    re-read and polling failure lines): one block,

@@ -103,8 +103,8 @@ def test_each_refusal_is_one_notice_at_its_level(
 @pytest.mark.parametrize(
     ("classic", "converted"),
     [
-        ("/refusal-census-503", "/refusal-financial-503"),
-        ("/refusal-census-400", "/refusal-financial-400"),
+        # The Admin error pages (#3076) and the report pages (#3072) have
+        # converted; the setup wizard's refusal is the classic one left.
         ("/refusal-setup-unavailable", "/refusal-financial-503"),
     ],
 )
