@@ -39,20 +39,26 @@
 /* Review one at a time beside the tables (review-work-split.html, #2123):
    the One at a time pane, a rule with "or", then the In bulk panels. The
    split is a container, so the layout follows the room it has: from 48rem
-   side by side, with the pane's button centred in the height below its
-   text; below, stacked, the rule horizontal. */
+   side by side, the pane's button under its text; below, stacked, the
+   rule horizontal. The pane is an ordinary panel like the stream panels
+   beside it (the surface and a 1px line, no fill), as tall as what it
+   holds. Beside the panels its one primary button keeps its label on one
+   line, the pane widening rather than wrap it; stacked, the pane is the
+   split's width, so the label may wrap between words, never inside one,
+   and enlarged text never scrolls the page sideways (#3418; UI-R-020,
+   UI-R-021). */
 .review-work-split { container: review-work / inline-size; }
 .review-work-split-row { display: flex; flex-direction: column; gap: var(--s3); }
-.review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--accent-soft); }
+.review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 .review-work-wizard-text { flex: 1 1 16rem; display: flex; flex-direction: column; gap: var(--s2); }
 /* The halves' labels are sentence case like the family's other labels (the
    facts' terms): no uppercase or extra letter-spacing (the Administrator,
    2026-12-09, as on Home). */
 .review-work-kicker { display: block; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
-.review-work-wizard .review-work-kicker { color: var(--accent-text); }
 .review-work-wizard-help, .review-work-wizard-off { color: var(--text-muted); font-size: var(--text-md); line-height: 1.45; }
 /* Two classes' weight: the family's p:last-child would take the margin. */
-.review-work-wizard > :is(.btn, .review-work-wizard-off) { flex: 0 1 auto; max-width: 100%; margin: 0; white-space: normal; }
+.review-work-wizard > :is(.btn, .review-work-wizard-off) { flex: 0 1 auto; margin: 0; }
+.review-work-wizard > .btn { max-width: 100%; white-space: normal; }
 .review-work-or { display: flex; align-items: center; gap: var(--s2); color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; }
 .review-work-or::before, .review-work-or::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--border); }
 .review-work-tables { min-width: 0; }
@@ -72,16 +78,18 @@
 .review-work .link-card { container: link-card / inline-size; }
 .review-work .link-card .link-card-note { overflow-wrap: break-word; }
 .review-work .link-card-count { white-space: nowrap; }
-@container review-work (width >= 48rem) {
-  .review-work-split-row { flex-direction: row; align-items: stretch; gap: var(--s5); }
-  .review-work-wizard { flex: 0 0 13rem; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
 @container link-card (width < 13rem) {
   .review-work .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
   .review-work .link-card > a:first-child > * { grid-area: auto; }
   .review-work .link-card > a:first-child > .link-card-label { align-self: start; }
 }
+@container review-work (width >= 48rem) {
+  .review-work-split-row { flex-direction: row; align-items: stretch; gap: var(--s5); }
+  /* Beside the panels the pane is a column, its button under its text at
+     the button's own width and on one line. */
+  .review-work-wizard { flex: 0 0 13rem; flex-direction: column; flex-wrap: nowrap; align-self: flex-start; align-items: flex-start; gap: var(--s3); min-width: min-content; }
+  .review-work-wizard > .btn { max-width: none; white-space: nowrap; }
   .review-work-wizard-text { flex: none; }
-  .review-work-wizard > :is(.btn, .review-work-wizard-off) { margin-block: auto; }
   .review-work-or { flex-direction: column; }
   .review-work-or::before, .review-work-or::after { width: 1px; height: auto; }
   .review-work-tables { flex: 1 1 auto; }

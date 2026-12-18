@@ -69,22 +69,25 @@ SPLIT = """() => Object.fromEntries(Object.entries({
 
 
 def assert_side_by_side(parts):
-    """The pane, the "or" rule and the tables sit in one row, top-aligned and
-    of one height; the pane is 13rem wide, its text at its top and its button
-    (or reason) centred in the height left below the text."""
+    """The pane, the "or" rule and the tables sit in one row, top-aligned;
+    the rule is as tall as the tables, the pane only as tall as what it
+    holds (#3418). The pane is 13rem wide, or as wide as its button's label
+    on one line needs where a font draws it wider, its text at its top and
+    its button (or reason) right under the text, where the pane ends."""
     pane, rule, tables, text, action = (
         parts[name] for name in ("pane", "or", "tables", "text", "action")
     )
     assert pane["right"] < rule["x"] < rule["right"] < tables["x"]
     assert pane["y"] == rule["y"] == tables["y"]
-    assert pane["height"] == rule["height"] == tables["height"]
-    assert round(pane["width"]) == 13 * 16
-    # 1px border and 1rem padding: the label and help sit at the top.
+    assert rule["height"] == tables["height"]
+    assert pane["height"] < tables["height"]
+    # 1px border and 1rem padding each side around the widest part.
+    assert abs(pane["width"] - max(13 * 16, action["width"] + 34)) <= 1
+    # 1px border and 1rem padding: the label and help sit at the top, the
+    # button (or reason) .75rem under them, and the pane ends after it.
     assert round(text["y"] - pane["y"]) == 17
-    above = action["y"] - text["bottom"]
-    below = pane["bottom"] - 17 - action["bottom"]
-    assert above > 100
-    assert abs(above - below) <= 1.5
+    assert abs(action["y"] - text["bottom"] - 12) <= 0.5
+    assert round(pane["bottom"] - action["bottom"]) == 17
 
 
 def visible_names(page):
@@ -368,7 +371,7 @@ def test_review_work_puts_one_at_a_time_beside_the_tables(
     """At 1280px with the menu open (R52 Part W), Home's Review work panel and
     My review work put the One at a time pane, then "or", then the In bulk
     stream groups side by side, below the heading with a gap; the pane's
-    button is the portal's primary button, centred below its text; the
+    button is the portal's primary button, right below its text; the
     "or" is hidden from screen readers; the page passes axe."""
     page.set_viewport_size({"width": 1280, "height": 768})
     page.goto(component_origin + path)
@@ -447,7 +450,7 @@ def test_a_greyed_pane_shows_the_menus_reason_not_a_link(
     page, component_origin, axe_source
 ):
     """While the menu greys the wizard out, the pane shows the menu's reason
-    as muted text where the button would be (centred the same way), never a
+    as muted text where the button would be (right below its text), never a
     link."""
     page.set_viewport_size({"width": 1280, "height": 768})
     page.goto(component_origin + GREYED_CARD_PATH)

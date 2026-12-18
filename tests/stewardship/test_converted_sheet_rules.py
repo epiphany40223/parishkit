@@ -232,7 +232,6 @@ PAGE_SHEET_REPEATS = {
         ".review-work-tables": SPLIT,
         ".review-work-tables > .review-work-kicker": SPLIT,
         ".review-work-wizard": SPLIT,
-        ".review-work-wizard .review-work-kicker": SPLIT,
         ".review-work-wizard > .btn": SPLIT,
         ".review-work-wizard-help": SPLIT,
         ".review-work-wizard-off": SPLIT,

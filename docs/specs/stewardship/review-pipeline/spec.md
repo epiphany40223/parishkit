@@ -3381,18 +3381,28 @@ earlier unfinished runs in the campaign, and finished ones stay:
   time, or open any table to work in bulk (R52 Part W, option B; the
   Administrator, 2026-10-25). Under the page's or panel's heading is one
   row, drawn by `review-work-split.html` for both pages:
-  - On the left, a **One at a time** pane about 13rem wide, in the accent's
-    soft fill with its line colour as a 1px border. At its top, as normal
-    flow: the small sentence-case label "One at a time" (no capitals or
-    extra letter-spacing, like the family's other labels; the
+  - On the left, a **One at a time** pane about 13rem wide: an ordinary
+    panel, the surface colour with the line colour as a 1px border and no
+    fill, only as tall as what it holds (the #3078 review found the
+    filled, full-height pane a tall, mostly empty block,
+    [#3418](https://github.com/epiphany40223/parishkit/issues/3418)). In
+    it, as normal flow: the small sentence-case label "One at a time" (no
+    capitals or extra letter-spacing, like the family's other labels; the
     Administrator, 2026-12-09) and the muted line
     "Every stream's waiting items, one Family or Member per page." (the
     wording the Administrator approved, 2026-10-25; it names no position, which would be wrong once
-    the parts stack and means nothing to a screen reader). Below them, centred in the height left, the
-    portal's primary button **Review one at a time**, a link to the
+    the parts stack and means nothing to a screen reader). Below them, the
+    portal's primary button **Review one at a time**, the region's one
+    primary button ([UI-R-020](../../ui-conventions/spec.md#buttons-and-status)),
+    a link to the
     wizard's start page, whatever runs the reader has (R52 Part W: no
-    Continue label). While the menu greys the wizard out, the pane shows
-    the menu's reason as muted text in the button's place, never a link.
+    Continue label). Beside the tables its label stays on one line, the
+    pane widening rather than wrap it; stacked, the label may wrap
+    between words, never inside one
+    ([UI-R-021](../../ui-conventions/spec.md#buttons-and-status)), so
+    enlarged text never scrolls a phone's page sideways. While the menu
+    greys the wizard out, the pane shows the menu's reason as muted text
+    in the button's place, never a link.
   - In the middle, a thin vertical rule with a small muted "or" at its
     centre. It is decoration, hidden from screen readers, which read the
     pane and then the tables.
@@ -3405,7 +3415,8 @@ earlier unfinished runs in the campaign, and finished ones stay:
     the narrow name column; stacked, they take the full heading size.
 
   The layout follows the room the panel has, not the window: from 48rem
-  (a 1280px laptop window with the menu open) the parts sit side by side;
+  (a 1280px laptop window with the menu open) the parts sit side by side,
+  the pane's button under its text at the button's own width;
   in less (a phone or a narrow window) they stack, the pane at full width
   with its button after its text (beside it while there is room), then a
   horizontal rule with "or", then the tables at full width, with no
