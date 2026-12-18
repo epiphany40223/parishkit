@@ -2153,7 +2153,8 @@ took. The two further jobs cost about 6 runner-minutes of about 200 in a full
 run, and the group ends about 4 minutes sooner. It holds thirteen of the
 account's twenty slots instead of eleven, each for a shorter time. A pull
 request's narrowed run is planned as before: only a selection of more than
-25,200 estimated seconds, three quarters of the suite, reaches the new jobs.
+25,200 estimated seconds, three quarters of the suite, reaches the new jobs
+(21,000 since [the refit of #3334](#refitting-the-hints)).
 
 Test maps still record their count, but a map now serves a run of any count
 (`quality_select.load_map`), so this change does not send every pull request
@@ -2313,8 +2314,94 @@ the tests, 7,437 in their setup and 3,975 in their teardown.
 In a random sample of 130 tests, run locally, about 275 s without its database
 creation, JIT had compiled for 13 s and the grants took 11 s less. The sample's
 wall clock varied more than that from run to run, so measure a change here by
-what it replaces, not by a run's time. The longest test is now the closure one,
-158 s.
+what it replaces, not by a run's time. The longest database test is now the
+closure one, hinted at 182 s since #3334; the longest test of all is a 214 s
+baseline case.
+
+### Refitting the hints
+
+After #3365 and #3374 the scheduling hints in `quality_sharding` no longer
+matched the tests
+([#3334](https://github.com/epiphany40223/parishkit/issues/3334)). Most
+database tests had become cheaper, a few much dearer, and one new baseline
+case, `test_real_tree_src_change_narrows_unless_beside_the_helper`, took
+214 s at a weight of 1/32 s, so the baseline part that held
+`test_quality_select.py` was the slowest in seven of eleven full database
+runs, by 1.6 to 7 minutes, and the carriers ended last in most of them. Both
+kinds of hint were
+refitted. Hints only move tests between partitions and parts; every test
+still runs in exactly one of them.
+
+To measure again, take every `stewardship-postgresql-shard` job log of a few
+full database runs (`gh api --allow-escape-sequences
+repos/OWNER/REPO/actions/jobs/ID/logs`); the database hints need runs with
+the present test costs, the baseline's can use more.
+
+- **Database tests.** Each test's `CI_PROGRESS ... END ... elapsed=`
+  seconds, leaving out each partition's first test (it pays the schema).
+  Divide each job's seconds by its runner's factor, the median over its tests
+  of their seconds against their median, and take each test's median. Then,
+  by #2739's rule (off by more than about 30% or 15 s): refit
+  `SLOW_TEST_SECONDS` and `CASE_SECONDS` to their tests' mean, rounded up;
+  add a function of 15 s or more that is off its present weight; give
+  `MODULE_SECONDS` the mean, rounded, of each module whose other tests are
+  off by 30 s and 30% in all (less its share of a `SNAPSHOT_AFFINITY`
+  group's build); and set `DEFAULT_SECONDS` to the mean of the tests left.
+  When the estimates' total moves, scale `SELECTED_PARTITION_SECONDS` by
+  the same ratio, so a small selection keeps its jobs (a large one can
+  move by one, as its estimate moves nearer its real seconds).
+- **Baseline.** Each file's seconds from its part's progress lines, as
+  described above, with each carrier's factor divided out, and each case's
+  setup, call and teardown from the parts' slowest-20 lists. Refit
+  `BASELINE_CASE_SECONDS` (adding cases of 15 s or more in files without a
+  rate) and `BASELINE_FILE_CASE_SECONDS` (adding files off by 15 s or more),
+  refit a `BASELINE_AFFINITY` setup that is off, and set
+  `BASELINE_DEFAULT_SECONDS` to the average of the remaining cases.
+
+Then replay: split the present collection (`quality_ci.baseline_collection`
+and `database_collection`, in the container that CI's collection matches) with
+the old and the new hints, and add up each partition's and part's measured
+seconds. Fit on all but one run and replay on the one left out, for each run,
+so that the replay does not only flatter the fit.
+
+The fit and replay of #3334 were done by throwaway scripts that follow
+these steps; unlike the browser hints (`quality_browser_hints`), there is no
+reusable tool for them yet. One is tracked in
+[#3400](https://github.com/epiphany40223/parishkit/issues/3400).
+
+The refit of #3334 took the database hints from the four full database runs
+after #3374
+(pull request runs 50174846217, 50248285981, 50283953380 and 50283975350)
+and the baseline hints from the carriers of those and seven earlier runs of
+2026-12-17 and 18. The tests' estimates came to 28,300 s instead of 33,900,
+close to what they take on a median runner, so `SELECTED_PARTITION_SECONDS`
+went from 900 to 750. Replayed on those four runs' medians, in seconds of
+work on a median runner (each job also spends about 70 s setting up and
+uploading):
+
+| Job | Before | After |
+| --- | --- | --- |
+| 1 (carrier: partition 1, baseline parts 1, 3, 5) | 1,172 | 1,015 |
+| 2 (carrier: partition 2, baseline parts 2, 4, 6) | 1,150 | 1,001 |
+| 3 (partitions 3 to 5) | 978 | 896 |
+| 4 | 1,009 | 889 |
+| 5 | 1,027 | 969 |
+| 6 | 801 | 947 |
+| 7 | 914 | 927 |
+| 8 | 838 | 917 |
+| 9 | 889 | 902 |
+| 10 | 894 | 915 |
+| 11 | 937 | 931 |
+| 12 | 910 | 893 |
+| 13 | 935 | 951 |
+
+The baseline parts went from 781 to 1,172 s to 955 to 1,015 s, and the
+ordinary partitions from 715 to 1,027 s to 826 to 969 s. Fitted on three of
+the runs and replayed on the fourth, the slowest job came down from 1,172 to
+1,251 s to 1,015 to 1,059 s: about 2.7 minutes off the database group's
+wall clock on average, before the runners' own differences. The carriers now
+end last by under a minute; their database partitions, at half a share, end
+well before their baseline parts.
 
 ### What the coverage gate does
 

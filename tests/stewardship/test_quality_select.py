@@ -34,6 +34,7 @@ from coverage import CoverageData
 from parishkit.stewardship import quality_select as qs
 from parishkit.stewardship.quality_pytest import Progress, failures_path
 from parishkit.stewardship.quality_sharding import DATABASE_PARTITIONS as FULL
+from parishkit.stewardship.quality_sharding import SELECTED_PARTITION_SECONDS
 
 pytestmark = pytest.mark.container_only
 
@@ -3056,30 +3057,33 @@ def test_refused_src_paths_still_narrow(selection, jobs):
 
 
 @pytest.mark.parametrize(
-    ("seconds", "count", "jobs"),
+    ("partitions", "extra", "count", "jobs"),
     [
-        # A small selection: the carriers and one job of three partitions.
-        (3, 5, 3),
-        (3600, 5, 3),
-        # Each further 2,700 estimated seconds (three partitions of 900 s)
-        # needs one more job ...
-        (3601, 8, 4),
-        (6300, 8, 4),
-        (6301, 11, 5),
-        (12000, 17, 7),
+        # A small selection: the carriers (half a partition each) and one job
+        # of three partitions, four partitions' estimated seconds in all.
+        (0, 3, 5, 3),
+        (4, 0, 5, 3),
+        # Each further three partitions' seconds needs one more job ...
+        (4, 1, 8, 4),
+        (7, 0, 8, 4),
+        (7, 1, 11, 5),
+        (13, 300, 17, 7),
         # ... up to a full run's partitions in all its jobs, which leaves
         # out none.
-        (27900, 32, 12),
-        (27901, FULL, FULL_JOBS),
-        (10**6, FULL, FULL_JOBS),
+        (31, 0, 32, 12),
+        (31, 1, FULL, FULL_JOBS),
+        (1000, 0, FULL, FULL_JOBS),
     ],
 )
 def test_an_applied_selection_runs_in_the_jobs_it_needs(
-    monkeypatch, seconds, count, jobs
+    monkeypatch, partitions, extra, count, jobs
 ):
     """A ready pull request's own-diff template-aware selection runs in as
     few shard jobs as its known tests' estimated seconds need, never
-    leaving out the carriers (#2844)."""
+    leaving out the carriers (#2844). The seconds are PARTITIONS planned
+    partitions' worth (SELECTED_PARTITION_SECONDS each, which #3334 rescaled
+    with the hints) plus EXTRA."""
+    seconds = partitions * SELECTED_PARTITION_SECONDS + extra
     monkeypatch.setattr(qs, "estimated_seconds", lambda node: seconds)
     decision = qs.apply_decision(own_templated(SELECTION), "pull_request", FULL)
     assert decision["selection"] == {**SELECTION, "count": count}
@@ -3094,6 +3098,10 @@ def test_test_files_the_map_does_not_know_count_toward_the_jobs(tmp_path, monkey
     each of its test functions counts once at its estimate when the jobs
     are sized; a file the map knows, or one that cannot be read or parsed,
     adds nothing (#2844 reviews, L2)."""
+    from parishkit.stewardship import quality_sharding
+
+    # The arithmetic below plans partitions of 900 estimated seconds.
+    monkeypatch.setattr(quality_sharding, "SELECTED_PARTITION_SECONDS", 900)
     monkeypatch.setattr(qs, "estimated_seconds", lambda node: 100)
     new = f"{DB}/test_new_postgresql.py"
     body = "".join(f"def test_{n}():\n    pass\n\n\n" for n in range(60))

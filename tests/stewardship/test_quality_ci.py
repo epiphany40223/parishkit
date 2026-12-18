@@ -751,18 +751,19 @@ def test_split_baseline_names_each_parts_files_and_tests(parts):
 @pytest.mark.parametrize("grown", [-60, 0, 60, 120])
 def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     """Files of many slow cases count at their own rate (#3133), so by the
-    seconds measured on 2026-12-12 no part takes much more than its
-    share, also after the heaviest file grows or shrinks by dozens of cases;
-    every test still runs in exactly one part."""
+    seconds measured in #3334's runs of 2026-12-17 and 18 (each file's
+    median over its cases, the other files' average) no part takes much
+    more than its share, also after the heaviest file grows or shrinks by
+    dozens of cases; every test still runs in exactly one part."""
     stewardship = "tests/stewardship/test_"
     measured = {
         # file: (cases, measured seconds per case)
-        f"{stewardship}upgrade_script.py": (452 + grown, 1.4),
-        f"{stewardship}ops_scripts.py": (156, 2.0),
-        "tests/test_ci_affected.py": (379, 0.76),
-        f"{stewardship}quality_paths.py": (242, 0.7),
-        f"{stewardship}pk_restore.py": (230, 0.69),
-        f"{stewardship}backup.py": (70, 2.18),
+        f"{stewardship}upgrade_script.py": (463 + grown, 1.1),
+        f"{stewardship}ops_scripts.py": (175, 1.61),
+        "tests/test_ci_affected.py": (419, 1.06),
+        f"{stewardship}quality_paths.py": (302, 0.87),
+        f"{stewardship}pk_restore.py": (234, 0.73),
+        f"{stewardship}backup.py": (70, 2.28),
     }
     nodes = [
         f"{path}::test_{n}" for path, (size, _) in measured.items() for n in range(size)
@@ -771,7 +772,7 @@ def test_baseline_parts_weigh_files_of_slow_cases_by_their_size(grown):
     shares = [baseline_partition(nodes, part, 3) for part in range(1, 4)]
     assert sorted(node for share in shares for node in share) == sorted(nodes)
     loads = [
-        sum(measured.get(file_of(node), (0, 0.03))[1] for node in share)
+        sum(measured.get(file_of(node), (0, 0.023))[1] for node in share)
         for share in shares
     ]
     assert max(loads) <= 1.1 * sum(loads) / len(loads)
