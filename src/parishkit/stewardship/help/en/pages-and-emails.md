@@ -2,7 +2,7 @@
 title: Pages and emails
 audience: staff
 summary: Write the Family pages and the emails, and send yourself a test.
-pages: [content_catalog, content_edit, content_revision, content_delete, campaign_mail, campaign_mail_families]
+pages: [content_catalog, content_edit, content_revision, content_delete, campaign_mail#test, campaign_mail_families#chosen]
 roles: [administrator]
 phase: before
 ---
@@ -175,6 +175,9 @@ campaign starts. Its Family code and own link are samples and open nothing.
 Delivered means the mail service took it; look in the inbox to be sure it
 arrived.
 
+A sample test isn't one of the campaign's scheduled emails: sending it sends
+none of them and marks none as sent.
+
 Going live needs one sample test of an invitation or reminder that a schedule
 sends, sent after your last change to the campaign's emails or settings. The
 panel's badge says Needed to go live or Done for go-live, and each test in
@@ -203,14 +206,24 @@ opens **Try this email as real Families**.
 When a search lists only one Family, the list closes once that Family is
 added, ready for your next search.
 
-Each email carries that Family's real code and link, has a TEST banner and
-goes only to the Testing recipient, never to the Family. The codes keep
-working after go-live, so delete the emails when you're done.
+Each email is exactly the one that Family would get, with its real code and
+link and a TEST banner, and goes only to the Testing recipient, never to the
+Family. Its link opens the Family's form at once, before the campaign starts
+too, with the Testing banner.
 
-They don't count toward going live, and answers given while testing are
-deleted when you go live. To walk through a Family's form without any email,
-use Open form in the [Campaign Family directory](page:family_directory).
+The codes keep working after go-live, so delete the emails when you're done.
+
+A test isn't a scheduled email: it doesn't count as the Family's invitation or
+reminder, or toward going live. Answers given while testing are deleted when
+you go live. To walk through a Family's form without any email, use Open form
+in the [Campaign Family directory](page:family_directory).
 
 Tests can be sent before the campaign starts, once the Testing rehearsal has
 started and a full ParishSoft refresh has made the Family links. Until then,
 Choose Families to try says why it is unavailable.
+
+## Related {#related}
+
+- [Before the campaign: write the pages and emails](help:before-the-campaign#pages)
+- [Before the campaign: try everything in Testing mode](help:before-the-campaign#try)
+- [How campaign mail works](help:how-campaign-mail-works)

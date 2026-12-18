@@ -27,19 +27,30 @@ goes out by itself when the wait ends.
 ## Follow a send to the Families {#send}
 
 The Family send panel follows the invitation or reminder being sent now. With
-none, it sums up the last one. The total counts every Family the send will
-email, once each, though emails are prepared a few Families at a time.
+none, it sums up the last one. A send is in progress while it has emails left
+to prepare or send. If its schedule is moved or edited, its emails from then
+on are a new send.
+
+The total counts every Family the send will email, once each, though emails
+are prepared a few Families at a time. While the Family list is being
+refreshed, the total shows once it is known.
 
 - **Sent**: the mail service accepted the email. That doesn't prove it
   reached the inbox.
-- **Remaining**: not sent yet.
+- **Remaining**: not sent yet. The part not prepared yet is in brackets.
 - **Review failed emails** and **Review emails that may not have arrived**
-  open those emails on Sent mail.
+  open those emails on Sent mail. **Review emails that failed before they
+  were prepared** opens them on [Background work](page:background).
 
 Families held behind their invitation, Families that couldn't be emailed,
 stopped or not-needed emails, and Families in the No-reminders WorkGroup
 aren't in the total. A reminder waits for a Family whose invitation hasn't
 reached it yet, and is skipped if its time passes first.
+[How campaign mail works](help:how-campaign-mail-works#none) says what each
+of these means.
+
+While no new emails are being prepared, for example while a campaign change
+is applied, the panel says the send is held instead of sending.
 
 **Current rate** counts the emails finished in the last five minutes, so
 **Estimated finish** is only an estimate.
@@ -53,6 +64,16 @@ finish, and nothing is sent twice. If you then fix the email's text, the send
 stays stopped.
 
 **Send to the rest**, on the line below the panel, then sends the stopped
-email, with its newest text, to the Families the stop skipped, as a new send.
-It first shows how many Families get it and a sample. Families who already got
-it aren't emailed again. While it can't be used yet, the line says why.
+email, with its newest text, to the Families the stop skipped: it moves the
+email's send time to now, so it goes out as a new send. It first shows how
+many Families get it and a sample. Families who already got it aren't emailed
+again.
+
+While it can't be used yet, the line says why. With several sends stopped, one
+that can go now comes first.
+
+## Related {#related}
+
+- [During the campaign: watch the mail go out](help:during-the-campaign#mail)
+- [How campaign mail works](help:how-campaign-mail-works)
+- [Does a mail page keep me signed in?](help:questions#signed-in)

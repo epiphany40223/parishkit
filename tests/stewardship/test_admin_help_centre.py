@@ -272,10 +272,12 @@ def test_glossary_terms_say_which_topics_use_them():
     assert everything["Testing recipient"] == (
         "Before the campaign",
         "How Stewardship works",
+        "How campaign mail works",
         "Pages and emails",
         "Parish settings",
         "Pause and resume mail",
         "Report emails",
+        "Sent mail",
         "Users",
     )
     for actor in EVERYONE:
@@ -287,7 +289,8 @@ def test_glossary_terms_say_which_topics_use_them():
         assert set().union(*found.values()) <= titles - {"Glossary"}
     # A leader's Ministry requests does not mention the commitment period.
     assert used(LEADER)["Commitment period"] == ()
-    assert used(STAFF)["WorkGroup"] == ()
+    # Staff read the concept topic, not the Administrators' WorkGroup page.
+    assert used(STAFF)["WorkGroup"] == ("How campaign mail works",)
     assert "Used in Before the campaign, How Stewardship works" in page(ADMINISTRATOR)
     entry = page(LEADER).split('id="help-glossary-commitment-period"')[1]
     assert "Used in" not in entry.partition("</div>")[0]

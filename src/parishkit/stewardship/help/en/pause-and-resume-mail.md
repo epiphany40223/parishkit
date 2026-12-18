@@ -8,24 +8,34 @@ phase: any
 specs: [docs/specs/stewardship/admin-portal/spec.md#live-delivery-pause]
 ---
 
-Pausing holds the campaign's email to Families, its report emails and
-Ministry leader emails. Families can still respond; their confirmation emails
-wait. Alerts to Administrators and your own test emails still go out, and so
-may email already being handed to the mail service.
+Pausing holds the campaign's email to Families, its report emails and Ministry
+leader emails. In [Testing mode](help:glossary#testing-mode) it holds the
+current rehearsal's Testing email, which all goes to the [Testing
+recipient](help:glossary#testing-recipient). In Production, nothing goes to
+the Testing recipient instead.
+
+Pausing doesn't close the campaign: Families can still respond, and their
+confirmation emails wait. Alerts to Administrators and your own test emails
+still go out, and so may email already being handed to the mail service.
 
 Each step asks for a reason and shows a preview. Nothing changes until you
 confirm it.
 
 ## Resume {#resume}
 
-Choose **Preview resume**. In [Testing mode](help:glossary#testing-mode) it
-releases everything held to the Testing recipient. In Production, first settle
-any email marked Not sure it arrived on [Sent mail](page:deliveries). If the
-page asks for a sender check, send a test email first: once it is accepted,
-you have 30 minutes to resume.
+Choose **Preview resume**. In Testing mode it releases everything held to the
+Testing recipient, with no test email first. In Production, first settle any
+email marked Not sure it arrived on [Sent mail](page:deliveries). If the page
+asks for a sender check, send a test email first: once it is accepted, you
+have 30 minutes to resume.
 
 ## After the campaign closes {#closed}
 
 Held invitations and reminders are no longer sent. Under
 **Resolve held messages**, release or cancel the held receipts and report
 emails; when the last is resolved, the pause ends.
+
+## Related {#related}
+
+- [During the campaign: watch the mail go out](help:during-the-campaign#mail)
+- [How campaign mail works](help:how-campaign-mail-works#problems)

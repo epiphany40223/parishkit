@@ -9,7 +9,8 @@ phase: any
 
 Families in this ParishSoft [WorkGroup](help:glossary#workgroup) get no
 reminder emails, even if they have not responded. Use it for duplicate or
-Staff Family records.
+Staff Family records, such as a second Family record ParishSoft keeps for a
+Staff member who already responded as a parishioner.
 
 ## Set it up {#set}
 
@@ -23,3 +24,8 @@ Only reminders stop. They still get the invitation, receipts and
 confirmations, keep their Family code and link, and count in every report. A
 reminder already prepared for a Family is not sent once it is in the
 WorkGroup.
+
+## Related {#related}
+
+- [Before the campaign: choose Ministries and Share options](help:before-the-campaign#choices)
+- [How campaign mail works](help:how-campaign-mail-works#none)

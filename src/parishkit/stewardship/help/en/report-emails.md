@@ -2,7 +2,7 @@
 title: Report emails
 audience: staff
 summary: See the emails about the campaign that go to Administrators, Staff and others, and a saved copy of each one sent.
-pages: [report_emails, report_email_send, report_email_send_item, daily_digest_snapshot, weekly_digest_snapshot, weekly_digest_item]
+pages: [report_emails, report_email_send, report_email_send_item, daily_digest_snapshot#daily, weekly_digest_snapshot, weekly_digest_item]
 roles: [administrator, staff]
 phase: any
 covers:
@@ -47,6 +47,24 @@ A Daily or Weekly report sent before report emails replaced them opens a
 saved Daily report or Weekly report page. It shows what that email reported;
 a Weekly report also checks each request's current status.
 
+## A saved Daily report {#daily}
+
+Its chart and table hold every campaign day up to the end of the report day,
+and its totals are that day's figures. The email's own table showed the last
+five days and every date that mailing covered, from the same saved report.
+
+Campaign dates are in the campaign's time zone, which the page names; times of
+day are your computer's.
+
+When the Daily report's schedule included Compared with past campaigns, the
+page shows that part as it was emailed: this campaign on the report day
+beside last year and the average of the imported past campaigns. Importing or
+removing a past campaign later doesn't change it.
+
+Like the email, it holds totals only, so a figure that could single out fewer
+than 5 pledging Families shows Withheld. The pledge distribution is only on
+[Campaign comparison](help:campaign-comparison).
+
 ## In Testing mode {#testing}
 
 While the site is in [Testing mode](help:glossary#testing-mode), every report
@@ -65,3 +83,8 @@ again once it has finished or been stopped.
 
 **Compared with past campaigns** is left out, because it never counts Testing
 answers.
+
+## Related {#related}
+
+- [During the campaign: send report emails to Staff](help:during-the-campaign#reports)
+- [How campaign mail works](help:how-campaign-mail-works)
