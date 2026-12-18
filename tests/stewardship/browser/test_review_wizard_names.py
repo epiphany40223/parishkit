@@ -31,6 +31,7 @@ pytestmark = pytest.mark.parametrize(
 WIDTHS = [320, 390, 768, 1366]
 LONG = (*LONG_PATHS, LONG_LEADER_PATH, LONG_HELP_PATH)
 TIP = ".admin-tip.is-shown"
+SLOTS = ("back", "action", "next")
 PART = {"heading": "[data-review-heading]", "line": "[data-review-family]"}
 # The header's names and DUIDs: for each line with a name, the name's and
 # the DUID's whole text, whether each is cut short, how many lines of the
@@ -71,16 +72,32 @@ HEADER_FITS = """(() => {
   return header.scrollWidth <= header.clientWidth
     && header.getBoundingClientRect().right <= document.documentElement.clientWidth;
 })()"""
-# Where the top navigation row's controls sit, and the header's height.
-PLACES = """() => ({
-  slots: [...document.querySelectorAll('[data-review-nav="top"] [data-nav-slot]')]
-    .map((slot) => Math.round(slot.getBoundingClientRect().top)),
-  finish: (({x, y, width, height}) => [x, y, width, height].map(Math.round))(
-    document.querySelector('[data-review-nav="top"] [data-review-move="finish"]')
-      .getBoundingClientRect()),
-  header: Math.round(document.querySelector('.page-header-help')
-    .getBoundingClientRect().height),
-})"""
+# Where the navigation rows and their controls sit, and the header's
+# height: the top row's slots' tops; each row's height; and each button
+# drawn, by row and slot, its x, its top from its row's top, its width
+# and its height (a slot's button is compared only on the pages that draw
+# it). The bottom row's buttons are measured from its own top, which is
+# pinned to the screen's bottom only where the page reaches it.
+PLACES = """() => {
+  const box = (e) => e.getBoundingClientRect();
+  const rows = Object.fromEntries([...document.querySelectorAll('[data-review-nav]')]
+    .map((row) => [row.dataset.reviewNav, Math.round(box(row).height)]));
+  const buttons = Object.fromEntries([...document.querySelectorAll(
+      '[data-review-nav] [data-nav-slot] [data-review-move]')].map((button) => {
+    const row = button.closest('[data-review-nav]');
+    const {x, y, width, height} = box(button);
+    const slot = button.closest('[data-nav-slot]').dataset.navSlot;
+    return [`${row.dataset.reviewNav}:${slot}`,
+      [x, y - box(row).top, width, height].map(Math.round)];
+  }));
+  return {
+    slots: [...document.querySelectorAll('[data-review-nav="top"] [data-nav-slot]')]
+      .map((slot) => Math.round(box(slot).top)),
+    rows,
+    buttons,
+    header: Math.round(box(document.querySelector('.page-header-help')).height),
+  };
+}"""
 # Each header line's label, name and DUID boxes that overlap another: none
 # should, whatever the line height and spacing.
 OVERLAPS = """() => [...document.querySelectorAll(
@@ -201,25 +218,22 @@ def test_a_long_name_is_whole_or_in_its_tip_and_the_duid_shows(
 
 
 @pytest.mark.parametrize("scale", ["150%", "200%"])
-@pytest.mark.parametrize("width", [320, 768, 1366])
+@pytest.mark.parametrize("width", [320, 390, 768, 1366])
 def test_larger_text_never_scrolls_the_page_sideways(
     page, component_origin, width, scale
 ):
     """With text half again or twice its size, no long-name page scrolls
-    sideways and every name and DUID stays inside the screen and its own
-    line: the name keeps a usable width (on a laptop, at least its 10em
-    minimum), and a cut name or DUID shows whole in its tip on focus."""
+    sideways, its navigation rows wrapped on a phone included (#3433), and
+    every name and DUID stays inside the screen and its own line: the name
+    keeps a usable width (on a laptop, at least its 10em minimum), and a
+    cut name or DUID shows whole in its tip on focus."""
     larger_text(page, scale)
     page.set_viewport_size({"width": width, "height": 700})
     for path in LONG:
         page.goto(component_origin + path)
         where = f"{path} at {width} px, {scale} text"
         assert page.evaluate(HEADER_FITS), f"the header runs sideways: {where}"
-        # At twice the text on a phone the navigation row's Previous,
-        # Finish and Next are wider than the screen, Next past its edge:
-        # that row is not the header's, so there the header alone is held.
-        if not (width < 768 and scale == "200%"):
-            assert page.evaluate(PAGE_FITS), f"the page scrolls sideways: {where}"
+        assert page.evaluate(PAGE_FITS), f"the page scrolls sideways: {where}"
         parts = page.evaluate(HEADER)
         for part in parts:
             assert part["inside"] and part["nameWidth"] >= 80, (path, part)
@@ -262,26 +276,70 @@ def test_a_tap_shows_a_cut_name_whole_on_a_phone(browser_engine, component_origi
         context.close()
 
 
-@pytest.mark.parametrize("scale", ["100%", "200%"])
+@pytest.mark.parametrize("scale", ["100%", "150%", "200%"])
 @pytest.mark.parametrize("width", WIDTHS)
 def test_the_buttons_stay_put_whatever_the_names(page, component_origin, width, scale):
     """Every kind of run page, short-named and long-named, Staff's and a
     leader's, a New Member's, one no longer listed and one with the Help
-    control in the header, keeps the header one height and the top row's
-    Previous, Finish and Next at the same spots (UI-R-011), on a phone, a
-    tablet and a laptop, at the usual text size and at twice it (there,
-    the rows' heights and tops)."""
+    control in the header, keeps the header one height, both navigation
+    rows one height, and Previous, Finish and Next at the same spots in
+    each row (UI-R-011), on a phone, a tablet and a laptop, at the usual
+    text size and with half again and twice it, where a phone's rows wrap
+    onto two or three lines (#3433): which lines they take follows the
+    row's width and text size, never which buttons a page draws."""
+    assert_buttons_stay_put(page, component_origin, width, scale)
+
+
+@pytest.mark.parametrize(
+    ("width", "scale", "spacing"),
+    [
+        # Rows of about 18.0 and 18.3em, where one line with the full
+        # padding and gap (about 19em) no longer fits.
+        (544, "175%", False),
+        (628, "200%", False),
+        # WCAG 1.4.12's text spacing widens every label: at the usual text
+        # size on a phone, and in rows of about 20.6, 15.9 and 9.8em, too
+        # narrow with it for one line with the full padding (about 21.4em),
+        # one line with the small padding (17.1em) and two lines (10.1em).
+        (320, "100%", True),
+        (612, "175%", True),
+        (320, "112.5%", True),
+        (372, "200%", True),
+    ],
+)
+def test_the_buttons_stay_put_near_each_step(
+    page, component_origin, width, scale, spacing
+):
+    """Just above each of the rows' steps, the size where a row still fits
+    one layout with plain text but not with WCAG 1.4.12's text spacing or
+    with the full padding, every run page keeps the header and both rows
+    one height and each button at one spot (UI-R-011), so a step never
+    comes too late for the pages that draw Previous (#3433)."""
+    assert_buttons_stay_put(page, component_origin, width, scale, spacing=spacing)
+
+
+def assert_buttons_stay_put(page, component_origin, width, scale, spacing=False):
+    """Every kind of run page, drawn ``width`` px wide with its root text at
+    ``scale`` and, if ``spacing``, WCAG 1.4.12's text spacing, keeps the
+    header and both navigation rows one height and each slot's button at
+    one spot in its row, on every page that draws it."""
     larger_text(page, scale)
     page.set_viewport_size({"width": width, "height": 700})
     places = {}
     for path in (*PAGE_PATHS, *LONG, NOT_LISTED_PATH):
         page.goto(component_origin + path)
+        if spacing:
+            page.evaluate(SPACING)
         places[path] = page.evaluate(PLACES)
-        if scale != "100%":
-            # Twice the text makes the navigation row wider than a phone,
-            # so Finish's x and width follow whether Previous is drawn;
-            # the header moves the row only up or down, which is held.
-            places[path]["finish"] = places[path]["finish"][1::2]
+    # Each slot's button where a page draws it: one box on every such page.
+    # Page 1 has no Previous and the last page no Next; Finish is on all.
+    buttons = {}
+    for place in places.values():
+        for slot, box in place.pop("buttons").items():
+            buttons.setdefault(slot, set()).add(tuple(box))
+    slots = [f"{row}:{slot}" for row in ("top", "bottom") for slot in SLOTS]
+    assert sorted(buttons) == sorted(slots), buttons
+    assert all(len(boxes) == 1 for boxes in buttons.values()), buttons
     first = places[PAGE_PATHS[0]]
     moved = {path: place for path, place in places.items() if place != first}
     assert not moved, (first, moved)
