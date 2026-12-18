@@ -136,9 +136,11 @@ def test_a_member_page_without_the_hub_names_the_member_in_plain_text():
 
 
 def test_a_subject_no_longer_listed_names_no_one():
-    """A page whose subject is no longer listed names neither line."""
+    """A page whose subject is no longer listed names neither line; the
+    heading's words sit on the name's row (#3422)."""
     heading, second = header(run_page(2, listed=False, heading=None))
-    assert heading == "No longer listed" and second == ""
+    assert heading == '<span class="review-wizard-name">No longer listed</span>'
+    assert second == ""
 
 
 def test_the_start_and_wizard_pages_name_their_help_section():

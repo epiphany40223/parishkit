@@ -87,6 +87,21 @@ PLEDGE_EDITED_PATH = "/review-wizard-pledge-edited"
 PLEDGE_WIDE_PATH = "/review-wizard-pledge-wide"
 MINISTRY_PATH = "/review-wizard-ministry"
 MINISTRY_LEADER_PATH = "/review-wizard-ministry-leader"
+# A Family page and a Member page of the same run whose names are long
+# (#3422): a 30-letter double-barrelled surname, the Family with a long
+# DUID and envelope. ``LONG_PATHS`` are Staff's, the names linked (to the
+# Timeline and the hub's tab); ``LONG_LEADER_PATH`` is the Member page as a
+# Ministry leader sees it, the names plain text.
+LONG_SURNAME = "Featherstonehaugh-Wolstenholme"
+LONG_FAMILY = f"{LONG_SURNAME}, Maximilian and Genevieve"
+LONG_MEMBER = f"{LONG_SURNAME}, Maximilian"
+LONG_PATHS = ("/review-wizard-long-1", "/review-wizard-long-2")
+LONG_LEADER_PATH = "/review-wizard-long-leader"
+# The long Member page with the Help control in the header's slot, and a
+# Member page whose subject is no longer listed (no names at all), for the
+# header's fixed height (#3422).
+LONG_HELP_PATH = "/review-wizard-long-help"
+NOT_LISTED_PATH = "/review-wizard-not-listed"
 # The Ministry page's two requests, the ids their worklist items carry.
 MINISTRY_JOIN = "22222222-0000-4000-8000-000000000009"
 MINISTRY_LEAVE = "22222222-0000-4000-8000-000000000004"
@@ -373,6 +388,20 @@ def page_context(position, focus=None, **values):
     }
 
 
+def long_context(position):
+    """A page of the run with long names (#3422): ``page_context``'s
+    Family page (1) or Member page (2), its Family and Member renamed and
+    the Family given a seven-digit DUID and a five-digit envelope, the
+    widest the header draws."""
+    shown = page_context(position)
+    family = {"family_name": LONG_FAMILY, "family_duid": 4123456, "envelope": 31245}
+    if position > 1:
+        # The Member page's Family has no envelope, as page_context's.
+        family |= {"envelope": None}
+        family["member"] = shown["heading"]["member"] | {"name": LONG_MEMBER}
+    return shown | {"heading": shown["heading"] | family}
+
+
 def components(context, admin):
     """The start page, a run's three pages and My review work's pane."""
     configuration, page_chrome = chrome(admin, STAFF, {})
@@ -430,6 +459,46 @@ def components(context, admin):
                 "stewardship/review-wizard-page.html", base | page_context(position)
             ),
         )
+    # Staff's long-name pages link both names, so the request names the
+    # principal family_link reads; the leader's has no links at all.
+    staff = {"request": SimpleNamespace(principal=STAFF)}
+    for position, path in enumerate(LONG_PATHS, 1):
+        pages[path] = (
+            "text/html",
+            render_to_string(
+                "stewardship/review-wizard-page.html",
+                base | long_context(position) | staff,
+            ),
+        )
+    pages[LONG_LEADER_PATH] = (
+        "text/html",
+        render_to_string(
+            "stewardship/review-wizard-page.html",
+            base
+            | {"admin_chrome": leader_chrome, "principal": LEADER}
+            | long_context(2)
+            | {"member_url": None},
+        ),
+    )
+    # The run pages' Help control (#3196), in the header's slot.
+    page_help = rendering.topic_url("review-one-at-a-time")
+    pages[LONG_HELP_PATH] = (
+        "text/html",
+        render_to_string(
+            "stewardship/review-wizard-page.html",
+            base
+            | {"admin_chrome": page_chrome | {"page_help": page_help}}
+            | long_context(2)
+            | staff,
+        ),
+    )
+    pages[NOT_LISTED_PATH] = (
+        "text/html",
+        render_to_string(
+            "stewardship/review-wizard-page.html",
+            base | page_context(2) | {"listed": False, "heading": None},
+        ),
+    )
     pages[ACCEPTED_PATH] = (
         "text/html",
         render_to_string(

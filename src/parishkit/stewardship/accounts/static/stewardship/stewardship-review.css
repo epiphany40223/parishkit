@@ -118,15 +118,60 @@
 /* ---- Review one at a time: a wizard page ----------------------------------- */
 
 /* The heading and the line under it (the Member's Family, empty on a Family
-   page) are one line each, so the top row never moves: a long name is cut
-   with an ellipsis and its whole text stays the heading's. A badge on
-   either line keeps its own small line height. */
+   page) keep fixed heights whatever the names, so the top row never moves
+   between pages (UI-R-011). Each is a label, a name and a DUID (#3422):
+   the heading's label is a small muted line above the name, as the data
+   line reads, so the name has its line to itself. The rows are sized by
+   the grid, never by the names in them, and in lh, so a reader's own
+   larger line height (WCAG 1.4.12) grows them rather than overlapping
+   them. A badge on either line keeps its own small line height. */
 /* The base draws both in its page header (admin-page.html): the heading's
    own hook and the data line's (heading_attrs, data_line_attrs) name them. */
 .page-header-help:has(> [data-review-heading]) { margin-bottom: 0; }
-.review-wizard-heading, [data-review-family] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.page-header-help > .review-wizard-heading { height: 1.3em; padding-top: 0; line-height: 1.3em; overflow-wrap: normal; }
-.page-header-help > .data-line[data-review-family] { display: block; height: 1.5em; line-height: 1.5em; }
+/* On a laptop the name and its DUID share a line. The DUID takes its whole
+   width first, up to all but 10em of the line (its max-width, in the
+   line's container units: 14em on the data line, which also holds the
+   label), and the name the rest, so the name keeps at least 10em and
+   nothing runs off the screen. Only with large text, once the name is
+   down to that minimum, is the DUID cut too. A cut name or DUID shows
+   whole in the shared tip on hover, focus and tap (cell-clamp,
+   data-clip-tip; UI-R-030). Each line is an inline-size container for
+   that measure: its width comes from the header's row, never from its
+   names. */
+.page-header-help > .review-wizard-heading { display: grid; container-type: inline-size; grid-template: "label label" calc(var(--text-md) * 1.5) "name id" 1lh / minmax(0, max-content) max-content; justify-content: start; align-items: baseline; column-gap: .3em; padding-top: 0; line-height: 1.3em; overflow-wrap: normal; }
+.page-header-help > .data-line[data-review-family] { display: grid; container-type: inline-size; grid-template: "label name id" 1lh / auto minmax(0, max-content) max-content; justify-content: start; align-items: baseline; column-gap: .3em; height: 1lh; line-height: 1.5em; }
+.review-wizard-label { grid-area: label; color: var(--text-muted); font-size: var(--text-md); font-weight: 400; line-height: 1.5; letter-spacing: normal; }
+.review-wizard-name { grid-area: name; min-width: 0; }
+.review-wizard-name > a { display: block; }
+.review-wizard-id { grid-area: id; min-width: 0; white-space: nowrap; }
+.review-wizard-heading > .review-wizard-id { max-width: max(0px, 100cqi - 10.3em); }
+.data-line[data-review-family] > .review-wizard-id { max-width: max(0px, 100cqi - 14em); }
+/* The shared clipped name and DUID, one line here, as wide as its row
+   allows: not wrapped and clamped, which would cut a double-barrelled name
+   at its hyphen, but ended with "…" where the row ends, so as much shows
+   as fits. */
+:is(.review-wizard-name, .review-wizard-id) .cell-clamp { display: block; min-width: 0; max-width: none; white-space: nowrap; text-overflow: ellipsis; }
+/* On a phone or tablet, wherever the shell draws its menu as a drawer
+   (shell.css's query), the name takes the whole width and two lines, and
+   the DUID a muted line of its own under it, so it never pushes the name
+   off (#3422); a 768 px tablet then shows a long name whole, where a
+   shared line left it under half the row. A one-line name sits on the
+   second line, just above its DUID, so the DUID never looks detached.
+   The heading's label shares its row with the Help control, which stands
+   at that row's end, so the label row is the control's height. On the
+   data line the label stays beside the name, the DUID under the name.
+   Each DUID has its whole row, cut only if even that is too narrow. */
+@media (max-width: 59.99rem) {
+  .page-header-help:has(> [data-review-heading]) { position: relative; }
+  .page-header-help:has(> [data-review-heading]) > .help-slot { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+  .page-header-help > .review-wizard-heading { flex-basis: 100%; grid-template: "label" var(--control-h-sm) "name" 2lh "id" calc(var(--text-md) * 1.5) / minmax(0, 1fr); }
+  .review-wizard-heading > .review-wizard-label { align-self: center; }
+  .review-wizard-heading > .review-wizard-name { align-self: end; }
+  .review-wizard-heading > .review-wizard-name .cell-clamp { display: -webkit-box; white-space: normal; text-wrap: wrap; -webkit-line-clamp: 2; line-clamp: 2; }
+  .review-wizard-heading > .review-wizard-id { max-width: none; color: var(--text-muted); font-size: var(--text-md); font-weight: 400; line-height: 1.5; letter-spacing: normal; }
+  .page-header-help > .data-line[data-review-family] { grid-template: "label name" 1lh ". id" 1lh / auto minmax(0, 1fr); height: 2lh; }
+  .data-line[data-review-family] > .review-wizard-id { max-width: none; }
+}
 /* The Help control (#3196) is a little taller than the heading's fixed line:
    it takes no height of its own, standing into the row gap under it, so the
    line and the rows under it sit where they do without it. */
@@ -160,6 +205,14 @@
 .review-wizard-page { display: flex; flex-direction: column; min-height: 100dvh; }
 .review-wizard-body { flex: 1 0 auto; }
 .review-wizard-nav-bottom { position: sticky; bottom: 0; z-index: 3; margin-bottom: 0; padding-block: var(--s2); border-top: 1px solid var(--border); background: var(--surface); }
+/* Keyboard focus is never hidden under that pinned row (WCAG 2.2 2.4.11,
+   UI-A-001, #2354): a control that Tab or a script scrolls to stops above
+   it, as on the Family form (stewardship-family-form.css). The padding is
+   the row's own height, its border, padding, progress line, bar and
+   button, from the same tokens, so it follows the density, plus a small
+   gap. This sheet also styles the review worklists, which have no such
+   row, hence the :has(). */
+html:has(.review-wizard-nav-bottom) { scroll-padding-bottom: calc(1px + 3 * var(--s2) + var(--text-md) * 1.5 + var(--s1) + .375rem + var(--s3) + var(--control-h)); }
 .review-wizard-section > section > h2, .review-contact > h2 { margin: var(--s4) 0 var(--s2); font-size: var(--text-lg); }
 
 /* ---- A review worklist (components/review-worklist.html, #2767) ----------- */

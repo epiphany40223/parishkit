@@ -27,6 +27,11 @@ from .test_report_workspace_postgresql import read
 pytestmark = pytest.mark.django_db(transaction=True)
 
 START = "/admin/reports/review/"
+# The header's label and the start of its name (#3422): "Member:" or
+# "Family:" in a span of its own, then the name's span.
+MEMBER_LABEL = '<span class="review-wizard-label">Member:</span> '
+FAMILY_LABEL = '<span class="review-wizard-label">Family:</span> '
+NAME = '<span class="review-wizard-name">'
 
 
 def start(browser, **fields):
@@ -106,7 +111,8 @@ def test_a_census_run_starts_moves_and_finishes(response_service, google):
         assert "Open this Family" not in page
         # The header: the Family's line, and an empty second line.
         heading = re.search(r"data-review-heading>(.*?)</h1>", page, re.S)[1]
-        assert heading.startswith("Family: <a href=") and "(DUID " in heading
+        assert heading.startswith(FAMILY_LABEL + NAME + "<a href=")
+        assert "(DUID " in heading
         assert re.search(r"<p [^>]*data-review-family></p>", page)
         response, _ = move(browser, f"{START}2/?run={run.pk}", "next-bottom")
         assert response.status_code == 303
@@ -120,10 +126,12 @@ def test_a_census_run_starts_moves_and_finishes(response_service, google):
         # A Member page's heading is the Member, its Family the line under
         # it (#2397).
         heading = re.search(r"data-review-heading>(.*?)</h1>", page, re.S)[1]
-        assert heading.startswith("Member: <a href=") and "?tab=" in heading
+        assert heading.startswith(MEMBER_LABEL + NAME + "<a href=")
+        assert "?tab=" in heading
         assert "(DUID 3)" in heading
         family = re.search(r"data-review-family>(.*?)</p>", page, re.S)[1]
-        assert family.startswith("Family: <a href=") and "(DUID " in family
+        assert family.startswith(FAMILY_LABEL + NAME + "<a href=")
+        assert "(DUID " in family
         # The last page: Finish stays in the middle slot, Next's slot is
         # empty; focus is on Finish in the bottom row, where the move's Next
         # was.
