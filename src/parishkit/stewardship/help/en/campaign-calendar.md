@@ -30,7 +30,29 @@ months or weeks. **Every email by date** below lists the same emails. Choose
 
 ## Lines that aren't emails {#events}
 
-Muted lines after a day's emails can't be changed here. They show when the
-ParishSoft refresh schedule refreshes, each backup that finished, and when
-go-live started and Production was activated. Refreshes and backups show only
-on days that also send an email.
+Muted lines after a day's emails show what else happens that day. They
+aren't emails and can't be changed here.
+
+- ParishSoft refresh: the times the saved refresh schedule reads ParishSoft.
+  When that schedule skips refreshes around Family emails, the ones it would
+  skip around an email still to come aren't shown.
+- Backup: each backup that finished, from its start to its end. Backups are
+  scheduled outside this portal, so one still to come isn't shown.
+- Go-live started and Production activated: when go-live began and when
+  Production was activated.
+
+Refreshes and backups show only on days that also send an email.
+
+In Production, a reminder still to come says when a refresh falls in the 2
+hours before it, while it is being prepared. An email says when it was sent
+during a backup.
+
+> **Ask IT:** To change when ParishSoft is refreshed, ask your IT person.
+> [Connect ParishSoft](help:connect-parishsoft#schedule) and
+> [System health](help:system-health#backups) say more about refreshes and
+> backups.
+
+## Related {#related}
+
+- [Before the campaign: plan the dates and mail](help:before-the-campaign#dates)
+- [Dates and mail schedules](help:mail-schedules)

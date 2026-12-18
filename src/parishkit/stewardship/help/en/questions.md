@@ -42,13 +42,14 @@ personal link. It signs in and opens the form as the Family would. So a
 [Timeline](help:timeline)'s Last portal action counts only what a scanner
 can't do. On Response dashboard, Link followed includes these checks.
 
-## Does a mail page keep me signed in? {#signed-in roles=administrator}
+## Does watching a page keep me signed in? {#signed-in roles=administrator}
 
 No. Opening or watching [Sent mail](page:deliveries), an email's page,
-[Refused addresses](page:delivery_refusals), [Mail queue](page:mail_queue) or
-[Family email history](page:family_email_sends) doesn't count as using the
-portal, so after 60 minutes with nothing else you are signed out. Watching
-them doesn't slow a send down either.
+[Refused addresses](page:delivery_refusals), [Mail queue](page:mail_queue),
+[Family email history](page:family_email_sends) or
+[Families on the form now](page:presence) doesn't count as using the portal,
+so after 60 minutes with nothing else you are signed out. Watching them
+doesn't slow a send down either.
 
 > **Ask IT:** If you are signed out sooner than you expect, ask your IT
 > person. [Signed-in sessions](help:signed-in-sessions) says when a session

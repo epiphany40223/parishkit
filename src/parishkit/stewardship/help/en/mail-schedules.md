@@ -9,22 +9,28 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/repeat-dates-preview.html
 ---
 
-Each schedule sends one saved email on a date within the campaign dates.
-Times are in your computer's time zone.
+Each schedule sends one saved email on a date within the campaign dates,
+which each schedule page shows. Times are in your computer's time zone.
 
-- **Initial invitation (required)**: the first email to every Family, with its
+- **Initial invitation (required):** the first email to every Family, with its
   link and Family code. Going live needs exactly one.
-- **Reminder (optional)**: to Families who have not responded, after the
-  invitation, each at its own date and time. Families in the
-  [No-reminders WorkGroup](page:reminder_workgroup) get none.
+- **Reminder (optional):** to Families who have not responded. Add as many as
+  you like, each after the invitation, at its own date and time. Families in
+  the [No-reminders WorkGroup](page:reminder_workgroup) get none.
 
-Submission receipts and alerts need no schedule.
+Submission receipts and alerts go out by themselves when they are needed, so
+they need no schedule.
+
+New campaign dates can also open this page, to review them together with
+the schedules: see [Change the campaign dates](help:mail-schedules#dates).
 
 ## Add or change a schedule {#change}
 
 Choose **New scheduled email**, then the mail type, date, time and email. A
 reminder can also repeat. Edit changes a schedule that has not run yet. Both
-show a review, and nothing changes until you choose Apply.
+show a review, and nothing changes until you choose Apply and it says
+Applied. You then return to the list, or to the calendar if you came from
+it.
 
 **Delete selected** asks first, then cancels the sends that have not started.
 Email already sent is never recalled.
@@ -37,3 +43,24 @@ counts the emails delivered and failed.
 A draft links to **Change the dates in Campaign settings**, a live campaign
 to **Change the end date in Campaign settings**. **Campaign calendar** shows
 every send by date.
+
+## Change the campaign dates {#dates}
+
+For a draft campaign with saved schedules, new campaign dates chosen in
+[Campaign settings](page:campaign_settings) open here, not saved yet, with
+every schedule's editor.
+
+For a live campaign, a new end date is reviewed and applied on Campaign
+settings. It comes here only when a saved schedule would fall after it:
+Campaign settings then refuses it, with a link to this page.
+
+Change or delete each schedule that would fall outside the new dates, or add
+one, then choose **Review changes**. The review shows what would change and
+the sends it affects. Nothing changes until you choose Apply and it says
+Applied.
+
+## Related {#related}
+
+- [Before the campaign: plan the dates and mail](help:before-the-campaign#dates)
+- [Campaign calendar](help:campaign-calendar)
+- [How campaign mail works](help:how-campaign-mail-works)

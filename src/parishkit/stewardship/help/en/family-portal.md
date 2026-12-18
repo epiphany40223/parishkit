@@ -2,7 +2,7 @@
 title: The Family portal
 audience: staff
 summary: Close the Family form for a while, and see which Families have it open now.
-pages: [family_portal, presence]
+pages: [family_portal, presence#presence]
 roles: [administrator]
 phase: during
 ---
@@ -22,4 +22,19 @@ Choose **Reopen the Family portal** when you are done.
 ## See who is on the form {#presence}
 
 [Families on the form now](page:presence) lists the Families whose form was
-open in the last 90 seconds. It updates itself every 30 seconds.
+open and showing in their browser in the last 90 seconds. A Family signed in
+on two browsers has two rows.
+
+A Family that closed the form, or left it in a background tab, drops off
+within 90 seconds. A Family whose sign-in ended, or that may no longer use the
+form, isn't listed.
+
+The list updates itself every 30 seconds while the page is open. Having the
+form open doesn't keep a Family signed in, and watching the list doesn't keep
+you signed in either. Its [Family DUID](help:glossary#duid) column lets you
+sort or copy the Family's ParishSoft ID number.
+
+## Related {#related}
+
+- [During the campaign: watch the mail go out](help:during-the-campaign#mail)
+- [Does watching a page keep me signed in?](help:questions#signed-in)
