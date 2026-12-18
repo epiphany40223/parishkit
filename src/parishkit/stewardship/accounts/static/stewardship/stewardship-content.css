@@ -62,7 +62,7 @@
 .content-page .content-form .panel-body > section:not([hidden]) { margin-bottom: var(--s3); }
 .content-page .content-form .panel-body > p { margin: 0; }
 .content-page .content-form .errorlist { margin: 0; }
-.content-page .content-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+/* The help line: the shared .form-fields. */
 /* A field's reserved error line, which Django's field group draws between
    the label and the box, goes under the box, so the label sits on its box
    and a refusal appearing moves nothing (UI-R-011). */

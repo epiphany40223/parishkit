@@ -706,6 +706,18 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 .form-footer { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
 .form-footer :is(p, .help) { max-width: none; margin: 0; }
 .form-footer > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
+/* A converted form's Django field groups (.form-fields: Campaign settings
+   and Create the campaign's form, the page and email editor's form, and
+   the Share options, Campaign images, No-reminders WorkGroup, schedule and
+   Setup pages): the help line under the label, and a label with its "i"
+   (.label-row, field-tip.html) a step above its box, the label taking no
+   room of its own inside the row. Scoped, as other forms still draw their
+   help lines and label rows differently: Parish settings, Parish logos and
+   Hosted files (.parish-form), Integrations, the report editor and
+   Ministry follow-up (#2804). */
+.form-fields .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
+.form-fields .label-row { margin: 0 0 var(--s1); }
+.form-fields .label-row > label { margin: 0; }
 /* The Basic and Advanced switch (components/editor-mode.html): the family's
    .segmented, as the binary choice above. */
 fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }
@@ -715,6 +727,11 @@ fieldset.editor-mode > legend { float: left; margin: 0; padding: 0; font-size: v
 .page .editor-mode-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .editor-mode-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .editor-mode-options > label:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
+/* A Basic panel drawn as a fieldset (data-editor-mode-panel): the family's
+   plain fieldset (parishkit.css) without its room under it, as the report
+   editor, Parish logos and the refresh schedule each drew it (#2804).
+   Campaign's families section gives its panels room above them. */
+fieldset.editor-mode-panel { margin: 0; }
 /* A change's status panel (configuration-request-status.html, drawn by
    Create the campaign), a classic panel with no family header or body:
    the family body's room inside it, its heading the size of a panel's.

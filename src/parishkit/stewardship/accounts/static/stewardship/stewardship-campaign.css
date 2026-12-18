@@ -7,7 +7,8 @@
  * are Django field groups (a label or a label with its "i" tip, a help
  * line, the control) whose markup the review and refusal machinery shares,
  * so this sheet lays them out as the family's fields instead of renaming
- * them: the help line under the label, a checkbox beside its label, the two
+ * them: the help line under the label (the help line and label row
+ * themselves: the shared .form-fields), a checkbox beside its label, the two
  * campaign dates side by side, a live end date's reserved answer line, and
  * each module's settings (the Ministries, the commitment and comparison
  * periods, the Families in this campaign) as a section of the panel under
@@ -44,15 +45,13 @@
    #3066 review); below it, the shared .choice-group's room. Margins
    collapse, so a group that already follows that much room gains none. */
 .campaign-form fieldset.choice-group { margin: var(--s3) 0; }
-.campaign-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
-.campaign-form .label-row { margin: 0 0 var(--s1); }
+/* The help line and the label row: the shared .form-fields. */
 /* A plain label is as tall as a label row holding an "i" tip, so locking or
    freeing a setting, which adds or drops its tip, never changes its block's
    height or moves its control (#1630). */
 .campaign-form :is(label:not(:has(> input)), .label-row) { min-height: 1.5rem; }
 .campaign-form .label-row > label { min-height: 0; }
 .campaign-form .label-row > .toggletip { display: flex; }
-.campaign-form .label-row > label { margin: 0; }
 .campaign-form .errorlist { margin: 0 0 var(--s1); }
 .campaign-form input[type=date] { max-width: 12rem; }
 .campaign-form select[multiple] { min-height: 8rem; padding: var(--s1); background-image: none; }

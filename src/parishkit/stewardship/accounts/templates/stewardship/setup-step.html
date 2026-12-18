@@ -4,7 +4,7 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
 {% block heading %}{{ step_label }}{% endblock %}
 {% block content %}
-<div class="setup-page">
+<div class="setup-page form-fields">
 <p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% if step == 'slack' %}{% translate "Testing mode. These settings remain temporary until final setup completes." %}{% else %}{% translate "Testing mode. These settings remain temporary until final setup completes. Do not enter API tokens, passwords or service-account JSON here." %}{% endif %}</span></p>
 {% if step == 'backup' %}{% include 'stewardship/setup-backup.html' %}{% endif %}
 {% if step == 'slack' %}{% comment %}Drawn with the page, above the form, never shown or hidden in place, so nothing moves under the pointer (#1499, #1578): Turn off Slack notifications while Slack is saved on, and what is saved of the token. The token field itself follows the switch (data-show-when).{% endcomment %}{% if slack_on %}<div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body">

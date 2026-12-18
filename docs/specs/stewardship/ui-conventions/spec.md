@@ -3942,12 +3942,18 @@ needed every time (an example address, "one per line", a key's paste
 rule), or a caution that prevents a likely mistake, and a warning that
 blocks the field, such as having no emails to schedule, always stays
 visible in that line's place.
-Validation errors are separate and keep their own line. The field remains
-described by its full help, so screen readers announce it without opening
-the tip. `test_admin_help_guards.py` fails when an Admin template's help
-line (`class="help"` or Django's `helptext`) or an Admin form field's own
-help runs past one line; its short list of exceptions holds only help that
-is not a field's (a section's guidance, or why an action is unavailable).
+Validation errors are separate and keep their own line. On a converted
+page, `.form-fields` in `stewardship-parts.css`, on the form or its page
+wrapper, draws a Django field group's help line and its label row (a label
+with its "i"), so a page converted later puts that class on its form
+rather than styling them again
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
+field remains described by its full help, so screen readers announce it
+without opening the tip. `test_admin_help_guards.py` fails when an Admin
+template's help line (`class="help"` or Django's `helptext`) or an Admin
+form field's own help runs past one line; its short list of exceptions
+holds only help that is not a field's (a section's guidance, or why an
+action is unavailable).
 A checkbox's help stays under its words; when it runs long, a one-line
 hint stays there and the rest opens from the "i" beside its words
 (`field_tips`, #2144); Tab reaches the box, then its "i". A legend's "i"

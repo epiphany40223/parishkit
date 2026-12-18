@@ -21,7 +21,7 @@ status slot over invisible copies of every state (setup-source-status.html),
 the form keeps its panel in every state, and the line under the action row,
 which says why Continue waits, keeps its place, invisible, in every other
 state.{% endcomment %}
-<div id="setup-source-panel" data-in-place-region class="setup-page">
+<div id="setup-source-panel" data-in-place-region class="setup-page form-fields">
 <a hidden data-in-place data-in-place-quiet data-reread-on-show href="#setup-source-panel">{% translate "Show the current check" %}</a>
 {% translate "Continue" as continue_label %}{% translate "Available once the check finishes." as wait_reason %}
 {% if source_step.state == 'blocked' %}

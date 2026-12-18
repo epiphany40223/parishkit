@@ -79,7 +79,7 @@ data-refresh-many, data-backup, data-backup-once, data-milestone). A send's note
 control opens the campaign-calendar topic, which says what these lines are
 and what they leave out (#3196: no About panel).
 {% endcomment %}
-<div class="schedule-page">
+<div class="schedule-page form-fields">
 <p class="campaign-dates">{% blocktranslate trimmed with start=values.start_date|parish_date end=values.end_date|parish_date %}Campaign dates: {{ start }} – {{ end }}{% endblocktranslate %}</p>
 {% include "stewardship/components/review-outcome.html" with outcome_id="schedules-outcome" %}
 {% if sends %}

@@ -9,15 +9,16 @@
  * and each Campaign images slot a panel of its own. The other fields are Django
  * field groups whose markup the review and refusal machinery shares, so
  * this sheet lays them out as family fields instead of renaming them: the
- * help line under the label, a field's
- * reserved error line under its box. Campaign images keeps each slot's
- * fixed preview frame above its file field, a page icon drawn in a Light
- * and a Dark panel side by side and the banner in one light panel
- * (stewardship-parts.css, #3001), or one empty box their size, the removal
- * line's room whether or not it is drawn, and the slot's reserved status
- * line, which also says why an upload was refused, so nothing moves
- * (UI-R-011). The shared partials these pages draw (the review dialog and
- * its outcome line, the toggletip, Save's reason) are stewardship-parts.css's.
+ * help line under the label (the help line and label row themselves: the
+ * shared .form-fields), a field's reserved error line under its box.
+ * Campaign images keeps each slot's fixed preview frame above its file
+ * field, a page icon drawn in a Light and a Dark panel side by side and
+ * the banner in one light panel (stewardship-parts.css, #3001), or one
+ * empty box their size, the removal line's room whether or not it is
+ * drawn, and the slot's reserved status line, which also says why an
+ * upload was refused, so nothing moves (UI-R-011). The shared partials
+ * these pages draw (the review dialog and its outcome line, the
+ * toggletip, Save's reason) are stewardship-parts.css's.
  * Linked from these pages' head blocks only; tokens only
  * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
  * "Which pages this governs".
@@ -44,9 +45,7 @@
 /* Each field group: its label, its help line, its control, then room. */
 .options-form :is(.panel-body, fieldset) > div:not(.field-error-line, .label-row, .share-head, .share-add, [hidden]) { margin: 0 0 var(--s4); }
 .options-form :is(.panel-body, fieldset) > div:last-child { margin-bottom: 0; }
-.options-page .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
-.options-page .label-row { margin: 0 0 var(--s1); }
-.options-page .label-row > label { margin: 0; }
+/* The help line and the label row: the shared .form-fields. */
 .options-page .label-row > .toggletip { display: flex; }
 /* A field's reserved error line, or a refused upload's error list, which
    Django's field group draws between the label (and its help) and the box,

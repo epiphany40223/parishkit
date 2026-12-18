@@ -40,7 +40,7 @@ What Families will see (share-preview.html) comes last, after the form and
 its status line and outside the form's region: it changes height as the
 options change, so nothing the person is using may stand under it (UI-R-011),
 and a redraw of the form leaves the chosen household alone.
-{% endcomment %}<div class="options-page">
+{% endcomment %}<div class="options-page form-fields">
 <div id="settings-editor" data-in-place-region data-refresh-url="{{ refresh_url }}">{% with wizard=admin_chrome.campaign_wizard %}<form id="settings-form" method="post" action="{{ page_url }}" class="panel options-form share-editor{% if short_only %} is-locked{% endif %}" data-share-editor autocomplete="off" {% if wizard.direct %}data-direct-save data-direct-saved="{% translate 'Share options saved.' %}"{% else %}data-review-open="share-review"{% endif %} data-require-change="base_digest" data-require-complete data-missing-hint="{% translate 'Check the option labels to save.' %}">{% csrf_token %}{% if wizard.direct %}<input type="hidden" name="action" value="save"><input type="hidden" name="request_key" value="{{ wizard.save_key }}">{% else %}<input type="hidden" name="action" value="preview">{% endif %}<input type="hidden" name="base_digest" value="{{ base_digest }}">
 <div class="panel-body">{% include 'stewardship/share-fields.html' %}
 {% if wizard.direct %}<p class="help" id="share-complete-hint" data-complete-hint="reserve"></p>{% endif %}</div>

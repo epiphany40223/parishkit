@@ -82,9 +82,9 @@
 .setup-page form > div:not(.setup-actions, .notice, [hidden]) { margin: 0 0 var(--s4); }
 .setup-page form > div:has(> .field-error-line + :is(input, select, textarea)) { display: flex; flex-direction: column; }
 .setup-page form > div > .field-error-line { order: 1; }
-.setup-page form .helptext { max-width: 70ch; margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
-.setup-page form .label-row { margin: 0 0 var(--s1); }
-.setup-page form .label-row > label { margin: 0; }
+/* The help line and the label row: the shared .form-fields; Setup's help
+   lines also stop at a readable width. */
+.setup-page form .helptext { max-width: 70ch; }
 .setup-page form > div > .errorlist { margin: 0 0 var(--s1); }
 .setup-page form textarea { max-width: 36rem; }
 /* A checkbox beside its label, its help line and error under the label,

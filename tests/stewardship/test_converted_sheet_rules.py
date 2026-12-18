@@ -81,9 +81,9 @@ KNOWN_OVERRIDES = {
 # The overrides a group's page sheet draws with a narrower selector of its
 # own, which the check above cannot see (#2804): each page selector, mapped
 # to the shared selector whose value it beats on the same elements. A
-# deliberate override behind a page wrapper (.options-page .helptext) goes
-# here too, and the wrapper check below then passes it. Kept apart per group
-# as above; the lists only shrink.
+# deliberate override behind a page wrapper (.campaign-form
+# fieldset.choice-group) goes here too, and the wrapper check below then
+# passes it. Kept apart per group as above; the lists only shrink.
 NARROWER_OVERRIDES = {
     # A group of boxes on the campaign form takes room above it for its
     # refused outline (#3066 review).
@@ -130,6 +130,11 @@ CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
+# Field-group rules only some .form-fields pages have, so moving them to the
+# shared sheet would change the others: each waits for the Administrator's
+# choice of one look (#2804 step 5b).
+LEVEL_LABELS = "step 5: a plain label as tall as a label row, two groups only"
+TIP_ROW = 'step 5: a label row\'s "i" drawn as flex, three groups only'
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
@@ -141,9 +146,9 @@ TOGGLETIP = "step 6: Home's and Reports' older toggletip look"
 SHARED_COPIES = {
     "stewardship-campaign.css": {
         ".campaign-form .errorlist": FIELDS,
-        ".campaign-form .label-row": FIELDS,
+        ".campaign-form .label-row > label": LEVEL_LABELS,
         ".campaign-form :is(input, select, textarea):disabled": FIELDS,
-        ".campaign-form :is(label:not(:has(> input)), .label-row)": FIELDS,
+        ".campaign-form :is(label:not(:has(> input)), .label-row)": LEVEL_LABELS,
     },
     "stewardship-content.css": {
         ".content-page .content-form .errorlist": FIELDS,
@@ -151,16 +156,13 @@ SHARED_COPIES = {
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
     },
-    "stewardship-options.css": {
-        ".options-page .label-row": FIELDS,
-    },
     "stewardship-reports.css": {
         ".status-badge": STATUS_BADGE,
     },
     "stewardship-schedules.css": {
-        ".schedule-page .label-row": FIELDS,
+        ".schedule-page .label-row > label": LEVEL_LABELS,
         ".schedule-page .repeat-days": FIELDS,
-        ".schedule-page :is(label:not(:has(> input)), .label-row)": FIELDS,
+        ".schedule-page :is(label:not(:has(> input)), .label-row)": LEVEL_LABELS,
     },
 }
 # The selectors (as forms()) two or more page sheets define with a
@@ -181,23 +183,15 @@ PAGE_SHEET_REPEATS = {
     },
     (
         "stewardship-campaign.css",
-        "stewardship-content.css",
         "stewardship-options.css",
         "stewardship-schedules.css",
     ): {
-        ".helptext": FIELDS,
-    },
-    (
-        "stewardship-campaign.css",
-        "stewardship-options.css",
-        "stewardship-schedules.css",
-    ): {
-        ".label-row": FIELDS,
-        ".label-row > .toggletip": FIELDS,
-        ".label-row > label": FIELDS,
+        ".label-row > .toggletip": TIP_ROW,
     },
     ("stewardship-campaign.css", "stewardship-schedules.css"): {
-        "label:not(:has(> input))": FIELDS,
+        ".label-row": LEVEL_LABELS,
+        ".label-row > label": LEVEL_LABELS,
+        "label:not(:has(> input))": LEVEL_LABELS,
     },
     (
         "stewardship-content.css",
@@ -377,14 +371,15 @@ ADMIN_PAGE_WRAPPERS = sorted(
     }
 )
 # The classes a converted page's sheet scopes its rules under: each group's
-# Admin page wrapper, its form or report copy wrapper, and Mail's report
-# copies' page body. A rule behind one of them still draws a partial
-# another sheet draws (#2804), so forms() reads the selector without it.
+# Admin page wrapper, its form or report copy wrapper, the shared sheet's
+# form field groups (.form-fields), and Mail's report copies' page body. A
+# rule behind one of them still draws a partial another sheet draws
+# (#2804), so forms() reads the selector without it.
 PAGE_WRAPPER = re.compile(
     r"^(?:[a-z][a-z0-9]*)?(?:\.(?:"
     + "|".join(map(re.escape, ADMIN_PAGE_WRAPPERS))
     + r"|report-copy|report-editor|campaign-form|content-form|options-form"
-    r"|home|page)(?![\w-])|body:has\([^()]*\))\s+(?![>+~])"
+    r"|form-fields|home|page)(?![\w-])|body:has\([^()]*\))\s+(?![>+~])"
 )
 TOP_LIST = re.compile(r":(?:is|where|not|has)\(")
 

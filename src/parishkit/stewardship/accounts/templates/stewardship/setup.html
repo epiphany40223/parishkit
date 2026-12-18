@@ -4,7 +4,7 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' with stepper_open=True %}{% endblock %}
 {% block heading %}{% translate "Initial setup" %}{% endblock %}
 {% block content %}
-<div class="setup-page">
+<div class="setup-page form-fields">
 <p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing mode. Settings saved here are temporary and are not active configuration. No campaign is open to parishioners." %}</span></p>
 {% if expired %}
 <h2>{% translate "This setup attempt has ended" %}</h2>

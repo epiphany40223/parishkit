@@ -4,7 +4,7 @@
 {% block heading %}{% translate "Finishing setup" %}{% endblock %}
 {% block content %}
 {% if attempt.state != 'expired' %}<p class="visually-hidden" role="status" data-live-announcer="setup-finishing"></p>{% endif %}
-<div class="setup-page">
+<div class="setup-page form-fields">
 {% if attempt.state == 'expired' %}
 <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "The worker and mail services let go of the setup keys by themselves once cleanup finishes, so there is nothing you need to do." %}</p></div></div>
 <div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body"><p>{% translate "Cancellation is recorded. Background cleanup must restore the original configuration and remove temporary setup data before a new attempt can finish." %}</p></div></div>
