@@ -3905,8 +3905,11 @@ always open
 is left to convert
 ([#1828](https://github.com/epiphany40223/parishkit/issues/1828)).
 An edit form's short fields (a status, an outcome,
-a date and a time) likewise share a row on desktop (`.field-row` in
-`ui-v1.css`), top-aligned so a time's reading line fits under its box, while
+a date and a time) likewise share a row on desktop (`.field-row`, drawn by
+`stewardship-followup.css` since the Ministry request page that uses it
+converted,
+[#3072](https://github.com/epiphany40223/parishkit/issues/3072)),
+top-aligned so a time's reading line fits under its box, while
 notes span the form; at phone width each field takes its own row (#1014).
 Two short fields that belong together, such as Campaign settings' start
 and end dates, always share one row on desktop (`.field-pair`), even while
