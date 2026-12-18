@@ -537,8 +537,9 @@ COUNTED = frozenset(
         "pledges_to_enter",
     }
 )
-# The stages each counted entry's number adds up, as its badge and Home's
-# card name them ("To review: 10"): "open" is not a stage (#2331). Census
+# The stages each counted entry's number adds up, as its badge ("To
+# review: 10") and Home's card ("To review" over a large 10, #3418) name
+# them: "open" is not a stage (#2331). Census
 # changes counts To review and Conflict (``census_changes.OPEN_STAGES``),
 # named by its page's own first Stage choice (``OPEN_CHOICE_LABEL``) so the
 # two cannot drift; every other entry counts its worklist's default.

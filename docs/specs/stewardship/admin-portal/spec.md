@@ -2137,15 +2137,18 @@ At campaign end the Staff work through four lists, so an active, paused,
 closed or archived campaign offers each of them with its count
 ([#1590](https://github.com/epiphany40223/parishkit/issues/1590)), and each
 count is the menu's, named by the stages it adds up before the number,
-as the menu's badge names them (#2331): Census changes as "To review and
-Conflict: N" (its link opens on the page's To review and Conflict Stage,
-which lists exactly those rows), and for the others "To review: N", the
+as the menu's badge names them (#2331), with no colon on the card (the
+stages under the name, N large at the card's end;
+[#3418](https://github.com/epiphany40223/parishkit/issues/3418)): Census
+changes as "To review and
+Conflict N" (its link opens on the page's To review and Conflict Stage,
+which lists exactly those rows), and for the others "To review N", the
 rows its link opens by default; Ministry requests to enter by hand as
 "N to enter by hand" (Ministry requests at its Stage To enter by hand,
 `?stage=to_enter_by_hand`, counted with that Stage's own selection, only
 past go-live, or in Testing mode for the rehearsal's requests: no other
 draft has an accepted request to enter); Additional
-information and Ministry requests as "To review: N". The to-enter card follows
+information and Ministry requests as "To review N". The to-enter card follows
 Ministry requests' menu entry, offered and greyed with its reason as that
 entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
 count cannot be read (the follow-up is turned off or unavailable) the card

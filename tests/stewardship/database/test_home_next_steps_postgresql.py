@@ -132,7 +132,7 @@ def test_active_campaign_steps_and_counts(response_service, google):
     # No request is resolved yet, so nothing waits to be entered (#1590).
     assert "Ministry requests to enter by hand 0 to enter by hand" in listed
     # The follow-up requests the harness made are To review in the queue.
-    assert "Ministry requests To review: 2" in listed
+    assert "Ministry requests To review 2" in listed
     assert 'href="/admin/mail/sent/"' in html
     since = database_now() - timedelta(hours=24)
     recent = (

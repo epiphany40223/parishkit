@@ -134,7 +134,8 @@ def test_home_and_menu_show_the_census_count_for_an_administrator(
     response_service, google
 ):
     """Signed in, the menu and Home's Next steps carry the same Census
-    changes count, named by its stages, "To review and Conflict: N" (#2331).
+    changes count, named by its stages, "To review and Conflict" before N
+    (#2331; the card has no colon, #3418).
     One change is a Conflict, so the count is the page's default Stage
     choice, To review and Conflict, not To review alone."""
     harness = response_service
@@ -151,7 +152,7 @@ def test_home_and_menu_show_the_census_count_for_an_administrator(
     expected = len(worklist(harness, ADMIN, stage="to_review_conflict")["rows"])
     assert expected == 2
     assert _menu_count(body, "Census changes") == expected
-    assert f"Census changes To review and Conflict: {expected}" in steps(body)
+    assert f"Census changes To review and Conflict {expected}" in steps(body)
     assert 'href="/admin/reports/census/"' in body.decode()
 
 
