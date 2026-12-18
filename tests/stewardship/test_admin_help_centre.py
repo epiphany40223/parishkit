@@ -564,6 +564,133 @@ def test_a_topic_page_names_itself_and_its_audience(actor):
         assert rendering.topic_html(topic.slug, actor) in html
 
 
+def address(page):
+    """A page's address, or None for one that no plain link opens."""
+    try:
+        return page.url()
+    except ValueError:
+        return None
+
+
+def linked(slug, actor):
+    """``{part's name: [titles]}`` of the topics linking ``slug`` for ``actor``."""
+    return {
+        str(label): [item.title for item in items]
+        for label, items in centre.linked_from(slug, actor)
+    }
+
+
+@pytest.mark.parametrize("actor", EVERYONE)
+def test_linked_from_is_every_topic_its_reader_sees_that_links_here(actor):
+    """Worked out from the links as the reader's page draws them, so no link
+    is kept in both directions by hand (UI-R-009, "Linked from")."""
+    every = topics.load_topics()
+    for slug, topic in every.items():
+        if not access.sees(actor, topic):
+            continue
+        listed = {
+            item.url
+            for _label, items in centre.linked_from(slug, actor)
+            for item in items
+        }
+        # A link to the topic, or to one of its pages, that the reader's
+        # copy of another topic draws; a page no link can open has no address.
+        own = {rendering.topic_url(slug)} | {
+            address(page) for page in topic.pages if access.may_open(actor, page.key)
+        }
+        drawing = {
+            rendering.topic_url(other.slug)
+            for other in access.visible(actor, every.values())
+            if other.slug != slug
+            and any(
+                href.partition("#")[0] in own
+                for href in re.findall(
+                    r'href="([^"]*)"', rendering.topic_html(other.slug, actor)
+                )
+            )
+        }
+        assert listed == drawing, slug
+
+
+def test_linked_from_is_by_the_centres_parts_and_for_the_reader():
+    """Under the names and in the order of the help centre's parts; a section
+    or link the reader may not follow does not count."""
+    assert linked("for-ministry-leaders", ADMINISTRATOR) == {
+        "Getting started": ["During the campaign", "How Stewardship works"],
+        "Page help": ["Ministry requests", "Review one at a time", "Your start page"],
+    }
+    # A leader reads no campaign year guide.
+    assert linked("for-ministry-leaders", LEADER)["Getting started"] == [
+        "How Stewardship works"
+    ]
+    assert list(linked("ministry-requests", ADMINISTRATOR)) == [
+        "Getting started",
+        "By role",
+        "Page help",
+    ]
+    # An IT topic is linked only from topics its readers read.
+    assert linked("connect-parishsoft", STAFF) == {}
+    # The glossary is a part of its own, last, as in the centre.
+    assert list(linked("families-and-codes", ADMINISTRATOR))[-1] == "Glossary"
+
+
+def test_linked_from_leaves_out_a_link_its_reader_may_not_follow(tmp_path, monkeypatch):
+    """A topic both read links a section only Administrators read: it is
+    Linked from for an Administrator, and not for Staff, who see the
+    topic but may not follow the link (``rendering.link_target``)."""
+    both = "administrator, staff"
+    made_up(
+        tmp_path,
+        monkeypatch,
+        target=(
+            "intro",
+            "any",
+            both,
+            "",
+            "Words.\n\n## Settings {#admin roles=administrator}\n\nText.\n",
+        ),
+        to_section=("intro", "any", both, "", "See [it](help:target#admin).\n"),
+        to_topic=("role", "any", both, "", "See [it](help:target).\n"),
+    )
+
+    def titles(role):
+        """``{part's name: [titles]}`` linking the made-up target for ``role``."""
+        found = centre._linked_from.__wrapped__("target", access.reader(role))
+        return {str(label): [item.title for item in items] for label, items in found}
+
+    assert titles("administrator") == {
+        "Getting started": ["To-Section"],
+        "By role": ["To-Topic"],
+    }
+    assert titles("staff") == {"By role": ["To-Topic"]}
+
+
+def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not():
+    topic = topics.load_topics()["for-ministry-leaders"]
+    html = render_to_string(
+        "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, topic)
+    )
+    section = html.partition('<h2 id="help-linked-from">Linked from</h2>')[2]
+    assert html.index('class="panel help-body"') < html.index("help-linked-from")
+    assert "<h3>Getting started</h3>" in section
+    assert f'<a href="{rendering.topic_url("getting-started")}">' in section
+    panel = render_to_string(
+        "stewardship/help-panel-topic.html",
+        help_views.panel_context(ADMINISTRATOR, topic),
+    )
+    assert "Linked from" not in panel
+    # A topic no other topic links has no such part.
+    lonely = next(
+        topic
+        for topic in access.visible(ADMINISTRATOR, topics.load_topics().values())
+        if not centre.linked_from(topic.slug, ADMINISTRATOR)
+    )
+    html = render_to_string(
+        "stewardship/help-topic.html", help_views.topic_context(ADMINISTRATOR, lonely)
+    )
+    assert "Linked from" not in html
+
+
 def test_ask_it_callouts_are_drawn():
     topic = topics.load_topics()["before-the-campaign"]
     html = help_views.topic_context(ADMINISTRATOR, topic)["body"]

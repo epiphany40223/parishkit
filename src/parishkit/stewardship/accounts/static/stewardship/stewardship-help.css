@@ -91,6 +91,14 @@
 .help-body p, .help-body ul, .help-body ol { margin: var(--s2) 0; }
 .help-body h2, .help-body h3, .help-glossary > div { scroll-margin-top: var(--s4); }
 .help-body li + li, .help-body li > ul, .help-body li > ol { margin-top: var(--s1); }
+/* Linked from: the topics that link here, by group, under the topic. */
+.help-linked { max-width: 48rem; margin-top: var(--s6); }
+.help-linked > h2 { margin: 0 0 var(--s2); font-size: var(--text-lg); }
+.help-linked > h3 { margin: var(--s4) 0 var(--s1); font-size: var(--text-base); }
+.help-linked ul { margin: 0; padding-inline-start: 1.4rem; }
+.help-linked li + li { margin-top: var(--s1); }
+/* At least 24px high (WCAG 2.5.8). */
+.help-linked li > a { display: inline-block; padding-block: .2rem; }
 /* An Ask IT callout. */
 .help-body blockquote { margin: var(--s4) 0; padding: var(--s3) var(--s4); border-inline-start: 4px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent-soft); }
 .help-body blockquote > :first-child { margin-top: 0; }

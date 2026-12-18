@@ -8,6 +8,8 @@ every link leads to a page or a heading.
 
 import pytest
 
+from parishkit.stewardship.help import rendering
+
 from .help_components import LEADER, PAGE, STAFF, TOPIC
 from .waits import eventually, has_text, hidden, visible
 
@@ -399,13 +401,14 @@ def test_links_meet_the_target_size(page, component_origin, path):
     """Links in lists are at least 24 px high at 320 px (WCAG 2.5.8)."""
     page.set_viewport_size({"width": 320, "height": 900})
     page.goto(component_origin + path)
-    small = page.locator(
-        ":is(#help-results :is(li, p, h2, h3), .help-parts li) > a"
-    ).evaluate_all(
+    links = page.locator(
+        ":is(#help-results :is(li, p, h2, h3), .help-parts li, .help-linked li) > a"
+    )
+    small = links.evaluate_all(
         "links => links.filter(a => a.getBoundingClientRect().height < 23.5)"
         ".map(a => a.textContent)"
     )
-    assert small == []
+    assert links.count() > 0 and small == []
 
 
 def test_the_line_of_links_reaches_each_part_and_ends_a_search(page, component_origin):
@@ -426,3 +429,19 @@ def test_the_line_of_links_reaches_each_part_and_ends_a_search(page, component_o
     line.get_by_role("link", name="Glossary").click()
     page.wait_for_url("**/admin/help/#help-glossary")
     assert field.input_value() == "glossary"
+
+
+def test_a_topics_page_ends_with_the_topics_that_link_to_it(page, component_origin):
+    """Linked from, under the help centre's parts, after the topic; each
+    link opens its topic."""
+    page.goto(component_origin + rendering.topic_url("for-ministry-leaders"))
+    linked = page.get_by_role("region", name="Linked from")
+    visible(linked)
+    body = page.locator(".help-body").bounding_box()
+    assert linked.bounding_box()["y"] > body["y"] + body["height"]
+    assert linked.get_by_role("heading", level=3).all_text_contents() == [
+        "Getting started",
+        "Page help",
+    ]
+    linked.get_by_role("link", name="How Stewardship works").click()
+    page.wait_for_url("**/admin/help/getting-started/")

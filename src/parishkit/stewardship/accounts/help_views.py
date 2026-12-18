@@ -104,12 +104,17 @@ def centre_context(actor, campaign):
 
 
 def topic_context(actor, topic):
-    """A topic page's template context; its breadcrumb is the topic's title."""
+    """A topic page's template context; its breadcrumb is the topic's title.
+
+    ``linked_from`` is what the page ends with, the topics ``actor`` reads
+    that link to it; the Help panel's fragment leaves it out (UI-R-009).
+    """
     return {
         "topic": topic,
         "audience": centre.audience_label(topic),
         "body": rendering.topic_html(topic.slug, actor),
         "breadcrumb_label": topic.title,
+        "linked_from": centre.linked_from(topic.slug, actor),
     }
 
 

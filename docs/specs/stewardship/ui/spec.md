@@ -758,7 +758,9 @@ Questions use the same family components as the parts it shows.
   one line, within that height.
 - **Glossary** terms say which of the reader's topics use them.
 - **A topic's own page** ends with **Linked from**: the topics this reader
-  sees that link to it, by group. The help panel leaves it out (as in
+  sees that link to it, under the names of the help centre's parts above.
+  A link counts as in the [cross-links](#help-topic-groups), for the
+  readers who may follow it. The help panel leaves it out (as in
   [UI-R-009](../../ui-conventions/spec.md#help-topics)).
 - **Search** runs in the browser on what the page already shows this reader.
   Every word typed, or its singular or plural, must start a word of an item's

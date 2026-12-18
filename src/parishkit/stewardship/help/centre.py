@@ -26,7 +26,16 @@ from parishkit.stewardship.accounts.policy import role_level
 from parishkit.stewardship.accounts.users_schema import ROLE_LEVELS
 
 from . import access, rendering
-from .topics import HELP_LINK, help_target, inlines, links, load_topics, plain
+from .topics import (
+    HELP_LINK,
+    PAGE_LINK,
+    PageRef,
+    help_target,
+    inlines,
+    links,
+    load_topics,
+    plain,
+)
 
 # How Stewardship works, which leads the introduction's topics.
 START = "getting-started"
@@ -45,6 +54,16 @@ HEADINGS = {
     "roles": _("By role"),
     "questions": _("Questions"),
     "pages": _("Page help"),
+}
+# The part of the centre (a HEADINGS key) that shows each topic group's
+# topics, as "Linked from" heads them, so a reader meets the names the centre
+# shows; the glossary is in a part of its own, last, under its title.
+PARTS = {
+    "intro": "start",
+    "phase": "start",
+    "role": "roles",
+    "faq": "questions",
+    "page": "pages",
 }
 AUDIENCES = {
     "staff": (_("Running the campaign"), _("For Staff and Ministry leaders")),
@@ -428,6 +447,66 @@ def _centre(reader):
 def centre(principal):
     """What the help centre shows ``principal``."""
     return _centre(access.reader_of(principal))
+
+
+def _links_to(address, topic):
+    """Whether a link's ``address`` leads to ``topic``: a ``help:`` link to
+    it, or a ``page:`` link to one of its pages (Stewardship's UI spec,
+    "Help topic groups", cross-links)."""
+    if address.startswith(HELP_LINK):
+        return help_target(address)[0] == topic.slug
+    if address.startswith(PAGE_LINK):
+        return PageRef.parse(address.removeprefix(PAGE_LINK)) in topic.pages
+    return False
+
+
+@cache
+def _linked_from(slug, reader):
+    """``(part's name, topics)`` of the topics ``reader`` sees that link to
+    topic ``slug``, under the help centre's parts in its order; worked out
+    once per process.
+
+    A link counts only in a section ``reader`` sees, and only when they may
+    follow it, as it is drawn for them (``rendering.link_target``).
+    """
+    topics = load_topics()
+    target = topics[slug]
+    found = {}
+    for topic in access.visible(reader, topics.values()):
+        addresses = [
+            address
+            for section in _sections(topic, reader)
+            for token, _callout in inlines(section.tokens)
+            for _line, address in links(token)
+        ]
+        if topic.slug != slug and any(
+            _links_to(address, target)
+            and rendering.link_target(address, reader, topics) is not None
+            for address in addresses
+        ):
+            part = GLOSSARY if topic.slug == GLOSSARY else PARTS[topic.group]
+            found.setdefault(part, []).append(topic)
+    labels = dict(HEADINGS)
+    if GLOSSARY in found:
+        labels[GLOSSARY] = topics[GLOSSARY].title
+    return tuple(
+        (
+            label,
+            tuple(
+                Item(topic.title, rendering.topic_url(topic.slug), topic.summary, "")
+                for topic in sorted(found[part], key=lambda topic: topic.title)
+            ),
+        )
+        for part, label in labels.items()
+        if part in found
+    )
+
+
+def linked_from(slug, principal):
+    """The topics ``principal`` sees that link to topic ``slug``, by the
+    help centre's part: a topic's page ends with them ("Linked from";
+    UI-R-009)."""
+    return _linked_from(slug, access.reader_of(principal))
 
 
 def phase_of(campaign):
