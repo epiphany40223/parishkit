@@ -4923,6 +4923,16 @@ without scrolling.
   whole overview still fits it, so a longer stage name with its count
   ("Entered incorrectly") may take two lines there, making that card three
   ([#2101](https://github.com/epiphany40223/parishkit/issues/2101)).
+  A card's name breaks only between words, never inside one: a card too
+  narrow for its name's longest word beside its count (each card is a
+  container, under 13rem) stacks its parts in reading order, the name at
+  the top and the stages, count and note each on a line of its own at the
+  bottom, so the counts of a row of cards share a top whatever their
+  names' lengths. The count stays large; it is the card's point, so
+  neither a smaller count nor hyphenation buys the room
+  ([UI-R-021](../../ui-conventions/spec.md#buttons-and-status)'s whole
+  words;
+  [#3418](https://github.com/epiphany40223/parishkit/issues/3418)).
   Cards keep their size on hover and focus
   ([no layout shift](#no-layout-shift)) and stack on a phone with no
   sideways scroll.

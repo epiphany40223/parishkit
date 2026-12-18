@@ -112,14 +112,16 @@
 /* Each card is one link: its name, then its stages and note beneath, and
    its count large at its end. The start edge only reinforces the count
    (ui-conventions "Overview pages"): warning while above zero, accent at
-   zero, plain without a count. A greyed card is muted text, never a link. */
+   zero, plain without a count. A greyed card is muted text, never a link.
+   Each card is a container, so a narrow one drops its count under its
+   name instead of splitting a word of the name (below; #3418). */
 .link-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
-.link-card { min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
+.link-card { container: link-card / inline-size; min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
 .link-card > a:first-child, .link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
 .link-card > a:hover { border-radius: inherit; background: var(--surface-hover); }
 .link-card > a:focus-visible .link-card-label { text-decoration: underline; }
-.link-card-label { grid-area: label; font-weight: 600; color: var(--accent-text); overflow-wrap: break-word; }
-.link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; }
+.link-card-label { grid-area: label; font-weight: 600; color: var(--accent-text); }
+.link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .link-card-note { grid-area: note; font-size: var(--text-sm); color: var(--text-muted); }
 .link-card-off, .link-card > a:not(:has(> .link-card-count)) { column-gap: 0; }
 .link-card-attention { border-inline-start-color: var(--warning-border); }
@@ -128,6 +130,20 @@
    below the card's own on a narrow card, inside the card either way. */
 .link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
 .link-card > a.link-card-other { display: flex; align-items: center; flex: 0 0 auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
+/* A label breaks only between words, never inside one (UI-R-021): a card
+   too narrow for its name's longest word beside a four-digit count stacks
+   its parts in reading order, the name at the top and its stages, count
+   and note each on a line of its own at the bottom. The name's row takes
+   the card's spare height, so the counts of a row of cards share a top
+   whatever their names' lengths. The count keeps its size, since it is
+   the card's point (#3418: hyphenation and a smaller count were
+   rejected). A greyed card is the container itself, so it keeps its grid;
+   it has no count. */
+@container link-card (width < 13rem) {
+  .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
+  .link-card > a:first-child > * { grid-area: auto; }
+  .link-card > a:first-child > .link-card-label { align-self: start; }
+}
 
 /* ---- The Review work split (review-work-split.html, nested on Home) ----- */
 
@@ -161,12 +177,11 @@
   .review-work-or::before, .review-work-or::after { width: 1px; height: auto; }
   .review-work-tables { flex: 1 1 auto; }
   /* Beside the pane the groups are narrower: shorter stream names and
-     smaller cards keep each stream on one row at 1366 px; a count never
-     wraps. */
+     smaller cards keep each stream on one row at 1366 px; a narrow card
+     drops its count under its name (the link cards' container query). */
   .review-work-wizard ~ .review-work-tables .review-work-stream > h3 { flex-basis: 7.5rem; }
   .review-work-wizard ~ .review-work-tables .review-work-stream > .link-cards { flex-basis: 20rem; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); }
   .review-work-wizard ~ .review-work-tables :is(.link-card > a:first-child, .link-card-off) { column-gap: var(--s2); padding-inline: var(--s2); }
-  .review-work-wizard ~ .review-work-tables .link-card-count { white-space: nowrap; }
 }
 
 /* ---- The classic parts the components hold ----------------------------- */

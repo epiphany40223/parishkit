@@ -58,12 +58,28 @@
 .review-work-tables { min-width: 0; }
 .review-work-tables > .review-work-kicker { margin-bottom: var(--s2); }
 .review-work-tables > .review-work-kicker + .panel.review-work { margin-top: 0; }
-/* A label breaks between words and a count never breaks. */
-.review-work .link-card :is(.link-card-label, .link-card-note) { overflow-wrap: break-word; }
+/* A label breaks only between words, never inside one (UI-R-021), and a
+   count never breaks. Each card is a container: one too narrow for its
+   name's longest word beside a four-digit count stacks its parts in
+   reading order, the name at the top and its count and what it counts
+   each on a line of its own at the bottom. The name's row takes the
+   card's spare height, so the counts of a row of cards share a top
+   whatever their names' lengths. The count keeps its size, since it is
+   the card's point (#3418: hyphenation and a smaller count were
+   rejected). A greyed card is the container itself, so it keeps its
+   grid; it has no count, and its reason may still break a long word
+   rather than run out of the card. */
+.review-work .link-card { container: link-card / inline-size; }
+.review-work .link-card .link-card-note { overflow-wrap: break-word; }
 .review-work .link-card-count { white-space: nowrap; }
 @container review-work (width >= 48rem) {
   .review-work-split-row { flex-direction: row; align-items: stretch; gap: var(--s5); }
   .review-work-wizard { flex: 0 0 13rem; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
+@container link-card (width < 13rem) {
+  .review-work .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
+  .review-work .link-card > a:first-child > * { grid-area: auto; }
+  .review-work .link-card > a:first-child > .link-card-label { align-self: start; }
+}
   .review-work-wizard-text { flex: none; }
   .review-work-wizard > :is(.btn, .review-work-wizard-off) { margin-block: auto; }
   .review-work-or { flex-direction: column; }
