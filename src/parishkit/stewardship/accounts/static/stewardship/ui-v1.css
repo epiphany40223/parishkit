@@ -465,11 +465,6 @@ input[data-time-entry=list] { max-width: 24rem; }
 /* Inside a filter bar (the Family directory) the hint takes a line of its
    own under the fields, not a place in their row (#563). */
 .filter-bar > [data-complete-hint] { flex-basis: 100%; margin: 0; }
-/* A status line that wraps keeps the lines it can take (#757): two, or
-   three on a phone, where a long sentence in a wide font needs a third. Its
-   emptying then never moves the buttons below it. */
-.reserve-lines-wrap { min-height: 3.2em; min-height: 2lh; }
-@media (max-width: 40rem) { .reserve-lines-wrap { min-height: 4.8em; min-height: 3lh; } }
 select:not([multiple]):not([size]) { max-width: 26rem; }
 select[multiple], select[size] { max-width: 40rem; }
 textarea { max-width: 56rem; }
@@ -731,21 +726,12 @@ td > :last-child { margin-bottom: 0; }
 .data-table .select-col { width: 2.75rem; }
 .data-table input[type=checkbox] { width: 1.2rem; height: 1.2rem; vertical-align: middle; }
 .data-table .numeric { text-align: end; }
-/* Readable data tables (#931). main's overflow-wrap: anywhere lets every
-   cell's minimum width fall to one character, so a wide table was squeezed
-   into the page and its dates and words broke mid-way. In a .whole-words
-   table cells wrap only between words, so a table too wide for the screen
-   scrolls inside its .table-scroll region instead (the page never does).
-   Their rows often hold several lines, so cells align to the top and the
-   padding is a little narrower, so a table fits beside the Admin menu.
-   .nowrap keeps a date, time or short code on one line; .cell-detail is a
-   muted secondary line under a cell's main value. (A .cell-line, one of
-   several values on its own line, and a dl.cell-pairs, labelled values in
-   one cell, are drawn only on converted pages: stewardship-parts.css,
-   #2766.)
-   .nowrap works in any table, as plain tables carry it too (#2179). */
-.data-table.whole-words th, .data-table.whole-words td { overflow-wrap: normal; padding-inline: .6rem; }
-.data-table.whole-words tbody th, .data-table.whole-words tbody td { vertical-align: top; }
+/* .nowrap keeps a date, time or short code on one line, in any table, as
+   plain tables carry it too (#2179). (Readable data tables, #931: a
+   .whole-words table, whose cells wrap only between words, and a
+   .cell-detail line under a cell's main value are drawn only on converted
+   pages, by stewardship-parts.css, since Past campaigns, the last classic
+   page with them, converted, #3072.) */
 table .nowrap { white-space: nowrap; }
 /* An amount of money never breaks across lines (#2258): main's
    overflow-wrap: anywhere broke "$3,000.00" in the hub's pledge table when a
@@ -773,7 +759,6 @@ table td.numeric :is(.help, .tip-note) { white-space: normal; }
    a muted "No email or phone given" when there are none (#2414). */
 .contact-line { display: block; }
 .contact-kind, .contact-none { color: var(--muted); }
-.data-table .cell-detail { display: block; color: var(--muted); font-size: .875rem; font-weight: 400; }
 .cell-blank { color: var(--muted); }
 /* A name a reader scans to tell rows apart (the queue's Ministry, #1136)
    wraps instead, between words, to at most two lines; only a name too long
@@ -824,13 +809,6 @@ main nav.table-nav form { gap: .5rem .75rem; }
 .table-nav button { margin: 0; padding: .35rem .9rem; min-height: 36px; }
 main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 36px; }
 .table-nav-disabled { display: inline-block; border: 1px solid var(--border); border-radius: var(--radius-small); color: var(--muted); }
-/* Latest-data export status (report-exact.html); the report export page
-   (report-export.html) is converted (#2761). */
-.export-live > :first-child { margin-top: 0; }
-.export-state { font-size: 1.15rem; font-weight: 650; }
-.export-state-ready { color: var(--accent-strong); }
-/* A pending export's working spinner, before its words. */
-.export-state > .spinner { margin-inline-end: .35em; }
 /* Stage boxes (components/stage-boxes.html, UX conventions "Stage boxes"):
    one box per major stage of a long piece of work, left to right, wrapping
    on a phone with no sideways scroll. These rules draw them on the classic
@@ -899,11 +877,6 @@ main nav.table-nav a, .table-nav-disabled { padding: .35rem .9rem; min-height: 3
 .export-actions, .export-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .export-actions { margin-block: .5rem; }
 .button-small { min-height: 2.25rem; margin: 0; padding: .3rem .8rem; font-size: .9rem; font-weight: 600; }
-/* The row's reserved status line (#1778): a slow export's waiting note or a
-   refusal, said in place under the buttons (ui-v1.js). It keeps two lines'
-   height while empty, three on a phone (.reserve-lines-wrap), and ui-v1.js
-   says at most two sentences there, so its text never moves the page. */
-.export-status { margin-block: 0 .25rem; }
 /* Compact filter bars: short fields share one row on wider screens. */
 .filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem 1rem; }
 .filter-bar label { margin: 0 0 .25rem; font-size: .925rem; }
