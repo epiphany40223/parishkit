@@ -41,6 +41,7 @@ from parishkit.stewardship.runtime_topology import POSTGRES_IMAGE
 
 from .backup_keys import private_key, public_pem
 from .bootstrap_factory import bootstrap_fixture
+from .compose_commands import timed_run
 from .test_runtime_topology import configuration_at
 
 pytestmark = pytest.mark.skipif(
@@ -252,36 +253,10 @@ def test_migration_owner_and_narrow_runtime_grants(empty_operator_database, tmp_
     bootstrap, identity = bootstrap_fixture(tmp_path)
     deployment = identity.deployment_id
     provision_roles(configuration, deployment)
+    migrate(configuration, tmp_path)
     layout = RuntimeLayout(configuration)
-    migration = replace(
-        configuration,
-        service_role=ServiceRole.MIGRATION,
-        postgres=replace(
-            configuration.postgres,
-            user="pk_stewardship_migration",
-            password_file=layout.database_password("migration"),
-        ),
-    )
-    config_file = tmp_path / "migration.json"
-    config_file.write_text(json.dumps(deployment_document(migration)))
-    script = tmp_path / "migrate_fixture.py"
-    script.write_text(
-        "import sys\n"
-        "from pathlib import Path\n"
-        "from parishkit.stewardship.deployment import load_deployment\n"
-        "from parishkit.stewardship import operator_commands as commands\n"
-        "configuration = load_deployment(Path(sys.argv[1]), environ={})\n"
-        "commands.configure_operator_database(configuration)\n"
-        "from django.core.management import call_command\n"
-        "call_command('migrate', interactive=False, verbosity=0)\n"
-    )
-    result = subprocess.run(
-        [sys.executable, str(script), str(config_file)],
-        text=True,
-        capture_output=True,
-        timeout=90,
-    )
-    assert result.returncode == 0, result.stderr
+    # The admission checks below each write their own one-off script here.
+    script = tmp_path / "admission_fixture.py"
     assert provision_grants(configuration, deployment)["database_grants_provisioned"]
     assert provision_grants(configuration, deployment)["database_grants_provisioned"]
     for _, login, role, _ in database_identities():
@@ -571,36 +546,7 @@ def test_upgrade_check_proves_migration_and_grants_are_no_ops(
     provision_roles(configuration, deployment)
     # Before migration the tables it names do not exist yet.
     assert upgrade_noop(configuration, deployment, tmp_path) is False
-    layout = RuntimeLayout(configuration)
-    migration = replace(
-        configuration,
-        service_role=ServiceRole.MIGRATION,
-        postgres=replace(
-            configuration.postgres,
-            user="pk_stewardship_migration",
-            password_file=layout.database_password("migration"),
-        ),
-    )
-    config_file = tmp_path / "migration.json"
-    config_file.write_text(json.dumps(deployment_document(migration)))
-    script = tmp_path / "migrate_fixture.py"
-    script.write_text(
-        "import sys\n"
-        "from pathlib import Path\n"
-        "from parishkit.stewardship.deployment import load_deployment\n"
-        "from parishkit.stewardship import operator_commands as commands\n"
-        "configuration = load_deployment(Path(sys.argv[1]), environ={})\n"
-        "commands.configure_operator_database(configuration)\n"
-        "from django.core.management import call_command\n"
-        "call_command('migrate', interactive=False, verbosity=0)\n"
-    )
-    result = subprocess.run(
-        [sys.executable, str(script), str(config_file)],
-        text=True,
-        capture_output=True,
-        timeout=90,
-    )
-    assert result.returncode == 0, result.stderr
+    migrate(configuration, tmp_path)
     with connect(configuration) as database:
         database.execute(
             # What the migrate command, not bare Django, also establishes.
@@ -818,7 +764,14 @@ def test_upgrade_check_proves_migration_and_grants_are_no_ops(
 
 
 def migrate(configuration, tmp_path):
-    """Migrate as the isolated schema owner in a fresh process, as migrate runs."""
+    """Migrate as the isolated schema owner in a fresh process, as migrate runs.
+
+    Every test here migrates through this one helper. Its 300 s limit leaves
+    room for compose-core's two concurrent lanes (#3334): serial, a migrate
+    took about 40-65 s, and another lane's PostgreSQL and Compose stacks on
+    the same runner slow it. A timeout raises ComposeTimeout, which names the
+    command, its limit and the elapsed time (PS-R-014).
+    """
     layout = RuntimeLayout(configuration)
     migration = replace(
         configuration,
@@ -842,12 +795,7 @@ def migrate(configuration, tmp_path):
         "from django.core.management import call_command\n"
         "call_command('migrate', interactive=False, verbosity=0)\n"
     )
-    result = subprocess.run(
-        [sys.executable, str(script), str(config_file)],
-        text=True,
-        capture_output=True,
-        timeout=300,
-    )
+    result = timed_run([sys.executable, str(script), str(config_file)], 300)
     assert result.returncode == 0, result.stderr
 
 
@@ -1223,36 +1171,7 @@ UPLOADER = "pk_stewardship_backup_uploader"
 def migrated(configuration, deployment, tmp_path):
     """Roles, then this release's migrations, as the upgrade's step 4 runs them."""
     provision_roles(configuration, deployment)
-    layout = RuntimeLayout(configuration)
-    migration = replace(
-        configuration,
-        service_role=ServiceRole.MIGRATION,
-        postgres=replace(
-            configuration.postgres,
-            user="pk_stewardship_migration",
-            password_file=layout.database_password("migration"),
-        ),
-    )
-    config_file = tmp_path / "migration.json"
-    config_file.write_text(json.dumps(deployment_document(migration)))
-    script = tmp_path / "migrate_fixture.py"
-    script.write_text(
-        "import sys\n"
-        "from pathlib import Path\n"
-        "from parishkit.stewardship.deployment import load_deployment\n"
-        "from parishkit.stewardship import operator_commands as commands\n"
-        "configuration = load_deployment(Path(sys.argv[1]), environ={})\n"
-        "commands.configure_operator_database(configuration)\n"
-        "from django.core.management import call_command\n"
-        "call_command('migrate', interactive=False, verbosity=0)\n"
-    )
-    result = subprocess.run(
-        [sys.executable, str(script), str(config_file)],
-        text=True,
-        capture_output=True,
-        timeout=90,
-    )
-    assert result.returncode == 0, result.stderr
+    migrate(configuration, tmp_path)
     with connect(configuration) as database:
         database.execute(
             "UPDATE stewardship_download_policy SET capacity=%s,"

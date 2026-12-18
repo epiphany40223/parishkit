@@ -1,6 +1,7 @@
 """Regression probes for a database CI gate that cannot pass by skipping work."""
 
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -592,6 +593,239 @@ def test_an_empty_operational_lane_fails_without_running_pytest(tmp_path):
     assert "[lane-2] START" not in output
     # The other lane still ran, and passed: the failure is the empty lane's.
     assert "[lane-1] END exit 0 after " in output
+
+
+CORE_STEP = "Validate operational runtime and provisioning"
+# A runtime container file's opt-in gate: such a file runs in CI only where
+# a step names it with PARISHKIT_RUN_RUNTIME_TESTS set.
+RUNTIME_GATE = 'os.environ.get("PARISHKIT_RUN_RUNTIME_TESTS") != "1"'
+# One `lane NAME FILE... &` call of compose-core's step, once its
+# backslash-continued lines are joined.
+CORE_LANE = re.compile(r"^lane (\S+)((?: \S+)*) &$", re.MULTILINE)
+
+
+def core_step():
+    """compose-core's runtime and provisioning step, which runs lanes (#3334)."""
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
+    (step,) = (
+        item
+        for item in jobs["stewardship-compose-core"]["steps"]
+        if item.get("name") == CORE_STEP
+    )
+    return step
+
+
+def core_lanes(step):
+    """Each lane's name and test files, in order, from the step's own calls."""
+    joined = re.sub(r"[ \t]*\\\n[ \t]*", " ", step["run"])
+    return {name: files.split() for name, files in CORE_LANE.findall(joined)}
+
+
+def test_compose_core_lanes_run_every_runtime_container_file_once():
+    """The lanes split exactly the runtime files no other step runs (#3334).
+
+    The expected files come from the tests tree (each file with the runtime
+    opt-in gate) and ci.yml (the files other steps name), not from a list
+    kept here, so a new runtime file cannot drop out of CI unnoticed.
+    """
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    step = core_step()
+    lanes = core_lanes(step)
+    # Two or more lanes, each named once, none empty, no file in two.
+    assert len(lanes) >= 2 and all(lanes.values()), lanes
+    assert step["run"].count("\nlane ") == len(lanes)
+    files = [path for paths in lanes.values() for path in paths]
+    assert len(files) == len(set(files)), lanes
+    # This file holds RUNTIME_GATE as text but is no runtime test file.
+    gated = {
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / "tests").rglob("test_*.py")
+        if path != Path(__file__).resolve() and RUNTIME_GATE in path.read_text()
+    }
+    elsewhere = {
+        path
+        for job in workflow["jobs"].values()
+        for item in job.get("steps", [])
+        if item.get("name") != CORE_STEP
+        for path in gated
+        if path in item.get("run", "")
+    }
+    # The operational scenarios and the egress probe run in their own job.
+    assert {
+        "tests/stewardship/test_operational_compose.py",
+        "tests/stewardship/test_egress_probe_container.py",
+    } <= elsewhere
+    assert set(files) == gated - elsewhere
+    assert step["env"]["PARISHKIT_RUN_RUNTIME_TESTS"] == "1"
+    # Docker refuses overlapping subnets. The ingress test's subnet is fixed
+    # and the layout tests pick free ones at run time, which a network
+    # created in another lane at the same moment could take, so every file
+    # that creates a network (itself or through Compose) runs in one lane.
+    # The match is textual: it misses a network created through a
+    # repository script (such as tools/stewardship-upgrade-host.sh) or a
+    # differently spelled docker call.
+    creating = {
+        name
+        for name, paths in lanes.items()
+        for path in paths
+        if re.search(r'"network", "create"|"compose"', (ROOT / path).read_text())
+    }
+    assert len(creating) == 1, lanes
+
+
+# Stand-ins for compose-core's lanes. `timeout` records its options under
+# the lane's name (the last part of --basetemp) and runs the command.
+# `python` records its arguments, then waits until LANES lanes have
+# started, so lanes run one after another fail the test. It answers
+# ENDING_STATUS for the lane ENDING names (as timeout would after ending
+# it); the other lanes then finish a second later, so a step that stopped
+# waiting at the first failure would exit before them. `sed` fails,
+# swallowing its input, for the lane SED_FAILING names.
+CORE_STUB = r"""
+lane_of() {
+  local previous="" argument
+  for argument in "$@"; do
+    test "$previous" = --basetemp && echo "${argument##*/compose-core-}"
+    previous=$argument
+  done
+}
+timeout() {
+  local name
+  name=$(lane_of "$@")
+  printf '%s\n' "$1" "$2" > "$RECORD/$name.timeout"
+  shift 2
+  "$@"
+}
+python() {
+  local name tries=0
+  name=$(lane_of "$@")
+  printf '%s\n' "$@" > "$RECORD/$name.args"
+  : > "$RECORD/$name.started"
+  until set -- "$RECORD"/*.started && test "$#" -ge "$LANES"; do
+    tries=$((tries + 1))
+    test "$tries" -le 200 || { echo "$name ran alone"; return 3; }
+    sleep 0.05
+  done
+  echo "stub ran"
+  if test -n "$ENDING" && test "$name" != "$ENDING"; then sleep 1; fi
+  if test "$name" = "$ENDING"; then return "$ENDING_STATUS"; fi
+}
+sed() {
+  case "$*" in
+    *"[$SED_FAILING] "*) cat > /dev/null; return 2 ;;
+  esac
+  command sed "$@"
+}
+"""
+
+
+def run_core_step(tmp_path, script=None, ending="", status=1, sed_failing=""):
+    """Run compose-core's lane step (or SCRIPT) with CORE_STUB's stand-ins.
+
+    Output goes to a file, not a pipe, so the run ends when the step's
+    shell exits, not when the last lane closes its output.
+    """
+    step = core_step()
+    record = tmp_path / "record"
+    record.mkdir()
+    env = {
+        "PATH": os.environ["PATH"],
+        "RUNNER_TEMP": str(tmp_path),
+        "RECORD": str(record),
+        "LANES": str(len(core_lanes(step))),
+        "ENDING": ending,
+        "ENDING_STATUS": str(status),
+        "SED_FAILING": sed_failing,
+        **step["env"],
+    }
+    log = tmp_path / "step.log"
+    with log.open("w") as output:
+        result = subprocess.run(
+            ["bash", "-e", "-c", CORE_STUB + (script or step["run"])],
+            env=env,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            timeout=60,
+            check=False,
+        )
+    return step, record, result.returncode, log.read_text()
+
+
+@pytest.mark.parametrize("ending", ["", "lane-1", "lane-2"])
+def test_compose_core_lanes_run_at_once_apart_and_all_must_pass(tmp_path, ending):
+    """Each lane is its own limited pytest in its own directory (#3334).
+
+    Lanes run at once, either failing fails the step after both end, and
+    each line of a lane's output carries the lane's name.
+    """
+    step, record, status, output = run_core_step(tmp_path, ending=ending)
+    assert status == (1 if ending else 0), output
+    lanes = core_lanes(step)
+    temporary = set()
+    for name, files in lanes.items():
+        arguments = (record / f"{name}.args").read_text().splitlines()
+        assert arguments[: 2 + len(files)] == ["-m", "pytest", *files]
+        assert arguments[2 + len(files) :] == [
+            "-p",
+            "no:cacheprovider",
+            "--basetemp",
+            f"{tmp_path}/compose-core-{name}",
+            "--require-no-skips",
+            "--ci-progress",
+            "--durations=10",
+            "-q",
+        ]
+        temporary.add(arguments[arguments.index("--basetemp") + 1])
+        assert (record / f"{name}.timeout").read_text().splitlines() == [
+            "--kill-after=30",
+            step["env"]["LANE_LIMIT"],
+        ]
+        assert f"[{name}] START {' '.join(files)}\n" in output
+        assert f"[{name}] stub ran\n" in output
+        assert f"[{name}] END exit {1 if name == ending else 0} after " in output
+    # No two lanes share pytest's temporary directory (nor, with the cache
+    # provider off, its cache).
+    assert len(temporary) == len(lanes)
+
+
+@pytest.mark.parametrize(
+    "code,message",
+    [
+        (124, "TIMEOUT: stopped pytest ({files}) at the {limit}s limit after N s"),
+        (137, "KILLED: pytest ({files}) ended by signal 9 after N s (limit {limit}s)"),
+    ],
+)
+def test_a_timed_out_compose_core_lane_names_itself(tmp_path, code, message):
+    """A lane that timeout or a signal ends logs what, the limit and the time."""
+    step, _, status, output = run_core_step(tmp_path, ending="lane-2", status=code)
+    assert status == 1, output
+    expected = "[lane-2] " + message.format(
+        files=" ".join(core_lanes(step)["lane-2"]), limit=step["env"]["LANE_LIMIT"]
+    )
+    pattern = re.escape(expected).replace(re.escape("N s"), r"\d+s")
+    assert re.search(f"^{pattern}$", output, re.MULTILINE), output
+    assert re.search(rf"^\[lane-2\] END exit {code} after \d+s$", output, re.MULTILINE)
+    assert "[lane-1] END exit 0 after " in output
+
+
+def test_a_failing_output_filter_fails_its_compose_core_lane(tmp_path):
+    """A lane whose pytest passes still fails if its output was lost."""
+    _, _, status, output = run_core_step(tmp_path, sed_failing="lane-2")
+    assert status == 1, output
+    assert "[lane-1] END exit 0 after " in output
+    assert "[lane-2] END exit 2 after " in output
+
+
+def test_an_empty_compose_core_lane_fails_without_running_pytest(tmp_path):
+    """A lane with no files fails: pytest given none runs the whole tree."""
+    step = core_step()
+    function = step["run"][: step["run"].index("\nlane ")]
+    _, record, status, output = run_core_step(
+        tmp_path, script=function + "\nlane lane-9\n"
+    )
+    assert status == 1, output
+    assert output == "[lane-9] no test files: refusing to run pytest\n"
+    assert not list(record.iterdir())
 
 
 @pytest.mark.parametrize(
