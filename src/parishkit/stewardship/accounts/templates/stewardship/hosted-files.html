@@ -1,8 +1,18 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Hosted files" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Hosted files" %}</h1>
-{% aboutpage "hosted-files" %}<p>{% translate "Files you can link from Family pages and emails." %}</p>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-parish-settings.css' %}">{% endblock %}
+{% block heading %}{% translate "Hosted files" %}{% endblock %}
+{% block content %}{% comment %}
+Hosted files (hosted_file_views). A converted page (#3072, A6 of #2420):
+the family look on admin-page.html, which draws the heading. After the
+About panel everything is in .hosted-files-page, laid out by
+stewardship-parish-settings.css: the standing caution, the upload's
+confirmation and the page's refusal are family notices at their classic
+levels (a warning, information and an error), Upload a file is a family
+panel, and the file table and its confirmation are the shared partials
+stewardship-parts.css draws, its row actions pinned in view while the
+table scrolls (UI-R-033).
+{% endcomment %}{% aboutpage "hosted-files" %}<p>{% translate "Files you can link from Family pages and emails." %}</p>
 <p>{% translate "To link to a file, choose words in a page or email, then Link above the text, then Hosted file. In the HTML source, you can copy its placeholder instead, for example:" %} <code>{{ example_link }}</code></p>
 <p>{% translate "To show an image, use Image above the text in Pages and emails. In the HTML source, you can copy its image tag instead and describe the image in alt, or leave alt empty if the image is only decoration." %} <code>{{ example_image }}</code></p>
 <p>{% translate "PDF, Word (.docx), Excel (.xlsx), PowerPoint (.pptx), PNG, JPEG and still GIF files are accepted, up to 10 MB each, 100 files and 200 MB in all. Older Office files (.doc, .xls, .ppt), files with macros and animated images are not. Images are copied without their hidden details (such as location) and fitted within 2,048 pixels. A large upload needs a reasonably fast connection." %}</p>
@@ -11,22 +21,23 @@
 <p>{% translate "A file can't be deleted, or have its placeholder name changed, while a page or email still uses it. Deleting a file breaks its link everywhere, including in emails already sent, which then show a “no longer available” page. To replace a file, upload the new one, change the pages and emails to use it, then delete the old one. Anyone with a link can open the file, so never upload anything private." %}</p>
 <p>{% translate "A file marked Missing is still listed, but its stored copy is gone from the server, usually after a backup was restored; its link shows the “no longer available” page. Upload the file again, change the pages and emails to use the new one, then delete the missing entry." %}</p>
 {% endaboutpage %}
-<p class="notice">{% translate "Anyone with a file's link can open it, so never upload anything private." %}</p>
+<div class="hosted-files-page">
+<div class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "Anyone with a file's link can open it, so never upload anything private." %}</p></div>
 {% comment %}
 The upload notice and the usage line sit outside the table region, so each
 has an id and data-table-sync: an in-place redraw after a deletion replaces
 them from the refreshed page (refresh_url keeps ?uploaded=, so the notice
 stays while its file exists and goes with it), as a reload would (#879).
-{% endcomment %}<div id="hosted-file-uploaded" data-table-sync>{% if uploaded %}<p class="notice notice-info" role="status">{% blocktranslate with name=uploaded.original_name placeholder=uploaded_placeholder %}Uploaded {{ name }} as <code>{{ placeholder }}</code>.{% endblocktranslate %}</p>{% endif %}</div>
-<div id="hosted-file-notice" data-table-sync>{% if notice %}<p class="notice notice-error" role="alert">{{ notice }}</p>{% endif %}</div>
+{% endcomment %}<div id="hosted-file-uploaded" data-table-sync>{% if uploaded %}<div class="notice notice-info" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg><p class="notice-body">{% blocktranslate with name=uploaded.original_name placeholder=uploaded_placeholder %}Uploaded {{ name }} as <code>{{ placeholder }}</code>.{% endblocktranslate %}</p></div>{% endif %}</div>
+<div id="hosted-file-notice" data-table-sync>{% if notice %}<div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><p class="notice-body">{{ notice }}</p></div>{% endif %}</div>
 {% comment %}Upload waits for a file that fits (data-require-complete, data-max-bytes) with its hint after the button, and is unavailable with why while the library is full (#563). Only that action line, and the file field's size limit (data-table-sync on the field, #1252), redraw with the table, so a sort, page or deletion follows the library's room without touching the chosen file or the typed name: the Upload panel is a region only its own answer replaces (data-in-place-own).
-Upload acts in place (#519): its multipart POST follows the redirect to ?uploaded=, which redraws the panel empty, the table, the notice (whose words are read out) and the usage line; a refusal (400: wrong type, too large, a bad name) redraws the panel with the error beside its field and the summary, which takes focus.{% endcomment %}<div id="hosted-file-upload" data-in-place-region data-in-place-own><form method="post" action="{% url 'admin:hosted_file_upload' %}#hosted-file-upload" enctype="multipart/form-data" class="panel" data-require-complete data-in-place="hosted-file-upload" data-in-place-message-from="hosted-file-uploaded">{% csrf_token %}
-<h2>{% translate "Upload a file" %}</h2>
+Upload acts in place (#519): its multipart POST follows the redirect to ?uploaded=, which redraws the panel empty, the table, the notice (whose words are read out) and the usage line; a refusal (400: wrong type, too large, a bad name) redraws the panel with the error beside its field and the summary, which takes focus.{% endcomment %}<div id="hosted-file-upload" data-in-place-region data-in-place-own><form method="post" action="{% url 'admin:hosted_file_upload' %}#hosted-file-upload" enctype="multipart/form-data" class="panel parish-form" data-require-complete data-in-place="hosted-file-upload" data-in-place-message-from="hosted-file-uploaded">{% csrf_token %}
+<div class="panel-header"><h2>{% translate "Upload a file" %}</h2></div><div class="panel-body">
 {{ form.as_div }}
-<div id="hosted-file-upload-action" data-table-sync>{% if library_full %}<p class="notice" role="status" id="hosted-file-full">{% translate "The library is full (100 files or 200 MB). Delete unused files below to upload another." %}</p>
+<div id="hosted-file-upload-action" data-table-sync>{% if library_full %}<div class="notice notice-warning" role="status" id="hosted-file-full"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><p class="notice-body">{% translate "The library is full (100 files or 200 MB). Delete unused files below to upload another." %}</p></div>
 {% button type="submit" disabled=True aria-describedby="hosted-file-full" %}{% translate "Upload" %}{% endbutton %}
 {% else %}{% button type="submit" aria-describedby="hosted-file-upload-hint" %}{% translate "Upload" %}{% endbutton %}
-<p class="help" id="hosted-file-upload-hint" data-complete-hint="reserve"></p>{% endif %}</div></form></div>
+<p class="help" id="hosted-file-upload-hint" data-complete-hint="reserve"></p>{% endif %}</div></div></form></div>
 <p id="hosted-file-usage" data-table-sync>{% blocktranslate with count=count max_files=max_files used=total|filesizeformat limit=max_bytes|filesizeformat %}{{ count }} of {{ max_files }} files, {{ used }} of {{ limit }} used.{% endblocktranslate %}</p>
 {% translate "Hosted file pages" as navigator_label %}{% comment %}
 The file table is an action table (admin-portal spec, "Row actions and
@@ -63,9 +74,9 @@ server refuses to delete or rename one anyway (hosted_file_views).
       <td>{% if row.missing %}<span class="status-badge">{% translate "Missing" %}</span>{% elif row.image %}{% comment %}An image is drawn in a Light and a Dark panel side by side ({% themepair %}, #3001), as Families see it in each scheme; its width and height reserve its box before it arrives. The thumbnails stay decorative (empty alt), as the row's header names the file, and the panels' labels are hidden from screen readers too, so the cell says nothing twice.{% endcomment %}{% themepair of="content" %}<img src="{{ row.link }}" alt="" width="{{ row.file.width }}" height="{{ row.file.height }}" class="hosted-file-thumbnail">{% endthemepair %}{% else %}{{ row.type }}{% endif %}</td>
       <th scope="row"><a href="{{ row.link }}" target="_blank" rel="noopener noreferrer">{{ row.file.original_name }}</a></th>
       <td><input type="text" readonly value="{{ row.placeholder }}" id="placeholder-{{ row.file.pk }}" aria-label="{% blocktranslate with name=row.file.slug %}Placeholder for {{ name }}{% endblocktranslate %}" class="hosted-file-copy">
-        <button type="button" class="button-secondary" data-copy="placeholder-{{ row.file.pk }}" hidden>{% translate "Copy" %}</button>
+        <button type="button" class="button-secondary btn" data-copy="placeholder-{{ row.file.pk }}" hidden>{% translate "Copy" %}</button>
         {% if row.image_tag %}<input type="text" readonly value="{{ row.image_tag }}" id="image-tag-{{ row.file.pk }}" aria-label="{% blocktranslate with name=row.file.slug %}Image tag for {{ name }}{% endblocktranslate %}" class="hosted-file-copy">
-        <button type="button" class="button-secondary" data-copy="image-tag-{{ row.file.pk }}" hidden>{% translate "Copy image tag" %}</button>{% endif %}</td>
+        <button type="button" class="button-secondary btn" data-copy="image-tag-{{ row.file.pk }}" hidden>{% translate "Copy image tag" %}</button>{% endif %}</td>
       <td>{{ row.type }}{% if row.image %}, {{ row.file.width }} × {{ row.file.height }}{% endif %}</td>
       <td class="numeric">{{ row.file.size|filesizeformat }}</td>
       <td>{% if row.uses %}<ul>{% for use in row.uses %}<li>{{ use.description }}</li>{% endfor %}</ul>{% else %}{% translate "Not used" %}{% endif %}</td>
@@ -78,5 +89,6 @@ server refuses to delete or rename one anyway (hosted_file_views).
 {% translate "Delete {name}?" as title_one %}{% translate "Delete {count} files?" as title_many %}{% translate "Deleting a file breaks its link everywhere, including in emails already sent, which then show a “no longer available” page." as body %}{% translate "This cannot be undone. If any chosen file is in use, nothing is deleted." as caution %}{% translate "Delete" as accept %}
 {% include "stewardship/components/confirm-dialog.html" with dialog_id="hosted-file-delete" form_id="hosted-file-actions" fallback="hosted-file-table" title_one=title_one title_many=title_many body=body caution=caution accept=accept done_one=_("Deleted {name}.") done_many=_("Deleted {count} files.") %}
 {% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
+</div>
 </div>
 {% endblock %}

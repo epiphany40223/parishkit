@@ -30,7 +30,7 @@ from .content_catalog_components import FAILED
 from .content_catalog_components import REFUSED as CATALOG
 from .family_test_components import SEND as FAMILY_TEST
 from .held_emails_components import SIGNED_OUT as HELD_SIGNED_OUT
-from .hosted_file_components import REFUSED as FILES
+from .hosted_file_components import CLASSIC as FILES
 from .restore_review_components import SIGNED_OUT as RESTORE_SIGNED_OUT
 from .setup_live_components import LOAD_AGAIN
 from .system_health_components import (
@@ -312,9 +312,10 @@ def test_a_later_refusal_takes_its_own_level(page, component_origin):
 def test_a_classic_pages_dialog_draws_the_notice_as_a_converted_pages(
     page, component_origin, status, scheme
 ):
-    """The same refusal in a dialog on a classic page (Hosted files) and a
-    converted one (Pages and emails): the same colours, line, corners, room,
-    type and icon."""
+    """The same refusal in a dialog on a classic page (Hosted files' table
+    on admin-base.html, since the page converted, #3072) and a converted one
+    (Pages and emails): the same colours, line, corners, room, type and
+    icon."""
     looks = []
     for path, name in ((FILES, "Delete parish-map"), (CATALOG, "Delete Last call")):
         open_page(page, component_origin, path, width=1366, scheme=scheme)

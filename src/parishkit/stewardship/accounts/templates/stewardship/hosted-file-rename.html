@@ -1,16 +1,25 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Change placeholder name" %}{% endblock %}
-{% block content %}
-<h1>{% translate "Change placeholder name" %}</h1>{% include "stewardship/help-control.html" %}
-<p>{{ file.original_name }}</p>
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-parish-settings.css' %}">{% endblock %}
+{% block heading %}{% translate "Change placeholder name" %}{% endblock %}
+{% block data_line %}{{ file.original_name }}{% endblock %}
+{% block content %}{% comment %}
+Change placeholder name (hosted_file_views). A converted page (#3072, A6
+of #2420): the family look on admin-page.html, which draws the heading, its
+Help control and the file's name on the data line. A file in use is a
+family error notice listing where, as the classic page's error notice was;
+otherwise the form is a family panel laid out by
+stewardship-parish-settings.css.
+{% endcomment %}<div class="hosted-files-page">
 {% if uses %}
-<div class="notice notice-error" role="alert"><p>{% translate "This file is in use, so its placeholder name can't change. Remove it from these pages and emails first:" %}</p>
-<ul>{% for use in uses %}<li>{{ use.description }}</li>{% endfor %}</ul></div>
+<div class="notice notice-danger" role="alert"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "This file is in use, so its placeholder name can't change. Remove it from these pages and emails first:" %}</p>
+<ul>{% for use in uses %}<li>{{ use.description }}</li>{% endfor %}</ul></div></div>
 {% else %}
 <p>{% translate "The file's link stays the same; only the name used in placeholders changes." %}</p>
-{% comment %}Change name waits for a name that differs from the one drawn (data-require-change; the unsent hidden field below is only its version marker, found by id) and that fits the placeholder rule (data-require-complete); each says why after the button (#563).{% endcomment %}<form method="post" class="panel" id="hosted-file-rename" data-require-complete data-require-change="hosted-file-current">{% csrf_token %}<input type="hidden" id="hosted-file-current" value="{{ file.slug }}">{{ form.as_div }}
-{% button type="submit" aria-describedby="hosted-file-rename-hint" %}{% translate "Change name" %}{% endbutton %} <a href="{% url 'admin:hosted_files' %}">{% translate "Cancel" %}</a>
+{% comment %}Change name waits for a name that differs from the one drawn (data-require-change; the unsent hidden field below is only its version marker, found by id) and that fits the placeholder rule (data-require-complete); each says why after the button (#563).{% endcomment %}<form method="post" class="panel parish-form" id="hosted-file-rename" data-require-complete data-require-change="hosted-file-current">{% csrf_token %}<input type="hidden" id="hosted-file-current" value="{{ file.slug }}"><div class="panel-body">{{ form.as_div }}
+<div class="actions">{% button type="submit" aria-describedby="hosted-file-rename-hint" %}{% translate "Change name" %}{% endbutton %} <a href="{% url 'admin:hosted_files' %}">{% translate "Cancel" %}</a></div>
 <p class="help" data-unchanged-hint data-idle>{% translate "Type a different placeholder name to change it." %}</p>
-<p class="help" id="hosted-file-rename-hint" data-complete-hint hidden></p></form>
+<p class="help" id="hosted-file-rename-hint" data-complete-hint hidden></p></div></form>
 {% endif %}
+</div>
 {% endblock %}

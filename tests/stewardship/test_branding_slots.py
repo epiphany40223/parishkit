@@ -476,3 +476,16 @@ def test_logo_preview_bounds_match_the_saved_sizes():
         assert bounds[name][0] == width
         if name != "large":
             assert bounds[name][1] == f"{height}px"
+    # A converted page (Parish logos, #3072) draws the same bounds from
+    # stewardship-parts.css, which may declare no custom property, so each
+    # size's image cap is written out there.
+    parts = (static / "stewardship-parts.css").read_text(encoding="utf-8")
+    capped = {
+        name: (int(width), height)
+        for name, width, height in re.findall(
+            r"\[data-logo-size=(\w+)\] \.file-preview-box img \{ "
+            r"max-width: min\(100%, (\d+)px\); max-height: min\(100%, ([^)]+)\); \}",
+            parts,
+        )
+    }
+    assert capped == bounds

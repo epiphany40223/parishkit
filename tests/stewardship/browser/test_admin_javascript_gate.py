@@ -67,12 +67,12 @@ def test_admin_page_with_javascript_shows_the_normal_page(page, component_origin
     assert "js-required" not in (page.locator("html").get_attribute("class") or "")
 
 
-# Each base's gate script: admin-gate-v1.js on a classic page, and the
-# family's theme.js, which adds the js class, on a converted page (Home since
-# #2757; UI-R-001).
+# Each base's gate script: admin-gate-v1.js on a classic page (a setup
+# step, since Parish settings converted, #3072), and the family's theme.js,
+# which adds the js class, on a converted page (Home since #2757; UI-R-001).
 @pytest.mark.parametrize(
     ("path", "script"),
-    [("/parish-dialog", "**/admin-gate-v1.js"), ("/home", "**/parishkit/theme.js")],
+    [("/setup-parish", "**/admin-gate-v1.js"), ("/home", "**/parishkit/theme.js")],
 )
 def test_admin_page_whose_gate_script_fails_still_explains(
     page, component_origin, path, script
@@ -85,10 +85,11 @@ def test_admin_page_whose_gate_script_fails_still_explains(
 
 def test_admin_page_whose_stylesheet_fails_hides_the_panel(page, component_origin):
     """With script on and no stylesheet, the hidden attribute keeps the panel
-    out. The sheets are a classic page's (Home is converted since #2757)."""
+    out. The sheets are a classic page's (Home is converted since #2757,
+    Parish settings since #3072)."""
     page.route("**/ui-v1.css", lambda route: route.abort())
     page.route("**/classic-bridge.css", lambda route: route.abort())
-    page.goto(component_origin + "/parish-dialog")
+    page.goto(component_origin + "/setup-parish")
     visible(page.locator("main"))
     hidden(page.locator(".js-required-panel"))
 

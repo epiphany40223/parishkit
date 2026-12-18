@@ -980,6 +980,47 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
   .theme-panel[data-scheme=dark] { display: none; }
 }
 /* ---- themepair: end */
+/* A chosen image's preview (components/file-preview.html; UX conventions,
+   "Image previews", #2279), drawn by classic setup's Parish logos too and,
+   on a converted page, by Parish logos (#3072): a box of fixed height
+   whatever it holds, so choosing, clearing or replacing the file moves
+   nothing below it (UI-R-011); the image is scaled to fit, never
+   stretched. It holds the image's panels (above), or its empty text: its
+   height is the panels' image room (7rem) and their label and padding,
+   twice over where a Light and a Dark panel stack on a phone. ui-v1.css
+   draws the same box on a classic page, from custom properties a
+   converted page's sheet may not declare, so the heights here are worked
+   out. */
+.file-preview-title { margin: 0 0 var(--s1); font-weight: 600; }
+.file-preview-box { display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: 10.75rem; margin: 0 0 var(--s4); padding: var(--s2); overflow: hidden; border: 1px dashed var(--border-control); border-radius: var(--radius-sm); }
+@media (max-width: 40rem) { .file-preview-box { height: 21rem; } }
+.file-preview-box > .theme-pair { width: 100%; height: 100%; grid-template-rows: minmax(0, 1fr); }
+@media (max-width: 40rem) { .file-preview-box > .theme-pair:not([data-single]) { grid-template-rows: repeat(2, minmax(0, 1fr)); } }
+/* Each panel's image room: the image is centred in it, scaled to fit. */
+.file-preview-frame { position: relative; display: block; flex: 1 1 auto; align-self: stretch; min-height: 0; }
+.file-preview-frame > img { position: absolute; inset: 0; margin: auto; }
+.file-preview-box img { width: auto; max-width: 100%; height: auto; max-height: 100%; object-fit: contain; }
+.file-preview-box img[hidden], .file-preview-empty[hidden] { display: none; }
+.file-preview-empty { margin: 0; color: var(--text-muted); font-size: var(--text-md); text-align: center; }
+/* One Parish logos size's preview (data-logo-size: Parish logos' current
+   logos and Advanced fields): the image is drawn the way that size is
+   saved, within its LOGO_SIZES bound (web/content.py) at one CSS pixel per
+   image pixel and never enlarged; the large logo is capped at its box.
+   Only the menu logo is drawn on a Family page, so only it has a Light and
+   a Dark panel (#3001), its box the shared one's with an image room of its
+   128 pixels; each other size has one light panel and a box of its own
+   fixed height, its bound and its panel's room (at least 6rem, room for
+   the empty text), at every width. The bounds are ui-v1.css's, both
+   checked against LOGO_SIZES by test_branding_slots.py. */
+[data-logo-size=favicon] .file-preview-box { height: 6rem; }
+[data-logo-size=icon] .file-preview-box { height: 10.25rem; }
+[data-logo-size=menu] .file-preview-box { height: 11.75rem; }
+@media (max-width: 40rem) { [data-logo-size=menu] .file-preview-box { height: 23rem; } }
+[data-logo-size=large] .file-preview-box { height: 18.25rem; }
+[data-logo-size=favicon] .file-preview-box img { max-width: min(100%, 32px); max-height: min(100%, 32px); }
+[data-logo-size=icon] .file-preview-box img { max-width: min(100%, 128px); max-height: min(100%, 128px); }
+[data-logo-size=menu] .file-preview-box img { max-width: min(100%, 512px); max-height: min(100%, 128px); }
+[data-logo-size=large] .file-preview-box img { max-width: min(100%, 1024px); max-height: min(100%, 16rem); }
 
 /* ---- More shared partials, first drawn by Go live (#2775) ---------------- */
 

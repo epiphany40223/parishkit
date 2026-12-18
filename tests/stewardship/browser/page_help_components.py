@@ -2,8 +2,10 @@
 
 Real pages, drawn as their views draw them with the fixtures' signed-in
 chrome and the page's Help address the chrome gives it: ``CONVERTED``, Share
-options on admin-page.html, ``CLASSIC``, Parish settings on
-admin-base.html, and ``REVIEW``, Review one at a time's Member page
+options on admin-page.html, ``CLASSIC``, a page on admin-base.html at
+Parish settings' topic (drawn from a template of its own since Parish
+settings converted, #3072: the classic pages left are the setup wizard's,
+which have no topic yet), and ``REVIEW``, Review one at a time's Member page
 (review_wizard_components' second page), whose Help opens its topic at a
 section, and ``ERROR``, Users' stale-page refusal (error.html), which keeps
 the failed page's Help. None draws an About panel. ``GREYED`` are a converted and
@@ -21,7 +23,6 @@ from django.template import engines
 from django.template.loader import render_to_string
 
 from parishkit.stewardship.accounts import admin_context, help_views
-from parishkit.stewardship.accounts.parish_views import ParishForm
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.share_forms import (
     ShareOptions,
@@ -64,6 +65,13 @@ GREYED_PAGE = (
     ' and <a href="/admin/">Home</a>.</p>{{% endblock %}}'
 )
 CLASSIC_HEADING = '<h1>Users</h1>{% include "stewardship/help-control.html" %}'
+# A classic page at Parish settings' topic, its control after its heading.
+CLASSIC_PAGE = (
+    "{% extends 'stewardship/admin-base.html' %}{% block title %}Parish settings"
+    '{% endblock %}{% block content %}<h1>Parish settings</h1>{% include "'
+    "stewardship/help-control.html\" %}<p>The parish's name, website, time zone"
+    " and telephone.</p>{% endblock %}"
+)
 
 
 def menu():
@@ -95,26 +103,16 @@ def answer(path):
 def components(context, admin):
     """The pages, keyed by path."""
     pages = {}
-    form = ParishForm(
-        initial={
-            "name": "Sample Parish",
-            "website": "https://example.org",
-            "timezone": "America/New_York",
-            "phone": "+12125551234",
-            "base_digest": "a" * 64,
-        }
-    )
-    pages[CLASSIC] = render_to_string(
-        "stewardship/parish-settings.html",
-        context
-        | {
-            "admin_chrome": admin | {"page_help": rendering.topic_url(TOPICS[CLASSIC])},
-            "configuration": {"mode": "testing", "testing_recipient": "t@example.org"},
-            "form": form,
-            "page_url": CLASSIC,
-            "refresh_url": CLASSIC,
-            "errors": [],
-        },
+    pages[CLASSIC] = (
+        engines["django"]
+        .from_string(CLASSIC_PAGE)
+        .render(
+            context
+            | {
+                "admin_chrome": admin
+                | {"page_help": rendering.topic_url(TOPICS[CLASSIC])}
+            }
+        )
     )
     options = default_share_options()
     pages[CONVERTED] = render_to_string(

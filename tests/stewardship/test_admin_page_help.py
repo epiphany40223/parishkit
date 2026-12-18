@@ -194,9 +194,14 @@ def test_the_classic_pages_are_found_in_every_form_of_extends():
         for name in ADMIN_TEMPLATES
         if CLASSIC_BASE.match((TEMPLATES / name).read_text(encoding="utf-8"))
     ]
-    assert "parish-settings.html" in classic
-    # Converted, whichever base their dynamic extends picks (#3076).
-    assert not {"error.html", "availability.html"} & set(classic)
+    # Converted, whichever base their extends picks: the error pages
+    # (#3076) and the Parish settings pages (#3072). Which classic pages
+    # are left depends on the order the conversion slices merge, so the
+    # check below (both ways of finding them agree) is what keeps this
+    # from passing by reading too few pages.
+    assert not {"error.html", "availability.html", "parish-settings.html"} & set(
+        classic
+    )
     # Any template naming the classic base in an extends, anywhere.
     extending = [
         name

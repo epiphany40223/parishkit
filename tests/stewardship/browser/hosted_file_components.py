@@ -6,13 +6,20 @@ which the fixture server answers as the view does (a redirect back), and its
 refresh address shows the picnic image gone. ``BULK`` is the same library
 whose refresh address shows both unused files gone, for Delete selected, and
 ``REFUSED`` one whose post is refused with the server's explanation.
-``POSTS`` lists those answers, filled in by ``components``.
+``POSTS`` lists those answers, filled in by ``components``. ``RENAME`` is
+Change placeholder name for an unused file, and ``RENAME_USED`` the same
+page for a file in use, which says where instead of drawing the form.
+``CLASSIC`` is the library's action table and its Delete dialog alone on
+the classic base (admin-base.html, ``CLASSIC_PAGE``), for tests that
+compare a classic page's shared parts with a converted page's, since
+Hosted files itself converted (#3072).
 """
 
 import json
 from types import SimpleNamespace
 from uuid import uuid4
 
+from django.template import engines
 from django.template.loader import render_to_string
 from django.urls import reverse
 
@@ -30,10 +37,39 @@ IMAGE_TOKEN = "I" * 43
 LIBRARY = "/hosted-files"
 BULK = "/hosted-files-bulk"
 REFUSED = "/hosted-files-refused"
+RENAME = "/hosted-file-rename"
+RENAME_USED = "/hosted-file-rename-used"
+CLASSIC = "/hosted-files-classic"
 DELETE = reverse("admin:hosted_file_delete")
 # The refusal's own explanation, which the dialog shows.
 REFUSAL = "A chosen file is now used by a page, an email or unsent mail."
 POSTS = {}
+# The file table's one unused row and its Delete dialog, on admin-base.html.
+CLASSIC_PAGE = (
+    "{% extends 'stewardship/admin-base.html' %}{% load stewardship %}"
+    "{% block title %}Hosted files{% endblock %}{% block content %}"
+    "<h1>Hosted files</h1>"
+    '<div id="classic-files" data-table-region'
+    ' data-refresh-url="/hosted-files-classic">'
+    '<form method="post" action="/hosted-files-classic" id="classic-actions"'
+    " data-row-actions>{% csrf_token %}</form>"
+    '<div class="table-scroll" tabindex="0" role="region"'
+    ' aria-labelledby="classic-caption"><table class="data-table">'
+    '<caption id="classic-caption">Hosted files</caption><thead><tr>'
+    '<th scope="col">Name</th><th scope="col">Actions</th></tr></thead>'
+    '<tbody><tr><th scope="row">parish-map.pdf</th>'
+    # A Django tag must stay on one line, so each is one string.
+    '{% table_actions name="parish-map" edit="/hosted-file-rename" delete="1"'
+    ' confirm="classic-delete" field="file_id" %}'
+    "</tr></tbody></table></div>"
+    '{% include "stewardship/components/confirm-dialog.html"'
+    ' with dialog_id="classic-delete" form_id="classic-actions"'
+    ' fallback="classic-caption" title_one="Delete {name}?"'
+    ' title_many="Delete {count} files?"'
+    ' body="Its link stops working everywhere." accept="Delete"'
+    ' done_one="Deleted {name}." done_many="Deleted {count} files." %}'
+    "</div>{% endblock %}"
+)
 
 
 def limited_form():
@@ -170,7 +206,7 @@ def components(context, admin):
                 library | {"form": limited_form(), "refresh_url": f"{LIBRARY}-limits"},
             ),
         ),
-        "/hosted-file-rename": (
+        RENAME: (
             "text/html",
             render_to_string(
                 "stewardship/hosted-file-rename.html",
@@ -184,6 +220,28 @@ def components(context, admin):
                     "form": RenameForm(initial={"slug": "parish-map"}),
                 },
             ),
+        ),
+        # A file in use: no form, the notice says where (#3072's look).
+        RENAME_USED: (
+            "text/html",
+            render_to_string(
+                "stewardship/hosted-file-rename.html",
+                context
+                | {
+                    "admin_chrome": admin,
+                    "file": SimpleNamespace(
+                        slug="ministry-guide", original_name="ministry-guide.pdf"
+                    ),
+                    "uses": guide["uses"],
+                    "form": None,
+                },
+            ),
+        ),
+        CLASSIC: (
+            "text/html",
+            engines["django"]
+            .from_string(CLASSIC_PAGE)
+            .render(context | {"admin_chrome": admin}),
         ),
         f"{LIBRARY}-full": (
             "text/html",

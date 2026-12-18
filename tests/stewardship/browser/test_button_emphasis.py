@@ -98,8 +98,8 @@ def test_the_sweep_finds_what_it_describes(page, component_origin):
     found; a secondary button, a pressed control and a lone form are not.
     The probe's bare buttons take ui-v1.css's accent fill, so a classic page
     carries it (Home is a converted page since #2757, Share options since
-    #2774)."""
-    page.goto(component_origin + "/parish-dialog")
+    #2774, Parish settings since #3072)."""
+    page.goto(component_origin + "/setup-parish")
     page.evaluate(
         """() => document.querySelector("main").insertAdjacentHTML("beforeend",
         '<form id="sweep-a"><button type="button">A</button>'

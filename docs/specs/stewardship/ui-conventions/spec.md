@@ -2169,8 +2169,11 @@ file field: first what is there now, then the control that changes it.
 never has to look for it, and reading down the page goes from the current
 image to the way to change it. **Shared code.** A field that previews the
 file chosen in it uses the shared chosen-image box
-(`components/file-preview.html`, the fixed-size `file-preview-box` in
-`ui-v1.css`), which `wireFilePreview` in `ui-v1.js` fills with the chosen
+(`components/file-preview.html`, the fixed-size `file-preview-box`, drawn
+by `ui-v1.css` on a classic page and by `stewardship-parts.css` on a
+converted one since Parish logos converted,
+[#3072](https://github.com/epiphany40223/parishkit/issues/3072)), which
+`wireFilePreview` in `ui-v1.js` fills with the chosen
 file; Parish logos' current-logo frames use the same `file-preview-box`, and
 Campaign images uses its fixed slot frame (`artwork-box`). **Precedent.**
 [#2279](https://github.com/epiphany40223/parishkit/issues/2279)
