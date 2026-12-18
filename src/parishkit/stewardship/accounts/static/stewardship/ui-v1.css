@@ -159,7 +159,6 @@ a:hover { text-decoration-thickness: .15em; }
    logo cannot grow the header and push the page down (#638). The logo stays
    at its own size, centred on the line; it is never stretched to fill it. */
 .brand:has(img) { display: flex; align-items: center; min-height: 4rem; }
-.branding-preview { max-width: 100%; height: auto; }
 /* An uploaded image's preview ({% themepair %}, UX conventions "Image
    previews", #3001): the block below is stewardship-parts.css's, which
    says what it draws. On a classic page the family tokens it reads come
@@ -184,9 +183,10 @@ a:hover { text-decoration-thickness: .15em; }
    nothing below it; the image is scaled to fit, never stretched. It holds the
    image's panels ({% themepair %}, #3001), or its empty text: its height is
    the panels' image room (--preview-image-h) and their label and padding,
-   twice over where a Light and a Dark panel stack on a phone. A box with no
-   logo size holds a Basic image, which becomes the menu logo among the
-   others, so it has both panels (components/file-preview.html). */
+   twice over where a Light and a Dark panel stack on a phone. Setup's logo
+   becomes the menu logo, so its box has both panels
+   (components/file-preview.html). Parish logos' boxes, one per logo size,
+   are on a converted page and drawn by stewardship-parts.css (#3072). */
 .file-preview-title { margin-block: 0 .25rem; font-weight: 600; }
 .file-preview-box { --preview-image-h: 7rem; display: flex; align-items: center; justify-content: center; box-sizing: border-box; width: 100%; height: calc(var(--preview-image-h) + 3.75rem); padding: .5rem; border: 1px dashed var(--border); border-radius: var(--radius-small); overflow: hidden; margin-block-end: 1rem; }
 @media (max-width: 40rem) { .file-preview-box { height: calc(2 * min(var(--preview-image-h), 10rem) + 7rem); } }
@@ -198,38 +198,6 @@ a:hover { text-decoration-thickness: .15em; }
 .file-preview-box img { max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; }
 .file-preview-box img[hidden], .file-preview-empty[hidden] { display: none; }
 .file-preview-empty { margin: 0; text-align: center; }
-/* One logo size's preview (Parish logos' current logos and Advanced fields,
-   data-logo-size): the image is drawn the way that size is saved, fitted
-   within its LOGO_SIZES bound (web/content.py) at one CSS pixel per image
-   pixel and never enlarged, so a favicon looks tiny beside a menu logo.
-   The large logo (1024 pixels) is capped at its box. Each size's box has its
-   own fixed height (at least 6rem, room for the empty text), and the
-   image shrinks only when the column is narrower than the bound (or, on a
-   phone, than 10rem high). The bounds are checked against LOGO_SIZES by
-   test_admin_branding.py. Only the menu logo is drawn on a Family page, so
-   only it has a Light and a Dark panel (#3001); each other size has one
-   light panel with no label (--logo-panels: 1), whose box is one image
-   room and that panel's padding tall at every width. */
-[data-logo-size=favicon] { --logo-width: 32px; --logo-height: 32px; }
-[data-logo-size=icon] { --logo-width: 128px; --logo-height: 128px; }
-[data-logo-size=menu] { --logo-width: 512px; --logo-height: 128px; }
-[data-logo-size=large] { --logo-width: 1024px; --logo-height: 16rem; }
-[data-logo-size] .file-preview-box { --preview-image-h: max(2.5rem, var(--logo-height)); }
-[data-logo-size] .file-preview-box img { max-width: min(100%, var(--logo-width)); max-height: min(100%, var(--logo-height)); }
-[data-logo-size=favicon], [data-logo-size=icon], [data-logo-size=large] { --logo-panels: 1; }
-:is([data-logo-size=favicon], [data-logo-size=icon], [data-logo-size=large]) .file-preview-box { height: max(6rem, calc(var(--logo-height) + 2.25rem)); }
-/* Parish logos' current logos (#2279): one fixed-size preview box per size,
-   above the upload form. Each frame's width comes from its size alone
-   (wide enough for its bound, or the column), and frames wrap by the
-   window's width alone, so logos appearing or changing never move the form
-   below. The caption is kept to one line for the same reason. A frame
-   holds its size's panels side by side (--logo-panels, #3001: two for the
-   menu logo, one for each other size), so it is wide enough for that many
-   bounds and their panels' room. */
-.logo-frames { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 1rem; }
-.logo-frame { margin: 0; min-width: 0; flex: 0 0 min(100%, max(calc(var(--logo-panels, 2) * 8rem), calc(var(--logo-panels, 2) * (var(--logo-width) + 1.5rem) + 1rem))); }
-.logo-frame .file-preview-box { margin-block-end: .25rem; }
-.logo-frame figcaption { margin-block-end: .75rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The delivery warning's live region stays in the tree; it takes a full row
    only when its notice is shown, and adds no height while empty. */
 .site-header > [role=status] { order: 11; flex: 1 0 100%; }
@@ -791,17 +759,6 @@ table td.numeric :is(.help, .tip-note) { white-space: normal; }
    error. */
 .review-outcome.is-error { color: var(--error-ink); font-weight: 600; }
 .status-badge { display: inline-block; padding: .1rem .6rem; border-radius: 999px; background: var(--paper-soft); border: 1px solid var(--border); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
-.bulk-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin-block: 1rem .5rem; }
-.bulk-bar button { margin: 0; }
-/* The shared bulk bar (table-selection.html) never changes size as rows are
-   ticked (#563, #736, #879): the count reserves room for "100 selected" (no
-   page shows more rows), the Select all button room for "Clear selection",
-   and the reason line below the buttons stays in the layout, only made
-   invisible (data-cleared) while a selection exists. */
-.bulk-count { color: var(--muted); font-weight: 600; min-width: 12ch; min-height: 1.6em; min-height: 1lh; }
-.bulk-bar [data-select-all-button] { min-width: calc(15ch + 2.5rem + 2 * var(--button-border-width)); }
-.bulk-hint { flex-basis: 100%; margin: 0; min-height: 1.6em; min-height: 1lh; }
-.bulk-hint[data-cleared] { visibility: hidden; }
 /* As tall as its controls (a Next link: one line, its padding and border), so
    the line of a table that fits one page (only the count, no nav element,
    #3147) is as tall as one with controls. */
@@ -812,9 +769,9 @@ main .table-nav { display: flex; flex-wrap: wrap; align-items: center; justify-c
    window), and a field wraps under its words rather than pass the edge.
    The line keeps its height, so nothing below moves (#3210, UI-R-011).
    This is a copy of the rules in stewardship-parts.css (converted pages),
-   kept equal by tests/stewardship/test_pager_rules_static.py; it goes
-   when #3072 converts Hosted files, the only classic page with the
-   navigator. */
+   kept equal by tests/stewardship/test_pager_rules_static.py. No classic
+   page draws the navigator since Hosted files converted (#3072); the copy
+   goes with the rest of #3072's classic rules once its slices land. */
 .table-count [data-page-position] { display: inline-block; }
 main nav.table-nav form { gap: .5rem .75rem; }
 .table-nav label { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: 0; font-weight: 500; }
@@ -1102,15 +1059,8 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
    naming them in the same order on its own stacked lines. */
 .data-table .stack-line { display: block; }
 
-/* Hosted files (#346): images in an email sample fit their column, and the
-   library's placeholder fields are wide enough to read. */
+/* Images in an email sample fit their column (#346). */
 .content-sample img { max-width: 100%; height: auto; }
-.hosted-file-thumbnail { width: 48px; height: auto; }
-/* Each thumbnail's Light and Dark panels (#3001) keep their content's
-   width, so a narrow table column never squeezes them. */
-.data-table .theme-pair { grid-template-columns: repeat(2, max-content); }
-@media (max-width: 40rem) { .data-table .theme-pair { grid-template-columns: max-content; } }
-.hosted-file-copy { width: 18rem; max-width: 100%; font-family: monospace; }
 
 /* Sortable column headings (the sort_heading template tag): the heading
    text is the control, a link or a POST button styled as one. The arrow is

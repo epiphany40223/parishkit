@@ -1,11 +1,11 @@
 """The navigator's larger-text rules exist in both sheets, equal (#3210).
 
-stewardship-parts.css (converted pages) and ui-v1.css (the classic Hosted
-files page, the only classic page with the shared navigator) each carry the
-two declarations that keep the navigator in its panel at larger text. No
-browser test draws the classic copy (the Hosted files fixture has one page
-of rows), so this pins it: both sheets hold both declarations, and they are
-equal. The ui-v1.css copy goes when #3072 converts Hosted files.
+stewardship-parts.css (converted pages) and ui-v1.css each carry the two
+declarations that keep the navigator in its panel at larger text. No
+classic page draws the navigator since Hosted files converted (#3072), so
+no browser test draws the classic copy; this pins it: both sheets hold
+both declarations, and they are equal. The ui-v1.css copy, and this test,
+go with the rest of #3072's classic rules once its slices land.
 """
 
 import re

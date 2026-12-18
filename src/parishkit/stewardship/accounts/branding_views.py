@@ -531,9 +531,9 @@ def logo_frames(assets):
     current logos, whatever order the saved rows come in.
 
     Each frame holds the size's name (which sizes its box, data-logo-size
-    in ui-v1.css), its title and its saved asset, or ``None`` when
-    that size has none, so the page draws all four frames whatever is saved
-    and the current logos keep one height (#2279, no layout shift).
+    in stewardship-parts.css), its title and its saved asset, or ``None``
+    when that size has none, so the page draws all four frames whatever is
+    saved and the current logos keep one height (#2279, no layout shift).
     """
     by_size = {asset.label: asset for asset in assets}
     return [

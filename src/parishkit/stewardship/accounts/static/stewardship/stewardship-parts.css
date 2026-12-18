@@ -1010,8 +1010,8 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    a Dark panel (#3001), its box the shared one's with an image room of its
    128 pixels; each other size has one light panel and a box of its own
    fixed height, its bound and its panel's room (at least 6rem, room for
-   the empty text), at every width. The bounds are ui-v1.css's, both
-   checked against LOGO_SIZES by test_branding_slots.py. */
+   the empty text), at every width. The bounds are checked against
+   LOGO_SIZES by test_branding_slots.py. */
 [data-logo-size=favicon] .file-preview-box { height: 6rem; }
 [data-logo-size=icon] .file-preview-box { height: 10.25rem; }
 [data-logo-size=menu] .file-preview-box { height: 11.75rem; }
