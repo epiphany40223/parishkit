@@ -355,9 +355,10 @@ jobs:
     needs: decide
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
-    # The complete non-database suite's parts are projected to add about 10
-    # minutes when shards are skipped (quality_ci.ALONE_TIMEOUT bounds
-    # them, and its comment has the measurements).
+    # When the shards skip, the complete non-database suite's parts start
+    # about 4 minutes in, beside the fast contracts, and take 9 to 18
+    # minutes (quality_ci.ALONE_TIMEOUT bounds them, and its comment has the
+    # measurements).
     timeout-minutes: 35
     permissions:
       contents: read
@@ -399,21 +400,41 @@ jobs:
 
       # Catch packaging/registry/workflow failures soon. This is deliberately
       # a small smoke subset, never complete-suite evidence. A Sync-only
-      # change skips every Stewardship step from here on. The whole
-      # non-database baseline is collected beside these tests, in a process
-      # of its own, and split into its parts by test file, so each part
-      # collects only its own files (#2789). validate's own parts below use
-      # the split when the database group is not selected (#2860). When it
-      # is, the carriers do not wait for this split but make their own, and
-      # the coverage gate checks what they ran against this one (#3334).
-      # Either failing fails the step, after both have finished. A release
-      # pull request alone skips it (baseline, #3334): none of it reads a
-      # version number or a changelog.
-      - name: Fast application and CI contracts
+      # change skips every Stewardship step from here on. Beside these
+      # tests, in a process of its own, runs one of two things:
+      # - When the database group is selected, the baseline split: the whole
+      #   non-database baseline collected and split into its parts by test
+      #   file, so each part collects only its own files (#2789). The
+      #   carriers do not wait for it but make their own, and the coverage
+      #   gate checks what they ran against this one (#3334).
+      # - When it is not, the complete non-database suite, which the
+      #   carriers would have run: it makes the same split, then runs the
+      #   six parts at once, each with its own logged deadline
+      #   (quality_ci.ALONE_TIMEOUT; in one process it took over 30
+      #   minutes, #2860). It once started only after these tests, 6 to 10
+      #   minutes later, and so ended last in most such runs (#3334). It
+      #   runs at a lower priority (nice), so these tests keep one of the
+      #   runner's four CPUs and fail about as soon as before. When they
+      #   fail, it is stopped, as it never started before: their failure
+      #   fails validate, and a pull request's run stops anyway
+      #   (stop-heavy-jobs).
+      # Either failing fails the step, after both have finished. The tests'
+      # lines carry "[contracts] ", as the suite's carry "[baseline N/6] ",
+      # so that the two outputs can be told apart. A release pull request
+      # alone skips the step (baseline, #3334): none of it reads a version
+      # number or a changelog.
+      - name: Fast contracts beside the non-database suite or its split
         if: ${{ needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
+        env:
+          POSTGRESQL: ${{ needs.decide.outputs.postgresql }}
         run: |
-          python -m parishkit.stewardship.quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json" &
-          split=$!
+          set -o pipefail
+          if test "$POSTGRESQL" = false; then
+            nice -n 10 python -m parishkit.stewardship.quality_ci baseline --output "$RUNNER_TEMP/baseline" &
+          else
+            python -m parishkit.stewardship.quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json" &
+          fi
+          beside=$!
           status=0
           python -m pytest \
             tests/stewardship/test_build.py \
@@ -428,15 +449,20 @@ jobs:
             tests/stewardship/test_smoke.py \
             tests/stewardship/test_quality_paths.py \
             tests/stewardship/test_quality_select.py \
-            --require-no-skips -q || status=$?
-          wait "$split" || status=1
+            --require-no-skips -q 2>&1 | sed -u 's/^/[contracts] /' || status=$?
+          if test "$status" != 0 && test "$POSTGRESQL" = false; then
+            echo "::notice::The fast contracts failed (status $status), so the complete non-database suite beside them is being stopped after ${SECONDS}s; fix the contracts first."
+            kill -TERM "$beside" || true
+          fi
+          wait "$beside" || status=1
           exit "$status"
 
       # combine's collection of the non-database tests, apart from the
       # carriers' own: collecting there took 75 to 110 s after the last
       # shard (#3334).
-      # Only "Fast application and CI contracts" writes the split, so this
-      # follows its condition too (baseline, #3334).
+      # Only "Fast contracts beside the non-database suite or its split"
+      # writes the split, so this follows its condition too (baseline,
+      # #3334).
       - name: Retain this job's baseline split
         if: ${{ needs.decide.outputs.postgresql != 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
         uses: actions/upload-artifact@v4
@@ -447,25 +473,15 @@ jobs:
           overwrite: true
           retention-days: 7
 
-      # Shards one and two normally run the complete non-database suite, which
-      # includes the contract tests that read docs, workflows and deployment
-      # files, as six parts beside their database tests. When they skip,
-      # validate runs those six parts at once instead, from the split above,
-      # each with its own logged deadline (quality_ci.ALONE_TIMEOUT): in one
-      # process the suite took over 30 minutes, past this job's limit
-      # (#2860).
-      - name: Complete non-database suite
-        if: ${{ needs.decide.outputs.postgresql == 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
-        run: python -m parishkit.stewardship.quality_ci baseline --baseline-split "$RUNNER_TEMP/baseline-split.json" --output "$RUNNER_TEMP/baseline"
-
       # A release pull request's change alone (tools/ci/affected.py's
       # release_only, #3334) sets version numbers and adds changelog text.
-      # In place of the two steps above, which read neither, it runs the
-      # tests that do. tests/test_ci_affected.py finds them by what they
-      # import and name, and holds this list to them. An unexpected skip
-      # fails. test_backup_sealing.py's OpenSSL interop test, which reads no
-      # version, is left out by node ID: it skips on the runner, whose
-      # OpenSSL has no ML-KEM, and compose-core runs it in the image.
+      # In place of the fast contracts and the suite beside them, which read
+      # neither, it runs the tests that do. tests/test_ci_affected.py finds
+      # them by what they import and name, and holds this list to them. An
+      # unexpected skip fails. test_backup_sealing.py's OpenSSL interop
+      # test, which reads no version, is left out by node ID: it skips on
+      # the runner, whose OpenSSL has no ML-KEM, and compose-core runs it in
+      # the image.
       - name: Tests that read the release files
         if: ${{ needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline == 'false' }}
         run: |

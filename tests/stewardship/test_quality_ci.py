@@ -154,32 +154,33 @@ def test_workflow_partition_count_matches_required_combiner():
 
 
 def test_the_carriers_do_not_wait_for_validates_baseline_split():
-    """validate collects the baseline once beside its contract tests, and
-    when the database shards skip, runs every part itself from that split
-    (#2860). The shards run beside validate (#3334), so ``quality_ci job``
-    is given no split and each carrier makes its own."""
+    """validate collects the baseline beside its contract tests: when the
+    database shards skip, as the first thing its complete non-database
+    suite does (#2860), and otherwise alone, for the coverage gate. The
+    shards run beside validate (#3334), so ``quality_ci job`` is given no
+    split and each carrier makes its own."""
     import yaml
 
     jobs = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())["jobs"]
     validate = {step.get("name"): step for step in jobs["validate"]["steps"]}
-    fast = validate["Fast application and CI contracts"]
-    # Unconditional: validate's own parts need it, and it checks the
-    # collection early otherwise, in a draft above all.
-    assert "env" not in fast
+    fast = validate["Fast contracts beside the non-database suite or its split"]
+    # Either way it checks the collection early, in a draft above all.
     assert fast["run"].startswith(
-        "python -m parishkit.stewardship.quality_ci baseline-split "
-        '--output "$RUNNER_TEMP/baseline-split.json" &\nsplit=$!\n'
+        "set -o pipefail\n"
+        'if test "$POSTGRESQL" = false; then\n'
+        "  nice -n 10 python -m parishkit.stewardship.quality_ci baseline "
+        '--output "$RUNNER_TEMP/baseline" &\n'
+        "else\n"
+        "  python -m parishkit.stewardship.quality_ci baseline-split "
+        '--output "$RUNNER_TEMP/baseline-split.json" &\n'
+        "fi\n"
+        "beside=$!\n"
     )
-    assert 'wait "$split" || status=1' in fast["run"]
+    # Given none, the suite makes its own split (quality_ci.run_baseline).
+    assert "--baseline-split" not in fast["run"]
+    assert 'wait "$beside" || status=1' in fast["run"]
     # Without it the step would pass on the last command's status.
     assert fast["run"].rstrip().endswith('exit "$status"')
-    names = list(validate)
-    complete = "Complete non-database suite"
-    assert names.index("Fast application and CI contracts") < names.index(complete)
-    assert (
-        'quality_ci baseline --baseline-split "$RUNNER_TEMP/baseline-split.json" '
-        in validate[complete]["run"]
-    )
     # No shard step waits for, or fetches, anything of validate's: every
     # artifact a shard downloads is one decide uploads.
     uploads = {
@@ -278,7 +279,8 @@ def test_fast_feedback_runs_beside_the_full_candidate_suites():
     smoke = next(
         step
         for step in fast["steps"]
-        if step.get("name") == "Fast application and CI contracts"
+        if step.get("name")
+        == "Fast contracts beside the non-database suite or its split"
     )
     assert "test_build.py" in smoke["run"]
     assert "test_runtime_grants.py" in smoke["run"]
@@ -2466,7 +2468,7 @@ def test_validate_runs_every_baseline_part_at_once(repository, tmp_path, monkeyp
 
 @pytest.mark.parametrize("problem", ["failed", "missing", "short"])
 def test_validates_baseline_needs_every_part_complete(
-    repository, tmp_path, monkeypatch, problem
+    repository, tmp_path, monkeypatch, capsys, problem
 ):
     """A failed part fails the run with its status; a part without its
     receipt, or receipts short of the whole baseline, raise (#2860)."""
@@ -2499,8 +2501,14 @@ def test_validates_baseline_needs_every_part_complete(
     else:
         with pytest.raises((ValueError, OSError)):
             ci.run_baseline(repository, output)
-    # Given no split, it collected the baseline once itself.
+    # Given no split, it collected the baseline once itself, saying how
+    # long that took against its limit, as baseline-split does (#3334).
     assert (output / ci.BASELINE_SPLIT).exists()
+    assert re.search(
+        r"^Split 30 baseline tests into 6 parts in \d+s \(limit 300s\)$",
+        capsys.readouterr().out,
+        re.MULTILINE,
+    )
 
 
 def test_validates_baseline_timeout_waits_for_every_part(

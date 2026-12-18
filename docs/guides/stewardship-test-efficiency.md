@@ -200,13 +200,25 @@ read files outside `src/` and `tests/`.
 Several non-database tests read documentation, workflows and deployment files,
 and shards one and two normally run that complete non-database suite, as six
 parts beside their database tests. When the `postgresql` group is skipped,
-`validate` runs it instead ("Complete non-database suite"), so the host always
-runs it: all six parts at once, from the split `validate` already collects,
+`validate` runs it instead, so the host always runs it: all six parts at once,
 each with its own logged deadline (`quality_ci baseline`,
 `quality_ci.ALONE_TIMEOUT`). In one process the suite took over 30 minutes by
-December 2026, past `validate`'s 35-minute limit (#2860). That step cannot use
+December 2026, past `validate`'s 35-minute limit (#2860). The suite cannot use
 `--require-no-skips`: on the host, the browser, container and other
 environment-gated tests skip by design.
+
+The suite starts beside `validate`'s fast contracts, in the same step ("Fast
+contracts beside the non-database suite or its split"), not after them
+([#3334](https://github.com/epiphany40223/parishkit/issues/3334)): it ended
+last in most runs without the database group, and the contracts it waited
+for, 6 to 10 minutes, are among its own files. They still run on their own
+too, for their `--require-no-skips` check and so that they fail early: the
+suite runs at a lower priority (`nice`), leaving them one of the runner's four
+CPUs, and is stopped when they fail, so their failure fails `validate`, and
+stops a pull request's run, about as soon as before. Their output lines start
+`[contracts]`, the suite's `[baseline N/6]`. A release pull request's change
+alone skips the whole step (`baseline`, below) and runs only the tests that
+read its files.
 
 ### Deciding first
 
@@ -2173,8 +2185,9 @@ files:
   fifth of a part.
 - `quality_ci baseline-split` collects the baseline once and writes each
   part's files and the count and digest of the tests they hold, bound to the
-  tree digest. CI's validate job runs it beside its contract tests, for its
-  own parts when the shards skip and for `combine` when they run. The carriers
+  tree digest. CI's validate job runs it beside its contract tests, for
+  `combine`, when the shards run; when they skip, `quality_ci baseline`
+  makes its own split there before its parts start. The carriers
   start beside validate since
   [#3334](https://github.com/epiphany40223/parishkit/issues/3334), so each
   makes its own split before its tests start: 73 to 112 s in validate's logs
