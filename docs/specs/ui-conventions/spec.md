@@ -101,8 +101,9 @@ that changed in the move says so. The rules not carried over are listed in
     ([#2599](https://github.com/epiphany40223/parishkit/issues/2599)): a
     closed "About this page" panel was the only form. Changed 2026-12-14
     ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)): the
-    "About this page" panel is retired as a form. No page gains one, and a
-    product's remaining panels stay only until its UI spec retires them
+    "About this page" panel is retired as a form; a product's remaining
+    panels stay only until its UI spec retires them. Since 2026-12-18
+    (#3196) no page has one
     (Stewardship: [retiring About this page](../stewardship/ui/spec.md#retiring-about-this-page)).
   - A field has at most one short help line, about 25 words.
   - More help sits behind an "i" toggletip that opens on click or keyboard.

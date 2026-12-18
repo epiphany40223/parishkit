@@ -670,15 +670,16 @@ expiry the page asks nothing of the operator: the consumers' directory mounts
 show the removal of the installed keys, so the worker and mail services let go
 of them without being recreated
 ([runtime guide](../../../guides/stewardship-runtime.md#first-database-and-application-startup)).
-Its notice says nothing is needed; its About panel
-([page help](../ui-conventions/spec.md#page-help)) names recreating them
-again only for the operator who finished a key step by hand for a
-credential with its own overridden file path, which keeps a single-file
-mount. A failed step stops the updates. A failed step explains what to do: a credential the provider
-rejected repeats the integration page's per-provider advice on what to check,
-one that did not finish in time asks the operator to check the credential
-installers, and each says to cancel and start a new setup (#456). No step
-shows a background task's reference
+Its notice says nothing is needed; the Set up Stewardship help topic's
+Finishing setup section ([page help](../ui-conventions/spec.md#page-help))
+names recreating them again only for the operator who finished a key step
+by hand for a credential with its own overridden file path, which keeps a
+single-file mount. A failed step stops the updates. A failed step explains
+what to do: a credential the provider rejected repeats the integration
+page's per-provider advice on what to check, one that did not finish in time
+asks the operator to check the credential installers, and each says to
+cancel and start a new setup (#456). No step shows a background task's
+reference
 ([#1969](https://github.com/epiphany40223/parishkit/issues/1969)). A failed
 final parish data load says what went wrong and offers Load again, as
 [A final load that fails](#a-final-load-that-fails) describes. Before the marker,
@@ -2297,7 +2298,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `schedule_email_test` | Send a test of this text | New and Edit scheduled email | Administrator | (new, #446) | `/admin/campaign/schedules/test-email/` (POST only) | (same) | The page script posts the schedule's unsaved email here; nothing is saved. |
 | `schedule_calendar` | Campaign calendar | Dates and mail schedules | Administrator | (new, #469) | `/admin/campaign/schedules/calendar/` | (same) | Read-only; every send by date. `?month=<year-month>` names the month shown; `?view=week&week=<date>` the week shown (#1808). |
 | `schedule_delete` | Delete scheduled emails | Dates and mail schedules | Administrator | (new, #878) | `/admin/campaign/schedules/deletion/` (POST only) | (same) | The table's confirmation dialog posts here; Edit's Delete posts `action=preview` for its review (#1656). |
-| `share_settings` | Share options | Menu: Share options | Administrator | How Families will share | `/admin/campaign/share-options/` | (same) | Gains a Return link and About panel. |
+| `share_settings` | Share options | Menu: Share options | Administrator | How Families will share | `/admin/campaign/share-options/` | (same) | Gains a Return link. |
 | `reminder_workgroup` | No-reminders WorkGroup | Menu: No-reminders WorkGroup | Administrator | (new, #861) | `/admin/campaign/no-reminders-workgroup/` | (same) | Edit, confirm, apply; stays editable while live. |
 | `go_live` | Go live | Menu: Go live | Administrator | Go live | `/admin/campaign/go-live/` | (same) | The Go live page's Check step (#1585); its POSTs answer in place or in the Start go-live dialog. |
 | `go_live_families` | Testing responses | Go live | Administrator | Testing submissions; Families with Testing submissions; Testing Families | `/admin/campaign/go-live/families/` | (same) |  |
@@ -7502,7 +7503,7 @@ per step.
 **One frame on every step.** Each step page has the heading **Go live**,
 whose Help control opens the `go-live` help topic, Prepare's and Confirm
 Production's at their own sections (the
-[About panel](../ui-conventions/spec.md#page-help) until
+[About panel](../ui/spec.md#retiring-about-this-page) until
 [#3196](https://github.com/epiphany40223/parishkit/issues/3196); a caution
 sits beside the control it is about), the
 [step bar](../ui-conventions/spec.md#step-bars) with "Step N of 4: *name*",

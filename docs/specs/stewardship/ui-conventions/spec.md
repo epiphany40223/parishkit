@@ -1566,9 +1566,9 @@ the grid. First user: the
 [#1214](https://github.com/epiphany40223/parishkit/issues/1214)). A
 heading with more than one disclosure control beside it is such a row: the
 heading and the controls share it, and each opened content is a full-width
-band below it, in source order. (Ministry requests' About this page and By
+band below it, in source order. (Ministry requests' old page panel and By
 Ministry were one, [#1653](https://github.com/epiphany40223/parishkit/issues/1653),
-until the About panel went,
+until the panel went,
 [#3196](https://github.com/epiphany40223/parishkit/issues/3196).)
 
 Named exception ([#3086](https://github.com/epiphany40223/parishkit/issues/3086)): the Family form's
@@ -1656,8 +1656,8 @@ Accept.
   cursor, so selection still looks possible.
 
 - **Remembered open, before the page shows.** A disclosure that starts
-  closed and that each browser remembers open (the About panel where a
-  page still has one; Ministry requests' By Ministry counts, #1653) stores only an "open" marker,
+  closed and that each browser remembers open (Ministry requests' By
+  Ministry counts, #1653) stores only an "open" marker,
   removed when it is closed, and every storage access is guarded, so
   with storage refused it just starts closed. One whose opening moves
   the page's data (By Ministry, above the worklist) is opened while the
@@ -3649,7 +3649,7 @@ registry and the rendered pages.
     Review refused addresses), a section of a page (the Mail queue's Why
     sends are waiting) or the specific record or view the page came from;
     its spec says why. What a removed banner explained moves to the page's
-    About panel when it is still true and useful. Error pages are outside
+    help topic when it is still true and useful. Error pages are outside
     this rule (rule 3 has them offer a way out). `test_admin_top_links.py`
     checks every Admin template, with an allow-list that names each
     exception's reason.
@@ -3831,11 +3831,10 @@ moves into the rule above when it lands.
 
 **Rule.** Help is plain language for a mid-level IT administrator: a page
 leads with its data; explanation sits in the page's help topic
-([UI-R-009](../../ui-conventions/spec.md#help-topics)), or in its "About
-this page" panel until the topic replaces it, and in field tips, with only
-short visible text. **Why.** Staff come to a page to do
+([UI-R-009](../../ui-conventions/spec.md#help-topics)) and in field tips,
+with only short visible text. **Why.** Staff come to a page to do
 a task; long visible prose pushes the data below the fold and is skipped.
-**Shared code.** The `{% aboutpage %}` template tag, the field toggletip
+**Shared code.** The field toggletip
 (`field-tip.html`) and every other "i" (`components/toggletip.html`), which
 draw the markup of the family's shared
 [toggletip](../../ui-conventions/spec.md#family-components) and run its
@@ -3846,10 +3845,8 @@ the page's Help control and the help panel (`help-control.html`,
 ([#3196](https://github.com/epiphany40223/parishkit/issues/3196));
 `test_admin_help_guards.py`. **Precedent.** #227.
 
-A page keeps its "About this page" panel until a help topic replaces it
-([help](../ui/spec.md#help)). The panels are being retired: no page gains
-one, and the rules below about the panel hold only for the pages that still
-have one
+No page has a panel of longer help beside its heading: the old panels
+went into their pages' help topics, and none comes back
 ([retiring About this page](../ui/spec.md#retiring-about-this-page),
 [#3196](https://github.com/epiphany40223/parishkit/issues/3196)).
 
@@ -3859,9 +3856,9 @@ data line (such as counts or the ParishSoft data date), safety notices (such as
 Testing mode) and then its data or form; at most a one-line hint that prevents
 a likely mistake stays visible above the data. A line of cross-links to
 related pages the menu does not offer (navigation rule 11) may sit above
-the heading instead, when an About panel left open would otherwise push it
-out of view (#938); on a converted page (`admin-page.html`) it is the
-heading's data line, under the heading and above the About panel (#2766).
+the heading instead, when the page's content would otherwise push it out
+of view (#938); on a converted page (`admin-page.html`) it is the
+heading's data line, under the heading (#2766).
 An ordinary
 settings or editor page's body does not repeat a menu entry as a plain
 navigation link: the menu is how an Admin moves between pages, so such a body
@@ -3873,23 +3870,15 @@ settings). Home's state-driven
 a cross-link line (#938), a remedy link in a message and a "Return to" link are
 outside this rule; a broader sweep of other pages belongs to #522. A caution that prevents a
 likely mistake (what an action cannot undo or stop, or a lasting consequence
-it has) is never only in the panel: it stays visible beside its control as a
-one-line hint or a notice. The page's introduction and longer explanation of
-how it behaves (how a credential is kept, how mail schedules work, the
-placeholder reference) sit in an "About this page" panel beside the heading: a
-native disclosure that starts closed, and that each browser remembers open,
-per page type, once an Admin opens it. Every page with a panel has exactly
-one, placed directly after its heading, so its control always sits on the
-heading's line, open or closed, and stays in place when it is toggled, even
-when the open help makes the page scroll (the theme always reserves the
-scrollbar's space, so a centred page never moves sideways); opened, the help
-appears on its own full-width line below. Only that open choice is
-stored in the browser, and closing the panel removes it; with nothing stored
-the panel starts closed and opens with a click or the keyboard. Help under a field is a short hint; longer
-field explanations belong in the page's help topic
-([UI-R-009](../../ui-conventions/spec.md#help-topics)), or its About panel
-until the topic replaces it, or in a click-to-open field tip,
-never in hover-only tooltips, which touch and keyboard users cannot reach.
+it has) is never only in the help topic: it stays visible beside its
+control as a one-line hint or a notice. The page's introduction and longer
+explanation of how it behaves (how a credential is kept, how mail schedules
+work, the placeholder reference) sit in the page's help topic, which its
+Help control opens. Help under a field is a short hint; longer field
+explanations belong in the page's help topic
+([UI-R-009](../../ui-conventions/spec.md#help-topics)) or in a
+click-to-open field tip, never in hover-only tooltips, which touch and
+keyboard users cannot reach.
 
 Admin pages are laid out for a laptop screen: compact headings, panels,
 notices and table cells, and short filter forms in one row. The target is that,
@@ -3987,7 +3976,7 @@ full what opens and closes it and where focus goes
 rules are Stewardship's own, [#2706](https://github.com/epiphany40223/parishkit/issues/2706),
 [#2727](https://github.com/epiphany40223/parishkit/issues/2727)). Help
 that expands inline and pushes the page down is reserved for text-labelled
-disclosures, such as About this page, never an "i" (#1289).
+disclosures, such as a chart's Exact values, never an "i" (#1289).
 
 Internal identifiers and bookkeeping fields that matter only for
 troubleshooting (delivery, refusal and test references, a retained
@@ -4013,15 +4002,13 @@ Template tests guard these rules: one fails when a paragraph shown without a
 click holds a message longer than about two sentences (50 words), one fails
 when more than about one line (15 words) of help sentences shows between a
 page's heading and its data outside any disclosure, notices and links, one
-fails when any template draws an About panel (every page's help topic
-replaced its panel,
-[retiring About this page](../ui/spec.md#retiring-about-this-page)), and
+fails when any template uses the retired panel's tag or markup
+([retiring About this page](../ui/spec.md#retiring-about-this-page)), and
 one fails when a label for an internal identifier or worker field (such as a
 heartbeat, lease, data-load number or request ID) appears on an Admin page.
 The long-paragraph, introduction and internal-field
 checks each keep a short, reviewed list of exceptions, and the long-paragraph
-and introduction exceptions must shrink as their pages are converted. A
-browser test checks that no component fixture draws an About panel.
+and introduction exceptions must shrink as their pages are converted.
 
 ### No Technical details panes
 
@@ -4830,8 +4817,8 @@ reads them from there, so the Administrator can rename
 them in one edit.
 **Precedent.** [#2324](https://github.com/epiphany40223/parishkit/issues/2324).
 
-- **Place.** The choice sits at the top of the page, under the heading (and
-  any About this page panel), before every figure it controls.
+- **Place.** The choice sits at the top of the page, under the heading,
+  before every figure it controls.
 - **Every figure.** When the choice is set, every tile, chart, chart
   summary, table total, table caption and export on that page counts the
   same Families. A figure that cannot follow the choice is not on such a
