@@ -8,7 +8,8 @@ column (the UI conventions' "Product facts"), passes axe in light and dark
 At 320 px the step bar's segments stay at least 24 px wide (WCAG 2.2 2.5.8):
 the setup wizard's bar wraps into rows of eight there. The Off-site backups
 step's folder link keeps room for its longest refusal at 320 and 390 px, so
-a refusal that wraps moves nothing below (UI-R-011). An action row outside
+a refusal that wraps moves nothing below, and at 320 px the step's buttons
+stay put whichever refusal appears (UI-R-011). An action row outside
 a form (the overview's Continue setup, a blocked step, the ParishSoft
 organization wait) is spaced as the rows inside forms are. What each page
 does is checked where it was before (test_setup_*.py,
@@ -199,6 +200,41 @@ def test_each_folder_link_refusal_fits_its_reserved_line(page, component_origin,
     for text in (*FOLDER_LINK_REFUSALS, BACKUP_FIELD_MISSING["folder_link"]):
         empty, said = page.evaluate(SAY, ["id_folder_link", str(text)])
         assert said == pytest.approx(empty, abs=0.5), text
+
+
+# Where the step's action-row controls sit (each one's x and y, in one flat
+# list) with the folder link's error line empty, then holding ``text``; the
+# line is put back empty after.
+BUTTONS = """(text) => {
+  const list = document.getElementById('id_folder_link_error');
+  const where = () => [...document.querySelectorAll(
+    '.setup-actions :is(a, button)')].flatMap((control) => {
+    const box = control.getBoundingClientRect();
+    return [box.x, box.y];
+  });
+  const empty = where();
+  list.hidden = false;
+  const item = document.createElement('li');
+  item.textContent = text;
+  list.replaceChildren(item);
+  const said = where();
+  list.hidden = true;
+  list.replaceChildren(document.createElement('li'));
+  return [empty, said];
+}"""
+
+
+def test_the_backup_steps_buttons_stay_put_for_its_refusals(page, component_origin):
+    """UI-R-011 (#3409): at 320 px, where the folder link's refusals wrap,
+    Back and Save and continue stay where they are whichever refusal
+    appears, as the Off-site backups page's Save does. Every refusal is
+    tried, since the longest in characters need not wrap tallest."""
+    open_page(page, component_origin, BACKUP_SAVED, width=320)
+    styled(page)
+    for refusal in (*FOLDER_LINK_REFUSALS, BACKUP_FIELD_MISSING["folder_link"]):
+        empty, said = page.evaluate(BUTTONS, str(refusal))
+        assert len(empty) == 4  # Back and Save and continue
+        assert said == pytest.approx(empty, abs=0.5), refusal
 
 
 # Each action row on the page: whether it sits in a form, and its margins.
