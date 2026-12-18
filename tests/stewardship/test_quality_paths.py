@@ -625,6 +625,9 @@ def test_heavy_jobs_follow_their_group_and_decide_exports_every_group():
         ),
         # Whether Stewardship changed, for the help-check job (#3017).
         "stewardship": "${{ steps.paths.outputs.stewardship }}",
+        # ... and whether validate runs its whole baseline, which a release
+        # pull request alone does not (#3334).
+        "baseline": "${{ steps.paths.outputs.baseline }}",
         # tools/ci/affected.py's switch for the sync-tests job (#2207).
         "sync": "${{ steps.paths.outputs.sync }}",
         # ... for Sync's browser jobs (#2665) ...
@@ -822,7 +825,8 @@ def test_skipped_shards_are_replaced_by_the_non_database_suite():
     complete = steps[names.index("Complete non-database suite")]
     assert complete["if"] == (
         "${{ needs.decide.outputs.postgresql == 'false' && "
-        "needs.decide.outputs.stewardship != 'false' }}"
+        "needs.decide.outputs.stewardship != 'false' && "
+        "needs.decide.outputs.baseline != 'false' }}"
     )
     # Every baseline part at once, from validate's split (#2860): the whole
     # suite under the test settings (quality_ci.run_baseline).

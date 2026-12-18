@@ -162,19 +162,25 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
     baseline when path classification skips the shards, so it never runs
     alongside that baseline. Beside the fast modules, preflight only
     collects the baseline to split it into its parts (#2789); the
-    replacement runs those parts (#2860).
+    replacement runs those parts (#2860). A release pull request alone runs
+    neither, but the few tests that read its files, which
+    tests/test_ci_affected.py pins (#3334).
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     steps = [
         step
         for step in workflow["jobs"]["validate"]["steps"]
-        if "pytest" in step.get("run", "")
-        or "quality_ci baseline " in step.get("run", "")
+        if (
+            "pytest" in step.get("run", "")
+            or "quality_ci baseline " in step.get("run", "")
+        )
+        and step.get("name") != "Tests that read the release files"
     ]
     replacement = [step for step in steps if "postgresql" in step.get("if", "")]
     assert [step["if"] for step in replacement] == [
         "${{ needs.decide.outputs.postgresql == 'false' && "
-        "needs.decide.outputs.stewardship != 'false' }}"
+        "needs.decide.outputs.stewardship != 'false' && "
+        "needs.decide.outputs.baseline != 'false' }}"
     ]
     assert replacement[0]["run"].startswith(
         "python -m parishkit.stewardship.quality_ci baseline "

@@ -42,7 +42,10 @@ name: CI
 # a run is complete pull-request evidence, never release evidence: no push
 # or dispatch applies it, so main, the nightly run and every release's run
 # stay whole. quality_select.APPLY_PULL_REQUESTS switches it off. The other
-# selection rules are only reported (shadow mode).
+# selection rules are only reported (shadow mode). A release pull
+# request's change alone (version files, the manifest, changelogs) runs no
+# Stewardship group, and validate runs only the tests that read those files
+# (affected.py's baseline output, #3334).
 #
 # decide, a job of about a minute, makes all of these choices (#3334). The
 # heavy jobs need only it, and run beside validate (lint, contracts and, at
@@ -164,6 +167,10 @@ jobs:
       operational: ${{ steps.paths.outputs.operational }}
       # Whether Stewardship's validate steps and the help check run (#3017).
       stewardship: ${{ steps.paths.outputs.stewardship }}
+      # Whether validate runs its fast contracts and complete non-database
+      # suite: as stewardship, but false for a release pull request's change
+      # alone, which runs the tests that read its files instead (#3334).
+      baseline: ${{ steps.paths.outputs.baseline }}
       # Whether sync-tests, sync-process and sync-podman run
       # (tools/ci/affected.py, #2207); docs no Sync test reads do not
       # (#2665).
@@ -215,7 +222,9 @@ jobs:
       # sync-podman), "sync_browser" for its browser jobs
       # (sync-browser-engine and sync-browser), and "sync_image" for
       # sync-image (sync_browser's decision plus the image's own inputs and
-      # whatever else Sync's image ships, #2665). Every output is true for any
+      # whatever else Sync's image ships, #2665), and "baseline" for
+      # validate's fast contracts and complete non-database suite, which a
+      # release pull request alone skips (#3334). Every output is true for any
       # event but a pull request or an "affected" dispatch, except the other
       # product's outputs in a one-product dispatch, which are false.
       - name: Classify changed paths
@@ -397,9 +406,11 @@ jobs:
       # the split when the database group is not selected (#2860). When it
       # is, the carriers do not wait for this split but make their own, and
       # the coverage gate checks what they ran against this one (#3334).
-      # Either failing fails the step, after both have finished.
+      # Either failing fails the step, after both have finished. A release
+      # pull request alone skips it (baseline, #3334): none of it reads a
+      # version number or a changelog.
       - name: Fast application and CI contracts
-        if: ${{ needs.decide.outputs.stewardship != 'false' }}
+        if: ${{ needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
         run: |
           python -m parishkit.stewardship.quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json" &
           split=$!
@@ -424,8 +435,10 @@ jobs:
       # combine's collection of the non-database tests, apart from the
       # carriers' own: collecting there took 75 to 110 s after the last
       # shard (#3334).
+      # Only "Fast application and CI contracts" writes the split, so this
+      # follows its condition too (baseline, #3334).
       - name: Retain this job's baseline split
-        if: ${{ needs.decide.outputs.postgresql != 'false' && needs.decide.outputs.stewardship != 'false' }}
+        if: ${{ needs.decide.outputs.postgresql != 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
         uses: actions/upload-artifact@v4
         with:
           name: stewardship-baseline-split-validate
@@ -442,8 +455,28 @@ jobs:
       # process the suite took over 30 minutes, past this job's limit
       # (#2860).
       - name: Complete non-database suite
-        if: ${{ needs.decide.outputs.postgresql == 'false' && needs.decide.outputs.stewardship != 'false' }}
+        if: ${{ needs.decide.outputs.postgresql == 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
         run: python -m parishkit.stewardship.quality_ci baseline --baseline-split "$RUNNER_TEMP/baseline-split.json" --output "$RUNNER_TEMP/baseline"
+
+      # A release pull request's change alone (tools/ci/affected.py's
+      # release_only, #3334) sets version numbers and adds changelog text.
+      # In place of the two steps above, which read neither, it runs the
+      # tests that do. tests/test_ci_affected.py finds them by what they
+      # import and name, and holds this list to them. An unexpected skip
+      # fails. test_backup_sealing.py's OpenSSL interop test, which reads no
+      # version, is left out by node ID: it skips on the runner, whose
+      # OpenSSL has no ML-KEM, and compose-core runs it in the image.
+      - name: Tests that read the release files
+        if: ${{ needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline == 'false' }}
+        run: |
+          python -m pytest \
+            tests/test_release_please.py \
+            tests/stewardship/test_scaffold.py \
+            tests/stewardship/test_backup.py \
+            tests/stewardship/test_backup_sealing.py \
+            tests/stewardship/test_contact_smoke.py \
+            --deselect tests/stewardship/test_backup_sealing.py::test_the_openssl_commands_agree_with_the_server \
+            --require-no-skips -q
 
       # Django's system checks (warnings fail too) and pending migrations, on
       # every Stewardship change: compose-core repeats both inside the image,

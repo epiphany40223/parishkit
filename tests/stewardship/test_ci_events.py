@@ -405,12 +405,20 @@ def test_the_coverage_gate_checks_the_parts_against_validates_split():
     """combine does not collect the baseline after the last shard (#3334):
     it reads the split of validate, which is no carrier and has passed
     before the gate's first step. validate keeps it whenever the shards may
-    run, and the gate fetches it beside the carriers'."""
+    run and the step that writes it ran (not on a release pull request's
+    change alone, baseline), and the gate fetches it beside the
+    carriers'."""
     validate = named_steps("validate")
     keep = validate["Retain this job's baseline split"]
     assert keep["if"] == (
         "${{ needs.decide.outputs.postgresql != 'false' && "
-        "needs.decide.outputs.stewardship != 'false' }}"
+        "needs.decide.outputs.stewardship != 'false' && "
+        "needs.decide.outputs.baseline != 'false' }}"
+    )
+    # The step that writes the split runs whenever this one does.
+    assert validate["Fast application and CI contracts"]["if"] == (
+        "${{ needs.decide.outputs.stewardship != 'false' && "
+        "needs.decide.outputs.baseline != 'false' }}"
     )
     assert "continue-on-error" not in keep
     path = "${{ runner.temp }}/baseline-split.json"

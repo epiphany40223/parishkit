@@ -65,6 +65,16 @@ evidence, which reads ``product_of`` and ``affects``, is unchanged:
   the package. Only the host tooling's tests (tests/sync/host) are left
   out (#2665 narrows #2209 there): nothing in the image runs them.
 
+One output narrows validate itself: ``baseline`` is Stewardship's output
+but false for a release pull request's change alone (``release_only``,
+#3334), and so for a jobs=affected dispatch of its branch too, which
+decide classifies the same way. Such a change sets version numbers and
+adds changelog text, which neither compose-core nor the complete
+non-database suite reads, so it runs no Stewardship group, and validate
+runs only the tests that read those files instead of its fast contracts
+and that suite. Release evidence never reads it, and refuses a
+jobs=affected run as evidence anyway: only a jobs=all dispatch counts.
+
 Every ``sync_browser`` path is also a ``sync`` path. As in quality_paths,
 every rule errs toward running: an unknown event, a failed diff, an empty
 diff, an unparsable module or a deleted shared module runs the group.
@@ -121,10 +131,10 @@ SHARED = ("src/parishkit/*", "tests/*.py")
 # for each product's validate steps. Kept here so this module stays importable
 # without quality_paths and its PyYAML dependency.
 GROUPS = ("postgresql", "browser", "compose", "operational")
-OUTPUTS = (*GROUPS, *PRODUCTS, "sync_browser", "sync_image")
+OUTPUTS = (*GROUPS, *PRODUCTS, "sync_browser", "sync_image", "baseline")
 # The outputs each product's CI work follows.
 PRODUCT_OUTPUTS = {
-    "stewardship": ("stewardship", *GROUPS),
+    "stewardship": ("stewardship", "baseline", *GROUPS),
     "sync": ("sync", "sync_browser", "sync_image"),
 }
 
@@ -196,6 +206,11 @@ RELEASE_FILES = (
     "src/parishkit/stewardship/version.py",
     "src/parishkit/sync/version.py",
 )
+# The changelogs Release Please writes beside them (each package's
+# changelog-path in .github/release-please/, which tests/test_ci_affected.py
+# holds equal). Documentation to every other rule here; only release_only
+# names them.
+RELEASE_CHANGELOGS = ("docs/changelog/stewardship.md", "docs/changelog/sync.md")
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
 # own Python, never by Sync's web application. Its changes run Sync's
 # tests. No browser root lies here, so host Python reaches the browser
@@ -565,6 +580,19 @@ def sync_image_needs(path, rules):
     return image_ships(path, rules) and not matches(path, SYNC_HOST)
 
 
+def release_only(paths):
+    """Whether a change is a Release Please pull request's alone (#3334).
+
+    That is every path one of RELEASE_FILES or RELEASE_CHANGELOGS:
+    tests/test_release_please.py holds the first to nothing but version
+    numbers, and the changelogs are text. A change with any other path is
+    not one, and is classified as before.
+    """
+    return bool(paths) and all(
+        path in RELEASE_FILES or path in RELEASE_CHANGELOGS for path in paths
+    )
+
+
 def deleted_too(closure, paths, root):
     """closure plus every changed path missing from the checkout.
 
@@ -598,9 +626,15 @@ def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
             return classify(changed, root, workflow_base)
 
     stewardship = [path for path in paths if stewardship_needs(path)]
+    # A release pull request's change alone runs no Stewardship group.
+    # quality_paths would run compose-core for it, since the version file
+    # lies in the image's src/ mount, but compose-core reads no version:
+    # the image's Python distribution has pyproject.toml's, and release.yml
+    # checks the built image's own (#3334).
+    release = release_only(paths)
     decision = (
         dict(stewardship_groups(stewardship, root))
-        if stewardship
+        if stewardship and not release
         else dict.fromkeys(GROUPS, False)
     )
     # Any version file, Sync's too, needs the validate steps, whose
@@ -608,6 +642,10 @@ def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
     decision["stewardship"] = bool(stewardship) or any(
         path in RELEASE_FILES for path in paths
     )
+    # validate's fast contracts and complete non-database suite, which a
+    # release pull request's change alone replaces with the tests that read
+    # its files (ci.yml's "Tests that read the release files").
+    decision["baseline"] = decision["stewardship"] and not release
     # Parsing modules takes a moment; only shared Python needs the closure.
     reachable = frozenset()
     if any(product_of(p) == "shared" and p.endswith(".py") for p in paths):

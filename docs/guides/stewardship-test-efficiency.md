@@ -273,7 +273,7 @@ from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 gets exactly the groups described above. The one test Stewardship's run
 collects that reads Sync's documentation, `tests/test_prototypes.py`, Sync's
 run collects too. Sync's documentation is still infrastructure to release
-evidence, which reads `product_of` and `affects`. Four more outputs decide the
+evidence, which reads `product_of` and `affects`. Five more outputs decide the
 rest:
 
 - `stewardship` is false only for a change to Sync's own paths or
@@ -327,6 +327,25 @@ rest:
   image, so a change to them alone skips the image job. The nightly full
   run on `main` still builds and smoke-tests the image
   (`security-scan.yml` scans it). Stewardship's own paths skip it too.
+- `baseline` is `stewardship`, but false for a
+  [release pull request](../specs/intro/spec.md#versioning-and-releases)'s
+  change alone ([#3334](https://github.com/epiphany40223/parishkit/issues/3334)):
+  nothing but the version files, the manifest and the changelogs
+  (`release_only` in `tools/ci/affected.py`). Such a change sets version
+  numbers and adds changelog text. It runs no Stewardship group, not even
+  `compose-core`, which `quality_paths` would run for the version file under
+  `src/` but which reads no version, and `validate` skips its fast contracts
+  and complete non-database suite for "Tests that read the release files":
+  `tests/test_release_please.py`, which reads the files themselves, and the
+  tests that import a version and compare it with what the code prints,
+  records or links. `tests/test_ci_affected.py` finds those tests by what
+  they import and name, through the helpers and `conftest.py` files that
+  read one, and fails until a new one is listed; a test that reads the
+  version only through an application module must be listed by hand. The
+  same files beside any other change are decided as before. A
+  `jobs=affected` dispatch of a release pull request's branch is classified
+  the same way and trimmed too; release evidence refuses such a run in any
+  case, since only a `jobs=all` dispatch counts.
 
 These narrowings live in `decide_paths` alone: the path kinds and
 `affects()`, which release evidence reads, are unchanged.
@@ -1386,8 +1405,9 @@ exceptions, by exact path (`RELEASE_FILES` in `tools/ci/affected.py`):
 `.release-please-manifest.json` and each product's `version.py`. They can hide
 nothing else, since `tests/test_release_please.py`, which the release runs on
 the tagged tree, holds them to a version number. For the same reason a
-release pull request runs no heavy job of its own, only `validate` and, for
-Stewardship, `compose-core`. Only the newest full
+release pull request runs no heavy job of its own, only `validate`, and
+there only the tests that read its files (`baseline`,
+[above](#products-stewardship-and-sync)). Only the newest full
 run on each commit counts, so a later failed or cancelled run withdraws an
 earlier success, and the newest run whose commit qualifies decides: it must
 have passed (a pending run is waited for). Whether a run's commit can be read
@@ -1471,7 +1491,9 @@ them: `test_traceability.py`, `test_build.py`, `test_ops_scripts.py`,
 `test_local_script.py` and `test_release_please.py`, no database) on the
 tagged tree before building, and the release notes name those checks. A
 release pull request always changes its changelog, so they always run. They
-should never fail there: the pull request's own `validate` job ran them.
+should never fail there: every pull request that changed what they read ran
+them, and the release pull request's own run checks its changelog and version
+files with `test_release_please.py`.
 
 Another product's own paths are not covered by the evidence run either. They
 cannot affect the released product's jobs, but `ruff`, the import-boundary
