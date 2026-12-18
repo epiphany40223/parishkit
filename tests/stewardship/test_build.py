@@ -395,10 +395,15 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
     again = steps[names.index("Re-check the tagged tree for another product's changes")]
     assert again["id"] == "recheck"
     assert again["if"] == docs["if"]
-    assert again["env"] == {
-        "EVIDENCE_COMMIT": "${{ steps.evidence.outputs.commit }}",
-        "RELEASE_COMMIT": "${{ needs.check-tag.outputs.commit }}",
-    }
+    # Both compare the evidence commit with the tagged one (#3334).
+    assert (
+        again["env"]
+        == docs["env"]
+        == {
+            "EVIDENCE_COMMIT": "${{ steps.evidence.outputs.commit }}",
+            "RELEASE_COMMIT": "${{ needs.check-tag.outputs.commit }}",
+        }
+    )
     assert "python tools/stewardship-ops/release_evidence.py recheck" in again["run"]
     assert (
         names.index(docs["name"])
@@ -504,6 +509,217 @@ def test_release_gate_survives_an_unreadable_own_conclusion(tmp_path):
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert output.read_text().splitlines()[-1] == "own=unknown"
+
+
+DOCS_STEP = "Check the documentation the evidence run did not see"
+# What release_evidence.py docs-tests prints alone (a stand-in list).
+WHOLE_TESTS = "tests/a.py\ntests/b.py\n"
+WHOLE_RUN = [
+    "pymarkdown --config .pymarkdown.json scan one.md two.md",
+    "pytest tests/a.py tests/b.py --ds=parishkit.stewardship.settings.test "
+    "-p no:cacheprovider -q",
+]
+WHOLE_CHECKS = (
+    "checks=pymarkdown on every tracked Markdown file and pytest tests/a.py "
+    "tests/b.py, "
+)
+# The whole check's reason in the release notes when the decision chose it.
+OTHER_PATHS = "as paths besides the release files differ from the evidence run's tree"
+RELEASE_ANSWER = (
+    "release\ndocs/changelog/stewardship.md\ntests/test_release_please.py\n"
+)
+
+
+def run_docs_step(
+    tmp_path,
+    answer,
+    status=0,
+    tests=WHOLE_TESTS,
+    pytest_status=0,
+    commits=("abc000", "abc123"),
+    real=False,
+):
+    """Run release.yml's documentation step, its text unchanged, with shell
+    functions standing in for release_evidence.py (``answer`` and
+    ``status`` for ``docs-tests --evidence``, ``tests`` for ``docs-tests``
+    alone), pymarkdown, pytest and git ls-files. ``commits`` are the
+    evidence and tagged commits; with ``real`` the decision is the real
+    release_evidence.py's. Return the result, the commands run and the
+    step's outputs."""
+    calls, output = tmp_path / "calls", tmp_path / "output"
+    script = (
+        "python() {\n"
+        '  case "$1 $2 $3" in\n'
+        '    "tools/stewardship-ops/release_evidence.py docs-tests --evidence")\n'
+        '      echo "$*" >>"$CALLS.decide"\n'
+        '      if test -n "$REAL_PYTHON"; then "$REAL_PYTHON" "$@"; return; fi\n'
+        '      printf "%b" "$FAKE_ANSWER"; return "$FAKE_STATUS" ;;\n'
+        '    "tools/stewardship-ops/release_evidence.py docs-tests ")\n'
+        '      printf "%b" "$FAKE_TESTS" ;;\n'
+        '    "-m pymarkdown"*) shift; echo "$*" >>"$CALLS" ;;\n'
+        '    "-m pytest"*) shift; echo "$*" >>"$CALLS"; return "$FAKE_PYTEST" ;;\n'
+        '    *) echo "unexpected python $*" >&2; return 99 ;;\n'
+        "  esac\n"
+        "}\n"
+        'git() { test "$*" = "ls-files *.md" && echo one.md two.md; }\n'
+        + release_step("validate", DOCS_STEP)["run"]
+    )
+    result = subprocess.run(
+        ["bash", "-e", "-c", script],
+        # The real decision is run by its repository-relative path.
+        cwd=ROOT,
+        env={
+            "PATH": os.environ["PATH"],
+            "CALLS": str(calls),
+            "FAKE_ANSWER": answer,
+            "FAKE_STATUS": str(status),
+            "FAKE_TESTS": tests,
+            "FAKE_PYTEST": str(pytest_status),
+            "REAL_PYTHON": sys.executable if real else "",
+            "EVIDENCE_COMMIT": commits[0],
+            "RELEASE_COMMIT": commits[1],
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    ran = calls.read_text().splitlines() if calls.exists() else []
+    decide = (tmp_path / "calls.decide").read_text()
+    # The decision is always asked about the evidence and tagged commits.
+    assert decide == (
+        "tools/stewardship-ops/release_evidence.py docs-tests "
+        f"--evidence {commits[0]} --commit {commits[1]}\n"
+    )
+    outputs = output.read_text().splitlines() if output.exists() else []
+    return result, ran, outputs
+
+
+def test_release_docs_check_runs_only_the_release_files_readers(tmp_path):
+    """Only the release files differ from the evidence tree: the step lints
+    the changed changelogs and runs the tests that read them, says so, and
+    names them for the release notes (#3334)."""
+    result, ran, outputs = run_docs_step(tmp_path, RELEASE_ANSWER)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ran == [
+        "pymarkdown --config .pymarkdown.json scan docs/changelog/stewardship.md",
+        "pytest tests/test_release_please.py --ds=parishkit.stewardship.settings.test "
+        "-p no:cacheprovider -q",
+    ]
+    assert "only the release files differ from abc000's tree" in result.stdout
+    assert outputs == [
+        "checks=pymarkdown on docs/changelog/stewardship.md and pytest "
+        "tests/test_release_please.py, as only the release files differ from "
+        "the evidence run's tree"
+    ]
+
+
+@pytest.mark.parametrize("markdown", ["", "  "])
+def test_release_docs_check_without_changed_markdown_says_so(tmp_path, markdown):
+    """No changelog among the differing files (a blank line, spaces
+    stripped): no lint, said in the log and in the release notes; the
+    readers still run."""
+    result, ran, outputs = run_docs_step(
+        tmp_path, f"release\n{markdown}\ntests/test_release_please.py\n"
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [call.split()[0] for call in ran] == ["pytest"]
+    assert "Markdown lint skipped" in result.stdout
+    assert outputs[0].startswith("checks=no Markdown lint (no Markdown differs)")
+
+
+def test_release_docs_check_runs_the_whole_check_when_other_paths_differ(tmp_path):
+    """A "whole" answer (other paths differ) runs the whole check, as
+    before, without a warning, and the release notes say why."""
+    result, ran, outputs = run_docs_step(tmp_path, "whole\n\ntests/a.py tests/b.py\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ran == WHOLE_RUN
+    assert "Documentation check: the whole check, as paths besides" in result.stdout
+    assert "::warning::" not in result.stdout
+    assert outputs == [WHOLE_CHECKS + OTHER_PATHS]
+
+
+@pytest.mark.parametrize(
+    ("answer", "status", "why"),
+    [
+        # A failed or timed-out decision, even after a "release" line.
+        ("", 1, "release_evidence.py docs-tests failed (status 1)"),
+        (RELEASE_ANSWER, 1, "release_evidence.py docs-tests failed (status 1)"),
+        (RELEASE_ANSWER, 3, "release_evidence.py docs-tests failed (status 3)"),
+        # The decision found something off.
+        (
+            "doubt\n\ntests/a.py tests/b.py\n",
+            0,
+            "it found a doubt (its log line above says what)",
+        ),
+        # Unexpected answers, a blank test list among them.
+        ("", 0, "an unexpected answer ('')"),
+        ("release\n", 0, "its release answer listed no tests"),
+        (
+            "release\ndocs/changelog/stewardship.md\n\n",
+            0,
+            "its release answer listed no tests",
+        ),
+        (
+            "release\ndocs/changelog/stewardship.md\n   \n",
+            0,
+            "its release answer listed no tests",
+        ),
+        (
+            "Release\n\ntests/test_release_please.py\n",
+            0,
+            "an unexpected answer ('Release')",
+        ),
+        ("\n" + RELEASE_ANSWER, 0, "an unexpected answer ('')"),
+    ],
+)
+def test_release_docs_check_runs_the_whole_check_on_any_doubt(
+    tmp_path, answer, status, why
+):
+    """Anything but a well-formed "release" or "whole" answer runs the
+    whole check, every tracked Markdown file and every documentation test,
+    with a warning, and the release notes say the decision failed."""
+    result, ran, outputs = run_docs_step(tmp_path, answer, status)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert ran == WHOLE_RUN
+    assert (
+        "::warning::Documentation check: the whole check, as the decision to "
+        f"trim it failed: {why}\n"
+    ) in result.stdout
+    assert outputs == [WHOLE_CHECKS + f"as the decision to trim them failed: {why}"]
+
+
+def test_release_docs_check_without_commits_is_no_decision(tmp_path):
+    """Both commit variables empty: the real release_evidence.py answers
+    nothing (status 2), not the plain list a "release" check would read,
+    so the step runs the whole check with a warning."""
+    result, ran, outputs = run_docs_step(tmp_path, "", commits=("", ""), real=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "needs both --evidence and --commit" in result.stderr
+    assert ran == WHOLE_RUN
+    why = "release_evidence.py docs-tests failed (status 2)"
+    assert (
+        "::warning::Documentation check: the whole check, as the decision to "
+        f"trim it failed: {why}\n"
+    ) in result.stdout
+    assert outputs == [WHOLE_CHECKS + f"as the decision to trim them failed: {why}"]
+
+
+@pytest.mark.parametrize("answer", [RELEASE_ANSWER, "whole\n\nx\n"])
+def test_release_docs_check_fails_when_its_tests_fail(tmp_path, answer):
+    """A failed documentation test fails the step, trimmed or whole."""
+    result, ran, outputs = run_docs_step(tmp_path, answer, pytest_status=1)
+    assert result.returncode == 1
+    assert ran[-1].startswith("pytest")
+    assert outputs == []
+
+
+def test_release_docs_check_refuses_an_empty_test_list(tmp_path):
+    """An empty list would make pytest run the whole tests tree: refused."""
+    result, ran, outputs = run_docs_step(tmp_path, "", status=1, tests="")
+    assert result.returncode == 1
+    assert ran == []
+    assert "::error::release_evidence.py docs-tests listed no tests" in result.stdout
 
 
 def test_release_notes_name_a_re_run_evidence_attempt(tmp_path):

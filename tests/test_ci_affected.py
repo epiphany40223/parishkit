@@ -787,6 +787,37 @@ def test_a_helper_that_reads_a_release_file_stands_for_its_tests(tmp_path):
     }
 
 
+def evidence_constant(name):
+    """A tuple constant of tools/stewardship-ops/release_evidence.py, read
+    without importing that module (it loads this classifier again)."""
+    source = ROOT / "tools/stewardship-ops/release_evidence.py"
+    for node in ast.parse(source.read_text(encoding="utf-8")).body:
+        if isinstance(node, ast.Assign) and [
+            getattr(target, "id", None) for target in node.targets
+        ] == [name]:
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"release_evidence.py has no {name}")
+
+
+def test_release_yml_trims_its_docs_check_to_the_release_files_readers():
+    """When only release files differ from the evidence tree, release.yml's
+    documentation check runs RELEASE_DOCS_TESTS alone (#3334): exactly the
+    documentation tests (DOCS_TESTS) that release_readers finds, less
+    NAMES_ONLY, as for validate's step above. A documentation test that
+    starts importing a version module or naming a release file's path fails
+    here until it is added there, or to NAMES_ONLY with its reason.
+
+    It catches no more than release_readers does: not a read through an
+    application module, by a path built from parts or by a glob (such as a
+    link checker over every Markdown file in docs/, which would read the
+    changelogs), and not test_build.py or test_ops_scripts.py, which are in
+    NAMES_ONLY. Such a reader is added to RELEASE_DOCS_TESTS by hand."""
+    docs = set(evidence_constant("DOCS_TESTS"))
+    trimmed = evidence_constant("RELEASE_DOCS_TESTS")
+    readers = (release_readers() & docs) - set(NAMES_ONLY)
+    assert trimmed and sorted(trimmed) == sorted(readers)
+
+
 def test_a_stewardship_migration_runs_none_of_syncs_jobs():
     """A migration lists its frozen SQL file in both of Stewardship's ignore
     files, the root one included, and still runs every Stewardship group but

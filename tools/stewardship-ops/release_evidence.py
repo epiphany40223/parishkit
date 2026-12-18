@@ -77,7 +77,7 @@ Usage:
         [--product stewardship|sync|all] [--checkout DIR] [--remote NAME]
         [--limit N] [--interval SECONDS] [--total-seconds SECONDS]
         [--appear-polls N]
-    release_evidence.py docs-tests
+    release_evidence.py docs-tests [--evidence SHA --commit SHA [--checkout DIR]]
     release_evidence.py foreign-jobs [--product stewardship|sync]
     release_evidence.py release-order --commit SHA [--releasing TAG]
         [--checkout DIR] [--remote NAME]
@@ -102,6 +102,15 @@ run passed; exits 1, saying why, when it failed, is unreadable, or no
 qualifying run appeared within --appear-polls polls; and exits 3 when a git
 or gh call or --total-seconds runs out, logging what, the limit and the
 time spent.
+
+docs-tests prints DOCS_TESTS, one per line: the tests that read
+documentation, which release.yml and sync-release.yml run with Markdown
+lint on the tagged tree when the evidence tree differs from it. With
+--evidence and --commit (#3334) it prints release.yml's documentation check
+instead (docs_scope; docs_tests_for describes the three lines): only the
+changed changelogs and RELEASE_DOCS_TESTS when nothing but a release pull
+request's files differ, the whole check otherwise ("whole" when other paths
+differ, "doubt" when something is off).
 
 foreign-jobs prints the job ids of every other product's own jobs, one per
 line, so release.sh's ci-watch.sh can ignore them (#2208).
@@ -279,6 +288,18 @@ DOCS_TESTS = (
     # The version files and changelogs a release pull request changed (#3241).
     "tests/test_release_please.py",
 )
+# Those of DOCS_TESTS that read a release pull request's files (#3334):
+# tools/ci/affected.py's RELEASE_FILES and RELEASE_CHANGELOGS. When nothing
+# else differs from the evidence tree, release.yml runs only these (see
+# docs_scope). tests/test_ci_affected.py holds this equal to the DOCS_TESTS
+# its release_readers finds, less its NAMES_ONLY. That finder sees a test
+# that imports a version module or names a release file's path in its
+# text. It misses a test that reads one through an application module, by
+# a path built from parts, or by a glob (a link checker over every docs/
+# Markdown file would read the changelogs), and it skips test_build.py and
+# test_ops_scripts.py, which NAMES_ONLY exempts. Such a reader must be
+# added here by hand.
+RELEASE_DOCS_TESTS = ("tests/test_release_please.py",)
 # The Django settings each product's tests run under.
 PRODUCT_SETTINGS = {
     "stewardship": "parishkit.stewardship.settings.test",
@@ -835,6 +856,76 @@ def covers(checkout, evidence, commit, product=DEFAULT_PRODUCT):
         )
         return None
     return len(paths)
+
+
+def docs_scope(checkout, evidence, commit):
+    """What release.yml's documentation check runs on commit's tree (#3334).
+
+    Returns (scope, markdown, tests, reason). scope is "release", "whole"
+    or "doubt"; markdown is the Markdown files to lint (perhaps none) for
+    "release", else None (every tracked file); tests are the test files to
+    run; reason says why, for the log.
+
+    When the evidence tree differs from commit's in a release pull
+    request's files alone (tools/ci/affected.py's release_only: the version
+    files, the manifest and the changelogs), every other file the evidence
+    run linted and tested is unchanged. Then only the changed Markdown (the
+    changelogs) is linted, and only RELEASE_DOCS_TESTS run, the
+    documentation tests that read those files.
+
+    Any other differing path is "whole": the whole check, DOCS_TESTS and
+    every tracked Markdown file, as before. Every doubt is "doubt", the
+    whole check too, which release.yml also flags with a warning: no
+    differing path at all (the evidence step counted some, so something is
+    off), a release file missing from the tagged tree, a checkout that does
+    not hold commit's tree (the checks read the checkout), or a comparison
+    git cannot make. Only commits the checkout holds are compared (select
+    has fetched the evidence commit); a TimedOut past a git limit
+    propagates, and the caller runs the whole check then too.
+    """
+
+    def doubt(reason):
+        """The whole check, for a reason that should not happen."""
+        return "doubt", None, DOCS_TESTS, reason
+
+    tree = limited(
+        "git rev-parse of the checkout's tree",
+        GIT_SECONDS,
+        ["git", "-C", checkout, "rev-parse", "HEAD^{tree}", f"{commit}^{{tree}}"],
+    )
+    trees = tree.stdout.split()
+    if tree.returncode or len(trees) != 2 or trees[0] != trees[1]:
+        return doubt(f"the checkout {checkout} does not hold {commit}'s tree")
+    paths = tree_differences(checkout, evidence, commit)
+    if paths is None:
+        return doubt(f"cannot compare {evidence} with {commit}")
+    if not paths:
+        return doubt(f"no path differs between {evidence} and {commit}")
+    if not classifier.release_only(paths):
+        others = [
+            path
+            for path in paths
+            if path not in classifier.RELEASE_FILES
+            and path not in classifier.RELEASE_CHANGELOGS
+        ]
+        more = f" and {len(others) - 10} more" if len(others) > 10 else ""
+        return (
+            "whole",
+            None,
+            DOCS_TESTS,
+            f"paths besides the release files differ between {evidence} and "
+            f"{commit}: {', '.join(others[:10])}{more}",
+        )
+    missing = [path for path in paths if not (Path(checkout) / path).is_file()]
+    if missing:
+        return doubt(f"release files missing from {commit}: {', '.join(missing)}")
+    return (
+        "release",
+        [path for path in paths if path.endswith(".md")],
+        RELEASE_DOCS_TESTS,
+        f"only release files differ between {evidence} and {commit}: "
+        f"{', '.join(paths)}",
+    )
 
 
 def select(runs, target, paths_between, product=DEFAULT_PRODUCT):
@@ -1511,7 +1602,10 @@ def main(argv=None):
     poll.add_argument("--interval", type=positive, default=60)
     poll.add_argument("--total-seconds", type=positive, default=85 * 60)
     poll.add_argument("--appear-polls", type=positive, default=5)
-    sub.add_parser("docs-tests")
+    docs = sub.add_parser("docs-tests")
+    docs.add_argument("--evidence")
+    docs.add_argument("--commit")
+    docs.add_argument("--checkout", default=".")
     foreign = sub.add_parser("foreign-jobs")
     foreign.add_argument("--product", choices=PRODUCTS, default=DEFAULT_PRODUCT)
     again = sub.add_parser("recheck")
@@ -1532,6 +1626,13 @@ def main(argv=None):
     cover.add_argument("--product", choices=(*PRODUCTS, ALL), default=DEFAULT_PRODUCT)
     cover.add_argument("--checkout", default=".")
     args = parser.parse_args(argv)
+    # An option given at all, even empty (release.yml with an unset
+    # variable), asks for the decision, which refuses an empty commit: the
+    # plain list is only for docs-tests with neither option.
+    if args.command == "docs-tests" and (
+        args.evidence is not None or args.commit is not None
+    ):
+        return docs_tests_for(args)
     if args.command == "docs-tests":
         print("\n".join(DOCS_TESTS))
         return 0
@@ -1606,6 +1707,38 @@ def main(argv=None):
     log(f"scanned {len(runs)} dispatched CI runs for {args.product} at {args.commit}")
     if line is not None:
         print(*line, sep="\t")
+    return 0
+
+
+def docs_tests_for(args):
+    """``docs-tests --evidence SHA --commit SHA``: docs_scope's answer.
+
+    Prints three lines: the scope (docs_scope's "release" when only the
+    release files differ, "whole" when other paths differ, "doubt" when
+    something is off), the Markdown files to lint (space separated; empty
+    unless "release": the others lint every tracked file) and the test
+    files to run. The reason goes to stderr. Exits 2 unless both commits
+    are named (an empty one included), 3 past a git limit, and 1 on any
+    other failure; release.yml then runs the whole check with a warning.
+    """
+    if not (args.evidence and args.commit):
+        log("docs-tests needs both --evidence and --commit, or neither")
+        return 2
+    try:
+        scope, markdown, tests, reason = docs_scope(
+            args.checkout, args.evidence, args.commit
+        )
+    except TimedOut:
+        return TIMEOUT_STATUS
+    except Exception as error:  # noqa: BLE001
+        # Any failure (a traceback) is no answer: the caller runs the
+        # whole check, and the log says why.
+        log(f"cannot decide the documentation check: {error!r}")
+        return 1
+    log(f"documentation check: {scope}, because {reason}")
+    print(scope)
+    print(" ".join(markdown or ()))
+    print(" ".join(tests))
     return 0
 
 
