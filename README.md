@@ -87,8 +87,17 @@ A few ideas show up everywhere in ParishKit. Understanding them up front makes
 the rest of the setup straightforward.
 
 - **ParishSoft is the source of truth.** ParishKit reads from ParishSoft and
-  pushes changes out to the other services. It does not write back into
-  ParishSoft. The ParishSoft API key it uses is read-only.
+  pushes changes out to the other services. ParishKit's command-line sync
+  and report tools never write back into ParishSoft. Stewardship writes to
+  ParishSoft in two places:
+  - **Update ParishSoft.** Writing is off unless the deployment's
+    `parishsoft_publication` setting is turned on; then Update ParishSoft
+    sends the census changes an Administrator applies: Members' names,
+    birth dates, language, email addresses and phone numbers.
+  - **The Member contact smoke check.** The human-run
+    `pk-stewardship smoke --target parishsoft_contact --send` writes a
+    marker to one chosen test Member's pager or fax, then puts the original
+    back.
 
 - **One tool, one job, one config file.** Each tool reads a YAML configuration
   file that you pass with `--config`. The config tells the tool which ParishSoft

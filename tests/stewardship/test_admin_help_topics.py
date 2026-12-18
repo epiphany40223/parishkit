@@ -1050,6 +1050,50 @@ IT_TERMS = re.compile(
 SUMMARY_WORDS = 25
 PARAGRAPH_WORDS = 60
 
+# A claim that the system as a whole never changes ParishSoft (#3415). Update
+# ParishSoft writes Member contact changes, so only one step or page may say
+# it changes nothing there ("Refreshing changes nothing in ParishSoft"); the
+# system, the site or the key may not. It reads one clause at a time (up to
+# . ; : ! ? or a line end) that names ParishSoft anywhere, so "reads
+# ParishSoft but never writes to it" is caught, and lets a clause scoped to
+# Testing mode, this page or this step pass.
+#
+# A clause-initial "It" usually means the step just named ("It reads ... and
+# changes nothing in ParishSoft"), so with "It" only the write-back verbs
+# count ("It does not write back into ParishSoft"), not change or update.
+# Likewise "Nothing is written to ParishSoft" follows a step; only "nothing
+# is ever written" is a whole-system claim. It is a tripwire for the
+# phrasings people write, not a parser: a true but narrow claim with a
+# whole-system subject ("The system never updates a pledge in ParishSoft")
+# still trips it, and should be reworded to name its step.
+_CLAUSE = r"[^.;:!?\n]"
+_NEGATED = r"(?:does not|doesn't|cannot|can't|will not|won't|never)"
+_NEVER_WRITES = (
+    rf"(?:only reads?|never (?:changes|writes|updates|modifies)"
+    rf"|(?:changes|writes) nothing|{_NEGATED} (?:change|write|update|modify))\b"
+)
+_IT_NEVER_WRITES = (
+    rf"(?:only reads?|never (?:writes|modifies)|{_NEGATED} (?:write|modify))\b"
+)
+NEVER_CHANGES_PARISHSOFT = re.compile(
+    # The start of a clause that names ParishSoft and is not narrowed.
+    rf"(?:^|(?<=[.;:!?]))\s*"
+    rf"(?={_CLAUSE}*\bParishSoft\b)"
+    rf"(?!{_CLAUSE}*\b(?:Testing mode|this page|this step)\b)"
+    rf"(?:"
+    # A whole-system subject that never writes, or "It" that never writes.
+    rf"{_CLAUSE}*?\b(?:system|site|Stewardship|ParishKit|key)\b"
+    rf"{_CLAUSE}*?\b{_NEVER_WRITES}"
+    rf"|it\b{_CLAUSE}*?\b{_IT_NEVER_WRITES}"
+    # Or a claim with no subject: read-only access, a read-only key, or
+    # nothing ever being written.
+    rf"|{_CLAUSE}*?\bread[- ]only access\b"
+    rf"|{_CLAUSE}*?\bkey\b{_CLAUSE}*?\bread[- ]only\b"
+    rf"|{_CLAUSE}*?\bnothing (?:is |gets )?ever (?:written|changed|updated|modified)\b"
+    rf")",
+    re.I | re.M,
+)
+
 # New and Edit user's fields, labelled by their form (the Family pledges
 # box, #3018, is drawn from its field's label).
 TABLE_LABELS |= {
@@ -1408,6 +1452,59 @@ def test_the_parishsoft_host_is_the_one_refreshes_use(every):
         if child.type == "code_inline" and "." in child.content
     }
     assert set(hosts.values()) == {urlsplit(DEFAULT_API_BASE_URL).hostname}, hosts
+
+
+def test_no_topic_says_the_system_never_changes_parishsoft(every):
+    """Update ParishSoft writes there, so no topic says nothing ever does (#3415)."""
+    wrong = [
+        f"{where(topic, place)}: {text}"
+        for topic in every.values()
+        for place, text in (
+            *lines(topic),
+            *((line, topics.plain(token)) for _s, line, token, _c in texts(topic)),
+        )
+        if NEVER_CHANGES_PARISHSOFT.search(text)
+    ]
+    assert wrong == []
+
+
+@pytest.mark.parametrize(
+    ("text", "claim"),
+    [
+        ("The system only reads from ParishSoft.", True),
+        ("It only reads; the system never changes ParishSoft data.", True),
+        ("The site reads it and never writes to ParishSoft.", True),
+        ("The ParishSoft API key it uses is read-only.", True),
+        ("It does not write back into ParishSoft.", True),
+        ("The system does not modify ParishSoft.", True),
+        ("The system won't change ParishSoft.", True),
+        ("ParishKit will not update ParishSoft records.", True),
+        ("The system has read-only access to ParishSoft.", True),
+        ("Nothing is ever written to ParishSoft.", True),
+        ("The system reads ParishSoft but never writes to it.", True),
+        ("Families are read nightly. The site never writes to ParishSoft.", True),
+        ("It never writes to ParishSoft.", True),
+        ("Refreshing changes nothing in ParishSoft and sends no mail.", False),
+        ("This page never changes ParishSoft.", False),
+        ("Undoing never changes ParishSoft: correct it there yourself.", False),
+        ("The system uses the key to read Families from ParishSoft.", False),
+        ("In Testing mode, the system never changes ParishSoft.", False),
+        ("On this page, the system never writes to ParishSoft.", False),
+        ("This step does not change ParishSoft; it only reads.", False),
+        ("The system never writes to Slack; ParishSoft is read nightly.", False),
+        ("It reads Members from ParishSoft and changes nothing in ParishSoft.", False),
+        ("Undoing changes only this record. Nothing is written to ParishSoft.", False),
+        (
+            "Writing is off unless the deployment's parishsoft_publication "
+            "setting is turned on; then the system can also write the census "
+            "changes an Administrator applies with Update ParishSoft.",
+            False,
+        ),
+    ],
+)
+def test_the_never_changes_parishsoft_scan_finds_the_claim(text, claim):
+    """The scan flags a whole-system claim, not one step's or page's."""
+    assert bool(NEVER_CHANGES_PARISHSOFT.search(text)) is claim
 
 
 def test_a_topics_summary_is_one_short_sentence(every):
