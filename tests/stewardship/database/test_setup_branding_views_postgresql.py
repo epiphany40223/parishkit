@@ -181,7 +181,7 @@ def test_setup_logo_kept_again_after_back_and_a_stale_form_says_reload(request):
         # saved logo optional.
         access = browser.get("/admin/setup/access").content.decode()
         (back,) = re.findall(
-            r'<a class="setup-back" data-nav-slot="back" href="([^"]+)"', access
+            r'<a class="setup-back btn" data-nav-slot="back" href="([^"]+)"', access
         )
         assert back == url
         again = browser_post(browser, {"version": version()}, empty, url=url)

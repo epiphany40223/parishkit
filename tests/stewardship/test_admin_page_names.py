@@ -675,7 +675,7 @@ def test_setup_step_heading_is_its_stepper_label(key):
 def test_shared_setup_templates_take_the_stepper_label(template):
     """Shared step templates name the step only through ``step_label``."""
     source = _source(template)
-    assert "<h1>{{ step_label }}</h1>" in source
+    assert "{% block heading %}{{ step_label }}{% endblock %}" in source
     assert '{% block title %}{{ step_label }} — {% translate "Initial setup" %}' in (
         source
     )

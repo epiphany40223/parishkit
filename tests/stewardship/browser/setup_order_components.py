@@ -30,6 +30,9 @@ the real templates and view helpers:
   step needing work, Test email (#1505).
 - ``SLACK_STEP``: the one Slack notifications step (#1578) with Slack on and
   a token saved for its channel, offering the same button above its form.
+- ``UNAVAILABLE``: Finish setup opened before the email test was accepted,
+  as setup_views.page_error draws it for a sign-in with a live draft: the
+  step bar and the warning naming the step it waits for (#3075).
 """
 
 from uuid import UUID
@@ -57,6 +60,7 @@ FINISH_READY = "/setup-finish-ready"
 FINISH_UNREADY = "/setup-finish-unready"
 SLACK_FAILED = "/setup-slack-failed"
 SLACK_STEP = "/setup-slack-step"
+UNAVAILABLE = "/setup-step-unavailable"
 SLACK_OFF = BY_KEY["slack"].url
 POSTS = {FIX: (303, RETEST, ""), SLACK_OFF: (303, RETEST, "")}
 REDIRECTS = {BY_KEY["slack_test"].url: RETEST}
@@ -129,7 +133,16 @@ def components(context, admin, now, status_url, setup_draft):
         )
 
     not_sent = status_row(FAILED_ID, "not_sent", now)
+    blocked = final_wizard("finish")
     return {
+        UNAVAILABLE: page(
+            "setup-unavailable",
+            {
+                "message": "Setup is temporarily unavailable. Try again in a moment.",
+                "wizard": blocked,
+                "blocked": blocked.step("finish"),
+            },
+        ),
         FAILED: mail_test(not_sent),
         FIX: page(
             "setup-step",

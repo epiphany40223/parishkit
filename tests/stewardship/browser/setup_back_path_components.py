@@ -25,11 +25,12 @@ CREDENTIAL_CHECKED = "/setup-credential-checked"
 ORGANIZATION = "St. Example Parish (4321)"
 
 
-def wizard(current="source", *, checked=False):
+def wizard(current="source", *, checked=False, connected=True):
     """The stepper on ``current``, its parish data check current or not (#2201).
 
     The email test, which comes before the step (#1578), was accepted, so
-    Finish setup follows once the step is done.
+    Finish setup follows once the step is done. Without ``connected`` the
+    ParishSoft key still needs entering, so Check parish data is blocked.
     """
     sections = VALUES | {
         "branding": {"bundle_id": str(uuid4())},
@@ -38,7 +39,7 @@ def wizard(current="source", *, checked=False):
     return build(
         draft(sections, checked=checked),
         current,
-        credentials={"parishsoft": True, "google_workspace": True},
+        credentials={"parishsoft": connected, "google_workspace": True},
         tests=frozenset({"mail_test"}),
     )
 

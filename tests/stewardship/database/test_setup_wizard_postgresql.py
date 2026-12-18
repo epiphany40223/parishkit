@@ -121,7 +121,9 @@ def test_stepper_marks_current_done_and_unavailable_steps(setup_http, google):
         assert b'href="/admin/setup/source"' not in body
         assert b'href="/admin/setup/mail"' in body  # Back
         assert b"Save and continue" in body
-        assert b"stewardship/setup-v1.css" in body
+        # The family look on the converted base (#3075).
+        assert b"stewardship/stewardship-setup.css" in body
+        assert b"ui-v1.css" not in body
 
 
 def test_unavailable_wizard_pages_explain_the_missing_step_in_html(setup_http, google):

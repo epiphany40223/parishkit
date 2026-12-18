@@ -2,15 +2,15 @@
 
 Each Admin error page draws its refusal as one family notice at the level
 its status gives it (UI-R-025; UI-R-022): an outage a warning with
-role="status", anything else an error
-with role="alert". On a classic page classic-bridge.css draws that notice
-as a converted page does (its rule 5), and so it draws a ParishSoft
-refresh's failed, late and held notices on Integration settings. Here, at
-320 and 1366 px, light and dark:
-each notice is at its level, with the level's icon in a column of its own
-beside the words, nothing passes the window, and axe finds nothing; and a
-classic page's notice has the same look as a converted page's at the same
-level. Which level each status gets is test_refusal_levels.py's.
+role="status", anything else an error with role="alert", and so does a
+ParishSoft refresh's failed, late and held notices on Integration
+settings. Here, at 320 and 1366 px, light and dark: each notice is at its
+level, with the level's icon in a column of its own beside the words,
+nothing passes the window, and axe finds nothing. Which level each status
+gets is test_refusal_levels.py's. Every refusal page is converted since
+the report pages (#3072) and the setup wizard (#3075) converted, so the
+check that a classic page's refusal looked as a converted page's (the
+bridge's rule 5) went with the last classic one.
 """
 
 import pytest
@@ -86,7 +86,7 @@ def test_each_refusal_is_one_notice_at_its_level(
 ):
     """Its level's class, role and icon, the icon beside the words, nothing
     past the window and no axe violation."""
-    heading, level, _classic = PAGES[path]
+    heading, level = PAGES[path]
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     assert page.locator("main h1").inner_text().strip() == heading
@@ -97,29 +97,6 @@ def test_each_refusal_is_one_notice_at_its_level(
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     assert axe_violations(page, axe_source) == []
     assert problems == []
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize(
-    ("classic", "converted"),
-    [
-        # The Admin error pages (#3076) and the report pages (#3072) have
-        # converted; the setup wizard's refusal is the classic one left.
-        ("/refusal-setup-unavailable", "/refusal-financial-503"),
-    ],
-)
-def test_a_classic_pages_refusal_looks_as_a_converted_pages(
-    page, component_origin, classic, converted, scheme
-):
-    """The bridge draws the family notice in a classic body: the same
-    colours, line, corners, room, type and icon as on a converted page."""
-    looks = []
-    for path in (classic, converted):
-        open_page(page, component_origin, path, width=1366, scheme=scheme)
-        styled(page)
-        looks.append(read(page, "main .notice:not(dialog *)")["look"])
-    assert PAGES[classic][2] and not PAGES[converted][2]
-    assert looks[0] == looks[1]
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

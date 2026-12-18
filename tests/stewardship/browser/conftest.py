@@ -1526,10 +1526,23 @@ def component_responses():
                 "wizard": wizard,
             },
         ),
+        # The overview before setup starts (its checklist and Start setup),
+        # and once an attempt has expired: no draft, so no step bar (#3075).
+        ("/setup-before-start", "setup", {"draft": None, "wizard": None}),
+        (
+            "/setup-expired",
+            "setup",
+            {"draft": None, "wizard": None, "expired": True},
+        ),
         (
             "/setup-branding",
             "setup-branding",
-            {"draft": setup_draft, "form": SetupLogoForm(), "assets": []},
+            {
+                "draft": setup_draft,
+                "wizard": wizard,
+                "form": SetupLogoForm(),
+                "assets": [],
+            },
         ),
         (
             # The setup logo step once a logo is saved: its preview box.
@@ -1547,6 +1560,7 @@ def component_responses():
             "setup-credential",
             {
                 "draft": setup_draft,
+                "wizard": wizard,
                 "form": SetupCredentialForm("parishsoft"),
                 "label": "ParishSoft",
                 "step_label": "ParishSoft connection",

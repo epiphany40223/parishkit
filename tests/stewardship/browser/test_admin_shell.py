@@ -5,15 +5,17 @@ The shell is the family's shared one (parishkit/shell.css and shell.js,
 behaviour (the drawer, Appearance, no sideways scrolling, axe) and that the
 shared button draws in the family's look. On classic pages, which stand in
 it since #2662: that each fits and is accessible at 1366 and 320 px, that
-ui-v1.css does not reach the shell's markup, that each classic body
-keeps the layout ui-v1.css alone gives it, and that a target brought into
-view below 60rem clears the sticky top bar.
+ui-v1.css does not reach the shell's markup, that a classic body keeps
+the layout ui-v1.css alone gives it (but for parts the bridge restyles on
+purpose), and that a target brought into view below 60rem clears the
+sticky top bar.
 """
 
 import pytest
 
 from parishkit.stewardship.web.design_tokens import COLORS, DARK_COLORS
 
+from .hosted_file_components import CLASSIC as HOSTED_CLASSIC
 from .keyboard import tab_to_next, tab_to_previous
 from .settings_components import PARISH_CLASSIC
 from .shell_components import BARE_PATH, HELP, PATH
@@ -233,29 +235,31 @@ def test_the_js_panel_shows_without_javascript(browser_engine, component_origin)
     context.close()
 
 
-# Classic pages of different kinds, each now in the shell (#2662): a form,
-# a setup step, and a setup step with a secret field. Each is swapped for a
-# page still classic when the revamp's group that holds it converts
-# (#2420); each line names its group. Background work, System logs and the
-# Integration settings pages (the list, the dense table and the secret
-# field's first sample) converted in A8 (#3074). The Parish data pages left
-# classic draw parts the bridge restyles on purpose (Past campaigns'
-# irreversible caution), so these stand for the classic body until A9
-# converts them too.
+# Classic pages of different kinds, each now in the shell (#2662): a form
+# and an action table with its dialog. Each real classic sample was swapped
+# for a page still classic when the revamp's group that held it converted
+# (#2420): the Integration settings pages (the list, the dense table and
+# the secret field's first sample) in A8 (#3074), the Parish settings pages
+# in A6 (#3072), and the setup wizard's steps (the last setup step and
+# secret field samples) in A9 (#3075). The pages left classic draw parts
+# the bridge restyles on purpose (Past campaigns' irreversible caution), so
+# fixture pages on admin-base.html, which stay classic as long as the
+# classic base and the bridge do, stand for the classic body.
 CLASSIC = (
     # Parish settings' form on admin-base.html, a fixture page that stays
     # classic (settings_components). It took the real page's place once
     # Parish settings converted (#3072), which had taken Share options'
     # (#2774).
     PARISH_CLASSIC,
-    # A setup step, the setup wizard (A9, #3075).
-    "/setup-check-failed",
-    # A setup credential step, the classic secret field with Show and Hide
-    # (ui-v1.css .secret-field), drawn in the shell as its view draws it:
-    # the setup wizard (A9, #3075). It took Slack's Integration settings'
-    # place once they converted (#3074).
-    "/setup-credential-checked",
+    # Hosted files' action table and its Delete dialog on admin-base.html,
+    # a fixture page that stays classic (hosted_file_components). It took
+    # the setup steps' place once the setup wizard converted (A9, #3075).
+    HOSTED_CLASSIC,
 )
+# The samples whose classic body the bridge leaves as ui-v1.css draws it.
+# Not Hosted files': the bridge pins its action column on purpose (the
+# shared pinned-actions.css, UI-R-033), which moves that column's cells.
+UNCHANGED = (PARISH_CLASSIC,)
 
 # The layout of each element of the classic body, its box measured from the
 # body's own corner. Colours, shadows and the corner radius change by design,
@@ -329,7 +333,7 @@ def open_classic(page, origin, path, width):
 
 @CHROMIUM
 @pytest.mark.parametrize("width", [1366, 320])
-@pytest.mark.parametrize("path", CLASSIC)
+@pytest.mark.parametrize("path", UNCHANGED)
 def test_the_bridge_keeps_a_classic_pages_layout(page, component_origin, path, width):
     """In the shell, with the family layer, the shell's and Stewardship's
     sheets and the bridge, every element of a classic body has the box and
@@ -444,7 +448,7 @@ def test_a_target_brought_into_view_clears_the_top_bar(page, component_origin, w
     scrollIntoView (or focus, or a fragment) brings into view stops below
     it, never under it (scroll-padding-top); wider, with no bar, it reaches
     the window's top."""
-    open_classic(page, component_origin, "/setup-check-failed", width)
+    open_classic(page, component_origin, PARISH_CLASSIC, width)
     page.evaluate("document.querySelector('main').style.minHeight = '4000px'")
     page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     heading = page.locator("main h1")

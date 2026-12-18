@@ -5,9 +5,10 @@ window's Canvas. The bar's segments, drawn as backgrounds, keep system
 colours instead (done CanvasText, current Highlight with a 2 px CanvasText
 outline, not done yet GrayText), so no segment is an invisible link that
 still takes a click (UI-A-001, WCAG 1.4.11; UI-A-006), and each keeps its
-focus ring (UI-A-005). Two sheets draw the bar: stepper-v1.css (over
-ui-v1.css) on the setup wizard's classic pages and stewardship-stepper.css
-on the Campaign setup stepper's converted ones; both are checked.
+focus ring (UI-A-005). On the converted pages stewardship-stepper.css
+draws the bar, for the setup wizard (#3075) and the Campaign setup stepper
+alike; both steppers are checked, since the setup wizard's bar shows every
+state.
 
 All three engines emulate forced colours at the pinned Playwright (1.65.3),
 so each check asserts that the emulation took effect and can never pass
@@ -29,7 +30,7 @@ pytestmark = pytest.mark.parametrize(
 # email page (done, current, locked and blocked steps) and Campaign setup's
 # Pages and emails (done, current and later steps).
 PAGES = {
-    FAILED: "stepper-v1.css",
+    FAILED: "stewardship-stepper.css",
     stepper.CONTENT: "stewardship-stepper.css",
 }
 # The step states each page's bar shows, so every state is checked.

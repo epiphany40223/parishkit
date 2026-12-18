@@ -1,14 +1,16 @@
 /*
- * The Campaign setup stepper on a converted Admin page, in the family look
- * (#2776, A5c part 1 of #2420).
+ * The Admin steppers on a converted page, in the family look: the Campaign
+ * setup stepper (#2776, A5c part 1 of #2420) and the initial setup
+ * wizard's (setup-wizard.html, #3075, A9).
  *
  * campaign-stepper.html, stepper-steps.html, stepper-step-list.html and
- * campaign-step-actions.html are shared with classic pages (the classic
- * step pages and the initial setup wizard), so their markup keeps its
- * classes. On a classic page stepper-v1.css and ui-v1.css draw them; a
- * converted page loads neither, so admin-page.html links this sheet while
- * the stepper shows (admin_chrome.campaign_wizard). It draws the summary
- * line, the step bar with its 44 px targets and tooltips, the step list
+ * campaign-step-actions.html are shared with classic pages, so their markup
+ * keeps its classes. On a classic page stepper-v1.css and ui-v1.css draw
+ * them; a converted page loads neither, so admin-page.html links this
+ * sheet while the Campaign setup stepper shows
+ * (admin_chrome.campaign_wizard), and the setup wizard's step pages link
+ * it themselves (their head blocks), so the two wizards look alike. It
+ * draws the summary line, the step bar with its 44 px targets and tooltips, the step list
  * (a disclosure on a narrow screen, always open from 64rem) and the
  * three-slot action row (UX conventions, "Stepper button row"), laid out
  * as the classic sheets lay them out, so nothing moves differently. It
@@ -32,10 +34,11 @@
 .setup-stepper-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s4); font-size: var(--text-md); }
 .setup-stepper-summary p { margin: 0; }
 .setup-stepper-current { flex: 1 1 14rem; }
-.setup-stepper-count, .setup-stepper-moves { color: var(--text-muted); font-size: var(--text-sm); }
+.setup-stepper-count, .setup-stepper-moves, .setup-overview-link { color: var(--text-muted); font-size: var(--text-sm); }
 .setup-stepper-moves { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); }
-/* Leave campaign setup keeps a tap target's height without a box. */
-.setup-stepper-moves a { display: inline-block; padding-block: var(--s2); color: var(--accent-text); font-weight: 500; }
+/* Leave campaign setup, and the setup wizard's Setup overview and
+   cancellation, keep a tap target's height without a box. */
+.setup-stepper-moves a, .setup-overview-link a { display: inline-block; padding-block: var(--s2); color: var(--accent-text); font-weight: 500; }
 
 /* ---- The step bar (stepper-steps.html) ------------------------------------ */
 
@@ -62,6 +65,18 @@
 /* A step that cannot open yet: the not-allowed pointer, drawn by its own
    colours rather than dimmed, which would dim its tip too. */
 .setup-track a[aria-disabled=true] { cursor: not-allowed; }
+/* On a narrow screen a bar of more than eight steps (the setup wizard has
+   12 to 15) would draw segments under the 24 px minimum target (WCAG 2.2
+   2.5.8), so it wraps into rows of eight, each at least 26 px wide down to
+   a 320 px screen. Each tooltip is then anchored by its column's third, so
+   it never runs off the screen. The Campaign setup and Go live bars have
+   eight steps or fewer and keep one row. */
+@media (max-width: 40rem) {
+  .setup-track:has(> li:nth-child(9)) { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); row-gap: 3px; }
+  .setup-track:has(> li:nth-child(9)) > li:is(:nth-child(8n+1), :nth-child(8n+2), :nth-child(8n+3)) > a::after { inset-inline: 0 auto; transform: none; }
+  .setup-track:has(> li:nth-child(9)) > li:is(:nth-child(8n+4), :nth-child(8n+5)) > a::after { inset-inline: auto; left: 50%; transform: translateX(-50%); }
+  .setup-track:has(> li:nth-child(9)) > li:is(:nth-child(8n+6), :nth-child(8n+7), :nth-child(8n)) > a::after { inset-inline: auto 0; transform: none; }
+}
 
 /* ---- The step list (stepper-step-list.html) ------------------------------- */
 
@@ -107,27 +122,29 @@
 .page [data-campaign-load] p { margin: 0; }
 .page [data-campaign-load] form { margin: var(--s2) 0 0; }
 
-/* ---- The action row (campaign-step-actions.html) -------------------------- */
+/* ---- The action row (campaign-step-actions.html, setup-navigation.html) --- */
 
 /* Three fixed slots: Back at the left, the step's secondary alternative
    centered (Continue without schedules for now), the one primary at the
    right. Each control names its slot (data-nav-slot), so a missing one
    leaves its slot empty and the others stay put. The side columns share the
-   free space equally but never get narrower than their label. */
-.campaign-step-actions { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); grid-template-areas: "back action next"; align-items: start; column-gap: var(--s3); margin: var(--s6) 0 var(--s1); padding-top: var(--s4); border-top: 1px solid var(--border); }
-.campaign-step-actions > * { margin: 0; overflow-wrap: normal; }
-.campaign-step-actions > [data-nav-slot="back"] { grid-area: back; justify-self: start; }
-.campaign-step-actions > [data-nav-slot="action"] { grid-area: action; justify-self: center; }
-.campaign-step-actions > [data-nav-slot="next"] { grid-area: next; justify-self: end; }
-.campaign-step-actions form { margin: 0; }
+   free space equally but never get narrower than their label. The setup
+   wizard's row (.setup-actions: setup-navigation.html and
+   setup-test-actions.html) is the same row, inside its step's form. */
+:is(.campaign-step-actions, .setup-actions) { display: grid; grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr); grid-template-areas: "back action next"; align-items: start; column-gap: var(--s3); margin: var(--s6) 0 var(--s1); padding-top: var(--s4); border-top: 1px solid var(--border); }
+:is(.campaign-step-actions, .setup-actions) > * { margin: 0; overflow-wrap: normal; }
+:is(.campaign-step-actions, .setup-actions) > [data-nav-slot="back"] { grid-area: back; justify-self: start; }
+:is(.campaign-step-actions, .setup-actions) > [data-nav-slot="action"] { grid-area: action; justify-self: center; }
+:is(.campaign-step-actions, .setup-actions) > [data-nav-slot="next"] { grid-area: next; justify-self: end; }
+:is(.campaign-step-actions, .setup-actions) form { margin: 0; }
 /* Narrower, Back and the primary share the first line and the middle action
    takes its own centered line below; the empty second row has no height. */
 @media (max-width: 48rem) {
-  .campaign-step-actions { grid-template-columns: auto auto; grid-template-areas: "back next" "action action"; }
-  .campaign-step-actions > [data-nav-slot="action"] { margin-block-start: var(--s3); }
+  :is(.campaign-step-actions, .setup-actions) { grid-template-columns: auto auto; grid-template-areas: "back next" "action action"; }
+  :is(.campaign-step-actions, .setup-actions) > [data-nav-slot="action"] { margin-block-start: var(--s3); }
 }
 /* A label wraps only between words, inside its own button. */
-.campaign-step-actions .btn { height: auto; min-height: var(--control-h); white-space: normal; text-align: center; }
+:is(.campaign-step-actions, .setup-actions) .btn { height: auto; min-height: var(--control-h); white-space: normal; text-align: center; }
 /* A direct-save step's primary: Continue and Save and continue share one
    cell, as wide as the longer label, so the switch moves nothing; the one
    not offered is hidden with visibility only. */
@@ -157,4 +174,4 @@
   .setup-track .setup-track-current::before, .setup-track .setup-track-current.setup-track-done::before { background: Highlight; box-shadow: none; outline: 2px solid CanvasText; outline-offset: 1px; }
   .setup-track a::after { border: 1px solid CanvasText; }
 }
-@media print { .setup-stepper, .campaign-step-actions { display: none; } }
+@media print { .setup-stepper, .campaign-step-actions, .setup-actions { display: none; } }

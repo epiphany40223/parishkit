@@ -41,6 +41,7 @@ from .schedule_list_components import (
     NEW,
     NOW,
 )
+from .settings_components import PARISH_CLASSIC
 from .test_components import axe_violations
 from .test_dark_scheme import BRIDGED, rgb
 from .test_schedule_list import (
@@ -636,11 +637,12 @@ def test_the_aria_disabled_exclusion_leaves_class_hovers_alone(page, component_o
     """The shared hover rule skips aria-disabled buttons with :where(), so
     it stays as weak as it was before (#1656): the per-class hover looks
     below still beat it, drawn in the classic tokens as the bridge sets
-    them (#2662). The probe stands on a classic page (a setup step), since
-    the calendar (#2772), the ParishSoft refresh schedule editor (#3074) and
-    Parish settings (#3072) are converted."""
+    them (#2662). The probe stands on a classic page, Parish settings' form
+    on admin-base.html (a fixture page that stays classic), since the
+    calendar (#2772), the ParishSoft refresh schedule editor (#3074),
+    Parish settings (#3072) and the setup wizard (#3075) are converted."""
     page.emulate_media(color_scheme="light")
-    page.goto(component_origin + "/setup-parish")
+    page.goto(component_origin + PARISH_CLASSIC)
     # Delete: dark red, not the shared accent hover.
     assert hover_look(
         page, '<button type="button" class="button-danger">Delete</button>'

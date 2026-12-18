@@ -288,7 +288,7 @@ def test_review_page_is_gone_and_finish_follows_the_load(
         # backups step before it cannot open yet and Back passes over it to
         # Check parish data (#2200).
         assert (
-            '<a class="setup-back" data-nav-slot="back" href="/admin/setup/source">'
+            '<a class="setup-back btn" data-nav-slot="back" href="/admin/setup/source">'
             in content
         )
         assert "/admin/setup/preview" not in content

@@ -988,8 +988,8 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 }
 /* ---- themepair: end */
 /* A chosen image's preview (components/file-preview.html; UX conventions,
-   "Image previews", #2279), drawn by classic setup's Parish logos too and,
-   on a converted page, by Parish logos (#3072): a box of fixed height
+   "Image previews", #2279), drawn by Parish logos (#3072) and setup's
+   Parish logos step (#3075): a box of fixed height
    whatever it holds, so choosing, clearing or replacing the file moves
    nothing below it (UI-R-011); the image is scaled to fit, never
    stretched. It holds the image's panels (above), or its empty text: its
@@ -1067,8 +1067,8 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 
 /* A secret field and its Show/Hide (widgets/secret-input.html, SecretInput;
    UX conventions, "Secret fields", #1475), which the setup wizard's
-   classic steps draw too: one row at a field's width. Both words share one
-   grid cell, the unused one invisible, so the button keeps the longer
+   credential steps draw too: one row at a field's width. Both words share
+   one grid cell, the unused one invisible, so the button keeps the longer
    word's width and pressing it moves nothing (UI-R-011). The field's
    hidden name in the button and the status line keep to the row. The row
    is 36rem wide at most, the family's text field width (.page inputs

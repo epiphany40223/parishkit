@@ -107,7 +107,7 @@ def test_every_admin_template_extends_the_gated_base():
     # Admin sign-in refusal.
     for name in ("login.html", "local-sign-in.html", "denied.html"):
         assert pages[name] == CONVERTED_BASE
-    assert pages["setup.html"] == ADMIN_BASE
+    assert pages["setup.html"] == CONVERTED_BASE
 
 
 def test_family_templates_are_not_gated():

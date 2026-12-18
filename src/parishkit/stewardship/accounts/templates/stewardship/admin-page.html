@@ -60,7 +60,11 @@
   line, and help-panel.html outside the shell. Neither is drawn signed
   out.
 
-  Blocks: title, head, heading and heading_attrs (the h1's text and any
+  The initial setup wizard's step pages put their own stepper in that place
+  (the stepper block: setup-wizard.html, #3075), so the two wizards' bars
+  stand alike under the breadcrumbs.
+
+  Blocks: title, head, stepper, heading and heading_attrs (the h1's text and any
   attributes of its own), data_line and data_line_attrs, help_control (the
   place of the page's Help control, on its heading's line), banners,
   content, and help_panel (the help panel, outside the shell).
@@ -111,7 +115,9 @@
           {% if admin_chrome %}{% include 'stewardship/admin-notices.html' %}{% include 'stewardship/admin-session.html' %}{% endif %}
           {% block banners %}{% endblock %}
           {% if not admin_chrome and parish_branding.name %}<p class="brand">{% include 'stewardship/components/parish-brand.html' %}</p>{% endif %}
-          {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' with crumbs_class="breadcrumb" %}{% include 'stewardship/campaign-stepper.html' %}{% include 'stewardship/admin-flow-steps.html' %}{% endif %}
+          {% if admin_chrome %}{% include 'stewardship/admin-breadcrumbs.html' with crumbs_class="breadcrumb" %}{% endif %}
+          {% block stepper %}{% if admin_chrome %}{% include 'stewardship/campaign-stepper.html' %}{% endif %}{% endblock %}
+          {% if admin_chrome %}{% include 'stewardship/admin-flow-steps.html' %}{% endif %}
           <div class="page-header page-header-help">
             <h1{% block heading_attrs %}{% endblock %}>{% block heading %}{% endblock %}</h1>
             <div class="help-slot">{% block help_control %}{% include 'stewardship/help-control.html' %}{% endblock %}</div>

@@ -4,8 +4,7 @@ Real pages, drawn as their views draw them with the fixtures' signed-in
 chrome and the page's Help address the chrome gives it: ``CONVERTED``, Share
 options on admin-page.html, ``CLASSIC``, a page on admin-base.html at
 Parish settings' topic (drawn from a template of its own since Parish
-settings converted, #3072: the classic pages left are the setup wizard's,
-which have no topic yet), and ``REVIEW``, Review one at a time's Member page
+settings converted, #3072), and ``REVIEW``, Review one at a time's Member page
 (review_wizard_components' second page), whose Help opens its topic at a
 section, and ``ERROR``, Users' stale-page refusal (error.html), which keeps
 the failed page's Help. None draws an About panel. ``GREYED`` are a converted and

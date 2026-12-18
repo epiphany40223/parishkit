@@ -309,8 +309,16 @@ class SetupBackupForm(AdminForm):
         # A reserved error line, shown or not, as on the Off-site backups
         # page, so a refused link never moves the controls below (no layout
         # shift). Set after the tip, which only a field with no template of
-        # its own takes.
+        # its own takes. The line keeps room for the longest refusal it can
+        # say (UI-R-011, #3075): each of folder_id_from_url's and the one
+        # clean() gives a missing link, which wrap on a phone.
+        from parishkit.stewardship.backup_drive import FOLDER_LINK_REFUSALS
+
         self.fields["folder_link"].template_name = ERROR_LINE_TEMPLATE
+        self.fields["folder_link"].error_sizes = (
+            *FOLDER_LINK_REFUSALS,
+            BACKUP_FIELD_MISSING["folder_link"],
+        )
         if drive_closed:
             # Drawn unticked as well as unavailable: a disabled box is not
             # sent, so a draft saved on elsewhere would otherwise draw its

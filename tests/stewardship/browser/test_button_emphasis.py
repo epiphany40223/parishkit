@@ -18,6 +18,7 @@ from ..test_button_emphasis_guard import GROUP_CLASSES
 from .automation_components import ACCESS
 from .census_components import PATH as CENSUS
 from .home_overview_components import PATH as HOME
+from .settings_components import PARISH_CLASSIC
 from .system_health_components import PAGE as SYSTEM_HEALTH
 
 pytestmark = pytest.mark.parametrize("browser_engine", ["chromium"], indirect=True)
@@ -98,8 +99,9 @@ def test_the_sweep_finds_what_it_describes(page, component_origin):
     found; a secondary button, a pressed control and a lone form are not.
     The probe's bare buttons take ui-v1.css's accent fill, so a classic page
     carries it (Home is a converted page since #2757, Share options since
-    #2774, Parish settings since #3072)."""
-    page.goto(component_origin + "/setup-parish")
+    #2774, Parish settings since #3072, the setup wizard since #3075, so
+    the classic fixture page stands in)."""
+    page.goto(component_origin + PARISH_CLASSIC)
     page.evaluate(
         """() => document.querySelector("main").insertAdjacentHTML("beforeend",
         '<form id="sweep-a"><button type="button">A</button>'

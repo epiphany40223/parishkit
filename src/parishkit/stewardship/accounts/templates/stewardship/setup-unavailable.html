@@ -1,16 +1,16 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n static %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static %}
 {% comment %}
   A setup step that is not available yet, or a setup page refused. It is a
   prerequisite's warning (UX conventions, "Prerequisite gates"; it stands
   apart from the refusal levels, #3100): the family's warning notice with
-  the warning icon, so its word, shape and colour agree (UI-R-022);
-  classic-bridge.css draws it in this classic body as on a converted page.
+  the warning icon, so its word, shape and colour agree (UI-R-022).
 {% endcomment %}
 {% block title %}{% translate "Setup step not available" %} — {% translate "Initial setup" %}{% endblock %}
-{% block head %}{% include 'stewardship/setup-head.html' %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-setup.css' %}">{% endblock %}
+{% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
+{% block heading %}{% if blocked %}{% blocktranslate trimmed with step=blocked.label %}“{{ step }}” is not available yet{% endblocktranslate %}{% else %}{% translate "This setup page is not available" %}{% endif %}{% endblock %}
 {% block content %}
-{% include 'stewardship/setup-wizard.html' %}
-<h1>{% if blocked %}{% blocktranslate trimmed with step=blocked.label %}“{{ step }}” is not available yet{% endblocktranslate %}{% else %}{% translate "This setup page is not available" %}{% endif %}</h1>
+<div class="setup-page">
 <div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body">
 {% comment %}A refusal that explains itself (a step saved by an earlier release, say) comes first; otherwise a blocked step names what it waits for.{% endcomment %}{% if blocked.state == 'blocked' and not refusal %}<p>{{ blocked.status }}</p>
 <p><a href="{{ blocked.fix_url }}">{% blocktranslate trimmed with step=blocked.fix_label %}Go to “{{ step }}”{% endblocktranslate %}</a></p>
@@ -20,5 +20,6 @@
 {% if wizard.resume %}<p><a href="{{ wizard.resume.href }}">{% blocktranslate trimmed with step=wizard.resume.label %}Go to the next step that needs work: “{{ step }}”{% endblocktranslate %}</a></p>{% endif %}
 {% endif %}
 </div></div>
-<p><a href="{% url 'admin:setup' %}">{% translate "Setup overview" %}</a></p>
+<p class="setup-way"><a href="{% url 'admin:setup' %}">{% translate "Setup overview" %}</a></p>
+</div>
 {% endblock %}

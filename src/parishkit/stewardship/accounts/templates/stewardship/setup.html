@@ -1,22 +1,23 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Initial setup" %}{% endblock %}
-{% block head %}{% include 'stewardship/setup-head.html' %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-setup.css' %}">{% endblock %}
+{% block stepper %}{% include 'stewardship/setup-wizard.html' with stepper_open=True %}{% endblock %}
+{% block heading %}{% translate "Initial setup" %}{% endblock %}
 {% block content %}
-{% include 'stewardship/setup-wizard.html' with stepper_open=True %}
-<h1>{% translate "Initial setup" %}</h1>
 {% if not expired %}{% aboutpage "setup" %}{% if draft %}{% if wizard %}<p>{% translate "Use Continue to go to the next step that still needs work, or return to any completed step from the list above." %}</p>
 <p>{% translate "The Administrator you signed in as keeps access. Other sign-in rules take effect only when setup completes." %}</p>{% endif %}
 <p>{% translate "Provider credentials, source loading, delivery checks and the final readiness confirmation must also complete before this system can be configured." %}</p>
 {% else %}<p>{% translate "This wizard collects everything the system needs before it can run: connections to ParishSoft, Google Workspace and (optionally) Slack, the parish profile, and who may sign in. You create the campaign after setup finishes. Each step explains its fields." %}</p>{% endif %}
 <p>{% translate "Closing the browser stops the data-load progress page from counting as activity; the inactivity and sign-in time limits still apply." %}</p>{% endaboutpage %}{% endif %}
-<p class="notice">{% translate "Testing mode. Settings saved here are temporary and are not active configuration. No campaign is open to parishioners." %}</p>
+<div class="setup-page">
+<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing mode. Settings saved here are temporary and are not active configuration. No campaign is open to parishioners." %}</span></p>
 {% if expired %}
 <h2>{% translate "This setup attempt has ended" %}</h2>
-<p class="notice">{% translate "Your temporary settings have been cleared. Sign out and sign in again to start a new setup attempt." %}</p>
+<p class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "Your temporary settings have been cleared. Sign out and sign in again to start a new setup attempt." %}</span></p>
 {% elif draft %}
 {% if wizard %}
 <p>{% blocktranslate trimmed with done=wizard.completed total=wizard.total %}You have completed {{ done }} of {{ total }} setup steps.{% endblocktranslate %}</p>
-{% if wizard.resume %}<div class="setup-actions"><a class="setup-continue" data-nav-slot="next" href="{{ wizard.resume.href }}">{% translate "Continue setup" %}<span class="setup-sr-only">: {{ wizard.resume.label }}</span></a></div>{% endif %}
+{% if wizard.resume %}<div class="setup-actions"><a class="setup-continue btn btn-primary" data-nav-slot="next" href="{{ wizard.resume.href }}">{% translate "Continue setup" %}<span class="setup-sr-only">: {{ wizard.resume.label }}</span></a></div>{% endif %}
 {% endif %}
 {% if draft.status.state == 'frozen' %}
 <p><a href="{% url 'admin:setup_finishing' %}">{% translate "Check progress or cancel initial setup" %}</a></p>
@@ -24,7 +25,7 @@
 <form method="post" class="panel">{% csrf_token %}
 <input type="hidden" name="action" value="cancel"><input type="hidden" name="attempt" value="{{ draft.status.attempt_id }}">
 {% comment %}Cancelling cannot be taken back, so this is the family's irreversible caution (UI-R-024; Administrator, 2026-12-11, #3050).{% endcomment %}{% translate "Cancel permanently ends this attempt and clears its temporary settings. A new login is required to restart." as cancel_caution %}{% include "parishkit/irreversible-caution.html" with caution=cancel_caution %}
-{% comment %}Cancel permanently ends the attempt, so it is drawn red (UX conventions, Button emphasis, #1713).{% endcomment %}{% button type="submit" class="button-danger" %}{% translate "Cancel setup and clear temporary settings" %}{% endbutton %}
+{% comment %}Cancel permanently ends the attempt, so it is drawn red (UX conventions, Button emphasis, #1713). Its words wrap inside it on a phone (btn-wrap), never past the column.{% endcomment %}{% button type="submit" class="button-danger btn-wrap" %}{% translate "Cancel setup and clear temporary settings" %}{% endbutton %}
 </form>
 {% endif %}
 {% else %}
@@ -42,4 +43,5 @@
 <form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}
 {% if draft and not expired %}<p>{% translate "Signing out cancels this setup attempt and clears its temporary settings." %}</p>{% endif %}
 {% comment %}Sign out sits beside Start setup or Cancel setup, so it is secondary (UX conventions, Button emphasis, #1713).{% endcomment %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
+</div>
 {% endblock %}

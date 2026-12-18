@@ -1,15 +1,16 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n stewardship %}
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
 {% block title %}{% translate "Finish setup" %} — {% translate "Initial setup" %}{% endblock %}
-{% block head %}{% include 'stewardship/setup-head.html' %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-stepper.css' %}"><link rel="stylesheet" href="{% static 'stewardship/stewardship-setup.css' %}">{% endblock %}
+{% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
+{% block heading %}{% translate "Finish setup" %}{% endblock %}
 {% block content %}
-{% include 'stewardship/setup-wizard.html' %}
-<h1>{% translate "Finish setup" %}</h1>
 {% aboutpage "setup-confirmation" %}<p>{% translate "Confirm to make these settings the system's configuration. The system stays in Testing mode afterwards, so no Family receives anything until you later choose to go live. Finishing first checks that everything is ready, including accepted tests of these exact settings." %}</p>
 <p>{% translate "Confirming locks in these settings. The system then saves your keys, loads the parish data from ParishSoft, and finishes setup. This usually takes a few minutes." %}</p>
 <p>{% translate "Keep this original login available. Its idle and absolute time limits still apply. You can cancel until setup completes, but cannot edit frozen settings or resume them under a different login." %}</p>
 <p>{% translate "The worker and mail services pick up the saved keys by themselves. Only if that takes longer than expected does the progress page ask for whoever manages the server; their steps are in the operator guide, and this site cannot restart containers itself." %}</p>{% endaboutpage %}
-<p class="notice">{% translate "The system will remain in Testing mode. This does not activate a live campaign or send invitations to Families." %}</p>
-<p class="notice">{% translate "After you confirm, these settings are locked, and only this sign-in can continue or cancel setup, so stay signed in until setup finishes." %}</p>
+<div class="setup-page">
+<p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "The system will remain in Testing mode. This does not activate a live campaign or send invitations to Families." %}</span></p>
+<p class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "After you confirm, these settings are locked, and only this sign-in can continue or cancel setup, so stay signed in until setup finishes." %}</span></p>
 {% if readiness_problem %}
 <p role="status" id="setup-readiness">{{ readiness_problem }}</p>
 <p><a href="{% url 'admin:setup_mail' %}">{% translate "Send and check the required email test" %}</a></p>
@@ -19,4 +20,5 @@
 {{ form.as_div }}
 {% translate "Check readiness and finish setup" as submit %}{% if readiness_problem %}{% include 'stewardship/setup-navigation.html' with disabled_reason="setup-readiness" %}{% else %}{% include 'stewardship/setup-navigation.html' %}{% endif %}
 </form>
+</div>
 {% endblock %}

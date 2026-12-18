@@ -27,6 +27,7 @@ from ..test_stewardship_accent import COLORS as FAMILY_COLORS
 from .artwork_components import PAGE as ARTWORK
 from .comparison_components import PAGE as COMPARISON
 from .keyboard import tab_to_next, tab_to_previous
+from .settings_components import PARISH_CLASSIC
 from .system_health_components import PAGE as SYSTEM_HEALTH
 from .test_editor_mode import basic_from_saved, toggle
 from .timeline_components import ADMIN as TIMELINE
@@ -274,10 +275,12 @@ def printed_light(page):
     ) == "light" and page_colour(page) == rgb(BRIDGED["page"])
 
 
-@pytest.mark.parametrize("path", ["/home", "/setup-check-failed"])
+@pytest.mark.parametrize("path", ["/home", PARISH_CLASSIC])
 def test_printed_admin_page_stays_light(page, component_origin, path):
     """The dark scheme is for screens; a printed Admin page is light, on
-    the converted base (Home, #2757) and the classic one alike."""
+    the converted base (Home, #2757) and the classic one alike (Parish
+    settings' form on admin-base.html, a fixture page, since the setup
+    wizard's steps converted, #3075)."""
     page.emulate_media(color_scheme="dark", media="print")
     page.goto(component_origin + path)
     visible(page.locator("main"))
@@ -429,7 +432,8 @@ def test_saved_dark_leaves_family_pages_and_print_light(page, component_origin):
     visible(page.locator("main"))
     assert page_colour(page) == rgb(FAMILY_COLORS["light"]["surface-subtle"])
     page.emulate_media(color_scheme="light", media="print")
-    for path in ("/home", "/setup-check-failed"):
+    # A converted page and a classic one (a fixture page on admin-base.html).
+    for path in ("/home", PARISH_CLASSIC):
         page.goto(component_origin + path)
         visible(page.locator("main"))
         assert page.evaluate("document.documentElement.dataset.theme") == "dark"
