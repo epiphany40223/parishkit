@@ -1,26 +1,44 @@
-{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}{% load i18n stewardship %}
+{% extends admin|yesno:'stewardship/admin-page.html,stewardship/base.html' %}{% load i18n static stewardship %}
 {% comment %}
   Browser rendering of a typed error response. Every message is a closed,
   server-owned string; nothing submitted or raised is ever shown here.
-  Admin errors (admin is true) extend the JavaScript-gated Admin base
-  (#565); any other address outside /family/ (which has
-  family-error.html, #3083) extends the ungated base. An ended Admin session's
-  page has no back or home link (home is empty): only signing in helps.
-  On an Admin page the failed page's Help control follows the h1 (#3196):
-  its topic still explains the page the person tried to reach.
+  Admin errors (admin is true) are a converted page on the JavaScript-gated
+  admin-page.html (#565; #3076, A10 of #2420); any other address outside
+  /family/ (which has family-error.html, #3083) extends the ungated base,
+  in the classic look, unchanged. An ended Admin session's page has no back
+  or home link (home is empty): only signing in helps.
+  The Admin half is the sign-in pages' layout (stewardship-sign-in.css,
+  linked only on that half): one centred card when there is no menu (no
+  one signed in, or the outage fallback drawn without the request), and
+  the ordinary page column beside the menu for a signed-in person. Signed
+  out, the card carries the parish's logo and name once setup has saved a
+  parish, as the sign-in card does (admin-page.html). Its content is
+  .error-page, not a sign-in refusal's .sign-in-page, so an Export button
+  answered by this page still says its notice (ui-v1.js exportRefusal). Its
+  heading is the base's, and the failed page's Help control is the base's
+  help slot (#3196): its topic still explains the page the person tried to
+  reach.
   The messages are one notice at the level the status gives it (#3100):
-  an Admin page's is the family notice (components/refusal-notice.html,
-  which classic-bridge.css draws in its classic body); the ungated base
-  loads only ui-v1.css, so there it is the classic notice at the same
-  level and role.
+  an Admin page's is the family notice (components/refusal-notice.html;
+  UI-R-025, UI-R-022); the ungated base loads only ui-v1.css, so there it
+  is the classic notice at the same level and role.
+  Each block draws only from the error page's own closed context, so the
+  page still renders when the chrome's data cannot be read.
 {% endcomment %}
 {% block title %}{{ title }}{% endblock %}
-{% block content %}<section class="flow panel">
-  <h1>{{ title }}</h1>{% include "stewardship/help-control.html" %}
-  {% if admin %}{% include 'stewardship/components/refusal-notice.html' with sentences=error_messages %}
-  {% else %}{% with level=status|refusal_level %}<div class="notice{% if not level.temporary %} notice-error{% endif %}" role="{{ level.role }}"><ul>{% for message in error_messages %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endwith %}{% endif %}
+{% block head %}{% if admin %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% endif %}{% endblock %}
+{% block heading %}{{ title }}{% endblock %}
+{% block content %}{% if admin %}<div class="error-page">
+  {% include 'stewardship/components/refusal-notice.html' with sentences=error_messages %}
   <p>{{ guidance }}</p>
   {% if fix_link %}<p><a href="{{ fix_link }}">{{ fix_label }}</a></p>{% endif %}
   {% if sign_in %}<p><a href="{{ sign_in }}">{% translate "Sign in again" %}</a></p>{% endif %}
   {% if back or home %}<p class="actions">{% if back %}<a href="{{ back }}">{% translate "Return to the previous page" %}</a>{% endif %}{% if home %}<a href="{{ home }}">{{ home_label }}</a>{% endif %}</p>{% endif %}
-</section>{% endblock %}
+</div>{% else %}<section class="flow panel">
+  <h1>{{ title }}</h1>{% include "stewardship/help-control.html" %}
+  {% with level=status|refusal_level %}<div class="notice{% if not level.temporary %} notice-error{% endif %}" role="{{ level.role }}"><ul>{% for message in error_messages %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endwith %}
+  <p>{{ guidance }}</p>
+  {% if fix_link %}<p><a href="{{ fix_link }}">{{ fix_label }}</a></p>{% endif %}
+  {% if sign_in %}<p><a href="{{ sign_in }}">{% translate "Sign in again" %}</a></p>{% endif %}
+  {% if back or home %}<p class="actions">{% if back %}<a href="{{ back }}">{% translate "Return to the previous page" %}</a>{% endif %}{% if home %}<a href="{{ home }}">{{ home_label }}</a>{% endif %}</p>{% endif %}
+</section>{% endif %}{% endblock %}

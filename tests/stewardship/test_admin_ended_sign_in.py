@@ -17,6 +17,8 @@ from parishkit.stewardship.web.error_pages import (
 
 PAGE = {"HTTP_ACCEPT": "text/html,*/*;q=0.8", "HTTP_SEC_FETCH_MODE": "navigate"}
 SCRIPT = {"HTTP_ACCEPT": "application/json", "HTTP_SEC_FETCH_MODE": "cors"}
+# The Admin error page's own content, up to the site footer (#3076).
+CONTENT = re.compile(r'<div class="error-page">.*?<div class="page-foot">', re.S)
 NOTICE = (
     "You were signed out, for example after an hour without activity or after "
     "signing out in another tab. Sign in to continue."
@@ -98,13 +100,12 @@ def test_scripts_and_in_place_requests_keep_the_typed_refusal(method):
 
 
 def _section(response):
-    """The error page's own content.
+    """The error page's own content, up to the site footer (#3076).
 
     The Admin base also carries a hidden session-ended dialog with its own
     sign-in button.
     """
-    body = response.content.decode()
-    return re.search(r'<section class="flow panel">.*?</section>', body, re.S)[0]
+    return CONTENT.search(response.content.decode())[0]
 
 
 def test_a_form_post_shows_one_sign_in_link_and_no_dead_ends():

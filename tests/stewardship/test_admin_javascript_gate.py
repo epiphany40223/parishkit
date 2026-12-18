@@ -34,9 +34,10 @@ ADMIN_BASE = "{% extends 'stewardship/admin-base.html' %}"
 CONVERTED_BASE = "{% extends 'stewardship/admin-page.html' %}"
 # The converted Family and public pages' base (#2633): no gate, no script.
 CONVERTED_FAMILY_BASE = "{% extends 'stewardship/family-base.html' %}"
-# Pages rendered by both portals pick their base from the server's admin flag.
+# Pages rendered by both portals pick their base from the server's admin flag:
+# the converted Admin base (#3076) or the ungated Family one.
 SHARED_BASE = (
-    "{% extends admin|yesno:'stewardship/admin-base.html,stewardship/base.html' %}"
+    "{% extends admin|yesno:'stewardship/admin-page.html,stewardship/base.html' %}"
 )
 # Family and public pages: never gated, parishioners may have no JavaScript.
 # Each with its base: the Family form converted in #2648 (F2).

@@ -46,8 +46,9 @@ PAGES = {
     "/refusal-census-400": ("Census changes unavailable", "danger", True),
     "/refusal-pledges-503": ("Pledges unavailable", "warning", True),
     "/refusal-information-bound": ("Information request unavailable", "danger", True),
-    "/refusal-admin-503": ("Temporarily unavailable", "warning", True),
-    "/refusal-admin-400": ("Check your entries", "danger", True),
+    # The Admin error and availability pages, converted since #3076.
+    "/refusal-admin-503": ("Temporarily unavailable", "warning", False),
+    "/refusal-admin-400": ("Check your entries", "danger", False),
     "/refusal-financial-503": ("Financial stewardship unavailable", "warning", False),
     "/refusal-financial-400": ("Financial stewardship unavailable", "danger", False),
     "/refusal-comparison-409": (
@@ -59,7 +60,7 @@ PAGES = {
     "/refusal-availability-maintenance": (
         "The site is being restored",
         "warning",
-        True,
+        False,
     ),
     # Outside the mapping: a prerequisite's warning, drawn the same way.
     "/refusal-setup-unavailable": ("This setup page is not available", "warning", True),
@@ -126,7 +127,7 @@ def components(context, admin):
             ),
             503,
         ),
-        # Bare, as the classic error pages above: no page-wide notices.
+        # Bare, as the error pages above: no page-wide notices.
         "/refusal-setup-unavailable": render_to_string(
             "stewardship/setup-unavailable.html",
             {"message": "Setup is temporarily unavailable. Try again in a moment."},

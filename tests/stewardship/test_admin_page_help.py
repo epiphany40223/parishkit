@@ -181,8 +181,8 @@ def test_only_the_help_panel_carries_data_help_topic():
     assert panel.count("data-help-topic") == 1
 
 
-# A classic page: one on admin-base.html, in any form, the dynamic
-# extends of error.html and availability.html included.
+# A classic page: one on admin-base.html, in any form, a dynamic extends
+# (as error.html's and availability.html's were until #3076) included.
 CLASSIC_BASE = re.compile(r"\A{% extends [^%]*'stewardship/admin-base\.html")
 HELP_CONTROL = '</h1>{% include "stewardship/help-control.html" %}'
 
@@ -194,7 +194,9 @@ def test_the_classic_pages_are_found_in_every_form_of_extends():
         for name in ADMIN_TEMPLATES
         if CLASSIC_BASE.match((TEMPLATES / name).read_text(encoding="utf-8"))
     ]
-    assert {"error.html", "availability.html", "parish-settings.html"} <= set(classic)
+    assert "parish-settings.html" in classic
+    # Converted, whichever base their dynamic extends picks (#3076).
+    assert not {"error.html", "availability.html"} & set(classic)
     # Any template naming the classic base in an extends, anywhere.
     extending = [
         name
@@ -322,7 +324,7 @@ def test_a_page_that_draws_no_control_gets_no_panel(base, content):
 
 def drawn_error(name, admin_chrome, **context):
     """``name`` (error.html or availability.html) as an Admin's refusal draws
-    it, on the classic base its dynamic extends picks."""
+    it, on the converted base its dynamic extends picks (#3076)."""
     return get_template(f"stewardship/{name}").render(
         {"admin": True, "admin_chrome": admin_chrome} | context
     )
@@ -339,15 +341,15 @@ def drawn_error(name, admin_chrome, **context):
 )
 def test_an_admin_error_page_draws_one_control_and_one_panel(name, context):
     """A refusal on an Admin page keeps the failed page's Help (#3196): the
-    control after its h1 and the panel, once each, to the shared contract;
-    with no topic, neither."""
+    control in its heading's help slot and the panel, once each, to the
+    shared contract; with no topic, neither."""
     html = drawn_error(name, chrome(), **context)
     assert help_panel.contract_problems(html) == []
     assert html.count("data-help-toggle") == 1
     assert html.count("data-help-panel") == 1
     assert html.count("/static/parishkit/help.js") == 1
-    body = html.split('<div class="classic-body">', 1)[1]
-    assert "data-help-toggle" in body.split("</h1>", 1)[1][:600]
+    slot = html.split('<div class="help-slot">', 1)[1].split("</div>", 1)[0]
+    assert "data-help-toggle" in slot
     html = drawn_error(name, chrome(None), **context)
     for marker in ("data-help-toggle", "data-help-panel", "parishkit/help."):
         assert marker not in html

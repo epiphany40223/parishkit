@@ -105,8 +105,6 @@ def test_each_refusal_is_one_notice_at_its_level(
     [
         ("/refusal-census-503", "/refusal-financial-503"),
         ("/refusal-census-400", "/refusal-financial-400"),
-        ("/refusal-admin-503", "/refusal-financial-503"),
-        ("/refusal-availability-maintenance", "/refusal-financial-503"),
         ("/refusal-setup-unavailable", "/refusal-financial-503"),
     ],
 )

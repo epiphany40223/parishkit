@@ -19,6 +19,7 @@ from unicodedata import normalize
 import pytest
 from django.urls import reverse
 
+from . import admin_error_components as admin_errors
 from .comparison_components import PAGE as COMPARISON
 from .live_status_components import (
     EXPORT,
@@ -371,6 +372,41 @@ def test_a_sign_in_refusal_is_not_the_exports_reason(
     button.click()
     expect(page.locator("#financial-export-status")).to_have_text(said)
     assert button.get_attribute("aria-disabled") is None
+
+
+@pytest.mark.parametrize(
+    ("path", "said"),
+    [
+        (
+            admin_errors.UNAVAILABLE,
+            "This information is temporarily unavailable. Retry later.",
+        ),
+        (
+            admin_errors.RESTORING_SIGNED_IN,
+            "The parish must finish its maintenance review before normal "
+            "access resumes.",
+        ),
+    ],
+)
+def test_an_admin_error_page_is_the_exports_reason(page, component_origin, path, said):
+    """The Admin error page (the browser-error middleware's 503) and the
+    portal's page during a restore review (the access gate's 503, which a
+    signed-in person sees with the menu) answer an export. On the
+    converted base (#3076) their content is .error-page, not a sign-in
+    refusal's .sign-in-page, so the line still says the page's own notice,
+    as it did on the classic base."""
+    from playwright.sync_api import expect
+
+    page.goto(component_origin + "/financial-report")
+    button = _button(page, "Export complete results", "Export XLSX")
+    visible(button)
+    refusal = page.request.get(component_origin + path).text()
+    assert 'class="error-page"' in refusal
+    _answer_export(
+        page, component_origin, _action(button), queued=True, status=503, body=refusal
+    )
+    button.click()
+    expect(page.locator("#financial-export-status")).to_have_text(said)
 
 
 @pytest.mark.parametrize("address", [STATUS, DOWNLOAD])

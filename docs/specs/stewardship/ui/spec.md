@@ -83,6 +83,19 @@ decides by a page's base template:
   - The words, the forms and where they post are the
     [admin portal's](../admin-portal/spec.md#login-and-denial-behavior) and
     [Open form's](../reports/spec.md#open-form), as before.
+  - The Admin error page and the portal's availability page (not
+    configured yet, or a restore being reviewed) are laid out the same
+    way: the card when there is no menu to draw, and otherwise the menu
+    and the ordinary page column. There is no menu with no one signed in
+    (on the error page; the availability page answers only a signed-in
+    person), before setup (no configuration exists yet, so the
+    availability page is always the card), or when the menu's data cannot
+    be read (the error page's fallback). On the card, once setup has saved
+    a parish, the parish's logo and name stand above the heading, as on
+    the sign-in card. Their refusal is one notice at its refusal level;
+    their words, links and Sign out are as before. Outside the Admin
+    portal both pages stay classic, as before; a failed page load on a
+    Family address is a [Family error page](#family-error-pages).
 - **The Campaign setup stepper on a converted page.** A converted
   Campaign setup step draws the same stepper and action row as a classic
   one, from the same templates, which keep their markup for the classic

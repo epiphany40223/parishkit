@@ -491,7 +491,14 @@ def test_converted_pages_are_scanned_from_their_content_block():
     # converted it; the Family and public pages (#2633) stand on
     # family-base.html and have their own help rules.
     admin = {name for name in CONVERTED if read(name).startswith(CONVERTED_BASE)}
-    assert set(CONVERTED) - admin <= FAMILY_PAGES | {"family-assist-refused.html"}
+    # The pages both portals draw (#3076): their Admin half is converted,
+    # and their Family half's own <h1> still ends the heading the scans
+    # read from.
+    shared = {"error.html", "availability.html"}
+    assert all(page_heading_end(read(name)) == "</h1>" for name in shared)
+    assert set(CONVERTED) - admin <= (
+        FAMILY_PAGES | {"family-assist-refused.html"} | shared
+    )
     assert admin <= set(converted)
     assert all(read(name).startswith(CONVERTED_BASE) for name in converted)
     assert ABOUT_OPENS_CONTENT.search(

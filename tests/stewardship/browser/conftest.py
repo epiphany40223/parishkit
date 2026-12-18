@@ -96,6 +96,7 @@ from ..campaign_factory import campaign, financial, schedule
 from ..content_factory import content
 from ..schedule_rows import data_for
 from ..setup_samples import wizard as final_wizard
+from .admin_error_components import components as admin_error_components
 from .artwork_components import POSTS as ARTWORK_POSTS
 from .artwork_components import components as artwork_components
 from .automation_components import POSTS as AUTOMATION_POSTS
@@ -2404,6 +2405,7 @@ def component_responses():
     responses.update(automation_components(context, admin))
     responses.update(signed_in_components(context, admin))
     responses.update(sign_in_components(context, admin))
+    responses.update(admin_error_components(context, admin))
     responses.update(help_components(context, admin))
     responses.update(page_help_components(context, admin))
     responses.update(stepper_components(context, admin))
