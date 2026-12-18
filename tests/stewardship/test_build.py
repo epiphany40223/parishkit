@@ -1710,6 +1710,7 @@ CI_HOST_MODULES = {
     "parishkit.stewardship.quality_browser",
     "parishkit.stewardship.quality_browser_hints",
     "parishkit.stewardship.quality_ci",
+    "parishkit.stewardship.quality_database_hints",
     "parishkit.stewardship.quality_pytest",
 }
 # CI-host tools that still import in the image, because they reach a

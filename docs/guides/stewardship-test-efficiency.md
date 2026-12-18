@@ -2365,42 +2365,45 @@ kinds of hint were
 refitted. Hints only move tests between partitions and parts; every test
 still runs in exactly one of them.
 
-To measure again, take every `stewardship-postgresql-shard` job log of a few
-full database runs (`gh api --allow-escape-sequences
-repos/OWNER/REPO/actions/jobs/ID/logs`); the database hints need runs with
-the present test costs, the baseline's can use more.
+To measure again, pick three or four recent full runs whose
+`stewardship-postgresql-shard` jobs all succeeded, with the present test
+costs (a run whose failed jobs were re-run and then passed counts: the tool
+reads only its latest attempt), and run
+`python -m parishkit.stewardship.quality_database_hints RUN_ID ...`
+([#3400](https://github.com/epiphany40223/parishkit/issues/3400); add
+`--cache DIR` to keep the logs for a rerun). Run it from the checkout, with a
+`gh` that has `--allow-escape-sequences`. It fetches the shard logs with
+`gh`, divides out each runner's speed (its factor is the median, over its
+tests or files, of each one's seconds against its own median), and applies
+the rule of #2739 (off by more than about 30% or 15 s):
 
-- **Database tests.** Each test's `CI_PROGRESS ... END ... elapsed=`
-  seconds, leaving out each partition's first test (it pays the schema).
-  Divide each job's seconds by its runner's factor, the median over its tests
-  of their seconds against their median, and take each test's median. Then,
-  by #2739's rule (off by more than about 30% or 15 s): refit
-  `SLOW_TEST_SECONDS` and `CASE_SECONDS` to their tests' mean, rounded up;
-  add a function of 15 s or more that is off its present weight; give
-  `MODULE_SECONDS` the mean, rounded, of each module whose other tests are
-  off by 30 s and 30% in all (less its share of a `SNAPSHOT_AFFINITY`
-  group's build); and set `DEFAULT_SECONDS` to the mean of the tests left.
-  When the estimates' total moves, scale `SELECTED_PARTITION_SECONDS` by
-  the same ratio, so a small selection keeps its jobs (a large one can
-  move by one, as its estimate moves nearer its real seconds).
-- **Baseline.** Each file's seconds from its part's progress lines, as
-  described above, with each carrier's factor divided out, and each case's
-  setup, call and teardown from the parts' slowest-20 lists. Refit
-  `BASELINE_CASE_SECONDS` (adding cases of 15 s or more in files without a
-  rate) and `BASELINE_FILE_CASE_SECONDS` (adding files off by 15 s or more),
-  refit a `BASELINE_AFFINITY` setup that is off, and set
-  `BASELINE_DEFAULT_SECONDS` to the average of the remaining cases.
+- **Database tests**, from each test's `CI_PROGRESS ... END ... elapsed=`
+  seconds less each partition's first test (it pays the schema):
+  `SLOW_TEST_SECONDS` and `CASE_SECONDS` at their tests' mean, rounded up,
+  plus any function of 15 s or more off its present weight;
+  `MODULE_SECONDS` for each module whose other tests are off by 30 s and
+  30% in all (less its share of a `SNAPSHOT_AFFINITY` group's build); and
+  `DEFAULT_SECONDS` at the mean of the tests left.
+- **Baseline**, from each file's seconds on its part's progress lines and
+  each case's setup, call and teardown in the parts' slowest-20 lists:
+  `BASELINE_CASE_SECONDS` (plus cases of 15 s or more in files without a
+  rate), `BASELINE_FILE_CASE_SECONDS` (plus files off by 15 s or more), a
+  `BASELINE_AFFINITY` setup that is off, and `BASELINE_DEFAULT_SECONDS` at
+  the remaining cases' average. A `BASELINE_AFFINITY` group's files keep
+  their rates, so its proposed setup also takes their error against those
+  rates: it is not the setup's own cost.
 
-Then replay: split the present collection (`quality_ci.baseline_collection`
-and `database_collection`, in the container that CI's collection matches) with
-the old and the new hints, and add up each partition's and part's measured
-seconds. Fit on all but one run and replay on the one left out, for each run,
-so that the replay does not only flatter the fit.
-
-The fit and replay of #3334 were done by throwaway scripts that follow
-these steps; unlike the browser hints (`quality_browser_hints`), there is no
-reusable tool for them yet. One is tracked in
-[#3400](https://github.com/epiphany40223/parishkit/issues/3400).
+It prints the changes as diff lines, never editing a file, then each job's
+replayed seconds with the present and the proposed hints, and the slowest
+job when fitted on all runs but one and replayed on the one left out, so
+that the replay does not only flatter the fit. Apply the changes only when
+that check improves. Hinted baseline cases that no slowest-20 list names
+are printed as candidates for removal (a case that became fast keeps its
+old hint otherwise). It replays on the tests the logs name, with stand-in
+names for the baseline cases outside the slowest lists. When the estimates'
+total moves, scale `SELECTED_PARTITION_SECONDS` by the ratio it prints, so
+a small selection keeps its jobs (a large one can move by one, as its
+estimate moves nearer its real seconds).
 
 The refit of #3334 took the database hints from the four full database runs
 after #3374
