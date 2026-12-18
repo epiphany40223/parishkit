@@ -110,6 +110,12 @@ CONVERTED_GROUPS = {
         "pledges-to-enter.html",
         "information.html",
         "limitations-report.html",
+        # Their four refusal pages, with the last Parish data pages (#3072,
+        # A6 slice 4).
+        "census-changes-error.html",
+        "pledges-error.html",
+        "limitations-report-error.html",
+        "information-error.html",
     ),
     # A4: Home (#2757).
     "home": ("home.html",),
@@ -149,6 +155,11 @@ CONVERTED_GROUPS = {
         "report-export.html",
         "report-export-error.html",
         "report-export-gone.html",
+        # A6 slice 4 (#3072): a latest-data export's page, and Past
+        # campaigns, a Parish data page whose files Campaign comparison
+        # reads.
+        "report-exact.html",
+        "past-campaigns.html",
     ),
     # A9: the initial setup wizard; slice 1, Finishing setup, the one page
     # with no step bar (#3075).

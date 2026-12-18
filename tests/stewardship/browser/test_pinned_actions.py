@@ -15,6 +15,7 @@ from PIL import Image
 
 from .family_test_components import CHOSEN, CHOSEN_ONE
 from .keyboard import tab_to_next, tab_to_previous
+from .past_campaign_components import CLASSIC
 from .test_family_test_in_place import answer_checks
 from .waits import (
     eventually,
@@ -213,19 +214,23 @@ def test_one_wider_row_unpins_the_table(page, component_origin, change):
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
-@pytest.mark.parametrize("path", ["/campaign-stepper-schedules", "/past-campaigns"])
+@pytest.mark.parametrize("path", ["/campaign-stepper-schedules", CLASSIC])
 def test_the_pinned_cell_wears_its_rows_colour(page, component_origin, path, scheme):
     """What scrolls under the column never shows through: each pinned cell is
     solid, in its row's own colour, plain, ticked or under the pointer, and
     in its heading row's. On a converted page the cells are coloured, on a
-    classic one the row; in forced colours both are the system's."""
+    classic one (Past campaigns' table on the classic base, since the page
+    converted, #3072) the row; in forced colours both are the system's."""
     page.emulate_media(color_scheme=scheme)
     box = open_table(page, component_origin, path, 320)
     scroll_to(page, box, 40)
+    # Pinned, with columns still under it after 40 px.
+    found = box.evaluate(MEASURE)
+    assert found["pinned"] and found["over"] > 41
     row = box.locator("tbody > tr:has(.table-actions .btn)").first
     plain = row_colours(row)
     assert row_colours(box.locator("thead > tr")) != plain
-    if path == "/past-campaigns":
+    if path == CLASSIC:
         row.locator(".table-actions").hover()
         assert row_colours(row) != plain
     else:

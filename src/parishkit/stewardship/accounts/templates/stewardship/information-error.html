@@ -1,9 +1,9 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}{# The refusal is one family notice at its status's level (#3100). #}
+{% extends 'stewardship/admin-page.html' %}{% load i18n %}{# A converted page (#3072, A6 of #2420): its heading on the base's heading line and its Help control in the base's help slot; the refusal, whichever it is, in one family notice at its status's level (#3100): an outage (503) is a warning. Drawn without the request, as the view draws it, in the shared refusal column (.refusal-page, stewardship-parts.css), which spaces the notice and the ways back. #}
 {% block title %}{% translate "Information request unavailable" %}{% endblock %}
+{% block heading %}{% translate "Information request unavailable" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Information request unavailable" %}</h1>{% include "stewardship/help-control.html" %}
-{% if bound %}{% include 'stewardship/components/refusal-notice.html' with bound=True %}
+<div class="refusal-page">{% if bound %}{% include 'stewardship/components/refusal-notice.html' with bound=True %}
 {% else %}{% if status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% else %}{% translate "Check the filters and the choice you made. Undoing Handled, for example, needs a note saying why. Nothing was recorded." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}{% endif %}
 {% if item_id %}<p><a href="{% url 'admin:information_item' item_id %}">{% translate "Reload this item" %}</a></p>{% endif %}
-<p><a href="{% url 'admin:information_queue' %}">{% translate "Return to Additional information" %}</a></p>
+<p><a href="{% url 'admin:information_queue' %}">{% translate "Return to Additional information" %}</a></p></div>
 {% endblock %}

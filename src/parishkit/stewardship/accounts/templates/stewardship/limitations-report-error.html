@@ -1,7 +1,7 @@
-{% extends 'stewardship/admin-base.html' %}{% load i18n %}{# The refusal is one family notice at its status's level (#3100). #}
+{% extends 'stewardship/admin-page.html' %}{% load i18n %}{# A converted page (#3072, A6 of #2420): its heading on the base's heading line and its Help control in the base's help slot; the refusal, whichever it is, in one family notice at its status's level (#3100): an outage (503) is a warning. Drawn without the request, as the view draws it, in the shared refusal column (.refusal-page, stewardship-parts.css), which spaces the notice and the way back. #}
 {% block title %}{% translate "Limitations unavailable" %}{% endblock %}
+{% block heading %}{% translate "Limitations unavailable" %}{% endblock %}
 {% block content %}
-<h1>{% translate "Limitations unavailable" %}</h1>{% include "stewardship/help-control.html" %}
-{% if status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% else %}{% translate "Check the search and filter, then try again." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}
-<p><a href="{% url 'admin:limitations_report' %}">{% translate "Return to Limitations" %}</a></p>
+<div class="refusal-page">{% if status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% else %}{% translate "Check the search and filter, then try again." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}
+<p><a href="{% url 'admin:limitations_report' %}">{% translate "Return to Limitations" %}</a></p></div>
 {% endblock %}

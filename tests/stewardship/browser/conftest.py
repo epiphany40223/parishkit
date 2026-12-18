@@ -193,6 +193,7 @@ from .report_components import components as report_components
 from .report_email_copy_components import components as report_email_copy_components
 from .report_email_editor_components import components as report_editor_components
 from .report_emails_components import components as report_email_components
+from .report_pages_components import components as report_pages_components
 from .response_dashboard_components import components as dashboard_components
 from .restore_review_components import components as restore_review_components
 from .review_wizard_components import components as review_wizard_components
@@ -2357,6 +2358,7 @@ def component_responses():
     responses.update(publication_components(context, admin))
     responses.update(comparison_components(context, admin))
     responses.update(past_campaign_components(context, admin))
+    responses.update(report_pages_components(context, admin))
     responses.update(workgroup_components(context, admin))
     responses.update(schedule_list_components(context, admin))
     responses.update(content_catalog_components(context, admin))

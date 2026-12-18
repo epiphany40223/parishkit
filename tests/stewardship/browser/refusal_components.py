@@ -42,10 +42,10 @@ PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 # Fixture path -> (the page's heading, the level its notice is drawn at,
 # whether the page is classic).
 PAGES = {
-    "/refusal-census-503": ("Census changes unavailable", "warning", True),
-    "/refusal-census-400": ("Census changes unavailable", "danger", True),
-    "/refusal-pledges-503": ("Pledges unavailable", "warning", True),
-    "/refusal-information-bound": ("Information request unavailable", "danger", True),
+    "/refusal-census-503": ("Census changes unavailable", "warning", False),
+    "/refusal-census-400": ("Census changes unavailable", "danger", False),
+    "/refusal-pledges-503": ("Pledges unavailable", "warning", False),
+    "/refusal-information-bound": ("Information request unavailable", "danger", False),
     # The Admin error and availability pages, converted since #3076.
     "/refusal-admin-503": ("Temporarily unavailable", "warning", False),
     "/refusal-admin-400": ("Check your entries", "danger", False),

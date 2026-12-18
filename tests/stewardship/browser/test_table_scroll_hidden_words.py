@@ -97,6 +97,9 @@ PAGES = {
     # tabs' tables, sorted by heading.
     "/ministries-leaders?tab=leaders": "Ministries",
     "/ministries-leaders?tab=by-ministry": "Ministries",
+    # Past campaigns (#3072, slice 4): the imported campaigns, sorted by
+    # heading, with their row actions.
+    "/past-campaigns": "Past campaigns",
     # Try this email as real Families: the Chosen Families table (#3227).
     "/family-test-chosen-one": "Try this email as real Families",
 }
