@@ -69,6 +69,17 @@ def _confirmation(give_online):
     )
 
 
+# The Ministry text before #3090, frozen (see RETIRED_PAGES). A campaign that
+# saved it untouched still shows it, and so does one that saved the text
+# before #2998 (see REDRAWN_AS).
+_MINISTRY_BEFORE_3090 = (
+    "<p>Every talent is a gift from God. If this person’s ministries below "
+    "are right, choose <strong>All correct</strong>. To stop one or to join "
+    "another, choose <strong>Change details</strong>; someone from a ministry "
+    "you join will contact you.</p>"
+)
+
+
 # The Welcome and Financial texts before #3091, frozen (see RETIRED_PAGES).
 # A campaign that saved one untouched still shows it (see REDRAWN_PAGES).
 _WELCOME_BEFORE_3091 = (
@@ -170,14 +181,18 @@ PAGES = {
     ),
     # Short for phones (#292); drawn just above the first Member's Ministry
     # participation card (#2680, #2998). The bold labels match the Ministry
-    # card's two answers exactly (static family-v1.js), which are the census
-    # card's: the Ministry choices are behind Change details. Leaving is
-    # always honored.
+    # card's answers exactly (static family-v1.js): All correct and Change
+    # details, the census card's, for a person in a Ministry, and Join a
+    # ministry and Not now for one in none (#3090), whom the first card may
+    # be about. Leaving is always honored. The opening sentence is kept from
+    # the earlier defaults (Administrator, 2026-12-18).
     "ministry": (
-        "<p>Every talent is a gift from God. If this person’s ministries below "
-        "are right, choose <strong>All correct</strong>. To stop one or to join "
-        "another, choose <strong>Change details</strong>; someone from a ministry "
-        "you join will contact you.</p>"
+        "<p>Every talent is a gift from God. "
+        "Check each person’s ministries below. If they’re right, choose "
+        "<strong>All correct</strong>; to stop one or add another, choose "
+        "<strong>Change details</strong>. For someone not in a ministry yet, "
+        "choose <strong>Join a ministry</strong> or <strong>Not now</strong>. "
+        "Someone from each ministry you join will contact you.</p>"
     ),
     # Shorter (#3091). It names no commitment period: the pledge panel's
     # "This pledge is for the stewardship period of …" sentence states it
@@ -365,13 +380,15 @@ RETIRED_PAGES = {
     # The Financial text before #3091, which repeated the pledge's period.
     "financial": (_FINANCIAL_BEFORE_3091,),
     # The Ministry text before the Ministry card (#2998), which named the
-    # choices the card now keeps behind Change details.
+    # choices the card now keeps behind Change details, and the one before
+    # #3090, which named only the answers of a person in a Ministry.
     "ministry": (
         "<p>Every talent is a gift from God. For each ministry, keep "
         "<strong>Continue in this ministry</strong>, or choose <strong>Stop "
         "participating in this ministry</strong>. "
         "To join or learn about another, tap or click <strong>here to join more "
         "ministries</strong>; someone from that ministry will contact you.</p>",
+        _MINISTRY_BEFORE_3090,
     ),
     # The access-denied text before #3089, which read "the <parish name>
     # parish office" ("the Sample Parish parish office").
@@ -458,21 +475,29 @@ def email_text(html):
 # absent by the same decision (#3092), although its earlier default repeats
 # what the page now shows, so a running site's staff review it.
 REDRAWN_PAGES = frozenset({"access_denied", "login_help", "ministry"})
+# What a redrawn page draws where that is not today's default. A running
+# site keeps the text it shows when a default improves (#3090,
+# Administrator): an untouched Ministry text from before #2998 draws the one
+# that replaced it, as it did, and the #3090 default reaches only campaigns
+# created afterwards. The text drawn is one of the slot's RETIRED_PAGES, so it
+# is never redrawn itself.
+REDRAWN_AS = {"ministry": _MINISTRY_BEFORE_3090}
 
 
 def drawn_page(slot, html, text):
     """The ``(html, text)`` to draw for one stored page.
 
     A page in ``REDRAWN_PAGES`` that is exactly one of its earlier defaults
-    draws today's default instead, as ``digest_content.default_daily_intro``
-    matches an untouched digest intro. Only drawing changes: the stored
-    copy is never rewritten, it still reads as Default text (it matches a
-    retired default), and any edit, however small, keeps its own words.
+    draws today's default instead (or its ``REDRAWN_AS`` text), as
+    ``digest_content.default_daily_intro`` matches an untouched digest intro.
+    Only drawing changes: the stored copy is never rewritten, it still reads
+    as Default text (it matches a retired default), and any edit, however
+    small, keeps its own words.
     """
     if slot in REDRAWN_PAGES:
         earlier = (prepare_content(old) for old in RETIRED_PAGES.get(slot, ()))
         if any((html, text) == (prepared.html, prepared.text) for prepared in earlier):
-            current = prepare_content(PAGES[slot])
+            current = prepare_content(REDRAWN_AS.get(slot, PAGES[slot]))
             return current.html, current.text
     return html, text
 

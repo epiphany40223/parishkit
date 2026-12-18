@@ -2166,13 +2166,21 @@ and a slot that still holds the earlier sentence still reads as default (#385).
 One page is also drawn anew: a Ministry introduction that is exactly its
 default from before the Ministry participation card
 ([#2998](https://github.com/epiphany40223/parishkit/issues/2998)), which
-names controls the card now keeps behind Change details, is drawn as
-today's default wherever it is shown: the Family form, the Admin
+names controls the card now keeps behind Change details, is drawn as the
+default that replaced it wherever it is shown: the Family form, the Admin
 previews, the content review and history samples, and the editor, which
-opens on today's text. The stored copy is never rewritten and still reads
+opens on that text. The stored copy is never rewritten and still reads
 as Default text; an edited copy keeps its words, so an Administrator who
 edited the Ministry introduction reviews it
 ([Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship)).
+The Ministry default changed again for a Member in no Ministry
+([#3090](https://github.com/epiphany40223/parishkit/issues/3090)): it still
+opens "Every talent is a gift from God." (Administrator, 2026-12-18) and now
+also names **Join a ministry** and **Not now**. A campaign that already
+exists keeps the text it shows, even a copy that was never edited
+(Administrator, 2026-12-17), and that copy, as well as one drawn anew from
+the text before #2998, still reads as Default text; a campaign created
+afterwards, or a page reset to the default text, gets the new one.
 Two more pages are drawn anew the same way
 ([#3089](https://github.com/epiphany40223/parishkit/issues/3089)): the
 access-denied text that is exactly its earlier default, which read "the

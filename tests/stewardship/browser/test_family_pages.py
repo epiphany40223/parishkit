@@ -892,7 +892,10 @@ def test_member_card_answers_fit_a_phone(page, component_origin, marked):
     # The answer's bottom edge is above the sticky navigation, and so also
     # within the 844 px viewport.
     assert found["bottom"] <= found["visible"] <= 844, found
-    intro = page.locator(".content-block", has_text="Every talent is a gift from God")
+    intro = page.locator(
+        ".content-block",
+        has_text="Every talent is a gift from God. Check each person’s ministries",
+    )
     expect(intro).to_have_count(1)
     assert intro.evaluate(
         "e => e.closest('[data-page]') === document.querySelector("

@@ -86,10 +86,16 @@ def test_the_retired_financial_default_is_frozen():
 
 
 def test_the_retired_ministry_default_is_frozen():
-    """The retired Ministry text is exactly the text shipped before #2998."""
-    (retired,) = content_defaults.RETIRED_PAGES["ministry"]
-    digest = hashlib.sha256(retired.encode()).hexdigest()
-    assert digest == "a1d31b6118a38c79982d698964c23e49c66ad7427802f2a75b383b468e394aa9"
+    """The retired Ministry texts are exactly the texts shipped before #2998
+    and before #3090."""
+    digests = [
+        hashlib.sha256(retired.encode()).hexdigest()
+        for retired in content_defaults.RETIRED_PAGES["ministry"]
+    ]
+    assert digests == [
+        "a1d31b6118a38c79982d698964c23e49c66ad7427802f2a75b383b468e394aa9",
+        "eacb403045ccf1f700ca6d9d1aa8f0764e4ea87cf0b6dc15de9af9ba5c280ada",
+    ]
 
 
 def test_an_image_is_written_as_its_description():
