@@ -13,12 +13,14 @@ from .held_emails_components import (
     BLOCKED,
     CHANGED,
     NONE,
+    NONE_REFUSED,
     PAGE,
     PREVIEW,
     PREVIEW_SECOND,
     SETTLED,
     SIGNED_OUT,
 )
+from .keyboard import tab_to_next
 from .test_campaign_stepper import CHANGED_SPOKEN, SNAPSHOT_SPOKEN
 from .test_restore_review import (
     AXE,
@@ -35,6 +37,8 @@ pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 REGION = "#held-emails"
+# The page's own live region (ui-v1.js announce).
+SAID = "main > div.visually-hidden[role=status]"
 
 
 def _route(page, component_origin, answers, start=None):
@@ -48,7 +52,16 @@ def test_held_email_pages_are_accessible_at_phone_and_desktop_widths(
 ):
     """Each state passes axe and fits a phone without sideways scrolling."""
     page.set_viewport_size({"width": width, "height": 900})
-    for path in (PAGE, PREVIEW, PREVIEW_SECOND, SETTLED, SIGNED_OUT, BLOCKED, NONE):
+    for path in (
+        PAGE,
+        PREVIEW,
+        PREVIEW_SECOND,
+        SETTLED,
+        SIGNED_OUT,
+        BLOCKED,
+        NONE,
+        NONE_REFUSED,
+    ):
         page.goto(component_origin + path)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.evaluate(axe_source)
@@ -146,6 +159,53 @@ def _open(page, component_origin, size, preview, send):
     assume.click()
     expect(region.locator("[data-restore-preview]")).to_be_visible()
     return region, assume
+
+
+@pytest.mark.parametrize("size", [(1280, 900), (320, 640)])
+def test_opening_a_preview_focuses_its_heading(page, component_origin, size):
+    """The preview's heading takes focus, so a keyboard or screen-reader user
+    goes on from the choice they opened, and Tab reaches its note next.
+
+    The heading could not take focus (no tabindex), so focus fell to the
+    page's body and the next Tab started again at the page's top (#3360,
+    UI-A-005). Focus reading the heading is the only announcement: the
+    page's live region says nothing (data-in-place-spoken, #3117). Restore
+    review's three preview headings: test_restore_review.py.
+    """
+    region, _ = _open(page, component_origin, size, PREVIEW, 0)
+    heading = region.get_by_role("heading", name="Assume 10 emails were sent")
+    expect(heading).to_be_focused()
+    expect(heading).to_be_in_viewport()
+    # Past ui-v1.js's short announcement delay.
+    page.wait_for_timeout(300)
+    assert page.locator(SAID).text_content() == ""
+    tab_to_next(page)
+    expect(region.get_by_label("Why (kept in the System logs)")).to_be_focused()
+
+
+@pytest.mark.parametrize("size", [(1280, 900), (320, 640)])
+def test_a_refusal_with_no_send_left_says_why(page, component_origin, size):
+    """A confirm refused once no send is left (its send gone) still draws
+    its reason after the "No held emails" line, and the reason takes focus,
+    said once by focus; before, nothing was drawn and the page's live region
+    said only that the server did not accept this (#3360)."""
+    region, _ = _open(page, component_origin, size, PREVIEW, 0)
+    _route(page, component_origin, {"group-confirm": (400, NONE_REFUSED)})
+    kept = _not_reloaded(page)
+    region.get_by_label("Why (kept in the System logs)").fill("In the log.")
+    confirm = region.get_by_role("button", name="Confirm: assume sent")
+    page.evaluate(SNAPSHOT_SPOKEN)
+    confirm.click()
+    reason = region.locator('[data-restore-refused="invalid"]')
+    expect(reason).to_be_focused()
+    expect(reason).to_contain_text("That request could not be read")
+    expect(reason).to_be_in_viewport()
+    expect(region.get_by_text("No held emails.")).to_be_visible()
+    # Past ui-v1.js's short announcement delay.
+    page.wait_for_timeout(300)
+    assert page.evaluate(CHANGED_SPOKEN) == []
+    assert region.locator('[role="alert"]').count() == 0
+    assert kept()
 
 
 def _on_screen(locator):

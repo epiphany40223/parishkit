@@ -223,8 +223,10 @@ def test_every_in_place_control_names_its_region_as_a_fragment():
 
 def test_a_settled_send_is_said_once_on_each_page():
     """The shared outcome line takes focus on Held emails, whose send button
-    is then unavailable, and is no live region there; on Restore review focus
-    returns to a button, so the line stays a status (#3117)."""
+    is then unavailable, and is no live region there (#3117). On Restore
+    review focus returns to "Check again…": the find's and the confirm's
+    forms name the found or settled line, whose words the page's live region
+    says, so the line itself has no role (UI-R-010, #3360)."""
     outcome = "stewardship/components/restore-review-outcome.html"
     step = {"settled": 12}
     held = render_to_string(outcome, {"step": step, "after_release": True})
@@ -234,18 +236,131 @@ def test_a_settled_send_is_said_once_on_each_page():
     )
     assert "role=" not in held
     review = render_to_string(outcome, {"step": step})
-    assert '<p class="notice" data-restore-settled role="status">' in review
-    # Each page's include, and the confirm form that goes with it.
+    assert '<p class="notice" data-restore-settled id="restore-outcome">' in review
+    listed = render_to_string(outcome, {"step": {"listed": 52}})
+    assert '<p class="notice" data-restore-listed id="restore-outcome">' in listed
+    assert "role=" not in review + listed
+    # Each page's include, and the forms that go with it.
     include = f'{{% include "{outcome}" with after_release=True %}}'
     assert include in (TEMPLATES / "held-emails.html").read_text()
-    assert include not in (TEMPLATES / "restore-review.html").read_text()
+    restore = (TEMPLATES / "restore-review.html").read_text()
+    assert include not in restore
+    find = restore[restore.index('data-in-place="restore-list"') :]
+    assert find.index('data-in-place-message-from="restore-outcome"') < find.index(">")
     groups = (TEMPLATES / "components/held-email-groups.html").read_text()
     confirm = groups[groups.index('data-in-place="restore-group-confirm"') :]
     assert (
         "{% if after_release %}data-in-place-spoken{% else %}"
-        "data-in-place-message=\"{% translate 'Held emails settled.' %}\"{% endif %}"
-        in confirm
+        "data-in-place-message=\"{% translate 'Held emails settled.' %}\" "
+        'data-in-place-message-from="restore-outcome"{% endif %}' in confirm
     )
+
+
+def test_held_emails_draws_the_outcome_with_no_send_listed():
+    """A step refused once no send is left (its send gone) still draws its
+    reason, which takes focus, rather than nothing (#3360). The browser test
+    (test_held_emails.py) runs it; here, the include is outside the branch
+    that lists the sends."""
+    page = (TEMPLATES / "held-emails.html").read_text()
+    region = page[page.index('id="held-emails"') : page.index("</section>")]
+    include = (
+        '{% include "stewardship/components/restore-review-outcome.html" '
+        "with after_release=True %}"
+    )
+    assert region.count(include) == 1
+    # Straight after the {% endif %} that closes {% if not held.groups %},
+    # the region's last tag before its </section>.
+    assert region.rstrip().endswith("{% endif %}" + include)
+
+
+# Where a focus marker stands in a template: the HTML tag or {% button %}
+# tag around it. A Django tag inside an HTML tag's attributes (an
+# {% if %}) holds no ">" that ends the HTML tag.
+FOCUS_MARKERS = re.compile(r"\bdata-in-place-(?:refusal-)?focus\b")
+DJANGO_TAG = re.compile(r"\{%.*?%\}|\{\{.*?\}\}|\{#.*?#\}", re.S)
+# Elements that take focus with no tabindex (an <a> only with an href).
+FOCUSABLE = {"button", "input", "select", "textarea"}
+# An href attribute itself, not data-href or another name ending in it.
+HREF = re.compile(r"(?<![\w-])href=")
+# What makes an element a live region.
+LIVE_REGION = re.compile(r'(?<![\w-])(?:role="(?:status|alert|log)"|aria-live=)')
+
+
+def blank_django_tags(text):
+    """``text`` with each Django tag's text replaced by as many spaces, so a
+    ">" inside one never ends an HTML tag and offsets stay the same."""
+    return DJANGO_TAG.sub(lambda match: " " * len(match.group()), text)
+
+
+def focus_marked_tags(text):
+    """Each tag in template ``text`` that carries a focus marker, as
+    ``(name, tag text up to the marker, the whole tag)``; comments are left
+    out. Markers set in Python (a widget's attrs, such as Hosted files'
+    file input) are not seen: a known limit of this scan."""
+    text = re.sub(r"\{% comment %\}.*?\{% endcomment %\}", "", text, flags=re.S)
+    text = re.sub(r"\{#.*?#\}", "", text, flags=re.S)
+    blank = blank_django_tags(text)
+    found = []
+    for marker in FOCUS_MARKERS.finditer(text):
+        before = text[: marker.start()]
+        html = max(before.rfind("<"), 0)
+        django = before.rfind("{%")
+        if django > html and "%}" not in before[django:]:
+            # Inside a template tag: the shared {% button %} draws a <button>.
+            name = re.match(r"\{%\s*(\w+)", before[django:]).group(1)
+            end = text.index("%}", marker.end()) + 2
+            found.append((name, before[django:], text[django:end]))
+            continue
+        opening = before[html:]
+        name = re.match(r"<([a-zA-Z][\w-]*)", opening)
+        assert name and ">" not in blank[html : marker.start()], opening[-200:]
+        end = blank.index(">", marker.end()) + 1
+        found.append((name.group(1).lower(), opening, text[html:end]))
+    return found
+
+
+def test_focus_marked_tags_reads_html_and_button_tags():
+    """The scan finds the tag a marker sits in, past an {% if %} inside the
+    tag, and the shared button tag."""
+    assert focus_marked_tags('<h3 tabindex="-1" data-in-place-focus>x</h3>') == [
+        ("h3", '<h3 tabindex="-1" ', '<h3 tabindex="-1" data-in-place-focus>')
+    ]
+    tags = focus_marked_tags(
+        '<p{% if a %} id="n" tabindex="-1" data-in-place-focus{% endif %}'
+        ' data-x="{{ b|default:\'>\' }}" role="status">'
+        '{% button type="submit" data-in-place-focus %}Go{% endbutton %}'
+        "{# data-in-place-focus #}"
+    )
+    assert [name for name, _, _ in tags] == ["p", "button"]
+    # The whole tag runs past a ">" inside a Django tag to its own end.
+    assert tags[0][2].endswith('role="status">')
+    assert tags[1][2] == '{% button type="submit" data-in-place-focus %}'
+    assert HREF.search('<a href="/x" ') and not HREF.search('<a data-href="/x" ')
+    assert LIVE_REGION.search('<p role="status" ') and LIVE_REGION.search(
+        '<p aria-live="polite" '
+    )
+    assert not LIVE_REGION.search('<p data-role="status" role="region" ')
+
+
+def test_every_focus_target_can_take_focus():
+    """ui-v1.js moves focus to an element marked data-in-place-focus (after
+    a success) or data-in-place-refusal-focus (a refusal's reason, #3119).
+    Each is a control, or has tabindex="-1" in the very condition that marks
+    it; otherwise focus() does nothing and focus falls to the page's body,
+    as it did on a held-email preview's heading (#3360, UI-A-005). None is
+    also a live region: focus reads it, so a role would say it a second
+    time (UI-R-025)."""
+    root = Path(__file__).parents[2] / "src/parishkit"
+    checked = 0
+    for path in sorted(root.rglob("templates/**/*.html")):
+        for name, tag, whole in focus_marked_tags(path.read_text(encoding="utf-8")):
+            checked += 1
+            assert not LIVE_REGION.search(whole), (path.name, whole[-200:])
+            if name in FOCUSABLE or (name == "a" and HREF.search(whole)):
+                continue
+            # The tabindex just before the marker, so one condition holds both.
+            assert re.search(r'tabindex="-1"\s*$', tag), (path.name, name, tag[-160:])
+    assert checked >= 20
 
 
 def included_in_region(path, fragment):
@@ -320,8 +435,9 @@ def test_family_test_check_and_send_are_in_place():
     redraws only the chosen list, the count and Send's footer, so the Add a
     Family search, its results and focus stay. Send and Try more Families
     land on the step's region and redraw every region, since the step
-    changes: Send's requested notice takes focus and is announced. The
-    tests update by themselves; there is no Refresh link (#1586)."""
+    changes: Send's requested notice takes focus, which reads it, the only
+    announcement (data-in-place-spoken, no role; #3117, #3360). The tests
+    update by themselves; there is no Refresh link (#1586)."""
     text = (TEMPLATES / "campaign-mail-families.html").read_text()
     for region in (
         "family-test-review",
@@ -348,8 +464,11 @@ def test_family_test_check_and_send_are_in_place():
         assert "data-in-place-only" not in form
     assert send in region_body(text, "family-test-footer")
     assert more in region_body(text, "family-test-next")
-    assert 'data-in-place-message-from="family-test-sent"' in send
-    assert 'id="family-test-sent" tabindex="-1" data-in-place-focus' in step
+    assert "data-in-place-spoken" in send and "data-in-place-message" not in send
+    assert (
+        '<div class="notice notice-info" id="family-test-sent" tabindex="-1" '
+        "data-in-place-focus>" in step
+    )
     assert "family-test-available" in step
     assert "Refresh status" not in text
 

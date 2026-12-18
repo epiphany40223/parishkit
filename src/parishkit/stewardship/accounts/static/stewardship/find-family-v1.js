@@ -215,9 +215,12 @@
   // ui-v1.js, parishkit:refused) changed nothing: the list goes back to the
   // one the page last drew, Send is released, and the status line says what
   // was not done, so the reader can try again. The results stay open and may
-  // cover the refusal, so the line gives the reason too. A change asked for
-  // while that check was on its way is dropped with it, so when there is
-  // more than one the line names no single Family.
+  // cover the refusal, so the line gives the reason too. Saying it there, the
+  // line claims the refusal (preventDefault): ui-v1.js then draws its notice
+  // with no role and says nothing itself, so the reason is said once
+  // (UI-R-025, #3360). A change asked for while that check was on its way
+  // is dropped with it, so when there is more than one the line names no
+  // single Family.
   document.addEventListener("parishkit:refused", (event) => {
     const field = event.target.querySelector?.("[data-duid-list]");
     if (!field || wanted === null) {
@@ -225,13 +228,14 @@
     }
     const asked = wanted;
     field.value = field.defaultValue;
-    if (latest !== null) {
+    if (latest !== null && pickBox?.added) {
       const drawn = listOf(field);
       const changes = asked.filter((duid) => !drawn.includes(duid)).length
         + drawn.filter((duid) => !asked.includes(duid)).length;
       const verb = latest.added === null ? "remove" : "add";
       const what = changes > 1 ? "change the chosen Families" : `${verb} ${latest.name}`;
-      pickBox?.tell(`Couldn't ${what}. ${event.detail.reason}`);
+      pickBox.tell(`Couldn't ${what}. ${event.detail.reason}`);
+      event.preventDefault();
     }
     forget();
     holdSend();

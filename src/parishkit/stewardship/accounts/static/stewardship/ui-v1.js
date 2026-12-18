@@ -1951,11 +1951,15 @@
   // The refusal levels (web/refusal_levels.py; UX conventions,
   // "Accessibility and client behavior", #3100): a refusal only waiting
   // clears (an outage, 503, or too many attempts, 429) is the family's
-  // warning notice with the warning icon and role="status"; every other
-  // one, or one with no status, is the error notice with the error icon and
-  // role="alert" (UI-R-022). The status alone picks the level, so no JSON
-  // answer carries it; test_refusal_levels.py reads these three constants
-  // and holds them equal to the Python mapping, so the two cannot drift.
+  // warning notice with the warning icon, said politely: role="status", or,
+  // for a notice this script adds (showRefusal, refuseConfirm), no role and
+  // its words in the page's or the dialog's polite live region (UI-R-025,
+  // #3360); every other one, or one with no status, is the error notice
+  // with the error icon and role="alert" (UI-R-022). ``role`` is what a
+  // notice the server draws carries. The status alone picks the level, so
+  // no JSON answer carries it; test_refusal_levels.py reads these three
+  // constants and holds them equal to the Python mapping, so the two
+  // cannot drift.
   const TEMPORARY_STATUSES = [429, 503];
   const REFUSAL_WARNING = {tone: "warning", icon: "warning", role: "status"};
   const REFUSAL_ERROR = {tone: "danger", icon: "error", role: "alert"};
@@ -2003,10 +2007,22 @@
       anchor.textContent = link.label;
       line.append(" ", anchor);
     }
+    // Tell a page script that posted the form itself (Try this email as real
+    // Families' check, find-family-v1.js) that no swap will follow, and why.
+    // Before the notice is in the page: a script that says the reason in
+    // its own live region (the Add a Family status line) cancels the event
+    // to claim it, and the notice then says nothing by itself, at either
+    // level, so the reason is said once (UI-R-025, #3360).
+    const claimed = !key.dispatchEvent(new CustomEvent("parishkit:refused", {
+      bubbles: true, cancelable: true, detail: {reason: refusalText(status, text)},
+    }));
     // An inserted role="alert" is read at once, but a role="status" only
     // speaks when its words change after it is in the page, so a warning's
-    // words are also said politely in the page's own live region.
-    if (level === REFUSAL_WARNING) announce(line.textContent);
+    // words are said politely in the page's own live region instead, and
+    // the notice then has no role: as a second live region it would say
+    // them again (UI-R-025, #3360).
+    if (claimed || level === REFUSAL_WARNING) note.removeAttribute("role");
+    if (!claimed && level === REFUSAL_WARNING) announce(line.textContent);
     const old = refusalNotes.get(key);
     if (old?.isConnected) {
       old.replaceWith(note);
@@ -2017,11 +2033,6 @@
     }
     refusalNotes.set(key, note);
     markRefused(key, note, text);
-    // Tell a page script that posted the form itself (Try this email as real
-    // Families' check, find-family-v1.js) that no swap will follow, and why.
-    key.dispatchEvent(new CustomEvent("parishkit:refused", {
-      bubbles: true, detail: {reason: refusalText(status, text)},
-    }));
   };
   // The headers every in-place read sends: X-Requested-With, and on a page
   // that shows Family answers the answers it was drawn with (its head's
@@ -6646,13 +6657,16 @@
   });
   // Say a warning's words politely inside its dialog. A shown role="alert"
   // is read at once, but a role="status" only speaks when its words change
-  // while it is shown (as showRefusal's warning), and the page's own live
-  // region is inert behind a modal dialog, so each dialog has one
-  // (confirm-dialog.html, data-confirm-said). After a moment, so focus
-  // moving to a button or the title does not cut it off, and only while
-  // that refusal still shows.
+  // while it is shown, and the page's own live region is inert behind a
+  // modal dialog, so each dialog has one (confirm-dialog.html,
+  // data-confirm-said), always shown and the warning's only live region
+  // (UI-R-025, #3360). It is cleared now and written after a moment, once
+  // the notice shows, so the same words twice in a row are said again and
+  // focus moving to a button or the title does not cut them off; and only
+  // while that refusal still shows.
   const sayInDialog = (state, words) => {
     const said = state.dialog.querySelector("[data-confirm-said]");
+    said.textContent = "";
     window.setTimeout(() => {
       const error = state.dialog.querySelector("[data-confirm-error]");
       if (confirming === state && !error.hidden) said.textContent = words;
@@ -6687,16 +6701,20 @@
       nodes.push(line);
     }
     drawRefusal(error, level, nodes);
-    if (drawn) {
+    // A warning's words are said in the dialog's own live region
+    // (sayInDialog), so neither the notice nor its lines has a role: a
+    // second live region would say them again (UI-R-025, #3360).
+    const warning = level === REFUSAL_WARNING;
+    if (drawn || warning) error.removeAttribute("role");
+    if (drawn && !warning) {
       // A drawn refusal can carry a control (a link), which must not be
       // read as part of the announcement: only its sentences have the
       // level's role, so the notice itself is no live region then.
-      error.removeAttribute("role");
       error.querySelectorAll(":scope > .notice-body > p").forEach((line) => {
         line.setAttribute("role", level.role);
       });
     }
-    if (level === REFUSAL_WARNING) sayInDialog(state, words);
+    if (warning) sayInDialog(state, words);
     // A review dialog's body keeps its height while the refusal shows
     // (#1482): its height limit then rises by the refusal's room (ui-v1.css),
     // and the body, flexing, would otherwise take that room and move the
