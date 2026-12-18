@@ -3108,7 +3108,34 @@ Each page has, top to bottom:
   parenthetical is left out and the hub's New Member badge follows the
   name. The Family line follows it as the second line. The second line's
   place is kept, empty, on a Family page, so the navigation row below
-  sits at the same spot on every page. The browser title is
+  sits at the same spot on every page.
+  **Layout** ([#3422](https://github.com/epiphany40223/parishkit/issues/3422)).
+  The heading's "Member:" or "Family:" is a small muted label on a line
+  above the name, so the name has its line to itself; the Family line
+  keeps its label inline. Both lines have fixed heights whatever the
+  names, so nothing below them moves
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)); their
+  rows are sized in lines, so a reader's larger line height grows them
+  rather than overlapping them. On a laptop the heading's name and its
+  parenthetical share one line, as does the Family line: the
+  parenthetical shows whole and the name takes the rest of the line, but
+  never less than about ten characters' width. Where the menu is a
+  drawer (below 60rem: a phone or tablet) the heading's name has two
+  lines at the full width, its parenthetical a smaller muted line under
+  it, and the Help control stands beside the label; the Family line's
+  name has one line beside its label and its parenthetical a line under
+  it. At the usual text size the DUID (and envelope) is never cut, so a
+  Family's DUID shows whole from 320 px up. A name is cut short when even
+  its lines are too few; with larger text the parenthetical is cut too
+  once its line is too narrow, on a laptop only once the name is down to
+  its minimum width, so the page never scrolls sideways. A cut name or
+  parenthetical shows whole in the shared clipped-name tip on hover,
+  keyboard focus and tap
+  ([cut-short values](../ui-conventions/spec.md#table-fit-and-row-height),
+  [UI-R-030](../../ui-conventions/spec.md#tables)), since a phone has no
+  hover; a linked name's tap opens its page, which shows it whole. The
+  heading's text still reads "Member: *Member name* (DUID *n*)" for
+  screen readers. The browser title is
   "Review one at a time: *stream*, *progress*", without the name, as the
   Timeline's title leaves it out.
   The last breadcrumb says the same, "*stream*, *progress*", so the trail
@@ -3189,7 +3216,7 @@ which closes the earlier open point about runs started at History.
   where it is then the primary button (unlike the Family form's Review,
   whose Submit takes Next's slot,
   [#3087](https://github.com/epiphany40223/parishkit/issues/3087)). The top row sits directly
-  under the one-line heading, above the section, so nothing above it
+  under the fixed-height header, above the section, so nothing above it
   changes height; the bottom row is pinned to the bottom of the screen as
   the Family form's is (#2063). Neither row moves as the content changes:
   Previous and Next sit at the same screen spots on every page, whatever

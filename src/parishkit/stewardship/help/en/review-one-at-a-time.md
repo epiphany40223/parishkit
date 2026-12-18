@@ -49,6 +49,9 @@ so. Going live deletes them and every decision made on them.
 ## Go through the pages {#pages}
 
 1. Read what the Family sent. The heading names whom the page is about.
+   A long name, or the DUID with very large text, ends in "…". Point at
+   it or tab to it to read it whole; on a phone, tap it. A linked name
+   opens the Family's page instead, which shows it whole.
 2. Decide it with the icons, or leave it.
 3. Choose **Next**, or **Previous** to go back.
 4. Choose **Finish** whenever you like. You return to your

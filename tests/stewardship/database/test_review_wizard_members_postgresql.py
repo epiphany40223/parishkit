@@ -27,7 +27,7 @@ from .test_census_pipeline_review_postgresql import decide, prepared
 from .test_census_worklist_page_postgresql import ROUTE, staff_browser
 from .test_hub_actions_postgresql import dialog_fields
 from .test_ministry_responses_postgresql import revisit
-from .test_review_wizard_postgresql import location, start
+from .test_review_wizard_postgresql import FAMILY_LABEL, MEMBER_LABEL, location, start
 from .test_review_wizard_sections_postgresql import (
     heading,
     page,
@@ -79,8 +79,12 @@ def test_census_member_and_new_member_pages(response_service, google):
         # The header: the Member is the heading, the name opening the
         # Member's tab of the Family hub, then the Family's line (#2397).
         assert "(DUID 3)" in heading(markup)
-        assert re.search(r'^Member: <a href="[^"]*\?tab=[^"]+">', heading(markup))
-        assert second_line(markup).startswith("Family: ")
+        assert re.search(
+            r'^<span class="review-wizard-label">Member:</span> '
+            r'<span class="review-wizard-name"><a href="[^"]*\?tab=[^"]+">',
+            heading(markup),
+        )
+        assert second_line(markup).startswith(FAMILY_LABEL)
         action, _fields = dialog_fields(drawn, "review-member-census-decide")
         assert action == ROUTE
         # The New Member's page: its addition and its answers.
@@ -161,12 +165,15 @@ def test_a_ministry_page_for_staff_and_for_a_leader(response_service, google):
         # Staff: the header's names open the Member's tab of the Family hub
         # (the heading, #2397) and the Family hub (the line under it).
         assert re.search(
-            r'data-review-heading>Member: <a href="/admin/reports/families/[^"]*'
+            r'data-review-heading><span class="review-wizard-label">Member:</span> '
+            r'<span class="review-wizard-name"><a href="/admin/reports/families/[^"]*'
             r"\?tab=",
             markup,
         )
         assert re.search(
-            r'data-review-family>Family: <a href="/admin/reports/families/', markup
+            r'data-review-family><span class="review-wizard-label">Family:</span> '
+            r'<span class="review-wizard-name"><a href="/admin/reports/families/',
+            markup,
         )
         assert contact(drawn) == CONTACT
     assert statements(browser, run)[1] == STATEMENTS["ministry"]
@@ -278,6 +285,6 @@ def test_a_limitations_member_page(response_service, google):
     assert "Cannot attend Mass" not in drawn and "filtered out" not in drawn
     action, _fields = dialog_fields(drawn, "hub-other-limitations-decide")
     assert action == reverse("admin:limitations_report")
-    assert heading(markup).startswith("Member: ")
-    assert second_line(markup).startswith("Family: ")
+    assert heading(markup).startswith(MEMBER_LABEL)
+    assert second_line(markup).startswith(FAMILY_LABEL)
     assert statements(browser, run, at)[1] == STATEMENTS["limitations"]
