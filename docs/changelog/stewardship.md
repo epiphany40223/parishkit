@@ -6,6 +6,64 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.51.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.50.0...stewardship-v1.51.0) (2026-12-18)
+
+
+### Features
+
+* **stewardship:** add buttons in the page and email editor ([5b9b3b0](https://github.com/epiphany40223/parishkit/commit/5b9b3b0f611d489533792b40187dc12d3030b493))
+* **stewardship:** add buttons in the page and email editor ([1ac1f50](https://github.com/epiphany40223/parishkit/commit/1ac1f500a928ca1ea0d30ff96dd7d45980ff8ca7)), refs [#3357](https://github.com/epiphany40223/parishkit/issues/3357)
+* **stewardship:** add links in the page and email editor ([c01d12b](https://github.com/epiphany40223/parishkit/commit/c01d12b41f68ab729bd3b550bbaaeca43b37db81))
+* **stewardship:** add links in the page and email editor ([56a320d](https://github.com/epiphany40223/parishkit/commit/56a320dffe2bb90c1546731768557610b51cfdb4)), refs [#3268](https://github.com/epiphany40223/parishkit/issues/3268)
+* **stewardship:** choose which Ministry roles count as active ([544f959](https://github.com/epiphany40223/parishkit/commit/544f9591b9568cf43158a611506835a7ef9c954e))
+* **stewardship:** choose which Ministry roles count as active ([147998e](https://github.com/epiphany40223/parishkit/commit/147998e76ed85519fdae17854bb127eb434599b3)), refs [#3369](https://github.com/epiphany40223/parishkit/issues/3369)
+* **stewardship:** compact Continue and Stop rows in the Family form ([4aee33d](https://github.com/epiphany40223/parishkit/commit/4aee33d19a0c5d96b2db031eaa336a0261a9221b))
+* **stewardship:** compact Continue and Stop rows in the Family form ([e3261de](https://github.com/epiphany40223/parishkit/commit/e3261def69fcb6001549ac845ad7bb8cd0339aed)), refs [#3040](https://github.com/epiphany40223/parishkit/issues/3040)
+* **stewardship:** insert images in the page and email editor ([9b66f65](https://github.com/epiphany40223/parishkit/commit/9b66f6539169a6fbcf7a00193918314f07223e9f))
+* **stewardship:** insert images in the page and email editor ([f826f5c](https://github.com/epiphany40223/parishkit/commit/f826f5ce5a0f2df7f214010d51df40175d5b3822)), refs [#3268](https://github.com/epiphany40223/parishkit/issues/3268)
+* **stewardship:** keep a response whose Ministry part is refused ([00769bd](https://github.com/epiphany40223/parishkit/commit/00769bd11fa6b1096aaf2bf153497d30a2ac9a51)), refs [#3307](https://github.com/epiphany40223/parishkit/issues/3307)
+* **stewardship:** list a Family name's heads in household order ([f94083c](https://github.com/epiphany40223/parishkit/commit/f94083c589b3996d53289aa66aed116b6276e59f))
+* **stewardship:** make the Family form's pages read alike ([3169449](https://github.com/epiphany40223/parishkit/commit/3169449994f6ed28fd62279ef1a8a120f4c5dd81))
+* **stewardship:** make the Family form's pages read alike ([aef9e55](https://github.com/epiphany40223/parishkit/commit/aef9e5554fd72d2783361d0528dfda4cece41926))
+* **stewardship:** mark both Member card questions as required ([5943a6d](https://github.com/epiphany40223/parishkit/commit/5943a6d782d9860406fad0eb192970a78fb95813))
+* **stewardship:** mark both Member card questions as required ([26898df](https://github.com/epiphany40223/parishkit/commit/26898df1f3fdf773409a639810a03393fdf60e1f)), refs [#3319](https://github.com/epiphany40223/parishkit/issues/3319)
+* **stewardship:** require an answer on every Member card ([f014f06](https://github.com/epiphany40223/parishkit/commit/f014f065bcf7e646449746628832640f8c6205cb))
+* **stewardship:** set aside ignored requests, keep refused submits ([68e50d8](https://github.com/epiphany40223/parishkit/commit/68e50d8bd6d3051a0ae0623500018d8eec4bfecc))
+* **stewardship:** show what changed first in every Review section ([72f7e4a](https://github.com/epiphany40223/parishkit/commit/72f7e4a0b020107f471cf37ca0d18666daa98e60))
+* **stewardship:** show what changed first in every Review section ([c953b08](https://github.com/epiphany40223/parishkit/commit/c953b08216760849344806f861972feba3501a2a))
+* **stewardship:** tell Administrators when a Family's submit fails ([08a7ee4](https://github.com/epiphany40223/parishkit/commit/08a7ee49dfe872f0e45ad4ac5144baa3cf3e6296))
+* **stewardship:** tell Administrators when a Family's submit fails ([8bb5a06](https://github.com/epiphany40223/parishkit/commit/8bb5a0649234805aff3af8c56141787630f64a49)), refs [#3317](https://github.com/epiphany40223/parishkit/issues/3317)
+* **ui:** keep a table's row actions in view on a phone ([f5cf037](https://github.com/epiphany40223/parishkit/commit/f5cf037f4a15671a9cef76a2001a0c3d60116616))
+* **ui:** keep a table's row actions in view on a phone ([ac765ae](https://github.com/epiphany40223/parishkit/commit/ac765aeb2194b2eb442674755f8caf0e3d45edf9)), refs [#3277](https://github.com/epiphany40223/parishkit/issues/3277)
+
+
+### Bug Fixes
+
+* **security:** move PostgreSQL to a build with Debian's glibc fixes ([7606bfe](https://github.com/epiphany40223/parishkit/commit/7606bfe1961d674bac955d0576d237a87351824e))
+* **stewardship:** answer a changed household with a fresh form ([fff93b4](https://github.com/epiphany40223/parishkit/commit/fff93b4eec5a6d521c3c61c4424553a6980d1b30))
+* **stewardship:** answer a changed household with a fresh form ([2efcf00](https://github.com/epiphany40223/parishkit/commit/2efcf008b37a9e71995c6e925bf9611c4b51ed87))
+* **stewardship:** confirm a value that Staff removed in ParishSoft ([00739f6](https://github.com/epiphany40223/parishkit/commit/00739f607b9c2f5621d630e600e06467e6239680)), refs [#3293](https://github.com/epiphany40223/parishkit/issues/3293)
+* **stewardship:** confirm removed values and keep one open change ([61f768b](https://github.com/epiphany40223/parishkit/commit/61f768b34d69007e853dc3f09d5c865874f2036e))
+* **stewardship:** focus the reason of a refused held-email step ([847f5fd](https://github.com/epiphany40223/parishkit/commit/847f5fdc9b46f3b8fd0668771c32e561be12937c))
+* **stewardship:** focus the reason of a refused held-email step ([1e7ad3c](https://github.com/epiphany40223/parishkit/commit/1e7ad3c3ce23e4bc9c8f93966fed0aa6dbf620ec)), refs [#3119](https://github.com/epiphany40223/parishkit/issues/3119)
+* **stewardship:** judge a submit's Ministry requests by one rule ([31e8570](https://github.com/epiphany40223/parishkit/commit/31e857046db1fee8374f716103768cdf75a6319a))
+* **stewardship:** judge a submit's Ministry requests by one rule ([d53fa79](https://github.com/epiphany40223/parishkit/commit/d53fa79bf2602dfe8e54bd864160e2cd0aae3d4b)), refs [#3307](https://github.com/epiphany40223/parishkit/issues/3307) [#3312](https://github.com/epiphany40223/parishkit/issues/3312) [#3315](https://github.com/epiphany40223/parishkit/issues/3315) [#3316](https://github.com/epiphany40223/parishkit/issues/3316) [#3325](https://github.com/epiphany40223/parishkit/issues/3325)
+* **stewardship:** keep a cleared value from showing as a Conflict ([3440a51](https://github.com/epiphany40223/parishkit/commit/3440a512df1312a0d7d3783f697b6460ab6e95f7))
+* **stewardship:** keep a cleared value from showing as a Conflict ([cf1dc47](https://github.com/epiphany40223/parishkit/commit/cf1dc47a4e902b91460b0b6090540f0011365d0f)), refs [#3327](https://github.com/epiphany40223/parishkit/issues/3327)
+* **stewardship:** keep a space beside an image at a line's edge ([585fe38](https://github.com/epiphany40223/parishkit/commit/585fe388dbbd314e1cb2a9248587faf9b745582c))
+* **stewardship:** keep a space beside an image at a line's edge ([fc4fc04](https://github.com/epiphany40223/parishkit/commit/fc4fc04b4d0c86fc389251af91f621337a874709)), refs [#3348](https://github.com/epiphany40223/parishkit/issues/3348)
+* **stewardship:** keep an ignored New Member's tab on the Family hub ([bf6d862](https://github.com/epiphany40223/parishkit/commit/bf6d862506f2f853db5c604bb41b8e54d3a5022c)), refs [#3307](https://github.com/epiphany40223/parishkit/issues/3307)
+* **stewardship:** keep focus when a held email preview opens ([3df5d05](https://github.com/epiphany40223/parishkit/commit/3df5d05095af144207280bddf7a01540f396d9a9))
+* **stewardship:** keep focus when a held email preview opens ([9756a99](https://github.com/epiphany40223/parishkit/commit/9756a99a0cc6bd7c73a6fff434cf26eea5d2093e))
+* **stewardship:** keep one open change for a field after an undo ([ecef6c0](https://github.com/epiphany40223/parishkit/commit/ecef6c0b3d4ecdd10f75ff586118a77fd286c9f7)), refs [#3295](https://github.com/epiphany40223/parishkit/issues/3295)
+* **stewardship:** say when a Family removed an entered New Member ([efc083e](https://github.com/epiphany40223/parishkit/commit/efc083eb9d01b9174b48ae6625bc316f00931590)), refs [#3310](https://github.com/epiphany40223/parishkit/issues/3310)
+* **stewardship:** set aside an ignored New Member's Ministry requests ([ca8dc43](https://github.com/epiphany40223/parishkit/commit/ca8dc43bfe536b4230ff391c7e0918fb99eceb91)), refs [#3307](https://github.com/epiphany40223/parishkit/issues/3307)
+
+
+### Performance Improvements
+
+* **stewardship:** name a decided request without reading the whole list ([d1a83c3](https://github.com/epiphany40223/parishkit/commit/d1a83c33bc6ee93681be30c1b6697a302611d45d)), refs [#3307](https://github.com/epiphany40223/parishkit/issues/3307)
+
 ## [1.50.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.49.0...stewardship-v1.50.0) (2026-12-16)
 
 
