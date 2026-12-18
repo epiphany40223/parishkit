@@ -53,7 +53,7 @@
 .chart-summary { color: var(--muted); }
 /* A chart that draws its values hides its summary, which would repeat them
    (ui-conventions: Charts); if it cannot be drawn, the summary is all that
-   is left, so it shows. Undoes ui-v1.css's .visually-hidden. */
+   is left, so it shows. Undoes .visually-hidden. */
 .chart[data-chart-state=failed] .chart-summary.visually-hidden {
   position: static; width: auto; height: auto; margin: 0; overflow: visible;
   clip: auto; white-space: normal;

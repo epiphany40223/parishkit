@@ -2517,8 +2517,6 @@ def component_responses():
         ("help-centre-v1.js", "application/javascript"),
         ("share-options-v1.js", "application/javascript"),
         ("share-preview-v1.js", "application/javascript"),
-        ("select-arrow-v1.svg", "image/svg+xml"),
-        ("select-arrow-dark-v1.svg", "image/svg+xml"),
         ("chart-v1.js", "application/javascript"),
         ("chart-v1.css", "text/css"),
     ):

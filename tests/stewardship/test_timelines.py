@@ -1050,9 +1050,9 @@ def test_the_table_updates_itself_with_a_digest_of_its_lines():
 
 def test_what_happened_keeps_its_words_whole_on_both_timelines():
     """The Family and user Timelines' tables are marked for the What
-    happened column's minimum width (#2197; ui-v1.css .timeline-table on the
-    classic user Timeline, stewardship-reports.css on the converted Family
-    Timeline, #2761, in the family's table)."""
+    happened column's minimum width (#2197; stewardship-reports.css, #2761,
+    in the family's table; the classic sheet's .timeline-table went with
+    the classic Admin base, #3076)."""
     page = render(TIMELINE)
     assert '<table class="table timeline-table">' in page
     assert '<th scope="col" class="timeline-what">What happened</th>' in page

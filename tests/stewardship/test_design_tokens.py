@@ -37,28 +37,15 @@ def test_stylesheet_declares_exactly_the_module_values():
     assert f"font: 100%/1.6 {tokens.SANS};" in css
 
 
-DARK_BLOCK = re.compile(
-    r'@media screen {\s*html\.admin-document\[data-theme="dark"\]\s*{(.*?)}',
-    re.S,
-)
-
-
-def dark_properties():
-    """The custom properties ui-v1.css redefines for the Admin dark scheme."""
-    css = COMMENT.sub("", (STATIC / "ui-v1.css").read_text())
-    return dict(DECLARATION.findall(DARK_BLOCK.search(css)[1]))
-
-
-def test_dark_scheme_declares_exactly_the_module_values():
-    """The dark block redefines every colour token, and only colours (#1264)."""
+def test_the_classic_sheet_has_no_dark_scheme():
+    """DARK_COLORS names every colour token's dark value (#1264), which a
+    chart reads (CHART_PORTAL_VALUES). The classic sheet declared them for a
+    classic Admin page until the last one converted (#3076): its pages now
+    are outside the Admin portal, and stay light."""
     assert set(tokens.DARK_COLORS) == set(tokens.COLORS)
-    assert dark_properties() == tokens.DARK_COLORS
-    # The dark scheme applies only to screens and only to Admin pages, and
-    # only through data-theme: admin-gate-v1.js reads the Appearance choice
-    # and the operating system's setting, so the stylesheet never does.
-    css = (STATIC / "ui-v1.css").read_text()
-    assert "prefers-color-scheme" not in COMMENT.sub("", css)
-    assert "color-scheme: dark;" in DARK_BLOCK.search(css)[1]
+    css = COMMENT.sub("", (STATIC / "ui-v1.css").read_text())
+    for name in ("admin-document", "data-theme", "prefers-color-scheme", "dark"):
+        assert name not in css, name
 
 
 def test_only_the_portal_stylesheet_reads_the_dark_scheme():
@@ -77,19 +64,6 @@ def test_only_the_portal_stylesheet_reads_the_dark_scheme():
         if "DARK_CHART_COLORS" in path.read_text()
     )
     assert chart_readers == ["stewardship/web/design_tokens.py"]
-
-
-@pytest.mark.parametrize(
-    "name,colors",
-    [
-        ("select-arrow-v1.svg", tokens.COLORS),
-        ("select-arrow-dark-v1.svg", tokens.DARK_COLORS),
-    ],
-)
-def test_each_select_arrow_draws_in_its_schemes_ink(name, colors):
-    """The select arrow is an image, so each scheme has its own in --ink."""
-    svg = (STATIC / name).read_text()
-    assert re.findall(r'stroke="(#[0-9a-f]+)"', svg) == [colors["ink"]]
 
 
 def test_only_layout_properties_live_outside_the_module():
@@ -243,17 +217,6 @@ def test_only_the_shared_component_builds_email_buttons():
     ]
 
 
-# The status indicators' looks (ui-conventions "Status indicators", #1214):
-# each state's text, its icon and border, and its background, as the
-# .status-* classes in ui-v1.css set them.
-STATUS_LOOKS = {
-    "working": ("ink", "accent", "accent-soft"),
-    "warning": ("warning-ink", "warning-border", "warning-bg"),
-    "error": ("error-ink", "error-border", "error-bg"),
-    "unknown": ("muted", "control-border", "paper-soft"),
-}
-
-
 SCHEMES = {"light": tokens.COLORS, "dark": tokens.DARK_COLORS}
 
 
@@ -275,16 +238,6 @@ def contrast(first, second, colors=tokens.COLORS):
         reverse=True,
     )
     return (high + 0.05) / (low + 0.05)
-
-
-@pytest.mark.parametrize("scheme", sorted(SCHEMES))
-@pytest.mark.parametrize("state", sorted(STATUS_LOOKS))
-def test_each_status_look_meets_the_contrast_minimums(state, scheme):
-    """Text meets 4.5:1 and the icon and border 3:1 on the state's background,
-    in the light and the dark scheme."""
-    text, line, background = STATUS_LOOKS[state]
-    assert contrast(text, background, SCHEMES[scheme]) >= 4.5
-    assert contrast(line, background, SCHEMES[scheme]) >= 3
 
 
 # The text tokens and the surfaces they are drawn on across the portal, and
@@ -311,9 +264,10 @@ MARKS_ON = {
     "level-audit": ("paper", "paper-soft"),
     "warning-border": ("paper", "paper-soft"),
     "error-border": ("paper", "paper-soft"),
-    # The focus ring on the checked Basic/Advanced segment is --paper, and
-    # so is a review worklist icon's glyph drawn selected (#1681), filled
-    # with the Working or the Not current line colour.
+    # A focus ring on an accent surface is --paper (UX conventions, "Colour
+    # scheme"). Its classic cases, the checked Basic/Advanced segment and a
+    # review worklist icon's glyph drawn selected (#1681), went with the
+    # classic Admin base (#3076); the pair stays for the rule.
     "paper": ("accent", "control-border"),
 }
 
@@ -336,23 +290,14 @@ def test_text_and_marks_meet_the_contrast_minimums(scheme):
     assert low == []
 
 
-@pytest.mark.parametrize("state", sorted(STATUS_LOOKS))
-def test_the_stylesheet_gives_each_state_its_tokens(state):
-    """Each .status-* class reads exactly the tokens the contrast test checks."""
-    css = (STATIC / "ui-v1.css").read_text()
-    rule = re.search(rf"\.status-{state} {{([^}}]*)}}", css)[1]
-    text, line, background = STATUS_LOOKS[state]
-    assert f"--status-ink: var(--{text});" in rule
-    assert f"--status-line: var(--{line});" in rule
-    assert f"--status-bg: var(--{background});" in rule
-
-
 def test_level_icons_take_their_colours_from_tokens():
     """No level icon has a fixed colour: not its class and not its marks."""
     from django.template.loader import render_to_string
 
-    css = (STATIC / "ui-v1.css").read_text()
-    for rule in re.findall(r"\.level-icon-[a-z]+ {[^}]*}", css):
+    css = "".join(path.read_text() for path in sorted(STATIC.glob("*.css")))
+    rules = re.findall(r"\.level-icon-[a-z]+ {[^}]*}", css)
+    assert rules
+    for rule in rules:
         assert "#" not in rule, rule
     for level in ("ok", "info", "warning", "error", "critical", "unknown", "audit"):
         icon = render_to_string(
@@ -371,7 +316,9 @@ NOTICE_LOOKS = {
 }
 
 
-@pytest.mark.parametrize("kind", sorted(NOTICE_LOOKS))
+# The classic sheet's pages draw only the warning and error notices; the
+# information notice's rule went with the classic Admin pages (#3076).
+@pytest.mark.parametrize("kind", ["notice", "notice-error"])
 def test_each_notice_kind_reads_its_tokens(kind):
     """Each notice class sets exactly the background and border tokens listed."""
     css = (STATIC / "ui-v1.css").read_text()

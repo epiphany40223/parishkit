@@ -6,8 +6,9 @@
   sits outside the buttons' data-table-sync node, so a redraw never empties
   the value ui-v1.js filled; System logs' "Times in" menu follows the buttons, so
   they never move when ui-v1.js adds the browser's zone to it. The row
-  wraps on a phone (ui-v1.css, .export-actions). Every export downloads in
-  place (#1778; ui-conventions "Downloads happen in place"): ui-v1.js posts
+  wraps on a phone (stewardship-parts.css, .export-actions). Every export
+  downloads in place (#1778; ui-conventions "Downloads happen in place"):
+  ui-v1.js posts
   the clicked format, follows a queued export's status and saves the file
   without leaving the page. Its waiting note and any refusal go in the
   reserved status line after the row (data-export-status), which keeps its

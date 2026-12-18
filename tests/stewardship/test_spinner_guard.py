@@ -15,12 +15,13 @@ from django.template.loader import render_to_string
 
 SOURCE = Path(__file__).parents[2] / "src/parishkit/stewardship"
 SPINNER = "stewardship/components/spinner.html"
-SHARED = ".spinner, :is(button, .button).is-busy::after"
-# A converted page (UI-R-023; #2756, #2766) loads no ui-v1.css: its busy
-# button's ring is stewardship-parts.css's counterpart of the shared rule,
-# turning on the family's own spin keyframes (parishkit.css), and its
-# spinner is the family's .spinner.
+# Every Admin page (UI-R-023; #2756, #2766): its busy button's ring is
+# stewardship-parts.css's rule, turning on the family's own spin keyframes
+# (parishkit.css), and its spinner is the family's .spinner. The classic
+# sheet's shared rule and its busy-spin keyframes went with the classic
+# Admin base (#3076).
 CONVERTED = ("stewardship-parts.css", ".btn.is-busy::after")
+FAMILY = SOURCE.parent / "ui/static/parishkit/parishkit.css"
 COMMENTS = re.compile(r"/\*.*?\*/", re.S)
 
 
@@ -45,23 +46,24 @@ def stylesheet_rules():
 
 
 def test_one_keyframes_and_one_spinning_rule():
-    """Only the shared rule animates, with the one busy-spin keyframes.
+    """Only the busy button's ring animates, with the family's one spin
+    keyframes.
 
     Deliberately strict: the portal has no other animation, and a new one
     (a fade, a pulse) must be reviewed against reduced motion and this
     rule rather than slip in; extend this test when one is agreed. Taking an
-    animation back (none, or revert in the classic bridge, #2615) is not one.
+    animation back (none, or revert) is not one.
     """
     css = "".join(COMMENTS.sub("", path.read_text()) for path in own("*.css"))
-    assert re.findall(r"@keyframes\s+([\w-]+)", css) == ["busy-spin"]
+    assert re.findall(r"@keyframes\s+([\w-]+)", css) == []
+    family = COMMENTS.sub("", FAMILY.read_text())
+    assert re.findall(r"@keyframes\s+([\w-]+)", family) == ["spin"]
     animated = [
         (name, selector)
         for name, selector, body in stylesheet_rules()
         if re.search(r"\banimation(?:-name)?\s*:(?!\s*(?:none|revert)\b)", body)
     ]
-    assert sorted(animated) == sorted(
-        [("stewardship-parts.css", CONVERTED[1]), ("ui-v1.css", SHARED)]
-    )
+    assert animated == [CONVERTED]
 
 
 def test_no_other_ring_or_spinner_class():
@@ -76,7 +78,7 @@ def test_no_other_ring_or_spinner_class():
         for _, selector, body in stylesheet_rules()
         if transparent.search(body) and re.search(r"border-radius\s*:\s*50%", body)
     ]
-    assert sorted(rings) == sorted([SHARED, CONVERTED[1]])
+    assert rings == [CONVERTED[1]]
     names = set()
     for path in own("*.css"):
         names.update(

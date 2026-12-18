@@ -204,7 +204,7 @@ def panel_cells(name):
 def test_each_panel_filter_is_one_grid_cell(name):
     """Every label and its control share one div, a cell of the panel's grid.
 
-    The open panel's form is a grid (#1411, ui-v1.css): a label or control
+    The open panel's form is a grid (#1411): a label or control
     left loose in the form would take a cell of its own and split the
     field. A range fieldset is one cell, its two ends a div each; Apply
     filters and Clear filters (one cell) follow the last field, and only

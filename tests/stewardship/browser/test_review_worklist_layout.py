@@ -28,7 +28,7 @@ PAGES = (CENSUS, REQUESTS, ENTRY, PLEDGES, INFORMATION, LIMITATIONS)
 WIDTHS = (1366, 1280, 900, 320)
 # The card layout's threshold: the table's box narrower than 57rem.
 CARDS_BELOW = 57 * 16
-# Each key column's cells and their minimum width in px (ui-v1.css): the
+# Each key column's cells and their minimum width in px: the
 # names (the row header and the other name columns), fields and stages.
 MINIMUMS = {
     "tbody th[scope=row], tbody .name-cell": 7 * 16,

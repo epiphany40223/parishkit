@@ -27,7 +27,6 @@ from .artwork_components import PAGE as ARTWORK
 from .comparison_components import PAGE as COMPARISON
 from .keyboard import tab_to_next, tab_to_previous
 from .system_health_components import PAGE as SYSTEM_HEALTH
-from .test_editor_mode import basic_from_saved, toggle
 from .timeline_components import ADMIN as TIMELINE
 from .timeline_components import HUB_ACTIONS
 from .waits import eventually, visible
@@ -199,32 +198,6 @@ def test_email_sample_preview_stays_a_light_card(page, component_origin, path):
         assert card.evaluate("el => getComputedStyle(el).color") == rgb(
             FAMILY_COLORS["light"]["text"]
         )
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_focus_ring_on_the_checked_mode_segment_is_paper(
-    page, component_origin, scheme
-):
-    """The ring inside the checked (accent) Basic segment is drawn in --paper,
-    which keeps 3:1 on --accent; orange --focus would not (#1264)."""
-    page.emulate_media(color_scheme=scheme)
-    basic_from_saved(page, component_origin)
-    # The component page is not built from admin-base.html; mark it as one,
-    # in the scheme admin-gate-v1.js would choose.
-    page.evaluate(
-        """(scheme) => {
-            document.documentElement.classList.add('admin-document');
-            document.documentElement.dataset.theme = scheme;
-        }""",
-        scheme,
-    )
-    checked = toggle(page, "Basic")
-    page.keyboard.press("Tab")  # A keyboard user: focus-visible.
-    checked.focus()
-    colors = DARK_COLORS if scheme == "dark" else COLORS
-    assert checked.evaluate(
-        "el => getComputedStyle(el.parentElement).outlineColor"
-    ) == rgb(colors["paper"])
 
 
 def test_admin_page_stays_light_when_the_system_is_light(page, component_origin):

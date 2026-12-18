@@ -48,12 +48,12 @@ TEMPLATE_STYLE = re.compile(
     re.S | re.I,
 )
 
-# The blocks that declare the colour tokens: light (the page and the light
-# card) and the Admin dark scheme, in ui-v1.css and chart-v1.css.
-TOKEN_BLOCKS = {":root, .light-card", 'html.admin-document[data-theme="dark"]'}
+# The block that declares the colour tokens: light (the page and the light
+# card), in ui-v1.css and chart-v1.css. (ui-v1.css's Admin dark block went
+# with the classic Admin base, #3076.)
+TOKEN_BLOCKS = {":root, .light-card"}
 # The blocks of the revamp's sheets that declare tokens (#2615), by file, with
-# their values checked by test_stewardship_accent.py and test_classic_bridge.py.
-BRIDGE = "html.admin-document.admin-document"
+# their values checked by test_stewardship_accent.py.
 FILE_TOKEN_BLOCKS = {
     "stewardship-accent.css": {":root"},
     # The chart palette's dark block names every Admin page's dark scheme,
@@ -63,9 +63,6 @@ FILE_TOKEN_BLOCKS = {
     # or page is read (#3268; values checked by test_content_editor.py).
     "content-editor-v1.css": {":root"},
 }
-# The select arrow and its dark twin draw in their scheme's ink
-# (test_design_tokens.py checks which).
-INKED_IMAGES = {"select-arrow-v1.svg", "select-arrow-dark-v1.svg"}
 
 
 def css_declarations(css):
@@ -176,7 +173,6 @@ def test_every_allowed_place_is_still_used():
     for path in STYLESHEETS:
         used |= set(stylesheet_literals(path.read_text(), path.name)[0])
     assert used == {"print", "shadow", "backdrop", "token"}
-    assert {path.name for path in IMAGES} >= INKED_IMAGES
 
 
 @pytest.mark.parametrize("path", SCRIPTS, ids=label)
@@ -192,13 +188,12 @@ def test_template_styles_name_no_colour(path):
     assert template_literals(path.read_text()) == []
 
 
-@pytest.mark.parametrize("path", IMAGES, ids=label)
-def test_static_images_draw_in_the_current_colour(path):
-    """An inline image draws in currentColor; only the select arrows, which
-    a stylesheet loads as a background, name their scheme's ink."""
-    if path.name in INKED_IMAGES:
-        return
-    assert not LITERAL.search(path.read_text())
+def test_static_images_draw_in_the_current_colour():
+    """An inline image draws in currentColor. One loop, not a test each:
+    the portal has no image of its own now (the select arrows, which the
+    classic sheet loaded as a background in each scheme's ink, went with
+    the classic Admin base, #3076), and an empty parameter set would skip."""
+    assert [path.name for path in IMAGES if LITERAL.search(path.read_text())] == []
 
 
 @pytest.mark.parametrize(

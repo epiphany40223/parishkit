@@ -1535,8 +1535,8 @@
   // is measured and kept unrounded (offsetHeight can round down, and rounding
   // up would move the page by a pixel), and never exceeds the element's
   // present height. The element is a flow root
-  // (ui-v1.css), so its children's margins count in its height. A copy lives
-  // in live-status-v1.js, which does not depend on this file.
+  // (stewardship-parts.css), so its children's margins count in its height. A
+  // copy lives in live-status-v1.js, which does not depend on this file.
   const heldHeight = (element) => {
     const root = document.documentElement;
     const height = element.getBoundingClientRect().height;
@@ -1546,8 +1546,8 @@
   };
   // A pane selector (Campaign comparison's pledge distribution year, #1221)
   // shows the pane of its group whose data-pane is its value and hides the
-  // others (data-shown, ui-v1.css), with no request: every year's pane is
-  // already on the page, in one grid cell, so nothing moves.
+  // others (data-shown, stewardship-reports.css), with no request: every
+  // year's pane is already on the page, in one grid cell, so nothing moves.
   const showPane = (select) => {
     select.closest("[data-pane-group]")?.querySelectorAll("[data-pane]").forEach((pane) => {
       pane.toggleAttribute("data-shown", pane.dataset.pane === select.value);
@@ -2269,17 +2269,17 @@
   // A control whose re-read can take seconds (a report's Families counted,
   // #2324) is marked data-busy-control and keeps the working spinner's space;
   // the one the reader just used is marked data-busy-working, and
-  // ui-v1.css shows its spinner while a region is aria-busy (ui-conventions
-  // Working spinner). Every request clears the earlier mark first, so a
-  // refused or failed read, or a periodic re-read the reader did not start
-  // (null), never shows a spinner; a swap draws the control afresh, unmarked.
-  // The spinner is decorative (aria-hidden), so the page's polite status
-  // region says "Working…" too, as busy buttons do: most screen readers do
-  // not announce aria-busy, and the status region sits outside the busy
-  // region, so the words are not held back while it reads. They are said
-  // only once the read has taken a moment: a quick answer announces just the
-  // view now shown, and a swap draws the control afresh, so a pending
-  // "Working…" for a control no longer marked is dropped.
+  // the page's sheet shows its spinner while a region is aria-busy
+  // (ui-conventions Working spinner). Every request clears the earlier mark
+  // first, so a refused or failed read, or a periodic re-read the reader did
+  // not start (null), never shows a spinner; a swap draws the control afresh,
+  // unmarked. The spinner is decorative (aria-hidden), so the page's polite
+  // status region says "Working…" too, as busy buttons do: most screen readers
+  // do not announce aria-busy, and the status region sits outside the busy
+  // region, so the words are not held back while it reads. They are said only
+  // once the read has taken a moment: a quick answer announces just the view
+  // now shown, and a swap draws the control afresh, so a pending "Working…"
+  // for a control no longer marked is dropped.
   let workingTimer = 0;
   const markWorking = (control) => {
     window.clearTimeout(workingTimer);
@@ -2776,7 +2776,8 @@
     noteSent(form); // the change gate's record of what was sent (#921)
     const submitter = event.submitter;
     submitter?.setAttribute("aria-disabled", "true");
-    // In flight, not unavailable (ui-v1.css): the busy pointer, not greyed.
+    // In flight, not unavailable (stewardship-parts.css): the busy pointer,
+    // not greyed.
     submitter?.setAttribute("aria-busy", "true");
     // A save shows its button busy, as an ordinary submission does.
     if (save && !saving) submitter?.classList.add("is-busy");
@@ -5115,9 +5116,9 @@
       && (missing.validity.valueMissing || blank(missing));
     if (hint) {
       // A hint marked data-complete-hint="reserve" stays in the layout and
-      // only empties, keeping its line's height (ui-v1.css), so it appearing
-      // or going never moves what follows it (no layout shift: the System
-      // logs table under its filter bar, #953). Any other hint hides.
+      // only empties, keeping its line's height (stewardship-parts.css), so it
+      // appearing or going never moves what follows it (no layout shift: the
+      // System logs table under its filter bar, #953). Any other hint hides.
       hint.hidden = !missing && hint.dataset.completeHint !== "reserve";
       hint.textContent = unchanged
         ? (unchanged.dataset.unchangedHint || "Change the value to save it.")
@@ -5268,12 +5269,12 @@
   // ("name=" while none is chosen yet). The group is found in the panel's
   // nearest [data-choice-scope], and is in no form, so choosing an answer
   // sends nothing: each answer is its own form, and only the chosen one is
-  // ever visible. A panel not chosen is hidden by visibility (ui-v1.css,
-  // [data-choice-hidden]) and made inert, never removed from the layout:
-  // every panel of a question shares one reserved grid cell (.choice-slot),
-  // so choosing, or changing, an answer never moves the button or what
-  // follows (#736). Applied again on pageshow, for a browser that restores
-  // a ticked radio button from history, and after an in-place swap.
+  // ever visible. A panel not chosen is hidden by visibility
+  // (stewardship-mail.css, [data-choice-hidden]) and made inert, never removed
+  // from the layout: every panel of a question shares one reserved grid cell
+  // (.choice-slot), so choosing, or changing, an answer never moves the button
+  // or what follows (#736). Applied again on pageshow, for a browser that
+  // restores a ticked radio button from history, and after an in-place swap.
   let choiceUpdates = []; // {node, update} for each data-choice-panel
   const wireChoices = (root) => {
     within(root, "[data-choice-panel]").forEach((panel) => {
@@ -6716,9 +6717,10 @@
     }
     if (warning) sayInDialog(state, words);
     // A review dialog's body keeps its height while the refusal shows
-    // (#1482): its height limit then rises by the refusal's room (ui-v1.css),
-    // and the body, flexing, would otherwise take that room and move the
-    // buttons. A max-height, so a window made smaller still shrinks it.
+    // (#1482): its height limit then rises by the refusal's room
+    // (stewardship-parts.css), and the body, flexing, would otherwise take
+    // that room and move the buttons. A max-height, so a window made smaller
+    // still shrinks it.
     const body = state.review && state.dialog.querySelector("[data-review-body]");
     if (body && error.hidden) body.style.maxHeight = `${body.getBoundingClientRect().height}px`;
     error.hidden = false;
@@ -6879,7 +6881,7 @@
     const accept = dialog.querySelector("[data-confirm-accept]");
     accept.setAttribute("aria-disabled", "true");
     // In flight, not unavailable: the busy pointer without the spinner on a
-    // review's Apply (ui-v1.css).
+    // review's Apply (stewardship-parts.css).
     accept.setAttribute("aria-busy", "true");
     if (!state.review) accept.classList.add("is-busy");
     dialog.querySelector("[data-confirm-cancel]").disabled = true;

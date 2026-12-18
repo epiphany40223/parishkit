@@ -3,8 +3,9 @@
 Portal templates use the ``{% button %}`` tag (templatetags/stewardship.py),
 which renders a ``<button>`` (or, with ``href``, a link styled as one) with
 the stylesheet's classes; ``test_button_guard.py`` keeps templates on it. It
-names the classic classes (ui-v1.css) and the family's (parishkit.css) at
-once, so a partial works on a classic and a converted page alike (#2615).
+names the classic classes and the family's (parishkit.css) at once, from
+when a partial had to work on a classic and a converted page alike (#2615;
+the classic Admin pages went with #3076).
 Emails cannot load the stylesheet, so :func:`email_button` builds the same
 button from the design tokens with inline styles (#732).
 
@@ -32,8 +33,7 @@ VARIANTS = {
 # plain link (use a plain <a> for that).
 LINK_VARIANTS = {"primary", "secondary", "large"}
 
-# The family's classes for each variant. ui-v1.css has no rule for any of
-# them, so a classic page draws its buttons as before.
+# The family's classes for each variant (parishkit.css).
 #
 # Buttons a script builds do not come through here, so they get no family
 # class, and the button guard keeps every classic script from naming one.

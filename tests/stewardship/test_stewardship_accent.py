@@ -115,6 +115,41 @@ def test_the_accent_meets_aa_on_every_family_surface(scheme):
     assert low == []
 
 
+# The status indicators' looks (ui-conventions "Status indicators", #1214)
+# on the Admin pages: each state's text (its word, and its icon, drawn in
+# the text colour), its line (a box's border) and its background, in the
+# family's tokens. A stage chip (stewardship-parts.css) draws the word on
+# the background; System health's boxes (stewardship-health.css) draw the
+# line too. A stage chip's own edge (--warning-border, --danger-border) is
+# a soft edge, not a mark: the word and icon carry the state.
+STATUS_LOOKS = {
+    "working": ("accent-text", "accent", "accent-soft"),
+    "warning": ("warning", "warning", "warning-soft"),
+    "error": ("danger", "danger", "danger-soft"),
+    "unknown": ("text-muted", "border-control", "surface-subtle"),
+}
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("state", sorted(STATUS_LOOKS))
+def test_each_status_look_meets_the_contrast_minimums(state, scheme):
+    """Text meets 4.5:1 and the line 3:1 on the state's background, in the
+    light and the dark scheme (UI-A-001), in the tokens the sheets draw it
+    with."""
+    text, line, background = STATUS_LOOKS[state]
+    assert contrast(text, background, COLORS[scheme]) >= 4.5
+    assert contrast(line, background, COLORS[scheme]) >= 3
+    health = read(STATIC / "stewardship-health.css")
+    box = re.search(rf"\.health-box\.status-{state} {{([^}}]*)}}", health)[1]
+    assert f"background: var(--{background});" in box
+    assert f"border-color: var(--{line});" in box
+    if state != "unknown":
+        parts = read(STATIC / "stewardship-parts.css")
+        chip = re.search(rf"\.stage-chip\.status-{state} {{([^}}]*)}}", parts)[1]
+        assert f"background: var(--{background});" in chip
+        assert f"color: var(--{text});" in chip
+
+
 def test_the_admin_sheet_reads_only_tokens_that_exist():
     """No colour, no fallback and no token of its own: family, accent and
     shared shell tokens. (Literal colours: test_literal_colours.py.)"""

@@ -1047,7 +1047,7 @@ def test_a_header_note_above_main_moves_no_rule(page, component_origin):
     assert abs(handle_top(watched) - before) <= 0.5
 
 
-# Removes ui-v1.css's rules for the regions the editor redraws, to compare
+# Removes every sheet's rules for the regions the editor redraws, to compare
 # with the plain blocks they would otherwise be.
 REGION_RULES = """() => {
   for (const sheet of document.styleSheets) {

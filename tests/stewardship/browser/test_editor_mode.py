@@ -1,12 +1,13 @@
 """The shared Basic / Advanced editor-mode toggle (#1121), on a component page.
 
 The page renders the real ``components/editor-mode.html`` partial (and the
-shared confirm dialog it includes) with ui-v1.js and ui-v1.css, around a
-small editor whose adapter maps two presets to a times list. The form uses
-the real complete-before-submit and change gates, so the tests also check
-that the Basic panel's required choice holds Review and that switching
-modes alone is not a change. No real editor adopts the toggle yet (#1122,
-#1062 and #1129 will).
+shared confirm dialog it includes) with ui-v1.js and the sheets an Admin
+page links (admin-page.html; the classic ui-v1.css it once linked keeps no
+Admin rule since #3076), around a small editor whose adapter maps two
+presets to a times list. The form uses the real complete-before-submit and
+change gates, so the tests also check that the Basic panel's required choice
+holds Review and that switching modes alone is not a change. No real editor
+adopts the toggle yet (#1122, #1062 and #1129 will).
 """
 
 import pytest
@@ -43,7 +44,11 @@ PAGE = (
     """{% load static %}<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Editor mode</title>
-<link rel="stylesheet" href="{% static 'stewardship/ui-v1.css' %}">
+<link rel="stylesheet" href="{% static 'parishkit/parishkit.css' %}">
+<link rel="stylesheet" href="{% static 'parishkit/fallback-light.css' %}">
+<link rel="stylesheet" href="{% static 'stewardship/stewardship-accent.css' %}">
+<link rel="stylesheet" href="{% static 'stewardship/stewardship-admin.css' %}">
+<link rel="stylesheet" href="{% static 'stewardship/stewardship-parts.css' %}">
 <script src="{% static 'stewardship/ui-v1.js' %}" defer></script>
 <script>
 document.addEventListener("DOMContentLoaded", () => {
@@ -63,7 +68,7 @@ document.addEventListener("DOMContentLoaded", () => {
     },
   });
 });
-</script></head><body><main>
+</script></head><body><main class="main"><div class="page">
 <h1>Refresh schedule</h1>
 <form id="schedule" method="post" action="/nowhere" data-require-complete
  data-require-change="version">
@@ -94,7 +99,7 @@ Every 4 hours</label>
 <span data-unchanged-hint data-idle>Change a setting to review it.</span>
 </form>
 <p>Below the editor.</p>
-</main></body></html>""".replace("INCLUDE", INCLUDE)
+</div></main></body></html>""".replace("INCLUDE", INCLUDE)
     .replace("NIGHTLY", NIGHTLY)
     .replace("EVERY_4", EVERY_4)
 )

@@ -13,7 +13,7 @@ style what is there:
   a Ministry's details above its table) one label style.
 - ``describe`` names the report in the workbook's document properties.
 
-Colors are the Admin portal's (``ui-v1.css``); banding is a conditional
+Colors are the Admin portal's (``design_tokens``); banding is a conditional
 format, so no cell gains a formula or a changed value.
 """
 

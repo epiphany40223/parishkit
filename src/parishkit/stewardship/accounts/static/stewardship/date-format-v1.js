@@ -146,8 +146,8 @@
   // name ("Thursday, October 22, 2026, 9:00 AM"; the Pages and emails
   // review's schedule list, #1949). data-stacked with data-precise puts the
   // day and the clock time in a span each, joined by a space, so the text
-  // reads the same while ui-v1.css shows them one above the other (System
-  // logs' narrow Time column, #2280).
+  // reads the same while stewardship-logs.css shows them one above the other
+  // (System logs' narrow Time column, #2280).
   function localize(scope) {
     otherZoneTimes(scope);
     (scope || document).querySelectorAll("time[data-local-instant]").forEach((node) => {

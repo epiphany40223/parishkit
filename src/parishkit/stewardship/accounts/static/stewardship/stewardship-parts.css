@@ -294,9 +294,8 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 /* "Page N of M" moves whole: where the count and it do not fit one line
    (larger text on a phone), it takes the next line rather than break
    after "Page N", and it wraps inside itself only if it alone is wider
-   than the line (#3210, UI-A-001). Where they fit, nothing moves. ui-v1.css
-   repeats this rule and the label's flex-wrap below for the classic Hosted
-   files page until #3072 converts it; keep them equal
+   than the line (#3210, UI-A-001). Where they fit, nothing moves. This
+   rule and the label's flex-wrap below are the only copy
    (tests/stewardship/test_pager_rules_static.py). */
 .table-count [data-page-position] { display: inline-block; }
 .table-nav-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); }
@@ -525,6 +524,19 @@ td > .live-changed:not([hidden]) + br { display: none; }
 .live-running { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s2); margin: 0 0 var(--s3); }
 .live-running > .spinner { align-self: center; }
 .live-running .help { flex-basis: 100%; margin: 0; }
+/* A region that holds its height (ui-v1.js heldHeight, live-status-v1.js;
+   #736) is a flow root, so its children's margins stay inside it and count
+   in the height it measures: a margin escaping through it would let the
+   first hold pull the page up. Its first and last children's outer
+   margins are dropped (the first after a visually hidden heading, which
+   takes no room), so the space around the region is what the margins
+   collapsing through it gave before: nothing on the page moves. A page
+   sheet that lays the region out as flex (Restore review) wins, which is
+   a flow root too. */
+[data-keep-height] { display: flow-root; }
+[data-keep-height] > :first-child,
+[data-keep-height] > .visually-hidden:first-child + * { margin-top: 0; }
+[data-keep-height] > :last-child { margin-bottom: 0; }
 
 /* ---- Disclosures: About this page, Show unchanged, a chart's Exact values,
    the Backup encryption key page's steps and cautions, System logs' Filter by
@@ -649,9 +661,9 @@ dialog.confirm-dialog:has(.dialog-fields) { width: min(42rem, calc(100vw - 2rem)
 .dialog-status { min-height: 1.5rem; margin: var(--s2) 0 0; font-size: var(--text-sm); color: var(--text-muted); }
 .confirm-dialog .notice-error { padding: var(--s2) var(--s3); border: 1px solid var(--danger-border); border-radius: var(--radius); }
 /* Every review dialog (components/confirm-dialog.html with review; UX
-   conventions, "Review dialog"), the one review look on every converted
-   page (#3000), as ui-v1.css's .review-dialog is on classic pages: up to
-   44rem wide and near the top of the window, it fits the window, its
+   conventions, "Review dialog"), the one review look on every Admin page
+   (#3000): up to 44rem wide and near the top of the window, it fits the
+   window, its
    title, buttons, status line and refusal in view while a long review
    scrolls in its body; it stops short of the height limit by a refusal's
    room, which it grows into once a refusal shows (#1482), and a recorded
@@ -969,9 +981,8 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    size. The pair is as wide as its content, up to its column; an image
    keeps its own size, never stretched to the panel. A browser without
    light-dark() has only the light tokens (UI-B-001), so it cannot draw the
-   Dark panel: it shows the Light one alone. ui-v1.css draws the same pair
-   on a classic page, from the same block. */
-/* ---- themepair: begin (kept equal in stewardship-parts.css and ui-v1.css by test_theme_pair.py) */
+   Dark panel: it shows the Light one alone. */
+/* ---- themepair: begin (one block, test_theme_pair.py) */
 .theme-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s2); width: fit-content; max-width: 100%; }
 .theme-pair[data-single] { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 40rem) { .theme-pair { grid-template-columns: minmax(0, 1fr); } }
@@ -1069,8 +1080,7 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    word's width and pressing it moves nothing (UI-R-011). The field's
    hidden name in the button and the status line keep to the row. The row
    is 36rem wide at most, the family's text field width (.page inputs
-   above); ui-v1.css's classic twin is 40rem, its own text field width, so
-   each row matches the fields around it. */
+   above), so each row matches the fields around it. */
 .secret-field { position: relative; display: flex; align-items: stretch; gap: var(--s2); max-width: 36rem; }
 .page .secret-field > input { flex: 1 1 auto; min-width: 0; max-width: none; }
 .secret-field > .secret-reveal { display: inline-grid; flex: none; place-content: center; margin: 0; }

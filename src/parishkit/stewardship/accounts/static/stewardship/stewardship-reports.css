@@ -11,9 +11,8 @@
  * segmented-choice.html, export-actions.html, toggletip.html, spinner.html,
  * and the Filters panel with its fields,
  * filter-actions.html and chips),
- * which keep their markup and their classic look on classic pages.
- * stewardship-admin.css cannot hold these: the bridge imports it on every
- * classic page, and it names no classic class.
+ * which keep their classic markup. stewardship-admin.css names no classic
+ * class, so it cannot hold these.
  *
  * The first part draws those shared partials where these pages need more
  * than stewardship-parts.css, which admin-page.html links first, gives
@@ -64,9 +63,9 @@
 }
 /* Balanced lines (#1537): a row of four or five tiles never leaves one
    alone on a line, so four go 4 or 2 + 2 across (stewardship-parts.css)
-   and five go 5 or 3 + 2. As in ui-v1.css, whose comment explains the
-   arithmetic: each track's minimum is 12.5rem while the whole row fits on
-   one line, and otherwise a third of the row ("(W - 100%) * 100000" is
+   and five go 5 or 3 + 2. The arithmetic: each track's minimum is 12.5rem
+   while the whole row fits on one line, and otherwise a third of the row ("(W
+   - 100%) * 100000" is
    huge until the row is W wide); five whose third is under 12.5rem stack.
    W is the row's width with every tile at 12.5rem and the gaps (.75rem
    each). */

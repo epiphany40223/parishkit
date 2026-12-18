@@ -3,7 +3,9 @@
 main's ``overflow-wrap: anywhere`` broke a seven-digit Member DUID six
 digits and one in the Users page's leaders table, because its ``numeric``
 cell only right-aligned. These checks keep the shared rule in one place
-(``ui-v1.css``) and every Admin table cell that shows a DUID inside it;
+(``stewardship-parts.css``, the Admin pages' shared parts; the classic
+sheet's copy went with the classic Admin base, #3076) and every Admin table
+cell that shows a DUID inside it;
 ``browser/test_number_width.py`` measures the drawn result.
 """
 
@@ -12,7 +14,9 @@ from pathlib import Path
 
 STATIC = Path(__file__).parents[2] / "src/parishkit/stewardship/accounts"
 TEMPLATES = STATIC / "templates/stewardship"
-CSS = STATIC / "static/stewardship/ui-v1.css"
+CSS = STATIC / "static/stewardship/stewardship-parts.css"
+# The family layer, whose .num keeps a number in mixed text on one line.
+FAMILY = Path(__file__).parents[2] / "src/parishkit/ui/static/parishkit/parishkit.css"
 
 # A table cell that shows one number and nothing else: its opening tag,
 # then (after any template tags) one value that is a DUID (through the
@@ -31,10 +35,11 @@ NUMBER_CELL = re.compile(
 def test_a_numeric_cell_never_wraps_in_any_table():
     """One shared rule, for plain tables too (the directory is one)."""
     css = CSS.read_text(encoding="utf-8")
-    rule = re.search(r"^table td\.numeric, [^{]*\{([^}]*)\}", css, re.M)
+    rule = re.search(r"^table \.nowrap, table td\.numeric \{([^}]*)\}", css, re.M)
     assert rule is not None
     assert "white-space: nowrap" in rule.group(1)
-    assert "table tbody th.numeric" in rule.group(0)
+    # Not th.numeric (left with the classic sheet, #3076): no Admin table
+    # draws a numeric row or footer header. Add it here if one does.
 
 
 def test_every_number_cell_is_numeric_or_nowrap():
@@ -91,7 +96,7 @@ def test_ministries_led_lists_every_name_as_one_unit():
     ) in source
     assert "ministries_label" not in source
     # Every page that draws it is converted, so the converted pages' sheet does.
-    css = CSS.with_name("stewardship-parts.css").read_text(encoding="utf-8")
+    css = CSS.read_text(encoding="utf-8")
     assert re.search(r"^\.name-list \{[^}]*min-width: 12rem", css, re.M)
 
 
@@ -120,8 +125,8 @@ def test_keep_numbers_wraps_each_number_and_escapes_the_rest():
     assert keep_numbers("it's 5") == f"it&#x27;s {span('5')}"
     assert keep_numbers(mark_safe("x &#8212; 5")) == f"x &#8212; {span('5')}"
     assert keep_numbers(mark_safe("&nbsp;12")) == f"&nbsp;{span('12')}"
-    css = CSS.read_text(encoding="utf-8")
-    assert re.search(r"^\.num \{ white-space: nowrap; \}", css, re.M)
+    css = FAMILY.read_text(encoding="utf-8")
+    assert re.search(r"^\.num, [^{]*\{[^}]*white-space: nowrap;", css, re.M)
 
 
 # Each table cell whose count sits in mixed text, with how often the cell

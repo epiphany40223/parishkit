@@ -1,14 +1,14 @@
 """The one source of the stewardship visual style (#732).
 
-The portal stylesheet (``ui-v1.css``) declares these values as CSS custom
+The classic stylesheet (``ui-v1.css``) declares these values as CSS custom
 properties on ``:root``, and a unit test (``test_design_tokens.py``) fails if
 the stylesheet and this module ever disagree. Email cannot load the
 stylesheet, so email components read the same values here and inline them.
 
-``DARK_COLORS`` is the Admin portal's dark colour scheme (#1264; ui-conventions
-"Colour scheme"): ``ui-v1.css`` declares it for Admin pages whose scheme is
-dark (the Appearance choice, or the operating system's setting), and the same
-test checks it. Email and downloaded files
+``DARK_COLORS`` is the classic tokens' dark scheme (#1264; ui-conventions
+"Colour scheme"). ``ui-v1.css`` declared it for classic Admin pages until the
+last one converted (#3076); a chart still draws in it on a dark Admin page
+(``CHART_PORTAL_VALUES``). Email and downloaded files
 never read it; they stay light. ``CHART_COLORS`` and ``DARK_CHART_COLORS``
 are the chart palette in the same two schemes, declared by ``chart-v1.css``:
 chart specifications name the light values, and the page draws each in its
