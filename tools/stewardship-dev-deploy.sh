@@ -277,6 +277,17 @@ quiet() {
     # Compose progress lines add nothing to a deploy log.
     grep -vE ' (Creat|Start|Stop|Wait|Running|Healthy|Recreat)' || true
 }
+wants() {
+    # Whether the target topology runs this service. A loop, not
+    # `printf | grep -q`: grep -q quits at its match, and under pipefail
+    # the SIGPIPE of a printf with more to write made the `if` false, so
+    # web was sometimes never started (#3378).
+    local service
+    for service in "${wanted[@]}"; do
+        [ "$service" != "$1" ] || return 0
+    done
+    return 1
+}
 
 # The postgres service is identical in every topology, so any rendered file
 # reaches it. The setup wizard's committed completion marker decides which
@@ -461,11 +472,11 @@ rm -rf "$root/cache/static.next"
 # downtime ends; the background services start afterwards.
 step "Starting web"
 web_healthy=0
-if printf '%s\n' "${wanted[@]}" | grep -qx web &&
+if wants web &&
     "${dc[@]}" up --detach --wait --wait-timeout "$wait_limit" web 2>&1 | quiet; then
     web_healthy=1
 fi
-if printf '%s\n' "${wanted[@]}" | grep -qx caddy; then
+if wants caddy; then
     # Caddy reads its Caddyfile only at start (admin off), so recreate it
     # when the upgrade changed that file; otherwise `up` leaves the running
     # caddy alone, or starts it if it was not running.

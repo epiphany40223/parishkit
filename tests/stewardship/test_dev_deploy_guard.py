@@ -87,9 +87,16 @@ def test_the_family_login_check_runs_before_anything_changes():
 # it fail, FAKE_KEY_REFUSED makes it refuse the backup key (#2548),
 # FAKE_WEB_FAIL makes web never turn healthy, and FAKE_STOP_FAIL makes
 # every `compose stop` fail. FAKE_DIGESTS, when set, is what a RepoDigests
-# inspect answers (a released image's pull check).
+# inspect answers (a released image's pull check). FAKE_LONG_SERVICES adds
+# three online services named with 100,000 characters each, after the usual
+# ones: a service list that outgrows a pipe's buffer (#3378).
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "$*" >>"$FAKE_LOG"
+services="postgres valkey web worker scheduler caddy"
+if [ -n "$FAKE_LONG_SERVICES" ]; then
+    long=$(head -c 99999 /dev/zero | tr '\0' x)
+    services="$services ${long}1 ${long}2 ${long}3"
+fi
 if [ -n "$FAKE_STOP_FAIL" ] && [[ "$*" == *" stop "* ]]; then
     echo "stop refused by the stand-in" >&2
     exit 1
@@ -118,13 +125,14 @@ case "$*" in
     inspect\ -f*) echo "caddy run" ;;
     "compose ls"*) echo '[{"Name":"stewardship","ConfigFiles":"'"$FAKE_COMPOSE"'"}]' ;;
     *" config --services" | *"ps --services --status running")
-        printf '%s\n' postgres valkey web worker scheduler caddy ;;
+        printf '%s\n' $services ;;
     *"ps -q caddy") echo caddy-id ;;
     *" upgrade-check "*) echo "SELECT true;" ;;
     *"PGOPTIONS"*) cat >/dev/null; echo "$FAKE_NOOP" ;;
     *"exec -T caddy sha256sum"*) sha256sum "$FAKE_CADDYFILE" ;;
     *"ps --all --format json")
-        for s in web worker scheduler caddy; do
+        for s in $services; do
+            case $s in postgres | valkey) continue ;; esac
             health=healthy
             [ -n "$FAKE_WEB_FAIL" ] && [ "$s" = web ] && health=unhealthy
             echo '{"Service":"'$s'","State":"running","Health":"'$health'"}'
@@ -326,6 +334,22 @@ def test_migration_and_grants_run_without_a_clear_no_op(tmp_path):
     assert "--confirm-deployment 00000000-0000-4000-8000-000000000000" in calls[limits]
     assert "database-provision.yaml" in calls[limits]
     assert migration < first(calls, "up --detach --wait --wait-timeout 600 web")
+
+
+def test_a_long_service_list_still_starts_web_and_caddy(tmp_path):
+    """Web and caddy start whatever follows them in the service list (#3378).
+
+    The script once asked `printf | grep -qx web` under pipefail. grep -q
+    quits at its match, and if printf had more to write, the SIGPIPE it got
+    failed the whole test: web was never started, yet the deploy still
+    ended healthy, as the stand-in reports web running. Here the services
+    after web and caddy outgrow a pipe's buffer, so that race always loses.
+    """
+    calls, output = run_remote(tmp_path, "t", long_services=True)
+    start_web = first(calls, "up --detach --wait --wait-timeout 600 web")
+    assert start_web < first(calls, "up --detach --wait --wait-timeout 600 caddy")
+    assert "Web was down for" in output
+    assert "Web is still not healthy" not in output
 
 
 def test_the_check_answer_is_shown_when_both_commands_run(tmp_path):
