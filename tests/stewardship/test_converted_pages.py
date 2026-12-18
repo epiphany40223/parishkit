@@ -22,7 +22,8 @@ and keeps the shell's markup contract. Every Admin page is on it: the
 classic Admin base (admin-base.html) and its bridge to the shell went once
 the last page converted (#3076), and no Admin template may extend it again.
 The ungated base.html keeps only the halves of error.html and
-availability.html outside the Admin and Family portals.
+availability.html outside the Admin and Family portals, and is the only
+template or test fixture that links the classic sheet (ui-v1.css).
 """
 
 import importlib.util
@@ -530,6 +531,77 @@ def test_the_scan_follows_a_chain_of_bases():
     assert "admin-base.html" not in real
     assert real["error.html"] == {"admin-page.html", "base.html"}
     assert len(real) > 80
+
+
+# The classic Admin base, retired with the last classic Admin page (#3076).
+CLASSIC_ADMIN_BASE = "admin-base.html"
+# A template string's {% extends %} tag, in a portal template or a test
+# fixture, and the stewardship/ templates it names.
+EXTENDS_ANYWHERE = re.compile(r"{%\s*extends\s+[^%]*%}")
+# A link to the classic sheet, as a template ({% static %}) or a fixture's
+# raw HTML (href=) spells it.
+LINKS_CLASSIC_SHEET = re.compile(r"""(?:{%\s*static\s+|href=)['"]?[\w./-]*ui-v1\.css""")
+TESTS = Path(__file__).parent
+PACKAGE = Path(parishkit.ui.__file__).parents[1]
+
+
+def test_no_admin_template_extends_the_classic_base():
+    """Every Admin page is on the family look (#3076): the classic Admin
+    base is gone, no portal template or test fixture extends it, and the
+    classic base.html stays only for the halves of the error and
+    availability pages drawn outside both portals. Only base.html names
+    the classic sheet, in any template or fixture: a page that linked it
+    from its head block would draw the sheet's unlayered rules over the
+    family layer."""
+    assert not (TEMPLATES / CLASSIC_ADMIN_BASE).exists()
+    real = parents()
+    assert [name for name, bases in real.items() if CLASSIC_ADMIN_BASE in bases] == []
+    classic = {name for name, bases in real.items() if "base.html" in bases}
+    assert classic == {"error.html", "availability.html"}
+    for name in classic:
+        # The Admin half is the family's Admin base.
+        assert real[name] == {"admin-page.html", "base.html"}
+    # Fixtures render template strings of their own; the scan reaches them
+    # (the notice components' page extends the Admin base).
+    tags = {
+        path.relative_to(TESTS).as_posix(): EXTENDS_ANYWHERE.findall(path.read_text())
+        for path in TESTS.rglob("*.py")
+    }
+    assert any(
+        "stewardship/admin-page.html" in tag
+        for tag in tags["browser/notice_components.py"]
+    )
+    assert [
+        path
+        for path, found in tags.items()
+        if any("stewardship/" + CLASSIC_ADMIN_BASE in tag for tag in found)
+    ] == []
+    # Only the /errors fixture (the error summary on base.html) extends the
+    # ungated base; the gate test names the shared pair error.html uses.
+    on_base = {
+        path: [tag for tag in found if "stewardship/base.html" in tag]
+        for path, found in tags.items()
+    }
+    assert {path: len(found) for path, found in on_base.items() if found} == {
+        "browser/conftest.py": 1,
+        "test_admin_javascript_gate.py": 1,
+    }
+    # Only base.html names the classic sheet: no other template in any
+    # package (comments aside), and no fixture links it.
+    templates = {
+        path.relative_to(PACKAGE).as_posix(): COMMENT.sub("", path.read_text())
+        for path in PACKAGE.rglob("templates/**/*.html")
+    }
+    assert len(templates) > 100
+    assert [path for path, text in templates.items() if "ui-v1.css" in text] == [
+        "stewardship/accounts/templates/stewardship/base.html"
+    ]
+    assert LINKS_CLASSIC_SHEET.search(source("base.html"))
+    assert [
+        path.relative_to(TESTS).as_posix()
+        for path in TESTS.rglob("*.py")
+        if LINKS_CLASSIC_SHEET.search(path.read_text())
+    ] == []
 
 
 @pytest.mark.parametrize("name", ALL_TEMPLATES)
