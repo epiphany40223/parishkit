@@ -23,7 +23,8 @@ same declaration, and no page rule repeats a component's declarations
 under another selector (the disclosure chevron). The copies found when
 these checks were added are listed with the step of the #2804 plan that
 removes each; those lists only shrink too, apart from an entry kept on
-purpose (a reason that starts "keep:").
+purpose (a reason that starts "keep:"), which may hold only declarations
+the shared rule does not.
 """
 
 import re
@@ -90,6 +91,15 @@ NARROWER_OVERRIDES = {
     "stewardship-campaign.css": {
         ".campaign-form fieldset.choice-group": ".page .choice-group",
     },
+    # Ministry follow-up's legends head the parts of its form's panel, as
+    # wide as their fieldset (#2804: seen once the guard read #followup-form
+    # as a wrapper).
+    "stewardship-followup.css": {
+        ".followup-page #followup-form legend": (
+            ".page :where(label:not(.label, :has(> input[type=checkbox],"
+            " > input[type=radio])), legend)"
+        ),
+    },
     # A5m: the Mail pages keep their notices' lines closer than the shared
     # step apart (#2766; the shared rule came with #3100).
     "stewardship-mail.css": {
@@ -135,6 +145,7 @@ FIELDS = "step 5: a converted form page's field group, once per page sheet"
 # choice of one look (#2804 step 5b).
 LEVEL_LABELS = "step 5: a plain label as tall as a label row, two groups only"
 TIP_ROW = 'step 5: a label row\'s "i" drawn as flex, three groups only'
+OWN_LABEL_ROWS = "step 5: its label rows differ, so its form waits for .form-fields"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
@@ -153,8 +164,22 @@ SHARED_COPIES = {
     "stewardship-content.css": {
         ".content-page .content-form .errorlist": FIELDS,
     },
+    # Integrations draws its form's field groups' error lines, help lines
+    # and label rows itself; the label rows match the shared ones but miss
+    # the refresh schedule's nested "Full refresh times" row, so all wait
+    # for its form to take .form-fields (#2804).
+    "stewardship-integrations.css": {
+        "#integration-form .helptext": OWN_LABEL_ROWS,
+        "#integration-form > div > .errorlist": FIELDS,
+        "#integration-form > div > .label-row": OWN_LABEL_ROWS,
+        "#integration-form > div > .label-row > label": OWN_LABEL_ROWS,
+        "#integration-form > div > :is(.field-error-line, .errorlist)": FIELDS,
+    },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
+    },
+    "stewardship-parish-settings.css": {
+        ".parish-form .helptext": OWN_LABEL_ROWS,
     },
     "stewardship-reports.css": {
         ".status-badge": STATUS_BADGE,
@@ -163,6 +188,11 @@ SHARED_COPIES = {
         ".schedule-page .label-row > label": LEVEL_LABELS,
         ".schedule-page .repeat-days": FIELDS,
         ".schedule-page :is(label:not(:has(> input)), .label-row)": LEVEL_LABELS,
+    },
+    "stewardship-setup.css": {
+        ".setup-page form .helptext": "keep: Setup's help lines stop at 70ch",
+        ".setup-page form > div > .errorlist": FIELDS,
+        ".setup-page form > div > .field-error-line": FIELDS,
     },
 }
 # The selectors (as forms()) two or more page sheets define with a
@@ -193,6 +223,17 @@ PAGE_SHEET_REPEATS = {
         ".label-row > label": LEVEL_LABELS,
         "label:not(:has(> input))": LEVEL_LABELS,
     },
+    # A form's fieldset without the family's room under it (#2804: seen
+    # once the guard read #followup-form as a wrapper).
+    ("stewardship-campaign.css", "stewardship-followup.css"): {
+        "fieldset": FIELDS,
+    },
+    # Django's error list kept above the box, on Campaign and in Setup's
+    # field groups (#2804: seen once the guard read a form's field groups,
+    # .setup-page form > div, as a wrapper).
+    ("stewardship-campaign.css", "stewardship-setup.css"): {
+        ".errorlist": FIELDS,
+    },
     (
         "stewardship-content.css",
         "stewardship-options.css",
@@ -203,6 +244,14 @@ PAGE_SHEET_REPEATS = {
     ("stewardship-content.css", "stewardship-schedules.css"): {
         ".panel-body > p:not(.help)": SPACING,
         "[data-in-place-region] > * + :not(dialog)": SPACING,
+    },
+    ("stewardship-integrations.css", "stewardship-parish-settings.css"): {
+        ".helptext": OWN_LABEL_ROWS,
+    },
+    # The reserved error line moved under the box in a form's field groups
+    # (#2804, as above).
+    ("stewardship-integrations.css", "stewardship-setup.css"): {
+        ".field-error-line": FIELDS,
     },
     ("stewardship-mail.css", "stewardship-schedules.css"): {
         ".choice-pair > .choice-pair-options": FIELDS,
@@ -371,15 +420,25 @@ ADMIN_PAGE_WRAPPERS = sorted(
     }
 )
 # The classes a converted page's sheet scopes its rules under: each group's
-# Admin page wrapper, its form or report copy wrapper, the shared sheet's
-# form field groups (.form-fields), and Mail's report copies' page body. A
-# rule behind one of them still draws a partial another sheet draws
-# (#2804), so forms() reads the selector without it.
+# Admin page wrapper, its report copy wrapper, the shared sheet's form field
+# groups (.form-fields), and Mail's report copies' page body; and a form,
+# however named: a form element, or a class or id ending in -form
+# (.campaign-form, .parish-form, #integration-form). A rule behind one of
+# them still draws a partial another sheet draws (#2804), so forms() reads
+# the selector without it.
 PAGE_WRAPPER = re.compile(
     r"^(?:[a-z][a-z0-9]*)?(?:\.(?:"
     + "|".join(map(re.escape, ADMIN_PAGE_WRAPPERS))
-    + r"|report-copy|report-editor|campaign-form|content-form|options-form"
-    r"|form-fields|home|page)(?![\w-])|body:has\([^()]*\))\s+(?![>+~])"
+    + r"|report-copy|report-editor|[a-z][\w-]*-form|form-fields|home|page)"
+    r"(?![\w-])|#[a-z][\w-]*-form(?![\w-])|form(?:[.#][\w-]+|\[[^\]]*\])*"
+    r"|body:has\([^()]*\))\s+(?![>+~])"
+)
+# A form's own field groups, the divs Django draws as its direct children
+# (#integration-form > div > .label-row): what sits in one is the same
+# partial the shared rule draws, so forms() reads it without them too.
+FORM_GROUP = re.compile(
+    r"^(?:form(?:[.#][\w-]+|\[[^\]]*\])*|(?:[a-z][a-z0-9]*)?[.#][a-z][\w-]*-form"
+    r"|\.form-fields)\s*>\s*div\s*>\s*"
 )
 TOP_LIST = re.compile(r":(?:is|where|not|has)\(")
 
@@ -417,11 +476,12 @@ def _expanded(selector):
 def forms(selector):
     """Every spelling a selector is compared in (#2804): each member of
     its :is() and :where() lists on its own, without a leading page wrapper
-    (PAGE_WRAPPER), and then bare(). Two rules whose forms meet draw the
-    same elements' partial, however each sheet scoped it."""
+    (PAGE_WRAPPER) or a form's field group (FORM_GROUP), and then bare().
+    Two rules whose forms meet draw the same elements' partial, however
+    each sheet scoped it."""
     found = set()
     for each in _expanded(selector):
-        while (stripped := PAGE_WRAPPER.sub("", each)) != each:
+        while (stripped := FORM_GROUP.sub("", PAGE_WRAPPER.sub("", each))) != each:
             each = stripped
         found.add(bare(each))
     return found
@@ -557,14 +617,44 @@ def check_hidden_shared(shared, sheet, css):
     """Fail if a page sheet draws a shared selector behind a page wrapper
     or as a member of a shared list, other than its listed copies and its
     listed overrides (a deliberate one behind a wrapper is in
-    NARROWER_OVERRIDES)."""
+    NARROWER_OVERRIDES), or if a copy kept on purpose repeats a shared
+    declaration (kept_repeats())."""
     allowed = (
         set(SHARED_COPIES.get(sheet, {}))
         | set(NARROWER_OVERRIDES.get(sheet, {}))
         | KNOWN_OVERRIDES.get(sheet, set())
     )
     unknown = sorted(set(hidden_shared(shared, css)) - allowed)
-    assert (sheet, unknown) == (sheet, [])
+    assert (sheet, unknown, kept_repeats(shared, sheet, css)) == (sheet, [], [])
+
+
+def kept_repeats(shared, sheet, css):
+    """A page sheet's copies kept on purpose (a SHARED_COPIES reason that
+    starts "keep:") that share a declaration, the same property and value,
+    with a shared rule whose forms meet theirs. A kept rule holds only what
+    differs, so a shared value written back into it is a copy the allowlist
+    would otherwise hide (#2804)."""
+    kept = {
+        key
+        for key, reason in SHARED_COPIES.get(sheet, {}).items()
+        if reason.startswith("keep:")
+    }
+    # keyed_forms() and rules() read a sheet in the same order, one entry
+    # per selector, so zip pairs each selector's forms with its declarations.
+    ours = [
+        (found, set(declarations))
+        for (_, found), (_, declarations) in zip(
+            keyed_forms(shared), rules(shared), strict=True
+        )
+    ]
+    return sorted(
+        key
+        for (key, found), (_, declarations) in zip(
+            keyed_forms(css), rules(css), strict=True
+        )
+        if key in kept
+        and any(found & theirs and set(declarations) & same for theirs, same in ours)
+    )
 
 
 def check_page_repeats(sheets):
@@ -747,6 +837,28 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
     # :not() and :has() lists say which elements to skip or look for.
     assert _expanded("a:not(.x, .y):has(> b, > c)") == ["a:not(.x, .y):has(> b, > c)"]
     assert forms(".content-page .content-form .helptext") == {".helptext"}
+    # A form wrapper however named: the element, a -form class or id, and
+    # the shared .form-fields (the copies #2804 step 5b found hiding).
+    for wrapped in (
+        ".setup-page form .helptext",
+        ".parish-form .helptext",
+        "#integration-form .helptext",
+        "form.panel .helptext",
+        ".form-fields .helptext",
+    ):
+        assert forms(wrapped) == {".helptext"}
+    # A form's own children, and a class or id that only contains -form,
+    # keep their selector.
+    assert forms("#integration-form > div") == {"#integration-form > div"}
+    assert forms("form > .x") == {"form > .x"}
+    # What sits in a form's own field group is read without both.
+    assert forms("#integration-form > div > .label-row") == {".label-row"}
+    assert forms(".setup-page form > div > .errorlist") == {".errorlist"}
+    assert forms(".page-form > div:has(> .x) > .y") == {
+        ".page-form > div:has(> .x) > .y"
+    }
+    assert forms(".form-x .helptext") == {".form-x .helptext"}
+    assert forms("#a-formula .x") == {"#a-formula .x"}
     # The Admin pages' wrappers come from their templates; the Family
     # portal's page classes are no Admin page wrappers.
     assert {"mail-page", "schedule-page"} <= set(ADMIN_PAGE_WRAPPERS)
@@ -798,6 +910,27 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
             check_hidden_shared(
                 SHARED, "stewardship-new.css", f"{wrapped} {{ margin: 1px }}"
             )
+    # A kept copy holds only what differs: a shared declaration written
+    # back into it fails, as Setup's 70ch help line would with the shared
+    # muted colour added.
+    name, value = next(d for key, d in rules(SHARED) if key == plain)[0]
+    with monkeypatch.context() as patched:
+        patched.setitem(
+            SHARED_COPIES, "stewardship-new.css", {wrapped: "keep: a page-only look"}
+        )
+        with pytest.raises(AssertionError):
+            check_hidden_shared(
+                SHARED,
+                "stewardship-new.css",
+                f"{wrapped} {{ margin: 1px; {name}: {value} }}",
+            )
+    setup = PAGE_CSS["stewardship-setup.css"]
+    assert kept_repeats(SHARED, "stewardship-setup.css", setup) == []
+    assert kept_repeats(
+        SHARED,
+        "stewardship-setup.css",
+        setup + ".setup-page form .helptext { color: var(--text-muted) }",
+    ) == [".setup-page form .helptext"]
     assert [bool(REASON.match(r)) for r in ("keep: x", "step 2: x", "step 1: x")] == [
         True,
         True,
