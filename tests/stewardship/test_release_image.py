@@ -259,7 +259,7 @@ def test_every_action_of_the_image_jobs_is_pinned_as_sync_release_pins_it():
         "sigstore/cosign-installer",
         "actions/attest-build-provenance",
         "anchore/sbom-action",
-        "actions/attest-sbom",
+        "actions/attest",
     )
     jobs = release()["jobs"]
     used = [
@@ -306,8 +306,22 @@ def test_the_sbom_is_made_where_nothing_can_sign_and_attested_where_it_can():
     assert download["path"] == "${{ runner.temp }}/sbom"
     assert attest["sbom-path"] == "${{ runner.temp }}/sbom/sbom.spdx.json"
     assert sbom["output-file"].endswith("/sbom.spdx.json")
-    assert attest["push-to-registry"] is True
-    assert attest["subject-digest"] == "${{ needs.publish-image.outputs.digest }}"
+    # actions/attest itself, not the deprecated actions/attest-sbom wrapper
+    # (it warns on every run and cannot turn off the storage record, which
+    # needs a permission sign-release does not hold; #3384 rehearsal).
+    uses = signing["Attest the image's SBOM"]["uses"]
+    assert uses.partition("@")[0] == "actions/attest"
+    assert attest == {
+        # Named explicitly: otherwise the action guesses the subject from
+        # the runner's artifact list.
+        "subject-name": "${{ needs.publish-image.outputs.image }}",
+        "subject-digest": "${{ needs.publish-image.outputs.digest }}",
+        # sbom-path makes it an SBOM attestation, typed by the file's
+        # spdxVersion, as "Verify as a host will" checks.
+        "sbom-path": "${{ runner.temp }}/sbom/sbom.spdx.json",
+        "push-to-registry": True,
+        "create-storage-record": False,
+    }
 
 
 def test_the_record_names_the_service_images_the_host_half_would_ask_for():

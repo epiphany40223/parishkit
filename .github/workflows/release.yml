@@ -614,15 +614,23 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
-      # The SBOM describe-image made of this digest.
+      # The SBOM describe-image made of this digest. actions/attest itself,
+      # not the deprecated actions/attest-sbom wrapper, which warns on every
+      # run and cannot turn off the storage record. Given sbom-path, it
+      # makes an SBOM attestation whose predicate type comes from the file's
+      # spdxVersion (https://spdx.dev/Document/v2.3 for syft's SPDX JSON),
+      # the type "Verify as a host will" asks for. The subject is named
+      # explicitly; without it the action would guess from the runner's
+      # artifact list. No storage record, as for the provenance above.
       - name: Attest the image's SBOM
         timeout-minutes: 10
-        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-name: ${{ needs.publish-image.outputs.image }}
           subject-digest: ${{ needs.publish-image.outputs.digest }}
           sbom-path: ${{ runner.temp }}/sbom/sbom.spdx.json
           push-to-registry: true
+          create-storage-record: false
 
       # release.json and SHA256SUMS (host-tooling spec, "The release
       # record"; tools/ci/release_record.py says what it holds), new files in
