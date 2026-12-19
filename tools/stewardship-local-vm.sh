@@ -764,6 +764,19 @@ compare_migrations() {
     fi
 }
 
+image_gone() {
+    # image_gone IMAGE: the VM does not have the image. When Docker itself
+    # fails or does not answer in time, nothing is known, so the image does
+    # not count as gone; the TIMEOUT or FAILED line says what happened.
+    local said
+    said=$(timed 30 "asking Docker for the image $1" docker image inspect "$1" 2>&1 >/dev/null) && return 1
+    if [[ $said == *TIMEOUT:* ]]; then
+        echo "$said" >&2
+        return 1
+    fi
+    timed 30 "asking Docker whether it answers" docker version >/dev/null
+}
+
 running_migrations=""
 # The report email conversion and the digest retirement that needs it
 # (#1834); stewardship-upgrade-host.sh's step-1 guard names the same
@@ -803,7 +816,7 @@ plan_switch() {
     [ -s "${running_migrations:-/nonexistent}" ] || { echo unknown; return 0; }
     if [ "$(compare_migrations "$dir/migrations" "$running_migrations")" = newer ]; then
         echo newer
-    elif ! docker image inspect "$snap_image" >/dev/null 2>&1; then
+    elif image_gone "$snap_image"; then
         echo missing-image
     elif grep -qxF "stewardship_audit $backup_key_migration" "$running_migrations" &&
         ! grep -qxF "stewardship_audit $backup_key_migration" "$dir/migrations"; then
@@ -1170,10 +1183,21 @@ cmd_restore() {
 }
 
 cmd_reset() {
-    local name=$1
+    local name=$1 snap_image again
     check_name "$name"
     require_marker
     cmd_has_snapshot "$name" || refuse "No $name snapshot at $snapshots/$name."
+    # The snapshot starts on its own image. Without it the restore would only
+    # take the running deployment away (#3482).
+    snap_image=$(record_value "$snapshots/$name/deployment.env" IMAGE)
+    if image_gone "$snap_image"; then
+        case "$name" in
+            post-setup) again="'reset --reinstall' (it replaces the running deployment), 'wizard', then 'snapshot'" ;;
+            seeded) again="'reseed' (it replaces the running deployment), then 'snapshot --seeded'" ;;
+            *) again="'snapshot save $name --replace', once the deployment holds the data you want in it" ;;
+        esac
+        refuse "The $name snapshot can't start: its image (${snap_image:-not recorded}) is not in the VM; refusing (nothing stopped). To make it again: $again."
+    fi
     load_env
     step "Stopping the services to restore the $name snapshot"
     stop_services
@@ -1231,8 +1255,10 @@ return_points() {
     # Name the snapshots `reset` can restore after a deploy. A deploy
     # changes the root (documents, static tree) and may migrate the
     # database, so without any snapshot there is no return point: refuse.
+    # `reset` refuses a snapshot whose image is gone, so that is none either.
     local taken name option found=0
     while read -r taken name; do
+        ! image_gone "$(record_value "$snapshots/$name/deployment.env" IMAGE)" || continue
         case "$name" in
             post-setup) option="" ;;
             seeded) option=" --seeded" ;;
@@ -1241,7 +1267,7 @@ return_points() {
         echo "    return point: 'reset$option' restores the $name snapshot (taken $taken)"
         found=1
     done < <(snapshot_rows)
-    [ "$found" = 1 ] || refuse "No snapshot to return to after a deploy; take one first: 'snapshot' (or 'snapshot --seeded' on a seeded deployment)."
+    [ "$found" = 1 ] || refuse "No snapshot to return to after a deploy (one whose image is gone doesn't count); take one first: 'snapshot' (or 'snapshot --seeded' on a seeded deployment)."
 }
 
 cmd_deploy() {

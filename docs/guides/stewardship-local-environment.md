@@ -84,7 +84,7 @@ never needs a copy of the repository.
 | `vm start` / `vm stop` | Start or stop the VM. |
 | `up [--families N]` | First-time install from this checkout (below). `N` is the synthetic parish size, default 100. Refuses if a deployment exists. |
 | `start` | Start a stopped deployment's services (after `down` or a VM restart) in the recorded clock mode. |
-| `deploy [--schema-change]` | Build the image from this checkout, then upgrade the running deployment to it, data and all, by the Production upgrade's steps (`tools/stewardship-upgrade-host.sh` in local mode; [below](#testing-a-pull-request-on-seeded-data)). `--schema-change` is what `STEWARDSHIP_SCHEMA_CHANGE=1` is to Production: without it, a build whose upgrade check expects migration or grant changes is refused before anything stops. Refuses unless a snapshot exists to return to. |
+| `deploy [--schema-change]` | Build the image from this checkout, then upgrade the running deployment to it, data and all, by the Production upgrade's steps (`tools/stewardship-upgrade-host.sh` in local mode; [below](#testing-a-pull-request-on-seeded-data)). `--schema-change` is what `STEWARDSHIP_SCHEMA_CHANGE=1` is to Production: without it, a build whose upgrade check expects migration or grant changes is refused before anything stops. Refuses unless a snapshot exists to return to, with its image still in the VM. |
 | `deploy --smtp-latency-ms N` | The same deploy, rendering the modeled Gmail latency of `N` milliseconds (0–5000; 0 turns it off). It carries over to later deploys until changed. For [rehearsing a bulk send](#rehearsing-a-bulk-send). The `--bulk on\|off` option went with the bulk switch in #2520. |
 | `deploy --mail-redirect ADDRESS\|off` | The same deploy, rendering the forced mail redirect: every message, whatever its recipients, routing or campaign mode, goes only to `ADDRESS`. A real Google Workspace key is admitted only while it is set ([below](#sending-real-mail-to-one-address)). It carries over to later deploys until changed; `off` removes it, and a `deploy --rollback` drops it (a real key is then refused). |
 | `deploy --parishsoft real\|fake` | The same deploy, reading the real ParishSoft API or the fake (the default). It carries over to later deploys until changed, and a `deploy --rollback` goes back to the fake. With the real API, install a real `parishsoft` key for the real organization (Integrations); the synthetic parish's key and organization belong to the fake. That key can write contact fields; pk-local's code refuses every ParishSoft write, but treat the key as Production's. Use a normal-clock deployment (a seeded one, or after `seed --testing`): under the fake clock the services check ParishSoft's certificate against a date about 17 days ago, and the deploy warns. The key and the real data it reads stay on the laptop, but every `snapshot` copies them, so delete snapshots you no longer need. When you switch back with `--parishsoft fake`, reinstall the fake key and organization `up` printed (Integrations). |
@@ -94,7 +94,7 @@ never needs a copy of the repository.
 | `snapshot list` | Each snapshot's time, mode and campaign state, clock mode, commit, what a switch to it would do and size, then the VM's and the Mac's free space. |
 | `snapshot delete NAME` | Type the snapshot's name; it is removed and the VM disk is trimmed so the Mac gets the space back. |
 | `snapshot restore NAME` / `switch NAME` | Keep the deployed code and switch to `NAME`'s data ([below](#switching-between-testing-and-production-data)). |
-| `reset [--seeded \| NAME]` | Stop, restore that snapshot (image and data together) with `rsync --delete`, recreate and start the services. With no post-setup snapshot: type the instance name, and the root is removed and `up` runs again. |
+| `reset [--seeded \| NAME]` | Stop, restore that snapshot (image and data together) with `rsync --delete`, recreate and start the services. Refused before anything stops when the snapshot's image is no longer in the VM; the refusal says how to make the snapshot again. With no post-setup snapshot: type the instance name, and the root is removed and `up` runs again. |
 | `reset --reinstall` | Type the instance name; the new image is built from this checkout first, then the root is removed and `up` runs again from that image. Snapshots are kept. |
 | `seed [--response-scale M]` | Seed a campaign in progress under the fake clock ([below](#seeding-a-campaign)); refuses on a seeded deployment. Takes a lock and keeps `~/.parishkit-local/seed.log`. |
 | `reseed` | `reset` to the post-setup snapshot, then `seed`. |
@@ -718,7 +718,7 @@ with a deployment or snapshot from that time depends on its image:
   good ones too, is then `refused: other install`. `snapshot save NAME
   --replace` overwrites the old snapshot. While its image is still in the
   VM, `reset NAME` restores the old one whole, in place of the running
-  deployment.
+  deployment; without the image it refuses before anything stops.
 - **Its image is newer, but its `backup_data` file still holds the old
   key.** The upgrade check refuses a `deploy` before anything stops, and
   backups refuse. A `snapshot restore` of such a snapshot fails at the same
