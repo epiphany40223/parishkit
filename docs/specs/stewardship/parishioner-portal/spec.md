@@ -408,6 +408,9 @@ text is always shown in full, exactly as the Administrator wrote it, with no
 "Read more" collapse; only its headings are drawn lower, so that none
 outranks the page's own heading (the highest becomes a second-level heading,
 the rest keep their order beneath it), and the stored text is unchanged.
+Their sizes step by 1.25: the text, a second-level heading, the page's own
+heading. Lower levels are the text's size in bold, muted from the fourth
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Occasional field help (phone formats, death-date review, the email opt-out)
 sits behind a small "i" toggletip beside the label: the shared ParishKit
 toggletip ([family components](../../ui-conventions/spec.md#family-components)),

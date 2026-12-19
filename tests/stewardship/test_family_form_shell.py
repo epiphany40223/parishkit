@@ -17,7 +17,7 @@ from django.test import RequestFactory
 
 from parishkit.stewardship.accounts import assisted_entry, family_authentication
 
-from .test_family_shell import FORM_SCRIPTS
+from .test_family_shell import FORM_SCRIPTS, FORM_SHEET
 from .test_stewardship_accent import STATIC, read
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -55,6 +55,25 @@ def test_the_form_loads_the_family_layer_and_its_own_sheet_and_scripts():
     assert html.count("<script") == len(FORM_SCRIPTS) and "<style" not in html
     assert not re.search(r"\s(style|on\w+)=", html)
     assert "ui-v1" not in html and "admin-gate" not in html
+
+
+def size(name):
+    """A size token on a Family page, in rem: the comfortable size's, else
+    the family's."""
+    ui = STATIC.parents[3] / "ui/static/parishkit"
+    for sheet in ("comfortable.css", "parishkit.css"):
+        if found := re.search(rf"{name}: ([\d.]+)rem;", read(ui / sheet)):
+            return float(found[1])
+    raise AssertionError(name)
+
+
+def test_a_parish_heading_is_one_step_between_its_text_and_the_page_heading():
+    """1.25 times the text and, about as much again, the h1 (#3097)."""
+    assert "content-block h2 { font-size: calc(1.25 * var(--text-base)); }" in (
+        FORM_SHEET
+    )
+    ratio = size("--text-2xl") / (1.25 * size("--text-base"))
+    assert ratio == pytest.approx(1.25, abs=0.05)
 
 
 def test_the_header_names_the_parish_and_then_the_campaign():

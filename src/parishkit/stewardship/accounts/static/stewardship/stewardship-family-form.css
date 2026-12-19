@@ -104,6 +104,13 @@
 .fam-form .content-block { margin: 0 0 var(--s4); }
 .fam-form .content-block > * + * { margin-top: var(--s3); }
 .fam-form .content-block :is(h2, h3, h4, h5, h6) { margin-top: var(--s5); }
+/* The parish's headings step by 1.25 between its text and the page's h1
+   (17, 21 and 26 px, #3097): an h2 is the one step that fits, so it never
+   outranks the h1. Those under it are the text's size, set apart by their
+   weight and the space above, and from the fourth level by their colour. */
+.fam-form .content-block h2 { font-size: calc(1.25 * var(--text-base)); }
+.fam-form .content-block :is(h3, h4, h5, h6) { font-size: var(--text-base); }
+.fam-form .content-block :is(h4, h5, h6) { color: var(--text-muted); }
 .fam-form .content-block > :first-child { margin-top: 0; }
 .fam-form .content-block :is(ul, ol) { padding-inline-start: var(--s5); }
 .fam-form .content-block img { max-width: 100%; height: auto; }

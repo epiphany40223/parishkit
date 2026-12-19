@@ -12,7 +12,7 @@ import pytest
 from .test_family_field_errors import PLACES, assert_unmoved, field
 from .test_family_ministry_card import open_form, option
 from .test_family_pages import next_page
-from .test_family_response import expect, form_payload, member_field
+from .test_family_response import expect, form_payload, member_field, prepare
 from .waits import painted
 
 pytestmark = pytest.mark.parametrize(
@@ -100,3 +100,25 @@ def test_messages_move_nothing_with_text_twice_the_size(page, component_origin, 
         expect(page.locator(f"#member-3-{name}-inline-error")).to_be_hidden()
     assert_unmoved(page, before)
     assert errors == []
+
+
+def test_parish_headings_step_by_a_quarter(page, component_origin):
+    """Text, the parish's h2 and the page's h1 are 1.25 apart; what is under
+    an h2 is the text's size, its fourth level told by its colour too."""
+    form = form_payload()
+    form["content"]["welcome"] = (
+        "<p>Hello.</p><h2>Our year</h2><h3>Worship</h3><h4>At home</h4><h5>More</h5>"
+    )
+    prepare(page, component_origin, form=form)
+    intro = page.locator('[data-page="intro"]')
+    expect(intro.get_by_role("heading", name="Our year")).to_be_visible()
+    look = """(e) => { const style = getComputedStyle(e);
+      return [parseFloat(style.fontSize), style.color]; }"""
+    (title, _), (text, ink), (second, _), (third, _), (fourth, quiet), (fifth, _) = [
+        intro.locator(tag).first.evaluate(look)
+        for tag in ("h1", ".content-block p", "h2", "h3", "h4", "h5")
+    ]
+    assert second / text == pytest.approx(1.25, abs=0.01)
+    assert title / second == pytest.approx(1.25, abs=0.05)
+    assert third == fourth == fifth == text
+    assert quiet != ink
