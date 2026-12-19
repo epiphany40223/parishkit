@@ -158,6 +158,13 @@ It also refuses (status 2) when `session_replication_role` is set to anything
 but `origin` for the server, a database or a login: that switches triggers and
 foreign keys off without changing any definition.
 
+Each release publishes its own fingerprint as `schema-fingerprint.json`, from
+the first one after #3496 on: what the command prints for a fresh install of
+the published image. Before it is signed, the release workflow installs the
+previous release, upgrades it as a server is upgraded and compares it with
+that file, and a difference stops the release
+([release image guide](stewardship-release-image.md#the-pushed-digest-is-smoke-tested-and-attested)).
+
 Compare like with like: a database under one release differs from another
 release's fingerprint wherever the schema changed between them. The
 [specification](../specs/host-tooling/spec.md#stewardship) lists what the

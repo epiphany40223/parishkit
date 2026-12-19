@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from parishkit import schema_fingerprint
 from parishkit.stewardship import runtime_topology
 from parishkit.stewardship.deployment import DeploymentProfile
 
@@ -40,7 +41,23 @@ def services(tmp_path, answer=None):
     return str(path)
 
 
-def write(tmp_path, *extra, previous="stewardship-v1.50.0", answer=None):
+def fingerprint(tmp_path, *, objects=None, **header):
+    """A schema fingerprint of this release (or not), as a file."""
+    if objects is None:
+        objects = {"migrations": {"a.0001": "d" * 64}, "relations": {"t": "e" * 64}}
+    header = {
+        "product": "stewardship",
+        "release": "1.51.0",
+        "engine": "postgresql",
+        "engine_version": "18.7",
+    } | header
+    path = tmp_path / "made.json"
+    document = schema_fingerprint.build(objects=objects, **header)
+    path.write_text(schema_fingerprint.render(document))
+    return str(path)
+
+
+def write(tmp_path, *extra, previous="stewardship-v1.50.0", answer=None, made=None):
     """Run write into tmp_path/out; return its exit status."""
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
@@ -55,6 +72,8 @@ def write(tmp_path, *extra, previous="stewardship-v1.50.0", answer=None):
             services(tmp_path, answer),
             "--previous",
             previous,
+            "--fingerprint",
+            made or fingerprint(tmp_path),
             "--out",
             str(out),
             *extra,
@@ -68,12 +87,21 @@ def check(tmp_path, *extra, tag=TAG):
 
 
 def reseal(out, record):
-    """Replace release.json with record and SHA256SUMS to match it, as a
-    record forged with a matching checksum would be."""
-    data = (json.dumps(record) + "\n").encode()
+    """Replace release.json with record (or its bytes) and SHA256SUMS to match
+    it, as a record forged with a matching checksum would be."""
+    data = record if isinstance(record, bytes) else json.dumps(record).encode()
     (out / "release.json").write_bytes(data)
-    digest = hashlib.sha256(data).hexdigest()
-    (out / "SHA256SUMS").write_text(f"{digest}  release.json\n")
+    reseal_sums(out)
+
+
+def reseal_sums(out):
+    """SHA256SUMS of the two files that are there now."""
+    (out / "SHA256SUMS").write_text(
+        "".join(
+            f"{hashlib.sha256((out / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in ("release.json", "schema-fingerprint.json")
+        )
+    )
 
 
 def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, capsys):
@@ -92,9 +120,14 @@ def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, c
         "caddy_image": runtime_topology.CADDY_IMAGE,
         "upgrade": {"min_from_version": "1.50.0", "manual_prerequisites": []},
     }
-    sums = (out / "SHA256SUMS").read_text()
-    assert sums == f"{hashlib.sha256(data).hexdigest()}  release.json\n"
-    assert sorted(path.name for path in out.iterdir()) == ["SHA256SUMS", "release.json"]
+    # The fingerprint is the very file it was given.
+    made = (out / "schema-fingerprint.json").read_bytes()
+    assert made == (tmp_path / "made.json").read_bytes()
+    assert (out / "SHA256SUMS").read_text() == (
+        f"{hashlib.sha256(data).hexdigest()}  release.json\n"
+        f"{hashlib.sha256(made).hexdigest()}  schema-fingerprint.json\n"
+    )
+    assert len(list(out.iterdir())) == 3
     # What a host and the workflow's verification then check.
     assert check(tmp_path, "--image", IMAGE, "--services", services(tmp_path)) == 0
     assert check(tmp_path) == 0
@@ -155,6 +188,8 @@ def test_a_record_that_would_be_wrong_is_not_written(
             services(tmp_path, answer),
             "--previous",
             previous,
+            "--fingerprint",
+            fingerprint(tmp_path),
             "--out",
             str(out),
         ]
@@ -212,18 +247,29 @@ def test_a_downloader_refuses_a_record_for_another_tag(tmp_path, capsys):
     ("sums", "why"),
     [
         ("{digest}  release.json\n{digest}  other.json\n", "does not name"),
-        ("{digest} release.json\n", "does not name"),
-        ("{digest}  other.json\n", "does not name"),
+        ("{digest}  release.json\n", "does not name"),
+        ("{other}  schema-fingerprint.json\n{digest}  release.json\n", "does not name"),
+        ("{digest} release.json\n{other}  schema-fingerprint.json\n", "does not name"),
         ("", "does not name"),
-        ("0" * 64 + "  release.json\n", "is not the one SHA256SUMS names"),
+        (
+            "0" * 64 + "  release.json\n{other}  schema-fingerprint.json\n",
+            "release.json's sha256 is not the one SHA256SUMS names",
+        ),
+        (
+            "{digest}  release.json\n{digest}  schema-fingerprint.json\n",
+            "schema-fingerprint.json's sha256 is not the one SHA256SUMS names",
+        ),
     ],
 )
-def test_a_downloader_holds_the_record_to_its_checksum(tmp_path, capsys, sums, why):
-    """SHA256SUMS names release.json alone, by the sha256 of its bytes."""
+def test_a_downloader_holds_the_files_to_their_checksums(tmp_path, capsys, sums, why):
+    """SHA256SUMS names the two files alone, each by the sha256 of its bytes."""
     assert write(tmp_path) == 0
     out = tmp_path / "out"
-    digest = hashlib.sha256((out / "release.json").read_bytes()).hexdigest()
-    (out / "SHA256SUMS").write_text(sums.format(digest=digest))
+    digest, other = (
+        hashlib.sha256((out / name).read_bytes()).hexdigest()
+        for name in ("release.json", "schema-fingerprint.json")
+    )
+    (out / "SHA256SUMS").write_text(sums.format(digest=digest, other=other))
     capsys.readouterr()
     assert check(tmp_path) == 1
     assert why in capsys.readouterr().out
@@ -242,14 +288,37 @@ def test_a_downloader_reads_the_record_strictly(tmp_path, capsys, text):
     """A key given twice, NaN, bytes that are not UTF-8, or no object."""
     assert write(tmp_path) == 0
     out = tmp_path / "out"
-    data = text if isinstance(text, bytes) else text.encode()
-    (out / "release.json").write_bytes(data)
-    (out / "SHA256SUMS").write_text(
-        f"{hashlib.sha256(data).hexdigest()}  release.json\n"
-    )
+    reseal(out, text if isinstance(text, bytes) else text.encode())
     capsys.readouterr()
     assert check(tmp_path) == 1
     assert capsys.readouterr().out.startswith("::error::")
+
+
+@pytest.mark.parametrize(
+    ("header", "why"),
+    [
+        ({"release": "1.50.0"}, "is not stewardship 1.51.0's"),
+        ({"product": "sync"}, "is not stewardship 1.51.0's"),
+        # Two databases that could not be read at all would compare equal.
+        ({"objects": {}}, "lists no migrations or no tables"),
+        ({"objects": {"migrations": {"a.0001": "d" * 64}}}, "or no tables"),
+        ({"objects": {"relations": {"t": "short"}}}, "cannot be used"),
+    ],
+)
+def test_the_fingerprint_must_be_this_releases(tmp_path, capsys, header, why):
+    """Refused before anything is written, and by a downloader as well."""
+    wrong = fingerprint(tmp_path, **header)
+    assert write(tmp_path, made=wrong) == 1
+    assert why in capsys.readouterr().out
+    out = tmp_path / "out"
+    assert not list(out.iterdir())
+    assert write(tmp_path) == 0
+    wrong = fingerprint(tmp_path, **header)
+    (out / "schema-fingerprint.json").write_bytes(Path(wrong).read_bytes())
+    reseal_sums(out)
+    capsys.readouterr()
+    assert check(tmp_path) == 1
+    assert why in capsys.readouterr().out
 
 
 def test_a_record_too_large_is_not_read(tmp_path, capsys):

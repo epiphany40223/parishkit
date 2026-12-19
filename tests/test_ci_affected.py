@@ -856,6 +856,8 @@ NAMES_ONLY = {
     "tests/stewardship/test_release_evidence.py": "judges the paths as evidence",
     "tests/stewardship/test_build.py": "reads release.yml, which names one",
     "tests/stewardship/test_ops_scripts.py": "writes its own in temporary trees",
+    "tests/stewardship/test_release_fingerprint_container.py": "compose-core's, "
+    "needs Docker; the release makes the same comparison itself",
 }
 
 

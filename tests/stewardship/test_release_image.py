@@ -1,16 +1,19 @@
 """The release tag publishes the immutable image the runtime admits, and only then."""
 
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import shlex
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 import yaml
 
+from parishkit import schema_fingerprint
 from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.runtime_topology import _image
 
@@ -46,6 +49,7 @@ def test_image_job_runs_after_validation_with_only_package_scope():
         "attestations": "write",
     }
     assert jobs["describe-image"]["permissions"] == {"contents": "read"}
+    assert jobs["schema-fingerprint"]["permissions"] == {"contents": "read"}
     for name, other in jobs.items():
         scopes = other.get("permissions", {})
         if name not in ("publish-image", "sign-release"):
@@ -137,7 +141,12 @@ def test_pushed_digest_is_smoke_tested_and_attested_before_it_is_evidence():
 
     # sign-release (#3216) signs and attests the digest publish-image pushed.
     signing = jobs["sign-release"]
-    assert signing["needs"] == ["check-tag", "publish-image", "describe-image"]
+    assert signing["needs"] == [
+        "check-tag",
+        "publish-image",
+        "describe-image",
+        "schema-fingerprint",
+    ]
     steps = steps_of(signing)
     attest = steps["Attest the image's build provenance"]
     assert attest["uses"].startswith("actions/attest-build-provenance@")
@@ -264,7 +273,13 @@ def test_every_action_of_the_image_jobs_is_pinned_as_sync_release_pins_it():
     jobs = release()["jobs"]
     used = [
         step["uses"]
-        for name in ("publish-image", "describe-image", "sign-release", "publish")
+        for name in (
+            "publish-image",
+            "describe-image",
+            "schema-fingerprint",
+            "sign-release",
+            "publish",
+        )
         for step in jobs[name]["steps"]
         if "uses" in step
     ]
@@ -400,6 +415,7 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
     assert "release_record.py write" in write["run"]
     for name, asset in (
         ("Attest the release record's build provenance", "release.json"),
+        ("Attest the schema fingerprint's build provenance", "schema-fingerprint.json"),
         ("Attest the checksums' build provenance", "SHA256SUMS"),
     ):
         step = steps[name]
@@ -525,6 +541,27 @@ cosign() {
 """
 
 
+# The steps' python3 is this one, as the runner's is new enough and a
+# developer's system Python may not be.
+PYTHON_PATH = os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]])
+
+
+def fingerprint_file(tmp_path):
+    """A schema fingerprint of TAG's version, as the schema job hands it over."""
+    path = tmp_path / "fingerprint" / "schema-fingerprint.json"
+    path.parent.mkdir()
+    objects = {"migrations": {"a.0001": "d" * 64}, "relations": {"t": "e" * 64}}
+    document = schema_fingerprint.build(
+        product="stewardship",
+        release=TAG.removeprefix("stewardship-v"),
+        engine="postgresql",
+        engine_version="18.7",
+        objects=objects,
+    )
+    path.write_text(schema_fingerprint.render(document))
+    return path
+
+
 def verify(tmp_path, **env):
     """Run the "Verify as a host will" step on a record written for IMAGE;
     return its result and cosign's calls."""
@@ -548,6 +585,8 @@ def verify(tmp_path, **env):
                 str(answer),
                 "--previous",
                 "stewardship-v1.50.0",
+                "--fingerprint",
+                str(fingerprint_file(tmp_path)),
                 "--out",
                 str(folder),
             ]
@@ -560,7 +599,7 @@ def verify(tmp_path, **env):
         ["bash", "-e", "-c", FAKE_COSIGN + step["run"]],
         cwd=folder,
         env={
-            "PATH": os.environ["PATH"],
+            "PATH": PYTHON_PATH,
             "CALLS": str(calls),
             "SIGNER": SIGNER,
             "OIDC_ISSUER": "https://token.actions.githubusercontent.com",
@@ -610,6 +649,14 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
             *exact,
             "release.json",
         ],
+        [
+            blob,
+            "--bundle",
+            "schema-fingerprint.json.sigstore.json",
+            *provenance,
+            *exact,
+            "schema-fingerprint.json",
+        ],
         ["verify", *exact, IMAGE],
         ["verify-attestation", *provenance, *exact, IMAGE],
         [
@@ -638,9 +685,10 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
         # A bundle that does not verify: nothing of the record is read.
         ({"FAIL_ON": "release.json.sigstore.json"}, 2, None),
         # The record names another image than the one pushed.
-        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 2, "not the pushed"),
-        ({"FAIL_ON": "spdx"}, 5, None),
-        ({"ACCEPT_WRONG": "1"}, 6, "accepted another release's identity"),
+        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 3, "not the pushed"),
+        ({"FAIL_ON": "schema-fingerprint.json.sigstore.json"}, 3, None),
+        ({"FAIL_ON": "spdx"}, 6, None),
+        ({"ACCEPT_WRONG": "1"}, 7, "accepted another release's identity"),
     ],
 )
 def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
@@ -651,3 +699,127 @@ def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
     assert len(calls) == calls_made
     if error:
         assert "::error::" in result.stdout and error in result.stdout
+
+
+def test_the_schema_is_proved_before_anything_is_signed():
+    """The pushed digest makes the fingerprint, and the published release that
+    check-tag names is upgraded to it, beside the SBOM; signing and so the
+    publication wait for both (#3496; host-tooling spec, HT-R-045)."""
+    jobs = release()["jobs"]
+    job = jobs["schema-fingerprint"]
+    assert job["needs"] == ["check-tag", "publish-image"]
+    assert "if" not in job and "continue-on-error" not in job
+    assert 0 < job["timeout-minutes"] <= 30
+    # The identity and the cosign that sign-release signs with.
+    assert job["env"] == jobs["sign-release"]["env"]
+    steps = steps_of(job)
+    assert [name for name, step in steps.items() if "run" in step] == [
+        "Pull Docker Hub images through a mirror",
+        "Make the schema fingerprint and prove the upgrade",
+    ]
+    prove = steps["Make the schema fingerprint and prove the upgrade"]
+    assert prove["env"] == {
+        "REFERENCE": "${{ needs.publish-image.outputs.reference }}",
+        "PREVIOUS": "${{ needs.check-tag.outputs.previous }}",
+    }
+    assert (
+        'release_fingerprint.py --image "${REFERENCE}" \\\n'
+        '  --previous-tag "${PREVIOUS}" --out schema-fingerprint.json\n'
+    ) in prove["run"]
+    # No step is given a token or a secret.
+    assert "github.token" not in json.dumps(job) and "secrets." not in json.dumps(job)
+    assert job["outputs"] == {"sha256": "${{ steps.prove.outputs.sha256 }}"}
+    assert prove["id"] == "prove"
+    upload = steps["Upload the schema fingerprint"]["with"]
+    assert upload["path"] == "schema-fingerprint.json"
+    assert upload["overwrite"] is True
+    download = steps_of(jobs["sign-release"])["Download the schema fingerprint"]
+    assert download["with"] == {
+        "name": upload["name"],
+        "path": "${{ runner.temp }}/fingerprint",
+    }
+
+
+def run_step(tmp_path, step, **env):
+    """Run a step's script as the runner does, in a directory of its own."""
+    return subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
+        cwd=env.pop("cwd", tmp_path),
+        env={
+            "PATH": PYTHON_PATH,
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_REF_NAME": TAG,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
+    """It comes through the artifact service, which describe-image's
+    third-party code could write to; its checksum is a job output, checked
+    before anything is signed."""
+    jobs = release()["jobs"]
+    content = fingerprint_file(tmp_path).read_bytes()
+    # The proving step's own script, with a tool that writes just the file.
+    proved = tmp_path / "proved"
+    proved.mkdir()
+    stand_in = proved / "python3"
+    stand_in.write_text('#!/bin/sh\ncp "$MADE" schema-fingerprint.json\n')
+    stand_in.chmod(0o755)
+    output = tmp_path / "output"
+    prove = steps_of(jobs["schema-fingerprint"])[
+        "Make the schema fingerprint and prove the upgrade"
+    ]
+    made = tmp_path / "fingerprint" / "schema-fingerprint.json"
+    result = run_step(
+        tmp_path,
+        prove,
+        cwd=proved,
+        PATH=f"{proved}:{PYTHON_PATH}",
+        MADE=str(made),
+        GITHUB_OUTPUT=str(output),
+        REFERENCE=IMAGE,
+        PREVIOUS="stewardship-v1.50.0",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    sha256 = output.read_text().removeprefix("sha256=").strip()
+    assert sha256 == hashlib.sha256(content).hexdigest()
+
+    signing = jobs["sign-release"]
+    names = [step.get("name") for step in signing["steps"]]
+    check = "Check that the schema fingerprint is the one that was proved"
+    assert (
+        names.index("Download the schema fingerprint")
+        < names.index(check)
+        < names.index("Sign the image")
+    )
+    step = steps_of(signing)[check]
+    assert step["env"] == {
+        "FINGERPRINT_SHA256": "${{ needs.schema-fingerprint.outputs.sha256 }}"
+    }
+    if not same:
+        made.write_bytes(content + b"\n")
+    result = run_step(tmp_path, step, FINGERPRINT_SHA256=sha256)
+    if not same:
+        assert result.returncode == 1
+        assert "is not the one the schema-fingerprint job made" in result.stdout
+        assert "re-run all of this run's jobs." in result.stdout
+        return
+    assert result.returncode == 0, result.stdout + result.stderr
+    # The same file then goes into the release.
+    answer = dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64)
+    result = run_step(
+        tmp_path,
+        steps_of(signing)["Write the release record"],
+        cwd=ROOT,
+        REFERENCE=IMAGE,
+        SERVICES=json.dumps(answer),
+        PREVIOUS="stewardship-v1.50.0",
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    written = tmp_path / "release-record" / "schema-fingerprint.json"
+    assert written.read_bytes() == content

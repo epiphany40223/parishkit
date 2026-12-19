@@ -1173,8 +1173,10 @@ gh() {
 # Stewardship's release record (#3216), as the publish job downloads it.
 RECORD = (
     "release.json",
+    "schema-fingerprint.json",
     "SHA256SUMS",
     "release.json.sigstore.json",
+    "schema-fingerprint.json.sigstore.json",
     "SHA256SUMS.sigstore.json",
 )
 
@@ -1322,9 +1324,9 @@ def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
     uploaded again; anything else leaves the draft unpublished (HT-R-007)."""
     earlier = tmp_path / "earlier-assets"
     earlier.mkdir()
-    for asset in RECORD[:2]:
+    for asset in RECORD[:3]:
         (earlier / asset).write_text(record_file(asset))
-    on_draft = "\n".join(RECORD[:2])
+    on_draft = "\n".join(RECORD[:3])
     result, calls = publish(
         tmp_path / "same", "stewardship", ASSETS=on_draft, EARLIER=str(earlier)
     )
@@ -1339,7 +1341,7 @@ def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
         call for call in calls if call.startswith(("release upload", "release edit"))
     ]
     assert writes == [
-        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[2:]),
+        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[3:]),
         f"release edit {tag} --title {tag} --notes-file notes.md "
         "--draft=false --latest",
     ]

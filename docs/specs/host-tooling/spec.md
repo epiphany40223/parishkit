@@ -1256,8 +1256,19 @@ decision, *Proposed* until the Administrator approves them.
     `database-grants` included), and reads it with the new release's
     `schema_read`. Its fingerprint must equal the one about to be
     published, or no release is published and the step names the
-    objects that differ. (Today's upgrade-parity test runs only the
-    migrations, as the test superuser.)
+    objects that differ. "Previous" is the published, not withdrawn
+    release that `min_from_version` names; its image is the one its own
+    verified `release.json` names. It needs no fingerprint of its own, so
+    the first release with one is held to this too.
+    - *Built for Stewardship (#3496):* `release.yml`'s `schema-fingerprint`
+      job, before anything is signed. Its one script also runs on every
+      pull request that runs the container tests, on the image built
+      there, so a difference shows before a release. Both installs lack a
+      site's configuration and data, so it does not see a migration that
+      acts on those. (The upgrade-parity test stays: it runs only the
+      migrations, as the test superuser, and shows both definitions.)
+      An accepted difference's run (HT-R-042) comes with the first slice
+      that can accept one.
   - **A restored database is another history.** A CI test restores a
     backup of a fresh install by the product's own restore path
     (Stewardship: `pk-restore`'s reload, the dump's grants and then

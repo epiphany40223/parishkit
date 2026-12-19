@@ -1552,11 +1552,10 @@ def previous_release(checkout, remote, commit, releasing=None):
         sha, _, ref = line.partition("\t")
         if ref.startswith("refs/tags/"):
             commits[ref.removeprefix("refs/tags/").removesuffix("^{}")] = sha
-    for skipped in (releasing, *release_tags.UNPUBLISHED_TAGS):
-        commits.pop(skipped, None)
+    commits.pop(releasing, None)
     # Every tag, not one per version: the first ancestor wins, so a stray
     # non-ancestor tag cannot hide an ancestor tag of the same version.
-    for tag in release_tags.newest_first(commits, one_per_version=False):
+    for tag in release_tags.upgrade_starts(commits):
         sha = commits[tag]
         ancestor = limited(
             f"git merge-base --is-ancestor {sha} {commit}",
