@@ -47,7 +47,9 @@ after that commit's full validation, pushes
 records the pushed digest in the GitHub Release, since the deployment names
 the image by digest. Before the digest is recorded, the workflow pulls the
 pushed digest back and runs it offline (its version, `collect-static` and the
-bundled `pg_dump`), then signs it and attests its build provenance and SBOM,
+bundled `pg_dump`), makes and proves its schema fingerprint
+([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint), #3496), then
+signs it and attests its build provenance and SBOM,
 and writes, attests and verifies the release record, as the host-tooling
 spec's [release assets](../../host-tooling/spec.md#release-assets)
 (HT-R-007) require (#3216); a failure of any of them publishes no release
@@ -1295,7 +1297,12 @@ must end in the same catalog. The rules:
   tree built in a third database; any difference fails CI, whose database
   shards therefore check out the full history. A dumped and restored install,
   with the real logins and grants, is compared with its source in
-  `tests/stewardship/test_database_provisioning_container.py`. Downgrade
+  `tests/stewardship/test_database_provisioning_container.py`. The last
+  published release's image, upgraded on a server's path to the image built
+  from the tree, grants included, is compared with a fresh install in
+  `tests/stewardship/test_release_fingerprint_container.py`, and once more
+  with the image that a release publishes
+  ([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint)). Downgrade
   remains by database restore only.
 - **A login never loses a privilege by accident.** `database-grants` never
   revokes: it refuses a login holding a table or column privilege the new
