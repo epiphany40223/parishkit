@@ -189,6 +189,9 @@ RETIRED = {
     "digest": re.compile(r"\b[Dd]igests?\b"),
     "timezone": re.compile(r"\b[Tt]imezones?\b"),
     "Family login": re.compile(r"\bFamily login\b"),
+    # Setup's Admin text says sign-in or session (#3424); elsewhere "login"
+    # also names database logins in CLI help, which keep that name.
+    "login (setup)": (re.compile(r"\b[Ll]ogin(?:s|'s)?\b"), re.compile("set-?up")),
     "Family timeline": re.compile(r"\bFamily timeline\b"),
     "the response dashboard": re.compile(
         r"\bthe (?:response dashboard|system logs|campaign comparison)\b"

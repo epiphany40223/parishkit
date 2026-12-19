@@ -19,7 +19,7 @@
 {% else %}
 <form method="post" class="panel">{% csrf_token %}
 <input type="hidden" name="action" value="cancel"><input type="hidden" name="attempt" value="{{ draft.status.attempt_id }}">
-{% comment %}Cancelling cannot be taken back, so this is the family's irreversible caution (UI-R-024; Administrator, 2026-12-11, #3050).{% endcomment %}{% translate "Cancel permanently ends this attempt and clears its temporary settings. A new login is required to restart." as cancel_caution %}{% include "parishkit/irreversible-caution.html" with caution=cancel_caution %}
+{% comment %}Cancelling cannot be taken back, so this is the family's irreversible caution (UI-R-024; Administrator, 2026-12-11, #3050).{% endcomment %}{% translate "Cancel permanently ends this attempt and clears its temporary settings. To start again, sign out and sign in again." as cancel_caution %}{% include "parishkit/irreversible-caution.html" with caution=cancel_caution %}
 {% comment %}Cancel permanently ends the attempt, so it is drawn red (UX conventions, Button emphasis, #1713). Its words wrap inside it on a phone (btn-wrap), never past the column.{% endcomment %}{% button type="submit" class="button-danger btn-wrap" %}{% translate "Cancel setup and clear temporary settings" %}{% endbutton %}
 </form>
 {% endif %}
@@ -32,7 +32,7 @@
 <li>{% translate "The parish logo image." %}</li>
 <li>{% translate "Your parish's ParishSoft API key." %}</li>
 </ul>
-<p>{% translate "Complete setup using this login. Another login cannot resume your temporary settings." %}</p>
+<p>{% translate "Finish setup before you sign out: a new sign-in cannot resume your temporary settings." %}</p>
 <form method="post">{% csrf_token %}<input type="hidden" name="action" value="start">{% button type="submit" %}{% translate "Start setup" %}{% endbutton %}</form>
 {% endif %}
 <form method="post" action="{% url 'admin:logout' %}"{% if admin_chrome.setup_attempt %} data-signout-confirm="setup-signout-dialog" data-signout-attempt="{{ admin_chrome.setup_attempt }}"{% endif %}>{% csrf_token %}

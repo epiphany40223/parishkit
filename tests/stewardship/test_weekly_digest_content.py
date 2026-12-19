@@ -69,7 +69,7 @@ def test_weekly_retains_identities_corrections_and_explicit_timezone():
     for body in (result.html, result.text):
         assert "1 new actionable request" in body
         assert "2 corrections to previously reported requests" in body
-    assert "staff login required" in result.text
+    assert "(sign-in required)" in result.text
     # Desktop layout (#720): each section's heading carries its count, each
     # request is one wide row, and the sign-in note is small print last.
     html = result.html
@@ -381,7 +381,9 @@ def test_each_header_fact_appears_once():
         assert "Example Parish" not in body and "Annual campaign" not in body
         assert "EST" not in body and "America/New_York" not in body
         assert "information digest" not in body and "Captured" not in body
-        assert "sign-in" not in body and "capture time" not in body
+        assert "capture time" not in body
+        # Only the text part's link says it needs a sign-in (#3424).
+        assert "sign-in" not in body.replace("(sign-in required)", "")
         assert body.lstrip().startswith("1 new actionable request")
     assert result.subject == "Weekly information digest — November 2, 2026"
 

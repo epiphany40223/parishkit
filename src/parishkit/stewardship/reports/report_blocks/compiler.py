@@ -186,7 +186,7 @@ def compile_report(
             # the time zone; whitespace collapses as the strict HTML
             # boundary requires.
             opening = " ".join(document.opening.split())
-            link_line = f"{DASHBOARD_LABEL} (staff login required): {url}"
+            link_line = f"{DASHBOARD_LABEL} (sign-in required): {url}"
             add(opening_html(opening, url), f"{opening}\n{link_line}")
         draw(BODY)
         if facts:
@@ -196,7 +196,7 @@ def compile_report(
                 raise ValueError("A report without a fact block links its saved copy.")
             add(
                 button(frame.copy_url, COPY_LABEL),
-                f"{COPY_LABEL} (staff login required): {frame.copy_url}",
+                f"{COPY_LABEL} (sign-in required): {frame.copy_url}",
             )
         draw(AFTER_BUTTON)
         return CompiledReport(

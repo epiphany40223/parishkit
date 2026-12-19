@@ -454,7 +454,7 @@ def test_a_script_string_holding_a_url_is_still_read():
         (
             "stewardship/accounts/templates/stewardship/setup.html",
             "Cancel permanently ends this attempt and clears its temporary "
-            "settings. A new login is required to restart.",
+            "settings. To start again, sign out and sign in again.",
         ),
     ],
 )

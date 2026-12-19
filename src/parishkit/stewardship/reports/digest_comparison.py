@@ -183,7 +183,7 @@ def section_text(document, url):
     for tile in document["tiles"]:
         lines.append(f"{tile['label']}: {tile['value']}")
         lines.extend(f"  {line}" for line in tile["lines"])
-    lines += ["", f"{LINK_LABEL} (staff login required): {url}"]
+    lines += ["", f"{LINK_LABEL} (sign-in required): {url}"]
     return "\n".join(lines)
 
 

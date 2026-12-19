@@ -4359,6 +4359,7 @@ Family ID and Member ID are retired ParishKit-wide by
 | digest | Daily report, Weekly report (the report emails) |
 | timezone | time zone |
 | Family login | Family sign-in |
+| login (setup) | sign-in or session ("a new sign-in", "this setup session"); a database login keeps its name |
 | Family timeline | Timeline |
 | the response dashboard | the page's own name: the Response dashboard, the System logs, Campaign comparison |
 | member | Member, where it names the record ("Family Members", "any Member's name") |

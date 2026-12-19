@@ -306,9 +306,7 @@ def test_a_weekly_preview_draws_its_send_with_live_links(live_response_service, 
         assert "/sends/" not in preview.html + preview.text
         assert f'href="{live}"' in preview.html
         assert f'href="{emails}"' in preview.html
-        assert f"Open protected report (staff login required): {emails}" in (
-            preview.text
-        )
+        assert f"Open protected report (sign-in required): {emails}" in (preview.text)
         assert f"\n{live}" in preview.text
         before = written()
         answer = render_row(admin, preparation.definition_id)

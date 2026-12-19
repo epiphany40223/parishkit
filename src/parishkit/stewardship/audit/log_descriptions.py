@@ -105,7 +105,7 @@ DESCRIPTIONS = {
     # Named, bounded per account and deployment-wide (accounts.auth_incidents,
     # #953).
     "admin_login_refused": _(
-        "A Google account's sign-in to the portal was refused: no login rule "
+        "A Google account's sign-in to the portal was refused: no access rule "
         "gives it a role, it was disabled, or its access was removed during "
         "the sign-in. The actor is that account. It is recorded at most once "
         "every ten minutes per account, and for at most 20 accounts every ten "
