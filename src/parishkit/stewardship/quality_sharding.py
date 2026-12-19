@@ -352,6 +352,9 @@ SLOW_TEST_SECONDS = {
     # about 130 s on a packed runner (#1200), 146 s median and up to 215 s
     # in #2739's runs, 178 s in #3334's.
     "test_previous_release_upgraded_matches_fresh_install": 178,
+    # The same from the floor (#3517), when the floor is not the previous
+    # release; it passes at once when it is.
+    "test_the_floor_upgraded_matches_fresh_install": 178,
     # #3334: unhinted tests of 15 s or more, each off by more than 30% or 15 s
     # from its module's weight or DEFAULT_SECONDS.
     "test_a_misspelled_rename_keeps_the_old_set_until_a_refresh_finds_it": 32,
