@@ -60,12 +60,9 @@
 /* Each field group: its label, its help line, its control, then room. */
 .schedule-page :is(fieldset.panel, .schedule-email) > div:not([hidden], .field-error-line, .label-row) { margin: 0 0 var(--s4); }
 .schedule-page fieldset.panel > :last-child, .schedule-page fieldset.panel > div:last-of-type { margin-bottom: 0; }
-/* The help line and the label row: the shared .form-fields. */
-.schedule-page .label-row > .toggletip { display: flex; }
-/* A plain label is as tall as a label row holding an "i" tip, so two
-   short fields side by side keep their boxes level (#1851). */
-.schedule-page :is(label:not(:has(> input)), .label-row) { min-height: 1.5rem; }
-.schedule-page .label-row > label { min-height: 0; }
+/* The help line, the label row and a plain label as tall as a label
+   row, so two short fields side by side keep their boxes level (#1851):
+   the shared .form-fields. */
 .schedule-page fieldset.panel > p { margin: 0 0 var(--s3); font-size: var(--text-md); }
 /* A refused field's message before its box (Django's field group draws it
    there) goes under the box, then the help line, as a time's reading

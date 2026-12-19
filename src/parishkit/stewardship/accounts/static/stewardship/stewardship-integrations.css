@@ -85,6 +85,10 @@
 .schedule-basic-list { display: grid; gap: var(--s3); margin: var(--s3) 0 0; padding: 0; list-style: none; }
 .schedule-basic-list > li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); }
 .schedule-basic-list label { display: inline; margin: 0; }
+/* A radio's words keep their own line's height, not a field label's
+   1.5rem (the shared .form-fields), so each radio stays centred on its
+   words. */
+.form-fields .schedule-basic-list label { min-height: 0; }
 .schedule-basic-list select { width: auto; min-width: 5rem; }
 .schedule-basic-list .help { flex-basis: 100%; margin: 0; padding-inline-start: calc(1rem + var(--s2)); }
 /* Advanced: each rule or skip a bordered row whose controls read as a

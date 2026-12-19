@@ -45,13 +45,8 @@
    #3066 review); below it, the shared .choice-group's room. Margins
    collapse, so a group that already follows that much room gains none. */
 .campaign-form fieldset.choice-group { margin: var(--s3) 0; }
-/* The help line and the label row: the shared .form-fields. */
-/* A plain label is as tall as a label row holding an "i" tip, so locking or
-   freeing a setting, which adds or drops its tip, never changes its block's
-   height or moves its control (#1630). */
-.campaign-form :is(label:not(:has(> input)), .label-row) { min-height: 1.5rem; }
-.campaign-form .label-row > label { min-height: 0; }
-.campaign-form .label-row > .toggletip { display: flex; }
+/* The help line, the label row and a plain label's height (#1630): the
+   shared .form-fields. */
 .campaign-form .errorlist { margin: 0 0 var(--s1); }
 .campaign-form input[type=date] { max-width: 12rem; }
 .campaign-form select[multiple] { min-height: 8rem; padding: var(--s1); background-image: none; }

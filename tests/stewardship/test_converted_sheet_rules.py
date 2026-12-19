@@ -140,11 +140,6 @@ CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
-# Field-group rules only some .form-fields pages have, so moving them to the
-# shared sheet would change the others: each waits for the Administrator's
-# choice of one look (#2804 step 5b).
-LEVEL_LABELS = "step 5: a plain label as tall as a label row, two groups only"
-TIP_ROW = 'step 5: a label row\'s "i" drawn as flex, three groups only'
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
@@ -156,9 +151,7 @@ TOGGLETIP = "step 6: Home's and Reports' older toggletip look"
 SHARED_COPIES = {
     "stewardship-campaign.css": {
         ".campaign-form .errorlist": FIELDS,
-        ".campaign-form .label-row > label": LEVEL_LABELS,
         ".campaign-form :is(input, select, textarea):disabled": FIELDS,
-        ".campaign-form :is(label:not(:has(> input)), .label-row)": LEVEL_LABELS,
     },
     "stewardship-content.css": {
         ".content-page .content-form .errorlist": FIELDS,
@@ -175,9 +168,7 @@ SHARED_COPIES = {
         ".status-badge": STATUS_BADGE,
     },
     "stewardship-schedules.css": {
-        ".schedule-page .label-row > label": LEVEL_LABELS,
         ".schedule-page .repeat-days": FIELDS,
-        ".schedule-page :is(label:not(:has(> input)), .label-row)": LEVEL_LABELS,
     },
     "stewardship-setup.css": {
         ".setup-page form .helptext": "keep: Setup's help lines stop at 70ch",
@@ -200,18 +191,6 @@ PAGE_SHEET_REPEATS = {
         "stewardship-schedules.css",
     ): {
         ".panel-body > :last-child": SPACING,
-    },
-    (
-        "stewardship-campaign.css",
-        "stewardship-options.css",
-        "stewardship-schedules.css",
-    ): {
-        ".label-row > .toggletip": TIP_ROW,
-    },
-    ("stewardship-campaign.css", "stewardship-schedules.css"): {
-        ".label-row": LEVEL_LABELS,
-        ".label-row > label": LEVEL_LABELS,
-        "label:not(:has(> input))": LEVEL_LABELS,
     },
     # A form's fieldset without the family's room under it (#2804: seen
     # once the guard read #followup-form as a wrapper).

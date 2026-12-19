@@ -722,12 +722,20 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
    #2804, Administrator decision 2026-12-18). Scoped, as the report editor
    and Ministry follow-up still draw their fields their own way, and the
    filter bars theirs.
-   The help line sits under the label, and a label with its "i"
-   (.label-row, field-tip.html) a step above its box, the label taking no
-   room of its own inside the row. */
+   The help line sits under the label. A label with its "i" (.label-row,
+   field-tip.html) sits a step above its box, the label taking no room of
+   its own inside the row, and the "i" drawn as flex, so the row is exactly
+   the "i"'s 1.5rem. A plain label is as tall, so locking or freeing a
+   setting, which adds or drops its tip, moves nothing (#1630), and two
+   short fields side by side keep their boxes level (#1851). The family's
+   own .label (Share options' table rows) keeps parishkit.css's look, and
+   a visually hidden label keeps its 1px clip box, as a taller absolutely
+   placed box can add scroll room at a scroller's foot (#2960). */
 .form-fields .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
 .form-fields .label-row { margin: 0 0 var(--s1); }
-.form-fields .label-row > label { margin: 0; }
+.form-fields :is(label:not(.label, .visually-hidden, :has(> input)), .label-row) { min-height: 1.5rem; }
+.form-fields .label-row > label { min-height: 0; margin: 0; }
+.form-fields .label-row > .toggletip { display: flex; }
 /* The Basic and Advanced switch (components/editor-mode.html): the family's
    .segmented, as the binary choice above. */
 fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }

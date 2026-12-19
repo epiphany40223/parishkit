@@ -45,8 +45,8 @@
 /* Each field group: its label, its help line, its control, then room. */
 .options-form :is(.panel-body, fieldset) > div:not(.field-error-line, .label-row, .share-head, .share-add, [hidden]) { margin: 0 0 var(--s4); }
 .options-form :is(.panel-body, fieldset) > div:last-child { margin-bottom: 0; }
-/* The help line and the label row: the shared .form-fields. */
-.options-page .label-row > .toggletip { display: flex; }
+/* The help line, the label row and a label's height: the shared
+   .form-fields. */
 /* A field's reserved error line, or a refused upload's error list, which
    Django's field group draws between the label (and its help) and the box,
    goes under the box, so the label sits on its box and a refusal appearing
