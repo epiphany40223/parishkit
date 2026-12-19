@@ -537,6 +537,92 @@ def upgrade_noop(configuration, deployment, tmp_path):
         return {"t": True, "f": False}.get(value, value)
 
 
+def schema_fingerprint(configuration, login, tmp_path, *more):
+    """Run the real command under one login's own password; (code, output)."""
+    role = {item[1]: item[0] for item in database_identities()}.get(login, "operator")
+    configuration = replace(
+        configuration,
+        postgres=replace(
+            configuration.postgres,
+            user=login,
+            password_file=RuntimeLayout(configuration).database_password(role),
+        ),
+    )
+    config_file = tmp_path / "schema-fingerprint.json"
+    config_file.write_text(json.dumps(deployment_document(configuration)))
+    script = tmp_path / "schema_fingerprint.py"
+    script.write_text(
+        "import sys\n"
+        "from parishkit.stewardship.cli import main\n"
+        "sys.exit(main(sys.argv[1:]))\n"
+    )
+    result = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "schema-fingerprint",
+            "--config",
+            str(config_file),
+            *more,
+        ],
+        text=True,
+        capture_output=True,
+        timeout=90,
+    )
+    assert result.returncode in {0, 3}, result.stderr
+    return result.returncode, result.stdout
+
+
+def test_a_restored_install_has_the_fingerprint_of_its_source(
+    operator_container, tmp_path
+):
+    """Both logins the specification names read it; a reload keeps it.
+
+    The real logins, migrations and grants, so the owners and rights are a
+    site's (#3467). The reload does what pk-restore's does: the dump, with its
+    owners and rights, in place of the public schema, then the grants.
+    """
+    name, configuration = operator_container
+    deployment = uuid4()
+    provision_roles(configuration, deployment)
+    migrate(configuration, tmp_path)
+    provision_grants(configuration, deployment)
+    web, operator = "pk_stewardship_web", "pk_stewardship_operator"
+    code, source = schema_fingerprint(configuration, web, tmp_path)
+    assert code == 0
+    for login in ("pk_stewardship_migration", operator):
+        assert schema_fingerprint(configuration, login, tmp_path) == (0, source)
+    expected = tmp_path / "expected.json"
+    expected.write_text(source)
+    database = configuration.postgres.name
+    docker(
+        "exec",
+        name,
+        "sh",
+        "-euc",
+        f"pg_dump -U {operator} --format=custom --file=/tmp/set {database}\n"
+        "pg_restore --file=/tmp/set.sql /tmp/set\n"
+        "printf '%s\\n' 'SET client_min_messages = warning;' "
+        "'DROP SCHEMA public CASCADE;' 'CREATE SCHEMA public;' "
+        "'GRANT USAGE ON SCHEMA public TO PUBLIC;' >/tmp/prefix.sql\n"
+        # Not in one transaction: this server has the default lock table.
+        f"psql -U {operator} -d {database} -q -v ON_ERROR_STOP=1 "
+        "-f /tmp/prefix.sql -f /tmp/set.sql >/dev/null\n",
+    )
+    provision_grants(configuration, deployment)
+    compared = ("--expected", str(expected))
+    assert schema_fingerprint(configuration, web, tmp_path, *compared) == (
+        0,
+        "schema=equal\n",
+    )
+    with connect(configuration) as live:
+        live.execute("REVOKE SELECT ON stewardship_campaign FROM pk_stewardship_web")
+    code, report = schema_fingerprint(configuration, web, tmp_path, *compared)
+    changed, last = report.splitlines()
+    assert code == 3 and last == "schema=different count=1"
+    assert changed.startswith("changed relations stewardship_campaign expected=")
+
+
 def test_upgrade_check_proves_migration_and_grants_are_no_ops(
     empty_operator_database, tmp_path
 ):

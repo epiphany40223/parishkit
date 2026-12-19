@@ -30,15 +30,22 @@ def run(sql):
         cursor.execute(sql)
 
 
-def changed_triggers():
-    """The trigger names whose enabled state DISABLE TRIGGER ALL changes."""
+def changed_objects():
+    """What DISABLE TRIGGER ALL changes, in the guard's own words and order.
+
+    The table's triggers, and each foreign key from or to the table:
+    PostgreSQL enforces those with internal triggers, which it also disables.
+    """
     with connection.cursor() as cursor:
         cursor.execute(
-            "SELECT t.tgname FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid "
-            "WHERE c.relname=%s AND NOT t.tgisinternal ORDER BY 1",
+            "SELECT CASE WHEN t.tgisinternal "
+            "THEN 'constraints: changed ' || k.conrelid::regclass || '.' || k.conname "
+            "ELSE 'triggers: changed ' || t.tgrelid::regclass || '.' || t.tgname END "
+            "FROM pg_trigger t LEFT JOIN pg_constraint k ON k.oid=t.tgconstraint "
+            "WHERE t.tgrelid=%s::regclass",
             [TABLE],
         )
-        return [f"triggers: changed {TABLE}.{name}" for (name,) in cursor.fetchall()]
+        return sorted({line for (line,) in cursor.fetchall()})
 
 
 def started():
@@ -51,8 +58,8 @@ def started():
 def test_a_committed_change_is_named_once_and_becomes_the_baseline():
     """Committed DDL is reported by object; the next check starts from it."""
     guard = started()
-    expected = changed_triggers()
-    assert expected
+    expected = changed_objects()
+    assert {line.split(":")[0] for line in expected} == {"constraints", "triggers"}
     run(DISABLE)
     try:
         assert guard.finish(connection) == expected
