@@ -41,6 +41,18 @@ before the database (#392). No service has a hard memory or CPU limit until
 peak use per service is measured: a limit set too low would kill web or a
 large export mid-campaign.
 
+The image also carries three host files in
+`/usr/local/share/parishkit-stewardship/host/`: the upgrade's host half
+(`stewardship-upgrade-host.sh`), the image clean-up script
+(`stewardship-prune-images.sh`) and the read-only "is anything running" query
+(`predeploy.sql`), each byte for byte the checkout's. They are owned by root
+and writable by nobody; the scripts have mode 0555 and the query 0444. The
+image's signature covers them, so a host that has verified the image can take
+them from it instead of from a checkout. Nothing uses these copies yet
+(#3473): the scripted upgrade still uploads its own. The
+[host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
+shared updater takes from the image.
+
 Release-tag workflow builds the application image from the tagged commit
 after that commit's full validation, pushes
 `ghcr.io/<repository>/stewardship:<version>` plus the immutable commit tag, and

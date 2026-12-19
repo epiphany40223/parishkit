@@ -1042,7 +1042,11 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
         # A CI helper the compose-core job runs.
         (["tools/ci-docker-mirror.sh"], CONTAINERS),
         # Operator SQL is executed by a database test.
-        (["tools/stewardship-ops/predeploy.sql"], {**OPERATIONAL, "postgresql": True}),
+        (["tools/stewardship-ops/report.sql"], {**OPERATIONAL, "postgresql": True}),
+        # The host files the image ships (#3473), one of them operator SQL:
+        # compose-core compares the built image's copies.
+        (["tools/stewardship-ops/predeploy.sql"], {**CONTAINERS, "postgresql": True}),
+        (["tools/stewardship-prune-images.sh"], CONTAINERS),
         # Operator tools compose-core's host-side tests run, one named as a
         # path in pieces (ROOT / "tools" / "x").
         (["tools/stewardship-ops/pk-inspect"], {**CONTAINERS, "postgresql": True}),

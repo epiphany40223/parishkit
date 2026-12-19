@@ -9,6 +9,9 @@
 !.dockerignore
 !deploy/stewardship/Dockerfile
 !deploy/stewardship/Dockerfile.dockerignore
+!tools/stewardship-upgrade-host.sh
+!tools/stewardship-prune-images.sh
+!tools/stewardship-ops/predeploy.sql
 !src/**/*.py
 !src/**/*.html
 !src/**/*.css

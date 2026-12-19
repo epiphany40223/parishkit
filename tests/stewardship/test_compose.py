@@ -1,9 +1,11 @@
 """Credential-free Compose contracts; daemon-dependent checks are opt-in."""
 
+import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -51,6 +53,15 @@ IMAGE_TESTS = (
     "tests/stewardship/test_chart_rendering.py"
     "::test_the_empty_environment_renders_what_vl_convert_renders",
 )
+# The host files the image ships (#3473) and the mode each has there: the
+# scripts may be run, the query is only read, and nobody may write them.
+# Naming them here also makes a change to one run compose-core
+# (quality_paths.compose_inputs), whose built-image check compares them.
+HOST_FILES = {
+    "tools/stewardship-upgrade-host.sh": 0o555,
+    "tools/stewardship-prune-images.sh": 0o555,
+    "tools/stewardship-ops/predeploy.sql": 0o444,
+}
 # Those tests take seconds; this bounds a hung container, not their pace.
 IMAGE_TESTS_TIMEOUT = 300
 
@@ -446,6 +457,7 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         "src/parishkit/stewardship/accounts/timezone_names_v1.txt",
         "src/parishkit/stewardship/help/en/users.md",
         *(asset.relative_to(ROOT).as_posix() for asset in assets),
+        *HOST_FILES,
     }
     denied = {
         ".git/config",
@@ -464,6 +476,10 @@ def test_build_context_excludes_synthetic_private_files(tmp_path, ignore_kind):
         "requirements/local.txt",
         "new-unlisted-directory/private.py",
         "deploy/stewardship/private.yaml",
+        # Beside the host files (synthetic names: compose_inputs would take
+        # a real tool named here for something compose-core reads).
+        "tools/private.sh",
+        "tools/stewardship-ops/private.sql",
         # Sync ships in its own image, never Stewardship's (#2208).
         "src/parishkit/sync/__init__.py",
         "src/parishkit/sync/settings/test.py",
@@ -574,6 +590,39 @@ def test_ignore_pattern_translation():
     ):
         with pytest.raises(AssertionError, match="unsupported rule"):
             ignore_pattern(unsupported)
+
+
+def test_the_image_takes_exactly_the_upgrades_host_files():
+    """The ignore files (test_build.py holds them equal) name three files of
+    tools/, and the application stage copies just those, with their modes
+    (#3473). The copies come after the source's slow layers, so changing a
+    host file keeps them cached, and no command runs after them, so nothing
+    an earlier step installed can change them. This is the quick check; the
+    build-context and built-image tests prove what the image gets."""
+    rules = (ROOT / ".dockerignore").read_text().splitlines()
+    admitted = [rule for rule in rules if "tools" in rule and rule[:1] != "#"]
+    assert admitted == [f"!{name}" for name in HOST_FILES]
+    dockerfile = (ROOT / "deploy/stewardship/Dockerfile").read_text()
+    application = dockerfile[: dockerfile.index("\nFROM application AS tests\n")]
+    # " tools/", not the bare directory: compose_inputs would take that name
+    # for something compose-core reads, and run it for every tool's change.
+    copies = [
+        line.split()[1:]
+        for line in dockerfile.splitlines()
+        if line.startswith(("COPY ", "ADD ")) and " tools/" in line
+    ]
+    directory = "/usr/local/share/parishkit-stewardship/host/"
+    assert all(copy[-1] == directory for copy in copies)
+    modes = {
+        name: int(copy[0].removeprefix("--chmod="), 8)
+        for copy in copies
+        for name in copy[1:-1]
+    }
+    assert modes == HOST_FILES
+    first = application.index("\nCOPY --chmod=0555 tools/")
+    assert application.index("--no-build-isolation -e .") < first
+    after = re.findall(r"^[A-Z]+(?= )", application[first:], re.MULTILINE)
+    assert after == ["COPY", "COPY", "USER", "EXPOSE", "ENTRYPOINT", "CMD"]
 
 
 # Every built-image check below runs the application stage (the image
@@ -884,6 +933,40 @@ def test_built_image_ships_stewardship_source_without_sync():
         assert required in expected, required
     missing = sorted(expected - shipped)
     assert not missing, f"{REBUILD}; missing: {missing}"
+
+
+# Prints everything under the image's host-file directory: owner, group, type
+# and mode, and each regular file's digest. It runs as the image's own user,
+# so a file only root could read would fail here.
+IMAGE_HOST_FILES = """\
+import hashlib, json, pathlib, stat
+root = pathlib.Path("/usr/local/share/parishkit-stewardship")
+found = {}
+for path in [root, *root.rglob("*")]:
+    info = path.lstat()
+    regular = stat.S_ISREG(info.st_mode)
+    digest = hashlib.sha256(path.read_bytes()).hexdigest() if regular else None
+    found[str(path.relative_to(root))] = [
+        info.st_uid, info.st_gid, info.st_mode, digest]
+print(json.dumps(found))
+"""
+
+
+@pytest.mark.skipif(
+    os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
+    reason="explicit opt-in required for built-image checks",
+)
+def test_built_image_ships_the_host_files():
+    """The image holds exactly the upgrade's host files (#3473), byte for byte
+    the checkout's, root's and writable by nobody, in directories only root
+    can write to."""
+    directory = [0, 0, stat.S_IFDIR | 0o755, None]
+    expected = {".": directory, "host": directory}
+    for name, mode in HOST_FILES.items():
+        digest = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
+        expected[f"host/{Path(name).name}"] = [0, 0, stat.S_IFREG | mode, digest]
+    shipped = json.loads(run_in_image(IMAGE_HOST_FILES))
+    assert shipped == expected, f"{REBUILD} if a host file changed"
 
 
 @pytest.mark.skipif(
