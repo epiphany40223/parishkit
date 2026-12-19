@@ -135,7 +135,7 @@ def test_a_later_response_open_across_the_upgrade_reloads_and_then_submits(
     live_response_service, monkeypatch
 ):
     """A Family changing its earlier response, drawn as the reviewed form; its
-    parish records changed meanwhile too, which alone would ask for review."""
+    parish records changed meanwhile too, which alone is no refusal."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)

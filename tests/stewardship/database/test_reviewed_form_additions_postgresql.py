@@ -262,12 +262,15 @@ def test_an_address_addition_submitted_unchanged(response_service):
     assert (kept.decision, kept.execution) == ("ignored", "pending")
 
 
+@pytest.mark.parametrize("edited", [False, True])
 def test_an_addition_withdrawn_while_the_form_is_open_is_a_stale_form(
-    response_service,
+    response_service, edited
 ):
-    """Withdrawn (Withdraw) after the form was drawn: the submit is a
-    stale-form review, and the fresh form draws the field without it; sent
-    as drawn that fresh form makes no change."""
+    """Withdrawn (Withdraw) after the form was drawn: the form is out of date,
+    and its submit is put onto the current form, which draws the field without
+    the addition (#3371). Left as drawn, the field takes that value and makes
+    no change; never the withdrawn value sent as if it were the parish's. An
+    edit the Family made to it is its own change."""
     harness, _, staff, rows = prepared(response_service)
     campaign = campaign_of(rows)
     addition, _ = add(harness, staff, campaign, member_form(rows, "nickname", "Bobby"))
@@ -275,6 +278,8 @@ def test_an_addition_withdrawn_while_the_form_is_open_is_a_stale_form(
         form = revisit(harness)
     answers = answers_for(form)
     assert answers["members"]["3"]["nickname"] == "Bobby"
+    if edited:
+        answers["members"]["3"]["nickname"] = "Robert"
     worklist(harness, staff, campaign, "withdraw", {f"add-{addition.pk}": 1})
     with web_login():
         before = Submission.objects.count()
@@ -283,14 +288,13 @@ def test_an_addition_withdrawn_while_the_form_is_open_is_a_stale_form(
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-        assert result.status_code == 409
-        assert result.json()["error"] == "review_required"
-        fresh = result.json()["form"]
-        assert Submission.objects.count() == before
-        nickname = member_field(fresh, "nickname")
-        assert nickname["value"] != "Bobby" and nickname["added"] is False
-        respond(harness, fresh, answers_for(fresh))
-    assert changes("nickname") == []
+        assert result.status_code == 200, result.content
+        assert Submission.objects.count() == before + 1
+    sent = Submission.objects.latest("family_version").answers["members"]["3"]
+    assert sent["nickname"] == "Robert" if edited else sent["nickname"] != "Bobby"
+    assert [row.submitted_value for row in changes("nickname")] == (
+        ["Robert"] if edited else []
+    )
 
 
 def test_an_addition_entered_while_the_form_is_open_is_left_as_shown(

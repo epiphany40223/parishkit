@@ -40,8 +40,13 @@ def validate_answers(
     additional_enabled,
     today,
     retained_terminal_members=frozenset(),
+    held=frozenset(),
 ):
     """Validate all active Members' answers without persisting.
+
+    ``held`` are the paths (``members.3.email``) of records that a stale Submit's
+    page left alone, so that they are ParishSoft's newer ones (#3371): an email
+    address there stands as ParishSoft has it, valid or not.
 
     Text limits are part of the server-owned form definition. Known source
     multiple-address email fields remain usable; every nonblank address must
@@ -138,6 +143,7 @@ def validate_answers(
                     if duid == identifier
                 },
                 today=today,
+                held=f"members.{key}.email" in held,
             )
         except InvalidMemberAnswers as error:
             errors.update(

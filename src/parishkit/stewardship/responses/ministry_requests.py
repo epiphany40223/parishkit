@@ -122,7 +122,11 @@ def derive_ministry_requests(submission, validated):
         if answer is None and "census" not in current.modules:
             continue  # the form could not take anybody off
         rows = requests.get(person, [])
-        showed = person in on_form
+        # A stale Submit's page can have shown somebody the fresh form leaves out:
+        # a New Member Staff ignored meanwhile, whom it changed (#3371).
+        showed = person in on_form or (
+            answer is not None and any(str(row.pk) in shown for row, _ in rows)
+        )
         withdraw, make = judge(
             showed,
             answer,
