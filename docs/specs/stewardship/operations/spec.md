@@ -1386,9 +1386,9 @@ hand
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
 The updater (not built yet) will run the same host half as the scripted
-upgrade and the local environment's `deploy`. *Proposed (2026-12-19,
-[#3468](https://github.com/epiphany40223/parishkit/issues/3468)):* it sets
-a run ID, and only then the host half differs, as
+upgrade and the local environment's `deploy`. *Decided (2026-12-19, on #3216;
+written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
+it sets a run ID, and only then the host half differs, as
 [HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater) says.
 Everything below describes the run without it.
 
@@ -3688,7 +3688,7 @@ reap, plus two `STREAM_WAIT_SECONDS` thread joins of 30 s each. The
 files step and the manifest come on top and have no limit of their own, so
 the caller adds a margin for them.
 
-*Proposed exception (2026-12-19,
+*Decided exception (2026-12-19, on #3216; written in
 [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):* under
 the updater the pre-upgrade backup shares 45 minutes with its off-site
 copy (HT-R-047), less than that floor. The worker and mail-dispatch are
