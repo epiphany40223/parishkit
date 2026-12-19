@@ -29,7 +29,6 @@ What this does not catch:
 
 import importlib.util
 import io
-import json
 import os
 import re
 import subprocess
@@ -42,7 +41,7 @@ import psycopg
 import pytest
 from django.db import connection
 
-from parishkit.stewardship.schema_inventory import QUERIES, inventory
+from parishkit.stewardship.schema_inventory import QUERIES, definitions, inventory
 
 ROOT = Path(__file__).resolve().parents[3]
 # The release tag naming rule, shared with the release tools (#2203).
@@ -204,23 +203,6 @@ def database_parameters(name):
 def drop_database(maintenance, name):
     """Drop a parity database, disconnecting any session still attached."""
     maintenance.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
-
-
-def definitions(connection):
-    """Map each inventoried object to its JSON-encoded definition, per kind.
-
-    ``inventory`` hashes these definitions; the text itself is what makes a
-    failure readable.
-    """
-    result = {}
-    with connection.cursor() as cursor:
-        for kind, query in QUERIES.items():
-            cursor.execute(query)
-            result[kind] = {
-                name: json.dumps(definition, separators=(",", ":"))
-                for name, *definition in cursor.fetchall()
-            }
-    return result
 
 
 def applied_migrations(connection):
