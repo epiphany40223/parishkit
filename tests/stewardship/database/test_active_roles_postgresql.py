@@ -143,6 +143,8 @@ PYTHON_ASKS = {
     # load_ministry_inputs hands every row to ministry_inputs.
     "responses/source_inputs.py": "responses/ministry.py",
     "responses/refresh_checks.py": "responses/refresh_checks.py",
+    # Memberships to renew (#3361) reads the rosters itself.
+    "reports/renewals.py": "reports/renewals.py",
 }
 PYTHON_EXEMPT = {
     "campaigns/active_roles.py": "lists every role, for the setting itself",

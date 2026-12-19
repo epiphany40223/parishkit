@@ -338,6 +338,7 @@ sections:
     "Values in force on Financial stewardship": [RPT-08]
     "Pledges": [RPT-08]
     "Limitations": [RPT-04]
+    "Memberships to renew": [RPT-06]
     "System logs": [RPT-09]
     "Daily email report parity": [RPT-09]
   operations/spec.md:
