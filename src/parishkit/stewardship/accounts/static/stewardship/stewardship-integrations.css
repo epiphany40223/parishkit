@@ -127,8 +127,6 @@
 .schedule-text textarea { min-height: 3.5rem; }
 :is(.schedule-stale, .schedule-text-error) { min-height: 1lh; }
 .schedule-switch { margin: var(--s5) 0 0; }
-.schedule-switch label { display: inline; margin: 0; }
-.schedule-switch > input { display: inline-block; vertical-align: -.1rem; }
 .schedule-switch > .help { margin: var(--s1) 0 0; }
 /* What refresh-schedule-v1.js redraws or resizes holds its children's
    margins, so its box's height is all the room it takes, and the browser's

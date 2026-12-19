@@ -80,17 +80,11 @@
    box, then room. A reserved error line (the folder link's, the logo's)
    follows its box, so a refusal coming moves nothing (UI-R-011). */
 .setup-page form > div:not(.setup-actions, .notice, [hidden]) { margin: 0 0 var(--s4); }
-/* The help line, the label row, a label's height and a field's error
-   lines under its box: the shared .form-fields; Setup's help lines also
-   stop at a readable width. */
+/* The help line, the label row, a label's height, a field's error lines
+   under its box and a checkbox beside its label: the shared .form-fields;
+   Setup's help lines also stop at a readable width. */
 .setup-page form .helptext { max-width: 70ch; }
 .setup-page form textarea { max-width: 36rem; }
-/* A checkbox beside its label, its help line and error under the label,
-   whichever order Django's field group draws them in. */
-.setup-page form > div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
-.setup-page form > div:has(> input[type=checkbox]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
-.setup-page form > div:has(> input[type=checkbox]) > :is(label, .label-row) { grid-column: 2; grid-row: 1; margin: 0; }
-.setup-page form > div:has(> input[type=checkbox]) > :is(.helptext, .errorlist) { grid-column: 2; margin: var(--s1) 0 0; }
 
 /* ---- The step pages: their parts ----------------------------------------- */
 

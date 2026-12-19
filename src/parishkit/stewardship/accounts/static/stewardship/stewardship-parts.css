@@ -753,6 +753,22 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 .form-fields :where(div:has(> :is(.field-error-line, .errorlist) + :is(input:not([type=checkbox], [type=hidden]), select, textarea, .secret-field))) { display: flex; flex-direction: column; }
 .form-fields :where(div:has(> :is(input:not([type=checkbox], [type=hidden]), select, textarea, .secret-field))) > :is(.field-error-line, .errorlist) { order: 1; }
 .form-fields :where(div:has(> :is(input:not([type=checkbox], [type=hidden]), select, textarea, .secret-field))) > .errorlist { margin: var(--s1) 0 0; }
+/* A checkbox beside its label, its help line and errors under the label,
+   whichever order the field group draws them in (Django's draws the box
+   last, field-tip.html first). The box takes the family check's own
+   offset (parishkit.css .check input), which centres it on a label's
+   first line. A locked box's label row (its "i" says why) is as tall as
+   an open one's plain label, so freeing it moves nothing (#1630): the
+   label wraps, never the "i". A div with any other box is a field of its
+   own, not a checkbox row (the editor's Plain-text fold lays out its own
+   checkbox beside its textarea). */
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > :not(input) { grid-column: 2; }
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .2rem; }
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > :is(label, .label-row) { grid-row: 1; margin: 0; font-weight: 600; }
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .label-row { flex-wrap: nowrap; }
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .helptext { grid-row: 2; margin: var(--s1) 0 0; }
+.form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .errorlist { grid-row: 3; margin: var(--s1) 0 0; }
 /* The Basic and Advanced switch (components/editor-mode.html): the family's
    .segmented, as the binary choice above. */
 fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }

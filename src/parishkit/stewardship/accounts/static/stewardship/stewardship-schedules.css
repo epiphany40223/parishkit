@@ -11,7 +11,8 @@
  * markup ui-v1.js reads (data-schedule-field, the repeat panels, the
  * time entry's reading line), so this sheet lays them out as family
  * fields instead of renaming them: the help line under the label (the
- * help line and label row themselves: the shared .form-fields), the send
+ * help line, label row, error lines and a checkbox beside its label
+ * themselves: the shared .form-fields), the send
  * date and time side by side with their boxes level, From, Until
  * and Send time on one row while Repeating, and every reserved line
  * (the time's reading, the repeat summary, the gate hints, the test
@@ -116,19 +117,12 @@
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > p { margin: 0 0 var(--s2); font-size: var(--text-md); }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div:not(.schedule-series-error) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) 0; }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div > label { margin: 0; font-weight: 400; }
-.schedule-page .schedule-series-rule { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); }
-.schedule-page .schedule-series-rule > input { margin-top: .2rem; }
-.schedule-page .schedule-series-rule > label { margin: 0; }
-.schedule-page .schedule-series-rule > .helptext { grid-column: 2; margin: var(--s1) 0 0; }
+/* Change the repeat's checkbox beside its label: the shared .form-fields. */
 .schedule-page [data-series-rule]:not([hidden]) { margin: 0 0 var(--s4); }
 
 /* ---- This schedule's email (#446) ---------------------------------------- */
 
-/* Its checkbox beside its label, the help line under the label. */
-.schedule-page .schedule-email > div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); }
-.schedule-page .schedule-email > div:has(> input[type=checkbox]) > input { grid-column: 1; grid-row: 1; margin-top: .2rem; }
-.schedule-page .schedule-email > div:has(> input[type=checkbox]) > label { grid-column: 2; grid-row: 1; margin: 0; }
-.schedule-page .schedule-email > div:has(> input[type=checkbox]) > .helptext { grid-column: 2; margin: var(--s1) 0 0; }
+/* Its checkbox beside its label: the shared .form-fields. */
 .schedule-page .schedule-email fieldset.panel > :is(p, .toggletip) { margin: 0 0 var(--s3); }
 /* The email panel's "i" sits at the right end of its legend's band rather
    than on a line of its own below it. Floated right after the legend, it
