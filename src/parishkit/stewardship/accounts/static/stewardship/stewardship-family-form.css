@@ -130,6 +130,9 @@
    below a control never moves the next one (#2598). */
 .fam-form .label, .fam-form .tip-line { display: flex; margin: var(--s4) 0 var(--s1); }
 .fam-form .tip-line > .label { margin: 0; }
+/* A field's reserved error line (below) is already space: the next label
+   needs only enough to read as the next field's, not the last one's (#3097). */
+.fam-form .family-error-line + :is(.label, .tip-line) { margin-top: var(--s2); }
 .fam-form :is(.input, .select, .textarea) { display: block; max-width: 36rem; }
 .fam-form .textarea { min-height: 8rem; }
 /* A check row's box sits beside the first line of its words, however they
@@ -215,9 +218,11 @@
 @media (forced-colors: active) { .card-option.is-missing { outline: 1px solid CanvasText; outline-offset: -2px; } }
 .card-status-line { display: grid; margin: var(--s2) 0 0; }
 .card-status-line > * { grid-area: 1 / 1; }
-.card-status { display: flex; align-items: flex-start; gap: var(--s2); margin: 0; }
+/* The family's status line size, as the message it shares its room with, so
+   on a narrow phone the longest wording can take a line less (#3097). */
+.card-status { display: flex; align-items: flex-start; gap: var(--s2); margin: 0; font-size: var(--text-sm); line-height: 1.4; }
 .card-status-size { visibility: hidden; }
-.card-status .icon { flex: none; width: 1.25rem; height: 1.25rem; margin-top: .15rem; color: var(--success); }
+.card-status .icon { flex: none; width: 1.25rem; height: 1.25rem; color: var(--success); }
 .fam-form legend { font-size: var(--text-md); }
 .fam-form .flow .btn { margin-block: var(--s2); }
 /* A status line is a whole number of pixels tall (24 px a line), so the

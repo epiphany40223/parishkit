@@ -114,6 +114,9 @@ def test_pages_navigate_with_buttons_steps_and_browser_history(
         assert page.evaluate(
             "document.documentElement.scrollWidth <= window.innerWidth"
         )
+        # At the page's end the sticky button row covers nothing: axe reports a
+        # control it half covers as too small a target.
+        page.evaluate("scrollTo(0, document.documentElement.scrollHeight)")
         assert page.evaluate(AXE) == []
         capture(page, f"{index + 1:02d}-{title.lower().replace(' ', '-')}")
         if index == 1:

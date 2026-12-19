@@ -511,8 +511,11 @@ Member's field has one line for both: its status (Updated, "Not available in par
 returns when the error clears, the
 [recorded exception](../ui/spec.md#exceptions) to UI-R-015
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). The line always keeps
-room for the longest message or status its field can show
-([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
+room for the longest message or status its field can show, at each width and
+text size, and no more
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)); that room is
+most of the space before the next field, whose label follows closely
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)). The
 browser's message names the field ("Enter a first name.", "Choose a
 country."), except one short line for a pasted tab or other control character
 ("Retype as plain text."), for which nearly every field keeps room. A server refusal takes the same line, in place of the browser's
