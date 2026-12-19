@@ -51,9 +51,6 @@
 .campaign-form .panel-body > .errorlist { margin: 0 0 var(--s1); }
 .campaign-form input[type=date] { max-width: 12rem; }
 .campaign-form select[multiple] { min-height: 8rem; padding: var(--s1); background-image: none; }
-/* A locked setting's value stays readable: it is the record an
-   Administrator comes to read once the campaign is live or closed. */
-.campaign-form :is(input, select, textarea):disabled, .campaign-form select:disabled option { color: var(--text-muted); }
 .campaign-form select[multiple] + .help { margin: var(--s1) 0 var(--s4); }
 
 /* The dates: each a short column whose help line follows its box, after
@@ -70,9 +67,6 @@
 
 /* ---- Sections: a module's settings and the Families ----------------------- */
 
-/* A fieldset is plain already (the family's parishkit.css); here it also
-   drops the family's room under it. */
-.campaign-form fieldset { margin: 0; }
 /* A legend floats so an "i" tip after it stays on its line; whatever
    follows starts below them. */
 .campaign-form fieldset > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }

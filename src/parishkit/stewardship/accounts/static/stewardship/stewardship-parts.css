@@ -78,6 +78,13 @@
   .page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 .page :where(input, select, textarea):disabled { border-color: var(--border-unavailable); background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+/* Its options too: a browser may grey a list box's options its own way. */
+.page select:disabled option { color: var(--text-subtle); }
+/* A locked list box's chosen items: the browser's own selection grey
+   (Chromium's #cecece, #545454 in dark) leaves these words under 4.5:1, so
+   the divider's colour marks them, with words that read at 4.5:1 on it in
+   both schemes. */
+.page select[multiple]:disabled option:checked { background-color: var(--border); color: var(--text-muted); }
 /* A refused control that is also unavailable keeps its whole error look, as
    the family does: the refusal outranks the faded edge (UI-R-015). */
 .page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"]:disabled { border-color: var(--danger); }
@@ -156,9 +163,12 @@ body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-col
 
 /* ---- A binary choice and a stream choice: the family's .segmented -------- */
 
-/* Its legend above its options, as a field's label is. */
+/* Its legend above its options, as a field's label is, whether or not the
+   legend floats for an "i" beside it. */
 fieldset.choice-pair { margin: 0 0 var(--s4); }
-.choice-pair-options { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+/* A help line right after it is its own, and stands close under it. */
+fieldset.choice-pair:has(+ .help) { margin-bottom: var(--s1); }
+.choice-pair-options { display: flex; clear: both; width: fit-content; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .page .choice-pair-options > label { position: relative; display: inline-flex; align-items: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; overflow-wrap: normal; }
 .page .choice-pair-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .choice-pair-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }

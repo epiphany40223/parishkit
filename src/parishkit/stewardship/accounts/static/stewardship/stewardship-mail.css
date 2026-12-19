@@ -230,16 +230,14 @@ fieldset.choice-question { margin: 0; }
 .report-editor .panel-body .field:last-child { margin-bottom: 0; }
 .report-editor .field > .field-error-line { margin: 0; }
 /* A segmented pair (Sends, Frequency, As of, Start from): its legend with
-   its "i" on one line, the segments under them, then its reserved error
-   line and its help. */
+   its "i" on one line, the segments under them (the shared sheet's), then
+   its reserved error line and its help. */
 .report-editor fieldset.choice-pair { margin: 0 0 var(--s1); }
 .report-editor fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
-.report-editor fieldset.choice-pair > .choice-pair-options { display: flex; clear: both; width: fit-content; }
 .report-editor fieldset.choice-pair + .help { margin: 0 0 var(--s4); }
-/* Start from: three equal segments; on a phone their long names wrap
-   between words inside their frame (UI-R-021), and its reserved line says
-   what it did. */
-.report-start .choice-pair-options { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; }
+/* Start from: three segments; on a phone their long names wrap between
+   words inside their frame (UI-R-021), and its reserved line says what it
+   did. */
 .report-start .choice-pair-options > label { justify-content: center; text-align: center; }
 @media (max-width: 40rem) { .report-start .choice-pair-options > label { padding-inline: var(--s2); } }
 .report-start > .help { margin: var(--s1) 0 0; }

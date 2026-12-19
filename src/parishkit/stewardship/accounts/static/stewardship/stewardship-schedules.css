@@ -93,8 +93,6 @@
 .schedule-page [data-schedule-row]:has([data-repeat-panel]:not([hidden]) [data-repeat=from]):not(:has([data-repeat-rule][hidden])) [data-schedule-field=time] .time-reading { min-height: 3lh; }
 /* Sends' Once or Repeating, then its help line. */
 .schedule-page fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s2) 0; }
-.schedule-page fieldset.choice-pair > .choice-pair-options { display: flex; clear: both; width: fit-content; }
-.schedule-page :is(.schedule-repeat-entry, .schedule-sends) > fieldset.choice-pair { margin: 0 0 var(--s1); }
 .schedule-page :is(.schedule-repeat-entry, .schedule-sends) > .help { margin: 0 0 var(--s4); }
 /* The chosen email's summary under its list, and its links (#446). */
 .schedule-page .email-summary { margin-top: var(--s1); font-size: var(--text-md); }

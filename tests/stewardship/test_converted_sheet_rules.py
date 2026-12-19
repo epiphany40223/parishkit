@@ -147,16 +147,15 @@ DATE_WIDTH = "step 5: a question, how wide a date or time box is on a form"
 # The room from a group's legend to its choices (Sends; On these days): 8px
 # on the schedule pages, 4px on the report editor and everywhere else.
 LEGEND_ROOM = "step 5: a question, the room between a legend and its choices"
-FIELDS = "step 5: a converted form page's field group, once per page sheet"
+# The room under a segmented pair with no help line after it (the report
+# editor's Sends and Frequency): 4px there, 16px on every other page.
+PAIR_ROOM = "step 5: a question, the room under a pair without a help line"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
 # wrapper. Page key -> reason, per sheet.
 SHARED_COPIES = {
-    "stewardship-campaign.css": {
-        ".campaign-form :is(input, select, textarea):disabled": FIELDS,
-    },
     "stewardship-mail.css": {
-        ".report-editor fieldset.choice-pair": FIELDS,
+        ".report-editor fieldset.choice-pair": PAIR_ROOM,
     },
     "stewardship-schedules.css": {
         ".schedule-page .repeat-days": LEGEND_ROOM,
@@ -171,13 +170,7 @@ SHARED_COPIES = {
 # the copy from one of three sheets moves its entries to the key naming the
 # two left (or deletes them, if one is left).
 PAGE_SHEET_REPEATS = {
-    # A form's fieldset without the family's room under it (#2804: seen
-    # once the guard read #followup-form as a wrapper).
-    ("stewardship-campaign.css", "stewardship-followup.css"): {
-        "fieldset": FIELDS,
-    },
     ("stewardship-mail.css", "stewardship-schedules.css"): {
-        ".choice-pair > .choice-pair-options": FIELDS,
         ".choice-pair > legend": LEGEND_ROOM,
         "[data-time-entry=time]": DATE_WIDTH,
         "[type=date]": DATE_WIDTH,
