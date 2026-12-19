@@ -110,6 +110,10 @@ Each choice of **Stage** shows how many requests are at it.
   Member is Ignored” is here too, until someone undoes that Ignore in
   [Census changes](page:census_changes).
 
+A request is also withdrawn when the Family's last submitted page did not
+include it, for example a page opened before the request was made on another
+device.
+
 To enter by hand and Entered by hand also list requests for Members no longer
 in ParishSoft. These offer only Entered by hand.
 
