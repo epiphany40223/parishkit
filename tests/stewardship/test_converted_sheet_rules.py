@@ -96,11 +96,10 @@ NARROWER_OVERRIDES = {
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         ".export-pane > form > .export-status": ".export-pane > form > p",
-        # Part 3: the chart's tables keep this sheet's cells, scoped so the
-        # Timeline's shared partials draw as the shared sheet says (#2761).
-        ":where(.chart-table) .data-table :is(th, td)": ".data-table :is(th, td)",
+        # Exact values' table keeps its cells here, a question for the
+        # Administrator (#2804 step 7).
         ":where(.chart-table) .data-table.whole-words :is(th, td)": (
-            ".data-table.whole-words :is(th, td)"
+            ".data-table :is(th, td)"
         ),
     },
     # The review pages (#2756).

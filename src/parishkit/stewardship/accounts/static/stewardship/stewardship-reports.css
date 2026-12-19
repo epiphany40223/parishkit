@@ -55,20 +55,11 @@
 
 /* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
 
-/* stewardship-parts.css draws the summary, the notes, the tooltip and
-   Exact values' disclosure; this sheet keeps Exact values' table as the
-   Reports pages have it. */
-.chart-table .table-scroll { overflow-x: auto; margin-top: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-
-/* The classic tables chart.html draws: the family's table look. Only the
-   chart's, in :where() so the weights stay as they were: the Timeline's
-   hub panels draw the shared partials' tables as Review one at a time
-   does (stewardship-parts.css), whose cells wrap (#2761). */
-:where(.chart-table) .data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
-/* The comparison's whole-words table keeps this sheet's cell room (an
-   override left for #2804). */
-:where(.chart-table) .data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
-:where(.chart-table) .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+/* stewardship-parts.css draws them. Exact values' table keeps its own cell
+   room and one-line cells here (an override left until the Administrator
+   picks one look for it, #2804). */
+.chart-table .table-scroll { margin-top: var(--s2); }
+:where(.chart-table) .data-table.whole-words :is(th, td) { padding: var(--s2) var(--s4); vertical-align: top; white-space: nowrap; }
 
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
 
