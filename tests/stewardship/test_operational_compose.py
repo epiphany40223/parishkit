@@ -42,6 +42,12 @@ IMAGE = os.environ.get(
 # Docker refuses overlapping subnets, so when CI runs scenarios at once on
 # one daemon (#2845), every lane but one names its own disjoint set.
 NETWORKS_VARIABLE = "PARISHKIT_OPERATIONAL_NETWORKS"
+# Seconds for one migration one-off; the first applies every migration to an
+# empty database. A 90 s limit stopped it four times on slow runners (#3185).
+# A passing one takes about 60-100 s (estimated from sampled passing jobs,
+# 0.8-1.3 times the median), and this is over twice that. The log's
+# COMPOSE_STEP lines give the real times.
+MIGRATION_LIMIT = 240
 
 
 @pytest.fixture(autouse=True)
@@ -373,7 +379,9 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
             )
         for phase in ("prepare", "import"):
             if phase == "import":
-                compose_run(file, project, "run", "--rm", "migration", timeout=240)
+                compose_run(
+                    file, project, "run", "--rm", "migration", timeout=MIGRATION_LIMIT
+                )
                 policy_command = (
                     "exec",
                     "-T",
@@ -391,7 +399,9 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
                     file, project, *policy_command
                 ).stdout.strip()
                 assert first_policy.startswith("3|")
-                compose_run(file, project, "run", "--rm", "migration", timeout=240)
+                compose_run(
+                    file, project, "run", "--rm", "migration", timeout=MIGRATION_LIMIT
+                )
                 assert (
                     compose_run(file, project, *policy_command).stdout.strip()
                     == first_policy
@@ -451,10 +461,14 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
         assert proposed["parish_name"] is None
         # No online process holds the interlock yet: this must be the configured
         # upgrade hold, not the later online/offline mutual-exclusion assertion.
-        # A shared runner can take over a minute just to create this one-off
-        # container (#3185); the limit bounds a hang, not the step's speed.
         held = compose_run(
-            file, project, "run", "--rm", "migration", check=False, timeout=240
+            file,
+            project,
+            "run",
+            "--rm",
+            "migration",
+            check=False,
+            timeout=MIGRATION_LIMIT,
         )
         assert held.returncode != 0
         assert "offline operation refused" in held.stderr
@@ -832,7 +846,13 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
 
             check_web_crash_recovery(file, project, compose_run)
         denied = compose_run(
-            file, project, "run", "--rm", "migration", check=False, timeout=240
+            file,
+            project,
+            "run",
+            "--rm",
+            "migration",
+            check=False,
+            timeout=MIGRATION_LIMIT,
         )
         assert denied.returncode != 0
         assert "offline operation refused" in denied.stderr
