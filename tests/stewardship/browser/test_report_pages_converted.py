@@ -76,10 +76,6 @@ ICONS = {"warning": "i-warning", "danger": "i-error"}
 # The family's steps, in px: a refusal's way back is --s4 below its notice;
 # Past campaigns' parts are --s5 apart.
 S4, S5 = 16, 20
-# The columns of Past campaigns' table that may sit under the pinned Remove
-# at 1366 px: only the last, Imported. Its headings no longer wrapped when
-# it converted, so three more were hidden there.
-UNDER_REMOVE = ["Imported"]
 
 # The page's own layout: whether a classic sheet or body is drawn, whether
 # the page scrolls sideways, every element whose right edge passes the page
@@ -165,16 +161,17 @@ PARTS = ("column", "refusal", "panels", "under", "facts")
 def expected_parts(path, width):
     """What LAYOUT reads of the page's own parts at ``width``: Past
     campaigns' three parts a step apart, both panel headings at the same
-    offset from their panel's top, and at 1366 px only UNDER_REMOVE under
-    Remove where it has a table (LAYOUT does not read a phone's, which
-    scrolls); a refusal's ways back a step below the notice and each other;
-    the export's seven details each one cell, label over value."""
+    offset from their panel's top, and at 1366 px no column under the
+    pinned Remove (#3423) where it has a table (LAYOUT does not read a
+    phone's, which scrolls); a refusal's ways back a step below the notice
+    and each other; the export's seven details each one cell, label over
+    value."""
     parts = dict.fromkeys(PARTS)
     if path.startswith(past.PAGE):
         parts["column"] = [S5, S5]
         parts["panels"] = 0
         if width == 1366 and path != f"{past.PAGE}-empty":
-            parts["under"] = UNDER_REMOVE
+            parts["under"] = []
     if path in pages.REFUSALS:
         ways_back = 2 if path == "/information-error-400-item" else 1
         parts["refusal"] = [S4] * ways_back

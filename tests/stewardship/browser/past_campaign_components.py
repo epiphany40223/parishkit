@@ -1,7 +1,8 @@
 """Past campaigns (#1018, slice 4), as its view renders it.
 
-Every figure is invented. ``/past-campaigns`` lists a final 2026 and a
-partial 2025; its Review posts to the real ``review/`` address, which the
+Every figure is invented. ``/past-campaigns`` lists a final 2026, imported
+by a user with a Name, and a partial 2025, by one known only by their
+address; its Review posts to the real ``review/`` address, which the
 fixture server answers as the view does, with the review dialog's card (a
 Review card that replaces 2025, #750); the dialog's Apply posts to
 ``imports/``, which redirects to ``-done`` (2025 replaced). Its Remove
@@ -31,6 +32,7 @@ from uuid import UUID
 from django.template.loader import render_to_string
 from django.urls import reverse
 
+from parishkit.stewardship.accounts.actor_names import Actor
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports import past_campaign_views as views
 from parishkit.stewardship.reports.archive_exports import (
@@ -58,7 +60,16 @@ LONG_NAME = (
 )
 PREVIEW = UUID(int=1)
 APPLIED = UUID(int=2)
+# The importers, by portal user id: a current user with a Name, and one
+# with none, so a page names them by their address, as long as a real one
+# can be (#3423: the Campaign cell must hold either).
 ADMIN = UUID(int=3)
+EMAIL_ONLY = UUID(int=7)
+EMAIL_ONLY_ADDRESS = "stewardship.committee.secretary@example.org"
+IMPORTERS = {
+    str(ADMIN): Actor("Example, Morgan", "admin@example.org", UUID(int=8)),
+    str(EMAIL_ONLY): Actor(EMAIL_ONLY_ADDRESS, EMAIL_ONLY_ADDRESS, UUID(int=9)),
+}
 DONE = f"{PAGE}-done"
 REMOVED = f"{PAGE}-removed"
 # The fixtures' file limit, so a small test file counts as too large.
@@ -121,8 +132,7 @@ def archive(year, *, final=True, pk=None, state="active", **fields):
 
 def context_for(active, **extra):
     """The template's context for these imports, as ``views._render`` builds it."""
-    emails = {ADMIN: "admin@example.org"}
-    rows = [views._row(row, emails) for row in active]
+    rows = [views._row(row, IMPORTERS) for row in active]
     return {
         "table": whole_table(rows, sorting=views.SORTING, sort="-year"),
         "refresh_url": REMOVED,
@@ -136,7 +146,7 @@ def context_for(active, **extra):
 def components(context, admin):
     """The page in each state its tests need."""
     final = archive(2026)
-    partial = archive(2025, final=False)
+    partial = archive(2025, final=False, imported_by_id=EMAIL_ONLY)
     reviewed = archive(2025, pk=PREVIEW, state="pending", file_name="corrected.xlsx")
     replaced = archive(2025, pk=APPLIED, imported_at=datetime(2026, 10, 11, tzinfo=UTC))
 

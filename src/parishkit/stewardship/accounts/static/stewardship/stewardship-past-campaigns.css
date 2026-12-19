@@ -28,12 +28,25 @@
 .past-campaigns-page #archive-upload > h2 { margin-top: 0; }
 
 /* The imported campaigns' headings wrap between words ("Families" over
-   "responded"), as they did on the classic page, so at 1366 px the table
-   shows all but its last columns beside the pinned Remove rather than
-   hiding three behind it. A sort heading may wrap between words (the UX
+   "responded"), as they did on the classic page, onto at most two lines
+   (the template binds two words of a three-word heading), so at
+   1366 px the whole table fits beside the menu, with no column under the
+   pinned Remove (#3423). A sort heading may wrap between words (the UX
    conventions, "Button labels"); its cells still never wrap a number or a
    date (.numeric, .nowrap). */
 .past-campaigns-table thead th { white-space: normal; }
+/* Ten columns side by side need slim cells: with the whole-words table's
+   12 px a side, DejaVu Sans left the table 6 px to spare at 1366 px, so a
+   longer name or sum would put a column under the pinned Remove again. At
+   8 px a side the table has room to spare (#3423). On a phone the shared
+   narrow-screen padding applies, as the table scrolls there anyway. */
+@media (min-width: 36.0625rem) { .past-campaigns-page .data-table.past-campaigns-table :is(th, td) { padding-inline: var(--s2); } }
+/* Who imported a year, on the Campaign cell's import line: a user named by
+   their address breaks first before its "@" (the page's <wbr>) and, only
+   if a part is still wider than the column, within it, so a long address
+   never widens the column and puts another under the pinned Remove
+   (#3423). A Name breaks between its words as ever. */
+.past-campaigns-table .importer { overflow-wrap: anywhere; }
 
 /* The review card's figures and notes (past-campaigns-review.html): the
    labels in one column beside their values, stacked on a phone, as the

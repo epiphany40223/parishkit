@@ -4,7 +4,8 @@ The header-only CSRF check (``csrf_header_only``) must refuse or admit an
 upload without reading its body; the Review card's notes are flagged as the
 helper flags them; and the review dialog's card follows the prerequisite
 gates (a replacement holds Apply for its acknowledgement, a file already
-imported offers no Apply).
+imported offers no Apply); and the table's import line names who imported
+each year and has no sort of its own.
 """
 
 from datetime import UTC, date, datetime
@@ -283,3 +284,54 @@ def test_the_help_topic_names_the_upload_limit_and_the_speed_it_needs():
     ) in text
     assert "a typical 2 MB file needs well under 1 Mbit/s" in text
     assert speed(2 * 1024 * 1024) < 1
+
+
+def test_the_import_line_names_who_imported_each_year(monkeypatch):
+    """Each Campaign cell says when and by whom its year was imported (#3423):
+    a user with a Name by that Name, one with none by their address, which
+    breaks first before its "@", as a former user's address does, and no
+    one for an account with no address. A space parts the campaign's name
+    from the line under it."""
+    from parishkit.stewardship.accounts.actor_names import Actor
+
+    from .browser import past_campaign_components as fixture
+
+    former, unknown = uuid4(), uuid4()
+    monkeypatch.setitem(
+        fixture.IMPORTERS, str(former), Actor("x@example.org", "former@example.org")
+    )
+    html = render_to_string(
+        "stewardship/past-campaigns.html",
+        fixture.context_for(
+            [
+                fixture.archive(2026),
+                fixture.archive(2025, imported_by_id=fixture.EMAIL_ONLY),
+                fixture.archive(2024, imported_by_id=former),
+                fixture.archive(2023, imported_by_id=unknown),
+            ]
+        ),
+    )
+    cells = [line for line in html.splitlines() if line.startswith("<td>Stewardship ")]
+    assert len(cells) == 4
+    for cell in cells:
+        assert ' <span class="cell-detail">Imported <time class="nowrap" ' in cell
+    local, domain = fixture.EMAIL_ONLY_ADDRESS.split("@")
+    by = '</time> by <span class="importer">'
+    assert cells[0].endswith(f"{by}Example, Morgan</span></span></td>")
+    assert cells[1].endswith(f"{by}{local}<wbr>@{domain}</span></span></td>")
+    assert cells[2].endswith(f"{by}former<wbr>@example.org</span></span></td>")
+    assert cells[3].endswith("</time></span></td>")
+
+
+def test_the_import_line_has_no_sort_of_its_own(monkeypatch):
+    """The Imported column is gone, so its sort is too: ``?sort=imported`` is
+    refused as any unknown sort is, before the page is drawn (#3423)."""
+    monkeypatch.setattr(views, "_administrator", lambda request: object())
+    monkeypatch.setattr(views.imports, "archives", lambda: [])
+    monkeypatch.setattr(views, "_emails", lambda ids: {})
+    assert "imported" not in views.SORTING.tokens
+    assert "-imported" not in views.SORTING.tokens
+    for sort in ("imported", "-imported"):
+        request = RequestFactory().get("/admin/parish/past-campaigns/", {"sort": sort})
+        response = views.page(request)
+        assert response.status_code == 400, sort
