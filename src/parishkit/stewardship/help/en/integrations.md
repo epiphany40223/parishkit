@@ -34,9 +34,11 @@ Choose **Save**, check the changes, then choose **Apply**. A new key is
 checked with its service first, then switched to automatically; if the check
 fails, the current key stays in use.
 
-The check doesn't prove that email or Slack alerts arrive, so send a test
-afterwards. To check email, send a sample test from Preview and test email
-([Pages and emails](help:pages-and-emails#test) says how).
+The check doesn't prove that email or Slack alerts arrive. To check email,
+send a sample test from Preview and test email ([Pages and
+emails](help:pages-and-emails#test) says how). Slack has no test here: the
+next alert shows whether alerts arrive, and [System
+health](help:system-health#slack-alert) says so if it fails.
 
 If the page says in red that switching to a new key did not finish, choose
 **Finish switching to the new key** at once: the integration stops until you
