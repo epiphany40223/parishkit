@@ -2393,6 +2393,11 @@ MIGRATIONS = "stewardship_accounts 0001_initial;stewardship_accounts 0002_more"
 # Migration rows from either side of the digest retirement (#1834).
 CONVERSION = "stewardship_reports 0041_report_conversion"
 RETIRED = f"{MIGRATIONS};{CONVERSION};stewardship_reports 0046_retire_digests"
+# What running code from after the openssl backup key has applied (#2548), in
+# sorted order as a real record is: the script compares records with `comm`.
+OPENSSL_KEY = ";".join(
+    sorted([*RETIRED.split(";"), "stewardship_audit 0009_backup_key_openssl"])
+)
 
 
 def snapshot_of(
@@ -2622,6 +2627,12 @@ def test_snapshot_list_shows_each_record_and_what_a_switch_would_do(tmp_path):
             migrations=f"{MIGRATIONS};{CONVERSION}",
         )  # fmt: skip
 
+    def prepare_with_openssl_key(root, etc, snapshots):
+        prepare(root, etc, snapshots)
+        snapshot_of(
+            snapshots, "openssl-key", image=OLD_IMAGE, migrations=OPENSSL_KEY
+        )  # fmt: skip
+
     def row(output, name):
         return next(line for line in output.splitlines() if line.split()[:1] == [name])
 
@@ -2658,6 +2669,17 @@ def test_snapshot_list_shows_each_record_and_what_a_switch_would_do(tmp_path):
     )  # fmt: skip
     assert "refused: unconverted" in row(output, "older")
     assert "migrates forward" in row(output, "converted")
+    # Code from after the openssl backup key refuses every snapshot from
+    # before it (#3145), and only those.
+    _, output, _ = run_vm(
+        tmp_path / "e", "snapshot-list", prepare=prepare_with_openssl_key,
+        env={"FAKE_MIGRATIONS": OPENSSL_KEY, "FAKE_IMAGE_EXISTS": "1"},
+    )  # fmt: skip
+    assert "refused: older backup key" in row(output, "older")
+    assert "refused: older backup key" in row(output, "converted")
+    assert "migrates forward" in row(output, "openssl-key")
+    assert "data only" in row(output, "seeded")
+    assert "refused: no record" in row(output, "legacy")
     # status ends with the same summary.
     _, output, _ = run_vm(tmp_path / "c", "status", MAC_FREE, prepare=prepare)
     assert "Snapshots in " in output and "Mac free: 100.0 GiB" in output
@@ -2728,11 +2750,15 @@ def test_a_data_switch_keeps_the_code_and_restores_only_the_data(tmp_path):
     assert "http://localhost:8025" in output
 
 
-def test_the_switch_names_the_real_conversion_and_retirement_migrations():
-    """plan_switch's #1834 check names migrations that exist, as the host half does."""
+def test_the_switch_names_the_real_migrations_it_checks():
+    """plan_switch names migrations that exist (the #1834 one as the host half does)."""
     text = VM_SCRIPT.read_text()
-    migrations = ROOT / "src/parishkit/stewardship/reports/migrations"
-    for variable in ("conversion_migration", "retirement_migration"):
+    for variable, app in (
+        ("conversion_migration", "reports"),
+        ("retirement_migration", "reports"),
+        ("backup_key_migration", "audit"),
+    ):
+        migrations = ROOT / "src/parishkit/stewardship" / app / "migrations"
         name = re.search(rf"^{variable}=(\d{{4}}_[a-z_]+)$", text, re.M).group(1)
         assert (migrations / f"{name}.py").is_file(), variable
     conversion = re.search(r"^conversion_migration=(\S+)$", text, re.M).group(1)
@@ -2748,7 +2774,11 @@ def test_the_switch_names_the_real_conversion_and_retirement_migrations():
             f"taken on commit {'a' * 40}",
         ),
         ({"uuid": "other"}, {}, "belongs to another install"),
-        ({"image": OLD_IMAGE}, {}, "before snapshots recorded their migrations"),
+        (
+            {"image": OLD_IMAGE},
+            {},
+            "cannot be ruled out; refusing (nothing stopped). Make it again",
+        ),
         (
             {"image": OLD_IMAGE, "migrations": MIGRATIONS},
             {"FAKE_MIGRATIONS": "", "FAKE_IMAGE_EXISTS": "1"},
@@ -2763,6 +2793,17 @@ def test_the_switch_names_the_real_conversion_and_retirement_migrations():
             {"image": OLD_IMAGE, "migrations": MIGRATIONS},
             {"FAKE_MIGRATIONS": RETIRED, "FAKE_IMAGE_EXISTS": "1"},
             "taken before the report email conversion",
+        ),
+        (
+            {"image": OLD_IMAGE, "migrations": RETIRED},
+            {"FAKE_MIGRATIONS": OPENSSL_KEY, "FAKE_IMAGE_EXISTS": "1"},
+            "from before the openssl backup key",
+        ),
+        # Without its image even `reset` can't restore it, so that is told first.
+        (
+            {"image": OLD_IMAGE, "migrations": RETIRED},
+            {"FAKE_MIGRATIONS": OPENSSL_KEY},
+            "which is no longer in the VM",
         ),
     ],
 )

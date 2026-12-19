@@ -356,13 +356,10 @@ in a few minutes:
 
 `deploy` refuses unless a snapshot exists to return to; take `snapshot
 --seeded` first if the current data, not the snapshot's, is the return point
-you want (it replaces the seeded snapshot). Two side effects to know about:
+you want (it replaces the seeded snapshot). One side effect to know about:
 a deploy records a backup, so more than 24 hours later the deployment raises
 the backup-overdue CRITICAL alert (`reset --seeded` clears it, since the
-snapshot predates the backup); and because the seeded snapshot was taken
-before `up` installed backup keys, each deploy after a reset generates a
-fresh backup key pair (harmless: the snapshot restores the backup records
-too, so no key change is ever reported). Logs in the VM: the upgrade's own
+snapshot predates the backup). Logs in the VM: the upgrade's own
 `/var/log/stewardship-upgrade-*.log` and `stewardship-rollback-*.log`, and
 the VM half's `stewardship-local-deploy-*.log` and
 `stewardship-local-rollback-*.log` around them.
@@ -392,8 +389,8 @@ snapshot without changing the deployed code:
 1. Once, with the seeded snapshot saved (`snapshot --seeded`):
    `tools/stewardship-local.sh seed --testing`. It switches to the
    post-setup snapshot (migrating it forward when it was saved on another
-   image; one saved before snapshots recorded their migrations is first
-   recorded with `reset` and then `snapshot`), checks that it is a
+   image; one too old for that is
+   [made again](#an-old-backup-key-on-pk-local)), checks that it is a
    Testing draft with an `@example.test` Testing recipient, clears Mailpit
    and moves the clock to real time. Add the schedules and make the Testing
    sends you want to review in the Admin portal, then
@@ -408,8 +405,9 @@ snapshot without changing the deployed code:
    `deploy --schema-change` does (set the `STEWARDSHIP_USERS_*` variables
    for a snapshot from before the #952 conversion). A snapshot from newer
    code is refused before anything stops and the message names its commit.
-   So is one saved before snapshots recorded their migrations on another
-   image: `reset NAME`, then `snapshot save NAME --replace`, records it.
+   So is one from before the openssl backup key, or saved on another image
+   before snapshots recorded their migrations:
+   [make it again](#an-old-backup-key-on-pk-local).
    After a failure the script names the `reset` that recovers.
 4. Sign in again with the link the switch prints (sessions belong to the
    other data); Mailpit shows the snapshot's own mail.
@@ -701,14 +699,33 @@ and the Compose file `/opt/parishkit/config/services/compose.json`.
 ### An old backup key on pk-local
 
 pk-local's backup key is an openssl ML-KEM-1024 pair: the private key is
-`/opt/parishkit/run/local/backup-key.pem`. A VM or snapshot from before
-#2548 whose `backup_data` file still holds the old X25519 line can no
-longer be deployed: the upgrade check refuses it before anything stops,
-and its backups refuse. Remove that file
-(`/opt/parishkit/credentials/backup_data/credential`) in the VM's root
-shell and `deploy` again: as for a deployment that has no key, `deploy`
-installs the openssl pair first. Sets sealed to the old key cannot be
-opened by any current release.
+`/opt/parishkit/run/local/backup-key.pem`. Sets sealed to the old X25519
+key from before #2548 cannot be opened by any current release. What to do
+with a deployment or snapshot from that time depends on its image:
+
+- **Its image is from before #2548.** The current tools can't bring it to
+  the running code, by `snapshot restore` or by `deploy`: the upgrade's
+  required backup runs on the old image, which refuses the new key, and the
+  upgrade check refuses the old one, so removing the key file doesn't help.
+  `snapshot list` shows such a snapshot as `refused: older backup key` (or
+  `no record`, saved before snapshots recorded their migrations, or `image
+  gone`), and `snapshot restore` refuses it before anything stops. Make it
+  again on current code. When the post-setup snapshot is newer,
+  [`reseed`](#seeding-a-campaign) or
+  [`seed --testing`](#switching-between-testing-and-production-data) is
+  enough; otherwise run `reset --reinstall`, `wizard` and `snapshot` first.
+  A reinstall replaces the running deployment, and every other snapshot,
+  good ones too, is then `refused: other install`. `snapshot save NAME
+  --replace` overwrites the old snapshot. While its image is still in the
+  VM, `reset NAME` restores the old one whole, in place of the running
+  deployment.
+- **Its image is newer, but its `backup_data` file still holds the old
+  key.** The upgrade check refuses a `deploy` before anything stops, and
+  backups refuse. A `snapshot restore` of such a snapshot fails at the same
+  check, after its data has replaced the running deployment's. In each case
+  remove that file (`/opt/parishkit/credentials/backup_data/credential`) in
+  the VM's root shell and `deploy` again: as for a deployment that has no
+  key, `deploy` installs the openssl pair first.
 
 ### Restoring on pk-local
 
