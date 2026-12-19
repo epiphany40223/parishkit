@@ -91,8 +91,9 @@ def test_the_status_screens_words_and_actions():
         'data-failed-text="The form didn\'t load"',
         "You were signed out after an hour without activity.",
         "Your session reached its four-hour limit, so you were signed out.",
-        "You may have signed out, or signed in again, in another tab or window.",
-        "Answers you had not submitted were not sent to the parish.",
+        "A response may have been submitted, or you may have signed out or signed in "
+        "again, in another tab or window.",
+        "Your answers on this page were not saved.",
         "check your last submission time",
         "use the personal link in your invitation email, or your Family code.",
         "unless you keep working. Your answers aren't sent until you submit.",
@@ -140,16 +141,17 @@ def test_the_status_screens_words_and_actions():
 ASSISTED = (
     "Opened by parish staff with Open form. "
     "Responses submitted here are marked as entered by Staff.",
-    "You are no longer signed in to this form. You may have opened this or "
-    "another Family's form, or signed out, in another tab or window, or you may "
-    "no longer have access to Open form.",
+    "You are no longer signed in to this form. You may have submitted it, opened "
+    "this or another Family's form, or signed out, in another tab or window, or "
+    "you may no longer have access to Open form.",
     "If you just submitted, choose Open form again to check the last submission time.",
     "To continue, choose Open form again in the Admin portal.",
 )
 OWN = (
-    "You are no longer signed in. You may have signed out, or signed in again, "
-    "in another tab or window. On a shared computer, another household may "
-    "still be signed in.",
+    "You are no longer signed in. A response may have been submitted, or you may "
+    "have signed out or signed in again, in another tab or window. Sign in again "
+    "to see what was saved and change it. On a shared computer, another household "
+    "may still be signed in.",
     "If you just submitted, sign in again to check your last submission time.",
     "To continue, use the personal link in your invitation email, or your Family code.",
     "Sign in again",
@@ -185,7 +187,7 @@ def test_an_open_form_session_is_marked_and_leads_back_to_the_admin_portal():
     assert 'href="/"' not in html
     # Unchanged: the reasons the tab's own timer finds, and the unsent line.
     assert "You were signed out after an hour without activity." in html
-    assert "Answers you had not submitted were not sent to the parish." in html
+    assert "Your answers on this page were not saved." in html
     # Below the Testing banner, which is always the top-most bar.
     both = page(assisted=True, testing=True)
     assert both.index("family-testing") < both.index("data-assisted")

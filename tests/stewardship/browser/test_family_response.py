@@ -206,6 +206,8 @@ RELOADED = (
     "the current information and your changes were not kept. Please check your "
     "answers and submit again."
 )
+# The ended screen's line for what this page had (#3086, #3371).
+UNSENT = "Your answers on this page were not saved."
 
 
 def member_field(form, name):
@@ -681,9 +683,7 @@ def test_expiry_after_definite_rejection_warns_changes_were_not_saved(
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.locator(".family-nav")).to_be_visible()
     page.clock.fast_forward(3_700_000)
-    expect(page.locator("#session-expired")).to_contain_text(
-        "Answers you had not submitted were not sent to the parish."
-    )
+    expect(page.locator("#session-expired")).to_contain_text(UNSENT)
     expect(page.get_by_text("check your last submission time")).to_be_hidden()
 
 
@@ -721,9 +721,7 @@ def test_uncertain_submit_survives_a_definitely_rejected_retry(
     expect(page.locator("#session-expired")).to_contain_text(
         "check your last submission time"
     )
-    expect(
-        page.get_by_text("Answers you had not submitted were not sent to the parish.")
-    ).to_be_hidden()
+    expect(page.get_by_text(UNSENT)).to_be_hidden()
 
 
 @pytest.mark.parametrize("testing", [True, False])
@@ -836,9 +834,7 @@ def test_a_refused_beat_ends_the_tab_at_once(page, component_origin, endpoint):
     page.clock.fast_forward(6 * 60 * 1000 if endpoint == "keepalive" else 31_000)
     recorded(page, refused, 1)
     expect(notice).to_be_visible()
-    expect(notice).to_contain_text(
-        "Answers you had not submitted were not sent to the parish."
-    )
+    expect(notice).to_contain_text(UNSENT)
     expect(page.get_by_label("First name (required)")).to_have_count(0)
     expect(page.locator("#session-warning")).to_be_hidden()
     expect(page.get_by_role("link", name="Sign in again")).to_have_count(1)
@@ -898,46 +894,55 @@ def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(
     assert "My edit" in page.locator("main").inner_text()
     # A later expiry must not suggest that the refused Submit may have landed.
     page.clock.fast_forward(3_700_000)
-    expect(page.locator("#session-expired")).to_contain_text(
-        "Answers you had not submitted were not sent to the parish."
-    )
+    expect(page.locator("#session-expired")).to_contain_text(UNSENT)
     expect(page.get_by_text("check your last submission time")).to_be_hidden()
 
 
-def test_form_opened_in_second_tab_leaves_the_first_tab_to_submit(
-    page, component_origin
-):
-    """#3371 (Administrator, 2026-12-19): two tabs follow the rule of two devices.
+def test_two_tabs_the_first_accepted_submit_signs_the_other_out(page, component_origin):
+    """#3371 (Administrator, 2026-12-19): the browser's side of two tabs.
 
-    A small fake server models the real rule: each form load issues a new
-    baseline and leaves the session's earlier ones open, so Submit accepts any
-    baseline it issued (until a Submit ends the session). The first tab's Submit
-    sends its own baseline and its own edit, and is thanked; nothing is
-    reloaded, and no form is fetched again.
+    A small fake server stands in for the rule the PostgreSQL tests pin: each
+    form load issues a new baseline and leaves the earlier ones open, a Submit
+    of any of them is accepted, and the first accepted Submit ends the shared
+    session, after which every request gets 403. So this checks only what the
+    tabs send and show: the older tab sends its own baseline and edit and is
+    thanked, and the other tab, still open, then shows the ended screen that
+    says a response may have been submitted elsewhere and this page was not.
     """
-    issued, submissions = [], []
+    issued, submissions, ended = [], [], []
 
     def load(route):
         """Issue a fresh baseline; the earlier ones stay open."""
+        if ended:
+            route.fulfill(status=403, body="Forbidden")
+            return
         form = form_payload()
         issued.append(form["baseline"])
         route.fulfill(json={"form": form})
 
     def submit(route):
-        """Accept any baseline this session was issued."""
+        """Accept a baseline this session was issued, then end the session."""
         body = route.request.post_data_json
         submissions.append(body)
-        if body["baseline"] in issued:
+        if ended:
+            route.fulfill(status=403, body="Forbidden")
+        elif body["baseline"] in issued:
+            ended.append(True)
             route.fulfill(json={"accepted": True})
         else:
             route.fulfill(status=409, json={"error": "reload_required"})
 
+    def presence(route):
+        """Answer-free presence, refused once the session has ended."""
+        if ended:
+            route.fulfill(status=403, body="Forbidden")
+        else:
+            route.fulfill(json={"recorded": True})
+
     context = page.context
     context.route("**/family/form", load)
     context.route("**/family/submit", submit)
-    context.route(
-        "**/family/presence", lambda route: route.fulfill(json={"recorded": True})
-    )
+    context.route("**/family/presence", presence)
     page.clock.install(time=NOW)
     page.goto(component_origin + "/family")
     show(page, page.get_by_label("First name (required)")).fill("My edit")
@@ -945,15 +950,31 @@ def test_form_opened_in_second_tab_leaves_the_first_tab_to_submit(
     second = context.new_page()
     second.clock.install(time=NOW)
     second.goto(component_origin + "/family")
-    expect(second.locator("[data-step-link]").first).to_be_attached()
+    show(second, second.get_by_label("First name (required)")).fill("Second edit")
     assert len(issued) == 2
-    second.close()
+    # The older tab submits first, and is accepted.
+    page.bring_to_front()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
-    assert len(issued) == 2
     assert [body["baseline"] for body in submissions] == issued[:1]
     assert submissions[0]["answers"]["members"]["3"]["first_name"] == "My edit"
+    # The newer tab, still open, finds the browser signed out at its Submit.
+    second.bring_to_front()
+    review(second)
+    second.get_by_role("button", name="Submit to Sample Parish").click()
+    notice = second.locator("#session-expired")
+    expect(notice).to_be_visible()
+    expect(notice).to_contain_text(
+        "A response may have been submitted, or you may have signed out or signed "
+        "in again, in another tab or window. Sign in again to see what was saved "
+        "and change it."
+    )
+    expect(notice).to_contain_text(UNSENT)
+    expect(second.get_by_text("check your last submission time")).to_be_hidden()
+    expect(second.get_by_role("link", name="Sign in again")).to_have_count(1)
+    assert [body["baseline"] for body in submissions] == issued
+    assert len(issued) == 2 and len(ended) == 1
 
 
 def test_replaced_baseline_shows_the_changed_records(page, component_origin):

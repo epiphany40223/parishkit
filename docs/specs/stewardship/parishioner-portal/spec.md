@@ -271,18 +271,21 @@ bar. A single error notice gives the reason, as far as the tab knows it:
   activity.";
 - the four-hour limit passed: "Your session reached its four-hour limit, so
   you were signed out.";
-- the server ended it first: "You are no longer signed in. You may have
-  signed out, or signed in again, in another tab or window. On a shared
-  computer, another household may still be signed in." (Signing in again,
-  even for another household, takes the place of the session open in that
-  browser, so the tab's own sign-out ends nothing.)
+- the server ended it first: "You are no longer signed in. A response may
+  have been submitted, or you may have signed out or signed in again, in
+  another tab or window. Sign in again to see what was saved and change it.
+  On a shared computer, another household may still be signed in." (Tabs of
+  one browser share one sign-in, so an accepted Submit in another tab ends
+  this one's too, as the [data spec](../data/spec.md#last-submit-wins) says.
+  Signing in again, even for another household, takes the place of the
+  session open in that browser, so the tab's own sign-out ends nothing.)
 
-The notice then says "Answers you had not submitted were not sent to the
-parish.", or, after an uncertain submission, "If you just submitted, sign in
-again to check your last submission time." A line says how ("To continue, use
-the personal link in your invitation email, or your Family code.") above a
-full-width **Sign in again** button to the sign-in page, the Family code
-page ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
+The notice then says "Your answers on this page were not saved.", or, after
+an uncertain submission, "If you just submitted, sign in again to check your
+last submission time." A line says how ("To continue, use the personal link in
+your invitation email, or your Family code.") above a full-width
+**Sign in again** button to the sign-in page, the Family code page
+([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
 
 In a session [Open form](../reports/spec.md#open-form) started, the reader is
 Staff, whose way back is the Admin portal, not a Family code
@@ -290,9 +293,10 @@ Staff, whose way back is the Admin portal, not a Family code
 is the same but for these words:
 
 - the server ended it first: "You are no longer signed in to this form. You
-  may have opened this or another Family's form, or signed out, in another
-  tab or window, or you may no longer have access to Open form." (Opening a
-  Family's form again takes the place of the one open in that browser.);
+  may have submitted it, opened this or another Family's form, or signed out,
+  in another tab or window, or you may no longer have access to Open form."
+  (Opening a Family's form again takes the place of the one open in that
+  browser.);
 - after an uncertain submission: "If you just submitted, choose Open form
   again to check the last submission time.";
 - how to go on: "To continue, choose Open form again in the Admin portal.",
