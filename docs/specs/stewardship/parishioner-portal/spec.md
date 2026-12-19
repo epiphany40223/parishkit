@@ -123,8 +123,9 @@ server refuses a stale tab's sign-out before the sign-out runs: it ends
 nothing, the newer session keeps working, and no session, emailed Family
 code or link changes. A sign-out with no token is refused the same way;
 that is the safe failure, since a sign-out the server cannot tie to the
-current session must not end it. So that the stale tab does not stop on that
-bare refusal, **Cancel and sign out** first sends the answer-free keepalive
+current session must not end it. So that the stale tab does not stop on the
+[refused form's page](../ui-conventions/spec.md#forms-refused-before-any-view),
+**Cancel and sign out** first sends the answer-free keepalive
 below with the same token. If the server refuses it, the tab shows the
 session-ended screen below with the reason for a session the server ended
 first, and sends no sign-out. Any other answer, or none within ten seconds,
