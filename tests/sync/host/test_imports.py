@@ -14,9 +14,10 @@ from pathlib import Path
 
 import pytest
 
-from parishkit.sync.host import build
+from parishkit.sync.host import build, paths
 
 from . import words
+from .neutral import EXAMPLE
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = ROOT / "src"
@@ -169,3 +170,100 @@ def test_an_outside_import_of_the_package_is_seen(tmp_path, source):
     path.write_text(source, encoding="utf-8")
     names = imports(path, tmp_path / "src")
     assert any(n == NAME or n.startswith(f"{NAME}.") for n in names)
+
+
+# The modules every product's host tools will share (#3469, the shared
+# updater's slice 4; ``layout``'s docstring): none reads Sync's paths,
+# state or containers, which reach them as arguments instead (a
+# ``layout.Layout``, Sync's ``oneoff.check``, its refusals), so each may
+# import only the others here. A later change moves them to a package of
+# their own; until then this keeps Sync out of them.
+SHARED = frozenset(
+    words(
+        "build download durable flow host layout locks output runtime "
+        "supervise syscalls"
+    )
+)
+
+
+# What ``reached`` reports for an absolute ``import`` of the package or
+# any module of it: never one of ``SHARED``, so always a violation.
+WHOLE = "<the package by its absolute name>"
+
+
+def own(names):
+    """Return the package's own modules among ``names``, by short name."""
+    start = f"{NAME}."
+    return {
+        name[len(start) :].split(".")[0] for name in names if name.startswith(start)
+    }
+
+
+def reached(path, source=SOURCE):
+    """Return the package's own modules one file may reach, by short name:
+    those it imports (``own``), and ``WHOLE`` if it imports the package,
+    or any module of it, by its absolute name (a plain ``import``). That
+    binds ``parishkit``, through which every module of the package
+    already imported (Sync's ``paths`` included, in a zipapp) is an
+    attribute away, unseen by ``own``; the shared modules import one
+    another relatively instead."""
+    absolute = {
+        alias.name
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    whole = any(name == NAME or name.startswith(f"{NAME}.") for name in absolute)
+    return own(imports(path, source)) | ({WHOLE} if whole else set())
+
+
+@pytest.mark.parametrize("name", sorted(SHARED))
+def test_a_shared_module_imports_no_module_of_syncs(name):
+    path = PACKAGE / f"{name}.py"
+    assert path.is_file(), f"{name} is listed as shared but is not in the package"
+    assert reached(path) - SHARED == set()
+
+
+@pytest.mark.parametrize(
+    ("source", "sync"),
+    [
+        ("from . import paths\n", {"paths"}),
+        ("from .state import Refused\n", {"state"}),
+        ("from . import layout, oneoff\n", {"oneoff"}),
+        (f"import {NAME}.release\n", {"release", WHOLE}),
+        # The package by its absolute name: its modules, Sync's among
+        # them, are attributes of what that binds.
+        (f"import {NAME}\nX = {NAME}.paths.LIB_DIR\n", {WHOLE}),
+        (f"import {NAME} as host\n", {WHOLE}),
+        (f"import {NAME}.layout\n", {WHOLE}),
+        ("from .layout import ROOT\nfrom . import output, supervise\n", set()),
+    ],
+)
+def test_a_shared_module_that_imports_syncs_fails(tmp_path, source, sync):
+    # A file at the package's place, so relative imports resolve as there.
+    path = tmp_path / "src" / "parishkit" / "sync" / "host" / "example.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(source, encoding="utf-8")
+    assert reached(path, tmp_path / "src") - SHARED == sync
+
+
+def test_the_shared_modules_tests_layout_shares_nothing_with_syncs():
+    # The shared modules' own tests run on a product's layout that is not
+    # Sync's (``neutral``), so a shared module that still read one of
+    # Sync's paths or words would fail them.
+    def values(layout):
+        """Every path and word one layout holds, as text."""
+        return {
+            str(value)
+            for value in (
+                layout.product,
+                layout.log,
+                layout.log_label,
+                *vars(layout.locks).values(),
+                layout.work_dir,
+                layout.lib_dir,
+                layout.cosign,
+            )
+        }
+
+    assert values(EXAMPLE) & values(paths.LAYOUT) == set()
