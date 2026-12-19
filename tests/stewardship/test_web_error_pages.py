@@ -153,6 +153,28 @@ def test_return_links_are_same_origin_admin_pages_only():
         assert "attacker" not in body
 
 
+def _notice(body):
+    """The error page's notice, its words only."""
+    return re.search(r'<div class="notice-body">(.*?)</div>', _main(body), re.S)[1]
+
+
+def test_one_sentence_is_a_paragraph():
+    """A single closed message is never a one-item list (#3417)."""
+    original = validation_response([FieldError(ErrorCode.INVALID)])
+    body = through(RequestFactory().get("/admin/x", **PAGE), original).content.decode()
+    assert _notice(body) == "<p>Check this value.</p>"
+
+
+def test_two_sentences_stay_a_list():
+    """Two distinct closed messages are a list; a repeated one is shown once."""
+    codes = [ErrorCode.INVALID, ErrorCode.REQUIRED, ErrorCode.INVALID]
+    original = validation_response([FieldError(code) for code in codes])
+    body = through(RequestFactory().get("/admin/x", **PAGE), original).content.decode()
+    assert _notice(body) == (
+        "<ul><li>Check this value.</li><li>Enter a value.</li></ul>"
+    )
+
+
 def test_lookup_errors_render_not_found_pages():
     """Admin LookupError keeps its 404 JSON and becomes a readable 404 page."""
     response = error_response(LookupError("private"))

@@ -57,9 +57,9 @@ html:has(.main:only-child) { background: var(--surface-subtle); }
 :is(.sign-in-page, .error-page) li + li { margin-top: var(--s2); }
 /* A link alone on its line is a whole target (UI-A-004). */
 .sign-in-way a { display: inline-flex; align-items: center; min-height: 1.5rem; }
-/* An error page's closed messages are a list in its notice
-   (refusal-notice.html's sentences): level with the icon, a narrow
-   indent. */
+/* An error page's two or more closed messages are a list in its notice
+   (refusal-notice.html's sentences; one is a paragraph): level with the
+   icon, a narrow indent. */
 .error-page .notice-body > ul { margin: 0; padding-inline-start: var(--s5); }
 .error-page .notice-body > * + * { margin-top: var(--s2); }
 /* Return to the previous page and the home link: two links on one line,
