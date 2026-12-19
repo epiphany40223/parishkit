@@ -321,3 +321,21 @@ def test_the_past_day_tile_reads_its_count(recent):
     )
     row = text(html, 'aria-label="Family participation"')
     assert f"Families who submitted in the past 24 hours {recent}" in row
+
+
+def test_with_no_campaign_home_says_who_to_ask():
+    """With no current campaign and none to create, Home says what a new one
+    needs and who to ask (#3424)."""
+    html = render_to_string(
+        "stewardship/home.html",
+        {
+            "admin_chrome": {"admin": True},
+            "suppress_admin_session_chrome": True,
+            "dashboard": {},
+        },
+    )
+    assert (
+        "<p>There is no current campaign. A new campaign needs a new "
+        "installation: ask your IT person.</p>"
+    ) in html
+    assert html.count("There is no current campaign") == 1

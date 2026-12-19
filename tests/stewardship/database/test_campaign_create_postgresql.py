@@ -515,7 +515,7 @@ def test_home_asks_for_parish_data_before_creation(auth_service, google):
     browser, _ = signed_in()
     home = browser.get("/admin/").content.decode()
     assert "Load ParishSoft data before creating the campaign" in home
-    assert "a campaign cannot be created here" not in home
+    assert "A new campaign needs a new installation" not in home
     assert f'href="{CREATE}"' not in home
     publish(source())
     assert f'href="{CREATE}"' in browser.get("/admin/").content.decode()
