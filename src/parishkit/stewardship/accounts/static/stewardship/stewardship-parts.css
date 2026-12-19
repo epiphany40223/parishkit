@@ -736,6 +736,23 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 .form-fields :is(label:not(.label, .visually-hidden, :has(> input)), .label-row) { min-height: 1.5rem; }
 .form-fields .label-row > label { min-height: 0; margin: 0; }
 .form-fields .label-row > .toggletip { display: flex; }
+/* A field's reserved error line, or Django's own error list, which the
+   field group draws between the label (and its help line) and the box,
+   sits under the box, as the family's Fields draw their .field-error: the
+   label stays on its box, a refusal never comes between them, and a
+   reserved line coming into use moves nothing (UI-R-011). A hidden input
+   is no box: Django's form-wide list before one stays where it is drawn.
+   The column weighs only .form-fields' (0,1,0) (:where), so a group a
+   page sheet lays out itself keeps its own layout, the lines still placed
+   after the box: a short date's column outweighs it, but the editor's
+   folds' grid (.editor-fold-body, content-editor-v1.css) weighs the same
+   and wins only by load order, as that sheet loads after this one
+   (admin-page.html). Moving that rule into this sheet, or above it, would
+   turn the folds into a column. A date's help line follows its box after
+   the error (the page sheets). */
+.form-fields :where(div:has(> :is(.field-error-line, .errorlist) + :is(input:not([type=checkbox], [type=hidden]), select, textarea, .secret-field))) { display: flex; flex-direction: column; }
+.form-fields :where(div:has(> :is(input:not([type=checkbox], [type=hidden]), select, textarea, .secret-field))) > :is(.field-error-line, .errorlist) { order: 1; }
+.form-fields :where(div:has(> :is(input:not([type=checkbox], [type=hidden]), select, textarea, .secret-field))) > .errorlist { margin: var(--s1) 0 0; }
 /* The Basic and Advanced switch (components/editor-mode.html): the family's
    .segmented, as the binary choice above. */
 fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }

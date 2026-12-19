@@ -45,9 +45,11 @@
    #3066 review); below it, the shared .choice-group's room. Margins
    collapse, so a group that already follows that much room gains none. */
 .campaign-form fieldset.choice-group { margin: var(--s3) 0; }
-/* The help line, the label row and a plain label's height (#1630): the
-   shared .form-fields. */
-.campaign-form .errorlist { margin: 0 0 var(--s1); }
+/* The help line, the label row, a plain label's height (#1630) and a
+   field's error lines under its box: the shared .form-fields. The form's
+   own errors, drawn at the top of its body (form.top_errors), keep a step
+   before the first field. */
+.campaign-form .panel-body > .errorlist { margin: 0 0 var(--s1); }
 .campaign-form input[type=date] { max-width: 12rem; }
 .campaign-form select[multiple] { min-height: 8rem; padding: var(--s1); background-image: none; }
 /* A locked setting's value stays readable: it is the record an
@@ -67,13 +69,15 @@
 .campaign-form div:has(> input[type=checkbox]) > .helptext { grid-column: 2; grid-row: 2; margin: var(--s1) 0 0; }
 .campaign-form div:has(> input[type=checkbox]) > .errorlist { grid-column: 2; grid-row: 3; margin: var(--s1) 0 0; }
 
-/* The dates: each a short column whose help line follows its box, so two
-   side by side keep their boxes level. The campaign's two share a row
-   (.field-pair, #2144), and a live end date (.field-live) takes the rest of
-   it, its answer line reserved for the longest answer (the invisible copy
-   in .field-error-size), so no answer moves the settings below. */
+/* The dates: each a short column whose help line follows its box, after
+   its error lines (the shared .form-fields puts them under the box), as on
+   the schedule pages, so two side by side keep their boxes level. The
+   campaign's two share a row (.field-pair, #2144), and a live end date
+   (.field-live) takes the rest of it, its answer line reserved for the
+   longest answer (the invisible copy in .field-error-size), so no answer
+   moves the settings below. */
 .campaign-form div:has(> input[type=date]):not([hidden]) { display: inline-flex; flex-direction: column; width: min(15rem, 100%); margin-inline-end: var(--s5); vertical-align: top; }
-.campaign-form div:has(> input[type=date]) > .helptext { order: 1; margin: var(--s1) 0 0; }
+.campaign-form div:has(> input[type=date]) > .helptext { order: 2; margin: var(--s1) 0 0; }
 .campaign-form .field-pair { display: flex; flex-wrap: wrap; align-items: start; }
 .campaign-form .field-pair > div.field-live:not([hidden]) { flex: 1 1 16rem; width: auto; margin-inline-end: 0; }
 

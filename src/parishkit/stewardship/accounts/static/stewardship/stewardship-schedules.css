@@ -60,17 +60,22 @@
 /* Each field group: its label, its help line, its control, then room. */
 .schedule-page :is(fieldset.panel, .schedule-email) > div:not([hidden], .field-error-line, .label-row) { margin: 0 0 var(--s4); }
 .schedule-page fieldset.panel > :last-child, .schedule-page fieldset.panel > div:last-of-type { margin-bottom: 0; }
-/* The help line, the label row and a plain label as tall as a label
-   row, so two short fields side by side keep their boxes level (#1851):
-   the shared .form-fields. */
+/* The help line, the label row, a plain label as tall as a label row, so
+   two short fields side by side keep their boxes level (#1851), and a
+   field's error lines under its box: the shared .form-fields. */
 .schedule-page fieldset.panel > p { margin: 0 0 var(--s3); font-size: var(--text-md); }
-/* A refused field's message before its box (Django's field group draws it
-   there) goes under the box, then the help line, as a time's reading
-   does; a date's help follows its box too, so two dates side by side keep
-   their boxes level (#1851). */
-.schedule-page div:has(> .field-error-line + :is(input, select, textarea)) { display: flex; flex-direction: column; }
-.schedule-page div:has(> :is(input, select, textarea)) > .field-error-line { order: 1; }
+/* Where a reserved error line moves under its box, the help line follows
+   it, as a time's reading does; a date's help follows its box too, so two
+   dates side by side keep their boxes level (#1851). */
 .schedule-page div:has(> .field-error-line + :is(input, select, textarea), > input[type=date]) > .helptext { order: 2; margin: var(--s1) 0 0; }
+/* A refused time's error (Django's list, drawn before the box) sits
+   directly under the box, as the family's Fields draw it, with the time's
+   reading line after it. ui-v1.js inserts the reading right after the box
+   and keeps it empty while the list shows; ordered with the list, it
+   follows the list (the earlier in the markup), so the refusal is never
+   drawn under an empty line, and once the first edit clears the list the
+   reading's own refusal shows directly under the box. */
+.schedule-page div:has(> input[data-time-entry]) > .time-reading { order: 1; }
 
 /* The short fields (the send date, the send time, the campaign dates, and
    From and Until while Repeating): each a column of at most 15rem whose

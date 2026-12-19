@@ -150,16 +150,7 @@ TOGGLETIP = "step 6: Home's and Reports' older toggletip look"
 # wrapper. Page key -> reason, per sheet.
 SHARED_COPIES = {
     "stewardship-campaign.css": {
-        ".campaign-form .errorlist": FIELDS,
         ".campaign-form :is(input, select, textarea):disabled": FIELDS,
-    },
-    "stewardship-content.css": {
-        ".content-page .content-form .errorlist": FIELDS,
-    },
-    # Integrations moves its form's field groups' error lines itself.
-    "stewardship-integrations.css": {
-        "#integration-form > div > .errorlist": FIELDS,
-        "#integration-form > div > :is(.field-error-line, .errorlist)": FIELDS,
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
@@ -172,8 +163,6 @@ SHARED_COPIES = {
     },
     "stewardship-setup.css": {
         ".setup-page form .helptext": "keep: Setup's help lines stop at 70ch",
-        ".setup-page form > div > .errorlist": FIELDS,
-        ".setup-page form > div > .field-error-line": FIELDS,
     },
 }
 # The selectors (as forms()) two or more page sheets define with a
@@ -197,12 +186,6 @@ PAGE_SHEET_REPEATS = {
     ("stewardship-campaign.css", "stewardship-followup.css"): {
         "fieldset": FIELDS,
     },
-    # Django's error list kept above the box, on Campaign and in Setup's
-    # field groups (#2804: seen once the guard read a form's field groups,
-    # .setup-page form > div, as a wrapper).
-    ("stewardship-campaign.css", "stewardship-setup.css"): {
-        ".errorlist": FIELDS,
-    },
     (
         "stewardship-content.css",
         "stewardship-options.css",
@@ -213,11 +196,6 @@ PAGE_SHEET_REPEATS = {
     ("stewardship-content.css", "stewardship-schedules.css"): {
         ".panel-body > p:not(.help)": SPACING,
         "[data-in-place-region] > * + :not(dialog)": SPACING,
-    },
-    # The reserved error line moved under the box in a form's field groups
-    # (#2804, as above).
-    ("stewardship-integrations.css", "stewardship-setup.css"): {
-        ".field-error-line": FIELDS,
     },
     ("stewardship-mail.css", "stewardship-schedules.css"): {
         ".choice-pair > .choice-pair-options": FIELDS,

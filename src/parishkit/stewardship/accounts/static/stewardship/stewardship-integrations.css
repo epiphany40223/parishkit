@@ -54,12 +54,9 @@
 #integration-form { display: flex; flex-direction: column; gap: var(--s4); }
 #integration-form > * { margin: 0; }
 #integration-form > .btn { align-self: flex-start; }
-/* A field group: its label (and "i"), its help line and its box, with the
-   reserved error line Django draws before the box moved under it, so the
-   label sits on its help and a refusal coming moves nothing (UI-R-011). */
-#integration-form > div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea, .secret-field)) { display: flex; flex-direction: column; }
-#integration-form > div > :is(.field-error-line, .errorlist) { order: 1; }
-#integration-form > div > .errorlist { margin: var(--s1) 0 0; }
+/* A field group (its label or label row, help line, box and error lines
+   under the box, the refresh schedule's Full refresh times row too): the
+   shared .form-fields. */
 /* The key's reason, and Test access's, beside the buttons, wrap whole. */
 #integration-form .actions > .help { flex: 1 1 16rem; }
 /* The removal panel: its sentence over its button. */

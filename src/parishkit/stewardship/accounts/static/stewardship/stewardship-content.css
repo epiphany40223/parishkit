@@ -61,13 +61,8 @@
 .content-page .content-form .panel-body > :is(div, section):not([hidden]) { margin: 0 0 var(--s4); }
 .content-page .content-form .panel-body > section:not([hidden]) { margin-bottom: var(--s3); }
 .content-page .content-form .panel-body > p { margin: 0; }
-.content-page .content-form .errorlist { margin: 0; }
-/* The help line: the shared .form-fields. */
-/* A field's reserved error line, which Django's field group draws between
-   the label and the box, goes under the box, so the label sits on its box
-   and a refusal appearing moves nothing (UI-R-011). */
-.content-page .content-form div:has(> .field-error-line + :is(input, textarea)) { display: flex; flex-direction: column; }
-.content-page .content-form div:has(> .field-error-line + :is(input, textarea)) > .field-error-line { order: 1; }
+/* The help line and a field's error lines under its box: the shared
+   .form-fields. */
 /* A checkbox beside its label, its help line under the label: Show the
    campaign banner. */
 .content-page .content-form .panel-body > div:has(> input[type=checkbox]) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }

@@ -39,11 +39,8 @@
 .parish-form > .panel-body { display: flex; flex-direction: column; gap: var(--s4); }
 .parish-form > .panel-body > * { margin: 0; }
 .parish-form > .panel-body > .btn { align-self: flex-start; }
-/* A field group: its label (and "i"), its help line and its box, with the
-   reserved error line Django draws before the box moved under it. */
-.parish-form div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea)) { display: flex; flex-direction: column; }
-.parish-form div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea)) > :is(.field-error-line, .errorlist) { order: 1; }
-.parish-form div > .errorlist { margin: var(--s1) 0 0; }
+/* A field group (its label or label row, help line, box and error lines
+   under the box): the shared .form-fields, on each .parish-form. */
 /* The gate's hints under the action row. */
 .parish-form > .panel-body > .help + .help { margin-top: calc(-1 * var(--s3)); }
 
