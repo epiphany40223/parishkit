@@ -1415,7 +1415,8 @@ def run_host(
         bin_dir,
         "curl",
         'echo "curl $*" >>"$FAKE_LOG"; [ -z "$FAKE_ORIGIN_FAIL" ] || exit 7; '
-        'printf "HTTP/2 200\\r\\nserver: gunicorn\\r\\n"',
+        'printf "HTTP/2 200\\r\\nserver: %s\\r\\n" "${FAKE_ORIGIN_SERVER:-gunicorn}"; '
+        '[ -z "$FAKE_ORIGIN_CUT" ] || exit 28',
     )
     # coreutils timeout is Linux-only here; the stand-in records each call in
     # `limited` and skips its options and runs the command, marked as
@@ -2319,6 +2320,25 @@ def test_problems_after_the_start_fail_the_run_and_name_them(tmp_path, mode):
     assert "public origin https://stewardship.example.test does not answer" in output
     # The other services were still started.
     assert any("up --detach --wait worker" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [{"origin_fail": True}, {"origin_cut": True}, {"origin_server": "Caddy"}],
+    ids=["curl fails", "curl fails after the headers", "caddy's own page answers"],
+)
+def test_the_local_origin_check_needs_the_applications_server_header(tmp_path, fake):
+    """LOCAL: an unreachable origin, or Caddy's own page, is named (#3506).
+
+    The check reads the headers into a variable before testing them, so
+    that an early end of grep cannot turn a match into a failure; both
+    outcomes that are not "gunicorn answered" must still be reported.
+    """
+    _, output, _ = run_host(tmp_path, "upgrade", status=1, profile="local", **fake)
+    assert (
+        "public origin https://localhost:8443 does not answer from the application"
+        in output
+    )
 
 
 @pytest.mark.parametrize("mode", ["upgrade", "rollback"])
