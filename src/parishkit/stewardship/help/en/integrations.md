@@ -18,7 +18,8 @@ where you change them or replace its key.
 
 A Status of Needs attention means something is wrong with the integration:
 the link beside it opens the page that says what. For Slack it means the
-newest alert did not arrive, and it stays until a later one does.
+[newest alert failed](help:system-health#slack-alert), and it stays until a
+later one arrives or you change the channel or the bot token.
 
 Not used yet means no backup has used the folder or key as it is now set.
 Status unavailable means the system could not check just now.

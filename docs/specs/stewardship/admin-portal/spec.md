@@ -2895,7 +2895,7 @@ Needs attention has, beside its badge, a link to the place that says why:
 | Off-site backups | The newest copy to the folder now set failed, and System health does not list it yet | Its own page |
 | Backup encryption key | System health lists `backup_key_unusable`, `backup_key_changed` or `backup_key_mismatch` | System health's Backups tile |
 | Backup encryption key | The configured key cannot be read (`backup_key_unchecked`), which keeps System health from opening | Home |
-| Slack | The newest finished Slack alert failed | That alert's page in Background work |
+| Slack | System health lists `slack_alert_failed` | System health's Version and services tile |
 
 - **One rule for a changed setting.** The newest backup must have used the
   off-site folder or the key as now set. One just changed is therefore Not
@@ -2907,10 +2907,10 @@ Needs attention has, beside its badge, a link to the place that says why:
   (`source_late`) or refused for its counts (`source_destructive_change`),
   an overdue backup and a stopped service other than the mail sender are
   not an integration's own problem, so only System health shows them.
-- **Slack.** System health has no problem for an alert Slack did not take,
-  so the list reads the alert's task. A failure stays until a later alert
-  arrives, since there is no Slack test; while no alert has been sent,
-  Configured says only that Slack is set up.
+- **Slack.** The [failed Slack alert](#health-problem-registry) says when
+  it starts and ends. While no alert has been sent, or none since the
+  channel or the bot token changed, Configured says only that Slack is set
+  up.
 - The problems are System health's own, read the way Home reads them. An
   off-site copy's failure can show here before Home counts it, because
   System health lists it only at its next check.
