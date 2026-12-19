@@ -1883,6 +1883,8 @@ is shown.
     answer, asked before anything stops, is a refusal, never "nothing
     runs". This holds for every run, also without the run ID
     ([#3492](https://github.com/epiphany40223/parishkit/issues/3492)).
+    Asked by a check after the start, it fails the run, with the site left
+    up ([#3494](https://github.com/epiphany40223/parishkit/issues/3494)).
   - **Web first.** The script asks `web` itself for its health before it
     starts a background service. Whenever it fails after the retarget and
     before `phase=online`, it stops `web`, so that Caddy shows the

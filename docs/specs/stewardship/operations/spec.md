@@ -1379,6 +1379,18 @@ Docker does not answer what runs, and before it stops anything when a
 `mail-dispatch`, `worker` or `scheduler` container, running or stopped, has
 a runtime mail fallback that the upgrade would undo
 ([#3492](https://github.com/epiphany40223/parishkit/issues/3492)).
+After the services have started, no check passes without an answer
+([#3494](https://github.com/epiphany40223/parishkit/issues/3494)). Four
+questions are asked once more, under the same limit
+([PS-R-012](../../process-safety/spec.md#limits-stopping-and-reaping)): the
+online services, their states, the project's containers with their settings,
+and the running services. The images, each source check and the public origin
+are asked once. With no answer the run fails with the site left up, and names
+what was not checked. An online service that Docker does not list as running
+counts as not checked for its database sources. So does every service left
+once that list has no answer or two source checks in a row reach their limit,
+so that a Docker that hangs does not hold the run for an hour. A one-off
+container never counts as its service in the states.
 The image of a provisioned deployment
 changes only through the image-retargeting command, which rewrites the rendered
 topologies and the provisioning record under the offline startup exclusion and

@@ -937,6 +937,8 @@ mail-dispatch documents rendering the carried bulk send batch, the application
 version, the public origin answering, and the worker and mail-dispatch
 process counts; step 6 reads the service list from the re-rendered
 Compose file, so a service the new release adds is started and checked. A
+check that gets no answer from Docker fails the run too
+([what to do](#a-check-that-could-not-look)). A
 failure before `web` stops brings only the background services back; a
 failure after `web` stops but before the retarget starts every online
 service of the current file again; a failure from the retarget on leaves
@@ -1325,6 +1327,58 @@ until that container ends and the run is repeated. Most end within minutes.
    - anything else was started by a person: ask them first.
 
    Then repeat the run, and look into why it hung before the next upgrade.
+
+#### A check that could not look
+
+After the services have started, the host half asks Docker what its checks
+need to know. It asks twice, for a minute at most each time, for the online
+services, their states, the containers with their settings, and the running
+services. With no answer, the run ends as failed, with a line `could not
+check ...` that names what was not checked and the command to look with
+([#3494](https://github.com/epiphany40223/parishkit/issues/3494)). Nothing
+was found wrong there, so it is no reason to roll back. Wait until
+`docker ps` answers on the host, then run the line's command there:
+
+- *The services, and everything after them.* Every service must run, and be
+  healthy where it has a health check. The other checks were not made either:
+  go on with the commands below and the [images](#service-images-3126), and
+  open the site in a browser.
+
+  ```sh
+  docker compose -f COMPOSE_FILE -p PROJECT ps --all
+  ```
+
+- *Debug logging.* Each container's name, then its setting, which must be `0`
+  or missing:
+
+  ```sh
+  docker inspect --format '{{println .Name}}{{range .Config.Env}}{{println .}}{{end}}' \
+    $(docker ps --quiet --filter label=com.docker.compose.project=PROJECT) |
+    grep -E '^(/|PARISHKIT_DEBUG_LOGGING=)'
+  ```
+
+- *The database sources from each service named.* The answer must say
+  `database sources match the rendered rules`; what another answer means is
+  under [Database connection sources](#database-connection-sources-2111). The
+  second command is for a one-shot service, such as `migration`, which does
+  not keep running; any other has to run first.
+
+  ```sh
+  docker compose -f COMPOSE_FILE -p PROJECT exec -T SERVICE \
+    pk-stewardship database-sources --config ROOT/config/services/SERVICE.yaml
+  docker compose -f COMPOSE_FILE -p PROJECT run --rm -T SERVICE \
+    database-sources --config ROOT/config/services/SERVICE.yaml
+  ```
+
+If all of it is as it should be, the upgrade is good. Otherwise repeat the
+run with the same digest. Repeat it too when it said `now lists no online
+services, or Compose could not read it`: `web` serves, but the background
+services were not started. `names no service to ask` is a fault of the
+release's Compose file: report it; a repeat does not help.
+
+The service images, each source check and the public origin are asked only
+once. A line `could not compare the image ...` or `the source check did not
+finish ...` then means the same: look by hand, or repeat the run.
 
 ### Service images (#3126)
 
