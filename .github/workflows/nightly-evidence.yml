@@ -48,7 +48,8 @@ jobs:
     # About two minutes normally (a dispatch then waits up to a minute for
     # its run to be listed); up to three rounds of two selects when main
     # moves during the check, each with release_evidence.py's own gh and
-    # git limits.
+    # git limits. A select has no overall bound, as ci.yml's
+    # main-tree-evidence says.
     timeout-minutes: 20
     permissions:
       contents: read

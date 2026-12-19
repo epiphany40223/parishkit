@@ -2132,10 +2132,11 @@ jobs:
   main-tree-evidence:
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
-    # About a minute normally. Two selects run (one per product); each call
-    # inside one has release_evidence.py's own gh and git limits, but a
-    # select has no overall bound, so this is a heuristic allowance for a
-    # slow GitHub, not a derived bound (#2208).
+    # About a minute normally. Two selects run (one per product). Each call
+    # inside one has release_evidence.py's own gh and git limits, and one
+    # hung fetch costs about a minute, but a select has no overall bound
+    # (BATCH_SECONDS there states its worst case). So this is a heuristic
+    # allowance for a slow GitHub, not a derived bound (#2208).
     timeout-minutes: 15
     permissions:
       contents: read
