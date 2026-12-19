@@ -1251,12 +1251,13 @@ def limited_with(monkeypatch, clock, communicate):
 
 
 def test_a_timeout_is_recorded_before_the_stop(stubbed, monkeypatch):
-    """Past its limit the call is logged (what, limit, elapsed) first, then
-    its group is stopped TERM, grace, KILL, and TimedOut is raised (PS-R-014,
-    PS-R-013)."""
+    """Past its limit the call is logged (what, limit, elapsed) and named to
+    the operator script first, then its group is stopped TERM, grace, KILL,
+    and TimedOut is raised (PS-R-014, PS-R-013)."""
     clock, sent = stubbed
     order = []
     monkeypatch.setattr(evidence, "log", order.append)
+    monkeypatch.setattr(evidence, "name_stopped", lambda _: order.append(len(sent)))
 
     def hangs(process, timeout):
         clock.now += timeout
@@ -1265,9 +1266,45 @@ def test_a_timeout_is_recorded_before_the_stop(stubbed, monkeypatch):
     process, stops = limited_with(monkeypatch, clock, hangs)
     with pytest.raises(evidence.TimedOut, match=r"git fetch \(limit 60 s"):
         evidence.limited("git fetch", 60, ["git", "fetch"])
-    assert order == ["timed out: git fetch (limit 60 s, elapsed 60 s)"]
+    assert order == ["timed out: git fetch (limit 60 s, elapsed 60 s)", 0]
     assert stops == ["git fetch"]
     assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+
+
+def test_a_stopped_call_is_named_to_the_script_that_asks(
+    stubbed, monkeypatch, tmp_path, capsys
+):
+    """Past its limit each call adds one clean line to
+    RELEASE_EVIDENCE_STOPPED, whatever a server put in it, for lib.sh's
+    ops_lookup (#3478); its limit and times always stay. A file that cannot
+    be written changes nothing, and without the setting (as in CI) there is
+    none."""
+    clock, sent = stubbed
+
+    def hangs(process, timeout):
+        clock.now += timeout
+        said = b"fatal: \x1b[31m\nhttps://user:hunter2@example.invalid/\nunfini"
+        raise subprocess.TimeoutExpired("git", timeout, stderr=said)
+
+    named = tmp_path / "stopped"
+    monkeypatch.setattr(evidence.time, "gmtime", lambda: time.struct_time([0] * 9))
+    for setting in (str(named), str(named), str(tmp_path), None):
+        if setting is None:
+            monkeypatch.delenv("RELEASE_EVIDENCE_STOPPED")
+        else:
+            monkeypatch.setenv("RELEASE_EVIDENCE_STOPPED", setting)
+        sent.clear()
+        limited_with(monkeypatch, clock, hangs)
+        with pytest.raises(evidence.TimedOut):
+            evidence.limited("git fetch of \x1b[2J\ntoken=bad", 60, ["git"])
+        assert [name for _, _, name in sent] == ["SIGTERM", "SIGKILL"]
+        assert "release_evidence: timed out: git fetch of " in capsys.readouterr().err
+    record, again = named.read_text().splitlines()
+    assert again == record
+    times = "(limit 60 s, elapsed 60 s), stopped at 00:00:00Z"
+    assert record.startswith(f"git fetch of [2J *** {times}; it had written: ")
+    assert record.isprintable() and "hunter2" not in record
+    assert [path.name for path in tmp_path.iterdir()] == ["stopped"]
 
 
 @pytest.mark.parametrize("signame", ["SIGHUP", "SIGINT", "SIGTERM"])
