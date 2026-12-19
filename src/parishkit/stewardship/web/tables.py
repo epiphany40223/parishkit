@@ -293,6 +293,16 @@ class TablePage:
         return self.first_index + len(self.rows) - 1 if self.rows else 0
 
     @property
+    def empty(self):
+        """Whether the table holds no row at all under its filters (#3427).
+
+        Its first page is then empty. A later page with no rows (past the
+        end of a windowed table) is not: the list has rows elsewhere, and
+        the navigator says "No rows on this page".
+        """
+        return not self.rows and self.number <= 1
+
+    @property
     def _offered(self):
         """The page sizes the table offers, smallest first, the one in use too."""
         return sorted({*self.sizes, *([self.size] if self.size else [])})

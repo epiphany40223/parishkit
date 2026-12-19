@@ -430,7 +430,9 @@ def test_post_filter_applies_in_place_with_csrf(page, component_origin):
 
 
 def test_post_filter_with_no_matches_empties_the_table(page, component_origin):
-    """An empty report result swaps in the empty table."""
+    """An empty report result swaps in the empty table. A review worklist's
+    count line stays blank then, its row saying why (#3427), so the row's
+    words are announced."""
     page.goto(component_origin + "/information-all")
     fulfil_post_with(
         page, "**/information/", component_origin, lambda request: "/information-none"
@@ -438,7 +440,11 @@ def test_post_filter_with_no_matches_empties_the_table(page, component_origin):
     page.get_by_label("Search Family name").fill("Nobody")
     page.get_by_role("button", name="Apply filters").click()
     visible(page.get_by_text("Nothing to review yet."))
-    has_text(page.get_by_role("status").filter(has_text="No rows"), "No rows")
+    has_text(
+        page.get_by_role("status").filter(has_text="Nothing to review yet"),
+        "Nothing to review yet. Items are listed here as Families' answers "
+        "report them.",
+    )
 
 
 def test_filter_that_adds_columns_and_notes_updates_them(page, component_origin):

@@ -233,6 +233,7 @@ def export_actions(
     sync=False,
     reserve=True,
     download=False,
+    empty=None,
 ):
     """One export's row of small "Export XLSX" … buttons (#1679, #1190).
 
@@ -274,6 +275,17 @@ def export_actions(
     names the buttons for a download step (``DOWNLOAD_LABELS``: "Download
     spreadsheet (XLSX)", "Download PDF"; a Ministry leader's Step 1, #2411)
     instead of "Export …"; it offers only the formats named there.
+
+    ``empty`` is for a row that downloads a list which can be empty (a
+    review worklist's, #3427). Given at all, it draws the reason line
+    "Nothing to export yet." under the row (``{name}-export-empty``),
+    hidden while there is something to export, and makes the buttons and
+    that line ``data-table-sync`` nodes, so both follow every applied view
+    and in-place answer. While ``empty`` is true every button is
+    unavailable as UI-R-013 asks: drawn ``type="button"`` (so it never
+    posts) with ``aria-disabled``, so it keeps its place in the tab order,
+    and described by that line, as the portal's other unavailable buttons
+    with a reason are.
     """
     if not formats or len(set(formats)) != len(formats):
         raise template.TemplateSyntaxError("export_actions: name each format once.")
@@ -290,6 +302,11 @@ def export_actions(
         if own_order
         else sorted(formats, key=lambda value: value != DEFAULT_EXPORT_FORMAT)
     )
+    # Nothing to export: every button is drawn unavailable (export-actions.html),
+    # described by the row's own reason line as well as any other (UI-R-013,
+    # #3427).
+    if empty:
+        describedby = " ".join(filter(None, (describedby, f"{name}-export-empty")))
     return {
         "name": name,
         "label": label or _("Export"),
@@ -307,8 +324,10 @@ def export_actions(
         "tip": " ".join(str(part) for part in (tip, tip_more) if part),
         "zone_choice": zone_choice,
         "zone_value": zone_value,
-        "sync": sync,
+        "sync": sync or empty is not None,
         "reserve": reserve,
+        # None: the row draws no reason line for an empty list.
+        "empty": empty if empty is None else bool(empty),
     }
 
 

@@ -5731,10 +5731,12 @@ A table that fits one page has **no paging controls**
 ([#3147](https://github.com/epiphany40223/parishkit/issues/3147)): where
 every row the table holds under its filters fits the smallest rows-per-page
 choice it offers (25; 5 for the daily table), the line above it says only
-"Showing 1–5 of 5" (or "No rows"), with no page number, no controls and no
-second line below. The shared navigator decides this for every table, from
-the table's whole row count; no page has a setting, a style or a template
-branch of its own for it.
+"Showing 1–5 of 5" (or "No rows"; blank on a review worklist, whose empty
+row says why, as its
+[empty worklist](../review-pipeline/spec.md#review-worklist) says), with no
+page number, no controls and no second line below. The shared navigator
+decides this for every table, from the table's whole row count; no page has
+a setting, a style or a template branch of its own for it.
 
 - The measure is the smallest choice, not the one in use: 30 rows at 50 a
   page keep their controls, so the reader can go back to 25.
@@ -7145,7 +7147,10 @@ row's `download` option) (Administrator, 2026-11-09,
 A format the download cannot
 take right now (Ministry requests' PDF above its row limit) is shown
 unavailable, named by a line below the row that says why; while other campaign work
-holds exports, every button is unavailable with its reason (#563). The
+holds exports, every button is unavailable with its reason (#563); and while a
+review worklist has nothing to export, every button is unavailable and says
+"Nothing to export yet." on the line right under the row
+([empty worklist](../review-pipeline/spec.md#review-worklist), #3427). The
 clicked button shows it is busy, the row's other buttons wait with it, and
 the file downloads in place, with any waiting note or refusal in the row's
 reserved status line ([downloads happen in place](#downloads-happen-in-place)). A row

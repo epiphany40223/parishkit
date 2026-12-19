@@ -1442,7 +1442,11 @@
   // the page, so each table's count is read, named by its navigator when
   // there is more than one ("Member pages: …").
   const squeeze = (text) => (text || "").replace(/\s+/g, " ").trim();
-  const tableCount = (region) => squeeze(region.querySelector(".table-count")?.textContent);
+  // A review worklist's empty table leaves its count line blank, since its
+  // one row says why it is empty (table-navigator.html's empty_said,
+  // UI-R-031, #3427): that row's words are said instead.
+  const tableCount = (region) => squeeze(region.querySelector(".table-count")?.textContent)
+    || squeeze(region.querySelector("[data-table-empty]")?.textContent);
   const describeTable = (fresh, control, owner) => {
     if (owner) {
       // A submit-on-change box says what its state now shows ("Ended
@@ -1774,14 +1778,47 @@
           const box = node.querySelector(`#${CSS.escape(copy.id)}`);
           if (box) box.dataset.applied = copy.dataset.applied;
         });
+        // A field unavailable while its form has nothing to act on
+        // (Additional information's history box while the list is empty,
+        // UI-R-014, #3427) takes the fresh page's availability and reason;
+        // it keeps its element, and so the reader's tick.
+        fresh.querySelectorAll("[data-sync-disabled][id]").forEach((copy) => {
+          const field = node.querySelector(`#${CSS.escape(copy.id)}`);
+          if (!field) return;
+          field.disabled = copy.disabled;
+          const reason = copy.getAttribute("aria-describedby");
+          if (reason) field.setAttribute("aria-describedby", reason);
+          else field.removeAttribute("aria-describedby");
+        });
         return;
       }
       // Charts in it (the Financial stewardship summary, #720) keep their
       // space until the fresh ones are drawn, so nothing below them moves.
       if (window.ParishCharts) window.ParishCharts.hold(node, fresh);
+      const kept = keptFocus(node);
       node.replaceWith(fresh);
       enhanceSwapped(fresh);
+      refocusKept(fresh, kept);
     });
+  };
+  // A synced node replaced while focus is in it (an export row's buttons,
+  // redrawn by every answer, #3427) would drop focus to the page's body,
+  // which a quiet refresh must not do (heldFocus finds only elements in a
+  // region). The focused element is noted by tag, link target, text and
+  // place among its look-alikes, as heldFocus does, and its fresh twin takes
+  // focus, without scrolling. Null when focus is elsewhere.
+  const keptFocus = (node) => {
+    const active = document.activeElement;
+    if (!(active instanceof Element) || !node.contains(active)) return null;
+    if (active === node) return {self: true};
+    const held = {tag: active.tagName, href: active.getAttribute("href"), text: active.textContent};
+    held.index = heldMatches(node, held).indexOf(active);
+    return held;
+  };
+  const refocusKept = (fresh, kept) => {
+    if (!kept || (document.activeElement && document.activeElement !== document.body)) return;
+    const match = kept.self ? fresh : heldMatches(fresh, kept)[kept.index];
+    match?.focus({preventScroll: true});
   };
   // A saving POST that got no answer at all may or may not have reached the
   // server, so it is not sent again; an alert at the top of the form says so

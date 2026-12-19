@@ -408,7 +408,7 @@ def test_additional_information_s_export_pane_requests_its_export(
         secret,
         read(run, secret, "information_queue"),
         "table-filters",
-        "stage=to_handle",
+        "stage=to_review",
     )
     assert code == 0, summary
     code, landed, summary = posted(
@@ -417,8 +417,9 @@ def test_additional_information_s_export_pane_requests_its_export(
     assert code == 0 and landed["page"]["name"] == "report_export", summary
     [export] = ExportRequest.objects.all()
     assert (export.report, export.format) == ("additional_information", "csv")
-    # What the pane posts for To handle: follow-up needed, not done.
-    values = WorklistQuery.parse({"stage": "to_handle"}).export_values("")
+    # What the pane posts for To review, the Stage its one request is in
+    # (an empty view offers no export, #3427).
+    values = WorklistQuery.parse({"stage": "to_review"}).export_values("")
     filters = export.parameters["filters"]
     for name in ("disposition", "needed", "completed"):
         assert filters[name] == values[name], (name, filters)

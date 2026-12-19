@@ -991,6 +991,13 @@ class Worklist:
     testing: bool = False
     # The stream's own line about Testing answers, under that notice.
     testing_template: str | None = None
+    # Whether the export pane's file would hold nothing (#3427), set by a
+    # stream whose file is not simply the table's page of rows: Additional
+    # information's To review and Ignored export both, and Ministry
+    # requests' file is its whole selection. Its pane passes it to
+    # export_actions' ``empty`` (None draws no reason line); the other
+    # streams' panes pass ``table.empty``.
+    export_empty: bool | None = None
 
     max_bulk = MAX_BULK
 
