@@ -1,6 +1,7 @@
 """cosign, every product's (tier L, #3526): its pinned download and
-kept-check, a release's identity and the three calls that verify a
-release's image, given a product's ``Pinned`` and ``Signer``.
+kept-check, a release's identity, the three calls that verify a
+release's image and the one that checks a release asset against its
+bundle, given a product's ``Pinned`` and ``Signer``.
 
 Each runs here with a product that is not Sync (``neutral.EXAMPLE``), so
 a test that passes only on Sync's paths, words or workflow fails. Sync's
@@ -11,6 +12,7 @@ Nothing here starts a program: the guard holds every test to that.
 
 import hashlib
 import re
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -165,3 +167,52 @@ def test_a_directory_at_cosigns_name_refuses_in_the_tools_words():
         f"{EXAMPLE.cosign} is a directory, not cosign: look at what it holds "
         "and remove it yourself, then run the updater again."
     )
+
+
+# cosign's check of a release asset against its bundle (#3526).
+
+ASSET = EXAMPLE.work_dir / "release.json"
+BUNDLE = EXAMPLE.work_dir / "release.json.sigstore.json"
+
+
+def test_an_assets_check_is_the_release_workflows_own():
+    call = cosign.verify_blob_call(PINNED, SIGNER, ASSET, BUNDLE, "1.2.3", 9)
+    assert call.argv == (
+        "/usr/local/lib/parishkit-example/cosign",
+        *("verify-blob-attestation", "--bundle", str(BUNDLE)),
+        *("--type", "https://slsa.dev/provenance/v1"),
+        *("--certificate-identity", WHO),
+        *("--certificate-oidc-issuer", "https://token.actions.githubusercontent.com"),
+        str(ASSET),
+    )
+    home = (("HOME", "/run/parishkit-example-update/home"),)
+    assert (call.limit, call.grace, call.env) == (300, 10.0, home)
+    assert call.quiet and call.program_fd == 9
+
+
+@pytest.mark.parametrize(
+    ("path", "bundle", "version", "fd"),
+    [
+        ("--output=x", BUNDLE, "1.2.3", 9),
+        (ASSET, "release.json.sigstore.json", "1.2.3", 9),
+        (EXAMPLE.work_dir, BUNDLE, "1.2.3", 9),
+        (EXAMPLE.work_dir / "a" / "release.json", BUNDLE, "1.2.3", 9),
+        (ASSET, str(BUNDLE), "1.2.3", 9),
+        (ASSET, EXAMPLE.work_dir / "..", "1.2.3", 9),
+        (ASSET, PurePosixPath(f"{EXAMPLE.work_dir}x") / "b", "1.2.3", 9),
+        # The identity is built from the version, so only a version that
+        # is not a whole one can make it wrong.
+        (ASSET, BUNDLE, "1.2", 9),
+        (ASSET, BUNDLE, "01.2.3", 9),
+        (ASSET, BUNDLE, "1.2.3-rc1", 9),
+        (ASSET, BUNDLE, "1.2.3\n", 9),
+        (ASSET, BUNDLE, "\u0661.2.3", 9),
+        (ASSET, BUNDLE, None, 9),
+        (ASSET, BUNDLE, "1.2.3", None),
+    ],
+)
+def test_an_assets_check_refuses_what_its_flow_should_never_give(
+    path, bundle, version, fd
+):
+    with pytest.raises(ValueError):
+        cosign.verify_blob_call(PINNED, SIGNER, path, bundle, version, fd)

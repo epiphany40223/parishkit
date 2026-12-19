@@ -212,6 +212,9 @@ ALLOWED = {
     "cosign": set(words("import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG")),
     # JSON the tools did not write, read strictly (#3526): pure logic.
     "jsondata": set(),
+    # Which release to install, and its record (#3526): pure logic; it
+    # reads GitHub's publication time of each release.
+    "releases": set(words("datetime.UTC datetime.datetime datetime.datetime.strptime")),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(

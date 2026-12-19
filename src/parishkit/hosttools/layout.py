@@ -4,10 +4,10 @@ product's own.
 The modules of this package, which every product's host tools share
 (``runtime``, ``build``, this one, ``output``, ``supervise``,
 ``syscalls``, ``durable``, ``locks``, ``host``, ``flow``, ``download``,
-``cosign`` and ``jsondata``; #3469, #3216, #3521, #3526), import none of
-a product's modules: a test in ``tests/hosttools/test_imports.py`` fails
-one that does. What every product's tools use alike is here; what is a
-product's own reaches them
+``cosign``, ``jsondata`` and ``releases``; #3469, #3216, #3521, #3526),
+import none of a product's modules: a test in
+``tests/hosttools/test_imports.py`` fails one that does. What every
+product's tools use alike is here; what is a product's own reaches them
 as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)
 and its tools pass in where one is needed. Like ``paths``, these are the
 host's layout, not settings: no environment variable or option moves them

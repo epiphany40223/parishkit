@@ -22,6 +22,9 @@ and SBOM attestations, each for the identity of the workflow's run of the
 release's tag (``Signer.identity``). Each is run quiet, as the workflow's
 ``> /dev/null`` is, with its ``HOME`` under the working directory, and
 through the descriptor of the cosign the run checked, not by its name.
+A release asset, such as its ``release.json``, is checked against its
+build-provenance bundle the same way (``verify_blob_call``), before
+anything in it is read (Verification, step 3).
 
 Pure logic over the run and durable store it is given, so all of it is
 tested against the fake curl and a fake cosign.
@@ -228,6 +231,51 @@ def verify_calls(pinned, signer, image, signed_by, fd):
         )
         for what, command in CHECKS
     ]
+
+
+def verify_blob_call(pinned, signer, path, bundle, version, fd):
+    """cosign's check of an asset of release ``version`` downloaded to
+    ``path`` against its build-provenance ``bundle``, for that release's
+    exact identity (``signer.identity``, built here from the version the
+    caller then reads the asset as, so the two cannot differ), as the
+    release workflow's "Verify as a host will" makes it (HT-R-017,
+    Verification step 3): ``verify-blob-attestation`` of the provenance
+    type, quiet, bounded and run as ``verify_calls``'s are.
+
+    ``path`` and ``bundle`` must each be a file directly in the working
+    directory (``pinned.layout.work_dir``), whose names the tool chose,
+    so cosign never reads one as an option; ``version`` must make a
+    release's identity (``Signer.is_identity``) and ``fd`` a descriptor.
+    Any other is ``ValueError`` (R-REF-14)."""
+    work = pinned.layout.work_dir
+    for given in (path, bundle):
+        # A path of the layout's own kind (a string never is), named by
+        # the tool, directly in the working directory.
+        if not (
+            isinstance(given, type(work))
+            and given.parent == work
+            and given.name not in ("", ".", "..")
+        ):
+            raise ValueError(f"{shown(str(given))} is not in the working directory")
+    signed_by = signer.identity(version) if isinstance(version, str) else None
+    if not signer.is_identity(signed_by):
+        raise ValueError(f"{shown(str(version))} is not a release's version")
+    if not isinstance(fd, int):
+        raise ValueError(f"cosign's descriptor {fd!r} is not a descriptor")
+    return Call(
+        f"cosign verify-blob-attestation of {path}",
+        (
+            str(pinned.path),
+            *("verify-blob-attestation", "--bundle", str(bundle)),
+            *("--type", PROVENANCE, "--certificate-identity", signed_by),
+            *("--certificate-oidc-issuer", OIDC_ISSUER, str(path)),
+        ),
+        VERIFY_LIMIT,
+        GRACE,
+        env=(("HOME", str(pinned.home)),),
+        quiet=True,
+        program_fd=fd,
+    )
 
 
 def hint(failed, missing):
