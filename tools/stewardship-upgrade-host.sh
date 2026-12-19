@@ -1218,7 +1218,7 @@ full_stop() {
     return 1
 }
 limiter_note() {
-    echo "    valkey restarted: expect one \"Login rate limiter state was lost\" alert (limiter_state_lost), which clears by itself about five minutes after web starts"
+    echo "    valkey restarted: expect one \"Sign-in rate limiter state was lost\" alert (limiter_state_lost), which clears by itself about five minutes after web starts"
 }
 
 # The offline phase holds the off-site copy lock (after step 1, below) with

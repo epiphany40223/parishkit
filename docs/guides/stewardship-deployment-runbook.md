@@ -1349,7 +1349,7 @@ only Valkey also shows, in steps 1 and 3:
     valkey runs valkey/valkey:9.2.1@sha256:..., not the release's valkey/valkey:9.2.2@sha256:...
 ==> HH:MM:SS (+Ns) 3. Recreating valkey on its new image (postgres keeps running)
     valkey runs valkey/valkey:9.2.1@sha256:..., not the release's valkey/valkey:9.2.2@sha256:...
-    valkey restarted: expect one "Login rate limiter state was lost" alert (limiter_state_lost), which clears by itself about five minutes after web starts
+    valkey restarted: expect one "Sign-in rate limiter state was lost" alert (limiter_state_lost), which clears by itself about five minutes after web starts
 ```
 
 The fetch happens while the site is up. The recreate adds about ten seconds to
@@ -1362,7 +1362,7 @@ wrong. When PostgreSQL's image moves, step 3 says
 two, and at most five more while cron's one-off containers run.
 
 **The alert.** Recreating Valkey, alone or in a full stop, opens the alert
-"Login rate limiter state was lost" (`limiter_state_lost`): the sign-in limiter
+"Sign-in rate limiter state was lost" (`limiter_state_lost`): the sign-in limiter
 sees a new Valkey. It needs no
 action and clears by itself after five healthy minutes. Look into it only if
 it stays open longer.

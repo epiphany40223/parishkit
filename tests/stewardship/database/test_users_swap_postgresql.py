@@ -773,6 +773,9 @@ ACTIVE_ROLE_READS = (
 # 0254 (#3373) creates nothing: it sets jit=off on the leader definition,
 # which ``before_leader_changes`` and 0070's rerun each replace without it.
 # It only alters the function, so it runs again whole, after 0253.
+# 0255 (#3455) creates nothing: it replaces the operational alert content,
+# which 0248's and 0251's reruns bring back older, so it runs again whole,
+# after 0254.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3240,9 +3243,9 @@ def swap_pending():
             # which replaces 0250's lists and 0235's follow-up guards, 0252
             # (#3327), which replaces 0250's two census checks, 0253
             # (#3369), which replaces 0251's By Ministry reports and the
-            # roster read that 0189's rerun put back, and 0254 (#3373) last,
-            # which turns JIT off again on the leader definition 0070's rerun
-            # put back.
+            # roster read that 0189's rerun put back, 0254 (#3373), which
+            # turns JIT off again on the leader definition 0070's rerun put
+            # back, and 0255 (#3455) last, which replaces 0251's alert content.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3271,6 +3274,7 @@ def swap_pending():
                 ("stewardship_responses", "0045_removed_value_conflict"),
                 ("stewardship_responses", "0046_active_ministry_roles"),
                 ("stewardship_accounts", "0048_leaders_no_jit"),
+                ("stewardship_jobs", "0051_signin_alert_titles"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

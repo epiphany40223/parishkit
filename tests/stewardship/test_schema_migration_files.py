@@ -797,6 +797,9 @@ FROZEN = {
     "0254_leaders_no_jit.sql": (
         "4a3d596b613ea0a301960309d5ad062d86aaaa6b4bd40b0c802ddac291f7a33a"
     ),
+    "0255_signin_alert_titles.sql": (
+        "5f1d873a466f10b74cf374afa01134690f0f5fedef0892288433011ff536f499"
+    ),
 }
 
 
