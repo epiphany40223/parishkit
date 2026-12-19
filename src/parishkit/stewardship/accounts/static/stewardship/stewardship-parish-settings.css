@@ -5,9 +5,10 @@
  * Each page wraps its content after the heading in a page class of its
  * own (.hosted-files-page, .parish-settings-page, .parish-logos-page),
  * whose parts stand a step apart. Their forms are family panels marked
- * .parish-form, whose fields are Django field groups laid out here as
- * family fields: the label, its help line, the box, then the box's
- * reserved error line, so a refusal coming moves nothing (UI-R-011).
+ * .parish-form and .form-fields, whose fields are Django field groups
+ * laid out as family fields by the shared .form-fields: the label, its
+ * help line, the box, then the box's reserved error line, so a refusal
+ * coming moves nothing (UI-R-011).
  * Hosted files keeps its placeholder boxes wide enough to read and its
  * thumbnails' Light and Dark panels at their content's width; Parish logos
  * keeps each current logo's frame its size's width, so logos appearing or
@@ -43,7 +44,6 @@
 .parish-form div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea)) { display: flex; flex-direction: column; }
 .parish-form div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea)) > :is(.field-error-line, .errorlist) { order: 1; }
 .parish-form div > .errorlist { margin: var(--s1) 0 0; }
-.parish-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
 /* The gate's hints under the action row. */
 .parish-form > .panel-body > .help + .help { margin-top: calc(-1 * var(--s3)); }
 

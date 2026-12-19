@@ -145,7 +145,6 @@ FIELDS = "step 5: a converted form page's field group, once per page sheet"
 # choice of one look (#2804 step 5b).
 LEVEL_LABELS = "step 5: a plain label as tall as a label row, two groups only"
 TIP_ROW = 'step 5: a label row\'s "i" drawn as flex, three groups only'
-OWN_LABEL_ROWS = "step 5: its label rows differ, so its form waits for .form-fields"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
@@ -164,22 +163,13 @@ SHARED_COPIES = {
     "stewardship-content.css": {
         ".content-page .content-form .errorlist": FIELDS,
     },
-    # Integrations draws its form's field groups' error lines, help lines
-    # and label rows itself; the label rows match the shared ones but miss
-    # the refresh schedule's nested "Full refresh times" row, so all wait
-    # for its form to take .form-fields (#2804).
+    # Integrations moves its form's field groups' error lines itself.
     "stewardship-integrations.css": {
-        "#integration-form .helptext": OWN_LABEL_ROWS,
         "#integration-form > div > .errorlist": FIELDS,
-        "#integration-form > div > .label-row": OWN_LABEL_ROWS,
-        "#integration-form > div > .label-row > label": OWN_LABEL_ROWS,
         "#integration-form > div > :is(.field-error-line, .errorlist)": FIELDS,
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
-    },
-    "stewardship-parish-settings.css": {
-        ".parish-form .helptext": OWN_LABEL_ROWS,
     },
     "stewardship-reports.css": {
         ".status-badge": STATUS_BADGE,
@@ -244,9 +234,6 @@ PAGE_SHEET_REPEATS = {
     ("stewardship-content.css", "stewardship-schedules.css"): {
         ".panel-body > p:not(.help)": SPACING,
         "[data-in-place-region] > * + :not(dialog)": SPACING,
-    },
-    ("stewardship-integrations.css", "stewardship-parish-settings.css"): {
-        ".helptext": OWN_LABEL_ROWS,
     },
     # The reserved error line moved under the box in a form's field groups
     # (#2804, as above).

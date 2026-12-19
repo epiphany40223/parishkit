@@ -3,15 +3,15 @@
  * converted Admin base, in the family look (#3074, A8 of #2420; slice 5).
  *
  * Integrations and an integration's settings wrap their content after the
- * heading in .integration-page, Change status in .change-page. The
- * status lines are family notices; the settings form and the removal are
- * panels without a header, whose fields are Django field groups laid out
- * here as family fields: the label, its help line, the box, then the box's
- * reserved error line. ParishSoft's refresh schedule editor and its
- * outlook, which only this page draws, keep their markup and are laid out
- * here from family tokens; refresh-schedule-v1.js keeps the page steady by
- * the heights of the parts it redraws (#736), so those parts hold their
- * children's margins. The shared partials (the review dialog and its
+ * heading in .integration-page, Change status in .change-page. The status
+ * lines are family notices; the settings form and the removal are panels
+ * without a header, whose fields are Django field groups laid out as family
+ * fields by the shared .form-fields: the label, its help line, the box,
+ * then the box's reserved error line. ParishSoft's refresh schedule editor
+ * and its outlook, which only this page draws, keep their markup and are
+ * laid out here from family tokens; refresh-schedule-v1.js keeps the page
+ * steady by the heights of the parts it redraws (#736), so those parts hold
+ * their children's margins. The shared partials (the review dialog and its
  * outcome line, a change's status panel, the full refresh's status, the
  * Basic and Advanced switch, the toggletip, a secret field's Show, the
  * schedule's day list and the disclosures' chevron) are
@@ -60,9 +60,6 @@
 #integration-form > div:has(> :is(.field-error-line, .errorlist) + :is(input, select, textarea, .secret-field)) { display: flex; flex-direction: column; }
 #integration-form > div > :is(.field-error-line, .errorlist) { order: 1; }
 #integration-form > div > .errorlist { margin: var(--s1) 0 0; }
-#integration-form .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
-#integration-form > div > .label-row { margin: 0 0 var(--s1); }
-#integration-form > div > .label-row > label { margin: 0; }
 /* The key's reason, and Test access's, beside the buttons, wrap whole. */
 #integration-form .actions > .help { flex: 1 1 16rem; }
 /* The removal panel: its sentence over its button. */

@@ -714,15 +714,17 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 .form-footer { flex-direction: column; align-items: flex-end; gap: var(--s2); text-align: end; }
 .form-footer :is(p, .help) { max-width: none; margin: 0; }
 .form-footer > p:first-child { display: flex; flex-wrap: wrap; flex-direction: row-reverse; align-items: baseline; gap: var(--s2) var(--s3); }
-/* A converted form's Django field groups (.form-fields: Campaign settings
-   and Create the campaign's form, the page and email editor's form, and
-   the Share options, Campaign images, No-reminders WorkGroup, schedule and
-   Setup pages): the help line under the label, and a label with its "i"
+/* A converted form's Django field groups, one look on every form page
+   (.form-fields: Campaign settings and Create the campaign's form, the page
+   and email editor's form, the Share options, Campaign images,
+   No-reminders WorkGroup, schedule and Setup pages, Parish settings,
+   Parish logos and Hosted files' .parish-form, and Integrations' form;
+   #2804, Administrator decision 2026-12-18). Scoped, as the report editor
+   and Ministry follow-up still draw their fields their own way, and the
+   filter bars theirs.
+   The help line sits under the label, and a label with its "i"
    (.label-row, field-tip.html) a step above its box, the label taking no
-   room of its own inside the row. Scoped, as other forms still draw their
-   help lines and label rows differently: Parish settings, Parish logos and
-   Hosted files (.parish-form), Integrations, the report editor and
-   Ministry follow-up (#2804). */
+   room of its own inside the row. */
 .form-fields .helptext { margin: 0 0 var(--s2); color: var(--text-muted); font-size: var(--text-sm); }
 .form-fields .label-row { margin: 0 0 var(--s1); }
 .form-fields .label-row > label { margin: 0; }
