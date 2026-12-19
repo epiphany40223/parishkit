@@ -324,7 +324,7 @@ jobs:
       # (#2844).
       - name: Retain the database test selection
         if: ${{ steps.select.outputs.database_selection == 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection.json
@@ -340,7 +340,7 @@ jobs:
         if: ${{ steps.select.outputs.database_shadow != '' }}
         # A report nothing applies must never stop the run.
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow/
@@ -470,7 +470,7 @@ jobs:
       # #3334).
       - name: Retain this job's baseline split
         if: ${{ needs.decide.outputs.postgresql != 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-baseline-split-validate
           path: ${{ runner.temp }}/baseline-split.json
@@ -874,7 +874,7 @@ jobs:
       # outside the container.
       - name: Retain the host tests' log and results
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sync-process
           path: |
@@ -1062,7 +1062,7 @@ jobs:
       # the same inside and outside the container.
       - name: Retain the shard's results
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # The job's index: a shard's "/" is not allowed in a name.
           name: sync-browser-${{ matrix.run.engine }}-${{ strategy.job-index }}
@@ -1686,7 +1686,7 @@ jobs:
       # without a rerun (#2355).
       - name: Retain the browser progress log
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-progress-${{ env.BROWSER_ARTIFACT }}
           path: ${{ runner.temp }}/browser-progress/
@@ -1882,7 +1882,7 @@ jobs:
       # new gate; overwrite lets a carrier that runs again replace its own.
       - name: Retain this carrier's baseline split
         if: ${{ matrix.job <= 2 }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-baseline-split-${{ matrix.job }}
           path: ${{ runner.temp }}/stewardship-partitions/partition-${{ matrix.job }}/baseline-split.json
@@ -1914,7 +1914,7 @@ jobs:
       # Selected partitions carry no coverage, so they are not kept.
       - name: Retain successful partition evidence
         if: ${{ inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-coverage-${{ matrix.job }}
           path: ${{ runner.temp }}/stewardship-partitions/
@@ -2099,7 +2099,7 @@ jobs:
         run: python -m parishkit.stewardship.quality_ci combine --count 35 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-coverage-combined
           path: ${{ runner.temp }}/stewardship-coverage.json
@@ -2108,7 +2108,7 @@ jobs:
       # Later "affected" dispatches select database tests from this map.
       - name: Retain the database test map
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-test-map
           path: ${{ runner.temp }}/stewardship-test-map.json

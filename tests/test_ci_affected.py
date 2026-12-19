@@ -1723,7 +1723,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
         names.index("Sync host tests, process tests included") + 1
     )
     assert keep["if"] == "${{ always() }}"
-    assert keep["uses"] == "actions/upload-artifact@v4"
+    assert keep["uses"].startswith("actions/upload-artifact@")
     kept = set(keep["with"]["path"].split())
     assert kept == {
         "test-results/sync-process.log",
