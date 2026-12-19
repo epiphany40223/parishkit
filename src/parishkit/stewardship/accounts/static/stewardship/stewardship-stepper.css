@@ -82,10 +82,7 @@
 /* A collapsed disclosure on a narrow screen, always open from 64rem (#1404):
    stepper-steps.html draws both copies and exactly one shows, so the switch
    needs no script and moves nothing after the page loads. */
-.setup-stepper-list > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 44px; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; cursor: pointer; list-style: none; }
-.setup-stepper-list > summary::-webkit-details-marker { display: none; }
-.setup-stepper-list > summary::before { content: ""; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.setup-stepper-list[open] > summary::before { transform: rotate(45deg); }
+.setup-stepper-list > summary { min-height: 44px; }
 .setup-stepper-list[open], .setup-stepper-wide { padding-bottom: var(--s2); }
 .setup-stepper-wide { display: none; }
 @media (min-width: 64rem) {

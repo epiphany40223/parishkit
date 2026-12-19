@@ -327,7 +327,8 @@ def test_stepper_marks_current_step_with_text_not_color_alone():
     # the reader left it across an in-place swap, #519); the step bar is a
     # list of links.
     details = (
-        '<details class="setup-stepper-list" id="setup-stepper-list" data-keep-open'
+        '<details class="disclosure setup-stepper-list" id="setup-stepper-list"'
+        " data-keep-open"
     )
     assert details + ">" in html
     assert '<ol class="setup-track" aria-label="Setup steps">' in html

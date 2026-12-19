@@ -562,18 +562,17 @@ td > .live-changed:not([hidden]) + br { display: none; }
 [data-keep-height] > .visually-hidden:first-child + * { margin-top: 0; }
 [data-keep-height] > :last-child { margin-bottom: 0; }
 
-/* ---- Disclosures: Show unchanged, a chart's Exact values, the Backup
-   encryption key page's steps and cautions, System logs' Filter by
-   identifier, Off-site backups' Google steps and the refresh schedule's Edit
-   as text (#3074) --------------------------------------------------------- */
+/* ---- Disclosures (<details class="disclosure">) -------------------------- */
 
-/* Home's All three parts (#3028) is a button disclosure (aria-expanded)
-   with the same chevron; stewardship-overview.css draws the rest. */
-
-details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary, details.integration-disclosure > summary, details.schedule-text > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::-webkit-details-marker { display: none; }
-:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
+/* Every Admin disclosure with the family's chevron, which turns when open
+   (#2804): a page's sheet sets only what its own summary's words need,
+   never the chevron (test_converted_sheet_rules.py). Home's All three
+   parts (#3028) is a button disclosure (aria-expanded) with the same
+   chevron; stewardship-overview.css draws the rest. */
+.disclosure > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.disclosure[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 details.hub-unchanged { margin: var(--s3) 0; }
 
 /* ---- Charts (components/chart.html; chart-v1.css draws the figure) ------ */

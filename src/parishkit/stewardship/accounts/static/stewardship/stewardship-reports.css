@@ -90,12 +90,7 @@
 
 /* stewardship-parts.css draws the summary, the notes, the tooltip and
    Exact values' disclosure; this sheet keeps Exact values' table as the
-   Reports pages have it. The data notes open like Exact values: a
-   chevron, not the browser's own marker. */
-details.comparison-notes > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; list-style: none; cursor: pointer; }
-details.comparison-notes > summary::-webkit-details-marker { display: none; }
-details.comparison-notes > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
+   Reports pages have it. */
 .chart-table .table-scroll { overflow-x: auto; margin-top: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 
 /* The classic tables chart.html draws: the family's table look. Only the
@@ -115,10 +110,7 @@ details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
    line of its own only when the line has no room for it, as with larger
    text on a phone (#3135). */
 .filter-panel { margin: var(--s4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-details.filter-panel > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: var(--control-h); margin: 0; padding: var(--s2) var(--s4); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-details.filter-panel > summary::-webkit-details-marker { display: none; }
-details.filter-panel > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-details.filter-panel[open] > summary::before { transform: rotate(45deg); }
+details.filter-panel > summary { display: flex; flex-wrap: wrap; min-height: var(--control-h); padding: var(--s2) var(--s4); color: inherit; }
 #table-filters-applied { color: var(--text-muted); font-weight: 500; }
 .filter-panel > form { margin: 0; padding: var(--s3) var(--s4) var(--s4); border-top: 1px solid var(--border); }
 
@@ -226,7 +218,7 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 .export-pane { margin: var(--s4) 0 0; }
 .export-pane > form > .export-status { margin: var(--s2) 0 0; }
 .export-pane > .notice { margin-bottom: var(--s2); }
-details.comparison-notes > summary { font-size: var(--text-lg); font-weight: 600; }
+details.comparison-notes > summary { color: inherit; font-size: var(--text-lg); }
 details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
 /* A list of labels beside their values (the data notes, and a Family's
    Timeline summary below, which a user's Timeline draws too in its
@@ -281,10 +273,7 @@ p.notice { max-width: none; }
    list's width, so opening it never collapses a value or reflows the row's
    other columns much. */
 .contact-details { min-width: 16rem; }
-.contact-details > details > summary { display: inline-flex; align-items: center; gap: var(--s2); color: var(--accent-text); font-weight: 600; white-space: nowrap; list-style: none; cursor: pointer; }
-.contact-details > details > summary::-webkit-details-marker { display: none; }
-.contact-details > details > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.contact-details > details[open] > summary::before { transform: rotate(45deg); }
+.contact-details > details > summary { white-space: nowrap; }
 .contact-details dl { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .contact-details dt { color: var(--text-muted); font-weight: 600; }
 .contact-details dd { margin: 0 0 var(--s2); }

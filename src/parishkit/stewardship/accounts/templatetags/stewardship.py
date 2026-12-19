@@ -735,7 +735,7 @@ class FilterPanelNode(template.Node):
         else:
             label = _("none applied")
         return format_html(
-            '<details class="filter-panel" data-filter-panel{}>'
+            '<details class="disclosure filter-panel" data-filter-panel{}>'
             '<summary>{}: <span id="table-filters-applied" data-table-sync>{}</span>'
             "</summary>{}</details>",
             mark_safe(" open")

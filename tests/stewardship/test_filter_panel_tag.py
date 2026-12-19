@@ -30,6 +30,9 @@ TEMPLATES = (
     / "src/parishkit/stewardship/accounts/templates/stewardship"
 )
 
+# The panel's opening tag, up to its " open" or its end.
+PANEL = '<details class="disclosure filter-panel" data-filter-panel'
+
 
 def render(source, **context):
     """Render a template that loads the stewardship tag library."""
@@ -91,7 +94,7 @@ def test_panel_starts_closed_with_nothing_applied():
         note="<b>x</b>",
     )
     assert html == (
-        '<details class="filter-panel" data-filter-panel><summary>Filters: '
+        '<details class="disclosure filter-panel" data-filter-panel><summary>Filters: '
         '<span id="table-filters-applied" data-table-sync>none applied</span>'
         "</summary><p>&lt;b&gt;x&lt;/b&gt;</p></details>"
     )
@@ -104,7 +107,7 @@ def test_panel_opens_and_counts_applied_filters_and_extra_choices():
         query=Query(search="Smith"),
         extra=True,
     )
-    assert html.startswith('<details class="filter-panel" data-filter-panel open>')
+    assert html.startswith(PANEL + " open>")
     assert ">2 applied</span>" in html
     assert ">1 applied</span>" in render(
         "{% filterpanel query extra %}x{% endfilterpanel %}", query=Query(), extra=True
@@ -145,12 +148,12 @@ def test_open_word_opens_the_panel_by_default_only_when_given():
         query=DirectoryQuery(),
         mailing=False,
     )
-    assert opened.startswith('<details class="filter-panel" data-filter-panel open>')
+    assert opened.startswith(PANEL + " open>")
     assert "none applied" in opened
     closed = render(
         "{% filterpanel query %}x{% endfilterpanel %}", query=DirectoryQuery()
     )
-    assert closed.startswith('<details class="filter-panel" data-filter-panel><')
+    assert closed.startswith(PANEL + "><")
 
 
 # Django comments, tags and variables, removed before the panel's markup is

@@ -25,7 +25,7 @@ Include with:
   list_id, list_summary: the disclosure's id and its summary text.
   list_open: open the list (the setup overview page).
 {% endcomment %}<ol class="setup-track" aria-label="{{ track_label }}">{% for step in wizard.steps %}{% if step.current %}{% blocktranslate trimmed asvar tip with number=step.number total=wizard.total label=step.label status=step.status %}Step {{ number }} of {{ total }}: {{ label }}. Current step. {{ status }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed asvar tip with number=step.number total=wizard.total label=step.label status=step.status %}Step {{ number }} of {{ total }}: {{ label }}. {{ status }}{% endblocktranslate %}{% endif %}<li><a {% if step.url %}href="{{ step.url }}"{% else %}role="link" aria-disabled="true" tabindex="0" data-step-unavailable{% endif %} class="setup-track-{{ step.state }}{% if step.current %} setup-track-current{% endif %} setup-tip-{% step_tip_side step.number wizard.total %}"{% if step.current %} aria-current="step"{% endif %} data-tip="{{ tip }}"><span class="setup-sr-only">{{ tip }}</span></a></li>{% endfor %}</ol>
-<details class="setup-stepper-list" id="{{ list_id }}" data-keep-open{% if list_open %} open{% endif %}>
+<details class="disclosure setup-stepper-list" id="{{ list_id }}" data-keep-open{% if list_open %} open{% endif %}>
 <summary>{{ list_summary }}</summary>
 {% include 'stewardship/stepper-step-list.html' %}
 </details>

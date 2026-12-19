@@ -45,10 +45,6 @@
 .go-live-page dt { color: var(--text-muted); }
 .go-live-page dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 500; text-align: end; }
 /* The disclosures holding the full counts, folded until wanted. */
-.go-live-page .go-live-counts > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-.go-live-page .go-live-counts > summary::-webkit-details-marker { display: none; }
-.go-live-page .go-live-counts > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.go-live-page .go-live-counts[open] > summary::before { transform: rotate(45deg); }
 .go-live-page .go-live-counts > * + * { margin-top: var(--s3); }
 .go-live-page .go-live-counts section + section { margin-top: var(--s4); }
 

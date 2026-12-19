@@ -84,7 +84,7 @@
 <form method="post" action="{{ page_url }}#backup-key-current" id="backup-key-opened" class="inline-action" data-in-place="backup-key-opened" data-in-place-spoken>{% csrf_token %}<input type="hidden" name="action" value="opened"><input type="hidden" name="backup" value="{{ unconfirmed.0 }}">{% button type="submit" variant="secondary" %}{% translate "I opened the newest backup with the kept private key" %}{% endbutton %}</form>{% endif %}
 <p id="backup-key-opened-status"{% if opened or opened_stale %} tabindex="-1" data-in-place-focus{% endif %}>{% if opened %}{% blocktranslate %}Recorded: the newest backup, sealed to key {{ opened }}, opens with the kept private key. The key change alert ends at the next check.{% endblocktranslate %}{% elif opened_stale %}{% translate "Nothing was recorded: the newest backup or its key change has changed since this page was drawn. Check the key in use again." %}{% endif %}</p>
 </div></section></div>
-<details class="panel backup-key-disclosure"><summary>{% translate "Before you replace the key" %}</summary>
+<details class="panel disclosure backup-key-disclosure"><summary>{% translate "Before you replace the key" %}</summary>
 <ul>
 <li>{% translate "Backups already made stay encrypted with the old key. Keep the old private key, and every copy of it, until all of those backups have been deleted by retention (about a year: 30 daily and 12 monthly backups are kept)." %}</li>
 <li>{% translate "If a private key is lost, every backup made with it can never be opened. Keep each private key in two safe places off this server." %}</li>
@@ -120,7 +120,7 @@
 <p>{% translate "If it prints an error before the code, the usual causes are: challenge.txt is not in the key folder, or holds more than the challenge; the terminal is not in the new key folder; or the passphrase was wrong." %}</p>
 <p>{% translate "To try again, go to the key folder in the terminal, copy the challenge and save it again, then run the command again." %}</p></li>
 </ol>
-<details class="backup-key-disclosure backup-key-file-route" data-computer-only="mac windows" hidden><summary>{% translate "If the command above does not work" %}</summary>
+<details class="disclosure backup-key-disclosure backup-key-file-route" data-computer-only="mac windows" hidden><summary>{% translate "If the command above does not work" %}</summary>
 <ol>
 <li><p>{% translate "Copy the challenge (copy only) with its Copy challenge button." %}</p>
 {% include "stewardship/components/copy-command.html" with command=challenge_file %}</li>
@@ -144,7 +144,7 @@
 <section class="panel" aria-labelledby="replace-key">
 <div class="panel-header"><h2 id="replace-key">{% translate "Replace the key" %}</h2></div><div class="panel-body">
 <p>{% translate "Make the new key pair on your own computer, never on this server: open Make a new key pair on your own computer, below, for the steps. Then paste its public key here." %}</p>
-<details class="backup-key-disclosure backup-key-make"><summary>{% translate "Make a new key pair on your own computer" %}</summary>
+<details class="disclosure backup-key-disclosure backup-key-make"><summary>{% translate "Make a new key pair on your own computer" %}</summary>
 {% include "stewardship/components/key-computer.html" %}
 <ol class="backup-key-steps">
 <li><p>{% translate "On your own computer (not this server), open a terminal: Terminal on a Mac; on Windows, Git Bash, which comes with Git for Windows (install it first from git-scm.com if this computer does not have it)." %}</p>

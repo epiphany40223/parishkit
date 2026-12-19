@@ -136,7 +136,7 @@ whole.{% endcomment %}
 </div>
 {# Attempts and Admin evidence share one page window: Previous and Next page refresh both regions in place (ui-v1.js, a[data-in-place], #519), whichever pager is used. The outcome panel above and the note form below are regions of their own that paging never replaces (data-in-place-own), so typed notes are kept. Once the email is settled (delivered or cancelled) the history waits in a closed disclosure, which stays open across paging once opened (data-keep-open). #}
 <div id="delivery-history" data-in-place-region>
-{% if outcome == "delivered" or outcome == "cancelled" %}<details id="attempt-history-disclosure" data-keep-open><summary id="attempt-history-heading">{% translate "Attempt history" %}</summary>{% else %}<h2 id="attempt-history-heading">{% translate "Attempt history" %}</h2>{% endif %}
+{% if outcome == "delivered" or outcome == "cancelled" %}<details id="attempt-history-disclosure" class="disclosure" data-keep-open><summary id="attempt-history-heading">{% translate "Attempt history" %}</summary>{% else %}<h2 id="attempt-history-heading">{% translate "Attempt history" %}</h2>{% endif %}
 {# One table, one short row per recorded change, newest first; When leads, as in every log table, heads each row and uses the dense tables' compact date (#934, Admin tables' column order). The heading above names it on screen, so its caption is only for screen readers. #}
 {% if events %}<div class="table-scroll" tabindex="0" role="region" aria-labelledby="attempt-history-heading"><table class="data-table whole-words"><caption class="visually-hidden">{% translate "Attempt history" %}</caption>
 <thead><tr><th scope="col">{% translate "When" %}</th><th scope="col" class="numeric">{% translate "Attempt" %}</th><th scope="col">{% translate "What happened" %}</th><th scope="col">{% translate "State" %}</th></tr></thead>
@@ -166,7 +166,7 @@ page, so nothing appears on a choice, and it sits after the button: a
 report that leaves the Family no address removes it, and that must not move
 the button.{% endcomment %}
 {% if bounce %}<section id="bounce-report" aria-labelledby="bounce-heading" data-in-place-region>
-<details id="bounce-disclosure" data-keep-open><summary id="bounce-heading">{% translate "Did this email bounce?" %}</summary>
+<details id="bounce-disclosure" class="disclosure" data-keep-open><summary id="bounce-heading">{% translate "Did this email bounce?" %}</summary>
 {% if bounce.unavailable %}<div class="panel"><div class="panel-body"><p class="mail-reason" id="bounce-unavailable">{{ bounce.unavailable }}</p>
 <p>{% button type="button" aria-disabled=True aria-describedby="bounce-unavailable" %}{% translate "Report bounce" %}{% endbutton %}</p></div></div>
 {% else %}<form method="post" action="{% url 'admin:delivery_bounce_report' delivery.id %}#bounce-report" class="panel" data-in-place="bounce-report" data-in-place-only data-in-place-message="{% translate 'Bounce reported.' %}" data-require-complete>
@@ -188,7 +188,7 @@ the button.{% endcomment %}
 </section>{% endif %}
 {# The note, while it is offered and no answer above offers it (a delivered, still-sending or cancelled email), waits closed (#1015, #1563): a note changes nothing about the email. Its summary is the form's heading. The region is always drawn, so an answer applied above can add or remove the form; it is its own (data-in-place-own), so paging keeps a note being typed, and the disclosure keeps open (data-keep-open). #}
 <div id="delivery-note" data-in-place-region data-in-place-own>
-{% if note_command %}<details id="delivery-note-disclosure" data-keep-open><summary>{% translate "Add a note to this email's history" %}</summary>
+{% if note_command %}<details id="delivery-note-disclosure" class="disclosure" data-keep-open><summary>{% translate "Add a note to this email's history" %}</summary>
 <form method="post" action="{% url 'admin:delivery_resolve' delivery.id %}#delivery-evidence" data-require-complete data-in-place="delivery-note-form" data-in-place-only="delivery-state delivery-history delivery-resolve delivery-note bounce-report delivery-evidence" data-in-place-message="{% translate 'Note saved.' %}">
   {% csrf_token %}
   <input type="hidden" name="command_id" value="{{ note_command }}">

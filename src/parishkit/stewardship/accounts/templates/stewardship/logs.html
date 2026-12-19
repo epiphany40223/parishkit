@@ -29,7 +29,7 @@
 </div>
 {% translate "From and Through are days in this computer's time zone:" as zone_note %}{% include "stewardship/components/zone-note.html" with note_text=zone_note note_id="log-zone-help" %}
 {% comment %}The gate's hint keeps its lines reserved while empty (data-complete-hint="reserve"; how many, stewardship-logs.css says), so it showing or going never moves the table below (no layout shift, #953). The server's refusal of a filter (#1332) is shown in the same row, over the hint, which it hides while shown (stewardship-parts.css); only then is the row sized to that message (filter_sizes), so clearing it moves nothing.{% endcomment %}<div class="hint-row-messages"><p class="help" id="log-filter-hint" data-complete-hint="reserve"></p>{% filter_line filter_error "log-filters" filter_sizes %}</div>
-<details id="log-identifier-filters" class="log-more-filters"{% if query.private %} open{% endif %}><summary>{% translate "Filter by identifier" %}</summary>
+<details id="log-identifier-filters" class="disclosure log-more-filters"{% if query.private %} open{% endif %}><summary>{% translate "Filter by identifier" %}</summary>
 <p class="help">{% translate "Usually easier: select an entry's icon in the Related column below. To filter by hand, copy an identifier from a download of these entries." %}</p>
 <div class="filter-bar log-identifiers">
 <div data-missing-hint="{% translate 'Paste a whole identifier from a download of these entries, or clear it.' %}"><label for="log-actor">{% translate "Actor identifier" %}</label><input id="log-actor" name="actor" maxlength="36" pattern="[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" value="{{ query.actor }}" autocomplete="off" spellcheck="false"{% filter_mark filter_error "actor" %}></div>

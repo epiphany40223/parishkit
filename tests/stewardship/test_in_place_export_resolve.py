@@ -118,7 +118,8 @@ def test_delivery_resolutions_survive_paging():
     for region in ("delivery-resolve", "delivery-note"):
         tag = re.search(rf'<div id="{region}"[^>]*>', text).group(0)
         assert "data-in-place-region" in tag and "data-in-place-own" in tag
-    assert '<details id="delivery-note-disclosure" data-keep-open>' in text
+    note = '<details id="delivery-note-disclosure" class="disclosure" data-keep-open>'
+    assert note in text
     # Every resolution form posts from one of the two regions.
     assert text.count("admin:delivery_resolve") == 1
     # Seven answers of the unknown, failed and still-sending questions, the

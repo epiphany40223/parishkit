@@ -339,8 +339,8 @@ def test_the_steps_give_the_fixed_commands_with_copy_buttons():
     it; the steps start closed."""
     html = backup_key_page(today="2026-12-03")
     assert re.search(
-        r'<details class="backup-key-disclosure backup-key-make"><summary>Make a '
-        r"new key pair on your own computer</summary>",
+        r'<details class="disclosure backup-key-disclosure backup-key-make">'
+        r"<summary>Make a new key pair on your own computer</summary>",
         html,
     )
     assert not re.search(r"<details[^>]*backup-key-make[^>]* open", html)
@@ -426,7 +426,7 @@ def test_the_passphrase_choice_is_one_step():
     closed disclosure (finding 7)."""
     html = backup_key_page(today="2026-12-03")
     steps = re.search(
-        r'<details class="backup-key-disclosure backup-key-make">.*?'
+        r'<details class="disclosure backup-key-disclosure backup-key-make">.*?'
         r'<ol class="backup-key-steps">(.*?)</ol>',
         html,
         re.S,
@@ -614,7 +614,7 @@ def test_the_challenge_step_orders_its_commands_and_challenge():
         < text.index("If the command above does not work")
     )
     assert (
-        '<details class="backup-key-disclosure backup-key-file-route"'
+        '<details class="disclosure backup-key-disclosure backup-key-file-route"'
         ' data-computer-only="mac windows" hidden>'
         "<summary>If the command above does not work</summary>"
     ) in html

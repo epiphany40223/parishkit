@@ -294,7 +294,7 @@ def test_a_secret_fields_show_keeps_its_place(page, component_origin, width):
 # The space under each disclosure's summary, every disclosure opened.
 SUMMARY_GAPS = """() => Object.fromEntries(
   [...document.querySelectorAll(
-    '.integration-page :is(.integration-disclosure, .schedule-text)')].map((part) => {
+    '.integration-page .disclosure')].map((part) => {
     part.open = true;
     const summary = part.querySelector(':scope > summary');
     const below = summary.nextElementSibling.getBoundingClientRect().top;

@@ -288,8 +288,8 @@ def test_filters_refused_at_their_field(auth_service, google):
         assert 'name="debug" value="yes" checked' in body
         assert body.count('value="lag"') == 1 and body.count(actor) == 1
         assert (
-            '<details id="log-identifier-filters" class="log-more-filters" open>'
-            in (body)
+            '<details id="log-identifier-filters"'
+            ' class="disclosure log-more-filters" open>' in (body)
         )
         # The entries are the default kinds, in the sort sent; the table's
         # forms, the link and the export carry no refused value.

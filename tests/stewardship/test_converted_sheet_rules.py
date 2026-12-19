@@ -126,7 +126,6 @@ NARROWER_OVERRIDES = {
 # A copy kept on purpose, for good, has a reason that starts "keep:" and
 # says why instead.
 REASON = re.compile(r"(?:step [2-7]|keep): \S")
-CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 # Compare on day's field row (a day box and its button) and the table
 # navigator's form share a plain wrapping flex row's five declarations, not
 # one component: neither should follow the other's changes.
@@ -209,27 +208,11 @@ PAGE_SHEET_REPEATS = {
 # Page rules whose declarations are another rule's under another selector
 # (see declaration_copies()). Rule key -> reason, per sheet.
 DECLARATION_COPIES = {
-    "stewardship-go-live.css": {
-        ".go-live-page .go-live-counts > summary": CHEVRON,
-        ".go-live-page .go-live-counts > summary::before": CHEVRON,
-    },
-    "stewardship-mail.css": {
-        ".mail-page details:is([data-keep-open], .copy-email) > summary::before": (
-            CHEVRON
-        ),
-    },
     "stewardship-overview.css": {
         ".link-card > a:first-child, .link-card-off": LINK_CARDS,
     },
     "stewardship-reports.css": {
         ".compare-day-row": CONTROL_ROW,
-        ".contact-details > details > summary::before": CHEVRON,
-        "details.comparison-notes > summary::before": CHEVRON,
-        "details.filter-panel > summary::before": CHEVRON,
-    },
-    "stewardship-review.css": {
-        "details.by-ministry > summary": CHEVRON,
-        "details.by-ministry > summary::before": CHEVRON,
     },
 }
 
@@ -1017,6 +1000,43 @@ def test_no_page_rule_repeats_a_small_shared_component():
     found = small_component_copies(SHARED, {"a.css": f".campaign-save {{ {body} }}"})
     assert found == [("a.css", ".campaign-save")]
     assert small_component_copies(SHARED, {"a.css": ".x { text-align: end }"}) == []
+
+
+def chevrons(sheets):
+    """The page sheets' rules that draw a disclosure's chevron, as (sheet,
+    key) pairs: one that hides the browser's own marker, or that turns a
+    ::before or ::after by 45 degrees either way. Both are only ever the
+    chevron's, so a copy is found in part. (A marker drawn another way, as
+    a character or an image, is not found.)"""
+    return sorted(
+        (sheet, key)
+        for sheet, css in sheets.items()
+        for key, declarations in rules(css)
+        if key.endswith("::-webkit-details-marker")
+        or key.endswith(("::before", "::after"))
+        and any(
+            "45deg" in dict(declarations).get(name, "")
+            for name in ("transform", "rotate")
+        )
+    )
+
+
+def test_only_the_shared_sheet_draws_a_disclosures_chevron():
+    """A page's disclosure has the class "disclosure", whose chevron the
+    shared sheet draws; seven page rules each drew it again (#2804 step 7)."""
+    assert chevrons(PAGE_CSS) == []
+    assert len(chevrons({PARTS: SHARED})) == 5
+    # Mutation check: any one of the old copy's three rules put back, or one
+    # drawn after the words with the property of its own.
+    for copy in (
+        "details.by-ministry > summary::-webkit-details-marker { display: none }",
+        ".x > summary::before { width: .4rem; transform: rotate(-45deg) }",
+        ".x[open] > summary::before { transform: rotate(45deg) }",
+        ".x > summary::after { rotate: -45deg }",
+    ):
+        assert len(chevrons({**PAGE_CSS, "stewardship-new.css": copy})) == 1
+    # The help tips' own turned arrows and a rule for the words are none.
+    assert chevrons({"a.css": ".x > summary { font-size: inherit }"}) == []
 
 
 def _is_fieldset(selector):

@@ -136,7 +136,7 @@ def test_page_shows_one_summary_then_the_chart_and_export():
     # (The daily chart's tooltips name "Families that have responded".)
     for gone in ("Families with eligible email", "Families that have responded"):
         assert gone not in summary
-    assert 'class="chart-table"' not in page
+    assert "chart-table" not in page
     assert page.count("<table") == 1 and "exact daily values" in page
     # No inline script or style.
     assert not re.search(r"<script(?![^>]*\bsrc=)(?![^>]*application/json)", page)
