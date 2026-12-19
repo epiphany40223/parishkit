@@ -370,6 +370,29 @@ def test_a_state_has_one_icon_wherever_it_is_drawn(blocked, icon):
     assert tones in classes and icons in rest
 
 
+@pytest.mark.parametrize(
+    "verified, outcome, tone, icon",
+    [(True, "passed", "success", "ok"), (False, "failed", "danger", "error")],
+)
+def test_the_address_checks_result_stands_above_the_actions(
+    verified, outcome, tone, icon
+):
+    """The result has its own icon, before the action row, and the outcome
+    not shown is an invisible copy that keeps its room (UI-R-011)."""
+    body = drawn("passed" if verified else "unchecked", verified=verified)
+    before, after = body.split("data-go-live-actions")[:2]
+    assert f'data-go-live-check-result="{outcome}"' in before
+    assert "go-live-check-result" not in after
+    result = before.split(f'data-go-live-check-result="{outcome}"')[1]
+    (shown,) = [
+        part.split("</div>")[0]
+        for part in result.split('<div class="notice ')[1:]
+        if "reserve-ghost" not in part.split(">")[0]
+    ]
+    assert shown.startswith(f'notice-{tone}"') and f"#i-{icon}" in shown
+    assert result.count('reserve-ghost" aria-hidden="true"') == 1
+
+
 def test_only_a_start_at_once_ends_testing_with_the_irreversible_caution():
     """A campaign that waits for its start can still go back (UI-R-024)."""
     caution = "data-irreversible-caution"

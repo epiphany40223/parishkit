@@ -11,7 +11,7 @@
  * review dialog, its outcome line and the table partials
  * stewardship-parts.css's, since classic pages draw them too. This sheet
  * lays out the rest: the counts as label and number rows, the disclosures
- * holding them, the public web address check's result under the row, and
+ * holding them, the public web address check's result above the row, and
  * Production activation's reserved lines and row, which keep their room in
  * every state so a live update moves nothing (UI-R-011).
  * Linked from these pages' head blocks only; tokens only
@@ -39,8 +39,20 @@
 .go-live-page .go-live-resave > * + * { margin-top: var(--s4); }
 .go-live-page .go-live-resave p { margin: var(--s1) 0 var(--s2); }
 .go-live-page .go-live-resave ul { margin-top: 0; }
-/* The public web address check's result, under the action row. */
-.go-live-page .go-live-check-result { margin: var(--s2) 0 0; font-size: var(--text-md); }
+/* The public web address check's result, above the action row: one grid cell
+   holding the outcome shown over invisible copies of the others, so it is as
+   tall as the tallest at every width and the row never moves when the result
+   arrives (UI-R-011). The notice selector outranks the family's gap between
+   stacked notices (.notice + .notice), which would push a copy down. A
+   shorter outcome stands in the middle of the room. */
+.go-live-page .go-live-check-result { display: grid; margin: var(--s4) 0 0; }
+.go-live-page .go-live-check-result > .notice { grid-area: 1 / 1; align-content: center; min-width: 0; margin: 0; }
+/* An invisible copy of Check readiness and public web address, with a
+   button's box and type, under Start go-live once it takes that button's
+   place: the longer label wraps on a phone, and a row that got shorter would
+   move a page scrolled to its end. */
+.go-live-page .go-live-label-room { grid-area: next; justify-self: end; visibility: hidden; display: inline-flex; align-items: center; justify-content: center; max-width: 100%; min-height: var(--control-h); padding: 0 var(--s4); border: 1px solid transparent; font-size: var(--text-md); font-weight: 500; white-space: normal; text-align: center; }
+.go-live-page .go-live-label-room::before { content: attr(data-label); }
 
 /* ---- Counts: a label and its number on each row --------------------------- */
 

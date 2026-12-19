@@ -38,7 +38,8 @@ go-live on Production activation brings Testing back until then; Family
 codes and links keep working. Once the campaign starts, Testing can't come
 back.
 
-Choose **Check readiness and public web address**. Once everything passes,
+Choose **Check readiness and public web address**. Its result for the web
+address shows above the buttons. Once everything passes,
 choose **Start go-live**. Its dialog lists what will be deleted. An export of
 Testing answers that is still being made is cancelled.
 

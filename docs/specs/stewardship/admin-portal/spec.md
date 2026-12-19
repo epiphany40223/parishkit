@@ -7693,7 +7693,17 @@ outcome.
      included) are in one
      [disclosure](../ui-conventions/spec.md#disclosures). Primary: **Check
      readiness and public web address**, which runs the DNS and origin
-     check and shows its result in place, beside the button.
+     check and shows its result in place, above the action row, as a notice
+     with its outcome's icon: still to be checked, passed or failed
+     ([#3416](https://github.com/epiphany40223/parishkit/issues/3416)). The
+     notice keeps the tallest outcome's room and focus stays in the row, on
+     **Start go-live** once that takes the button's place, so nothing moves
+     when the result arrives
+     ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Focus
+     left there doesn't stop the step from updating itself
+     ([pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves)),
+     so "Everything is ready." goes once an email or a date changes
+     elsewhere.
    - **Ready, web address not yet checked** (or its check is out of date):
      "Everything else is ready." Primary: Check readiness and public web
      address.
