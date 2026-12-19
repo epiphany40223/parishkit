@@ -27,7 +27,7 @@ def test_pause_resume_and_resolution_accessibility(
         if action == "resolve":
             # Release and Cancel need a type too (#563); here only the
             # reason is under test.
-            page.get_by_label("Submission receipts", exact=False).check()
+            page.get_by_label("Submission receipt", exact=False).check()
         reason = page.get_by_label(label, exact=True)
         reason.fill("")
         form = page.locator("form").filter(has=reason)
@@ -46,9 +46,15 @@ def test_pause_resume_and_resolution_accessibility(
         })).violations.map(({id,impact}) => ({id,impact}))""")
             == []
         )
-    page.get_by_label("Submission receipts", exact=False).check()
+    page.get_by_label("Submission receipt", exact=False).check()
     page.get_by_label("Resolution", exact=True).select_option("cancel")
     visible(page.get_by_role("button", name="Confirm held-message resolution"))
+    # The preview names the decision and each type in words (#3421).
+    preview = page.get_by_role("region", name="Held-message resolution preview")
+    text = preview.inner_text()
+    assert "Decision: Cancel selected held messages." in text
+    assert "Submission receipt, Weekly Administrator report." in text
+    assert "weekly_digest" not in text
 
 
 def test_testing_pause_and_resume_say_testing_and_skip_the_sender_check(
@@ -80,7 +86,7 @@ def test_testing_pause_and_resume_say_testing_and_skip_the_sender_check(
 def test_closed_resolution_previews_with_ordinary_controls(page, component_origin):
     """A closed-campaign decision uses labeled controls and a versioned preview."""
     page.goto(component_origin + "/delivery-resolve")
-    page.get_by_label("Weekly Admin reports", exact=False).check()
+    page.get_by_label("Weekly Administrator report", exact=False).check()
     page.get_by_label("Resolution", exact=True).select_option("cancel")
     page.get_by_label("Reason", exact=True).fill("Cancel after staff review")
     preview = page.get_by_role("button", name="Preview held-message resolution")

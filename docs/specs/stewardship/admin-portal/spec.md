@@ -8181,7 +8181,11 @@ Every Admin page shows a persistent "Live campaign email delivery is paused."
 banner ("Testing email is paused." in Testing); for an Administrator it also names who paused and why, since when
 (and for how long), the held, still-being-handed-to-the-mail-service and
 not-sure-it-arrived counts, and links to Pause and resume mail, which shows the
-held counts by message type.
+held counts by message type. Each type, there and in the choices and preview
+of Resolve held messages, reads by the name Sent mail gives it (Submission
+receipt, Report email), never its internal key
+([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation),
+[#3421](https://github.com/epiphany40223/parishkit/issues/3421)).
 
 Resume requires a passed sender check when one is
 needed, an exact backlog preview, and explicit confirmation.

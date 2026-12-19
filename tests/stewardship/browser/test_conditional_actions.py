@@ -87,7 +87,9 @@ def test_resolution_before_the_sender_check_offers_cancel(page, component_origin
     assert options(page) == ["cancel"]
     visible(page.get_by_text("Releasing held messages becomes available"))
     visible(
-        page.get_by_text("These types can't be cancelled yet: Daily Admin reports.")
+        page.get_by_text(
+            "These types can't be cancelled yet: Daily Administrator report."
+        )
     )
     preview = page.get_by_role("button", name="Preview held-message resolution")
     types = page.get_by_role("group", name="Message types")
@@ -99,7 +101,7 @@ def test_resolution_before_the_sender_check_offers_cancel(page, component_origin
     visible(hint)
     assert preview.is_disabled()
     assert described_by_hint(preview, hint)
-    weekly = page.get_by_label("Weekly Admin reports", exact=False)
+    weekly = page.get_by_label("Weekly Administrator report", exact=False)
     weekly.check()
     assert preview.is_enabled()
     hidden(hint)
@@ -121,8 +123,10 @@ def test_cancel_hides_types_it_cannot_take(page, component_origin):
     assert options(page) == ["release", "cancel"]
     assert page.get_by_text("Releasing held messages becomes available").count() == 0
     preview = page.get_by_role("button", name="Preview held-message resolution")
-    daily = page.get_by_label("Daily Admin reports", exact=False)
-    note = page.get_by_text("These types can't be cancelled yet: Daily Admin reports.")
+    daily = page.get_by_label("Daily Administrator report", exact=False)
+    note = page.get_by_text(
+        "These types can't be cancelled yet: Daily Administrator report."
+    )
     hidden(note)
     daily.check()
     assert preview.is_enabled()
@@ -135,7 +139,7 @@ def test_cancel_hides_types_it_cannot_take(page, component_origin):
         "form => Array.from(new FormData(form).keys())"
     )
     assert "daily_digest" not in posted
-    page.get_by_label("Submission receipts", exact=False).check()
+    page.get_by_label("Submission receipt", exact=False).check()
     assert preview.is_enabled()
     # Release restored from history shows the daily reports again, ticked.
     restore(decision, "select => { select.value = 'release'; }")
@@ -182,7 +186,7 @@ def test_resolution_stuck_before_the_check_names_every_way_forward(
     page.goto(component_origin + "/delivery-resolve-stuck")
     reason = unavailable(page)
     assert "To release held messages, pass the provider and sender check" in reason
-    assert "Daily Admin reports, Weekly Admin reports" in reason
+    assert "Daily Administrator report, Weekly Administrator report" in reason
 
 
 def test_resume_waits_for_a_needed_sender_check(page, component_origin):

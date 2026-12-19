@@ -81,6 +81,19 @@ def delivery_label(value):
 
 
 @register.filter
+def delivery_purpose_label(value):
+    """A kind of email by name, as Sent mail's Purpose filter names it (#3421).
+
+    Pause and resume mail names every type with it ("Live mail by type", the
+    Resolve held messages choices and their preview), so the page never
+    shows the outbox's internal purpose. A purpose with no label
+    (none today: test_delivery_labels checks every one the inventory counts)
+    reads "Other email" rather than "Unknown status", which names a state.
+    """
+    return LABELS.get(value, _("Other email"))
+
+
+@register.filter
 def delivery_task_label(value):
     """A background task's state, never read as an email's delivery state."""
     return TASK_LABELS.get(value, _("Unknown status"))
