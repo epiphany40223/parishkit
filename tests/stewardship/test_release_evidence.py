@@ -856,15 +856,16 @@ REAL_PROBE_RETRY_SECONDS = evidence.PROBE_RETRY_SECONDS
 def test_recheck_worst_case_fits_inside_the_steps_limit(monkeypatch, tmp_path):
     """Every inner limit fires before release.yml's step.
 
-    Drive recheck down its slowest path (a probe retried, the evidence
-    commit fetched, every check run) and add up the limits it asks for:
+    Drive recheck down its slowest path (every probe hung and GitHub's API
+    asked, the evidence commit's own fetch hung once, every check run) and
+    add up the limits it asks for:
     that is the longest recheck can take before an inner limit names the
     hung call. It must fit inside the step's timeout-minutes.
     """
     import yaml
 
     budget = []
-    probes = []
+    probes, fetches = [], []
     (tmp_path / "requirements.txt").write_text("-c requirements/dev.txt\n")
     (tmp_path / "requirements").mkdir()
     (tmp_path / "requirements" / "dev.txt").write_text("ruff==1.0\n")
@@ -877,10 +878,16 @@ def test_recheck_worst_case_fits_inside_the_steps_limit(monkeypatch, tmp_path):
         if command[1:] == ["-m", "ruff", "--version"]:
             return subprocess.CompletedProcess(command, 0, "ruff 1.0\n", "")
         if args[:1] == ["fetch"] and "--filter=tree:0" in args:
-            # Only the readability probe's first attempt fails.
             probes.append(command)
-            status = 1 if len(probes) == 1 else 0
-            return subprocess.CompletedProcess(command, status, "", "")
+            raise evidence.TimedOut(what)
+        if args[:1] == ["fetch"]:
+            fetches.append(command)
+            if len(fetches) == 1:
+                raise evidence.TimedOut(what)
+        if args[:2] == ["remote", "get-url"]:
+            return subprocess.CompletedProcess(command, 0, f"{GITHUB}\n", "")
+        if command[0] == "gh":
+            return subprocess.CompletedProcess(command, 0, "C\n", "")
         if args[:1] == ["cat-file"]:
             return subprocess.CompletedProcess(command, 1, "", "")
         if args[:1] == ["diff-tree"]:
@@ -899,7 +906,9 @@ def test_recheck_worst_case_fits_inside_the_steps_limit(monkeypatch, tmp_path):
     checks = len(evidence.RECHECK) + 1
     assert len(ran) == checks
     assert budget.count(evidence.RECHECK_SECONDS) == checks
-    assert sleeps == [REAL_PROBE_RETRY_SECONDS] * (evidence.PROBE_ATTEMPTS - 1)
+    assert budget.count(evidence.GH_SECONDS) == 1
+    assert len(fetches) == evidence.PROBE_ATTEMPTS
+    assert sleeps == [REAL_PROBE_RETRY_SECONDS] * 2 * (evidence.PROBE_ATTEMPTS - 1)
     assert REAL_PROBE_RETRY_SECONDS > 0
     # One call can pass its limit, and its stop adds the grace and the reap.
     worst = sum(budget) + sum(sleeps) + evidence.GRACE_SECONDS + evidence.REAP_SECONDS
@@ -1942,6 +1951,183 @@ def test_the_readability_probe_is_retried_once(tmp_path, capsys):
     assert evidence.differing_paths(str(work), "origin", missing, "HEAD") is None
     err = capsys.readouterr().err
     assert "(attempt 1)" in err and "(attempt 2)" in err
+
+
+GITHUB = "https://github.com/o/r.git"
+COMMIT = "3" * 40
+
+
+def probing(monkeypatch, *fetches, api=None):
+    """Fake limited() for remote_serves; returns the commands it was given.
+
+    Each scratch fetch takes the next of ``fetches`` (an exit status, or
+    None for a hang) and gh answers ``api``: a status and its output, or an
+    exception to raise. Any other command passes.
+    """
+    answers, calls = iter(fetches), []
+
+    def fake(what, limit, command):
+        calls.append((limit, command))
+        if command[0] == "gh":
+            if isinstance(api, Exception):
+                raise api
+            return subprocess.CompletedProcess(command, api[0], api[1], "gh says no")
+        if "fetch" not in command:
+            return subprocess.CompletedProcess(command, 0, "", "")
+        status = next(answers)
+        if status is None:
+            raise evidence.TimedOut(f"{what} (limit {limit} s, elapsed {limit} s)")
+        return subprocess.CompletedProcess(command, status, "", "not our ref")
+
+    monkeypatch.setattr(evidence, "limited", fake)
+    return calls
+
+
+def asked_github(calls):
+    """The gh commands among the recorded calls."""
+    return [command for _limit, command in calls if command[0] == "gh"]
+
+
+def test_a_hung_probe_is_tried_again(monkeypatch, capsys):
+    """A hang counts as one attempt, under the probe's own short limit (#3445)."""
+    calls = probing(monkeypatch, None, 0)
+    assert evidence.remote_serves(GITHUB, "origin", COMMIT) is True
+    limits = [limit for limit, command in calls if "fetch" in command]
+    assert limits == [evidence.PROBE_SECONDS] * 2
+    assert asked_github(calls) == []
+    err = capsys.readouterr().err
+    assert "(attempt 1): timed out: git fetch of" in err
+    assert f"(limit {evidence.PROBE_SECONDS} s, elapsed" in err
+
+
+@pytest.mark.parametrize("fetches", [(None, None), (None, 128), (128, None)])
+def test_github_s_api_answers_when_a_probe_hung(monkeypatch, capsys, fetches):
+    """A hang and no pass: the API's record of that very commit decides."""
+    calls = probing(monkeypatch, *fetches, api=(0, f"{COMMIT}\n"))
+    assert evidence.remote_serves(GITHUB, "origin", COMMIT) is True
+    [command] = asked_github(calls)
+    assert command[:3] == ["gh", "api", f"repos/o/r/git/commits/{COMMIT}"]
+    assert f"GitHub's API serves {COMMIT}" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    "api",
+    [
+        (1, ""),
+        (0, "4" * 40),
+        (0, ""),
+        FileNotFoundError("gh"),
+        evidence.TimedOut("gh api of commit (limit 60 s, elapsed 60 s)"),
+    ],
+)
+@pytest.mark.parametrize("fetches", [(None, None), (None, 128), (128, None)])
+def test_a_hang_nobody_settles_is_a_timeout_not_a_missing_commit(
+    monkeypatch, api, fetches
+):
+    """Neither git nor the API answered: TimedOut, so the caller may retry.
+
+    "Unreadable" would say the commit is gone, and refuse the release. A
+    failure beside the hang does not say so either: it may be the network.
+    """
+    probing(monkeypatch, *fetches, api=api)
+    with pytest.raises(evidence.TimedOut):
+        evidence.remote_serves(GITHUB, "origin", COMMIT)
+
+
+def test_a_refused_probe_never_asks_the_api(monkeypatch):
+    """The remote answered no each time: the API can't overrule it."""
+    calls = probing(monkeypatch, 128, 128, api=(0, COMMIT))
+    assert evidence.remote_serves(GITHUB, "origin", COMMIT) is False
+    assert asked_github(calls) == []
+
+
+@pytest.mark.parametrize("fetches", [(None, None), (0, None, None)])
+def test_select_ends_a_hang_as_a_timeout(monkeypatch, capsys, fetches):
+    """select exits 3 and names no run, so release.yml's step fails and its
+    re-run asks again, instead of refusing the run as unreadable. So for the
+    probe, and for the checkout's own fetch of a commit it lacks."""
+    calls = probing(monkeypatch, *fetches, api=(1, ""))
+    answer = evidence.limited
+
+    def lacking(what, limit, command, **_options):
+        """probing()'s answers, from a checkout that lacks the commit."""
+        result = answer(what, limit, command)
+        if "cat-file" in command:
+            result.returncode = 1
+        return result
+
+    monkeypatch.setattr(evidence, "limited", lacking)
+    monkeypatch.setattr(evidence, "list_runs", lambda *_args: [run(1, COMMIT)])
+    argv = ["select", "--repo", "o/r", "--commit", "HEAD"]
+    assert evidence.main(argv) == evidence.TIMEOUT_STATUS
+    assert capsys.readouterr().out == ""
+    assert sum("fetch" in command for _limit, command in calls) == len(fetches)
+
+
+def test_the_checkout_s_own_fetch_is_tried_again_after_a_hang(tmp_path, monkeypatch):
+    """One hang of the second fetch, of a commit the remote has just served,
+    costs a retry; the comparison is then made as usual."""
+    work = checkout_with_remote(tmp_path)
+    commit_files(work, "one", "a.py")
+    git(work, "push", "-q", "origin", "main")
+    clone = tmp_path / "clone"
+    git(tmp_path, "clone", "-q", "--depth=1", f"file://{tmp_path}/remote.git", "clone")
+    commit_files(work, "two", "b.py")
+    git(work, "push", "-q", "origin", "main")
+    head = commit_files(clone, "other", "c.py")
+    later = git(work, "rev-parse", "HEAD")
+    real, hung = evidence.limited, []
+
+    def once(what, limit, command, **options):
+        """The real call, but the checkout's first fetch hangs."""
+        if what == f"git fetch of {later}" and not hung:
+            hung.append(what)
+            raise evidence.TimedOut(what)
+        return real(what, limit, command, **options)
+
+    monkeypatch.setattr(evidence, "limited", once)
+    paths = evidence.differing_paths(str(clone), "origin", later, head)
+    assert hung and sorted(paths) == ["b.py", "c.py"]
+
+
+@pytest.mark.parametrize("workflow", ["release.yml", "sync-release.yml"])
+def test_every_step_that_probes_can_ask_the_api(workflow):
+    """Each step that runs select, wait or recheck sets GH_TOKEN for gh."""
+    import yaml
+
+    jobs = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())["jobs"]
+    probing_steps = [
+        step
+        for job in jobs.values()
+        for step in job.get("steps", [])
+        if re.search(
+            r"release_evidence\.py (?:select|wait|recheck)", step.get("run", "")
+        )
+    ]
+    assert len(probing_steps) >= 2
+    for step in probing_steps:
+        assert step["env"]["GH_TOKEN"] == "${{ github.token }}", step["name"]
+
+
+@pytest.mark.parametrize(
+    ("url", "repo"),
+    [
+        ("https://github.com/o/r", "o/r"),
+        ("https://github.com/o/r.git", "o/r"),
+        ("https://x-access-token:t@github.com/o/r.git", "o/r"),
+        ("git@github.com:o/r.x.git", "o/r.x"),
+        ("ssh://git@github.com/o/r.git", None),
+        ("https://github.com.example.org/o/r.git", None),
+        ("https://example.org/github.com/o/r.git", None),
+        ("/srv/git/r.git", None),
+    ],
+)
+def test_only_a_github_remote_is_asked_about_by_api(monkeypatch, url, repo):
+    """The API is asked about the remote's own repository, or not at all."""
+    calls = probing(monkeypatch, api=(0, COMMIT))
+    assert evidence.github_serves(url, COMMIT) is (repo is not None)
+    asked = [command[2] for command in asked_github(calls)]
+    assert asked == ([f"repos/{repo}/git/commits/{COMMIT}"] if repo else [])
 
 
 def test_readability_is_decided_by_the_remote(tmp_path, capsys):
