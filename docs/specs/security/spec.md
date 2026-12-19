@@ -6,7 +6,8 @@ product-neutral: each product's specs say how it meets them and link here
 rather than restating them.
 
 **Status: approved.** The Administrator approved SEC-R-001 on 2026-12-05
-(recorded on #2484 for Sync and #2699 for every product).
+(recorded on #2484 for Sync and #2699 for every product) and SEC-R-002 on
+2026-12-18 (recorded on #3417).
 
 ## Scope and precedence
 
@@ -38,14 +39,35 @@ rather than restating them.
   - *Test:* a product's reveal path is reachable from a normal signed-in
     session without a fresh sign-in, and records an audit event.
 
+## Return addresses
+
+- **SEC-R-002 A way back never leaves the site.** An address that comes
+  with a request (a `next` value, the Referer, a form field or a query
+  value) becomes a link or a redirect only after the server has checked
+  that it leads to a page of the same site. Anything else is dropped for a
+  page the product chooses, such as its home page. The refused value is
+  neither shown nor logged.
+  - *Why:* otherwise a prepared link to the real site could send a person
+    on to a copy of it, with the real site's name vouching for the step (an
+    open redirect). Decided 2026-12-18
+    ([#3417](https://github.com/epiphany40223/parishkit/issues/3417)).
+  - *Test:* another host, a scheme-relative address (`//host`), another
+    scheme such as `javascript:`, backslashes, control characters, encoded
+    forms and a malformed address each give the product's own page.
+
 ## How the products meet these rules
 
 - **Stewardship:** no Admin action checks a sign-in's age; the browser
   step-up was retired in
   [#1547](https://github.com/epiphany40223/parishkit/issues/1547)
   ([identity and session security](../stewardship/architecture/spec.md#identity-and-session-security)).
+  Every Admin return address, for sign-in and for the
+  [error pages](../stewardship/ui-conventions/spec.md#error-page-ways-on),
+  passes `admin_return_path` (SEC-R-002).
 - **Sync:** its step-up for revealing credentials is removed by
-  [#2484](https://github.com/epiphany40223/parishkit/issues/2484).
+  [#2484](https://github.com/epiphany40223/parishkit/issues/2484). Its
+  sign-in's `next` passes `safe_next`, and the shell follows the Referer
+  only to the site's own host (SEC-R-002).
 
 ## Changing this spec
 

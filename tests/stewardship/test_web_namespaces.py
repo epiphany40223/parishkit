@@ -54,5 +54,6 @@ def test_same_origin_admin_paths_are_kept(value):
     ],
 )
 def test_everything_else_falls_back_to_admin_home(value):
-    """Off-origin, ambiguous, control-character and auth routes return home."""
+    """Off-origin, ambiguous, control-character and auth routes return home
+    (SEC-R-002)."""
     assert admin_return_path(value) == "/admin/"

@@ -206,8 +206,7 @@ REFUSED_REFERERS = [
 def test_no_way_back_but_to_an_admin_page_of_this_site(referer, method, caplog):
     """Any Referer but this site's own Admin page leaves only Go to Home, for
     a page load and a refused form (#3417), so the link is never an open
-    redirect (the Admin portal spec's login behaviour). The Referer is
-    neither shown nor logged."""
+    redirect (SEC-R-002). The Referer is neither shown nor logged."""
     with caplog.at_level("DEBUG"):
         body = _page(
             "/admin/credentials/x",
