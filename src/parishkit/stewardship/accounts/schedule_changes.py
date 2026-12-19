@@ -29,6 +29,7 @@ from . import admin_editing, schedule_local
 from .admin_editing import sign_preview
 from .campaign_views import _state
 from .content_forms import EMAIL_LABELS
+from .email_order import campaign_email_names
 from .request_patch import build_candidate
 from .schedule_preview import fingerprint, work_summary
 from .schedule_reads import refuse_archived
@@ -235,7 +236,7 @@ def sends_preview(values, campaign, page, *, now, zone=None, paused=False):
     )
 
 
-def describe(values, campaign, *, now, zone=None, paused=False):
+def describe(values, campaign, *, now, zone=None, paused=False, names=None):
     """Pair civil intent with its next sends from now, resolved in its campaign zone.
 
     ``resolved_slots`` (at most five UTC instants, with ``more_slots`` when
@@ -244,12 +245,15 @@ def describe(values, campaign, *, now, zone=None, paused=False):
     ``occurrences`` is the same sends as the shared schedule preview's
     context (``sends_preview``), shown in the browser's ``zone`` when one is
     given, and with the paused notice while the campaign's email is
-    ``paused`` (the paused mode's name, or False).
+    ``paused`` (the paused mode's name, or False). ``email`` is the readable
+    name of the email it sends, from ``names`` by email ID (#3421), or its
+    saved subject when that email is not among them.
     """
     if values is None:
         return None
     page = upcoming_slots(values, campaign, now=now, limit=SHOWN_SENDS)
     return values | {
+        "email": (names or {}).get(values["template_version"], values["subject"]),
         "timezone": campaign["timezone"],
         "resolved_slots": [
             {"key": slot.key, "due_at": slot.due_at.isoformat()} for slot in page.slots
@@ -446,6 +450,10 @@ def build_preview(
         "now": admin_editing.database_now(),
         "zone": zone,
         "paused": configuration.mode if campaign.delivery_paused else False,
+        # A change between two emails with one subject reads as a change.
+        "names": campaign_email_names(
+            configuration.active_configuration, campaign.pk, content
+        ),
     }
     changes = [
         {

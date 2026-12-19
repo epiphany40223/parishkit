@@ -42,12 +42,11 @@ from .admin_editing import confirm, error_response, principal
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
 from .content_views import _records
-from .email_order import creation_order
+from .email_order import creation_order, schedulable
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .schedule_changes import NO_CHANGES, build_preview, confirm_scope, preview_salt
 from .schedule_forms import (
-    KINDS,
     Schedules,
     ScheduleWindow,
     email_names,
@@ -69,25 +68,6 @@ UNCHANGED = _(
 )
 
 
-def campaign_email_names(configuration, campaign_id):
-    """Readable names of the campaign's schedulable emails, by email ID.
-
-    Emails that share a subject are numbered in writing order (#3421).
-    """
-    records = creation_order(
-        configuration.active_configuration,
-        campaign_id,
-        _records(configuration, campaign_id),
-    )
-    return email_names(
-        [
-            row
-            for row in records
-            if row["values"]["kind"] == "email" and row["values"]["slot"] in KINDS
-        ]
-    )
-
-
 def series_rules(configuration, campaign_id):
     """Each remembered series reminder's rule in Edit's words, by its ID.
 
@@ -104,8 +84,25 @@ def series_rules(configuration, campaign_id):
     }
 
 
+def written_records(configuration, campaign_id):
+    """The campaign's content with its emails in writing order (#3421)."""
+    return creation_order(
+        configuration.active_configuration,
+        campaign_id,
+        _records(configuration, campaign_id),
+    )
+
+
 def _list(
-    request, state, campaign, editable, sort, *, end_live=False, reports_form=None
+    request,
+    state,
+    campaign,
+    editable,
+    sort,
+    *,
+    end_live=False,
+    reports_form=None,
+    records=None,
 ):
     """The scheduled emails list (#878): dates on one line, the table, New.
 
@@ -124,14 +121,17 @@ def _list(
     ``reports_form``: a refused save's bound form, or a fresh one.
     A reminder of a remembered series carries its rule (``series_rules``),
     which its Repeats chip shows (#2234).
+    ``records`` are the campaign's ``written_records`` when the caller has
+    read them, so the configuration history is read once (#3421).
     """
     configuration = state[0]
     values = campaign.active_configuration.values
     previous = sorted(
         campaign_schedules(configuration, campaign.pk), key=schedule_order
     )
-    records = _records(configuration, campaign.pk)
-    names = campaign_email_names(configuration, campaign.pk)
+    if records is None:
+        records = written_records(configuration, campaign.pk)
+    names = email_names(schedulable(records))
     now = timezone.now()
     rows = schedule_rows(
         previous,
@@ -231,14 +231,17 @@ def _summary(window, schedules):
     return errors
 
 
-def _page(request, campaign, window, schedules, digest, *, editable, status=200):
+def _page(
+    request, campaign, window, schedules, version, records, *, editable, status=200
+):
     """The date-change review: proposed dates and every schedule's editor.
 
     The campaign's calendar dates and time zone are shown as saved; each
     saved schedule's send time is filled in the browser's zone from its
     moment (``data-schedule-local``). A refused Review (status 400) is this
     page with its errors and their summary, which the page script marks on
-    the form it shows.
+    the form it shows. ``version`` is the applied configuration, whose
+    digest the form posts back, and ``records`` its ``written_records``.
     """
     # Schedules stay editable when the dates are locked: step 1 of 3 (#196).
     admin_navigation.place(request, flow="change", step="edit")
@@ -249,6 +252,7 @@ def _page(request, campaign, window, schedules, digest, *, editable, status=200)
         campaign.active_configuration.values,
         work_summary(campaign.pk),
         timezone.now(),
+        email_names(schedulable(records)),
     )
     response = render(
         request,
@@ -258,7 +262,7 @@ def _page(request, campaign, window, schedules, digest, *, editable, status=200)
             "window": window,
             "schedules": schedules,
             "schedule_rows": rows,
-            "base_digest": digest,
+            "base_digest": version.digest,
             "editable": editable,
             # The zone field as the server draws it (#2780): the zone the
             # saved send times are drawn in, the campaign's, or on a refused
@@ -340,7 +344,7 @@ def pane_confirmation(review):
 
 
 def _preview(
-    request, service, actor, state, campaign, window, schedules, editable, salt
+    request, service, actor, state, campaign, window, schedules, records, editable, salt
 ):
     """Review the posted change (``schedule_changes.build_preview``), or show errors.
 
@@ -369,7 +373,8 @@ def _preview(
             campaign,
             window,
             schedules,
-            state[0].active_configuration.digest,
+            state[0].active_configuration,
+            records,
             editable=editable,
             status=400,
         )
@@ -441,14 +446,11 @@ def schedule_settings(request, campaign_id):
                     window_fields=window.open_fields,
                     extra_fields={"zone"},
                 )
+            records = written_records(state[0], campaign_id)
             schedules = Schedules(
                 request.POST if request.method == "POST" else None,
                 prefix="schedules",
-                templates=creation_order(
-                    state[0].active_configuration,
-                    campaign_id,
-                    _records(state[0], campaign_id),
-                ),
+                templates=records,
                 campaign_id=campaign_id,
                 campaign=previous,
                 previous=campaign_schedules(state[0], campaign_id),
@@ -472,6 +474,7 @@ def schedule_settings(request, campaign_id):
                     editable,
                     sort,
                     end_live=live_at is not None,
+                    records=records,
                 )
                 if listing
                 else _preview(
@@ -482,6 +485,7 @@ def schedule_settings(request, campaign_id):
                     campaign,
                     window,
                     schedules,
+                    records,
                     editable,
                     salt,
                 )
@@ -491,7 +495,8 @@ def schedule_settings(request, campaign_id):
                     campaign,
                     window,
                     schedules,
-                    state[0].active_configuration.digest,
+                    state[0].active_configuration,
+                    records,
                     editable=editable,
                 )
             )

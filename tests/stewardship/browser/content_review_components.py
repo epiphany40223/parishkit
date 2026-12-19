@@ -107,6 +107,7 @@ def components(context, admin):
                             label="Reminder 2",
                             kind="reminder",
                             subject="Please respond",
+                            email="Please respond",
                             status="upcoming",
                             due=DUE,
                         )
@@ -117,6 +118,7 @@ def components(context, admin):
                             label="Reminder 1",
                             kind="reminder",
                             subject="Please respond",
+                            email="Please respond",
                             status="sent",
                             due=SENT,
                         )
@@ -139,6 +141,7 @@ def components(context, admin):
                             label="Reminder 2",
                             kind="reminder",
                             subject="Please respond",
+                            email="Please respond",
                             status="upcoming",
                             due=DUE,
                         )
@@ -151,6 +154,8 @@ def components(context, admin):
                                 label="Reminder 1",
                                 kind="reminder",
                                 subject="Please respond to your parish's stewardship "
+                                "invitation before the end of the month",
+                                email="Please respond to your parish's stewardship "
                                 "invitation before the end of the month",
                                 status="sent",
                                 due=SENT,

@@ -21,6 +21,7 @@ from collections import defaultdict
 
 from .configuration_models import AppliedConfigurationVersion
 from .content_models import ContentVersion
+from .schedule_forms import KINDS, email_names
 
 # The place of a record no applied version holds: after every email's.
 LAST = float("inf")
@@ -70,6 +71,15 @@ def first_written(version_id, campaign_id):
     return places
 
 
+def schedulable(records):
+    """The invitations and reminders among ``records``, in the same order."""
+    return [
+        row
+        for row in records
+        if row["values"]["kind"] == "email" and row["values"]["slot"] in KINDS
+    ]
+
+
 def creation_order(version, campaign_id, records):
     """``records`` (the campaign's content) with its emails in writing order.
 
@@ -79,3 +89,20 @@ def creation_order(version, campaign_id, records):
     """
     places = first_written(version.pk, campaign_id)
     return sorted(records, key=lambda row: places.get(row["id"], (LAST, row["id"])))
+
+
+def campaign_email_names(version, campaign_id, added=()):
+    """Readable names of the campaign's invitations and reminders, by email ID.
+
+    Every page that names a saved email reads this or the same numbering
+    (``schedule_forms.copy_numbers``), so one email has one name everywhere.
+    ``version`` is the applied configuration being read; ``added`` are
+    content records a change under review adds, which are numbered last, as
+    they will be once applied.
+    """
+    records = [
+        row
+        for row in (*version.canonical_document["sections"].get("content", []), *added)
+        if row["values"]["campaign_id"] == str(campaign_id)
+    ]
+    return email_names(schedulable(creation_order(version, campaign_id, records)))

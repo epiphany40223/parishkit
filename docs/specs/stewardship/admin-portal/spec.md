@@ -547,15 +547,25 @@ of the same mail type has the same subject ("Please respond (copy 2)",
 start of the email's ID until then). Copies are numbered in the order the
 emails were first written: saving an email again gives it a new revision
 ID, but it keeps its place, found through the applied configuration
-history. The first keeps its subject alone, so adding or deleting a later
-copy never renames it. Numbers stay dense: deleting an email moves only the
-later copies of its subject down by one, as removing a schedule renumbers
-the Reminders after it; an email a schedule sends can't be deleted. The
-list, the scheduled emails table, the [Campaign calendar](#campaign-calendar),
-Go live's test-email links and [Pages and emails](#default-content) all use
-that name; the list and Pages and emails also list the emails in that
-order. The full ID is not shown: an Administrator using `pk-admin` finds it
-in the email's Edit address. Each
+history, and so its number, unless a subject changes: the emails that then
+share a subject are numbered again by their places. The first keeps its
+subject alone, so adding or deleting a later copy never renames it. A
+number whose name another email's own subject already is ("Please respond
+(copy 2)" typed as a subject) is passed over. Numbers stay dense: deleting
+an email moves only the later copies of its subject down by one, as
+removing a schedule renumbers the Reminders after it, and the message that
+says the email was deleted then says that later copies moved down; an email
+a schedule sends can't be deleted. Every Admin page that names a saved email
+uses that name: the list, the scheduled emails table, the
+[Campaign calendar](#campaign-calendar), the review of a schedule or an
+email, Go live's test-email links, Try this email as real Families, the
+emails to re-save, the retained content history and
+[Pages and emails](#default-content). Go live's links show each subject with
+the campaign's values filled in, so they are numbered by what they show, and
+an invitation and a reminder that read alike there add their mail type. The
+list and Pages and emails also list the emails in that order. The full ID
+is not shown: an Administrator using `pk-admin` finds it in the email's Edit
+address. Each
 choice reads the name and the saved schedules that send it ("sent by Reminder
 1, Reminder 2", or "not sent by any schedule"). The list's "i" tip says what
 it holds and that editing a saved email changes it for every schedule that

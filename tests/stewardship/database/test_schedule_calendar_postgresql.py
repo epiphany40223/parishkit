@@ -15,10 +15,13 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from django.db import transaction
+from django.db import connection, transaction
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
 
 from parishkit.stewardship.accounts import (
     campaign_wizard,
+    family_maintenance,
     schedule_calendar_views,
     schedule_changes,
     schedule_entry_views,
@@ -37,6 +40,7 @@ from .report_builders import add_digest
 from .test_admin_navigation_postgresql import placed_steps
 from .test_campaign_series_postgresql import FIRST, RULE, reminder, series_deployment
 from .test_campaign_views_postgresql import apply, post
+from .test_content_views_postgresql import added
 from .test_parish_views_postgresql import token
 from .test_schedule_entry_postgresql import LIST, NEW, definition, entry
 from .test_schedule_entry_postgresql import setup as draft_with_schedules
@@ -786,3 +790,67 @@ def test_the_calendar_reads_refreshes_backups_and_milestones_changing_nothing(
     assert "Backup" not in table and "ParishSoft refresh" not in table
     assert 'data-help-toggle="/admin/help/campaign-calendar/"' in page
     assert ConfigurationChangeRequest.objects.count() == before
+
+
+def named_pages(browser, catalog, extra=()):
+    """Every page that names saved emails: its queries, and how many of them
+    read the configuration history for the writing order (``email_order``)."""
+    pages = {
+        "Pages and emails": catalog,
+        "Dates and mail schedules": LIST,
+        "Date-change review": f"{LIST}?end_date=2054-10-31",
+        "New scheduled email": NEW,
+        "Campaign calendar": CALENDAR,
+        "Go live": reverse("admin:go_live"),
+        "System health": "/admin/system/health/",
+    } | dict(extra)
+    counts = {}
+    for name, path in pages.items():
+        with CaptureQueriesContext(connection) as queries:
+            assert browser.get(path).status_code == 200, name
+        history = [
+            query["sql"]
+            for query in queries
+            if re.match(r'SELECT "\w+"."id"[^,]*, "\w+"."predecessor_id"', query["sql"])
+        ]
+        counts[name] = (len(queries), len(history))
+    return counts
+
+
+def test_naming_emails_costs_the_same_reads_however_many_there_are(
+    auth_service, google, monkeypatch
+):
+    """A page's queries never grow with the emails or the history (#3421).
+
+    Each page reads the writing order once (two queries: the versions, and
+    the campaign's email revisions), except Go live, which reads it for the
+    emails to re-save, its test links and the setup steps' counts.
+    """
+    # Every page then reads the maintenance switch, not one page in 3 seconds.
+    monkeypatch.setattr(family_maintenance, "CACHE_SECONDS", 0)
+    store = auth_service.store
+    campaign, _emails = draft_with_schedules(store)
+    catalog = "/admin/campaign/content/"
+    browser, _ = signed_in()
+    named_pages(browser, catalog)  # Anything read only once per process.
+    before = named_pages(browser, catalog)
+    assert {name: history for name, (_, history) in before.items()} == {
+        "Pages and emails": 1,
+        "Dates and mail schedules": 1,
+        "Date-change review": 1,
+        "New scheduled email": 1,
+        "Campaign calendar": 1,
+        "Go live": 3,
+        "System health": 1,
+    }
+    for _ in range(4):
+        rows = (
+            content(
+                str(campaign.pk), kind="email", slot="reminder", subject="reminder mail"
+            )
+            for _ in range(2)
+        )
+        added(store, campaign, *rows)
+    page = unescape(browser.get(catalog).content.decode())
+    assert "(copy 9)" in page
+    assert named_pages(browser, catalog) == before

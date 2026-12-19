@@ -9,6 +9,7 @@ import pytest
 from django.test import Client
 
 from parishkit.stewardship.accounts import schedule_local
+from parishkit.stewardship.accounts.content_history import retained_content
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -1202,6 +1203,12 @@ def test_copies_keep_their_writing_order_through_edits_and_deletes(
         edited["id"]: "Same",
         third["id"]: "Same (copy 2)",
     }
+    # The read-only history names them alike, from the campaign's own version.
+    history = retained_content(auth_service, campaign.pk)
+    assert history["version"].digest == store.active().digest
+    shown = {row["id"]: row["subject"] for row in history["entries"]}
+    assert shown[edited["id"]] == "Same"
+    assert shown[third["id"]] == "Same (copy 2)"
     # The Pages and emails rows are listed in that order too.
     page = browser.get(catalog).content.decode()
     assert page.index(edited["id"]) < page.index(third["id"])

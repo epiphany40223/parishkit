@@ -291,3 +291,21 @@ def test_email_usage_names_senders_in_sending_order():
     assert usage[initial["id"]] == ["Initial invitation"]
     assert usage[first["id"]] == ["Reminder 1", "Reminder 2"]
     assert second["id"] not in usage
+
+
+def test_the_re_save_list_names_emails_by_copy(monkeypatch):
+    """Go live and System health name a flagged email as its row does (#3421)."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.accounts import content_views
+
+    row = {
+        "subject": "Same",
+        "name": "Same (copy 2)",
+        "url": "/edit",
+        "resave": SimpleNamespace(blocked=True),
+    }
+    emails = [{"label": "Reminder", "revisions": [row]}]
+    monkeypatch.setattr(content_views, "catalog_entries", lambda *_: ([], emails))
+    (flagged,) = content_views.resave_recommended(None, None)
+    assert (flagged["label"], flagged["subject"]) == ("Reminder", "Same (copy 2)")

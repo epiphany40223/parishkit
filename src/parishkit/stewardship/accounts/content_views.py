@@ -64,7 +64,7 @@ from .content_forms import (
     stale_markup,
     text_is_generated,
 )
-from .email_order import creation_order
+from .email_order import campaign_email_names, creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
@@ -379,9 +379,10 @@ def catalog_entries(configuration, campaign):
 def resave_recommended(configuration, campaign):
     """The campaign's saved pages and emails that today's sanitizer would change.
 
-    Each entry has the page or email ``label``, the email's ``subject`` (None
-    for a page), the editor ``url`` and ``blocked``: an invitation or reminder
-    that lost its Family code or link, so sending refuses it (#832, #838).
+    Each entry has the page or email ``label``, the email's ``subject`` with
+    its copy number, if any (None for a page), the editor ``url`` and
+    ``blocked``: an invitation or reminder that lost its Family code or link,
+    so sending refuses it (#832, #838).
     """
     pages, emails = catalog_entries(configuration, campaign)
     flagged = [
@@ -397,7 +398,7 @@ def resave_recommended(configuration, campaign):
     flagged += [
         {
             "label": email["label"],
-            "subject": revision["subject"],
+            "subject": revision["name"],
             "url": revision["url"],
             "blocked": revision["resave"].blocked,
         }
@@ -760,7 +761,11 @@ def review_change(
         )
         raise Refused() from None
     upcoming, sent, stopped = _affected_rows(
-        affected, campaign, base.document(), configuration.mode
+        affected,
+        campaign,
+        base.document(),
+        configuration.mode,
+        campaign_email_names(configuration.active_configuration, campaign.pk),
     )
     return {
         "before": before,
@@ -901,7 +906,7 @@ def _stopped(rows, campaign, mode):
     ]
 
 
-def _affected_rows(affected, campaign, document, mode):
+def _affected_rows(affected, campaign, document, mode, names=None):
     """The schedules a content change switches, as the review lists them.
 
     Returns ``(upcoming, sent, stopped)``: ``schedule_table.ScheduleRow``
@@ -921,7 +926,8 @@ def _affected_rows(affected, campaign, document, mode):
     Report emails (#1786) are schedule records too, but they send no email
     template, so no content change switches one, and the schedule table
     cannot describe one (#2029): they are left out. Only reminders are
-    numbered, so leaving them out keeps every reminder's number.
+    numbered, so leaving them out keeps every reminder's number. ``names``
+    are the emails' readable names before the change (#3421).
     """
     saved = sorted(
         (
@@ -940,6 +946,7 @@ def _affected_rows(affected, campaign, document, mode):
             campaign.active_configuration.values,
             work_summary(campaign.pk),
             timezone.now(),
+            names,
         )
         if row.id in ids
     ]
