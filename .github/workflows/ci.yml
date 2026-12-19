@@ -1583,12 +1583,12 @@ jobs:
     # One job per entry of decide's browser_jobs (#2788). Outside a pull
     # request that is quality_sharding.BROWSER_JOBS (#627): Firefox in
     # quarters by test file, one quarter per job, and WebKit (the slowest
-    # engine) and Chromium each in eighths, one eighth of each per job,
-    # every job about half the test budget (#3334; halves, fifths and
-    # sevenths had outgrown it). WebKit runs last so it inherits Chromium's
-    # unused budget (#1112). A pull request's run is BROWSER_PR_JOBS,
-    # Chromium alone in fifths, unless it asks for every engine. Each job
-    # must prove every partition ran all of its cases.
+    # engine) and Chromium each in ninths, one ninth of each per job,
+    # every job about half the test budget (#3359; halves, fifths,
+    # sevenths and eighths had outgrown it). WebKit runs last so it
+    # inherits Chromium's unused budget (#1112). A pull request's run is
+    # BROWSER_PR_JOBS, Chromium alone in fifths, unless it asks for every
+    # engine. Each job must prove every partition ran all of its cases.
     strategy:
       fail-fast: false
       matrix:

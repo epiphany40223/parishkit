@@ -30,6 +30,7 @@ from parishkit.stewardship.quality_sharding import (
     BROWSER_FILE_EXTRA_SECONDS,
     BROWSER_JOBS,
     BROWSER_PR_JOBS,
+    MAX_BROWSER_PARTITIONS,
     browser_estimate,
     browser_job_engines,
     browser_jobs,
@@ -113,9 +114,11 @@ def split_cases(files):
     return cases
 
 
-# Every count the CI jobs use, besides a few small ones.
+# Every count the CI jobs use, besides a few small ones and the limit itself,
+# so raising a count in BROWSER_JOBS up to MAX_BROWSER_PARTITIONS needs no
+# test edit.
 SPLIT_COUNTS = sorted(
-    {1, 2, 3}
+    {1, 2, 3, MAX_BROWSER_PARTITIONS}
     | {
         count
         for job in BROWSER_JOBS + BROWSER_PR_JOBS
@@ -126,8 +129,12 @@ SPLIT_COUNTS = sorted(
 
 @pytest.mark.parametrize("count", SPLIT_COUNTS)
 def test_engine_jobs_split_whole_files_disjointly_and_exhaustively(count):
-    """Every job of an engine computes one assignment, independent of order."""
-    files = {f"test_{n}.py": n % 4 + 1 for n in range(9)}
+    """Every job of an engine computes one assignment, independent of order.
+
+    The collection has MAX_BROWSER_PARTITIONS + 1 files, enough to fill every
+    partition at any count CI may use.
+    """
+    files = {f"test_{n}.py": n % 4 + 1 for n in range(MAX_BROWSER_PARTITIONS)}
     files |= {"test_components.py": 3}
     cases = split_cases(files)
     jobs = [browser_partition(cases, "webkit", n, count) for n in range(1, count + 1)]
@@ -158,7 +165,7 @@ def test_every_recorded_slow_file_exists():
     """A renamed or removed file must take its extra seconds along.
 
     Otherwise its new name weighs next to nothing and its whole time lands
-    unnoticed on one job: test_system_health.py alone is a Chromium eighth.
+    unnoticed on one job: test_system_health.py was once a Chromium eighth.
     """
     present = {path.name for path in (ROOT / "tests/stewardship/browser").glob("*.py")}
     assert BROWSER_FILE_EXTRA_SECONDS.keys() <= present
@@ -182,7 +189,16 @@ def test_engine_jobs_count_each_files_fixed_cost():
 
 
 @pytest.mark.parametrize(
-    "index,count", [(0, 2), (3, 2), (1, 0), (1, 9), ("1", 2), (1, 2.0), (3, 3)]
+    "index,count",
+    [
+        (0, 2),
+        (3, 2),
+        (1, 0),
+        (1, MAX_BROWSER_PARTITIONS + 1),
+        ("1", 2),
+        (1, 2.0),
+        (3, 3),
+    ],
 )
 def test_invalid_or_empty_engine_job_rejected(index, count):
     """No job number may be out of range or receive no files to run."""
@@ -193,13 +209,47 @@ def test_invalid_or_empty_engine_job_rejected(index, count):
 
 
 @pytest.mark.parametrize(
-    "value", ["", "1", "1/", "a/2", "1/2/3", "0/1", "3/2", "1/9", None]
+    "value",
+    [
+        "",
+        "1",
+        "1/",
+        "a/2",
+        "1/2/3",
+        "0/1",
+        "3/2",
+        f"1/{MAX_BROWSER_PARTITIONS + 1}",
+        None,
+    ],
 )
 def test_invalid_partition_text_rejected(value):
     """The CLI/pytest INDEX/COUNT text is parsed strictly."""
     with pytest.raises(ValueError, match="Invalid browser partition"):
         parse_browser_partition(value)
     assert parse_browser_partition("2/2") == (2, 2)
+
+
+def test_partition_limit_is_the_named_constant():
+    """MAX_BROWSER_PARTITIONS, not a number in each check, bounds COUNT.
+
+    With enough files to fill every partition, COUNT at the limit splits and
+    one past it is refused as invalid, not as an empty partition, by both
+    checks. Every CI job stays within the limit.
+    """
+    limit = MAX_BROWSER_PARTITIONS
+    cases = split_cases({f"test_{n}.py": 1 for n in range(limit + 1)})
+    assert browser_partition(cases, "webkit", limit, limit)
+    with pytest.raises(ValueError, match="Invalid browser partition"):
+        browser_partition(cases, "webkit", 1, limit + 1)
+    assert parse_browser_partition(f"{limit}/{limit}") == (limit, limit)
+    with pytest.raises(ValueError, match="Invalid browser partition"):
+        parse_browser_partition(f"1/{limit + 1}")
+    counts = {
+        count
+        for job in BROWSER_JOBS + BROWSER_PR_JOBS
+        for _, _, count in parse_browser_runs(job)
+    }
+    assert max(counts) <= limit
 
 
 @pytest.mark.parametrize(
@@ -1121,14 +1171,17 @@ def test_browser_estimate_sums_engine_costs_and_file_extras(engine):
 def test_browser_estimates_are_engine_scale():
     """Chromium is the fastest engine and WebKit the slowest per case.
 
-    At the suite's typical 12 or 13 cases per file, Firefox takes about twice
-    as long as Chromium and WebKit about three times (refitted in #2739).
+    At the suite's typical 12 or 13 cases per file, Firefox takes about 1.5
+    times as long as Chromium and WebKit about 2.3 times (refitted in #3359;
+    about twice and three times in #2739). The exact ratios move with every
+    refit, so only the engines' order and a loose ceiling are pinned: a
+    refit that swapped two engines' hints, or scaled one by ten, fails.
     """
     nodes = [f"tests/x/test_{n}.py::case[{c}]" for n in range(20) for c in range(12)]
     chromium, firefox, webkit = (
         browser_estimate(nodes, engine) for engine in BROWSER_ENGINES
     )
-    assert 1.5 < firefox / chromium < webkit / chromium < 4
+    assert chromium < firefox < webkit < 4 * chromium
     per_case = {engine: BROWSER_ENGINE_SECONDS[engine][1] for engine in BROWSER_ENGINES}
     assert max(per_case, key=per_case.get) == "webkit"
     assert min(per_case, key=per_case.get) == "chromium"
