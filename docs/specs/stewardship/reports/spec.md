@@ -4888,6 +4888,11 @@ again starts a new To review row (the pipeline's
 A response that leaves the answer out (a section not shown, a Member out of
 scope) changes nothing: the row is shown only while the current response
 gives the answer, and its decision is still in force when it does again.
+A No stored for a Member whose Ministries the submitted page did not ask about
+(named under `not_asked` in the response's
+[card answers](../data/spec.md#last-submit-wins)) changes nothing either: nobody
+gave it ([#3495](https://github.com/epiphany40223/parishkit/issues/3495), frozen migration
+0258).
 Every decision is checked against the row's version, the number of
 decisions recorded for that answer, as the page showed it; a row someone
 else changed first is left as it is and the notice says so. The report reads

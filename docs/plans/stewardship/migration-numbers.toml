@@ -272,3 +272,9 @@ number = 257
 issue = 3490
 branch = "pr/withhold-after-unseen-no"
 status = "reserved"
+
+[[reservation]]
+number = 258
+issue = 3495
+branch = "pr/keep-limitation-decision"
+status = "reserved"

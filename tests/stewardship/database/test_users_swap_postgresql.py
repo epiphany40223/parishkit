@@ -780,7 +780,9 @@ ACTIVE_ROLE_READS = (
 # and 0240's reruns bring back older, so it runs again whole, after 0255.
 # 0257 (#3490) creates nothing: it replaces the Ministry packet and By Ministry
 # reports, which 0251's and 0253's reruns bring back older, so it runs again
-# whole, last of all.
+# whole, after 0256.
+# 0258 (#3495) creates nothing: it replaces whether a limitation decision holds,
+# which 0238's rerun brings back older, so it runs again whole, last of all.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3251,8 +3253,9 @@ def swap_pending():
             # roster read that 0189's rerun put back, 0254 (#3373), which
             # turns JIT off again on the leader definition 0070's rerun put
             # back, 0255 (#3455), which replaces 0251's alert content, 0256
-            # (#3472), which replaces 0240's submission guard, and 0257
-            # (#3490) last, which replaces 0251's packet and 0253's reports.
+            # (#3472), which replaces 0240's submission guard, 0257 (#3490),
+            # which replaces 0251's packet and 0253's reports, and 0258
+            # (#3495) last, which replaces 0238's rule of when a decision holds.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3284,6 +3287,7 @@ def swap_pending():
                 ("stewardship_jobs", "0051_signin_alert_titles"),
                 ("stewardship_responses", "0047_nameless_new_member"),
                 ("stewardship_reports", "0067_unseen_member_answer"),
+                ("stewardship_responses", "0048_keep_limitation_decision"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
