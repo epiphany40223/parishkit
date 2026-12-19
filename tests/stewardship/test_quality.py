@@ -70,6 +70,7 @@ def test_real_manifest_requires_package_and_extended_shared_modules():
         "parishkit.config",
         "parishkit.email.base",
         "parishkit.paths",
+        "parishkit.schema_fingerprint",
     )
     assert "src/parishkit/stewardship/quality.py" in scope.files
 
