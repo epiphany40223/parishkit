@@ -12,6 +12,11 @@ import pytest
 
 from parishkit.stewardship.pipeline import Placement, Shown, Stage
 from parishkit.stewardship.responses.answers import InvalidAnswers
+from parishkit.stewardship.responses.financial import (
+    InvalidFinancialAnswers,
+    ShareOption,
+    validate_financial_answers,
+)
 from parishkit.stewardship.responses.recap import recap
 from parishkit.stewardship.responses.reviewed import SubmittedPage, page_entry
 from parishkit.stewardship.responses.stale import (
@@ -604,6 +609,53 @@ def test_the_pledge_and_the_ways_to_give_gone():
     for count, label in ((0, "Online (nobody)"), (2, "Online (we)")):
         result = submit(form(count=count), form(ways=("plate",)), both)
         assert result.notes[0].startswith(f"“{label}”")
+
+
+def refused(page, now, edit=None):
+    """The errors of the pledge put onto ``now``, each with whether the page can
+    show it at its own field; none when it is accepted."""
+    answers = sent(page)
+    if edit:
+        edit(answers)
+    result = submit(page, now, edit).answers
+    options = tuple(
+        ShareOption(way["id"], way["labels"]["one"], way["free_text"])
+        for way in now["financial"]["options"]
+    )
+    try:
+        validate_financial_answers(result["financial"], options)
+    except InvalidFinancialAnswers as error:
+        return {path: as_sent(path, answers, result) for path in error.fields}
+    return {}
+
+
+def test_a_way_to_give_that_now_needs_a_note():
+    """A page without a field for the note is never refused for it (#3501): that
+    way is left out and named. A page that had the field must fill it in."""
+    both = into("financial", "shares", value={"plate": "", "online": ""})
+    needs = form(notes_on=("online",))
+    result = submit(form(), needs, both)
+    assert result.answers["financial"] == pledge()
+    assert result.notes == (
+        "“Online” now needs a note, so it isn't in your response. To add it, open "
+        "the form again.",
+    )
+    # Renamed in the same change: it is named as the page named it.
+    renamed = deepcopy(needs)
+    renamed["financial"]["options"][1]["labels"]["one"] = "Through the website"
+    assert submit(form(), renamed, both).notes == result.notes
+    assert refused(form(), needs, both) == {}
+    # With no other way, the Family must choose again, on the current form.
+    online = into("financial", "shares", value={"online": ""})
+    assert refused(form(), needs, online) == {"financial.shares": False}
+    # One the Family did not choose changes nothing.
+    assert submit(form(), needs).notes == ()
+    # Opened after the change: out of date for another reason only.
+    moved = form(notes_on=("online",), address="2 Oak")
+    assert submit(needs, moved, both).notes == ()
+    assert refused(needs, moved, both) == {"financial.shares.online": True}
+    noted = into("financial", "shares", value={"online": "From my bank"})
+    assert refused(needs, moved, noted) == {}
 
 
 CENSUS_OFF = {

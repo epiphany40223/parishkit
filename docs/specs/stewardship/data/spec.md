@@ -2885,7 +2885,10 @@ nothing it typed or chose for the parish is dropped silently:
 - **A Ministry no longer offered**, or a way to give, a note on one, the pledge,
   the household's details or another question taken off the form, is left out and
   named. (A live campaign locks all but the Ministries, so only Testing meets the
-  others.) A Ministry request the Family had made earlier stays with Staff as it
+  others.) So is a way to give that has come to need a note the page had no field
+  for ([#3501](https://github.com/epiphany40223/parishkit/issues/3501)): none is
+  stored without a note it needs. On a page that had the field, the note stays
+  required. A Ministry request the Family had made earlier stays with Staff as it
   is; asking for a stop, or taking a request back, that the form no longer offers
   says to call the parish office.
 - **A join or a stop the parish has made meanwhile** has nothing left to ask,
@@ -2956,11 +2959,12 @@ A Submit is refused, saving nothing, only when:
 - a release changed the form's schema, projection version or definition, or
   its baseline is missing, ended or for another session (`reload_required`,
   below), or the session or campaign has ended;
-- the current form needs an answer the page did not ask for and nobody has
+- the current form needs an answer the page did not ask for
   (`review_required`, with the current form). For example: Testing turned on a
-  question or took away the only way to give the Family chose; a Member the page
-  showed as moved or deceased is asked about again and has no gender in
-  ParishSoft; or a new Member's birth date there is in the future.
+  question, or took away the only way to give the Family chose or made it need
+  a note; a Member the page showed as moved or deceased is asked about again and
+  has no gender in ParishSoft; or a new Member's birth date there is in the
+  future.
 
 On a refusal the page shows the current form and says why; the Family's unsent
 changes are lost. No server draft or browser-persistent storage holds them.
