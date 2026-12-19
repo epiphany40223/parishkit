@@ -194,7 +194,7 @@ jobs:
       statements: ${{ steps.paths.outputs.statements }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The pull request test merge commit and its base-branch parent.
           fetch-depth: 2
@@ -378,7 +378,7 @@ jobs:
           fi
 
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The pull request test merge commit and its base-branch parent.
           fetch-depth: 2
@@ -582,7 +582,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The pull request test merge commit and its base-branch parent.
           fetch-depth: 2
@@ -644,7 +644,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Every commit, so the range is complete, but no file contents
           # beyond the checkout's: commitlint reads only messages.
@@ -761,7 +761,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -813,7 +813,7 @@ jobs:
           echo /opt/venv/bin >> "$GITHUB_PATH"
 
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install dependencies
         run: |
@@ -916,7 +916,7 @@ jobs:
       PARISHKIT_RUN_SYNC_PODMAN_TESTS: "1"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -991,7 +991,7 @@ jobs:
     env:
       HOME: /root
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The image's own Python 3.12 in a virtualenv, for the reasons
       # stewardship-browser-engine gives (no setup-python, PEP 668).
       - name: Use the image's Python 3.12 in a virtualenv
@@ -1138,7 +1138,7 @@ jobs:
         shell: bash
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1302,7 +1302,7 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -1421,7 +1421,7 @@ jobs:
     # and a half hours for a slot.
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -1625,7 +1625,7 @@ jobs:
       # CI_BROWSER_BUDGET_KILLED instead of being cancelled silently.
       - name: Record the job start
         run: echo "BROWSER_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # actions/setup-python cannot run in this image: it calls lsb_release
       # (absent here) to pick its toolcache build. Use the image's own Python
       # 3.12 in a virtualenv, because Ubuntu noble refuses a system-wide pip
@@ -1835,7 +1835,7 @@ jobs:
     env:
       DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.database_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The upgrade-parity test exports the previous release tag's tree
           # (test_upgrade_parity_postgresql.py), so the tags and the history
@@ -2073,7 +2073,7 @@ jobs:
       # Coverage, its combined report and the test map come only from runs
       # that measured every test; an "affected" dispatch, or any run that
       # applied a database test selection, stops at the shards.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
       - uses: actions/setup-python@v5
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
@@ -2143,7 +2143,7 @@ jobs:
       actions: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Candidate commits are diffed against main's head.
           fetch-depth: 0
