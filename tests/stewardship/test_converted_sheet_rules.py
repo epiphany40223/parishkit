@@ -92,12 +92,17 @@ NARROWER_OVERRIDES = {
         ".mail-page .notice-body > * + *": (
             "div.notice-body > :where(:not(.notice-title)) + *"
         ),
+        # Their disclosures' summaries keep the size of the text round them,
+        # a question for the Administrator (#2804 step 7).
+        ".mail-page .disclosure:not(.chart-table) > summary": ".disclosure > summary",
     },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         ".export-pane > form > .export-status": ".export-pane > form > p",
         # Exact values' table keeps its cells here, a question for the
-        # Administrator (#2804 step 7).
+        # Administrator (#2804 step 7). So is the room above the table, 8px
+        # here (.chart-table .table-scroll) and 12px on the Mail pages
+        # (.mail-page .disclosure > summary + *), which beats no shared rule.
         ":where(.chart-table) .data-table.whole-words :is(th, td)": (
             ".data-table :is(th, td)"
         ),
@@ -108,6 +113,15 @@ NARROWER_OVERRIDES = {
             ".page :where(.panel:not(:has(> :is(.panel-header, .panel-body))))"
             " > :where(* + *)"
         ),
+        # My review work's cards are narrower than Home's, to fit their
+        # panels. Their smaller count and tinted greyed card are a question
+        # for the Administrator (#2804 step 7), and so is the name that only
+        # Home's sheet underlines on keyboard focus
+        # (.link-card > a:focus-visible .link-card-label), which beats no
+        # shared rule.
+        ".review-work > .link-cards": ".link-cards",
+        ".review-work .link-card-count": ".link-card-count",
+        ".review-work .link-card-off": ".link-card",
     },
 }
 
