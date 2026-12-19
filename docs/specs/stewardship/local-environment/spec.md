@@ -1943,9 +1943,15 @@ migrated copy. Before anything stops it refuses:
   restores one whole);
 - one whose recorded migrations include any the running database lacks,
   naming the commit the snapshot was taken on;
-- one taken on another image with no migrations record (taken before
-  #1395), since newer code cannot be ruled out: `reset NAME` restores it
-  whole, and `snapshot save NAME --replace` then records it;
+- one taken on another image with no migrations record (taken before #1395),
+  since newer code cannot be ruled out; it is also from before the openssl
+  backup key, so it is made again;
+- one whose recorded migrations lack the openssl backup key's (#2548) when
+  the running database has it: the upgrade's required backup runs on the
+  snapshot's own image, which can't use the key the running code needs. It
+  is judged by that record alone, so no key file is read (#3145). When that
+  image is gone from the VM, the switch says so instead, since `reset NAME`
+  could not start the snapshot either;
 - any snapshot when the running database's migrations cannot be read.
 
 Otherwise:
@@ -2248,14 +2254,14 @@ The local environment adds:
   validation and `--replace`, the `--seeded` and `post-setup` aliases, the
   `meta` and `migrations` records, the cap and both disk refusals
   (replacements included), the refusals before any service stops (newer
-  code, another install, no record, unreadable migrations, a missing image,
-  no fake-clock override), what a data switch keeps, the other-image path
-  through the host half with the schema change and the running image and
-  rendering, failed saves and switches, the sign-in lines, and
-  `seed --testing`'s checks and clock move; and for `fake-parishsoft`: the
-  marker, fake-file and real-ParishSoft refusals before any Docker call, a
-  refused edit leaving the file and the running fake alone, and the refresh
-  step under `web`.
+  code, another install, no record, an older backup key, unreadable
+  migrations, a missing image, no fake-clock override), what a data switch
+  keeps, the other-image path through the host half with the schema change
+  and the running image and rendering, failed saves and switches, the
+  sign-in lines, and `seed --testing`'s checks and clock move; and for
+  `fake-parishsoft`: the marker, fake-file and real-ParishSoft refusals
+  before any Docker call, a refused edit leaving the file and the running
+  fake alone, and the refresh step under `web`.
 
 No Docker end-to-end run of the local environment belongs in CI, and neither
 do the [seed tests](#seeder-tests). A developer runs them and verifies the full
