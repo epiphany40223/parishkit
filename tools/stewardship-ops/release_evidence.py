@@ -288,6 +288,26 @@ PROBE_RETRY_SECONDS = 5
 # The probe's own limit (#3445). It fetches one commit without its trees,
 # which takes about a second; on GitHub's runners it sometimes hangs.
 PROBE_SECONDS = 30
+# Every fetch here: -v and --progress say how far one got, for the log of a
+# hung one ("POST git-upload-pack" once the remote has answered at all).
+FETCH = ("fetch", "-v", "--progress", "--no-tags")
+# What may be secret in a command's error output: a URL's user information,
+# the rest of a line from a header or a credential's name on (and a value on
+# the line after "basic" or "bearer"), and tokens.
+SECRET = re.compile(
+    r"(?<=://)\S+(?=@)"
+    r"|(?:header|authorization|cookie|passw|credential|secret|token)\S*\s*[:=]"
+    r"(?:[^\r\n]*\b(?:basic|bearer)\s+\S+)?[^\r\n]*"
+    r"|\b(?:basic|bearer)\s+\S+"
+    r"|gh[a-z]_[\w.-]+|github_pat_\w+",
+    re.IGNORECASE,
+)
+# The most of it that is searched for those (the patterns take quadratic
+# time), cut at a line's end that none of them spans, and that one log line
+# carries.
+SEARCHED_CHARACTERS = 4000
+LINE_END = re.compile(r"(?<!\s)(?<!basic)(?<!bearer)\s*[\r\n]", re.IGNORECASE)
+OUTPUT_CHARACTERS = 500
 # Listings of a named run's candidates, and the pause unit between them.
 LIST_ATTEMPTS = 4
 LIST_RETRY_SECONDS = 10
@@ -427,6 +447,32 @@ class TimedOut(Exception):
 def log(message):
     """One progress or failure line on stderr."""
     print(f"release_evidence: {message}", file=sys.stderr, flush=True)
+
+
+def cleaned(text):
+    """A command's error output for the log: one line, without credentials.
+
+    Only its end is kept (OUTPUT_CHARACTERS), cut after the cleaning, so the
+    cut cannot hide the start of a credential from it. "##[" is broken up:
+    it starts a workflow command anywhere in a line.
+    """
+    if len(text) > SEARCHED_CHARACTERS:
+        cut = LINE_END.search(text, len(text) - SEARCHED_CHARACTERS)
+        text = text[cut.end() :] if cut else ""
+    text = re.sub(r"[^ -~]+", " ", SECRET.sub("***", text))
+    return " ".join(text.split()).replace("##[", "## [")[-OUTPUT_CHARACTERS:]
+
+
+def partial_output(stderr):
+    """What a command stopped at its limit had written to stderr (bytes or
+    None), for its timeout's log line; empty when that is nothing.
+
+    An unfinished last line is dropped: it may end inside a credential that
+    cleaned() could then not recognize.
+    """
+    text = (stderr or b"").decode(errors="replace")
+    text = cleaned(text[: max(text.rfind("\n"), text.rfind("\r")) + 1])
+    return f"; it had written: {text}" if text else ""
 
 
 def docs_safe(path):
@@ -635,7 +681,8 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
     stream, its output goes straight to this process's stderr as it runs (a
     long check shows progress, and a hung one leaves its partial output),
     and the result carries none. With env, the command gets that environment
-    instead of this process's.
+    instead of this process's. The timeout's record ends with
+    partial_output().
     """
     global STARTING, STOPPING
     start = time.monotonic()
@@ -678,7 +725,7 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
             if PENDING is not None:
                 sys.exit(128 + PENDING)
             stdout, stderr = process.communicate(timeout=limit)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as expired:
             # First, so a signal from here on is only recorded: the outer
             # handler then still stops the group before exiting (PS-R-016).
             STOPPING = True
@@ -688,7 +735,7 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
             # A broken stderr must not replace the stop or the timeout
             # (PS-R-014); recheck still prints the message on stdout.
             with contextlib.suppress(OSError, AttributeError, ValueError):
-                log(f"timed out: {message}")
+                log(f"timed out: {message}{partial_output(expired.stderr)}")
             raise TimedOut(message) from None
     except BaseException:
         ended = stop_group(process, what, unreaped=timed_out)
@@ -792,7 +839,7 @@ def github_serves(url, commit):
         log(f"{what} could not start: {error}")
         return False
     if answer.returncode:
-        log(f"{what} failed: {answer.stderr.strip()}")
+        log(f"{what} failed: {cleaned(answer.stderr)}")
         return False
     return answer.stdout.strip() == commit
 
@@ -814,7 +861,7 @@ def remote_serves(url, remote, commit):
         # A fetch stopped at its limit may still be deleting its files.
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
             limited("git init", GIT_SECONDS, ["git", "-C", scratch, "init", "-q"])
-            fetch = ["fetch", "-q", "--no-tags", "--depth=1", "--filter=tree:0"]
+            fetch = [*FETCH, "--depth=1", "--filter=tree:0"]
             try:
                 probe = limited(
                     f"git fetch of {commit} into a scratch repository",
@@ -827,7 +874,7 @@ def remote_serves(url, remote, commit):
             else:
                 if probe.returncode == 0:
                     return True
-                reason = probe.stderr.strip()
+                reason = cleaned(probe.stderr)
         log(f"cannot fetch {commit} from {remote} (attempt {attempt}): {reason}")
         if attempt < PROBE_ATTEMPTS:
             nap(PROBE_RETRY_SECONDS)
@@ -866,14 +913,14 @@ def differing_paths(checkout, remote, base, target):
         for attempt in range(1, PROBE_ATTEMPTS + 1):
             try:
                 what = f"git fetch of {base}"
-                fetch = git(what, "fetch", "-q", "--no-tags", remote, base)
+                fetch = git(what, *FETCH, remote, base)
                 break
             except TimedOut:
                 if attempt == PROBE_ATTEMPTS:
                     raise
                 nap(PROBE_RETRY_SECONDS)
         if fetch.returncode:
-            log(f"cannot fetch {base} from {remote}: {fetch.stderr.strip()}")
+            log(f"cannot fetch {base} from {remote}: {cleaned(fetch.stderr)}")
             return None
     return tree_differences(checkout, base, target)
 
@@ -1057,7 +1104,7 @@ def gh_json(what, command):
         result = limited(what, GH_SECONDS, command)
         if result.returncode == 0:
             return json.loads(result.stdout)
-        log(f"{what} failed (attempt {attempt}): {result.stderr.strip()}")
+        log(f"{what} failed (attempt {attempt}): {cleaned(result.stderr)}")
         if attempt < GH_ATTEMPTS:
             nap(5 * attempt)
     raise RuntimeError(f"{what} failed")

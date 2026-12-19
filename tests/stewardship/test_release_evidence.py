@@ -2090,6 +2090,92 @@ def test_the_checkout_s_own_fetch_is_tried_again_after_a_hang(tmp_path, monkeypa
     assert hung and sorted(paths) == ["b.py", "c.py"]
 
 
+SECRETS = [
+    "fatal: unable to access 'https://user:hunter2@example.org/r.git/': no",
+    "fatal: unable to access 'https://hunter2@example.org/r.git/': no",
+    "http.https://github.com/.extraheader=AUTHORIZATION: basic hunter2=",
+    "=> Send header: X-Custom: hunter2 and hunter2",
+    "=> Send header: authorization: Bearer hunter2",
+    "[HTTP/2] [1] [authorization: Basic hunter2]",
+    "set-cookie: a=hunter2",
+    "authorization: basic\n hunter2",
+    "password=hunter2",
+    "passwd=hunter2",
+    "credential=hunter2",
+    "sent bearer hunter2",
+    "remote: token_ghs_hunter2 is not valid",
+    "remote: u%3Aghs_hunter2%40github.com is not valid",
+    "remote: ghs_hunter2 is not valid",
+    "remote: ghs_12_aaa.hunter2-b.ccc is not valid",
+    "remote: github_pat_11A_hunter2 is not valid",
+]
+
+
+@pytest.mark.parametrize("line", SECRETS)
+def test_no_credential_reaches_the_log(monkeypatch, line):
+    """Neither from a finished command nor from one stopped at its limit,
+    wherever its output was cut, at either end; the lines around it stay."""
+    text = f"POST git-upload-pack (188 bytes)\n{line}\nfatal: the end\n"
+    shown = evidence.cleaned(text)
+    assert "hunter2" not in shown and "***" in shown
+    assert shown.startswith("POST git-upload-pack (188 bytes) ")
+    assert shown.endswith(" fatal: the end")
+    for end in range(len(text)):
+        shown = evidence.partial_output(text[:end].encode())
+        assert "hunter" not in shown
+        monkeypatch.setattr(evidence, "SEARCHED_CHARACTERS", end + 1)
+        assert "ter2" not in evidence.cleaned(text)
+
+
+def test_a_long_output_is_cut_after_it_is_cleaned():
+    """The end is kept, on one line; a cut inside a URL hides no password."""
+    secret = "x" * evidence.OUTPUT_CHARACTERS
+    shown = evidence.cleaned(f"https://u:{secret}@example.org/r\r\x1b[1m50%\n")
+    assert shown == "https://***@example.org/r [1m50%"
+    assert len(evidence.cleaned("ab " * 1000)) == evidence.OUTPUT_CHARACTERS
+    assert evidence.partial_output(None) == evidence.partial_output(b"part") == ""
+    # Cut before the search too, which would take seconds here.
+    assert evidence.cleaned("://a" * 20_000 + "\nfatal: the end") == "fatal: the end"
+
+
+def test_no_failed_call_s_output_is_logged_raw(monkeypatch, capsys):
+    """Their own words are cleaned, and start no workflow command."""
+    leak = "remote: ###[error]no https://u:hunter2@h/"
+    monkeypatch.setattr(
+        evidence,
+        "limited",
+        lambda *_args: subprocess.CompletedProcess([], 1, "", leak),
+    )
+    monkeypatch.setattr(evidence.time, "sleep", lambda _seconds: None)
+    with pytest.raises(RuntimeError):
+        evidence.list_runs("o/r", 5)
+    assert evidence.github_serves(GITHUB, COMMIT) is False
+    err = capsys.readouterr().err
+    logged = "remote: ### [error]no https://***@h/"
+    assert err.count(logged) == len(err.splitlines()) == evidence.GH_ATTEMPTS + 1
+
+
+def test_a_hung_fetch_logs_what_it_had_written(stubbed, monkeypatch):
+    """The timeout's one log line ends with it, cleaned; the exception, which
+    recheck prints, carries only what, the limit and the time."""
+    clock, _sent = stubbed
+    lines = []
+    monkeypatch.setattr(evidence, "log", lines.append)
+
+    def hangs(_process, timeout):
+        clock.now += timeout
+        written = b"POST git-upload-pack (188 bytes)\nhttps://u:p@h/ \xff\rpart"
+        raise subprocess.TimeoutExpired("git", timeout, stderr=written)
+
+    limited_with(monkeypatch, clock, hangs)
+    with pytest.raises(evidence.TimedOut, match=r"elapsed 60 s\)$"):
+        evidence.limited("git fetch", 60, ["git", "fetch"])
+    assert lines == [
+        "timed out: git fetch (limit 60 s, elapsed 60 s); it had written: "
+        "POST git-upload-pack (188 bytes) https://***@h/"
+    ]
+
+
 @pytest.mark.parametrize("workflow", ["release.yml", "sync-release.yml"])
 def test_every_step_that_probes_can_ask_the_api(workflow):
     """Each step that runs select, wait or recheck sets GH_TOKEN for gh."""
