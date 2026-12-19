@@ -132,6 +132,8 @@ phase=prepare
 resumed=0
 # Where the last lines send whoever rolls back a run that left web down.
 roll_back="runbook, Rollback"
+# What those lines say of a web that started healthy.
+web_now="is serving"
 work=$(mktemp -d)
 
 # Under the updater (header): the run ID makes `under_update` 1. Set but empty
@@ -272,7 +274,7 @@ finish() {
                 start_again "starting every online service again" "${wanted[@]}"
             fi ;;
             online)
-                tell "==> Failed after web started healthy: $image is serving."
+                tell "==> Failed after web started healthy: $image $web_now."
                 if [ "$mode" = rollback ]; then
                     tell "    Fix forward with a corrected release (runbook, Rollback)."
                 else
@@ -2904,14 +2906,29 @@ if [ "$under_update" = 1 ]; then
     announce phase=online
 fi
 
+ask() {
+    # ask WHAT COMMAND...: get Docker's `answer`. An error, an expired limit or an
+    # empty one is none (#3494): asks again after 5 s (PS-R-012), then returns 1.
+    local what=$1 try; shift
+    for try in 1 2; do
+        limited "$query_limit" "$what" "$@" >"$work/answer" && answer=$(<"$work/answer") &&
+            [ -n "$answer" ] && return 0
+        [ "$try" = 2 ] || sleep 5
+    done
+    answer=""
+    return 1
+}
+look="First look by hand ($runbook, \"A check that could not look\")"
+# By hand too: nothing stops a web that started healthy from here on.
+[ "$web_ok" = 0 ] || phase=online
 step "6. Starting the other online services"
 # Re-read the list from the re-rendered file: the target release may have
 # added or removed a service, and `up` would fail wholesale for a name the
 # file no longer has. Checked for emptiness like the first list.
+ask "listing the Compose file's services" "${dc[@]}" config --services || true
 # shellcheck disable=SC2207 # service names hold no whitespace
-online=($(limited "$query_limit" "listing the Compose file's services" "${dc[@]}" config --services |
-    grep -vxE "$not_ours" || true))
-[ "${#online[@]}" -gt 0 ] || { echo "$(basename "$compose") now lists no online services." >&2; exit 1; }
+online=($(grep -vxE "$not_ours" <<<"$answer" || true))
+[ "${#online[@]}" -gt 0 ] || { echo "$(basename "$compose") now lists no online services, or Compose could not read it (above)." >&2; exit 1; }
 # shellcheck disable=SC2207
 rest=($(printf '%s\n' "${online[@]}" | grep -vxE 'web|caddy' || true))
 [ "${#rest[@]}" -eq 0 ] || announce background=started
@@ -2920,13 +2937,17 @@ rest=($(printf '%s\n' "${online[@]}" | grep -vxE 'web|caddy' || true))
 
 step "6. Checking"
 check_web
-problems=()
-[ "$healthy" -eq 1 ] || problems+=("web health check failing")
-# From here a failure leaves the new release serving, not the maintenance
-# page (decision 7 on #2138: a source-check failure keeps the site up).
+problems=() unread=""
+[ "$healthy" -eq 1 ] || { problems+=("web health check failing"); web_now="was left up, but its last health check failed"; }
+# A web that turned healthy only now stays up too, not the maintenance page
+# (decision 7 on #2138: a source-check failure keeps the site up).
 [ "$healthy" -eq 0 ] || phase=online
-states=$(limited "$query_limit" "listing the services' states" "${dc[@]}" ps --all --format json | jq -rs 'flatten | .[] |
-    "\(.Service) \(.State) \(if .Health == "" then "none" else .Health end)"')
+# No answer ends the run: each question after it may then take its whole limit.
+# One-offs are left out: one may sort before its service's own container.
+ask "listing the services' states" "${dc[@]}" ps --all --format json ||
+    { printf '    %s\n' ${problems[@]+"${problems[@]}"} "Could not check the services, nor anything after them: no answer from Docker, asked twice. $look: ${dc[*]} ps --all" >&2; exit 1; }
+states=$(jq -rs 'flatten | .[] | select(.Labels | tostring | contains("com.docker.compose.oneoff=True") | not) |
+    "\(.Service) \(.State) \(if .Health == "" then "none" else .Health end)"' <<<"$answer")
 for service in "${online[@]}"; do
     line=$(awk -v s="$service" '$1 == s' <<<"$states" | head -1)
     case "$line" in
@@ -2936,12 +2957,16 @@ for service in "${online[@]}"; do
 done
 # Debug logging off everywhere (launch runbook, Production activation step
 # 1); in local mode, the deployment's own setting everywhere.
-for id in $(limited "$query_limit" "listing the project's containers" "${dc[@]}" ps --quiet); do
-    name=$(limited "$query_limit" "inspecting container $id" docker inspect --format '{{.Name}}' "$id")
-    value=$(limited "$query_limit" "inspecting container $id" docker inspect --format '{{join .Config.Env "\n"}}' "$id" |
-        grep '^PARISHKIT_DEBUG_LOGGING=' || true)
+ask "listing the project's containers" "${dc[@]}" ps --quiet || unread="any container"
+for id in $answer; do
+    name="container $id"
+    if ! { ask "inspecting container $id" docker inspect --format '{{.Name}}' "$id" && name=$answer &&
+        ask "inspecting container $id" docker inspect --format '{{join .Config.Env "\n"}}' "$id"; }; then
+        unread="$name and those after it"; break; fi
+    value=$(grep '^PARISHKIT_DEBUG_LOGGING=' <<<"$answer" || true)
     case "$value" in ""|"PARISHKIT_DEBUG_LOGGING=$debug") ;; *) problems+=("$name: $value") ;; esac
 done
+[ -z "$unread" ] || problems+=("could not check debug logging in $unread: no answer from Docker, asked twice. $look: docker inspect --format '{{println .Name}}{{range .Config.Env}}{{println .}}{{end}}' \$(docker ps --quiet --filter label=com.docker.compose.project=$project) | grep -E '^(/|PARISHKIT_DEBUG_LOGGING=)'")
 [ "$(jq -r '.services.web.image' "$compose")" = "$image" ] || problems+=("web does not name $image")
 # What postgres, valkey and caddy really run (#3126), from Docker and not
 # from the Compose file, which names the new image whether or not it runs.
@@ -3008,21 +3033,23 @@ fi
 # and the operator chooses a fix-forward release or the rollback.
 if [ -n "$hba_rules" ]; then
     step "6. Checking the database sources from every service"
-    running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running || true)
+    # No answer, or two checks in a row at their limit: the rest is not asked (40 min).
+    hung=0 unasked="" rc=none
+    ask "listing the running services" "${dc[@]}" ps --services --status running || hung=2
     while read -r service config oneshot; do
         rc=0 limit=60
         started=$(date -u +%s)
-        if [ "$oneshot" = true ]; then
+        if [ "$hung" -lt 2 ] && [ "$oneshot" = true ]; then
             limit=120
             oneoff "$limit" "the source check from $service" "sources-$service" "$service" \
                 database-sources --config "$config" || rc=$?
-        elif grep -qxF "$service" <<<"$running"; then
+        elif [ "$hung" -lt 2 ] && grep -qxF "$service" <<<"$answer"; then
             # </dev/null: `compose exec` would otherwise read this loop's list.
             timeout --kill-after=10 "$limit" "${dc[@]}" exec -T "$service" \
                 pk-stewardship database-sources --config "$config" </dev/null >"$work/sources.out" 2>&1 || rc=$?
             elapsed=$(( $(date -u +%s) - started ))
             if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
-                if [ "$phase" = online ]; then serving="Web keeps serving."; else serving="Web is not healthy."; fi
+                if [ "$healthy" = 1 ]; then serving="Web keeps serving."; else serving="Web is not healthy."; fi
                 echo "TIMEOUT: the source check from $service killed after ${elapsed}s (limit ${limit}s). $serving" >&3
             fi
             if [ "$rc" -eq 0 ]; then
@@ -3031,24 +3058,26 @@ if [ -n "$hba_rules" ]; then
                 sed 's/^/    | /' "$work/sources.out" >&2
             fi
         else
-            # Not running: the state check above already names it (but not the
-            # scheduler under the updater, which checks it once started).
+            # The updater checks its own scheduler, not `online`, once started.
+            [[ $oneshot = false && " ${online[*]} " != *" $service "* ]] || unasked+=" $service"
             continue
         fi
         # Only exit 1 is a found difference (named above with its login and
         # source); a kill or a refusal to run means nothing was proved.
         elapsed=$(( $(date -u +%s) - started ))
         case "$rc" in
-            0) ;;
-            1) problems+=("$service: database sources differ from the rendered rules (see above)") ;;
+            0) hung=0 ;;
+            1) hung=0; problems+=("$service: database sources differ from the rendered rules (see above)") ;;
             *) if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
-                   problems+=("$service: the source check did not finish within ${limit}s")
+                   problems+=("$service: the source check did not finish within ${limit}s") hung=$((hung + 1))
                else
-                   problems+=("$service: the source check could not run (status $rc)")
+                   problems+=("$service: the source check could not run (status $rc)") hung=0
                fi ;;
         esac
     done < <(jq -r '.services | to_entries[] | select(.value.command[1]? == "--config")
         | "\(.key) \(.value.command[2]) \(.value.profiles != null)"' "$compose")
+    [ -z "$unasked" ] || problems+=("could not check the database sources from$unasked: not listed as running, or Docker hangs (above). $look, which also says how for a one-shot service: ${dc[*]} exec -T SERVICE pk-stewardship database-sources --config $services/SERVICE.yaml")
+    [ "$rc" != none ] || problems+=("could not check the database sources: $compose names no service to ask, a fault to report")
 fi
 version=$(limited "$query_limit" "reading the application version" \
     "${dc[@]}" exec -T web pk-stewardship --version 2>/dev/null || echo unknown)

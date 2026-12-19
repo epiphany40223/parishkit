@@ -73,7 +73,12 @@ START_BACKGROUND = " up --detach --wait worker mail-dispatch"
 # and then fails it, while one that FAKE_HOLD holds then goes on;
 # FAKE_SCHEDULER_DOWN keeps the scheduler stopped; FAKE_REFUSED ("1,3 PART")
 # is Docker being down at the first and third call with PART: an error at once,
-# where a slow one reaches the limit (FAKE_TIMEOUT). Under a run ID only: the
+# where a slow one reaches the limit (FAKE_TIMEOUT). FAKE_REFUSAL is another
+# answer there: slow (the limit's status), empty, partly (its first line, then
+# an error), short (its first line alone) or gone. FAKE_STATES_ANSWER is what
+# the services' states are, as Compose prints them. FAKE_LOST is the last call
+# that Docker answers: from then on all but `config`, which does not ask the
+# daemon, is refused. Under a run ID only: the
 # updater has stopped the scheduler (unless FAKE_SCHEDULER_UP); `seen` gets
 # the last progress line on disk when the call began, then the call;
 # FAKE_TAKES gives calls a duration on the fake clock ("SECONDS PART", one a
@@ -117,13 +122,32 @@ for held in "${FAKE_PAUSE-}" "${FAKE_HOLD-}"; do
     done
     [ "$held" = "${FAKE_HOLD-}" ] || exit 1
 done
+if [ -e "$FAKE_STATE/lost" ] && [[ "$*" != *" config "* ]]; then
+    echo "Cannot connect to the Docker daemon. Is it running?" >&2
+    exit 1
+fi
+[ -z "${FAKE_LOST-}" ] || [[ "$*" != *"$FAKE_LOST" ]] || : >"$FAKE_STATE/lost"
+if [ -n "${FAKE_STATES_ANSWER-}" ] && [[ "$*" == *" ps --all --format json" ]]; then
+    echo "$FAKE_STATES_ANSWER"
+    exit 0
+fi
 if [ -n "${FAKE_REFUSED-}" ] && [[ "$*" == *"${FAKE_REFUSED#* }"* ]]; then
     echo x >>"$FAKE_STATE/refusals"
     nth=$(($(wc -l <"$FAKE_STATE/refusals")))
-    [[ ",${FAKE_REFUSED%% *}," != *",$nth,"* ]] || {
-        echo "Cannot connect to the Docker daemon. Is it running?" >&2
-        exit 1
-    }
+    [[ ",${FAKE_REFUSED%% *}," != *",$nth,"* ]] || case "${FAKE_REFUSAL:-down}" in
+        slow) exit 124 ;;
+        empty) exit 0 ;;
+        partly | short)
+            FAKE_REFUSED="" FAKE_LOG=/dev/null "$0" "$@" | head -n 1
+            [ "$FAKE_REFUSAL" = short ] || echo "unexpected EOF" >&2
+            [ "$FAKE_REFUSAL" = short ]
+            exit ;;
+        gone) echo "Error response from daemon: No such container: x" >&2; exit 1 ;;
+        *)
+            echo "Cannot connect to the Docker daemon. Is it running? dial unix" \
+                "/var/run/docker.sock: connect: no such file or directory" >&2
+            exit 1 ;;
+    esac
 fi
 """
 # `sync FILE`: what is on disk from then on. FAKE_SYNC_REAL is the real one,
@@ -1113,6 +1137,320 @@ def test_web_is_healthy_before_the_first_background_service(tmp_path):
     healthy = first(calls, "pk-stewardship health")
     assert first(calls, " up --detach --wait web") < healthy
     assert healthy < first(calls, START_BACKGROUND)
+
+
+# ---------------------------------------------------------------------------
+# The checks after the start: one that could not look does not pass (#3494).
+
+WEB_UP = f"==> Failed after web started healthy: {TARGET} is serving."
+WEB_LEFT = WEB_UP.replace("is serving", "was left up, but its last health check failed")
+NAME = "inspect --format {{.Name}} id-web"
+ENVIRONMENT = r'inspect --format {{join .Config.Env "\n"}} id-web'
+RUNBOOK = host_half.ROOT / "docs/guides/stewardship-deployment-runbook.md"
+SECTION = "A check that could not look"
+UNCHECKED = "could not check the database sources from "
+# Each question of the checks: the part that names its call, which of these
+# calls is the check's, what the log calls it, and what is said without an
+# answer.
+CHECKS = {
+    "services": (
+        " config --services",
+        2,
+        "listing the Compose file's services",
+        "now lists no online services, or Compose could not read it (above).",
+    ),
+    "states": (
+        " ps --all --format json",
+        1,
+        "listing the services' states",
+        "Could not check the services, nor anything after them: no answer from",
+    ),
+    "containers": (
+        " ps --quiet",
+        1,
+        "listing the project's containers",
+        "could not check debug logging in any container: no answer from Docker,",
+    ),
+    "name": (
+        NAME,
+        1,
+        "inspecting container id-web",
+        "could not check debug logging in container id-web and those after it: ",
+    ),
+    "environment": (
+        ENVIRONMENT,
+        1,
+        "inspecting container id-web",
+        "could not check debug logging in /stewardship-id-web and those after it: ",
+    ),
+    "running": (
+        QUESTION,
+        4,
+        "listing the running services",
+        "could not check the database sources from web worker migration: not listed",
+    ),
+}
+
+
+def by_hand_command(output, fragment):
+    """The command that the closing line with FRAGMENT ends with."""
+    (line,) = (x for x in output.splitlines() if fragment in x)
+    start = f'First look by hand ({RUNBOOK.relative_to(host_half.ROOT)}, "{SECTION}")'
+    assert start in line
+    return line.partition(start)[2].partition(": ")[2]
+
+
+@BOTH
+@pytest.mark.parametrize("refusal", ["slow", "down", "empty", "partly", "gone"])
+@pytest.mark.parametrize("check", sorted(CHECKS))
+def test_a_check_that_gets_no_answer_fails_the_run(tmp_path, check, refusal, run):
+    """Asked twice, each time under the limit, then named; the site stays up."""
+    part, nth, what, said = CHECKS[check]
+    calls, output, _ = run(
+        tmp_path,
+        status=1,
+        hba_rules=1,
+        refusal=refusal,
+        refused=f"{nth},{nth + 1} {part}",
+    )
+    assert said in output
+    assert "online services healthy" not in output
+    assert len([call for call in calls if part in call]) == nth + 1
+    limited = (tmp_path / "state" / "limited").read_text().splitlines()
+    asked = [call for call in limited if part in call][-2:]
+    assert all(call.startswith("--kill-after=30 60 docker ") for call in asked)
+    if refusal == "slow":
+        (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+        timeout = rf"TIMEOUT: {re.escape(what)} killed after \d+s \(limit 60s\)"
+        assert len(re.findall(timeout, log.read_text())) == 2
+    # Docker's own error is shown each time.
+    error = {"down": "Cannot connect to the Docker daemon.", "gone": "No such"}
+    if refusal in error:
+        assert output.count(error[refusal]) == 2
+    # Nothing is stopped or undone: web serves, and the last words say so.
+    assert not any(" stop " in call for call in calls[first(calls, "wait web") :])
+    assert WEB_UP in output and "maintenance page" not in output.partition(WEB_UP)[2]
+    if run is update:
+        assert progress(tmp_path)[-1] == "outcome=failed"
+    sources = [call for call in calls if "database-sources --config" in call]
+    if check in ("services", "states"):
+        # Nothing more is asked of a Docker that does not answer.
+        assert part in calls[-1]
+        return
+    # The other checks were still made, and the list is the closing one.
+    assert f"Upgraded to {TARGET}, but NOT healthy:\n    could not" in output
+    assert any(call.startswith("curl ") for call in calls)
+    assert len(sources) == (0 if check == "running" else 3)
+    if check in ("name", "environment"):
+        assert not any(call.endswith(" id-worker") for call in calls)
+
+
+@BOTH
+@pytest.mark.parametrize("refusal", ["slow", "gone"])
+@pytest.mark.parametrize("check", sorted(CHECKS))
+def test_one_missing_answer_does_not_fail_a_good_upgrade(tmp_path, check, refusal, run):
+    """The second try answers, and the run ends as if the first one had.
+
+    `docker compose ps` fails as a whole ("gone") when a one-off ends between
+    its list and its look at each container, as cron's do every five minutes.
+    """
+    part, nth, what, _ = CHECKS[check]
+    calls, output, _ = run(
+        tmp_path, hba_rules=1, refusal=refusal, refused=f"{nth} {part}"
+    )
+    assert ("No such" if refusal == "gone" else f"TIMEOUT: {what} killed") in output
+    # The wait before the second try, on the fake clock.
+    assert int((tmp_path / "state" / "clock").read_text()) >= 5
+    assert f"Upgraded to {TARGET} in" in output
+    assert "could not check" not in output
+    assert len([call for call in calls if part in call]) == nth + 1
+    assert any(call.endswith('"\\n"}} id-worker') for call in calls)
+    assert len([call for call in calls if "database-sources --config" in call]) == 3
+
+
+@pytest.mark.parametrize(
+    ("run", "last"),
+    [(by_hand, " 900 web"), (update, " 900 worker mail-dispatch")],
+    ids=["hand", "updater"],
+)
+def test_docker_lost_after_web_started_leaves_web_up(tmp_path, run, last):
+    """The run ends at the states, and its last words do not say web is stopped.
+
+    The problem found before that, web's health, is named there as well.
+    """
+    calls, output, _ = run(tmp_path, status=1, lost=last)
+    assert (
+        "    web health check failing\n"
+        "    Could not check the services, nor anything after them: no answer from"
+    ) in output
+    assert calls[-1].endswith(" ps --all --format json")
+    assert WEB_LEFT in output
+    assert "caddy serves the maintenance page" not in output
+
+
+@pytest.mark.parametrize(
+    ("run", "nth"), [(by_hand, 1), (update, 2)], ids=["hand", "updater"]
+)
+def test_a_web_that_fails_after_its_start_is_not_said_to_serve(tmp_path, run, nth):
+    """Docker answers, but web fails its whole last health check."""
+    asked = ",".join(str(n) for n in range(nth, nth + 12))
+    _, output, _ = run(
+        tmp_path,
+        status=1,
+        hba_rules=1,
+        refused=f"{asked} pk-stewardship health",
+        timeout="exec -T worker pk-stewardship database-sources",
+    )
+    assert "but NOT healthy:\n    web health check failing\n" in output
+    assert "(limit 60s). Web is not healthy." in output
+    assert WEB_LEFT in output
+    assert "caddy serves the maintenance page" not in output
+
+
+def test_a_web_that_never_started_is_not_said_to_be_up(tmp_path):
+    """By hand, with no list of services either: the maintenance page shows."""
+    _, output, _ = by_hand(
+        tmp_path, status=1, web_fail=1, refused="2,3  config --services"
+    )
+    assert CHECKS["services"][3] in output
+    assert "Failed with web stopped: caddy serves the maintenance page." in output
+    assert "web started healthy" not in output
+
+
+def state(name, service, state, oneoff):
+    """A line of `docker compose ps --format json`, its labels as 5.8.1 joins them."""
+    labels = f"com.docker.compose.oneoff={oneoff},com.docker.compose.service={service}"
+    health = "healthy" if state == "running" and oneoff == "False" else ""
+    fields = {"Name": name, "Service": service, "State": state, "Health": health}
+    return json.dumps({**fields, "Labels": labels})
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("one_off", "own", "problem"),
+    [
+        ("running", "exited", "worker: worker exited none"),
+        ("running", None, "worker: missing"),
+        ("exited", "running", None),
+    ],
+    ids=["hides a stopped one", "hides a missing one", "only looks stopped"],
+)
+def test_a_one_off_is_not_taken_for_its_service(tmp_path, run, one_off, own, problem):
+    """One started by hand under a name that sorts before the service's own."""
+    others = ("caddy", "mail-dispatch", "scheduler", "web")
+    lines = [state("a-hand-run", "worker", one_off, "True")]
+    lines += [state(f"stewardship-{x}-1", x, "running", "False") for x in others]
+    if own:
+        lines.append(state("stewardship-worker-1", "worker", own, "False"))
+    _, output, _ = run(
+        tmp_path, status=1 if problem else 0, states_answer="\n".join(lines)
+    )
+    if problem:
+        assert f"but NOT healthy:\n    {problem}\n" in output
+    else:
+        assert f"Upgraded to {TARGET} in" in output
+
+
+@BOTH
+def test_no_answer_hides_no_problem_that_was_found(tmp_path, run):
+    """Each is in the closing list, the problem and what was not checked."""
+    _, output, _ = run(
+        tmp_path, status=1, hba_rules=1, debug_on=1, refused=f"4,5 {QUESTION}"
+    )
+    closing = output[output.index("but NOT healthy:") :]
+    assert "    /stewardship-id-worker: PARISHKIT_DEBUG_LOGGING=1\n" in closing
+    assert closing.count(UNCHECKED + "web worker migration: not listed") == 1
+
+
+@BOTH
+def test_a_service_missing_from_the_list_is_not_passed_over(tmp_path, run):
+    """An answer without web and worker: both are named, the rest is checked."""
+    calls, output, _ = run(
+        tmp_path, status=1, hba_rules=1, refusal="short", refused=f"4 {QUESTION}"
+    )
+    assert len([call for call in calls if QUESTION in call]) == 4
+    assert UNCHECKED + "web worker: not listed" in output
+    assert len([call for call in calls if "database-sources --config" in call]) == 1
+
+
+def rendered(*services):
+    """What a retarget renders, with the source rules and these services."""
+    rules = ["postgres", "-c", "hba_file=/etc/postgresql/hba/pg_hba.conf"]
+    files = {"web": {}, "postgres": {"command": rules}}
+    for name in services:
+        files[name] = {"command": ["run", "--config", f"/services/{name}.yaml"]}
+        if name == "migration":
+            files[name]["profiles"] = [name]
+    return {"render_layout": "bare", "compose_bare": json.dumps({"services": files})}
+
+
+@BOTH
+def test_two_source_checks_that_hang_end_the_source_checks(tmp_path, run):
+    """With a Docker that hangs, the rest is named instead of waited for."""
+    calls, output, _ = run(
+        tmp_path,
+        status=1,
+        timeout="database-sources --config",
+        **rendered("web", "worker", "mail-dispatch", "migration"),
+    )
+    assert len([call for call in calls if "database-sources --config" in call]) == 2
+    for service in ("web", "worker"):
+        assert f"{service}: the source check did not finish within 60s" in output
+    assert UNCHECKED + "mail-dispatch migration: not listed as running, or" in output
+    assert WEB_UP in output
+
+
+@BOTH
+@pytest.mark.parametrize("differs", ["", "worker"], ids=["good", "differs"])
+def test_source_checks_that_hang_now_and_then_do_not_end_them(tmp_path, run, differs):
+    """Only two in a row do: here one between them answers, whatever it says."""
+    calls, output, _ = run(
+        tmp_path,
+        status=1,
+        sources_fail=differs,
+        refusal="slow",
+        refused="1,3 database-sources --config",
+        **rendered("web", "worker", "mail-dispatch", "migration"),
+    )
+    assert output.count("the source check did not finish within 60s") == 2
+    assert ("worker: database sources differ" in output) is bool(differs)
+    assert any("-T migration database-sources" in call for call in calls)
+    assert UNCHECKED not in output
+
+
+def test_no_service_to_ask_for_the_sources_is_a_problem(tmp_path):
+    """A Compose file whose services have another command: nothing was checked."""
+    _, output, _ = by_hand(tmp_path, status=1, **rendered())
+    assert "the rendered source rules are in force" in output
+    assert "could not check the database sources: " in output
+    assert "names no service to ask, a fault to report" in output
+
+
+def test_the_commands_to_look_by_hand_are_the_runbooks(tmp_path):
+    """Each closing line ends with a command of the runbook's section."""
+    runbook = RUNBOOK.read_text()
+    section = runbook.partition(f"\n#### {SECTION}\n")[2].partition("\n#")[0]
+    blocks = re.findall(r"```sh\n(.*?)```", section, re.S)
+    # Whole commands, each on one line: a part of one is another command.
+    lines = "".join(blocks).replace("\\\n", " ").replace("|\n", "| ").splitlines()
+    known = [" ".join(line.split()) for line in lines]
+    for name, refused, fragment in (
+        ("states", "1,2  ps --all --format json", "Could not check the services"),
+        ("containers", "1,2  ps --quiet", "could not check debug logging"),
+        ("running", f"4,5 {QUESTION}", UNCHECKED),
+    ):
+        path = tmp_path / name
+        _, output, root = by_hand(path, status=1, hba_rules=1, refused=refused)
+        command = by_hand_command(output, fragment)
+        services = root / "config" / "services"
+        for value, placeholder in (
+            (str(services / "compose.json"), "COMPOSE_FILE"),
+            (str(services), "ROOT/config/services"),
+            ("-p stewardship", "-p PROJECT"),
+            ("project=stewardship", "project=PROJECT"),
+        ):
+            command = command.replace(value, placeholder)
+        assert command in known, (command, known)
 
 
 # ---------------------------------------------------------------------------
