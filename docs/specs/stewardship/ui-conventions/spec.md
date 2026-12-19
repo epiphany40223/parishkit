@@ -1562,8 +1562,11 @@ open #957, #959, #1643.
 
 Clarification for disclosures. A disclosure moves only content after
 its toggle when it opens or closes, which this rule allows: the toggle
-and everything before it stay put. In a grid of disclosures, content
-beside the toggle counts as before it, so an opened disclosure's content
+and everything before it stay put. A question whose answers each open
+their own fields below its radio buttons is one too: the
+[Mail message page](../admin-portal/spec.md#mail-message-page)'s resolution
+question reserves only its one-line prompt (#3425). In a grid of
+disclosures, content beside the toggle counts as before it, so an opened disclosure's content
 never grows the toggle's own grid cell; it opens as a full-width band
 after the toggle's row, and the toggles of that row keep their places.
 The page source keeps each band directly after its toggle, so keyboard

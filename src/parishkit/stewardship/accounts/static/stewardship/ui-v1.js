@@ -5332,13 +5332,22 @@
   // ("name=" while none is chosen yet). The group is found in the panel's
   // nearest [data-choice-scope], and is in no form, so choosing an answer
   // sends nothing: each answer is its own form, and only the chosen one is
-  // ever visible. A panel not chosen is hidden by visibility
-  // (stewardship-mail.css, [data-choice-hidden]) and made inert, never removed
-  // from the layout: every panel of a question shares one reserved grid cell
-  // (.choice-slot), so choosing, or changing, an answer never moves the button
-  // or what follows (#736). Applied again on pageshow, for a browser that
+  // ever visible. A panel not chosen takes no room (stewardship-mail.css,
+  // [data-choice-hidden]) and is inert. The chosen one opens after its radio
+  // buttons, as a disclosure does, so they and everything above them never
+  // move (UI-R-011, #3425). Applied again on pageshow, for a browser that
   // restores a ticked radio button from history, and after an in-place swap.
   let choiceUpdates = []; // {node, update} for each data-choice-panel
+  // Changing to a shorter answer shortens the page. For a reader scrolled to
+  // its foot the browser would then pull the radio buttons down under the
+  // pointer, so the question's slot (the outermost one, when an answer asks a
+  // question of its own) first keeps the height that reader needs, often
+  // none. Captured on the document, this runs before any panel changes.
+  document.addEventListener("change", (event) => {
+    if (!(event.target instanceof HTMLInputElement) || event.target.type !== "radio") return;
+    const slot = event.target.closest("[data-choice-scope]")?.querySelector(".choice-slot");
+    if (slot) slot.style.minHeight = heldHeight(slot);
+  }, true);
   const wireChoices = (root) => {
     within(root, "[data-choice-panel]").forEach((panel) => {
       const [name, value] = panel.dataset.choicePanel.split("=");
