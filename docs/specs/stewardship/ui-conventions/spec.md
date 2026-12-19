@@ -5036,8 +5036,9 @@ without scrolling.
 **Why.** The Administrator, 2026-10-18, on Home: "This should be more of an
 overview dashboard (with links to more detailed information) rather than
 detailed information itself." **Shared code.** `components/link-cards.html`,
-drawn by `.link-cards` in `stewardship-overview.css` and
-`stewardship-parts.css` (only converted pages draw link cards);
+drawn by `.link-cards` in `stewardship-parts.css`, the start bar included,
+on Home and My review work alike
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804));
 `.home-alerts` (in `stewardship-overview.css`) for Home's count lines.
 **Precedent.** Admin Home
 ([#1673](https://github.com/epiphany40223/parishkit/issues/1673); see

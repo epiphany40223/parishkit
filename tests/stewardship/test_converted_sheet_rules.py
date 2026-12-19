@@ -44,18 +44,6 @@ PARTS = "stewardship-parts.css"
 # Each group has its own entry, kept apart by comment lines so the groups'
 # branches merge without touching each other's lines.
 KNOWN_OVERRIDES = {
-    # A4: Home (#2757).
-    "stewardship-overview.css": {
-        ".link-cards",
-        ".link-card",
-        ".link-card > a:hover",
-        ".link-card-label",
-        ".link-card-count",
-        ".link-card-note",
-        ".link-card-off",
-        ".link-card-split > a:first-child",
-        ".link-card > a.link-card-other",
-    },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         # A value's line is 1.6px taller here, a question for the
@@ -128,7 +116,6 @@ REASON = re.compile(r"(?:step [2-7]|keep): \S")
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
-LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
 # Page rules that draw a shared selector only once read as forms(): a member
@@ -205,9 +192,6 @@ PAGE_SHEET_REPEATS = {
 # Page rules whose declarations are another rule's under another selector
 # (see declaration_copies()). Rule key -> reason, per sheet.
 DECLARATION_COPIES = {
-    "stewardship-overview.css": {
-        ".link-card > a:first-child, .link-card-off": LINK_CARDS,
-    },
     "stewardship-reports.css": {
         ".compare-day-row": CONTROL_ROW,
     },
