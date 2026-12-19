@@ -10,7 +10,7 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
 {% block heading %}{% if blocked %}{% blocktranslate trimmed with step=blocked.label %}“{{ step }}” is not available yet{% endblocktranslate %}{% else %}{% translate "This setup page is not available" %}{% endif %}{% endblock %}
 {% block content %}
-<div class="setup-page">
+<div class="setup-page form-fields">
 <div class="notice notice-warning" role="status"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><div class="notice-body">
 {% comment %}A refusal that explains itself (a step saved by an earlier release, say) comes first; otherwise a blocked step names what it waits for.{% endcomment %}{% if blocked.state == 'blocked' and not refusal %}<p>{{ blocked.status }}</p>
 <p><a href="{{ blocked.fix_url }}">{% blocktranslate trimmed with step=blocked.fix_label %}Go to “{{ step }}”{% endblocktranslate %}</a></p>

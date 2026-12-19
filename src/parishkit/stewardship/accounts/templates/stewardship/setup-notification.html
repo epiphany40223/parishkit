@@ -4,7 +4,7 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
 {% block heading %}{% translate "Test Slack" %}{% endblock %}
 {% block content %}
-<div class="setup-page">
+<div class="setup-page form-fields">
 <p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing mode. This sends a fixed fictional notification to the configured Slack channel. It contains no parishioner data and does not activate the campaign." %}</span></p>
 <p>{% translate "Slack channel" %}: {{ channel_id }}</p>
 <div class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body">{% include 'stewardship/setup-slack-off.html' with intro=True %}</div></div>

@@ -259,7 +259,6 @@ fieldset.choice-question { margin: 0; }
 /* The schedule's date, time and number boxes at a reading width; the
    weekdays and the time's reading as the shared sheet draws them. */
 .report-editor :is(input[type=date], input[data-time-entry=time], input[type=number]) { max-width: 15rem; }
-.report-editor fieldset.editor-mode-panel { margin: 0; }
 /* Next sends: its heading at the panel's size, and its region keeps room
    for New's table of five sends, so drawing it as the fields change never
    moves what follows (UI-R-011). Its table wraps only between words

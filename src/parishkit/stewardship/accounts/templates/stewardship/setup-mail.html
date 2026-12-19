@@ -4,7 +4,7 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
 {% block heading %}{% translate "Test email" %}{% endblock %}
 {% block content %}
-<div class="setup-page">
+<div class="setup-page form-fields">
 <p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "Testing mode. The test goes only to the designated Testing recipient. This does not contact parishioners, satisfy a scheduled mailing, or activate the campaign." %}</span></p>
 <p>{% translate "Testing recipient" %}: {{ testing_recipient }}</p>
 {# Drawn with the page, outside the in-place panel, so it never appears or leaves under the pointer (#1499). #}{% if retest %}<p data-setup-retest>{% translate "The email settings or key changed since the last accepted test; send it again." %}</p>{% endif %}

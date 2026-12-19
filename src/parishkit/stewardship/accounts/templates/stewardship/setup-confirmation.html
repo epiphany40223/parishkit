@@ -4,7 +4,7 @@
 {% block stepper %}{% include 'stewardship/setup-wizard.html' %}{% endblock %}
 {% block heading %}{% translate "Finish setup" %}{% endblock %}
 {% block content %}
-<div class="setup-page">
+<div class="setup-page form-fields">
 <p class="notice notice-info"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><span class="notice-body">{% translate "The system will remain in Testing mode. This does not activate a live campaign or send invitations to Families." %}</span></p>
 <p class="notice notice-warning"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg><span class="notice-body">{% translate "After you confirm, these settings are locked, and only this sign-in can continue or cancel setup, so stay signed in until setup finishes." %}</span></p>
 {% if readiness_problem %}
