@@ -273,6 +273,16 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 [data-grow-only] > :nth-last-child(1 of :not([hidden])) { margin-bottom: 0; }
 .data-table { width: 100%; border-collapse: collapse; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .data-table caption { padding: var(--s2) var(--s4); font-size: var(--text-base); font-weight: 600; text-align: start; }
+/* A caption stays within its scrolling box (#3423, UI-R-030): as wide as
+   the table, it would run past the box's edge on a phone and be read cut
+   short ("Browsers signed in to the"). The box is a size container, so the
+   caption wraps at the box's width, and it sticks to the box's start while
+   the columns scroll. A container's width never depends on what it holds,
+   so this is only for a box that fills its column, as every captioned one
+   does; the box stays the containing block of nothing but what it was
+   already (no layout containment). */
+.table-scroll:has(> table > caption) { container-type: inline-size; }
+.table-scroll > table > caption { position: sticky; inset-inline-start: 0; max-inline-size: 100cqi; }
 .data-table :is(th, td) { padding: .6rem var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: middle; }
 .data-table td[rowspan] { vertical-align: top; }
 .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; white-space: nowrap; }

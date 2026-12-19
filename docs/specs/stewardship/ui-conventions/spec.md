@@ -6790,7 +6790,9 @@ holds one value, or one value with a short related value or chip (a date with
 its Staff chip; an installment with its unit); long text wraps within a sensible width, and detail that
 makes rows several lines tall belongs on the item's own page or in a
 disclosure. Dates and times in cells use the compact
-[date format](#date-format). Long free text never sits in a cell: a list of
+[date format](#date-format). A table's caption wraps within its box and
+stays at the box's start while the columns scroll, so a phone reads it
+whole ([#3423](https://github.com/epiphany40223/parishkit/issues/3423)). Long free text never sits in a cell: a list of
 choices shows as short chips (the shared `status-badge`), and any longer
 text that goes with one sits in a [toggletip](#page-help) beside it. A chip
 names its item by a short label where the item has one, so a cell can show
