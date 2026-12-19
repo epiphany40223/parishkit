@@ -1851,7 +1851,7 @@ jobs:
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
       - name: Download the database test selection
         if: ${{ needs.decide.outputs.database_selection == 'subset' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection
@@ -1900,7 +1900,7 @@ jobs:
       - name: Download the shadow database selection
         if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset' || needs.decide.outputs.database_shadow_own_module == 'subset') }}
         continue-on-error: true
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow
@@ -2040,7 +2040,7 @@ jobs:
       # validate's split comes along, for combine.
       - name: Download the carriers' baseline splits
         if: ${{ steps.gate.outputs.intentional != 'true' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: stewardship-baseline-split-*
           path: ${{ runner.temp }}/baseline-splits
@@ -2087,7 +2087,7 @@ jobs:
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
       - name: Download this run's coverage evidence
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: stewardship-coverage-*
           path: ${{ runner.temp }}/stewardship-shards
