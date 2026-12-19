@@ -42,7 +42,7 @@ html:has(.main:only-child) { background: var(--surface-subtle); }
    Sync's .signin-btn). */
 .main:only-child :is(.sign-in-page, .error-page) .btn {
   width: 100%; min-height: 3rem; padding-block: var(--s2);
-  white-space: normal; line-height: 1.3;
+  white-space: normal; line-height: 1.3; text-align: center;
 }
 .main:only-child .sign-in-way { text-align: center; }
 
@@ -57,13 +57,14 @@ html:has(.main:only-child) { background: var(--surface-subtle); }
 :is(.sign-in-page, .error-page) li + li { margin-top: var(--s2); }
 /* A link alone on its line is a whole target (UI-A-004). */
 .sign-in-way a { display: inline-flex; align-items: center; min-height: 1.5rem; }
-/* An error page's closed messages are a list in its notice
-   (refusal-notice.html's sentences): level with the icon, a narrow
-   indent. */
+/* An error page's two or more closed messages are a list in its notice
+   (refusal-notice.html's sentences; one is a paragraph): level with the
+   icon, a narrow indent. */
 .error-page .notice-body > ul { margin: 0; padding-inline-start: var(--s5); }
 .error-page .notice-body > * + * { margin-top: var(--s2); }
-/* Return to the previous page and the home link: two links on one line,
-   far enough apart to read as two. */
+/* The error page's primary way on and its one secondary (#3417): two
+   buttons on one line beside the menu, far enough apart to read as two;
+   on the card each takes the card's width (above). */
 .error-page > .actions { column-gap: var(--s4); }
 /* The parish's own text, which may hold an image, fits the card. */
 .sign-in-page .content-block > * + * { margin-top: var(--s3); }

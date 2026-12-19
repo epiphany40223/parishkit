@@ -148,8 +148,7 @@ def components(context, admin):
             "admin": True,
             "title": "This page is out of date",
             "error_messages": ["Reload the page and try again."],
-            "home": "/admin/",
-            "home_label": "Administration home",
+            "primary": ("/admin/", "Go to Home"),
         },
     )
     chrome = admin | menu() | {"page_help": rendering.topic_url(TOPICS[GREYED])}

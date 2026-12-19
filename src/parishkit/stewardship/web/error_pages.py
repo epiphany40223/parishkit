@@ -46,20 +46,23 @@ GENERIC_DENIAL = "stewardship_generic_denial"
 NEGOTIATION_HEADERS = ("Accept", "Sec-Fetch-Mode", "X-Requested-With")
 
 # One title and next step per closed error code; 404 has its own below.
+# The advice for a refused form or an out-of-date page is the one for a page
+# that offers the way back, "Return to the previous page" (#3417); ``_advice``
+# picks another where the page does not.
 _GUIDANCE = {
     ErrorCode.INVALID: (
         _("Check your entries"),
-        _("Go back, correct the entries, and submit the form again."),
+        _("Return to the form, correct the entries, and submit it again."),
     ),
     ErrorCode.REQUIRED: (
         _("Check your entries"),
-        _("Go back, fill in the required entries, and submit the form again."),
+        _("Return to the form, fill in the required entries, and submit it again."),
     ),
     ErrorCode.STALE: (
         _("This information changed"),
         _(
-            "This information changed after you opened the page. Go back and "
-            "reload the page to see the current information, then make your "
+            "This information changed after you opened the page. Return to "
+            "the previous page to see the current information, then make your "
             "change again."
         ),
     ),
@@ -78,18 +81,38 @@ _GUIDANCE = {
             "Administrator for access."
         ),
     ),
+    # Every view that answers ``not_available`` gives a refusal whose own
+    # sentence names what is in the way (``web.refusals.UserFacingUnavailable``,
+    # a greyed menu entry's reason), so this next step names no state of its
+    # own: a guessed "the campaign's state or the mode" could be wrong (#3417).
     ErrorCode.NOT_AVAILABLE: (
         _("Not available right now"),
-        _(
-            "The campaign's state or the mode does not allow this now. "
-            "Choose another page from the menu."
-        ),
+        _("Choose another page from the menu."),
     ),
     ErrorCode.GONE: (
         _("Page unavailable"),
         _("This page or action no longer works. Use the menu to find the page."),
     ),
 }
+# The same next steps on a page with no way back (``_back_path``): they
+# never say to return where the page offers no link (#3417).
+_NO_WAY_BACK = {
+    ErrorCode.INVALID: _(
+        "Open the form again, correct the entries, and submit it again."
+    ),
+    ErrorCode.REQUIRED: _(
+        "Open the form again, fill in the required entries, and submit it again."
+    ),
+    ErrorCode.STALE: _(
+        "This information changed after you opened the page. Open the page "
+        "again to see the current information, then make your change again."
+    ),
+}
+# A page load refused for its address (400): no form was posted, so the
+# advice names the link instead (#3417). True with one button or two.
+_BAD_ADDRESS = _(
+    "The link may be incomplete or out of date. Use a button below to continue."
+)
 # The generic denial a signed-in Admin sees instead (#2165): the sign-in
 # wording above fits only a reader without a current session, and signing in
 # again cannot help someone already signed in. The fix is the role
@@ -108,6 +131,10 @@ _NOT_FOUND = (
     _("Page unavailable"),
     _("This item may have been removed, or the link may be incomplete."),
 )
+# A 404's sentence when its refusal has none of its own. A plain lookup error
+# carries the closed code of an outage, whose "temporarily unavailable. Retry
+# later" contradicts the page; scripts still get that code's message.
+_ITEM_NOT_FOUND = _("This item was not found.")
 
 # An address that no page answers (#927): no URL pattern matched, or a view
 # raised Http404. Static and closed, so nothing from the address is shown.
@@ -116,7 +143,7 @@ _NO_PAGE = Refusal(
     _("There is no page at this address."),
     fix=_(
         "The link may be incomplete or out of date, or the page may have "
-        "moved. Check the address, or use the links below to continue."
+        "moved. Check the address, or use a button below to continue."
     ),
 )
 
@@ -313,33 +340,68 @@ def page_request(request):
 
 
 def _referer_path(request):
-    """The same-origin Referer's path and query, or None for another origin."""
-    referer = urlsplit(request.headers.get("Referer", ""))
+    """The same-origin Referer's path and query, or None for any other.
+
+    A value that is no address at all (``http://[bad``) is None too, so a
+    malformed header never turns an error page into a server error (#3417).
+    It is never logged.
+    """
+    try:
+        referer = urlsplit(request.headers.get("Referer", ""))
+    except ValueError:
+        return None
     if (referer.scheme, referer.netloc) != (request.scheme, request.get_host()):
         return None
     return referer.path + (f"?{referer.query}" if referer.query else "")
 
 
-def _back_path(request):
-    """Offer a return link to a same-origin Admin page the person came from.
+def _back_path(request, status):
+    """The same-origin Admin page the person came from, for the way back.
 
-    After a form POST that is the form's own page. After a failed page load it
-    is the same-origin Referer, when that is a valid Admin page other than the
-    failed one. Any other address gets none: Family addresses have their own
-    page (``_family_error_page``) with one fixed way on.
+    Only from a same-origin Referer (#3417): its scheme and host must equal
+    the request's own, so an off-site, scheme-relative (``//host``) or
+    ``javascript:`` Referer gives none, and only its path and query are
+    kept, which ``admin_return_path`` must then accept as an Admin page (no
+    dot segments, backslashes, encoded paths or sign-in routes, and only
+    plain query characters). The link always starts with ``/admin/``, so it
+    can never send the person to another site (the Admin portal spec: "open
+    redirects are prohibited"). The query stays because a page may need it
+    (Review one at a time's ``?run=``) or hold the reader's filters.
+
+    A form POST's Referer is the form's page, which may be the posted
+    address itself. A page load's is never the refused page: what refused
+    one of its addresses (a role, the campaign's state, a removed item)
+    refuses the others too, and the two would lead to each other. Only a
+    400 refuses the address's own query, so after it the same page at
+    another address (the list before a refused filter) is a way back. The
+    Admin home is never offered here, as Home is the fallback. Family
+    addresses have their own page (``_family_error_page``) with one fixed
+    way on.
     """
-    if not is_admin(request):
+    candidate = _referer_path(request) if is_admin(request) else None
+    if candidate is None:
         return None
-    if request.method == "POST":
-        candidate = request.get_full_path()
-    else:
-        candidate = _referer_path(request)
-        if candidate is None:
-            return None
-    path = admin_return_path(candidate)
-    if path == ADMIN_HOME or (request.method != "POST" and path == request.path):
+    back = admin_return_path(candidate)
+    page = back.partition("?")[0]
+    if page == ADMIN_HOME:
         return None
-    return path
+    if request.method != "POST" and page == request.path:
+        return back if status == 400 and back != request.get_full_path() else None
+    return back
+
+
+def _advice(request, response, code, back):
+    """The next step for ``code``, true for the ways on the page offers (#3417).
+
+    It names the form only where one was posted, and says to return only
+    when there is a way back (``back``). A 404 keeps its own words.
+    """
+    if response.status_code == 404:
+        return _NOT_FOUND[1]
+    if request.method != "POST" and code in {ErrorCode.INVALID, ErrorCode.REQUIRED}:
+        return _BAD_ADDRESS
+    guidance = _GUIDANCE[code][1]
+    return guidance if back else _NO_WAY_BACK.get(code, guidance)
 
 
 # Set on a request whose response became an error page, so the Admin chrome
@@ -387,6 +449,57 @@ def _live_principal(request):
     return principal
 
 
+# The labels of the error page's ways on (#3417). The shared page cannot
+# know which page the reader came from, so its way back says "the previous
+# page" (Stewardship UX conventions, navigation rule 4).
+_BACK_LABEL = _("Return to the previous page")
+_SIGN_IN_AGAIN = _("Sign in again")
+
+
+def _home_label(request):
+    """The Admin home's "Go to" label, in the name the reader knows (#2405).
+
+    My review work for Staff and Ministry leaders, Home for an
+    Administrator and for anyone not signed in (``review_work.home_label``,
+    which reads only the principal's roles, so this needs no database).
+    """
+    from ..accounts.review_work import home_label
+
+    principal = getattr(request, "principal", None)
+    page = _("Home") if principal is None else home_label(principal)
+    return _("Go to %(page)s") % {"page": page}
+
+
+def _actions(*, sign_in, back, home, fix):
+    """The error page's one primary way on and at most one secondary (#3417).
+
+    Each argument is a ``(url, label)`` pair or None. The primary is the
+    likeliest next step (UI-R-020: one primary per group): signing in when
+    only that can help, else the same-origin Admin page the reader came
+    from (``_back_path``), else Home. The secondary is the refusal's own
+    fix link (a greyed page's "Go to …"), the one other step worth a
+    control, since a signed-in reader has the menu for the rest. When the
+    reader came from the very page that fixes the problem, the one button
+    to it has the fix's name, which says why to go there. A page whose
+    primary is signing in keeps a way back as its secondary instead, when
+    it has no fix link (navigation rule 3).
+
+    Returns ``(primary, secondary, home)``. The secondary may be None, and
+    never repeats the primary. The last is Home when neither button leads
+    there, for a page drawn without the menu, the other way to reach it:
+    ``error.html`` then offers Home as the secondary, after the fix link or
+    else the way back. It is None when Home or signing in, which leads to
+    Home, is there already.
+    """
+    if back and fix and fix[0] in {back[0], back[0].partition("?")[0]}:
+        back, fix = (back[0], fix[1]), None
+    primary = sign_in or back or home
+    secondary = fix or ((back or home) if sign_in else None)
+    if secondary and secondary[0] == primary[0]:
+        secondary = None
+    return primary, secondary, None if primary in (sign_in, home) else home
+
+
 def _is_local():
     """Whether this process serves the LOCAL laptop environment (#476)."""
     value = getattr(settings, "STEWARDSHIP_DEPLOYMENT_PROFILE", None)
@@ -406,7 +519,9 @@ def error_page(request, response, *, live=None):
     errors = response.stewardship_errors
     admin = is_admin(request)
     code = errors[0].code
-    title, guidance = _NOT_FOUND if response.status_code == 404 else _GUIDANCE[code]
+    title = (_NOT_FOUND if response.status_code == 404 else _GUIDANCE[code])[0]
+    back = _back_path(request, response.status_code)
+    guidance = _advice(request, response, code, back)
     if getattr(response, "stewardship_no_page", False):
         title = _NO_PAGE_TITLE
         if admin:
@@ -422,6 +537,8 @@ def error_page(request, response, *, live=None):
         live = code == ErrorCode.DENIED and _live_principal(request) is not None
     signed_in = live and not signed_out
     messages = list(dict.fromkeys(str(MESSAGES[e.code]) for e in errors))
+    if response.status_code == 404:
+        messages = [str(_ITEM_NOT_FOUND)]
     if signed_in:
         messages = [str(_SIGNED_IN.message)]
         guidance = _SIGNED_IN.fix
@@ -432,26 +549,15 @@ def error_page(request, response, *, live=None):
         page_fix = refusal.page_fix if request.method == "POST" else None
         guidance = page_fix or refusal.fix or guidance
         title = refusal.title or title
-    # Outside /admin/ (no view there reports a typed error today; Family
-    # addresses returned above) the one way on is the Family sign-in page.
-    home = ADMIN_HOME if admin else "/"
-    sign_in = ("/admin/login" if admin else "/") if code == ErrorCode.DENIED else None
-    if signed_in or (refusal is not None and not refusal.sign_in):
-        # A refusal that signing in cannot fix (a role that lacks the page,
-        # #1924; any refusal of a signed-in reader, #2165) offers no Sign in
-        # again (Refusal.sign_in).
-        sign_in = None
-    fix_link = refusal.link if refusal else None
-    if fix_link == home:
-        # The actions row already shows the home link; never show it twice.
-        fix_link = None
-    if signed_out:
-        # Only signing in helps (#2058): one sign-in link that returns here,
-        # and no back or home link, which would only be refused again.
-        fix_link = sign_in_address(request, ended=False)
-    if fix_link is not None and fix_link.partition("?")[0] == sign_in:
-        # The refusal's own link is the sign-in; never show it twice.
-        sign_in = None
+    primary, secondary, home = _ways_on(
+        request,
+        admin=admin,
+        code=code,
+        refusal=refusal,
+        back=back,
+        signed_in=signed_in,
+        signed_out=signed_out,
+    )
     context = {
         # Admin errors extend the JavaScript-gated Admin base (#565). Family
         # addresses have their own page above (#3083); any other address
@@ -463,12 +569,13 @@ def error_page(request, response, *, live=None):
         "error_messages": messages,
         # The notice's level (#3100; web.refusal_levels): an outage a warning.
         "status": response.status_code,
-        "fix_link": fix_link,
-        "fix_label": refusal.link_label if fix_link else None,
-        "sign_in": sign_in,
-        "back": None if signed_out else _back_path(request),
-        "home": None if signed_out else home,
-        "home_label": _("Administration home") if admin else _SIGN_IN_PAGE,
+        # The one primary way on and at most one secondary (#3417), each a
+        # (url, label) pair of server-owned paths and closed words.
+        "primary": primary,
+        "secondary": secondary,
+        # Home where neither leads there, for a page drawn without the menu.
+        # Only the template knows that: the fallback below has no menu either.
+        "home": home,
         # The chrome's forms need this even without request context.
         "csrf_token": get_token(request),
         # So does the chrome's LOCAL wording (#619): the outage fallback below
@@ -490,6 +597,42 @@ def error_page(request, response, *, live=None):
         _record_chrome_failure(error)
         content = render_to_string("stewardship/error.html", context)
     return _page_response(response, content)
+
+
+def _ways_on(request, *, admin, code, refusal, back, signed_in, signed_out):
+    """The error page's ``(primary, secondary, home)`` (see ``_actions``).
+
+    Outside /admin/ (no view there reports a typed error today; Family
+    addresses have their own page) Home is the Family sign-in page. Sign in
+    again is offered only for a denial that signing in can fix; a refusal's
+    own link to the sign-in is that step, in its words, shown once.
+    """
+    if signed_out:
+        # Only signing in helps (#2058): one sign-in step that returns here,
+        # and no back or home, which would only be refused again.
+        sign_in = (sign_in_address(request, ended=False), refusal.link_label)
+        return sign_in, None, None
+    home = ADMIN_HOME if admin else "/"
+    sign_in = ("/admin/login" if admin else "/") if code == ErrorCode.DENIED else None
+    if signed_in or (refusal is not None and not refusal.sign_in):
+        # A refusal that signing in cannot fix (a role that lacks the page,
+        # #1924; any refusal of a signed-in reader, #2165) offers no Sign in
+        # again (Refusal.sign_in).
+        sign_in = None
+    sign_in = (sign_in, _SIGN_IN_AGAIN) if sign_in else None
+    fix = (refusal.link, refusal.link_label) if refusal and refusal.link else None
+    if fix is not None and fix[0] == home:
+        # A refusal's link to the Admin home (the role refusal's) is the
+        # Home step, named as the reader knows it, never a second control.
+        fix = None
+    if sign_in and fix and fix[0].partition("?")[0] == sign_in[0]:
+        sign_in, fix = fix, None
+    return _actions(
+        sign_in=sign_in,
+        back=(back, _BACK_LABEL) if back else None,
+        home=(home, _home_label(request) if admin else _SIGN_IN_PAGE),
+        fix=fix,
+    )
 
 
 def _chrome_failures():
@@ -757,7 +900,7 @@ class BrowserErrorMiddleware:
             # sign-in text; the typed JSON is shown as a line beside the
             # control instead (#2172).
             patch_vary_headers(typed, NEGOTIATION_HEADERS)
-            return _signed_in_json(typed)
+            return _signed_in_json(request, typed)
         return error_page(request, typed, live=True)
 
 
@@ -778,15 +921,16 @@ def _signed_in_script_denial(request, response):
         or _live_principal(request) is None
     ):
         return response
-    return _signed_in_json(response)
+    return _signed_in_json(request, response)
 
 
-def _signed_in_json(response):
+def _signed_in_json(request, response):
     """Rewrite a typed ``denied`` JSON response in place for a signed-in reader.
 
     Each ``denied`` error's closed message becomes the signed-in sentence,
     and a response with no reviewed refusal of its own gains the signed-in
-    refusal; one with its own sentence keeps it. Status, headers, cookies
+    refusal; one with its own sentence keeps it, its link to Home named as
+    the page names it (``_home_label``, #3417). Status, headers, cookies
     and the typed markers the refusal log already read stay as they are.
     """
     body = json.loads(response.content)
@@ -795,5 +939,8 @@ def _signed_in_json(response):
             item["message"] = str(_SIGNED_IN.message)
     if body.get("refusal") is None:
         body["refusal"] = _SIGNED_IN.as_dict()
+    link = body["refusal"]["link"]
+    if link and link["url"] == ADMIN_HOME:
+        link["label"] = str(_home_label(request))
     response.content = json.dumps(body)
     return response

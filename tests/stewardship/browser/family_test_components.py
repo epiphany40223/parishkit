@@ -128,8 +128,7 @@ def denied_page(context, admin):
             "admin": True,
             "title": "Not allowed",
             "error_messages": ["This action is not allowed."],
-            "home": "/admin/",
-            "home_label": "Administration home",
+            "primary": ("/admin/", "Go to Home"),
         },
     )
 

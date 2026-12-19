@@ -15,14 +15,20 @@ from unittest import mock
 from django.template.loader import render_to_string
 from django.test import RequestFactory
 
-from parishkit.stewardship.accounts import access_gate, branding_context
+from parishkit.stewardship.accounts import (
+    access_gate,
+    admin_navigation,
+    branding_context,
+)
 from parishkit.stewardship.accounts.role_refusal import signed_out_response
+from parishkit.stewardship.campaigns import single_campaign
 from parishkit.stewardship.web import error_pages
 from parishkit.stewardship.web.contracts import (
     ErrorCode,
     FieldError,
     validation_response,
 )
+from parishkit.stewardship.web.refusals import gone_response, unavailable_response
 
 from .menu_components import BRANDING
 
@@ -30,19 +36,24 @@ PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 
 # Signed out (no menu): an address no page answers, the same once setup has
 # saved a parish (the card then carries its logo and name, as the sign-in
-# card does), an outage, a refused entry, a form posted after the session
-# ended, the outage fallback drawn without the request, and the local laptop
-# environment's banner.
+# card does), an outage, a refused link, a refused entry, a form posted
+# after the session ended, the outage fallback drawn without the request, and
+# the local laptop environment's banner.
 NOT_FOUND = "/admin-error/not-found"
 NOT_FOUND_BRANDED = "/admin-error/not-found-logo"
 UNAVAILABLE = "/admin-error/unavailable"
+BAD_LINK = "/admin-error/bad-link"
 INVALID = "/admin-error/invalid"
 SIGNED_OUT = "/admin-error/signed-out"
 OUTAGE = "/admin-error/outage"
 LOCAL = "/admin-error/local"
-# Signed in (the menu): a page the reader's role lacks, and a removed item.
+# Signed in (the menu): a page the reader's role lacks, a retired address, a
+# page the menu greys out with its way forward, and a form refused for two
+# reasons (the one notice that is a list, #3417).
 NO_ACCESS = "/admin-error/no-access"
 GONE = "/admin-error/gone"
+NOT_AVAILABLE = "/admin-error/not-available"
+MANY = "/admin-error/two-reasons"
 # The availability page, which the access gate draws only for a signed-in
 # person (a signed-out one gets signed_out_response first): before setup no
 # configuration exists to draw the menu from, so it is the card; during a
@@ -55,17 +66,20 @@ HEADINGS = {
     NOT_FOUND: "Page not found",
     NOT_FOUND_BRANDED: "Page not found",
     UNAVAILABLE: "Temporarily unavailable",
+    BAD_LINK: "Check your entries",
     INVALID: "Check your entries",
     SIGNED_OUT: "Access unavailable",
     OUTAGE: "Temporarily unavailable",
     LOCAL: "Temporarily unavailable",
     NO_ACCESS: "Access unavailable",
     GONE: "Page unavailable",
+    NOT_AVAILABLE: "Share options isn't available right now",
+    MANY: "Check your entries",
     SETUP: "The system is not configured yet",
     RESTORING_SIGNED_IN: "The site is being restored",
 }
 # The states drawn with the menu.
-SIGNED_IN = {NO_ACCESS, GONE, RESTORING_SIGNED_IN}
+SIGNED_IN = {NO_ACCESS, GONE, NOT_AVAILABLE, MANY, RESTORING_SIGNED_IN}
 
 
 def middleware(path, response, *, method="get", **headers):
@@ -92,19 +106,52 @@ def typed(code, status):
     return validation_response([FieldError(code)], status=status)
 
 
-def error(context, **values):
-    """``error.html``'s Admin half drawn directly with ``values``."""
+def signed_in(context, admin, path, response, *, method="get", **headers):
+    """``error_page``'s page for a signed-in reader, beside the menu.
+
+    Its words and ways on are ``error_page``'s own; only the chrome, which
+    the context processors would read from the database, is the fixture's.
+    """
+
+    def draw(name, values, request=None):
+        """The template with the fixture's chrome in place of the request's."""
+        return render_to_string(name, context | values | {"admin_chrome": admin})
+
+    request = getattr(RequestFactory(), method)(path, **PAGE, **headers)
+    # A denial's fresh session check, which would read the database.
+    live = response.stewardship_errors[0].code == ErrorCode.DENIED
+    with mock.patch.object(error_pages, "render_to_string", draw):
+        page = error_pages.error_page(request, response, live=live)
+    return page.content.decode()
+
+
+def outage(context, **values):
+    """The outage page drawn directly, as ``error_page``'s fallback does."""
     return render_to_string(
         "stewardship/error.html",
         context
         | {
             "admin": True,
-            "back": "/admin/users",
-            "home": "/admin/",
-            "home_label": "Administration home",
+            "title": "Temporarily unavailable",
+            "guidance": str(error_pages._GUIDANCE[ErrorCode.UNAVAILABLE][1]),
+            "error_messages": ["The service is temporarily unavailable."],
+            "status": 503,
+            "primary": ("/admin/users", "Return to the previous page"),
+            "home": ("/admin/", "Go to Home"),
         }
         | values,
     )
+
+
+def greyed():
+    """The 409 a page the menu greys out answers (Share options while the
+    campaign has no pledges), with the menu's reason and its way forward."""
+    page = admin_navigation.Greyed(
+        "Share options",
+        admin_navigation.FINANCIAL_MISSING,
+        ("Campaign settings", "/admin/campaign/settings/"),
+    )
+    return unavailable_response(page.refusal())
 
 
 def availability(request, kind):
@@ -123,7 +170,15 @@ def components(context, admin):
             "/admin/no-such-page", error_pages.not_found_response()
         ),
         UNAVAILABLE: middleware("/admin/files", unavailable),
-        INVALID: middleware("/admin/files", typed(ErrorCode.INVALID, 400)),
+        # A page load whose own address is refused, with no page before it.
+        BAD_LINK: middleware("/admin/reports/review/9/", typed(ErrorCode.INVALID, 400)),
+        # A form posted to its own page (Users) with an entry refused.
+        INVALID: middleware(
+            "/admin/users",
+            typed(ErrorCode.INVALID, 400),
+            method="post",
+            HTTP_REFERER="http://testserver/admin/users",
+        ),
         # A form posted from Users after the session ended: one sign-in link
         # back to it, and no back or home link (#2058).
         SIGNED_OUT: middleware(
@@ -134,36 +189,34 @@ def components(context, admin):
         ),
         # error_page's fallback: no context processors, so no menu and no
         # parish, whoever asked.
-        OUTAGE: error(
-            {"csrf_token": context["csrf_token"]},
-            title="Temporarily unavailable",
-            guidance=str(error_pages._GUIDANCE[ErrorCode.UNAVAILABLE][1]),
-            error_messages=["The service is temporarily unavailable."],
-            status=503,
+        OUTAGE: outage({"csrf_token": context["csrf_token"]}),
+        LOCAL: outage(context, local_environment=True),
+        NO_ACCESS: signed_in(
+            context, admin, "/admin/system/logs", typed(ErrorCode.DENIED, 403)
         ),
-        LOCAL: error(
+        GONE: signed_in(
             context,
-            title="Temporarily unavailable",
-            guidance=str(error_pages._GUIDANCE[ErrorCode.UNAVAILABLE][1]),
-            error_messages=["The service is temporarily unavailable."],
-            status=503,
-            local_environment=True,
+            admin,
+            "/admin/campaign/reopen",
+            gone_response(single_campaign.not_current_refused()),
+            HTTP_REFERER="http://testserver/admin/users",
         ),
-        NO_ACCESS: error(
+        NOT_AVAILABLE: signed_in(
             context,
-            admin_chrome=admin,
-            title="Access unavailable",
-            guidance=str(error_pages._SIGNED_IN.fix),
-            error_messages=[str(error_pages._SIGNED_IN.message)],
-            status=403,
+            admin,
+            "/admin/campaign/share",
+            greyed(),
+            HTTP_REFERER="http://testserver/admin/users",
         ),
-        GONE: error(
+        MANY: signed_in(
             context,
-            admin_chrome=admin,
-            title=str(error_pages._NOT_FOUND[0]),
-            guidance=str(error_pages._NOT_FOUND[1]),
-            error_messages=["The requested item was not found."],
-            status=404,
+            admin,
+            "/admin/users",
+            validation_response(
+                [FieldError(ErrorCode.INVALID), FieldError(ErrorCode.REQUIRED)]
+            ),
+            method="post",
+            HTTP_REFERER="http://testserver/admin/users",
         ),
         # A signed-in reader before setup (a POST, or a role other than
         # Administrator): no configuration yet, so no menu. The gate has

@@ -4,11 +4,11 @@ A signed-in Staff user or Ministry leader who opens an Administrator page
 (from a bookmark or a pasted link) used to get the generic denial, which
 says to sign in again. Signing in again cannot help: the role is the
 reason. This refusal says so in fixed, reviewed words, naming the roles
-that hold the page's capability, and links to Administration home instead
-of the sign-in page. It is still a 403 with the closed ``denied`` code and
-refusal-log reason. Only a current session reaches it: a missing or ended
-one gets the signed-out refusal (``signed_out``), which says only to sign
-in, so a visitor without one learns nothing new.
+that hold the page's capability, and links to Home instead of the sign-in
+page. It is still a 403 with the closed ``denied`` code and refusal-log
+reason. Only a current session reaches it: a missing or ended one gets the
+signed-out refusal (``signed_out``), which says only to sign in, so a
+visitor without one learns nothing new.
 """
 
 from django.utils.translation import gettext_lazy as _
@@ -136,7 +136,9 @@ def role_denied_for(level):
             "need this one."
         ),
         link=ADMIN_HOME,
-        link_label=_("Administration home"),
+        # The answer renames it for a reader whose menu calls that page My
+        # review work (web.error_pages._home_label, #3417).
+        link_label=_("Go to Home"),
     )
 
 

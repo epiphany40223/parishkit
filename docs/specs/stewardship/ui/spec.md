@@ -99,7 +99,9 @@ decides by a page's base template:
     be read (the error page's fallback). On the card, once setup has saved
     a parish, the parish's logo and name stand above the heading, as on
     the sign-in card. Their refusal is one notice at its refusal level;
-    their words, links and Sign out are as before. Outside the Admin
+    their buttons are the
+    [error page's ways on](../ui-conventions/spec.md#error-page-ways-on).
+    Outside the Admin
     portal both pages stay classic, as before; a failed page load on a
     Family address is a [Family error page](#family-error-pages).
 - **The Campaign setup stepper.** Every Campaign setup step draws the
@@ -1135,7 +1137,7 @@ the ParishKit rule.
 | UX conventions section | ParishKit rule | Gives way | Stays |
 |---|---|---|---|
 | [JavaScript requirement](../ui-conventions/spec.md#javascript-requirement) | UI-R-001 | Nothing | All of it, on Admin pages |
-| [Navigation rules](../ui-conventions/spec.md#navigation-rules), [unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages), [not-found pages](../ui-conventions/spec.md#not-found-pages) | UI-R-002, UI-R-003, UI-R-013 | Nothing | The numbered navigation rules, and what each refusal page says |
+| [Navigation rules](../ui-conventions/spec.md#navigation-rules), [unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages), [error page ways on](../ui-conventions/spec.md#error-page-ways-on), [not-found pages](../ui-conventions/spec.md#not-found-pages) | UI-R-002, UI-R-003, UI-R-013, UI-R-020 | Nothing | The numbered navigation rules, and what each refusal page says |
 | [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006, UI-R-009 | The pages' old panels, which [help](#help) topics replaced ([retiring About this page](#retiring-about-this-page)); the toggletip's look (its behaviour and markup are the [shared toggletip](../../ui-conventions/spec.md#family-components)'s on every page, [#2728](https://github.com/epiphany40223/parishkit/issues/2728)) | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail, a floating note that moves nothing |
 | [In-place controls](../ui-conventions/spec.md#in-place-controls), [no layout shift](../ui-conventions/spec.md#no-layout-shift), [pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves) | UI-R-010, UI-R-011, UI-R-012 | Nothing | Their detail, with the [exceptions](#exceptions) |
 | [Prerequisite gates](../ui-conventions/spec.md#prerequisite-gates), [conditional fields](../ui-conventions/spec.md#conditional-fields), [field errors](../ui-conventions/spec.md#field-errors-and-live-checks) | UI-R-013, UI-R-014, UI-R-015 | The error style, for the family's | Their behaviour; [exceptions](#exceptions) |

@@ -124,7 +124,7 @@ refusal, which the Admin base's session-ended dialog answers with its single
 Sign in again button. A form POST's page that shows the refusal offers
 exactly one sign-in link, returning to the page the form was posted from
 (its same-origin Referer, else the Admin home), and no "Return to the
-previous page" or "Administration home" link, since every other page would
+previous page" or "Go to Home" button, since every other page would
 refuse too. The Admin home and every gated Admin page before setup or during
 a restore review send an ended session to sign-in the same way.
 
@@ -192,9 +192,9 @@ Stewardship help topic, the one topic the Admin may read during setup; the
 help centre and every other topic stay closed until setup completes
 ([retiring About this page](../ui/spec.md#retiring-about-this-page)). A
 non-Admin sees "The system is not configured yet" and can only
-log out/retry. Family routes behave similarly. Once configured, a successful
-login returns to a validated local destination or the role-appropriate home;
-open redirects are prohibited.
+sign out; reloading the page tries again. Family routes behave similarly.
+Once configured, a successful login returns to a validated local destination
+or the role-appropriate home; open redirects are prohibited.
 
 Logout revokes the application session and records an audit event. Idle and
 absolute expiry follow the [architecture session policy](../architecture/spec.md#identity-and-session-security).

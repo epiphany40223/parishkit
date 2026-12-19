@@ -13,6 +13,7 @@ from django.urls import reverse
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.sessions import database_now
 
+from ..error_page_ways import ways
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
@@ -22,9 +23,6 @@ pytestmark = pytest.mark.django_db(transaction=True)
 PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 SCRIPT = {"HTTP_ACCEPT": "application/json", "HTTP_SEC_FETCH_MODE": "cors"}
 ROLE = "This page is for Administrators. Your access doesn&#x27;t include it."
-# The error page's own sign-in link; the Admin base also carries a hidden
-# signed-out dialog with that text.
-SIGN_IN = '<p><a href="/admin/login">Sign in again</a></p>'
 
 
 def signed_in_with(auth_service, google, email, roles):
@@ -60,8 +58,8 @@ def test_staff_and_leaders_are_told_the_page_is_for_administrators(
     assert "<h1>Access unavailable</h1>" in body
     assert ROLE in body
     assert "Your session may have ended" not in body
-    assert SIGN_IN not in body
-    assert 'href="/admin/">Administration home</a>' in body
+    # One way on, the reader's own name for /admin/; no Sign in (#3417).
+    assert ways(body) == [("primary", "/admin/", "Go to My review work")]
     # The in-place (script) request gets the same refusal and closed code.
     script = browser.get(reverse(name), **SCRIPT)
     assert script.status_code == 403
@@ -70,7 +68,10 @@ def test_staff_and_leaders_are_told_the_page_is_for_administrators(
     assert data["refusal"]["message"] == (
         "This page is for Administrators. Your access doesn't include it."
     )
-    assert data["refusal"]["link"] == {"url": "/admin/", "label": "Administration home"}
+    assert data["refusal"]["link"] == {
+        "url": "/admin/",
+        "label": "Go to My review work",
+    }
 
 
 @pytest.mark.parametrize("name", PAGES)
@@ -110,7 +111,7 @@ def assert_role_page(page, text):
     assert page.status_code == 403
     assert text in body
     assert "Your session may have ended" not in body
-    assert SIGN_IN not in body
+    assert ways(body) == [("primary", "/admin/", "Go to My review work")]
 
 
 @pytest.mark.parametrize("name", ["admin:response_dashboard", "admin:timeline"])
@@ -240,11 +241,14 @@ def test_a_typed_denial_after_admission_rechecks_the_session(
     body = response.content.decode()
     if revoke:
         assert "Your session may have ended" in body
-        assert SIGN_IN in body
+        assert ways(body) == [
+            ("primary", "/admin/login", "Sign in again"),
+            ("secondary", "/admin/", "Go to Home"),
+        ]
         assert "Your access doesn&#x27;t include" not in body
         assert MENU not in body
     else:
         assert "Your access doesn&#x27;t include this page." in body
         assert "Your session may have ended" not in body
-        assert SIGN_IN not in body
+        assert ways(body) == [("primary", "/admin/", "Go to Home")]
         assert MENU in body

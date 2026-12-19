@@ -180,8 +180,7 @@ def posts(context, admin):
             "admin": True,
             "title": "This page is out of date",
             "error_messages": ["Reload the page and try again."],
-            "home": "/admin/",
-            "home_label": "Administration home",
+            "primary": ("/admin/", "Go to Home"),
         },
     )
     return {

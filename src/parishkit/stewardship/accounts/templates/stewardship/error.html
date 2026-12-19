@@ -5,8 +5,14 @@
   Admin errors (admin is true) are a converted page on the JavaScript-gated
   admin-page.html (#565; #3076, A10 of #2420); any other address outside
   /family/ (which has family-error.html, #3083) extends the ungated base,
-  in the classic look, unchanged. An ended Admin session's page has no back
-  or home link (home is empty): only signing in helps.
+  in the classic look, as plain links. Each half offers the same ways on
+  (web/error_pages.py, _actions; #3417): one primary (Sign in again when
+  only that helps, else Return to the previous page with a same-origin
+  Admin referrer, else Go to Home) and at most one secondary (the
+  refusal's own fix link). Without the menu, the other way to Home, the
+  Admin half's secondary is Home whenever no button leads there (home is
+  set), and the primary the fix link or else the way back. An ended Admin
+  session's page has only its sign-in: only signing in helps.
   The Admin half is the sign-in pages' layout (stewardship-sign-in.css,
   linked only on that half): one centred card when there is no menu (no
   one signed in, or the outage fallback drawn without the request), and
@@ -31,14 +37,10 @@
 {% block content %}{% if admin %}<div class="error-page">
   {% include 'stewardship/components/refusal-notice.html' with sentences=error_messages %}
   <p>{{ guidance }}</p>
-  {% if fix_link %}<p><a href="{{ fix_link }}">{{ fix_label }}</a></p>{% endif %}
-  {% if sign_in %}<p><a href="{{ sign_in }}">{% translate "Sign in again" %}</a></p>{% endif %}
-  {% if back or home %}<p class="actions">{% if back %}<a href="{{ back }}">{% translate "Return to the previous page" %}</a>{% endif %}{% if home %}<a href="{{ home }}">{{ home_label }}</a>{% endif %}</p>{% endif %}
+  <p class="actions">{% if home and not admin_chrome %}{% with main=secondary|default:primary %}{% button href=main.0 %}{{ main.1 }}{% endbutton %}{% endwith %}{% button href=home.0 variant="secondary" %}{{ home.1 }}{% endbutton %}{% else %}{% button href=primary.0 %}{{ primary.1 }}{% endbutton %}{% if secondary %}{% button href=secondary.0 variant="secondary" %}{{ secondary.1 }}{% endbutton %}{% endif %}{% endif %}</p>
 </div>{% else %}<section class="flow panel">
   <h1>{{ title }}</h1>{% include "stewardship/help-control.html" %}
   {% with level=status|refusal_level %}<div class="notice{% if not level.temporary %} notice-error{% endif %}" role="{{ level.role }}"><ul>{% for message in error_messages %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endwith %}
   <p>{{ guidance }}</p>
-  {% if fix_link %}<p><a href="{{ fix_link }}">{{ fix_label }}</a></p>{% endif %}
-  {% if sign_in %}<p><a href="{{ sign_in }}">{% translate "Sign in again" %}</a></p>{% endif %}
-  {% if back or home %}<p class="actions">{% if back %}<a href="{{ back }}">{% translate "Return to the previous page" %}</a>{% endif %}{% if home %}<a href="{{ home }}">{{ home_label }}</a>{% endif %}</p>{% endif %}
+  <p class="actions"><a href="{{ primary.0 }}">{{ primary.1 }}</a>{% if secondary %}<a href="{{ secondary.0 }}">{{ secondary.1 }}</a>{% endif %}</p>
 </section>{% endif %}{% endblock %}

@@ -154,6 +154,7 @@ def _gated(html):
 def test_shared_pages_gate_only_admin_responses(name):
     """An Admin error, denial or availability page is gated; a Family one is not."""
     context = {"title": "Error", "kind": "", "retry_path": "/", "setup": True}
+    context["primary"] = ("/", "Go on")
     assert _gated(render_to_string(f"stewardship/{name}", context | {"admin": True}))
     assert not _gated(
         render_to_string(f"stewardship/{name}", context | {"admin": False})

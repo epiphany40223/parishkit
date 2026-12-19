@@ -373,10 +373,9 @@ non-navigation fetch) receive the machine-readable error codes. A browser
 navigation or HTML form submission (`Sec-Fetch-Mode: navigate`, or an
 explicit `text/html` Accept) instead receives an ordinary page in the site
 layout with the same status code. That page shows the message, the next step
-(correct and resubmit, reload, sign in again, or try later), a link back to
-the same-origin Admin page the person came from, and the home link. On a
-Family address (`/family/…`) it is the Family card instead, in Family words
-with the sign-in page as its one way on
+(correct and resubmit, reload, sign in again, or try later) and its
+[ways on](#error-page-ways-on). On a Family address (`/family/…`) it is the
+Family card instead, in Family words with the sign-in page as its one way on
 ([Family error pages](../ui/spec.md#family-error-pages)). Forms that
 can re-render with inline field errors still do so.
 
@@ -469,7 +468,8 @@ changed after you opened it." What comes next depends on where it shows:
 - On the full error page that answers a form's POST, where the browser's
   Reload would send the same refused form again, it adds "Open the page
   again, then try again." with a **Return to the previous page** link to the
-  form's page (on the delivery pages too). The page is titled **This page is
+  form's page, when the browser sent a same-origin referrer (on the
+  delivery pages, always). The page is titled **This page is
   out of date**, never "Check your entries".
 
 An in-place control or dialog whose refusal has no explanation of its own
@@ -3388,6 +3388,63 @@ route to test and secure; Families cannot be asked to find a new link.
   campaign UUID in report URLs is removed (Administrator decision,
   2026-10-10, [#956](https://github.com/epiphany40223/parishkit/issues/956)).
 
+### Error page ways on
+
+**Rule.** An Admin error page offers one primary button, the likeliest next
+step, and at most one secondary
+([UI-R-020](../../ui-conventions/spec.md#buttons-and-status)), and its words
+match them
+([#3417](https://github.com/epiphany40223/parishkit/issues/3417)). **Why.**
+Several equal text links gave no main way forward, and advice that named
+links or a form the page did not offer sent people nowhere. **Shared code.**
+`web/error_pages.py` (`_back_path`, `_ways_on`, `_actions`, `_advice`),
+`error.html` and `components/refusal-notice.html`; `test_web_error_pages.py`
+and the browser's `test_admin_error_pages.py`.
+
+- **The primary** is **Return to the previous page** when the browser sent
+  a same-origin referrer, otherwise **Go to Home**, which uses the name the
+  reader's menu gives that page (**Go to My review work** for Staff and
+  Ministry leaders). A denial that signing in can fix has **Sign in again**
+  as its primary and the way back, or Home, as its secondary; an ended
+  session's page has only its sign-in.
+- **The secondary** is otherwise the refusal's own fix link, such as a
+  greyed-out page's **Go to Campaign settings**. When the reader came from
+  that very page, the one button to it keeps its name, which says why to go
+  there, rather than **Return to the previous page**.
+- **Home is always within reach.** The menu leads there. Where there is no
+  menu and neither button leads there, Home is the secondary, and the
+  primary is the fix link or else the way back. Signing in leads to Home
+  too, so a page that offers it adds nothing.
+- **The referrer is checked strictly.** Its scheme and host must be the
+  request's own, its path must be an Admin page a sign-in could return to
+  (no dot segments, encodings, backslashes or sign-in addresses), and its
+  query may hold only letters, digits and `_~.%=&+-`. Anything else, or a
+  value that is no address, gives no way back. The link is therefore always
+  an address under `/admin/`, never an
+  [open redirect](../admin-portal/spec.md#login-and-denial-behavior). The
+  referrer is never logged.
+- **The way back keeps the query**, so a report keeps its filters and Review
+  one at a time its run, without which its address is refused.
+- **A refused page is never its own way back**, under any query: what
+  refused it (a role, the campaign's state, a removed item) refuses its
+  other addresses too, and two of them would lead to each other. The one
+  exception is a 400, which refuses the address's own query: the same page
+  at another address, such as the report before a refused filter, is then a
+  way back. A refused form returns to the page it was posted from, by the
+  same check, even when it was posted to that page's own address.
+- **One sentence is a paragraph** in the refusal notice; only two or more
+  are a list.
+- **The advice** for a refused form or an out-of-date page says to return
+  only when the page offers the way back, and otherwise to open it again. A
+  page load that answers 400 posted no form, so its advice names none: it
+  says the link may be incomplete or out of date. A page that is not
+  available says what is in the way in the refusal's own words and adds no
+  guess of its own.
+- **The portal's unavailable page** (setup not finished, or a restore being
+  reviewed) is only shown to someone signed in, so it has no sign-in link:
+  it says in one line when the portal opens, and **Sign out** is a secondary
+  button.
+
 ### Not-found pages
 
 **Rule.** An unknown Admin or Family address gets a styled page in the site
@@ -3410,12 +3467,13 @@ now"), its message is the entry's reason, and it links the entry that
 changes that reason when the viewer's menu offers it (Campaign settings for a missing module, Go-live
 readiness while Production is not confirmed or in Testing mode, Production
 activation once the campaign has gone live, Refresh from ParishSoft before
-the first ParishSoft download), besides the usual way back and
-Home. The answer is HTTP 409 Conflict (the state does not allow it now,
-never 404 or 403), and scripts get the closed `not_available` code (not
-`unavailable`, which means an outage to retry) with the same refusal. **Why.** Nothing changed and reloading does not help; the
-menu already knows why, so the page must not drift from it. **Shared
-code.** `admin_navigation.py` (each reason a named string, `FORWARD`,
+the first ParishSoft download), besides the usual
+[way back or Home](#error-page-ways-on). The answer is HTTP 409 Conflict
+(the state does not allow it now, never 404 or 403), and scripts get the
+closed `not_available` code (not `unavailable`, which means an outage to
+retry) with the same refusal. **Why.** Nothing changed and reloading does
+not help; the menu already knows why, so the page must not drift from it.
+**Shared code.** `admin_navigation.py` (each reason a named string, `FORWARD`,
 `greyed_entry`, `Greyed.refusal`), `admin_context.greyed_page` (run by the
 access gate), `web/refusals.py` (`UserFacingUnavailable`,
 `unavailable_response`); `test_admin_navigation.py` requires every entry
@@ -3472,8 +3530,9 @@ told the role is the reason, never to sign in again: the page keeps the
 Your access doesn't include it." ("for Administrators and Staff" on a Staff
 page, and "for people designated to see individual Family pledges" on a page
 that needs the
-[Family pledges designation](../spec.md#family-pledges-designation)), then "Choose a page from the menu, or ask a parish Administrator if
-you need this one.", with the usual Administration home link and no Sign in
+[Family pledges designation](../spec.md#family-pledges-designation)), then
+"Choose a page from the menu, or ask a parish Administrator if you need this
+one.", with the usual [way back or Home](#error-page-ways-on) and no Sign in
 again link. Only a missing or ended session keeps the sign-in wording
 ("Your sign-in has ended…" or "Your session may have ended…", with Sign in
 again); a page load whose session has ended goes straight to the sign-in
@@ -3508,16 +3567,16 @@ with no reviewed wording of its own (a report a Ministry leader may not
 read, a plain access check) keeps the "Access unavailable" heading and says
 "Your access doesn't include this page." then "Choose a page from the menu,
 or ask a parish Administrator if you need this one.", with the left menu,
-the usual Return to the previous page and Administration home links, and no
-Sign in link. A refusal that has its own sentence (a Ministry leader who
-leads no Ministry, the role refusal above) keeps it, still without a Sign in
-link. A request refused before any session is admitted (no session, an
-ended one, a form that fails its CSRF check) keeps the sign-in wording and
-link, and an ended session's page load still goes straight to sign-in. So
-does a session that ends after its admission, when a later recheck in the
-same request refuses it as revoked, disabled or changed in role: the
-signed-in page is drawn only after a fresh read-only session check passes,
-with the menu of that check's current roles, never the ones first admitted.
+the usual [way back or Home](#error-page-ways-on), and no Sign in link. A
+refusal that has its own sentence (a Ministry leader who leads no Ministry,
+the role refusal above) keeps it, still without a Sign in link. A request
+refused before any session is admitted (no session, an ended one, a form
+that fails its CSRF check) keeps the sign-in wording and link, and an ended
+session's page load still goes straight to sign-in. So does a session that
+ends after its admission, when a later recheck in the same request refuses
+it as revoked, disabled or changed in role: the signed-in page is drawn only
+after a fresh read-only session check passes, with the menu of that check's
+current roles, never the ones first admitted.
 Status codes, the `denied` code and refusal-log reasons are unchanged;
 what scripts receive follows the next paragraph. **Why.** The sign-in hint
 fits only a signed-out reader; a signed-in one cannot fix the refusal by

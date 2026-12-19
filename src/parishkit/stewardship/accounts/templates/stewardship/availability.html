@@ -13,7 +13,11 @@
   menu otherwise (stewardship-sign-in.css, linked only on that half). The
   access gate draws this page only for a signed-in person, so the card is
   the page before setup, when no configuration exists to draw a menu
-  from; during a restore review the menu shows. Its
+  from; during a restore review the menu shows. The reader is already
+  signed in, so signing in again cannot help and is not offered: the page
+  says in one line when the portal opens again, and Sign out is its one
+  control, a secondary button, since nothing on the page is the next step
+  (#3417; UI-R-020). Its
   heading is the base's, as is its Help control (the help slot). The
   Family half (base.html) is unchanged.
 {% endcomment %}
@@ -21,9 +25,8 @@
 {% block head %}{% if admin %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-sign-in.css' %}">{% endif %}{% endblock %}
 {% block heading %}{% if setup %}{% translate "The system is not configured yet" %}{% else %}{# Staff and Ministry leaders during a restore review are told so (#537). #}{% translate "The site is being restored" %}{% endif %}{% endblock %}
 {% block content %}{% if admin %}<div class="error-page">
-  {% if setup %}{% translate "The parish must complete setup before this portal is available." as reason %}{% else %}{% translate "The parish must finish its maintenance review before normal access resumes." as reason %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=reason %}
-  <p><a href="/admin/login">{% translate "Try signing in again" %}</a></p>
-  <form method="post" action="/admin/logout">{% csrf_token %}{% button type="submit" %}{% translate "Sign out" %}{% endbutton %}</form>
+  {% if setup %}{% translate "The parish must complete setup before this portal is available." as reason %}{% else %}{% translate "The portal opens again when the restore finishes." as reason %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=reason %}
+  <form method="post" action="/admin/logout">{% csrf_token %}{% button type="submit" variant="secondary" %}{% translate "Sign out" %}{% endbutton %}</form>
 </div>{% else %}<section class="flow panel">
   {% if setup %}
   <h1>{% translate "The system is not configured yet" %}</h1>{% include "stewardship/help-control.html" %}

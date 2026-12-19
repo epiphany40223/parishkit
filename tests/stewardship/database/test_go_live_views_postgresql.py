@@ -19,6 +19,7 @@ from parishkit.stewardship.campaigns.production_models import (
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.storage import StaleRecordError
 
+from ..error_page_ways import ways
 from .auth_builders import signed_in
 from .campaign_builders import campaign_clock
 from .leader_builders import grant_role
@@ -131,9 +132,8 @@ def test_testing_submissions_after_go_live_say_so_plainly(
         body = response.content.decode()
         assert "Testing responses are only available before go-live." in body
         assert "Going live removes the Testing responses." in body
-        # The error page's own "Sign in again" link (the Admin base also
-        # carries a hidden signed-out dialog with that text).
-        assert '<p><a href="/admin/login">' not in body
+        # The error page's one way on is never "Sign in again" (#3417).
+        assert ways(body) == [("primary", "/admin/", "Go to Home")]
         readiness = browser.get(reverse("admin:go_live"), HTTP_ACCEPT="text/html")
         assert readiness.status_code != 200
         assert reverse("admin:go_live_families") not in readiness.content.decode()

@@ -19,7 +19,7 @@ pytestmark = pytest.mark.parametrize(
 @pytest.mark.parametrize(
     "fixture,home",
     [
-        ("/not-found-admin", "Administration home"),
+        ("/not-found-admin", "Go to Home"),
         # The Family card's one way on (#3083).
         ("/not-found-family", "Go to the sign-in page"),
     ],

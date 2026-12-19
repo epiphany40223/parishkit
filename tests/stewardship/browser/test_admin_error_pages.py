@@ -12,9 +12,10 @@ column. Each state loads
 no ui-v1.css, fits 1366 and 320 px with no sideways page scroll (the UI
 conventions' "Product facts"), passes axe in light and dark (UI-A-002),
 and shows its refusal as one notice at its status's level with its icon
-beside its words (UI-R-025, UI-R-022). Without JavaScript only the Admin
+beside its words (UI-R-025, UI-R-022), and offers one primary button and
+at most one other (UI-R-020, #3417). Without JavaScript only the Admin
 portal's panel shows (UI-R-001), as on every Admin page. What each page
-says and links to is checked where it was before:
+says, and which page each way on opens, is checked where it was before:
 ``test_web_error_pages.py``, ``test_admin_ended_sign_in.py`` and
 ``test_refusal_levels.py``; the Family halves are
 ``test_admin_javascript_gate.py``'s.
@@ -43,12 +44,15 @@ NOTICES = {
     pages.NOT_FOUND: DANGER,
     pages.NOT_FOUND_BRANDED: DANGER,
     pages.UNAVAILABLE: WARNING,
+    pages.BAD_LINK: DANGER,
     pages.INVALID: DANGER,
     pages.SIGNED_OUT: DANGER,
     pages.OUTAGE: WARNING,
     pages.LOCAL: WARNING,
     pages.NO_ACCESS: DANGER,
     pages.GONE: DANGER,
+    pages.NOT_AVAILABLE: DANGER,
+    pages.MANY: DANGER,
     pages.SETUP: WARNING,
     pages.RESTORING_SIGNED_IN: WARNING,
 }
@@ -78,6 +82,63 @@ def test_each_state_fits_and_passes_axe_on_the_family_base(
     }
     assert axe_violations(page, axe_source) == []
     assert problems == []
+
+
+BACK, HOME = "Return to the previous page", "Go to Home"
+# Each state's buttons in order: the primary's words, then the secondary's
+# (#3417). Without the menu, the other way there, Home is always one of them.
+# The portal's unavailable page has no next step, so no primary.
+WAYS = {
+    pages.NOT_FOUND: (HOME, None),
+    pages.NOT_FOUND_BRANDED: (HOME, None),
+    pages.UNAVAILABLE: (HOME, None),
+    pages.BAD_LINK: (HOME, None),
+    pages.INVALID: (BACK, HOME),
+    pages.SIGNED_OUT: ("Sign in", None),
+    pages.OUTAGE: (BACK, HOME),
+    pages.LOCAL: (BACK, HOME),
+    pages.NO_ACCESS: (HOME, None),
+    pages.GONE: (BACK, None),
+    pages.NOT_AVAILABLE: (BACK, "Go to Campaign settings"),
+    pages.MANY: (BACK, None),
+    pages.SETUP: (None, "Sign out"),
+    pages.RESTORING_SIGNED_IN: (None, "Sign out"),
+}
+# The page's own controls (every visible link and button of its content) and
+# its notice's list items.
+CONTROLS = """() => ({
+  controls: [...document.querySelectorAll('.error-page :is(a, button)')]
+    .filter((el) => el.checkVisibility())
+    .map((el) => {
+      const box = el.getBoundingClientRect();
+      return {
+        words: el.textContent.trim(),
+        primary: el.matches('.btn-primary'),
+        fill: getComputedStyle(el).backgroundColor,
+        small: Math.min(box.width, box.height) < 24,
+      };
+    }),
+  items: document.querySelectorAll('.error-page .notice li').length,
+})"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("path", sorted(pages.HEADINGS))
+def test_one_primary_button_and_no_one_item_list(page, component_origin, path, width):
+    """#3417: at most one primary (UI-R-020), drawn unlike the secondary, and
+    at most one other control, each a target of 24 px or more (UI-A-004); a
+    single sentence is never a one-item list."""
+    open_page(page, component_origin, path, width=width)
+    styled(page)
+    found = page.evaluate(CONTROLS)
+    controls = found["controls"]
+    expected = [
+        (words, kind == 0) for kind, words in enumerate(WAYS[path]) if words is not None
+    ]
+    assert [(c["words"], c["primary"]) for c in controls] == expected
+    assert [c["words"] for c in controls if c["small"]] == []
+    assert len({c["fill"] for c in controls}) == len(controls)
+    assert found["items"] == (2 if path == pages.MANY else 0)
 
 
 @pytest.mark.parametrize("path", [pages.SIGNED_OUT, pages.OUTAGE, pages.SETUP])
