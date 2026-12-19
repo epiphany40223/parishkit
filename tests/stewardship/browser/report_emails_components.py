@@ -19,6 +19,7 @@ from parishkit.stewardship.help import rendering
 from parishkit.stewardship.reports.report_email_list import (
     ATTENTION_REASON,
     IN_PROGRESS_REASON,
+    RESULT_LABELS,
     STATUS_LABELS,
     sends_prefix,
 )
@@ -29,6 +30,10 @@ PAGE = "/report-emails"
 HELP_PAGE = "/page-help/report-emails"
 STAFF = "/report-emails-staff"
 LONG = "/report-emails-long"
+# A report in each status, the past sends of one holding every result
+# (#3419), for an Administrator and for Staff.
+STATES = "/report-emails-states"
+STAFF_STATES = "/report-emails-staff-states"
 NOW = datetime(2054, 10, 20, 12, 0, tzinfo=UTC)
 WEEKLY, DAILY, BUSY, GONE = (UUID(int=index) for index in (101, 102, 103, 104))
 
@@ -63,7 +68,7 @@ def _row(identifier, name, status, *, actions, sends, schedule, paused=None, **e
         "schedule": schedule,
         "recipients": "All Administrators and 2 others",
         "next": SimpleNamespace(due_at=datetime(2054, 10, 21, 12, tzinfo=UTC))
-        if status != "paused"
+        if status not in {"paused", "done"}
         else None,
         "last": sends[0] if sends else None,
         "status": status,
@@ -153,15 +158,49 @@ def rows():
     ]
 
 
-def _page(context, admin, *, administrator, paging=None, url=None):
+def state_rows():
+    """A report in each status, each with the newest send that gives it one;
+    the Done report's past sends hold every result. Needs attention is drawn
+    twice, after a failed send and after an uncertain one."""
+    words = [("text", "Every day at "), ("time", NOW), ("text", ".")]
+    newest = {
+        "upcoming": "sent",
+        "sending": "sending",
+        "paused": "nothing",
+        "attention": "failed",
+        "done": "nobody",
+    }
+    drawn = [(status, newest[status]) for status in STATUS_LABELS]
+    drawn.append(("attention", "uncertain"))
+    offered = ("edit", "preview", "test", "send_now", "pause", "delete")
+    return [
+        _row(
+            UUID(int=200 + index),
+            f"{STATUS_LABELS[status]} report",
+            status,
+            actions=dict.fromkeys(offered),
+            sends=[_send(0, result=result)]
+            + (
+                [_send(1 + n, result=each) for n, each in enumerate(RESULT_LABELS)]
+                if status == "done"
+                else []
+            ),
+            schedule=words,
+            paused=NOW if status == "paused" else None,
+        )
+        for index, (status, result) in enumerate(drawn)
+    ]
+
+
+def _page(context, admin, *, administrator, paging=None, url=None, shown=None):
     """The page for an Administrator, or for Staff (no recipients or actions).
 
     ``url`` is the address of a page whose Weekly report has 60 past sends,
     too many for one page of them, so they have paging controls (#3147).
     ``paging`` is their navigator's choice (``WEEKLY_50``'s), drawn as
-    ``paged_sends`` draws it.
+    ``paged_sends`` draws it. ``shown`` replaces the three rows.
     """
-    shown = rows()
+    shown = shown or rows()
     if url:
         weekly = next(row for row in shown if row["id"] == str(WEEKLY))
         weekly["sends"] = [_send(index) for index in range(60)]
@@ -220,6 +259,14 @@ def components(context, admin):
             _page(context, admin, administrator=True, paging=WEEKLY_50, url=LONG),
         ),
         STAFF: ("text/html", _page(context, admin, administrator=False)),
+        STATES: (
+            "text/html",
+            _page(context, admin, administrator=True, shown=state_rows()),
+        ),
+        STAFF_STATES: (
+            "text/html",
+            _page(context, admin, administrator=False, shown=state_rows()),
+        ),
         HELP_PAGE: (
             "text/html",
             _page(

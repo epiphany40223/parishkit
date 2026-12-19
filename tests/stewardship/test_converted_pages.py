@@ -312,6 +312,12 @@ CONVERTED_PARTS_GROUPS = {
         "parishsoft-unlisted-giving.html",
         # Slice 4: a Background task's state as a badge (#3074).
         "components/task-state-badge.html",
+        # A report email's and an integration's state as a badge, and the
+        # report sends' parts that draw it (#3419).
+        "components/state-badge.html",
+        "components/report-result.html",
+        "components/report-send.html",
+        "components/report-sends.html",
         # A task's status region, drawn only by Background task, Refresh
         # from ParishSoft and Update ParishSoft, and the fragment their
         # polls read: its notices are the family's (#3100).

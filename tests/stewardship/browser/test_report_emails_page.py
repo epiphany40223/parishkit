@@ -60,21 +60,21 @@ BADGE_LOOK = """(badge) => {
 def test_a_paused_status_stands_out(page, component_origin, axe_source, width, scheme):
     """A Paused report's status badge takes the Warning look (#1966): the
     warning icon before the word, which stays, and the family's warning
-    badge colours on the converted page (#2771); other statuses keep a
-    badge without the icon, and axe finds no contrast violation in either
-    scheme."""
+    badge colours on the converted page (#2771); an Upcoming one has an icon
+    and colours of its own (#3419), and axe finds no contrast violation in
+    either scheme."""
     page.emulate_media(color_scheme=scheme)
     page.set_viewport_size({"width": width, "height": 900})
     page.goto(component_origin + PAGE)
-    paused = page.locator('tbody[data-report-status="paused"] [data-report-badge]')
+    paused = page.locator('[data-state-badge="paused"]')
     visible(paused)
     assert paused.inner_text().strip() == "Paused"
     icon = paused.locator("svg.icon")
     assert icon.count() == 1 and icon.get_attribute("aria-hidden") == "true"
     look, tokens = paused.evaluate(BADGE_LOOK)
     assert look == tokens
-    upcoming = page.locator('tbody[data-report-status="upcoming"] [data-report-badge]')
-    assert upcoming.locator("svg").count() == 0
+    upcoming = page.locator('[data-state-badge="upcoming"]')
+    assert upcoming.locator("use").get_attribute("href").endswith("#i-clock")
     assert "badge-warning" not in upcoming.get_attribute("class")
     assert upcoming.evaluate(BADGE_LOOK)[0] != tokens
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

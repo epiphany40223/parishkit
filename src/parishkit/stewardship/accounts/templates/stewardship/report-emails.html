@@ -25,10 +25,10 @@ through the report-test form from the page script, in place, and writes
 its result ("Test of Weekly report sent to you at 9:42 AM.") to the status
 line above the table, which the 30-second re-read leaves alone. Staff see no recipients, no actions and no Edit
 links.
-A Paused status takes the Warning look of the UX conventions' status
-indicators (#1966): the warning icon, hidden from assistive technology, and
-the warning colours, with the word kept, since a paused report silently
-stops sending.
+Each status and each send's result is the family's status badge, its word
+with an icon and a colour (components/state-badge.html, UI-R-022, #3419).
+Paused keeps the Warning look of the UX conventions' status indicators
+(#1966), since a paused report silently stops sending.
 A converted page (#2771, A5m part 3 of #2420): the family look on
 admin-page.html, its layout in stewardship-mail.css. The page's own parts
 are family components (the region's panel, the archived notice, the
@@ -73,7 +73,7 @@ updates itself (test_report_email_list.py holds it to data-reread-every).
     {% if administrator %}<td class="report-recipients">{{ row.recipients }}</td>{% endif %}
     <td class="nowrap">{% if row.next %}<time datetime="{{ row.next.due_at|instant }}" data-local-instant data-compact>{{ row.next.due_at|instant }}</time>{% elif row.status == "paused" %}{% translate "None while paused" %}{% else %}{% translate "None ahead" %}{% endif %}</td>
     <td>{% if row.last %}{% include "stewardship/components/report-send.html" with send=row.last %}{% else %}{% translate "None yet" %}{% endif %}</td>
-    <td><span class="badge{% if row.status == 'upcoming' %} badge-info{% elif row.status == 'paused' %} badge-warning{% else %} badge-neutral{% endif %}" data-report-badge>{% if row.status == 'paused' %}<svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>{% endif %}{{ row.status_label }}</span>{% if administrator and row.status == "attention" %}<br><a href="{% url 'admin:deliveries' %}">{% translate "Check it on Sent mail" %}</a>{% endif %}{% if row.paused_since %}<br><span class="help">{% translate "Paused since" %} <time class="nowrap" datetime="{{ row.paused_since|instant }}" data-local-instant data-compact>{{ row.paused_since|instant }}</time></span>{% endif %}</td>
+    <td>{% include "stewardship/components/state-badge.html" with state=row.status label=row.status_label %}{% if administrator and row.status == "attention" %}<br><a href="{% url 'admin:deliveries' %}">{% translate "Check it on Sent mail" %}</a>{% endif %}{% if row.paused_since %}<br><span class="help">{% translate "Paused since" %} <time class="nowrap" datetime="{{ row.paused_since|instant }}" data-local-instant data-compact>{{ row.paused_since|instant }}</time></span>{% endif %}</td>
     {% if administrator %}<td class="table-actions"><div class="report-row-actions">{% include "stewardship/components/report-actions.html" %}</div></td>{% endif %}
   </tr>
   <tr class="report-sends-row"><td colspan="{% if administrator %}7{% else %}5{% endif %}">{% if row.sends %}<details class="disclosure" id="report-sends-{{ row.id }}" data-keep-open><summary>{% blocktranslate trimmed count sends=row.past.count with name=row.name %}Past sends of {{ name }} ({{ sends }}){% plural %}Past sends of {{ name }} ({{ sends }}){% endblocktranslate %}</summary>
