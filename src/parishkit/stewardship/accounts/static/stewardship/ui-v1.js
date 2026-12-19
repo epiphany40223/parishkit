@@ -7244,6 +7244,27 @@
     line.scrollIntoView({block: "nearest"});
     return true;
   };
+  // A region marked data-hold-outcome (Campaign images' slots, #3425) can
+  // grow above the controls that changed it: a slot's first image opens
+  // above its file field. Measure the status line ``id`` in it now; the
+  // returned function, called once the region is redrawn, scrolls the page
+  // by as much as the line moved, in the same frame, so the line, the
+  // controls round it and all that follows stay where they were on the
+  // screen (UI-R-011). The page's sheet leaves such a region out of the
+  // browser's own scroll anchoring, which would add a second correction
+  // (stewardship-options.css). Anywhere else this does nothing.
+  const holdOutcome = (id) => {
+    const place = () => {
+      const line = id ? document.getElementById(id) : null;
+      return line?.closest("[data-hold-outcome]") ? line.getBoundingClientRect().top : null;
+    };
+    const before = place();
+    if (before === null) return () => {};
+    return () => {
+      const after = place();
+      if (after !== null) window.scrollBy({top: after - before, behavior: "instant"});
+    };
+  };
   // A kept line may also name the element focus moves to (focus: an id):
   // a campaign wizard sub-page's return focuses its item's row on Pages and
   // emails (#1404 PR 6b; UX conventions, "Wizards", rule 10), after the
@@ -7864,11 +7885,13 @@
       return;
     }
     state.done = true;
+    const hold = holdOutcome(outcome);
     dialog.close();
     // The Apply is the answer to the form's own Review, so the form's region
     // is redrawn even when only its own controls replace it (data-in-place-own:
     // an integration's settings, which Dismiss and Test access leave alone).
     redrawFrom(fresh, region);
+    hold();
     if (!showOutcome(outcome, text)) announce(text);
   };
   // A two-step review's first change is applied (#2419; UX conventions,
