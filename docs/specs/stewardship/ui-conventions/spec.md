@@ -219,19 +219,19 @@ for sighted readers, such as an error link, uses the shown name only. The
 field's own hint for a missing or invalid amount is unchanged. The prefix
 takes no extra width a narrow screen lacks: the field still fits a 320 px
 window and its dialog without sideways scrolling. The "$" box takes its
-field's border color when the field is refused. It also follows the
-field's hover and focus colors on the Reports pages that load
-`stewardship-reports.css` (Financial stewardship); on the Family form and other converted pages it keeps its
-own border while the field is hovered or focused. Refused, on converted Admin pages and the Family
+field's border color when the field is refused. On every Admin page it also
+follows the field's hover and focus colors
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)); on the
+Family form it keeps its own border while the field is hovered or focused.
+Refused, on converted Admin pages and the Family
 form, it also takes the field's doubled edge on its three outer sides, so
 the two still read as one control and the mark is never color alone
 ([UI-A-006](../../ui-conventions/spec.md#accessibility), #2944). **Why.**
 One look tells the reader the unit, the same way on every page, without
 lengthening the label (Administrator decision, 2026-10-25). **Shared code.**
 The `money-input` field container and its `money-prefix` element, drawn
-by each page's sheet (`stewardship-parts.css` and `stewardship-reports.css`
-on converted Admin pages, `stewardship-family-form.css` on the Family
-form), used by the pledge editor (`pledges-edit.html`), Financial
+by each base's sheet (`stewardship-parts.css` on Admin pages,
+`stewardship-family-form.css` on the Family form), used by the pledge editor (`pledges-edit.html`), Financial
 stewardship's At least and At most (`financial-report.html`) and the Family
 form's annual pledge (`family-v1.js`). **Precedent.**
 [#2192](https://github.com/epiphany40223/parishkit/issues/2192).

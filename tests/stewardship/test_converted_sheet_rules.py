@@ -70,8 +70,6 @@ KNOWN_OVERRIDES = {
         ".export-pane",
         # Part 2: Financial stewardship and the Family directory (#2760).
         ".field-error-line",
-        ".money-input",
-        ".money-prefix",
     },
 }
 # The overrides a group's page sheet draws with a narrower selector of its
@@ -1282,7 +1280,7 @@ def test_the_shared_sheet_marks_a_refused_field_without_colour_alone():
 )
 def test_a_missing_refused_mark_is_caught(old, new, problem):
     """Mutation check: a dropped shadow or forced-colours outline, a "$"
-    rule that no longer wins over a page sheet's colours, a group outline
+    rule that no longer wins over its hover and focus colours, a group outline
     that would also mark a group holding the days, or a mark that changes
     a size, is named."""
     assert SHARED.count(old) == 1
