@@ -71,6 +71,14 @@ def cancel_change(page):
 
 # Each caution: its page, how its dialog opens, and its words.
 CAUTIONS = {
+    # Go live's Check step, on the page itself (#3416); its Start go-live
+    # dialog has a caution of its own.
+    "go-live-check": (
+        "/go-live-unchecked",
+        None,
+        "Going live ends Testing for good: the campaign starts at once, so "
+        "Testing cannot come back.",
+    ),
     # The confirmation dialog's caution: Delete hosted files, Remove past
     # campaign years, and Change status's Cancel this change...
     "hosted-files": (

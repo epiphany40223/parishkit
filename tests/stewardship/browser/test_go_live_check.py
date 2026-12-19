@@ -173,10 +173,12 @@ def test_check_and_its_summary_agree_on_the_sample_test(page, component_origin):
         "Going live ends Testing. Until the campaign starts, Cancel go-live on "
         "Production activation brings Testing back."
     )
-    # A campaign that would start at once has no way back.
+    # There is a way back, so it is no irreversible caution (UI-R-024).
+    assert page.locator(".go-live-step [data-irreversible-caution]").count() == 0
+    # A campaign that would start at once has none, so there it is one.
     page.goto(component_origin + "/go-live-unchecked")
     assert (
-        page.locator("[data-go-live-ends-testing]")
+        page.locator("[data-go-live-ends-testing] [data-irreversible-caution]")
         .inner_text()
         .startswith("Going live ends Testing for good")
     )

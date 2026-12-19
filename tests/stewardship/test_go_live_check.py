@@ -368,3 +368,13 @@ def test_a_state_has_one_icon_wherever_it_is_drawn(blocked, icon):
     tones = "{% if stale.blocked %}notice-warning{% else %}notice-info{% endif %}"
     icons = "{% if stale.blocked %}i-warning{% else %}i-info{% endif %}"
     assert tones in classes and icons in rest
+
+
+def test_only_a_start_at_once_ends_testing_with_the_irreversible_caution():
+    """A campaign that waits for its start can still go back (UI-R-024)."""
+    caution = "data-irreversible-caution"
+    now = drawn("unchecked").split('id="go-live-state"')[1].split("</section>")[0]
+    assert caution in now and "Going live ends Testing for good" in now
+    later = drawn("unchecked", target="scheduled")
+    later = later.split('id="go-live-state"')[1].split("</section>")[0]
+    assert caution not in later and "brings Testing back" in later

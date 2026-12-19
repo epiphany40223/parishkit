@@ -7680,7 +7680,10 @@ outcome.
      go-live on Production activation brings Testing back.", or, for a
      campaign that would start at once, "Going live ends Testing for good:
      the campaign starts at once, so Testing cannot come back."
-     ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). A
+     ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). The
+     second is the family's irreversible caution
+     ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)); the
+     first says what can still be done, so it is plain text. A
      problem's links are separated by commas. Campaign setup's summary
      words its Preview and test email line by the same rule as the test
      email check. The Family and Admin mail counts and
