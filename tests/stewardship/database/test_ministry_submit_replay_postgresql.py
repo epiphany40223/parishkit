@@ -268,6 +268,20 @@ class Replay:
                     )
                 )
                 self.reached["entered, taken back"] += 1
+            if (
+                world.person in ("ignored", "removed")
+                and world.forms[number] is None
+                and sent[key] is not None
+                and stored[key] is not None
+            ):
+                # Another response came after the page was drawn, so the form the
+                # Submit is put onto is drawn afresh, and it leaves out a New Member
+                # Staff ignored or another response removed. One the page changed
+                # (a Ministry is enough) is then proposed again, To review
+                # (``stale._census``; test_an_ignored_new_members_unticked_ministry).
+                # The refetch's ``showed`` only says the page had their requests.
+                onto = onto._replace(person="open")
+                self.reached["proposed again"] += 1
             self.worlds[key] = onto
             self.check_stale(key, sent[key], stored[key])
         return stored
@@ -737,6 +751,27 @@ def test_the_cases_of_the_issues(response_service, new_member):
         for ministry in {*offered} ^ {*replay.worlds[key].offered}:
             replay.campaign(ministry)
     replay.check_list()
+
+
+def test_an_older_tab_proposes_an_ignored_new_member_again(response_service):
+    """Another tab submits, then Staff ignore a New Member; the older tab unticks
+    their Ministry. They are proposed again, To review, and the request goes: the
+    path of a random sequence that once failed (#3371)."""
+    members = ["100"]
+    replay = Replay(Home(response_service, members=members), members)
+    replay.open(0)
+    replay.submit(0, {})
+    key = replay.join()
+    replay.open(0)
+    replay.submit(0, {key: frozenset({("join", 11)})})
+    replay.open(0)
+    replay.open(1)
+    replay.submit(0, {})
+    replay.staff(key, ("person", "ignored"))
+    replay.submit(1, {key: frozenset()})
+    assert replay.worlds[key].person == "open"
+    assert replay.reached["proposed again"] == 1
+    assert MinistryRequest.objects.get(entity_key=key).state == "cancelled"
 
 
 # --- Random sequences ----------------------------------------------------------
