@@ -26,7 +26,6 @@
 
 /* ---- The form's fields ---------------------------------------------------- */
 
-.campaign-form .panel-body > :last-child { margin-bottom: 0; }
 /* The line ui-v1.js puts at the form's top when the server can't be
    reached keeps the panel body's room. */
 .campaign-form > [data-in-place-error] { margin: var(--s3) var(--s4) 0; }

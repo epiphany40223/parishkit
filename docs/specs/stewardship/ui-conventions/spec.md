@@ -4008,8 +4008,12 @@ top-aligned so a time's reading line fits under its box, while
 notes span the form; at phone width each field takes its own row (#1014).
 Two short fields that belong together, such as Campaign settings' start
 and end dates, always share one row on desktop (`.field-pair`), even while
-one of them is checked as it is typed (#2144). The Family portal keeps its
-own spacing.
+one of them is checked as it is typed (#2144). `.page-stack` in
+`stewardship-parts.css`, on a page's wrapper, sets the parts of the page
+and of its in-place regions a step apart, and its panels' prose at the
+text size, so the page's own sheet doesn't repeat that
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
+Family portal keeps its own spacing.
 
 **One help line under a field.** An Admin field has at most one line of
 help or guidance under it: one short paragraph of plain language, about 25

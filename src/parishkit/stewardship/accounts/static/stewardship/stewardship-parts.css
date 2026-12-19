@@ -1254,3 +1254,18 @@ details.schedule-day { margin: var(--s1) 0; }
 .secret-field > .secret-reveal { display: inline-grid; flex: none; place-content: center; margin: 0; }
 .secret-reveal > span { grid-area: 1 / 1; }
 .secret-reveal[data-shown="true"] > .secret-reveal-show, .secret-reveal:not([data-shown="true"]) > .secret-reveal-hide { visibility: hidden; }
+
+/* ---- A page's parts and its panels' bodies ------------------------------- */
+
+/* A panel body's own padding is the room under what it holds. */
+.page .panel-body > :last-child { margin-bottom: 0; }
+/* .page-stack, on a page's wrapper (Pages and emails, Share options' group
+   and the schedules'): the page's parts, and those of its in-place regions,
+   a step apart, and its panels' prose at the text size. A region that is
+   itself a panel ("Now" on the WorkGroup page) keeps the panel's spacing.
+   A dialog takes no part in it, so it opens where the dialog rules put it,
+   and :where keeps the rule's weight (#3041). Last in this sheet, so it
+   also sets a part's own margins, as each page's sheet did. */
+.page-stack > * + :where(:not(dialog)), .page-stack [data-in-place-region]:not(.panel) > * + :where(:not(dialog)) { margin-top: var(--s4); }
+.page-stack .panel-body > :first-child { margin-top: 0; }
+.page-stack .panel-body > p:not(.help) { font-size: var(--text-md); }

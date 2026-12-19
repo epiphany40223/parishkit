@@ -40,7 +40,6 @@
 /* A panel's body starts at its own room: the table navigator's top margin
    adds none. */
 .users-page section.panel > .panel-body > :first-child { margin-top: 0; }
-.users-page section.panel > .panel-body > :last-child { margin-bottom: 0; }
 
 /* ---- Users ----------------------------------------------------------------- */
 

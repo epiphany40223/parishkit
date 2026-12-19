@@ -31,7 +31,6 @@
 .mail-page > * + :where(:not(dialog)) { margin-top: var(--s4); }
 .mail-page .panel-body > * + :where(:not(dialog)) { margin-top: var(--s3); }
 .mail-page .panel-body > .table-scroll { margin-block: var(--s3) 0; }
-.mail-page .panel-body > :last-child { margin-bottom: 0; }
 /* The field rows of a reason and the decision fit the panel. */
 .mail-page .field { margin-bottom: var(--s3); }
 /* A long button label ("Close the Family portal for maintenance") wraps
@@ -228,7 +227,7 @@ fieldset.choice-question { margin: 0; }
 /* Each field (its label, control, help and reserved lines) the family's
    field; a group shown only for its choice keeps no room while hidden. */
 .report-editor .panel-body .field { margin-bottom: var(--s4); }
-.report-editor .panel-body > :last-child, .report-editor .panel-body .field:last-child { margin-bottom: 0; }
+.report-editor .panel-body .field:last-child { margin-bottom: 0; }
 .report-editor .field > .field-error-line { margin: 0; }
 /* A segmented pair (Sends, Frequency, As of, Start from): its legend with
    its "i" on one line, the segments under them, then its reserved error

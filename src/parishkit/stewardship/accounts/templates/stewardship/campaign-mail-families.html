@@ -23,7 +23,7 @@ more Families' redraw every region, since the step changes (each names
 The heading's Help control opens the pages-and-emails topic at "Try this
 email as real Families" (#3196: no About panel).
 {% endcomment %}
-<div class="content-page">
+<div class="content-page page-stack">
 <div id="family-test-review" data-in-place-region>
 {% if sent %}<div class="notice notice-info" id="family-test-sent" tabindex="-1" data-in-place-focus><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-check"/></svg><div class="notice-body"><p>{% blocktranslate count counter=sent.count with recipient=testing_recipient trimmed %}{{ counter }} test email requested for {{ recipient }}. Its progress updates below by itself.{% plural %}{{ counter }} test emails requested for {{ recipient }}. Their progress updates below by itself.{% endblocktranslate %}</p></div></div>
 {% else %}{# Where the emails go, said once, as information (no acknowledgement, #3227). #}<p>{% blocktranslate with recipient=testing_recipient trimmed %}Choose up to ten real Families. Each one's own copy of this email, with its real sign-in code and link, is sent to <strong>{{ recipient }}</strong> (the Testing recipient), never to the Family. You then open it there and walk through the form as that Family.{% endblocktranslate %}</p>
