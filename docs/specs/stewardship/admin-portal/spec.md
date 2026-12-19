@@ -2137,15 +2137,18 @@ At campaign end the Staff work through four lists, so an active, paused,
 closed or archived campaign offers each of them with its count
 ([#1590](https://github.com/epiphany40223/parishkit/issues/1590)), and each
 count is the menu's, named by the stages it adds up before the number,
-as the menu's badge names them (#2331): Census changes as "To review and
-Conflict: N" (its link opens on the page's To review and Conflict Stage,
-which lists exactly those rows), and for the others "To review: N", the
+as the menu's badge names them (#2331), with no colon on the card (the
+stages under the name, N large at the card's end;
+[#3418](https://github.com/epiphany40223/parishkit/issues/3418)): Census
+changes as "To review and
+Conflict N" (its link opens on the page's To review and Conflict Stage,
+which lists exactly those rows), and for the others "To review N", the
 rows its link opens by default; Ministry requests to enter by hand as
 "N to enter by hand" (Ministry requests at its Stage To enter by hand,
 `?stage=to_enter_by_hand`, counted with that Stage's own selection, only
 past go-live, or in Testing mode for the rehearsal's requests: no other
 draft has an accepted request to enter); Additional
-information and Ministry requests as "To review: N". The to-enter card follows
+information and Ministry requests as "To review N". The to-enter card follows
 Ministry requests' menu entry, offered and greyed with its reason as that
 entry is ([roster entry](#roster-entry-on-ministry-requests)); when its
 count cannot be read (the follow-up is turned off or unavailable) the card
@@ -2215,27 +2218,41 @@ shows once and the heading reads "Step 1: Download the requests":
    the two choices, with a small "or" between them: **Review one at a
    time** ("One Member per page, with Previous and Next.") and **Review
    in bulk** ("Every request in one table."). Each choice has the same
-   parts: a large primary button that opens the page, the short line, and
+   parts: a large button that opens the page, the short line, and
    the count To review (the leader's open join and leave requests in
    their scope, the number Review in bulk lists at To review; both choices
-   show it). The names are the leader's menu entries' own
+   show it). Review one at a time's button is the step's one primary
+   button and Review in bulk's is secondary, at the same size
+   ([UI-R-020](../../ui-conventions/spec.md#buttons-and-status);
+   [#3418](https://github.com/epiphany40223/parishkit/issues/3418)).
+   The names are the leader's menu entries' own
    ([menu groups](#menu-groups)), so the buttons, the menu and the page
    titles always agree. With nothing To review the step's line says so
    plainly instead ("Nothing is waiting for you to review right now.
-   Either one still shows the requests already decided."), and both
-   buttons stay usable. A choice the menu greys out keeps its place, with its
-   button unavailable and the menu's reason under it
+   Either one still shows the requests already decided."), each choice
+   says "Nothing to review" in place of its count, on a line of the same
+   height, neither button is primary, and both buttons stay usable. The
+   step's line holds both sentences in one place, the one not meant now
+   invisible and hidden from screen readers, so a count reaching zero
+   while the page is open moves nothing below it
+   ([no layout shift](../ui-conventions/spec.md#no-layout-shift)). A
+   choice the menu greys out keeps its place, with its button unavailable
+   and the menu's reason under it
    ([prerequisite gates](../ui-conventions/spec.md#prerequisite-gates)).
    The step is a review region's item, so its counts update themselves
    while the page is open
    ([concurrency](../review-pipeline/spec.md#concurrency)).
 
 The two choices are equal alternatives, not steps: the same width,
-height, structure and weight, side by side when Step 2's panel has room
-(34rem) and stacked, with a horizontal "or", in less. Each choice is its
-own control group, so the two large primary buttons side by side are
-deliberate, not two primary actions competing in one group
-([button emphasis](../ui-conventions/spec.md#button-emphasis)). Nothing scrolls
+height and structure, side by side when Step 2's panel has room
+(34rem) and stacked, with a horizontal "or", in less. Only their
+buttons' emphasis differs: two filled primary buttons side by side, each
+in its own control group, read as two competing primary actions, and both
+stayed filled even with nothing to review (the #3078 review, finding
+A-03), so Review one at a time, the guided way, is the one primary while
+anything waits
+([button emphasis](../ui-conventions/spec.md#button-emphasis)). Each
+button keeps its label on one line. Nothing scrolls
 sideways at 320 px and nothing moves on hover, focus or a click
 ([no layout shift](../ui-conventions/spec.md#no-layout-shift)); the
 colours and sizes are the theme's tokens, so dark mode follows. The page

@@ -354,11 +354,12 @@ def test_template_links_available_steps_and_names_greyed_ones():
         )
 
     def staged(url, label, stage, count):
-        """A queue's card, its stages named before its count (#2331)."""
+        """A queue's card, its stages named before its count (#2331), with
+        no colon (#3418)."""
         return (
             f'<li class="link-card link-card-attention" data-link-card><a href="{url}">'
             f'<span class="link-card-label">{label}</span> '
-            f'<span class="link-card-note">{stage}:</span> '
+            f'<span class="link-card-note">{stage}</span> '
             f'<span class="link-card-count">{count}</span></a></li>'
         )
 

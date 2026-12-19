@@ -51,7 +51,8 @@ _WORK = (
 _ACTIVE = (*_WORK, "mail_queue", "mail_problems")
 # What Ministry requests' To enter by hand count means, after the number.
 # A queue's own count names its stages before the number instead, as its
-# menu badge does ("To review: 10"; ``admin_context.count_words``, #2331).
+# menu badge does ("To review", then 10; ``admin_context.count_words``,
+# #2331; the card shows no colon, #3418).
 _NOTES = {
     "ministry_entry": _("to enter by hand"),
 }
@@ -103,9 +104,9 @@ class Step(NamedTuple):
 
     ``reason`` is the menu's reason while the step is greyed out; ``count``
     an open count shown after the name, ``stage`` the stages it adds up,
-    shown before it ("To review: 10", #2331), and ``note`` what the count
-    means, after it. ``other`` is a second count with its own link
-    (``Other``), or None.
+    shown before it with no colon ("To review" then 10, #2331, #3418), and
+    ``note`` what the count means, after it. ``other`` is a second count
+    with its own link (``Other``), or None.
     """
 
     label: str

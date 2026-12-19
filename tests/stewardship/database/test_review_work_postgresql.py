@@ -583,14 +583,18 @@ def test_a_leaders_landing_downloads_every_stage_and_stays_live(
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         response, live = get(browser, f"/admin/?live={key}.{token.decode()}")
         assert response.status_code == 200
-        assert b"Nothing is waiting for you to review right now." in live
-        assert live.count(b'<span class="leader-choice-number">0</span> to review') == 2
+        # The shown sentence; the other stays, invisible (#3418).
+        assert b"<span>Nothing is waiting for you to review right now." in live
+        # Each choice says so in words, and the redraw in place drops the
+        # primary button: with nothing waiting neither is primary (#3418).
+        assert live.count(b'<p class="leader-choice-count">Nothing to review</p>') == 2
+        assert b"btn-primary" not in live
         fresh = re.search(rb'data-live-token="(\w+)"', live)[1]
         assert fresh != token
         response, unchanged = get(browser, f"/admin/?live={key}.{fresh.decode()}")
         assert (response.status_code, unchanged) == (200, b"")
         response, body = get(browser, "/admin/")
-        assert b"Nothing is waiting for you to review right now." in body
+        assert b"<span>Nothing is waiting for you to review right now." in body
         # Nothing To review: no badge, as the cards count none.
         assert bulk_badge(body) is None
         response, file = search(

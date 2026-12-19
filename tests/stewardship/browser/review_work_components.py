@@ -3,9 +3,11 @@
 ``PATH`` is a designated Staff member's (#3018) landing page on an active
 campaign without the financial module, so Pledges is greyed out with the
 menu's reason,
-with counts on every other stream (one in the thousands, to check a wide
-count): the menu's read by stage (``MENU_STAGES``) and My review work's
-own (``COUNTS``), one Ministry request flagged Not seen in ParishSoft.
+with counts on every other stream (two in the thousands, to check a wide
+count: Census To review, and Entered incorrectly, the stage name with the
+longest word, #3418): the menu's read by stage (``MENU_STAGES``) and My
+review work's own (``COUNTS``), one Ministry request flagged Not seen in
+ParishSoft.
 ``UNDESIGNATED_PATH`` is the same page for Staff without the Family pledges
 designation, which has no Pledges panel at all (#3018).
 ``LEADER_PATH`` is a Ministry leader's two steps (#2405), with two
@@ -66,7 +68,7 @@ MENU_STAGES = {
     "information_queue": {"to_review": 6, "to_handle": 1},
 }
 COUNTS = {
-    Stream.CENSUS: {},
+    Stream.CENSUS: {"entered_incorrectly": 1234},
     Stream.MINISTRY: {"not_seen": 1},
     Stream.CANNOT_PARTICIPATE: {},
     Stream.FINANCIAL: {},

@@ -1,12 +1,18 @@
-{% load stewardship %}{% comment %}
+{% load i18n stewardship %}{% comment %}
   One Step 2 choice of a Ministry leader's My review work (#2405): its own
-  control group with one large primary button, named and linked as the
-  leader's menu entry (``choice``, a review_work.Card), then ``line`` and
-  the count To review. While the menu greys the page out the button is
-  unavailable and the menu's reason takes the count's place, so the choice
-  keeps its structure (prerequisite gates). ``key`` names its ids.
+  control group with one large button, named and linked as the leader's
+  menu entry (``choice``, a review_work.Card), then ``line`` and the count
+  To review. ``variant`` is the button's: "large" (the large primary) for
+  Review one at a time while anything may be waiting, "secondary" (drawn
+  at the same large size by stewardship-review.css) otherwise, so Step 2
+  has at most one primary (UI-R-020, #3418; LeaderSteps.one_variant). With
+  nothing To review the count line says so in words, "Nothing to review",
+  on a line of the same height. While the menu greys the page out the
+  button is unavailable and the menu's reason takes the count's place, so
+  the choice keeps its structure (prerequisite gates). ``key`` names its
+  ids.
 {% endcomment %}{% with button_id="leader-choice-"|add:key reason_id="leader-choice-"|add:key|add:"-reason" %}<section class="leader-choice" aria-labelledby="{{ button_id }}" data-control-group data-leader-choice="{{ key }}">
-{% if choice.url %}{% button href=choice.url variant="large" id=button_id %}{{ choice.label }}{% endbutton %}{% else %}{% button type="button" variant="large" id=button_id enabled=False aria-describedby=reason_id %}{{ choice.label }}{% endbutton %}{% endif %}
+{% if choice.url %}{% button href=choice.url variant=variant id=button_id %}{{ choice.label }}{% endbutton %}{% else %}{% button type="button" variant=variant id=button_id enabled=False aria-describedby=reason_id %}{{ choice.label }}{% endbutton %}{% endif %}
 <p class="leader-choice-line">{{ line }}</p>
-{% if not choice.url %}<p class="help" id="{{ reason_id }}">{{ choice.reason }}</p>{% elif choice.count is not None %}<p class="leader-choice-count"><span class="leader-choice-number">{{ choice.count|number }}</span> {{ choice.note }}</p>{% endif %}
+{% if not choice.url %}<p class="help" id="{{ reason_id }}">{{ choice.reason }}</p>{% elif choice.count is not None %}<p class="leader-choice-count">{% if choice.count %}<span class="leader-choice-number">{{ choice.count|number }}</span> {{ choice.note }}{% else %}{% translate "Nothing to review" %}{% endif %}</p>{% endif %}
 </section>{% endwith %}

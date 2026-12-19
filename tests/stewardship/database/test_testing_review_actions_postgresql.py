@@ -959,17 +959,23 @@ def test_review_work_pages_offer_both_ways_to_review(response_service, google):
     browser, *_ = leader(harness, google)
 
     def choices(body):
-        """Each choice's count, once its button is checked to be a link."""
+        """Each choice's count line in words ("1 to review", or "Nothing to
+        review" at zero, #3418), once its button is checked to be a link."""
         one, bulk = body.decode().split('data-leader-choice="')[1:]
         assert f'href="{start_page}"' in one
         assert f'href="{reverse("admin:ministry_report")}"' in bulk
         return [
-            re.search(r'leader-choice-number">(\d+)<', choice)[1]
+            re.sub(
+                r"<[^>]+>",
+                "",
+                re.search(r'class="leader-choice-count">(.*?)</p>', choice, re.S)[1],
+            )
             for choice in (one, bulk)
         ]
 
     response, body = get(browser, index)
-    assert response.status_code == 200 and choices(body) == ["1", "1"]
+    assert response.status_code == 200
+    assert choices(body) == ["1 to review", "1 to review"]
     [(key, token)] = re.findall(
         r'data-live-item="([^"]+)" data-live-token="([^"]+)"', body.decode()
     )
@@ -990,7 +996,7 @@ def test_review_work_pages_offer_both_ways_to_review(response_service, google):
     ministries = reverse("admin:ministry_report")
     assert decide(admin, ministries, decide_form(join, "accept"))[0] == 200
     _, body = get(browser, live)
-    assert choices(body) == ["0", "0"]
+    assert choices(body) == ["Nothing to review", "Nothing to review"]
 
 
 def test_data_to_fix_counts_what_its_menu_counts(response_service, google):

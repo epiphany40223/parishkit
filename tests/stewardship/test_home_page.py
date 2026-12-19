@@ -300,7 +300,7 @@ def test_a_link_cards_count_reads_with_its_words(count):
         for link in re.findall(r"<a [^>]*>(.*?)</a>", html, re.S)
     ]
     assert names == [
-        f"Census changes To review: {count}",
+        f"Census changes To review {count}",
         f"Ministry requests to enter by hand {count} to enter by hand",
         f"Sent mail {count} may not have arrived",
         f"{count} in Testing may not have arrived",

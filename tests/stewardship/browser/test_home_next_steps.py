@@ -60,7 +60,8 @@ def test_next_steps_link_their_pages_and_never_shift(
         "Ministry requests to enter by hand This campaign does not include "
         "Ministry stewardship"
     )
-    expect(listed.nth(2)).to_have_text("Additional information To review: 3")
+    # The stages sit under the name with no colon (#3418).
+    expect(listed.nth(2)).to_have_text("Additional information To review 3")
     expect(listed.nth(2)).to_have_class("link-card link-card-attention")
     greyed = listed.nth(3)
     expect(greyed).to_have_text(
@@ -102,10 +103,10 @@ def test_closed_campaign_lists_the_campaign_end_work_with_counts(
     panel = page.get_by_role("region", name="Next steps")
     expect(panel.locator("[data-link-card]")).to_have_text(
         [
-            "Census changes To review and Conflict: 4",
+            "Census changes To review and Conflict 4",
             "Ministry requests to enter by hand 5 to enter by hand",
-            "Additional information To review: 3",
-            "Ministry requests To review: 2",
+            "Additional information To review 3",
+            "Ministry requests To review 2",
             "Report emails",
         ]
     )

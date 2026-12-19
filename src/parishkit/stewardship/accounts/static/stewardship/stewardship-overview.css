@@ -73,8 +73,10 @@
    negative top margin keeps its 24 px box from setting the heading row's
    baseline, so the heading and Hide stay put when Hide takes it off the
    line; its bottom keeps the gap to the guide link below it on a phone
-   (24 px target spacing, WCAG 2.5.8). */
-.home-start .home-start-more { gap: var(--s2); min-height: 1.5rem; margin-block-start: calc(var(--s1) * -1); padding: 0; font-weight: 600; }
+   (24 px target spacing, WCAG 2.5.8). Its words wrap between words when
+   enlarged text leaves a phone too little room, rather than scroll the
+   page sideways. */
+.home-start .home-start-more { gap: var(--s2); min-height: 1.5rem; margin-block-start: calc(var(--s1) * -1); padding: 0; font-weight: 600; white-space: normal; text-align: start; }
 .home-start .home-start-more:hover { background: none; text-decoration: underline; }
 /* Hide and Show share one box, sized by the wider label, so the swap never
    moves the button (UI-R-011); the hidden label is out of its name, and
@@ -112,14 +114,16 @@
 /* Each card is one link: its name, then its stages and note beneath, and
    its count large at its end. The start edge only reinforces the count
    (ui-conventions "Overview pages"): warning while above zero, accent at
-   zero, plain without a count. A greyed card is muted text, never a link. */
+   zero, plain without a count. A greyed card is muted text, never a link.
+   Each card is a container, so a narrow one drops its count under its
+   name instead of splitting a word of the name (below; #3418). */
 .link-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
-.link-card { min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
+.link-card { container: link-card / inline-size; min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
 .link-card > a:first-child, .link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
 .link-card > a:hover { border-radius: inherit; background: var(--surface-hover); }
 .link-card > a:focus-visible .link-card-label { text-decoration: underline; }
-.link-card-label { grid-area: label; font-weight: 600; color: var(--accent-text); overflow-wrap: break-word; }
-.link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; }
+.link-card-label { grid-area: label; font-weight: 600; color: var(--accent-text); }
+.link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .link-card-note { grid-area: note; font-size: var(--text-sm); color: var(--text-muted); }
 .link-card-off, .link-card > a:not(:has(> .link-card-count)) { column-gap: 0; }
 .link-card-attention { border-inline-start-color: var(--warning-border); }
@@ -128,20 +132,39 @@
    below the card's own on a narrow card, inside the card either way. */
 .link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
 .link-card > a.link-card-other { display: flex; align-items: center; flex: 0 0 auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
+/* A label breaks only between words, never inside one (UI-R-021): a card
+   too narrow for its name's longest word beside a four-digit count stacks
+   its parts in reading order, the name at the top and its stages, count
+   and note each on a line of its own at the bottom. The name's row takes
+   the card's spare height, so the counts of a row of cards share a top
+   whatever their names' lengths. The count keeps its size, since it is
+   the card's point (#3418: hyphenation and a smaller count were
+   rejected). A greyed card is the container itself, so it keeps its grid;
+   it has no count. */
+@container link-card (width < 13rem) {
+  .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
+  .link-card > a:first-child > * { grid-area: auto; }
+  .link-card > a:first-child > .link-card-label { align-self: start; }
+}
 
 /* ---- The Review work split (review-work-split.html, nested on Home) ----- */
 
 /* One at a time beside the stream groups when the panel is wide, above
-   them when narrow; "or" between, as a rule. */
+   them when narrow; "or" between, as a rule. The pane is an ordinary
+   panel (the surface and a 1px line, no fill), as tall as what it holds.
+   Beside the groups its one primary button keeps its label on one line,
+   the pane widening rather than wrap it; stacked, the pane is the panel's
+   width, so the label may wrap between words, never inside one, and
+   enlarged text never scrolls the page sideways (#3418; UI-R-020,
+   UI-R-021). */
 .review-work-split { container: review-work / inline-size; }
 .review-work-split-row { display: flex; flex-direction: column; gap: var(--s3); }
-.review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--accent-soft); }
+.review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
 .review-work-wizard-text { display: flex; flex: 1 1 16rem; flex-direction: column; gap: var(--s1); }
 /* The halves' labels are sentence case like the family's other labels (the
    facts' terms): no uppercase or extra letter-spacing (the Administrator,
    2026-12-09). */
 .review-work-kicker { display: block; font-size: var(--text-sm); font-weight: 600; color: var(--text-muted); }
-.review-work-wizard .review-work-kicker { color: var(--accent-text); }
 .review-work-wizard-help, .review-work-wizard-off { margin: 0; font-size: var(--text-md); color: var(--text-muted); }
 .review-work-wizard > .btn { max-width: 100%; white-space: normal; }
 .review-work-or { display: flex; align-items: center; gap: var(--s2); font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); }
@@ -150,23 +173,26 @@
 .review-work-tables > .review-work-kicker { margin-bottom: var(--s2); }
 .review-work-stream { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
 .review-work-stream + .review-work-stream { margin-top: var(--s3); }
-.review-work-stream > h3 { flex: 0 0 9rem; font-size: var(--text-base); }
+/* The name's column is never wider than the panel, so enlarged text on a
+   phone wraps it rather than scroll the page sideways. */
+.review-work-stream > h3 { flex: 0 0 min(9rem, 100%); font-size: var(--text-base); }
 .review-work-stream > .link-cards { flex: 1 1 28rem; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); }
 @container review-work (min-width: 48rem) {
   .review-work-split-row { flex-direction: row; align-items: stretch; gap: var(--s5); }
-  .review-work-wizard { flex: 0 0 13rem; flex-flow: column nowrap; align-items: stretch; gap: 0; }
+  /* Beside the groups the pane is a column, its button under its text at
+     the button's own width and on one line. */
+  .review-work-wizard { flex: 0 0 13rem; flex-flow: column nowrap; align-self: flex-start; align-items: flex-start; gap: var(--s3); min-width: min-content; }
+  .review-work-wizard > .btn { max-width: none; white-space: nowrap; }
   .review-work-wizard-text { flex: none; }
-  .review-work-wizard > .btn, .review-work-wizard-off { margin-block: auto; }
   .review-work-or { flex-direction: column; }
   .review-work-or::before, .review-work-or::after { width: 1px; height: auto; }
   .review-work-tables { flex: 1 1 auto; }
   /* Beside the pane the groups are narrower: shorter stream names and
-     smaller cards keep each stream on one row at 1366 px; a count never
-     wraps. */
+     smaller cards keep each stream on one row at 1366 px; a narrow card
+     drops its count under its name (the link cards' container query). */
   .review-work-wizard ~ .review-work-tables .review-work-stream > h3 { flex-basis: 7.5rem; }
   .review-work-wizard ~ .review-work-tables .review-work-stream > .link-cards { flex-basis: 20rem; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); }
   .review-work-wizard ~ .review-work-tables :is(.link-card > a:first-child, .link-card-off) { column-gap: var(--s2); padding-inline: var(--s2); }
-  .review-work-wizard ~ .review-work-tables .link-card-count { white-space: nowrap; }
 }
 
 /* ---- The classic parts the components hold ----------------------------- */

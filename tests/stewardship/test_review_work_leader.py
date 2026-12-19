@@ -83,6 +83,17 @@ def text(markup):
     return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
 
 
+def step_two_line(markup):
+    """Step 2's line: its shown sentence and its spare one, kept invisible
+    so the line's height never changes with the count (#3418)."""
+    line = re.search(r'class="leader-step-help leader-choices-help">(.*?)</p>', markup)
+    shown = re.findall(r"<span>([^<]*)</span>", line[1])
+    spare = re.findall(
+        r'<span class="leader-help-spare" aria-hidden="true">([^<]*)</span>', line[1]
+    )
+    return [text(sentence) for sentence in shown + spare]
+
+
 @pytest.mark.parametrize(
     ("roles", "leader"),
     [
@@ -239,10 +250,12 @@ def test_a_leaders_page_is_two_steps_with_no_family_or_stream_words():
         "Download a spreadsheet (XLSX) or a PDF of every request for the "
         "Ministries you lead. Both hold the same information." in words
     )
-    assert (
+    assert step_two_line(body) == [
         "Either one is enough for the whole review: both show the same requests "
-        "and details." in words
-    )
+        "and details.",
+        "Nothing is waiting for you to review right now. Either one still shows "
+        "the requests already decided.",
+    ]
     choices = re.findall(r'<section class="leader-choice".*?</section>', body, re.S)
     assert [text(choice) for choice in choices] == [
         "Review one at a time One Member per page, with Previous and Next. 3 to review",
@@ -254,17 +267,20 @@ def test_a_leaders_page_is_two_steps_with_no_family_or_stream_words():
         'id="leader-choice-one">'
         "Review one at a time</a>" in choices[0]
     )
+    # Step 2's one primary is Review one at a time's; Review in bulk's is
+    # secondary, at the same large size (UI-R-020, #3418).
     assert (
-        f'<a href="{bulk}" class="button button-large btn btn-primary" '
+        f'<a href="{bulk}" class="button button-secondary btn" '
         'id="leader-choice-bulk">'
         "Review in bulk</a>" in choices[1]
     )
     # The same structure: each card is a control group of one button, one
-    # line and one count, its markup equal once its words are taken out.
+    # line and one count, its markup equal once its words and the buttons'
+    # emphasis are taken out.
     shapes = {
         re.sub(
             r">[^<]+<|\b(?:href|id|aria-labelledby|data-leader-choice)="
-            r'"[^"]*"',
+            r'"[^"]*"|\bclass="button [^"]*"',
             "",
             choice,
         )
@@ -279,18 +295,24 @@ def test_a_leaders_page_is_two_steps_with_no_family_or_stream_words():
 
 
 def test_nothing_to_review_is_said_and_both_choices_stay_open():
-    """With nothing To review Step 2 says so instead of its usual line; both
-    buttons still link, since both pages list the requests already
-    decided."""
+    """With nothing To review Step 2 says so instead of its usual line, and
+    each choice says "Nothing to review" in words; both buttons still link,
+    since both pages list the requests already decided, and neither is
+    primary (UI-R-020, #3418)."""
     body = page(counts={"leader": LEADER_EMPTY})
     words = text(body)
-    assert (
+    # The usual line stays, invisible, so the line keeps its height (#3418).
+    assert step_two_line(body) == [
         "Nothing is waiting for you to review right now. Either one still shows "
-        "the requests already decided." in words
+        "the requests already decided.",
+        "Either one is enough for the whole review: both show the same requests "
+        "and details.",
+    ]
+    assert words.count("Nothing to review") == 2 and "0 to review" not in words
+    assert body.count('class="button button-secondary btn"') == 2
+    assert (
+        "btn-primary" not in re.search(r'<div class="leader-choices".*', body, re.S)[0]
     )
-    assert "Either one is enough" not in words
-    assert words.count("0 to review") == 2
-    assert body.count('class="button button-large btn btn-primary"') == 2
     assert "disabled" not in re.search(r'<div class="leader-choices".*', body, re.S)[0]
 
 
@@ -301,9 +323,10 @@ def test_greyed_pages_make_the_buttons_unavailable_with_the_reason():
     sits right under the download buttons."""
     body = page(counts={"leader": None}, campaign=NO_MINISTRIES)
     found = steps(counts={"leader": None}, campaign=NO_MINISTRIES)
+    looks = {"one": "button-large btn btn-primary", "bulk": "button-secondary btn"}
     for key, card in (("one", found.one), ("bulk", found.bulk)):
         assert (
-            '<button type="button" class="button-large btn btn-primary" '
+            f'<button type="button" class="{looks[key]}" '
             f'id="leader-choice-{key}" '
             f'disabled aria-describedby="leader-choice-{key}-reason">'
         ) in body
@@ -318,7 +341,9 @@ def test_greyed_pages_make_the_buttons_unavailable_with_the_reason():
         f'data-export-status></p>\n</form>\n<p class="help" id="leader-export-reason">'
         f"{reason}</p>"
     ) in body
-    assert "to review" not in text(body)
+    # No count line; Step 2's invisible spare sentence is not read.
+    shown = re.sub(r'<span class="leader-help-spare"[^>]*>[^<]*</span>', "", body)
+    assert "to review" not in text(shown)
 
 
 @pytest.mark.parametrize("counts", [{"leader": LEADER}, {"leader": LEADER_EMPTY}])

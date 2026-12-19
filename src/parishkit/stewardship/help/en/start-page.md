@@ -30,9 +30,10 @@ In [Testing mode](help:glossary#testing-mode), with a Testing rehearsal, the
 download holds that rehearsal's requests, and its name and the file say
 Testing. Review them either way, to practise.
 
-The number under each choice counts the requests nobody has decided. When it
-is 0, you can still see the requests already decided. The steps to decide are
-in [Ministry requests](help:ministry-requests#decide).
+The number under each choice counts the requests nobody has decided. When
+nothing is waiting, each choice says “Nothing to review”, and you can still
+see the requests already decided. The steps to decide are in
+[Ministry requests](help:ministry-requests#decide).
 
 ## Start on My review work {#staff roles=staff}
 
