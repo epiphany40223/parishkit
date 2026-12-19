@@ -164,11 +164,26 @@ the schema fingerprint, `schema-fingerprint.json`, and `SHA256SUMS` of those
 two, each with its own build-provenance attestation kept as a Sigstore bundle
 (the file's name with `.sigstore.json` after it).
 The record names the image the image job pushed, the PostgreSQL, Valkey and
-Caddy images that image pins (asked of it as the upgrade asks it), and the
-previous release as the oldest it upgrades from. `check-tag` refuses the
-release before anything is built unless that previous release is a lower
-version, published and not a prerelease, since the record can never be
-corrected. The signing job then checks all of it as a host will
+Caddy images that image pins (asked of it as the upgrade asks it), the
+floor as the oldest release it upgrades from, and a new major version's
+manual prerequisites. The floor is `UPGRADE_FLOOR` in
+`tools/release_tags.py`, raised only in the pull request that needs it,
+with the reason, and the upgrade-parity test runs from it as well as from
+the previous release
+([HT-R-015](../specs/host-tooling/spec.md#resolution)); a new major
+version's prerequisites, or "none", are its table in
+`tools/stewardship-release-prerequisites.toml`
+([P-16](../specs/host-tooling/spec.md#resolution)). `check-tag` refuses the
+release before anything is built unless the previous release is a lower
+version, published and not a prerelease; the floor is no newer than it,
+and a release, withdrawn or not, but not a draft; every major version
+above the floor's has its table; and no major version with prerequisites
+lies between the floor's and the release's (or is the release's own, for a
+later release of a major version), since the record can never be
+corrected. `release.sh` asks the same, but for the floor's GitHub state,
+before it merges
+([The floor and manual prerequisites](stewardship-operator-scripts.md#the-floor-and-manual-prerequisites)).
+The signing job then checks all of it as a host will
 ([Verification](../specs/host-tooling/spec.md#verification), steps 3, 4 and
 6), for this workflow at this exact tag, and checks that cosign refuses
 another release's identity. The publish job checks what it downloads
