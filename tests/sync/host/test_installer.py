@@ -29,23 +29,20 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
+from parishkit.hosttools import build, durable, locks, supervise, syscalls
+from parishkit.hosttools import host as real_host
+from parishkit.hosttools.supervise import Supervisor
 from parishkit.sync.host import (
     backup,
-    build,
-    durable,
-    locks,
     oneoff,
     packages,
     paths,
     release,
     state,
-    supervise,
-    syscalls,
+    tools,
 )
 from parishkit.sync.host import command as host_command
-from parishkit.sync.host import host as real_host
 from parishkit.sync.host import installer as tool
-from parishkit.sync.host.supervise import Supervisor
 
 from . import fakecosign
 from .fakecurl import scripted
@@ -1005,10 +1002,14 @@ def test_the_run_gets_the_launcher_of_the_path_the_trust_check_proved(
 
 
 def test_the_built_zipapp_carries_the_installer():
-    built = build.TOOLS["parishkit-sync-install"]
-    assert (built.entry, built.published, built.needs) == ("installer", True, ())
-    assert not set(built.modules) & build.TEST_ONLY
-    assert "command" not in built.modules
+    built = tools.TOOLS["parishkit-sync-install"]
+    assert (built.entry, built.published, built.needs) == (
+        *tools.named("installer"),
+        True,
+        (),
+    )
+    assert not {name.rsplit(".", 1)[-1] for name in built.modules} & build.TEST_ONLY
+    assert tools.named("command")[0] not in built.modules
     build.check(built, RELEASE)
 
 

@@ -23,27 +23,17 @@ import stat
 
 import pytest
 
-from parishkit.sync.host import (
-    build,
-    durable,
-    flow,
-    locks,
-    oneoff,
-    paths,
-    release,
-    state,
-    supervise,
-    syscalls,
-)
-from parishkit.sync.host import command as tool
-from parishkit.sync.host import host as real_host
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools import durable, flow, locks, supervise, syscalls
+from parishkit.hosttools import host as real_host
+from parishkit.hosttools.supervise import (
     Interrupted,
     NoTerminal,
     Supervisor,
     Unfinished,
     Unwatched,
 )
+from parishkit.sync.host import command as tool
+from parishkit.sync.host import oneoff, paths, release, state, tools
 
 from .fakefs import Tokens
 from .fakehost import PID, FakeHost
@@ -1292,6 +1282,8 @@ def test_a_report_stream_writes_to_its_descriptor_and_leaves_it_open():
 
 
 def test_the_built_zipapp_carries_the_host_command():
-    built = build.TOOLS["parishkit-sync"]
-    assert (built.entry, built.published) == ("command", True)
-    assert {"command", "host", "syscalls", "oneoff", "locks"} <= set(built.modules)
+    built = tools.TOOLS["parishkit-sync"]
+    assert (built.entry, built.published) == (tools.named("command")[0], True)
+    assert set(tools.named("command", "host", "syscalls", "oneoff", "locks")) <= set(
+        built.modules
+    )

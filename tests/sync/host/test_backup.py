@@ -31,9 +31,10 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import backup, durable, oneoff, output, paths, supervise
+from parishkit.hosttools import durable, output, supervise
+from parishkit.hosttools.supervise import Interrupted, Supervisor
+from parishkit.sync.host import backup, oneoff, paths
 from parishkit.sync.host import command as tool
-from parishkit.sync.host.supervise import Interrupted, Supervisor
 
 from .fakefs import PowerCut
 from .fakehost import EPOCH, PID

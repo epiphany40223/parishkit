@@ -26,9 +26,9 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
+from parishkit.hosttools.host import Host  # noqa: E402
+from parishkit.hosttools.supervise import Call  # noqa: E402
 from parishkit.sync.host import oneoff, paths, preflight  # noqa: E402
-from parishkit.sync.host.host import Host  # noqa: E402
-from parishkit.sync.host.supervise import Call  # noqa: E402
 
 from .test_syscalls import read  # noqa: E402
 

@@ -19,9 +19,9 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, locks, supervise, syscalls
-from parishkit.sync.host.locks import LockRefused, Unknown
-from parishkit.sync.host.supervise import Call, Child, Interrupted, Refused
+from parishkit.hosttools import durable, locks, supervise, syscalls
+from parishkit.hosttools.locks import LockRefused, Unknown
+from parishkit.hosttools.supervise import Call, Child, Interrupted, Refused
 
 from .fakefs import Clock, FakeFilesystem, Tokens
 from .neutral import EXAMPLE

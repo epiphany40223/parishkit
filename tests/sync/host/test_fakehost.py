@@ -15,10 +15,10 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, oneoff, paths, release, syscalls
-from parishkit.sync.host import host as real
-from parishkit.sync.host.host import Disk, Host
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools import durable, syscalls
+from parishkit.hosttools import host as real
+from parishkit.hosttools.host import Disk, Host
+from parishkit.hosttools.supervise import (
     BadAnswer,
     Call,
     Interrupted,
@@ -26,7 +26,8 @@ from parishkit.sync.host.supervise import (
     Supervisor,
     Unanswered,
 )
-from parishkit.sync.host.supervise import question as supervise_question
+from parishkit.hosttools.supervise import question as supervise_question
+from parishkit.sync.host import oneoff, paths, release
 
 from . import fakecosign, structure
 from .fakefs import FakeFilesystem, token

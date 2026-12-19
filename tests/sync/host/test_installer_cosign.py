@@ -20,9 +20,10 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import download, durable, paths, preflight, release, state
+from parishkit.hosttools import download, durable
+from parishkit.hosttools.supervise import Interrupted, Supervisor
 from parishkit.sync.host import installer as tool
-from parishkit.sync.host.supervise import Interrupted, Supervisor
+from parishkit.sync.host import paths, preflight, release, state
 
 from .fakecurl import Download, scripted
 from .fakefs import PowerCut

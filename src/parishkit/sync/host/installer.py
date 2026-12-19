@@ -188,21 +188,9 @@ import shlex
 import stat
 import sys
 
-from . import (
-    backup,
-    durable,
-    flow,
-    locks,
-    oneoff,
-    output,
-    packages,
-    paths,
-    preflight,
-    state,
-)
-from . import release as release_json
-from .host import Host, report_stream, standard_descriptors
-from .supervise import (
+from parishkit.hosttools import durable, flow, locks, output
+from parishkit.hosttools.host import Host, report_stream, standard_descriptors
+from parishkit.hosttools.supervise import (
     BadAnswer,
     NoTerminal,
     Supervisor,
@@ -210,8 +198,11 @@ from .supervise import (
     Unfinished,
     Unwatched,
 )
-from .syscalls import HELD as FIRST_LOCK
-from .syscalls import REPORT, Syscalls
+from parishkit.hosttools.syscalls import HELD as FIRST_LOCK
+from parishkit.hosttools.syscalls import REPORT, Syscalls
+
+from . import backup, oneoff, packages, paths, preflight, state
+from . import release as release_json
 
 TOOL = "parishkit-sync-install"
 USAGE_STATUS = flow.USAGE_STATUS

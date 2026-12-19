@@ -1028,13 +1028,17 @@ SYNC_CLASSES = [
     # Any other file under docs/ errs toward running Sync's tests.
     ("docs/guides/diagram.png", True, False, False),
     # Host tooling: nothing the browsers load imports it, but the image's
-    # build stage runs build.py and ships the host command's zipapp, which
-    # packs runtime.py and the package's other modules (#2225 task 6.1).
+    # build stage runs Sync's tools.py and the shared build.py, and ships
+    # the host command's zipapp, which packs the shared runtime.py and
+    # modules of both packages (#2225 task 6.1, #3521).
     ("src/parishkit/sync/host/paths.py", True, False, True),
-    ("src/parishkit/sync/host/build.py", True, False, True),
-    ("src/parishkit/sync/host/runtime.py", True, False, True),
+    ("src/parishkit/sync/host/tools.py", True, False, True),
     ("src/parishkit/sync/host/command.py", True, False, True),
     ("src/parishkit/sync/host/__init__.py", True, False, True),
+    ("src/parishkit/hosttools/build.py", True, False, True),
+    ("src/parishkit/hosttools/runtime.py", True, False, True),
+    ("src/parishkit/hosttools/durable.py", True, False, True),
+    ("src/parishkit/hosttools/__init__.py", True, False, True),
     # Its tests: Sync's tests only; the image runs none of them.
     # A host module the checkout lacks (new or deleted) cannot be traced, so
     # it runs everything: the browser decision checks imports, not

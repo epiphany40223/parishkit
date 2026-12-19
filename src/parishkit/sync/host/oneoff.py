@@ -51,11 +51,13 @@ Podman of the tests' harness.
 import posixpath
 import re
 
-from . import paths, supervise
-from .locks import HOLD
-from .output import shown
+from parishkit.hosttools import supervise
+from parishkit.hosttools.locks import HOLD
+from parishkit.hosttools.output import shown
+from parishkit.hosttools.supervise import Call
+
+from . import paths
 from .state import by_digest
-from .supervise import Call
 
 # Every one-off's name starts so (the installer and the end-to-end test
 # look for it), then the run's process ID and 16 lowercase hexadecimal

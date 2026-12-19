@@ -13,9 +13,10 @@ from pathlib import Path
 
 import pytest
 
-from parishkit.sync.host import command, locks, oneoff, paths
-from parishkit.sync.host.host import Host
-from parishkit.sync.host.supervise import Call
+from parishkit.hosttools import locks
+from parishkit.hosttools.host import Host
+from parishkit.hosttools.supervise import Call
+from parishkit.sync.host import command, oneoff, paths
 
 from .fakehost import FakeHost
 from .fakepodman import Outcome

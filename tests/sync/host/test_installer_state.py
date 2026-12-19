@@ -26,16 +26,8 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import (
-    backup,
-    download,
-    durable,
-    oneoff,
-    packages,
-    paths,
-    state,
-    supervise,
-)
+from parishkit.hosttools import download, durable, supervise
+from parishkit.sync.host import backup, oneoff, packages, paths, state
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import release as release_json
 

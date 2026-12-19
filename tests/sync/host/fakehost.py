@@ -24,9 +24,9 @@ harness: the structural tests hold them to the package's rules
 (``structure.HARNESS``), so the fake reaches nothing of the real machine.
 """
 
+from parishkit.hosttools.durable import Durable
+from parishkit.hosttools.supervise import PROMPT_LIMIT, question
 from parishkit.sync.host import oneoff, paths
-from parishkit.sync.host.durable import Durable
-from parishkit.sync.host.supervise import PROMPT_LIMIT, question
 
 from .fakeapt import FakeApt
 from .fakecosign import FakeCosign

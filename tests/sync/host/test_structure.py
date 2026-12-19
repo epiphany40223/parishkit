@@ -13,7 +13,8 @@ import zipfile
 
 import pytest
 
-from parishkit.sync.host import build, durable, paths
+from parishkit.hosttools import build, durable
+from parishkit.sync.host import paths, tools
 
 from . import structure
 
@@ -66,7 +67,7 @@ FAILING = [
     # A star import binds names nobody can see.
     (
         "from .output import *\nsys.stdout.write('x')\n",
-        {"parishkit.sync.host.output.*"},
+        {"parishkit.hosttools.output.*"},
     ),
     # A module, even a pure one or ours, used as a value.
     (
@@ -75,7 +76,7 @@ FAILING = [
     ),
     (
         "from . import output\ndef f(out=output):\n    pass\n",
-        {"parishkit.sync.host.output"},
+        {"parishkit.hosttools.output"},
     ),
     # A builtin used where an import elsewhere binds the same name.
     ("def f():\n    import math as print\nprint('x')\n", {"math", "print"}),
@@ -123,7 +124,7 @@ FAILING = [
     ),
     (
         "from . import output\noutput.sys.stdout.write('x')\n",
-        {"parishkit.sync.host.output.sys.stdout.write"},
+        {"parishkit.hosttools.output.sys.stdout.write"},
     ),
     ("from .. import config\n", {"relative2:.config"}),
     (
@@ -151,16 +152,16 @@ FAILING = [
     ),
     ("import zipfile\n", {"import:zipfile"}),
     # Importing the real machine, however it is named.
-    ("from . import syscalls\n", {"import:parishkit.sync.host.syscalls"}),
+    ("from . import syscalls\n", {"import:parishkit.hosttools.syscalls"}),
     (
         "from .syscalls import Syscalls\nSyscalls()\n",
-        {"import:parishkit.sync.host.syscalls"},
+        {"import:parishkit.hosttools.syscalls"},
     ),
     (
-        "import parishkit.sync.host.syscalls as s\n",
-        {"import:parishkit.sync.host.syscalls"},
+        "import parishkit.hosttools.syscalls as s\n",
+        {"import:parishkit.hosttools.syscalls"},
     ),
-    ("from .host import Host\n", {"import:parishkit.sync.host.host"}),
+    ("from .host import Host\n", {"import:parishkit.hosttools.host"}),
     # Another object's private names, durable's helpers among them.
     ("disk._discard(p)\n", {"._discard"}),
     ("self.disk._beside(p, 0, 0, 0)\n", {"._beside"}),
@@ -175,12 +176,12 @@ FAILING = [
     ("kill = sys.signal_child\n", {".signal_child"}),
     # ... or reached through the package once something imported it.
     (
-        "import parishkit.sync.host\nparishkit.sync.host.syscalls.Syscalls()\n",
-        {"import:parishkit.sync.host.syscalls"},
+        "import parishkit.hosttools\nparishkit.hosttools.syscalls.Syscalls()\n",
+        {"import:parishkit.hosttools.syscalls"},
     ),
     (
-        "from parishkit.sync import host\nhost.syscalls.Syscalls()\n",
-        {"import:parishkit.sync.host.syscalls"},
+        "from parishkit import hosttools\nhosttools.syscalls.Syscalls()\n",
+        {"import:parishkit.hosttools.syscalls"},
     ),
 ]
 
@@ -195,11 +196,11 @@ def test_harmless_code_uses_no_sensitive_name():
         '"""A docstring may name /var/lib/parishkit-sync and /proc."""\n'
         "import json\n"
         "import re\n"
-        "from . import paths\n"
+        "from . import layout\n"
         "def f(text):\n"
         '    """And so may a function\'s: /run/x."""\n'
         "    return json.dumps(re.sub('a', 'b', text).replace('b', 'c'))\n"
-        "x = paths.STATE\n"
+        "x = layout.ROOT\n"
         "y = 'a/b ./c ~/d'\n"
         # Dunders every class uses, and a class's private names.
         "class Refused(Exception):\n"
@@ -281,7 +282,7 @@ def test_calling_durables_methods_uses_no_sensitive_name():
 @pytest.fixture
 def reexporting(monkeypatch):
     """A module of ours that binds a standard callable, as syscalls will."""
-    name = f"{structure.PACKAGE_NAME}.zz_reexports"
+    name = f"{structure.SHARED_NAME}.zz_reexports"
     module = types.ModuleType(name)
     module.kill = os.kill
     module.Syscalls = type(
@@ -313,7 +314,7 @@ def test_our_own_names_through_a_module_of_ours_stay_harmless(reexporting):
 
 
 def test_a_module_of_ours_that_fails_to_import_fails_closed(monkeypatch):
-    name = f"{structure.PACKAGE_NAME}.zz_broken"
+    name = f"{structure.SHARED_NAME}.zz_broken"
 
     class Broken:
         """Finds the module, then fails to import it, as on a Python that
@@ -383,7 +384,7 @@ NETWORK = "reaching the network"
         # Allowed only through another module, or reaching internals.
         ("output", "dataclasses.sys", INDIRECT),
         ("state", "dataclasses.sys.stdout.write", INDIRECT),
-        ("state", "parishkit.sync.host.output.sys", INDIRECT),
+        ("state", "parishkit.hosttools.output.sys", INDIRECT),
         ("build", ".__globals__", INDIRECT),
         ("host", ".__subclasses__", INDIRECT),
         ("host", ".f_builtins", INDIRECT),
@@ -410,8 +411,8 @@ NETWORK = "reaching the network"
         ("state", "inspect.stack", INDIRECT),
         ("state", "gc.get_referrers", INDIRECT),
         ("state", "pickle.loads", INDIRECT),
-        ("supervise", "import:parishkit.sync.host.syscalls", MACHINE),
-        ("state", "import:parishkit.sync.host.host", MACHINE),
+        ("supervise", "import:parishkit.hosttools.syscalls", MACHINE),
+        ("state", "import:parishkit.hosttools.host", MACHINE),
         ("output", "os.killpg", PROCESS),
         ("state", ".fs_rename", PRIMITIVES),
         ("host", ".fs_write", PRIMITIVES),
@@ -424,7 +425,7 @@ NETWORK = "reaching the network"
         ("locks", ".fs_flock", PRIMITIVES),
         ("locks", "os.environ", "reading the environment"),
         ("locks", "signal.pidfd_send_signal", PROCESS),
-        ("locks", "import:parishkit.sync.host.syscalls", MACHINE),
+        ("locks", "import:parishkit.hosttools.syscalls", MACHINE),
         # The holder's entry point reads its environment, not syscalls
         # (R-PROC-21), and only the holder calls its primitives.
         ("syscalls", "os.environ", "reading the environment"),
@@ -470,8 +471,8 @@ def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
         ("state", "posixpath.join"),
         ("state", "os.getpid"),
         ("build", ".write_bytes"),
-        ("command", "import:parishkit.sync.host.syscalls"),
-        ("installer", "import:parishkit.sync.host.host"),
+        ("command", "import:parishkit.hosttools.syscalls"),
+        ("installer", "import:parishkit.hosttools.host"),
         ("syscalls", "os.killpg"),
         ("syscalls", "path:/proc"),
         ("durable", ".fs_rename"),
@@ -550,13 +551,18 @@ def test_runtime_uses_only_old_syntax():
 
 @pytest.mark.parametrize(
     "tool",
-    [build.Tool("example", ("paths",), "paths", needs=("ssl",)), *build.TOOLS.values()],
+    [
+        build.Tool(
+            "example", tools.named("paths"), "parishkit.sync.host.paths", ("ssl",)
+        ),
+        *tools.TOOLS.values(),
+    ],
     ids=lambda tool: tool.name,
 )
 def test_every_zipapps_main_uses_only_old_syntax(tool):
     # runtime's source followed by the stamped call: all of it must parse
     # on an old python3, to give runtime's refusal.
-    data = build.zipapp(tool, "1.2.3", structure.PACKAGE.parents[2], 0)
+    data = build.zipapp(tool, "1.2.3", structure.SOURCE, 0)
     main = zipfile.ZipFile(io.BytesIO(data)).read("__main__.py").decode("utf-8")
     assert structure.newer_syntax(main) == set()
 
@@ -618,9 +624,9 @@ def test_a_url_is_not_a_path():
 
 def test_a_subpackages_relative_imports_resolve_from_it():
     source = "from .. import output\noutput.sys.stdout.write('x')\n"
-    module = f"{structure.PACKAGE_NAME}.sub.example"
+    module = f"{structure.SHARED_NAME}.sub.example"
     assert structure.used_names(source, module) == {
-        "parishkit.sync.host.output.sys.stdout.write"
+        "parishkit.hosttools.output.sys.stdout.write"
     }
 
 

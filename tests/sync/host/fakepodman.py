@@ -34,7 +34,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from parishkit.sync.host.supervise import Ended, Result
+from parishkit.hosttools.supervise import Ended, Result
 
 # Podman's statuses: a container that is not there (container exists,
 # rm), and Podman's own failure.

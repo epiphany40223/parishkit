@@ -14,7 +14,8 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, paths, state
+from parishkit.hosttools import durable
+from parishkit.sync.host import paths, state
 
 from .fakefs import PowerCut, token
 from .fakehost import FakeHost

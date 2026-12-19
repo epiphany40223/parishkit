@@ -431,7 +431,8 @@ exceptions until they are fixed, not compliance.
   `pk-admin`'s exceptions under its
   [host command line](../stewardship/admin-automation/spec.md#host-command-line);
   `parishkit.child_start.start_child`, through which package code outside
-  Sync starts every child (PS-R-003); and the test gate shared with Sync,
+  the host packages (Sync's and the shared `parishkit.hosttools`) starts
+  every child (PS-R-003); and the test gate shared with Sync,
   `ContainerOnlyGate` in [`tests/conftest.py`](../../../tests/conftest.py)
   (PS-R-017, PS-R-018;
   [#2743](https://github.com/epiphany40223/parishkit/issues/2743),

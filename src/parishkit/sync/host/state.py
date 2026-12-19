@@ -44,9 +44,10 @@ import math
 import re
 import stat
 
+from parishkit.hosttools.durable import leftover_of
+from parishkit.hosttools.output import reason
+
 from . import paths
-from .durable import leftover_of
-from .output import reason
 
 # The most any of these files holds; a larger one is not the tools'.
 LIMIT = 64 * 1024

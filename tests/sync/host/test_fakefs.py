@@ -12,7 +12,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable
+from parishkit.hosttools import durable
 
 from .fakefs import CUT_LIMIT, REBOOT_LIMIT, Clock, FakeFilesystem, PowerCut, Tokens
 

@@ -20,10 +20,10 @@ from pathlib import PurePosixPath
 
 import pytest
 
+from parishkit.hosttools.supervise import Call, Supervisor, Unwatched
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths, preflight
 from parishkit.sync.host.release import url
-from parishkit.sync.host.supervise import Call, Supervisor, Unwatched
 
 from .fakecurl import scripted
 from .fakehost import FakeHost

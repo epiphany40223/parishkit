@@ -10,9 +10,9 @@ import signal
 
 import pytest
 
+from parishkit.hosttools.supervise import Supervisor, Unfinished
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import oneoff, packages, paths
-from parishkit.sync.host.supervise import Supervisor, Unfinished
 
 from .fakeapt import HELD, UNOPENED
 from .fakepodman import Outcome

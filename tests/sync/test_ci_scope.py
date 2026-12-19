@@ -38,18 +38,20 @@ def load_affected():
 affected = load_affected()
 
 
-def load_build():
-    """The host tools' build module, loaded by path (it is standard-library
-    only): nothing outside tests/sync/host may import the host package
-    (tests/sync/host/test_imports.py)."""
-    path = ROOT / "src" / "parishkit" / "sync" / "host" / "build.py"
-    spec = importlib.util.spec_from_file_location("sync_ci_scope_build", path)
+def load_by_path(name, *parts):
+    """A host tools' module, loaded by path: nothing outside the host
+    tests may import the host packages (tests/sync/host/test_imports.py)."""
+    path = ROOT.joinpath("src", "parishkit", *parts)
+    spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
-build = load_build()
+# The shared build (standard-library only), and Sync's table of its tools
+# that the image's build stage runs it with.
+build = load_by_path("sync_ci_scope_build", "hosttools", "build.py")
+tools = load_by_path("sync_ci_scope_tools", "sync", "host", "tools.py")
 # This private copy is called only on the checkout, so the parsed closures
 # and ignore rules are built once rather than per changed file (#2665
 # review S3: the job-target check took about 37 s, in every Sync run).
@@ -557,24 +559,27 @@ class Source:
 def zipapp_inputs(tool):
     """Every repository file the image's build stage reads to build
     ``tool``'s zipapp: what ``build.entries`` reads, computed from the tool
-    itself (its modules, the package's parents, runtime.py), and
-    build.py, which it runs."""
+    itself (its modules, the packages' parents, runtime.py), and build.py
+    and Sync's tools.py, which it runs."""
     source = Source()
     build.entries(tool, "1.2.3", source)
-    module = Path(build.__file__).resolve().relative_to(ROOT).as_posix()
-    return {*source.seen, module}
+    modules = (Path(module.__file__).resolve() for module in (build, tools))
+    return {*source.seen, *(path.relative_to(ROOT).as_posix() for path in modules)}
 
 
 def test_what_the_host_command_zipapp_packs_runs_the_image_job():
     """The image's build stage runs build.py, which packs the host
     command's zipapp, and the image ships it (#2225 task 6.1): a change to
     any file that goes into it must run sync-image, or a broken build or
-    zipapp merges unseen. The files come from build.TOOLS, not a copy."""
+    zipapp merges unseen. The files come from tools.TOOLS, not a copy."""
     dockerfile = (ROOT / "deploy" / "sync" / "Dockerfile").read_text("utf-8")
-    assert "python -m parishkit.sync.host.build parishkit-sync " in dockerfile
-    inputs = zipapp_inputs(build.TOOLS["parishkit-sync"])
-    host = "src/parishkit/sync/host/"
-    assert {host + "build.py", host + "runtime.py", host + "command.py"} <= inputs
+    assert "python -m parishkit.sync.host.tools parishkit-sync " in dockerfile
+    inputs = zipapp_inputs(tools.TOOLS["parishkit-sync"])
+    host, shared = "src/parishkit/sync/host/", "src/parishkit/hosttools/"
+    assert {
+        *(shared + name for name in ("build.py", "runtime.py", "durable.py")),
+        *(host + name for name in ("tools.py", "command.py")),
+    } <= inputs
     assert all((ROOT / path).is_file() for path in inputs)
     missed = [
         path
@@ -588,10 +593,13 @@ def test_a_module_the_zipapp_comes_to_carry_runs_the_image_job_unchanged():
     """The rule covers the package, not today's list: a module a tool
     comes to carry is read by the build (so zipapp_inputs follows the tool
     it is given), and runs sync-image with no change to affected.py."""
-    tool = build.Tool("x", ("command", "later"), "command")
-    new = "src/parishkit/sync/host/later.py"
-    assert new in zipapp_inputs(tool)
-    assert affected.sync_image_needs(new, affected.image_rules(ROOT))
+    host, shared = "parishkit.sync.host", "parishkit.hosttools"
+    tool = build.Tool(
+        "x", (f"{host}.command", f"{host}.later", f"{shared}.later"), f"{host}.command"
+    )
+    for new in ("src/parishkit/sync/host/later.py", "src/parishkit/hosttools/later.py"):
+        assert new in zipapp_inputs(tool)
+        assert affected.sync_image_needs(new, affected.image_rules(ROOT))
     # The host tooling's tests are not in the image: they run no image job.
     assert not affected.sync_image_needs(
         "tests/sync/host/test_command.py", affected.image_rules(ROOT)

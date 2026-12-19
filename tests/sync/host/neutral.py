@@ -11,7 +11,7 @@ shares none of Sync's.
 
 from pathlib import PurePosixPath
 
-from parishkit.sync.host.layout import Layout, LockFiles
+from parishkit.hosttools.layout import Layout, LockFiles
 
 RUN = PurePosixPath("/run")
 LIB = PurePosixPath("/usr/local/lib/parishkit-example")

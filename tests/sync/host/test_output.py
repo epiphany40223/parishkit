@@ -7,7 +7,8 @@ import sys
 
 import pytest
 
-from parishkit.sync.host import oneoff, output
+from parishkit.hosttools import output
+from parishkit.sync.host import oneoff
 from parishkit.sync.setup import tokens
 from parishkit.sync.setup.models import SETUP
 

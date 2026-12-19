@@ -15,9 +15,9 @@ from pathlib import PurePosixPath
 
 import pytest
 
+from parishkit.hosttools.supervise import Interrupted, Supervisor
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths, release, state
-from parishkit.sync.host.supervise import Interrupted, Supervisor
 
 from .fakecurl import Download, scripted
 from .fakepodman import Outcome

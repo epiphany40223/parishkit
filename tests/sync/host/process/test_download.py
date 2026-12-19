@@ -50,9 +50,10 @@ from cryptography.hazmat.primitives.serialization import (  # noqa: E402
 )
 from cryptography.x509.oid import NameOID  # noqa: E402
 
-from parishkit.sync.host import download, oneoff, paths, syscalls  # noqa: E402
-from parishkit.sync.host.host import Host  # noqa: E402
-from parishkit.sync.host.supervise import Call  # noqa: E402
+from parishkit.hosttools import download, syscalls  # noqa: E402
+from parishkit.hosttools.host import Host  # noqa: E402
+from parishkit.hosttools.supervise import Call  # noqa: E402
+from parishkit.sync.host import oneoff, paths  # noqa: E402
 
 PEM = Encoding.PEM
 LIMIT = 4096

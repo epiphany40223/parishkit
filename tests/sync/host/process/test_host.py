@@ -19,9 +19,9 @@ import socket  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import host as real  # noqa: E402
+from parishkit.hosttools import host as real  # noqa: E402
+from parishkit.hosttools.supervise import Ended, Result  # noqa: E402
 from parishkit.sync.host import oneoff, preflight  # noqa: E402
-from parishkit.sync.host.supervise import Ended, Result  # noqa: E402
 
 FOUR_MIB = 4194304
 

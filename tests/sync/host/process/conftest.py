@@ -20,7 +20,8 @@ from pathlib import PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import paths, supervise, syscalls  # noqa: E402
+from parishkit.hosttools import supervise, syscalls  # noqa: E402
+from parishkit.sync.host import paths  # noqa: E402
 
 from . import harness  # noqa: E402
 

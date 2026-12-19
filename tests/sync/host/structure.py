@@ -1,9 +1,13 @@
 """The structural tests' harness: which sensitive names each module may use.
 
 The host-tooling spec's Structural tests: each module of
-``src/parishkit/sync/host`` declares, in ``ALLOWED`` below, the sensitive
-names it may use, and any other sensitive name it uses fails. A name is
-sensitive unless it comes from this package or from one of the few
+``src/parishkit/sync/host`` and of the shared ``src/parishkit/hosttools``
+(the two packages, ``PACKAGES``) declares, in ``ALLOWED`` below, the
+sensitive names it may use, and any other sensitive name it uses fails.
+A module is named by its short name, which no two modules of the two
+packages share (a test checks) but their ``__init__``: the shared one's
+is ``hosttools.__init__``. A name is
+sensitive unless it comes from one of the two packages or from one of the few
 standard modules of pure computation (``PURE``) without passing through
 another module, so a call nobody thought of fails closed. ``RULES`` then
 says which modules may declare which kinds of name: only ``syscalls``
@@ -56,8 +60,14 @@ from pathlib import Path
 
 from . import words
 
-PACKAGE = Path(__file__).parents[3] / "src" / "parishkit" / "sync" / "host"
+SOURCE = Path(__file__).parents[3] / "src"
+PACKAGE = SOURCE / "parishkit" / "sync" / "host"
 PACKAGE_NAME = "parishkit.sync.host"
+# The package every product's host tools share (#3521), held to the same
+# rules: Sync's tools are built from both.
+SHARED = SOURCE / "parishkit" / "hosttools"
+SHARED_NAME = "parishkit.hosttools"
+PACKAGES = {PACKAGE_NAME: PACKAGE, SHARED_NAME: SHARED}
 # The fake host's harness: held to the same rules as the package, so the
 # fake reaches nothing of the real machine. Its modules are named
 # ``harness.NAME`` here.
@@ -119,9 +129,13 @@ PLAIN_DUNDERS = frozenset(words("__init__ __name__ __qualname__"))
 # and so does a declared name the module no longer uses.
 ALLOWED = {
     "__init__": set(),
+    "hosttools.__init__": set(),
+    # Sync's tools, for the shared build: a command run by developers and
+    # CI, never in a zipapp, as build is.
+    "tools": set(words("SystemExit")),
     "build": set(
         words(
-            ".write_bytes SystemExit argparse.ArgumentParser import:argparse path:/ "
+            ".write_bytes argparse.ArgumentParser import:argparse path:/ "
             "import:io import:os import:sys import:time import:zipfile "
             "io.BytesIO os.environ.get sys.stdlib_module_names "
             "pathlib.Path time.gmtime zipfile.ZIP_STORED zipfile.ZipFile "
@@ -158,8 +172,8 @@ ALLOWED = {
     # arguments, and the environment for its holder mode only.
     "command": set(
         words(
-            "import:os import:parishkit.sync.host.host "
-            "import:parishkit.sync.host.syscalls import:posixpath import:sys "
+            "import:os import:parishkit.hosttools.host "
+            "import:parishkit.hosttools.syscalls import:posixpath import:sys "
             "os.environ posixpath.realpath sys.argv"
         )
     ),
@@ -171,8 +185,8 @@ ALLOWED = {
     # backup's in the ways out; --rollback's path is read for its form.
     "installer": set(
         words(
-            "import:os import:parishkit.sync.host.host "
-            "import:parishkit.sync.host.syscalls import:posixpath import:sys "
+            "import:os import:parishkit.hosttools.host "
+            "import:parishkit.hosttools.syscalls import:posixpath import:sys "
             "os.environ posixpath.abspath sys.argv import:shlex shlex.quote "
             "posixpath.normpath import:stat stat.S_ISDIR stat.S_IMODE"
         )
@@ -416,7 +430,7 @@ INDIRECT = tuple(
     )
 ) + tuple(f".{name}" for name in sorted(FRAMES))
 # The modules that act on the real machine.
-REAL_MACHINE = (f"{PACKAGE_NAME}.syscalls", f"{PACKAGE_NAME}.host")
+REAL_MACHINE = (f"{SHARED_NAME}.syscalls", f"{SHARED_NAME}.host")
 REAL_MACHINE_IMPORTS = tuple(f"import:{module}" for module in REAL_MACHINE)
 RULES = (
     ("spawning, signalling, waiting or reaping", PROCESS, {"syscalls"}),
@@ -426,11 +440,12 @@ RULES = (
     ("writing messages", MESSAGES, {"output"}),
     # runtime refuses before output may be imported.
     ("writing errors", ("sys.stderr*",), {"output", "runtime"}),
-    # build is a command run by developers and CI, never in a zipapp.
+    # Sync's tools, the command that runs build, is run by developers and
+    # CI, never in a zipapp.
     (
         "exiting",
         ("sys.exit", "os._exit", "exit", "quit", "SystemExit"),
-        {"runtime", "build"},
+        {"runtime", "tools"},
     ),
     # Each entry point reads it for its holder mode only, as the program's
     # environment (R-PROC-21).
@@ -457,15 +472,17 @@ RULES = (
 
 
 def _ours(name):
-    """Whether a dotted name is this package or inside it."""
-    return name == PACKAGE_NAME or name.startswith(PACKAGE_NAME + ".")
+    """Whether a dotted name is one of the two packages or inside one."""
+    return any(
+        name == package or name.startswith(package + ".") for package in PACKAGES
+    )
 
 
 def _imported(node, package):
     """Return (local name, what it stands for, record) for one import.
 
     A relative import resolves against ``package``, the module's own;
-    one that climbs out of this package is recorded as unknown, which is
+    one that climbs out of the two packages is recorded as unknown, which is
     sensitive. A star import binds names nobody can see, so it is always
     recorded as a pattern, which no module may declare.
     """
@@ -571,7 +588,7 @@ def _private(node, aliases):
 def _sensitive(name):
     """Whether a dotted name reached from a module is sensitive.
 
-    A name from a pure module or this package is not, unless it reaches
+    A name from a pure module or the two packages is not, unless it reaches
     internals (``__dict__``, ``__globals__``, ``f_builtins``), reaching it
     passes through another module (``dataclasses.sys``), whatever that
     module is, or it is ours but stands for a callable from elsewhere: a
@@ -652,7 +669,7 @@ def _path_names(value):
     return found
 
 
-def used_names(source, module=PACKAGE_NAME + "._"):
+def used_names(source, module=SHARED_NAME + "._"):
     """Return the set of sensitive names one module's source uses.
 
     ``module`` is the module's dotted name, for its relative imports.
@@ -809,12 +826,12 @@ def _maybe_path_call(name, call):
     return bool(call.args)
 
 
-def undeclared(source, allowed, module=PACKAGE_NAME + "._"):
+def undeclared(source, allowed, module=SHARED_NAME + "._"):
     """Return the sensitive names a source uses that ``allowed`` lacks."""
     return used_names(source, module) - set(allowed)
 
 
-def unused(source, allowed, module=PACKAGE_NAME + "._"):
+def unused(source, allowed, module=SHARED_NAME + "._"):
     """Return the declarations in ``allowed`` that a source does not use."""
     return set(allowed) - used_names(source, module)
 
@@ -850,20 +867,36 @@ def misowned(table):
     return found
 
 
-def modules():
-    """Return {module name: source} for every module of the package and
-    of the fake host's harness.
+def names():
+    """Return {module name: full dotted name} for every module of the two
+    packages, as ``modules`` names them.
 
-    Names are relative to the package (``runtime``, or ``sub.name`` in a
-    subpackage), and subpackages are included, so none escapes the rules;
-    the harness's are ``harness.NAME``.
+    Names are relative to their package (``runtime``, or ``sub.name`` in
+    a subpackage), and subpackages are included, so none escapes the
+    rules. The shared package's ``__init__`` is ``hosttools.__init__``;
+    any other name the two packages share is an error.
     """
-    found = {
-        ".".join(path.relative_to(PACKAGE).with_suffix("").parts): path.read_text(
-            encoding="utf-8"
-        )
-        for path in sorted(PACKAGE.rglob("*.py"))
-    }
+    found = {}
+    for package, root in PACKAGES.items():
+        for path in sorted(root.rglob("*.py")):
+            name = ".".join(path.relative_to(root).with_suffix("").parts)
+            full = ".".join([package, *path.relative_to(root).with_suffix("").parts])
+            if package == SHARED_NAME and name == "__init__":
+                name = "hosttools.__init__"
+            if name in found:
+                raise ValueError(f"{name} is in both host packages")
+            found[name] = full
+    return found
+
+
+def modules():
+    """Return {module name: source} for every module of the two packages
+    (named as ``names`` names them) and of the fake host's harness (named
+    ``harness.NAME``)."""
+    found = {}
+    for name, full in names().items():
+        path = SOURCE.joinpath(*full.split(".")).with_suffix(".py")
+        found[name] = path.read_text(encoding="utf-8")
     for name in HARNESS_MODULES:
         source = (HARNESS / f"{name}.py").read_text(encoding="utf-8")
         found[f"harness.{name}"] = source
@@ -875,7 +908,7 @@ def dotted(module):
     relative imports)."""
     if module.startswith("harness."):
         return f"{HARNESS_NAME}.{module.removeprefix('harness.')}"
-    return f"{PACKAGE_NAME}.{module}"
+    return names()[module]
 
 
 # runtime's source starts every zipapp, so the oldest python3 a host that

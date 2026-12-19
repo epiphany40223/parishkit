@@ -14,16 +14,16 @@ import signal
 
 import pytest
 
-from parishkit.sync.host import installer as tool
-from parishkit.sync.host import paths
-from parishkit.sync.host.release import url
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools.supervise import (
     BadAnswer,
     Interrupted,
     NoTerminal,
     Supervisor,
     Unanswered,
 )
+from parishkit.sync.host import installer as tool
+from parishkit.sync.host import paths
+from parishkit.sync.host.release import url
 
 from .fakecurl import scripted
 from .fakepodman import Outcome
