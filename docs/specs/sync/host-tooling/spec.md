@@ -214,7 +214,8 @@ structural tests enforce.
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
-| `release` | `release.json`, cosign and its pin, verification, pulls |
+| `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |
+| `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
@@ -228,8 +229,8 @@ structural tests enforce.
 | `tools` | Sync's tools (`tools.TOOLS`): each zipapp's modules and entry point, and the command that builds them |
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
-`durable`, `locks`, `host`, `flow` and `download` are the modules every
-product's host tools will share
+`durable`, `locks`, `host`, `flow`, `download` and `cosign` are the
+modules every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).
@@ -239,13 +240,16 @@ path), which `output` is given with the log; the product's name and the
 log's label, which `durable` says when the log or its directory is not
 root's; the check of every call (`oneoff.check`), which the host is
 given; the programs a call may run through a held descriptor, which the
-supervisor is given; and its own refusals, which each tool adds to the
-run's. Each but the last has no default: a shared module built or called
-without it is refused (`TypeError` or `ValueError`) before anything is
-touched, and a supervisor given no held programs refuses every call
-through a held descriptor, so no check is ever skipped. A tool that
-leaves out its own refusals still ends with status 1, but says one as
-"Stopped: STEP failed (...)" rather than in its own words.
+supervisor is given; its cosign (version, `HOME`, what a person runs
+again) and release signer (workflow, tag and image), which `release`
+gives `cosign` (`release.PINNED`, `release.SIGNED_BY`); and its own
+refusals, which each tool adds to the run's. Each but the last has no
+default: a shared module built or called without it is refused
+(`TypeError` or `ValueError`) before anything is touched, and a
+supervisor given no held programs refuses every call through a held
+descriptor, so no check is ever skipped. A tool that leaves out its own
+refusals still ends with status 1, but says one as "Stopped: STEP
+failed (...)" rather than in its own words.
 
 ## Processes and signals
 

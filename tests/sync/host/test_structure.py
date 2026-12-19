@@ -14,7 +14,7 @@ import zipfile
 import pytest
 
 from parishkit.hosttools import build, durable
-from parishkit.sync.host import paths, tools
+from parishkit.sync.host import paths, release, tools
 
 from . import structure
 
@@ -678,9 +678,13 @@ def test_a_tuple_chosen_from_is_not_a_with_list():
     assert structure.newer_syntax("with (first, second)[index]:\n    pass\n") == set()
 
 
-# Reviewed calls of a two-argument ``.write`` that are not durable's, by
-# module, as ``ast.unparse`` prints each call. None yet.
-WRITE_EXEMPT = {}
+# Reviewed calls, by module, as ``ast.unparse`` prints each call: of a
+# two-argument ``.write`` that is not durable's, and the shared cosign
+# module's one atomic write (#3526), of its layout's cosign, which names
+# nothing of Sync's ``paths`` (no shared module may), so the test after
+# the next holds Sync's layout's cosign to Sync's table instead (``mode=493``
+# is ``0o755`` as ``ast.unparse`` prints it).
+WRITE_EXEMPT = {"cosign": {"store.write_by(path, fill, check, mode=493)"}}
 
 
 def atomic_writes_missing_from_the_table(source, exempt=()):
@@ -700,6 +704,21 @@ def test_every_atomic_write_writes_a_name_in_the_sweeps_table(module):
     # R-DUR-26: the installer sweeps leftovers by the table's names only.
     exempt = WRITE_EXEMPT.get(module, ())
     assert atomic_writes_missing_from_the_table(SOURCES[module], exempt) == []
+
+
+def test_the_shared_cosign_writes_sync_s_cosign_which_is_in_the_table():
+    # The exempt write's target, for Sync's tools: its layout's cosign.
+    assert release.PINNED.path == paths.LAYOUT.cosign == paths.COSIGN
+    assert paths.COSIGN in paths.WRITTEN_ATOMICALLY
+    # And the exemption covers that one call alone: a second call of the
+    # same text elsewhere in the module would write something else.
+    (exempt,) = WRITE_EXEMPT["cosign"]
+    calls = [
+        node
+        for node in ast.walk(ast.parse(SOURCES["cosign"]))
+        if isinstance(node, ast.Call) and ast.unparse(node) == exempt
+    ]
+    assert len(calls) == 1
 
 
 def test_the_writing_rules_names_are_not_the_atomic_writers():

@@ -26,7 +26,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import download, durable, supervise
+from parishkit.hosttools import cosign, download, durable, supervise
 from parishkit.sync.host import backup, oneoff, packages, paths, state
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import release as release_json
@@ -255,8 +255,8 @@ COSIGN_CALL = download.call(
     release_json.COSIGN,
     release_json.cosign_url("amd64"),
     LIB / ".cosign.0000000000000000.tmp",
-    release_json.COSIGN_LIMIT,
-    release_json.COSIGN_TOTAL,
+    cosign.LIMIT,
+    cosign.TOTAL,
 ).argv
 COSIGNING = frozenset(words("fs_create fs_fsync fs_rename fs_mkdir fs_flush"))
 

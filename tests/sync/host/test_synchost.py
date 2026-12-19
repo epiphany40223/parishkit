@@ -15,6 +15,7 @@ import dataclasses
 import pytest
 from hosttools.fakehost import FakeHost
 
+from parishkit.hosttools import cosign
 from parishkit.hosttools.host import Disk, Host
 from parishkit.hosttools.supervise import Call
 from parishkit.sync.host import oneoff, paths, release
@@ -131,11 +132,11 @@ def cosigned(home=HOME, **settings):
 
 def test_the_fake_cosign_answers_each_check_signed_or_not_and_keeps_a_cache():
     host, calls = cosigned()
-    issuer = release.OIDC_ISSUER
+    issuer = cosign.OIDC_ISSUER
     host.cosign.signed[IMAGE] = {
         (fakecosign.SIGNATURE, WHO, issuer),
-        (release.PROVENANCE, WHO, issuer),
-        (release.SBOM, release.identity("1.2.4"), issuer),
+        (cosign.PROVENANCE, WHO, issuer),
+        (cosign.SBOM, release.identity("1.2.4"), issuer),
     }
     results = [host.run(call) for call in calls]
     assert [result.ended.status for result in results] == [0, 0, 1]
@@ -160,14 +161,14 @@ def test_the_fake_cosign_answers_each_check_signed_or_not_and_keeps_a_cache():
     "argv",
     [
         ("verify", IMAGE),
-        ("verify", "--certificate-oidc-issuer", release.OIDC_ISSUER)
+        ("verify", "--certificate-oidc-issuer", cosign.OIDC_ISSUER)
         + ("--certificate-identity", WHO, IMAGE),
         ("verify", "--timeout", "1m", "--certificate-identity", WHO)
-        + ("--certificate-oidc-issuer", release.OIDC_ISSUER, IMAGE),
+        + ("--certificate-oidc-issuer", cosign.OIDC_ISSUER, IMAGE),
         ("verify", "--certificate-identity", WHO)
         + ("--certificate-oidc-issuer-regexp", ".*", IMAGE),
         ("verify-attestation", "--type", "spdxjson", "--certificate-identity", WHO)
-        + ("--certificate-oidc-issuer", release.OIDC_ISSUER, IMAGE),
+        + ("--certificate-oidc-issuer", cosign.OIDC_ISSUER, IMAGE),
         ("sign", "--yes", IMAGE),
     ],
 )
@@ -183,7 +184,7 @@ def test_the_fake_cosign_fails_what_it_does_not_model(argv):
 )
 def test_the_fake_cosign_needs_a_home_of_roots_alone(home):
     host, (call, *_) = cosigned(home)
-    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
+    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, cosign.OIDC_ISSUER)}
     for env in (call.env, ()):
         result = host.run(dataclasses.replace(call, env=env))
         assert result.ended.status == 1 and b"$HOME" in result.output
@@ -192,13 +193,13 @@ def test_the_fake_cosign_needs_a_home_of_roots_alone(home):
 
 def test_the_fake_cosign_is_stopped_for_its_output_unless_quiet():
     host, (call, *_) = cosigned(quiet=False)
-    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
+    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, cosign.OIDC_ISSUER)}
     assert host.run(call).ended.overflowed
 
 
 def test_the_fake_cosign_runs_only_as_the_fakes_cosign_it_was_opened_as():
     host, (call, *_) = cosigned()
-    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
+    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, cosign.OIDC_ISSUER)}
     host.place(paths.COSIGN, b"\x7fELF another", mode=0o755, fresh=True)
     # Through the descriptor, the file checked; by its name, the other.
     assert host.run(call).ended.status == 0
