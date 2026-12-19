@@ -178,6 +178,7 @@ def fetched(run, store, work_fd, version):
     try:
         try:
             download.fetch(
+                paths.LAYOUT,
                 run,
                 store,
                 work_fd,
@@ -187,7 +188,7 @@ def fetched(run, store, work_fd, version):
                 LIMIT,
                 TOTAL,
             )
-            data = download.received(store, work_fd, NAME, LIMIT)
+            data = download.received(paths.LAYOUT, store, work_fd, NAME, LIMIT)
         finally:
             # None there is fine; any other failure is the removal of
             # the working directory's, at cleanup, to say.
@@ -347,7 +348,7 @@ def install_cosign(run, store, machine, say, record, done):
     def fill(temp):
         """curl writes the download into ``temp``, in place."""
         at.update(stage="filled", temp=temp)
-        download.get(run, COSIGN, url, temp, COSIGN_LIMIT, COSIGN_TOTAL)
+        download.get(paths.LAYOUT, run, COSIGN, url, temp, COSIGN_LIMIT, COSIGN_TOTAL)
 
     def check(reader):
         """Refuse a download whose sha256 is not the pin."""

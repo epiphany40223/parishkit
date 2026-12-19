@@ -26,7 +26,7 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import paths, preflight  # noqa: E402
+from parishkit.sync.host import oneoff, paths, preflight  # noqa: E402
 from parishkit.sync.host.host import Host  # noqa: E402
 from parishkit.sync.host.supervise import Call  # noqa: E402
 
@@ -40,26 +40,26 @@ def test_the_machine_is_what_uname_names(machine, output):
     # process/test_syscalls.py's ``sh`` is bounded.
     uname = Call("uname", ("/usr/bin/uname", "-m"), 10, 1, output=output.fileno())
     assert (supervisor.run(uname).status, reports) == (0, [])
-    assert Host().machine() == read(output).strip()
+    assert Host(oneoff.check).machine() == read(output).strip()
     # CI's tier P job runs on x86_64, the machine the installer supports;
     # a container on an arm64 developer machine is aarch64, which it
     # refuses until an arm64 image ships (#2958): the node below proves
     # whichever this is.
-    assert Host().machine() in (*preflight.MACHINES, "aarch64")
+    assert Host(oneoff.check).machine() in (*preflight.MACHINES, "aarch64")
 
 
 def test_ubuntus_os_release_is_read_through_its_fallback_and_supported():
     # /etc/os-release is a link there, which no read follows (B-17).
     assert os.path.islink(paths.OS_RELEASE)
     assert not os.path.islink(paths.OS_RELEASE_FALLBACK)
-    store = Host().durable()
+    store = Host(oneoff.check).durable()
     found = preflight.os_release(store)
     assert (found["ID"], found["VERSION_ID"]) == preflight.SYSTEM
     # The real machine's reading, end to end: supported on x86_64, and
     # on aarch64 refused until an arm64 image ships (#2958). Each is
     # named here, not read from MACHINES, so a MACHINES that took aarch64
     # again fails this node on an aarch64 host.
-    machine = Host().machine()
+    machine = Host(oneoff.check).machine()
     if machine == "x86_64":
         preflight.supported(store, machine)
         return
@@ -72,7 +72,7 @@ def test_ubuntus_os_release_is_read_through_its_fallback_and_supported():
 
 def test_the_real_getent_gives_0_for_an_entry_and_2_for_none(machine):
     supervisor, reports = machine
-    look = Host(supervisor).run
+    look = Host(oneoff.check, supervisor).run
     assert preflight.entry(look, "passwd", "0")[:3] == ["root", "x", "0"]
     assert preflight.entry(look, "passwd", "root")[2] == "0"
     assert preflight.entry(look, "group", "root")[::2] == ["root", "0"]
@@ -103,7 +103,7 @@ def ahosts(look, name):
 
 def test_the_real_getent_resolves_localhost_in_the_form_the_check_reads(machine):
     supervisor, reports = machine
-    look = Host(supervisor).run
+    look = Host(oneoff.check, supervisor).run
     # /etc/hosts answers, with no resolver: status 0, and only what the
     # check itself reads is held: one line or more, each an address
     # and a kind of socket, a loopback address among them.
@@ -127,7 +127,7 @@ def test_the_real_getent_gives_2_for_a_name_it_cannot_resolve(machine):
     not exist. Any other answer fails, saying which: nothing is
     skipped."""
     supervisor, reports = machine
-    look = Host(supervisor).run
+    look = Host(oneoff.check, supervisor).run
     name = "sync.parishkit.invalid"
     assert ahosts(look, name) == (2, b"")
     with pytest.raises(preflight.Refused) as refused:
@@ -141,7 +141,7 @@ def test_the_stock_subordinate_ids_are_read_and_are_clear_of_10001():
     # starts its ranges at 100000.
     for path, _ in preflight.SUBORDINATE:
         assert os.path.isfile(path) and not os.path.islink(path)
-    preflight.subordinate(Host().durable())
+    preflight.subordinate(Host(oneoff.check).durable())
 
 
 @pytest.mark.parametrize(
@@ -159,7 +159,7 @@ def test_a_range_over_10001_in_a_real_file_is_refused(trusted, content, said):
     os.chmod(path, 0o644)
     files = ((path, "uid"),)
     if said is None:
-        return preflight.subordinate(Host().durable(), files)
+        return preflight.subordinate(Host(oneoff.check).durable(), files)
     with pytest.raises(preflight.Refused) as refused:
-        preflight.subordinate(Host().durable(), files)
+        preflight.subordinate(Host(oneoff.check).durable(), files)
     assert said.format(path) in str(refused.value)

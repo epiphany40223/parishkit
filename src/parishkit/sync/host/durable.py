@@ -54,8 +54,9 @@ through here (R-DUR-2). What it provides:
 - **The leftovers of atomic writes** (R-DUR-26): ``leftover_of`` reads
   a ``.NAME.TOKEN.tmp`` name, and ``remove_leftover`` removes one only
   if its name has that form and it is a regular file, no link followed.
-  ``state.leftovers`` finds them over ``paths``' table (``entries`` and
-  ``lstat``), and ``Installer.sweep`` removes each.
+  A product's own code finds them over its table of such files (Sync's
+  ``state.leftovers``, over ``paths``', with ``entries`` and ``lstat``),
+  and its installer removes each (Sync's ``Installer.sweep``).
 - **The walk** (R-OTH-11): ``open_trusted`` reaches a directory from
   ``/`` one component at a time, each opened relative to the one before
   with no link followed (``fs_open_dir``) and required to be root's and
@@ -91,7 +92,7 @@ import re
 import stat
 from pathlib import PurePosixPath
 
-from . import paths as layout
+from . import layout
 from .output import reason, shown
 
 # How many temporary names an atomic write tries before giving up: each is
@@ -667,9 +668,14 @@ class Durable:
         self.fs.fs_link(source, name)
         self.flush(f"publishing {name}", [name.parent])
 
-    def open_log(self, path):
-        """Open the install log ``path`` for appending: root's 0600, no link
+    def open_log(self, path, product, label):
+        """Open the log ``path`` for appending: root's 0600, no link
         followed, in a directory of root's alone; return its ``Log``.
+        ``product`` is whose log it is and ``label`` what it is called, as
+        a refusal names them (the tool's ``Layout.product`` and
+        ``Layout.log_label``: "Sync" and "install log" for Sync's tools);
+        either missing is refused (``TypeError``) before anything is
+        touched.
 
         The log's directory is in ``/var/log``, which stock Ubuntu makes
         ``root:syslog`` 0775: the syslog group may rename or replace its
@@ -689,11 +695,13 @@ class Durable:
         still rename another directory of ``/var/log`` into the log's
         place, but the check passes only one of root's own, which no
         other account can move into ``/var/log`` from elsewhere, so a log
-        line can land only in ``/var/log``, and only in an
-        ``install.log`` already root's alone. Inside the log's directory
+        line can land only in ``/var/log``, and only in a log of its
+        name already root's alone. Inside the log's directory
         only root can make, remove or link a name, so the log's
         link-count check is not raced either.
         """
+        if not (isinstance(product, str) and isinstance(label, str)):
+            raise TypeError("a log is opened with its product's name and label")
         logs = path.parent.parent
         try:
             above = self.open_trusted(logs.parent)
@@ -705,7 +713,7 @@ class Durable:
         finally:
             self._close_quietly(above)
         try:
-            directory = self._log_directory(at, path.parent)
+            directory = self._log_directory(at, path.parent, product, label)
         finally:
             self._close_quietly(at)
         try:
@@ -715,16 +723,16 @@ class Durable:
         finally:
             self._close_quietly(directory)
         try:
-            self._roots_alone(fd, "The install log", path, PRIVATE)
+            self._roots_alone(fd, f"The {label}", path, PRIVATE, product)
         except BaseException:
             self._close_quietly(fd)
             raise
         return Log(self.fs, fd)
 
-    def _log_directory(self, at, directory):
+    def _log_directory(self, at, directory, product, label):
         """Open the log's directory in the one open at ``at`` (``/var/log``),
         making it if absent; return its descriptor once it is proved
-        root's alone (``_roots_alone``).
+        root's alone (``_roots_alone``, naming ``product``'s ``label``).
 
         An absent one is made 0700 (``fs_mkdir_plain_at``) and then
         opened by its name like any other, never re-owned or re-moded:
@@ -743,19 +751,20 @@ class Durable:
                 self.fs.fs_mkdir_plain_at(at, name, 0o700)
             fd = self.fs.fs_open_dir(at, name)
         try:
-            self._roots_alone(fd, "The install log's directory", directory, 0o700)
+            self._roots_alone(fd, f"The {label}'s directory", directory, 0o700, product)
         except BaseException:
             self._close_quietly(fd)
             raise
         return fd
 
-    def _roots_alone(self, fd, what, path, mode):
+    def _roots_alone(self, fd, what, path, mode, product):
         """Check that what is open at ``fd``, ``what`` at ``path``, is
         root's alone: ``root:root``, with no access for its group or
         others (``LOG_SHARED``); otherwise raise ``OSError``
         (``NOT_ITS_OWN``) naming it, what it is, what it must be, and the
         commands that make it so (``mode`` the one to give it), for an
-        administrator who knows it is Sync's own. Nothing is changed."""
+        administrator who knows it is ``product``'s own. Nothing is
+        changed."""
         found = self.fs.fs_fstat(fd)
         if (found.st_uid, found.st_gid) == (ROOT, ROOT) and not (
             found.st_mode & LOG_SHARED
@@ -767,7 +776,7 @@ class Durable:
             "no access for its group or others), but it is "
             f"{found.st_uid}:{found.st_gid} with mode "
             f"{found.st_mode & 0o7777:04o}, and it was left as it is. If it is "
-            f"Sync's own, make it so with: sudo chown root:root {path} && "
+            f"{product}'s own, make it so with: sudo chown root:root {path} && "
             f"sudo chmod {mode:04o} {path}",
         )
 

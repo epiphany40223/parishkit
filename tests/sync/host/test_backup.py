@@ -44,6 +44,7 @@ from .test_command import (
     LEFT,
     NOT_HELD,
     holder_arguments,
+    holding,
     host_command,
     installed,
     locks_free,
@@ -54,7 +55,6 @@ from .test_command import (
     taking_the_name,
     widened,
 )
-from .test_locks import holding
 from .test_supervise import Fake
 
 DIR = PurePosixPath("/srv/backups")
@@ -522,7 +522,7 @@ def test_the_backup_directory_is_listed_through_its_descriptor_before_anything(h
     ],
 )
 def test_backup_takes_one_absolute_directory_and_no_other_argument(host, arguments):
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     status, out, _ = host_command(host, *arguments, supervisor=supervisor)
     assert (status, host.calls, supervisor.syscalls.events) == (
         tool.USAGE_STATUS,
@@ -1325,7 +1325,7 @@ def test_a_signal_during_roots_copy_ends_it_between_chunks(host, tmpfile):
     # published, no temporary, the working directory removed.
     if not tmpfile:
         without_tmpfile(host)
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     big = DB + b"p" * (2 * durable.CHUNK)
     outcome, held = held_open(host, big)
     reads = on_source_read(
@@ -1460,7 +1460,7 @@ def test_a_backup_whose_one_off_name_is_taken_runs_nothing_and_leaves_nothing(ho
 
 
 def test_an_interrupted_backup_leaves_no_file_of_a_backups_name(host):
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     supervisor.interrupts.handle(signal.SIGTERM)
     outcome = Outcome(
         acts=writes(host, data=DB[:5]), raises=Interrupted(signal.SIGTERM)

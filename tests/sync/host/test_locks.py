@@ -19,20 +19,23 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, locks, paths, supervise, syscalls
+from parishkit.sync.host import durable, locks, supervise, syscalls
 from parishkit.sync.host.locks import LockRefused, Unknown
 from parishkit.sync.host.supervise import Call, Child, Interrupted, Refused
 
 from .fakefs import Clock, FakeFilesystem, Tokens
+from .neutral import EXAMPLE
 from .test_supervise import START, Fake, Process
 
 TERM, CONT, KILL = signal.SIGTERM, signal.SIGCONT, signal.SIGKILL
 RUN = PurePosixPath("/run")
 BACKUP = "parishkit-sync backup"
+# A product's lock files, as its layout gives them: one not Sync's
+# (``neutral``), since the shared locks name no product's.
 INTENT, DEPLOYMENT, COMMAND = (
-    paths.INTENT_LOCK,
-    paths.DEPLOYMENT_LOCK,
-    paths.COMMAND_LOCK,
+    EXAMPLE.locks.intent,
+    EXAMPLE.locks.deployment,
+    EXAMPLE.locks.command,
 )
 
 
@@ -45,18 +48,19 @@ MOST_PAUSES = 1000
 
 class Run:
     """One tool's run over a shared fake filesystem: its fake Syscalls, its
-    prepared Supervisor, its reports and its Locks."""
+    prepared Supervisor, its reports and its Locks, over ``files``
+    (``EXAMPLE``'s unless a product's own tests give its own)."""
 
-    def __init__(self, fs):
+    def __init__(self, fs, files=EXAMPLE.locks):
         self.fs = fs
         self.fake = Fake()
         self.reports = []
-        self.supervisor = supervise.Supervisor(self.fake, self.reports.append)
+        self.supervisor = supervise.Supervisor(self.fake, self.reports.append, held=())
         self.supervisor.prepare()
         self.pauses = 0
         self.supervisor.pause = self._bounded(self.supervisor.pause)
         disk = durable.Durable(fs, Tokens(), Clock())
-        self.locks = locks.Locks(disk, self.supervisor, self.reports.append)
+        self.locks = locks.Locks(disk, self.supervisor, self.reports.append, files)
 
     def _bounded(self, pause):
         """``pause``, failing the test once a wait has taken ``MOST_PAUSES``."""
@@ -80,9 +84,9 @@ def fs():
     return fs
 
 
-def run(fs):
-    """Another tool's run, over the same filesystem."""
-    return Run(fs)
+def run(fs, files=EXAMPLE.locks):
+    """Another tool's run, over the same filesystem (and ``files``)."""
+    return Run(fs, files)
 
 
 def open_files(fs):
@@ -101,6 +105,18 @@ def free(fs, path, exclusive=True):
 
 
 # The lock files (R-LCK-6).
+
+
+def test_the_lock_files_are_the_products_and_have_no_default(fs):
+    # Shared code names no product's locks (#3469): each tool passes its
+    # Layout's, and anything else is refused before a lock is touched.
+    tool = run(fs)
+    with pytest.raises(TypeError):
+        locks.Locks(tool.locks.durable, tool.supervisor, [].append)
+    with pytest.raises(TypeError, match="product's"):
+        locks.Locks(tool.locks.durable, tool.supervisor, [].append, None)
+    assert tool.locks.files == EXAMPLE.locks
+    assert fs.operation_names() == []
 
 
 def test_lock_files_are_made_roots_0600_and_never_removed(fs):
@@ -592,7 +608,7 @@ NULL_OUT = (OPEN, 1, "/dev/null", os.O_WRONLY, 0)
 
 def cosign(**settings):
     """A call of cosign, with ``settings``."""
-    return Call("cosign", (str(paths.COSIGN), "x"), 5, 1, **settings)
+    return Call("cosign", (str(EXAMPLE.cosign), "x"), 5, 1, **settings)
 
 
 @pytest.mark.parametrize(
@@ -686,7 +702,7 @@ def test_every_kill_of_a_held_call_goes_to_the_holders_group(
 ):
     fake = Recording()
     setup(fake)
-    tool = supervise.Supervisor(fake, lambda text: None)
+    tool = supervise.Supervisor(fake, lambda text: None, held=())
     tool.prepare()
     call = held_call(fs)
     if raised is None:
@@ -708,7 +724,7 @@ def test_a_held_terminal_calls_ctrl_c_is_the_runs_interrupt(fs):
     # so the tool reads it as an unheld terminal call's (R-PROC-2).
     fake = Recording()
     fake.program(Process(runs_for=1, status=-signal.SIGINT))
-    tool = supervise.Supervisor(fake, lambda text: None)
+    tool = supervise.Supervisor(fake, lambda text: None, held=())
     tool.prepare()
     mine = run(fs)
     _, deployment = mine.locks.for_installer()
@@ -980,17 +996,21 @@ EXPECTED = (
 )
 
 
-def holding(fs, **changes):
+def holding(fs, files=EXAMPLE.locks, **changes):
     """A HolderFake whose descriptors 3 and 4 hold the deployment lock
     shared and the host-command lock exclusively, as a host command's
-    holder inherits them, over lock files a run made on ``fs``; and the
-    store that reads those files. ``changes`` replaces a descriptor's
-    answer."""
-    tool = run(fs)
+    holder inherits them, over lock files (``files``) a run made on
+    ``fs``; and the store that reads those files. ``changes`` replaces a
+    descriptor's answer."""
+    tool = run(fs, files)
     held = tool.locks.for_command(BACKUP)
     store = durable.Durable(fs, Tokens(), Clock())
     fake = HolderFake()
-    for fd, path, exclusive in EXPECTED:
+    expected = (
+        (syscalls.HELD, files.deployment, False),
+        (syscalls.HELD + 1, files.command, True),
+    )
+    for fd, path, exclusive in expected:
         kind = "exclusive" if exclusive else "shared"
         fake.inherited[fd] = (store.lstat(path), frozenset({kind}))
     fake.inherited.update(changes)
@@ -1389,7 +1409,7 @@ def test_a_report_that_fails_never_ends_the_holder():
 
 def test_a_pause_waits_until_its_end_or_a_signal():
     fake = Fake()
-    tool = supervise.Supervisor(fake, lambda text: None)
+    tool = supervise.Supervisor(fake, lambda text: None, held=())
     with pytest.raises(RuntimeError, match="prepare"):
         tool.pause(START + 1)
     tool.prepare()

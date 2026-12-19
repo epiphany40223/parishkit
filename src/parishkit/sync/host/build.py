@@ -80,8 +80,8 @@ TOOLS: dict[str, Tool] = {
     "parishkit-sync": Tool(
         "parishkit-sync",
         (
-            *("backup", "command", "durable", "flow", "host", "locks", "oneoff"),
-            *("output", "paths", "state", "supervise", "syscalls"),
+            *("backup", "command", "durable", "flow", "host", "layout", "locks"),
+            *("oneoff", "output", "paths", "state", "supervise", "syscalls"),
         ),
         "command",
     ),
@@ -89,8 +89,8 @@ TOOLS: dict[str, Tool] = {
         "parishkit-sync-install",
         (
             *("backup", "download", "durable", "flow", "host", "installer"),
-            *("locks", "oneoff", "output", "packages", "paths", "preflight"),
-            *("release", "state", "supervise", "syscalls"),
+            *("layout", "locks", "oneoff", "output", "packages", "paths"),
+            *("preflight", "release", "state", "supervise", "syscalls"),
         ),
         "installer",
     ),

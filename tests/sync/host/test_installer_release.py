@@ -159,7 +159,7 @@ def test_the_image_is_compared_by_release_never_replaced(
 
 def test_an_interrupt_during_curl_ends_the_run_and_cleanup_removes_its_work():
     host = host_with()
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
 
     def interrupted(argv, call):
         supervisor.interrupts.handle(signal.SIGTERM)

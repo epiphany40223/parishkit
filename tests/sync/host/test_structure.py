@@ -522,11 +522,13 @@ def names_curl(source):
 
 def test_only_download_and_the_fake_host_name_curl():
     # Every download is download's call, with its pinned argument list
-    # (R-OTH-8); the fake host maps curl's path to its fake. A literal
-    # /usr/bin/curl anywhere else is a host path outside paths.
+    # (R-OTH-8); the fake host maps curl's path to its fake, and paths
+    # takes it from layout, which defines it, to keep Sync's table whole.
+    # A literal /usr/bin/curl anywhere else is a host path outside both.
     assert {m for m, source in SOURCES.items() if names_curl(source)} == {
         "download",
         "harness.fakehost",
+        "paths",
     }
 
 

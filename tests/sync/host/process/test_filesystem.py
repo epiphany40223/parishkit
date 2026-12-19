@@ -319,19 +319,21 @@ def var_log(trusted):
 def refused_log(path):
     """The OSError opening the install log at ``path`` raises."""
     with pytest.raises(OSError) as raised:
-        durable_on_disk().open_log(path)
+        durable_on_disk().open_log(path, "Sync", "install log")
     return raised.value
 
 
 def test_the_install_log_and_its_directory_are_made_roots_alone(var_log):
-    log = durable_on_disk().open_log(var_log)
-    output.Output(lambda: 0, log=log, terminal=io.StringIO()).say("hello")
+    log = durable_on_disk().open_log(var_log, "Sync", "install log")
+    output.Output(
+        lambda: 0, log=log, terminal=io.StringIO(), log_name=f"install log {var_log}"
+    ).say("hello")
     log.close()
     assert Path(var_log).read_bytes() == b"1970-01-01T00:00:00Z hello\n"
     assert described(var_log) == (0o600, 0, 0)
     assert described(var_log.parent) == (0o700, 0, 0)
     # Appended to on the next run, the directory as it was.
-    log = durable_on_disk().open_log(var_log)
+    log = durable_on_disk().open_log(var_log, "Sync", "install log")
     log("again\n")
     log.close()
     assert Path(var_log).read_bytes().endswith(b"hello\nagain\n")
@@ -428,7 +430,7 @@ def test_a_directory_of_roots_alone_renamed_into_place_keeps_the_log_in_var_log(
     private = var_log.parent.parent / "private"
     os.mkdir(private, 0o700)
     os.rename(private, var_log.parent)
-    log = durable_on_disk().open_log(var_log)
+    log = durable_on_disk().open_log(var_log, "Sync", "install log")
     log("line\n")
     log.close()
     assert os.listdir(var_log.parent.parent) == ["parishkit-sync"]

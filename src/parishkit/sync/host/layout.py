@@ -1,0 +1,91 @@
+"""The host's layout: the paths every product's tools share, and one
+product's own.
+
+The modules a later change moves to a package every product's host tools
+share (``runtime``, ``build``, this one, ``output``, ``supervise``,
+``syscalls``, ``durable``, ``locks``, ``host``, ``flow`` and ``download``;
+#3469, #3216) import none of a product's modules: a test in
+``tests/sync/host/test_imports.py`` fails one that does. What every
+product's tools use alike is here; what is a product's own reaches them
+as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)
+and its tools pass in where one is needed. Like ``paths``, these are the
+host's layout, not settings: no environment variable or option moves them
+(R-REF-7).
+"""
+
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+
+# The root, where every walk to a directory starts (R-OTH-11).
+ROOT = PurePosixPath("/")
+
+# What every program the tools start reads as standard input, and its
+# search path (each program is named by an absolute path all the same).
+DEV_NULL = PurePosixPath("/dev/null")
+PROGRAM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
+# Where a call's output goes: an unlinked temporary file (O_TMPFILE) in
+# root's own tmpfs, so no other user can put anything in its way.
+OUTPUT_DIR = PurePosixPath("/run")
+
+# Downloads (``download``, R-OTH-8): curl, and the system's certificate
+# authorities alone, the bundle the ca-certificates package keeps and a
+# directory that cannot exist, so curl reads no default directory of its
+# own: nothing, root included, makes a name under a device (ENOTDIR).
+# The bundle's path is Debian's and Ubuntu's, the one distribution the
+# tools run on today; another distribution's comes with the layer that
+# knows distributions apart (#3216), not with a product.
+CURL = PurePosixPath("/usr/bin/curl")
+CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
+NO_CA_DIR = DEV_NULL / "nonexistent"
+
+
+@dataclass(frozen=True)
+class LockFiles:
+    """Where a product's three locks are (``locks``): the deployment, intent
+    and host-command locks. Tier P points them at a scratch directory."""
+
+    deployment: object
+    intent: object
+    command: object
+
+
+@dataclass(frozen=True)
+class Layout:
+    """One tool's product's own names and places on the host, as the
+    shared modules need them; every field must be given.
+
+    ``product`` is the product's name as messages say it ("Sync").
+    ``log`` is the log the tool writes, which every message also reaches
+    (``flow``, ``output``), and ``log_label`` what messages call it
+    ("install log" for Sync's tools; an updater's would be its "update
+    log"): ``log_name`` puts the two together. The log is a file in a
+    directory of its own in ``/var/log`` (``/var/log/DIRECTORY/NAME``),
+    the shape ``durable.Durable.open_log`` walks. A product whose tools
+    write different logs gives each tool its own ``Layout``
+    (``dataclasses.replace`` of one). ``locks`` are its lock files;
+    ``work_dir`` the working directory in ``/run`` its downloads go to,
+    and ``lib_dir`` the directory on disk that keeps its pinned
+    ``cosign`` (``download``), the one program a call may run through a
+    held descriptor (``held_programs``).
+    """
+
+    product: str
+    log: PurePosixPath
+    log_label: str
+    locks: LockFiles
+    work_dir: PurePosixPath
+    lib_dir: PurePosixPath
+    cosign: PurePosixPath
+
+    @property
+    def log_name(self):
+        """The log as messages name it: its label and path ("install log
+        /var/log/parishkit-sync/install.log" for Sync's tools)."""
+        return f"{self.log_label} {self.log}"
+
+    @property
+    def held_programs(self):
+        """The programs a call may run through a held descriptor
+        (``Call.program_fd``), as ``supervise.Supervisor`` is given them:
+        the pinned cosign alone (R-OTH-5)."""
+        return (str(self.cosign),)

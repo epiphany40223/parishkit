@@ -26,7 +26,7 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import paths, syscalls  # noqa: E402
+from parishkit.sync.host import oneoff, paths, syscalls  # noqa: E402
 from parishkit.sync.host.host import Host  # noqa: E402
 from parishkit.sync.host.supervise import (  # noqa: E402
     Call,
@@ -171,7 +171,7 @@ os.execv(sys.executable, [sys.executable, "-c", *sys.argv[1:]])
 TOOL_LISTS_A_CHILDS_DESCRIPTORS = """
 import sys, tempfile
 from parishkit.sync.host import supervise, syscalls
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 with tempfile.TemporaryFile() as out:
     sup.run(supervise.Call("ls", ("/bin/ls", "-1", "/proc/self/fd"), 5, 1,
@@ -201,7 +201,8 @@ def test_a_child_gets_only_the_descriptors_its_spawn_names(machine, output):
 # Every held program is a copy of dash, a binary of its own whatever
 # argv[0] says (unlike a multi-call coreutils, which picks its utility
 # by argv[0]); argv[0] is cosign's path, the one name a held call may
-# give (supervise.HELD_PROGRAMS), and only a name: the file held runs.
+# give (paths.LAYOUT.held_programs, the machine fixture's supervisor's),
+# and only a name: the file held runs.
 
 # Writes 5 MiB, past OUTPUT_LIMIT, to standard output, then a line to
 # standard error.
@@ -226,10 +227,10 @@ def test_a_quiet_calls_file_holds_its_standard_error_alone(machine):
     # file in /run, so it cannot overflow; without quiet it does.
     supervisor, reports = machine
     loud = Call("loud", (sys.executable, "-c", LOUD), 30, 1, quiet=True)
-    result = Host(supervisor).run(loud)
+    result = Host(oneoff.check, supervisor).run(loud)
     assert (result.ended.status, result.ended.overflowed) == (0, False)
     assert (result.output, reports) == (b"said\n", [])
-    control = Host(supervisor).run(dataclasses.replace(loud, quiet=False))
+    control = Host(oneoff.check, supervisor).run(dataclasses.replace(loud, quiet=False))
     assert control.ended.overflowed
 
 
@@ -296,7 +297,8 @@ from parishkit.sync.host import paths, supervise, syscalls
 assert not os.path.exists("/proc/self/fd/3"), "descriptor 3 is taken"
 fd = os.open(sys.argv[1], os.O_RDONLY | os.O_CLOEXEC)
 assert fd == syscalls.PROGRAM == 3 and not os.get_inheritable(fd)
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None,
+                           held=paths.LAYOUT.held_programs)
 sup.prepare()
 with tempfile.TemporaryFile() as out:
     argv = (str(paths.COSIGN), "-c", "ls -l /proc/$$/fd")
@@ -368,7 +370,7 @@ def signals(text, field):
 
 before = open("/proc/self/status").read()
 real = syscalls.Syscalls()
-sup = supervise.Supervisor(real, lambda text: None)
+sup = supervise.Supervisor(real, lambda text: None, held=())
 sup.prepare()
 blocked = signal.pthread_sigmask(signal.SIG_BLOCK, [])
 with tempfile.TemporaryFile() as out:
@@ -511,7 +513,7 @@ def test_a_group_left_as_it_was_is_reported_and_never_signalled_again(
 TOOL_RUNS_A_LONG_CALL = """
 import sys
 from parishkit.sync.host import supervise, syscalls
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 try:
     sup.run(supervise.Call("sleep", ("/bin/sleep", "60"), 60, 2))
@@ -601,8 +603,8 @@ TOOL_WHOSE_READER_HAS_GONE = """
 import sys, time
 from parishkit.sync.host import output, supervise, syscalls
 with open(sys.argv[1], "a") as log:
-    out = output.Output(time.time, log=log.write)
-    sup = supervise.Supervisor(syscalls.Syscalls(), out.say)
+    out = output.Output(time.time, log=log.write, log_name=sys.argv[1])
+    sup = supervise.Supervisor(syscalls.Syscalls(), out.say, held=())
     sup.prepare()
     for number in range(2000):
         out.say(f"message {number}")

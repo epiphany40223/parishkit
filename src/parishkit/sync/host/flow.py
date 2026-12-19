@@ -39,7 +39,8 @@ anything else is refused on standard error, as a usage mistake, with
 nothing run.
 """
 
-from . import locks, output, paths, state
+from . import locks, output
+from .layout import ROOT, Layout
 from .supervise import Interrupted, NoTerminal, Unfinished, Unwatched
 
 # A holder mode's refusal, and a usage mistake's, status.
@@ -62,20 +63,29 @@ class Unopened:
 
 
 class Run:
-    """One run of a tool: its host, supervisor, store, output and
-    launcher, the locks it holds, and the step it is on.
+    """One run of a tool: its product's layout, host, supervisor, store,
+    output and launcher, the locks it holds, and the step it is on.
 
-    ``launcher`` is the argument list that starts this tool's zipapp as a
-    lock holder (``locks.Locks.held``). ``terminal`` and ``errors`` are
-    standard output and error unless a test gives others. A tool
-    subclasses it, giving ``go`` (its flow) and, if it has more to clean
-    up than its locks, ``cleanup_steps``.
+    ``layout`` is the product's (``layout.Layout``): the log's path and
+    name and the locks' files are its, never this module's. ``launcher``
+    is the argument list that starts this tool's zipapp as a lock holder
+    (``locks.Locks.held``). ``terminal`` and ``errors`` are standard
+    output and error unless a test gives others. A tool subclasses it,
+    giving its layout, ``go`` (its flow), its own refusals (``REFUSALS``)
+    and, if it has more to clean up than its locks, ``cleanup_steps``.
     """
 
-    # The refusals a run says in their own words, ending it with status 1.
-    REFUSALS = (locks.LockRefused, state.Refused, NoTerminal)
+    # The refusals a run says in their own words, ending it with status 1:
+    # those of the shared modules. A product's tool adds its own (Sync's
+    # adds its state's, ``state.Refused``).
+    REFUSALS = (locks.LockRefused, NoTerminal)
 
-    def __init__(self, host, supervisor, launcher, terminal=None, errors=None):
+    def __init__(self, layout, host, supervisor, launcher, terminal=None, errors=None):
+        # A run without its product's layout would have no log or locks
+        # of its own to open: refused here, before anything is touched.
+        if not isinstance(layout, Layout):
+            raise TypeError("a run needs its product's layout (layout.Layout)")
+        self.layout = layout
         self.host = host
         self.supervisor = supervisor
         self.launcher = launcher
@@ -90,20 +100,28 @@ class Run:
 
     def start(self):
         """Prepare the supervisor (its handlers before anything starts,
-        R-PROC-8), open the install log, and make the run's output and
+        R-PROC-8), open the tool's log, and make the run's output and
         locks; the supervisor reports through the output from then on."""
         self.supervisor.prepare()
         # A signal ends a bounded copy (a backup's) between its chunks.
         self.store = self.host.durable(self.supervisor.check)
         try:
-            self.log = self.store.open_log(paths.INSTALL_LOG)
+            self.log = self.store.open_log(
+                self.layout.log, self.layout.product, self.layout.log_label
+            )
         except OSError as error:
             self.log = Unopened(error)
         self.out = output.Output(
-            self.host.now, self.log, terminal=self.terminal, errors=self.errors
+            self.host.now,
+            self.log,
+            terminal=self.terminal,
+            errors=self.errors,
+            log_name=self.layout.log_name,
         )
         self.supervisor.report = self.out.say
-        self.locks = locks.Locks(self.store, self.supervisor, self.say)
+        self.locks = locks.Locks(
+            self.store, self.supervisor, self.say, self.layout.locks
+        )
 
     def perform(self, *arguments):
         """Start the run, run its flow (``go``) with ``arguments``, say
@@ -248,7 +266,7 @@ def held_call(arguments, syscalls, store, inherited, holds, programs):
         raise ValueError(f"{output.shown(call.argv[0])} is not {named}")
     if not holds(call.argv, store):
         # The program by its name alone: its path was just proved.
-        name = (paths.ROOT / call.argv[0]).name
+        name = (ROOT / call.argv[0]).name
         rest = " ".join(call.argv[1:])
         raise ValueError(f"{name} {output.shown(rest)} is not a call the flow holds")
     return call

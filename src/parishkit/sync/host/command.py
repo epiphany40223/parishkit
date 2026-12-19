@@ -172,12 +172,15 @@ def main(release):
         return hold(
             arguments,
             Syscalls(),
-            Host().durable(),
+            Host(oneoff.check).durable(),
             dict(os.environ),
             lambda: report_stream(REPORT),
         )
-    supervisor = Supervisor(Syscalls(), None)
-    return run(arguments, Host(supervisor), supervisor, launcher(sys.argv[0]), release)
+    # Sync's own check of every call, and the one program a call may run
+    # through a held descriptor, reach the shared host and supervisor here.
+    supervisor = Supervisor(Syscalls(), None, held=paths.LAYOUT.held_programs)
+    host = Host(oneoff.check, supervisor)
+    return run(arguments, host, supervisor, launcher(sys.argv[0]), release)
 
 
 def launcher(zipapp):
@@ -333,10 +336,11 @@ class Job(flow.Run):
     """One host command's run (``flow.Run``): the locks it holds, and its
     one-off while that may exist."""
 
-    REFUSALS = (Refusal, *flow.Run.REFUSALS, oneoff.OneOffError, backup.BackupError)
+    REFUSALS = (Refusal, *flow.Run.REFUSALS, state.Refused)
+    REFUSALS += (oneoff.OneOffError, backup.BackupError)
 
     def __init__(self, host, supervisor, launcher, terminal=None, errors=None):
-        super().__init__(host, supervisor, launcher, terminal, errors)
+        super().__init__(paths.LAYOUT, host, supervisor, launcher, terminal, errors)
         # The one-off's name from just before it starts until it is known
         # gone: until then it counts as running (R-PROC-10).
         self.one_off = None

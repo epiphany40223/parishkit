@@ -76,17 +76,7 @@ import math
 import signal
 from dataclasses import dataclass
 
-from . import paths
 from .output import shown
-
-# The programs a call may run through a held descriptor
-# (``Call.program_fd``): cosign alone (R-OTH-5). Every guard that judges
-# a call by its program reads argv[0] (``oneoff.check``'s recognition of
-# Podman and its flags, R-OTH-2; the spawn's absolute path), but such a
-# call runs the file the descriptor is open on, whatever argv[0] says. So
-# only a program none of those guards has anything to say of may be run
-# that way, named here, and ``oneoff.check`` refuses any other.
-HELD_PROGRAMS = (str(paths.COSIGN),)
 
 # The signals a tool handles by counting them (R-PROC-2).
 INTERRUPTS = (signal.SIGHUP, signal.SIGINT, signal.SIGTERM)
@@ -220,10 +210,11 @@ class Call:
     holds open on the program to run: ``syscalls`` gives it to the child
     at ``syscalls.PROGRAM`` and runs the file through it, so what runs is
     the file the tool checked, whatever its name holds by then;
-    ``argv[0]`` still names it, and must be one of ``HELD_PROGRAMS``.
-    Neither goes with ``terminal`` or ``locks``: a terminal call's output
-    is the terminal, and a holder keeps its descriptors from 3 up, its
-    program sharing its output.
+    ``argv[0]`` still names it, and must be one of the programs the
+    supervisor that runs it is given (``Supervisor.held``). Neither goes
+    with ``terminal`` or ``locks``: a terminal call's output is the
+    terminal, and a holder keeps its descriptors from 3 up, its program
+    sharing its output.
     """
 
     what: str
@@ -288,11 +279,6 @@ class Call:
             raise ValueError(
                 f"{self.what}: program_fd must be a descriptor from 3 up, not "
                 "the output"
-            )
-        if self.program_fd is not None and self.argv[0] not in HELD_PROGRAMS:
-            raise ValueError(
-                f"{self.what}: only {', '.join(HELD_PROGRAMS)} may run through "
-                "a held descriptor"
             )
         if (self.quiet or self.program_fd is not None) and (
             self.terminal or self.locks
@@ -559,11 +545,24 @@ class Supervisor:
     stopped, a group left as it was); the caller passes ``output``'s. A
     message it fails to write is kept, with the error, in
     ``report_failures``, for the caller to deal with once the stop is done.
+
+    ``held`` names the programs a call may run through a held descriptor
+    (``Call.program_fd``): the product's pinned cosign alone (R-OTH-5,
+    its ``Layout.held_programs``), which each tool's entry point passes.
+    Every guard that judges a call by its program reads argv[0] (Sync's
+    ``oneoff.check``, its recognition of Podman and its flags, R-OTH-2;
+    the spawn's absolute path), but such a call runs the file the
+    descriptor is open on, whatever argv[0] says. So only a program none
+    of those guards has anything to say of may be run that way, and
+    ``run`` refuses any other before it starts anything. ``held`` has no
+    default, so a supervisor built without it is refused (``TypeError``)
+    before anything runs; given an empty one, it refuses every such call.
     """
 
-    def __init__(self, syscalls, report):
+    def __init__(self, syscalls, report, *, held):
         self.syscalls = syscalls
         self.report = report
+        self.held = tuple(held)
         self.interrupts = Interrupts()
         self.children = []
         self.unfinished = []
@@ -588,10 +587,17 @@ class Supervisor:
         after a signal, or once a terminal call ends by ``SIGINT`` or
         ``SIGHUP``; ``Unfinished`` if its group would not empty; and, from
         ``spawn``, before anything starts, ``NoTerminal`` for a terminal
-        call the tool can't give its terminal.
+        call the tool can't give its terminal. A call through a held
+        descriptor of a program not in ``held`` is ``ValueError``, before
+        anything starts.
         """
         if not self._prepared:
             raise RuntimeError("prepare() must come before the first call")
+        if call.program_fd is not None and call.argv[0] not in self.held:
+            allowed = f"only {', '.join(self.held)}" if self.held else "no program"
+            raise ValueError(
+                f"{call.what}: {allowed} may run through a held descriptor"
+            )
         if self._acts_on_interrupts():
             # Interrupted already: start nothing more (R-PROC-8).
             raise Interrupted(self.interrupts.first)

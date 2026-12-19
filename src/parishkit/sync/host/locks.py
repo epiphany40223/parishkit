@@ -7,17 +7,18 @@ through ``supervise``'s ``Supervisor.pause``, and the holder works over an
 injected ``Syscalls``, so all of it is tested on fakes; tier P proves it
 with real locks, processes and signals.
 
-The locks (``fcntl.flock`` in the real adapter):
+The locks (``fcntl.flock`` in the real adapter), whose files are the
+product's (``Files``, its ``Layout.locks``; Sync's in ``paths``):
 
-- **deployment** (``paths.DEPLOYMENT_LOCK``): the installer and the
+- **deployment** (``Files.deployment``): the installer and the
   updater hold it exclusively for their whole run, a host command shared
   (R-LCK-1);
-- **intent** (``paths.INTENT_LOCK``): the installer holds it exclusively
+- **intent** (``Files.intent``): the installer holds it exclusively
   for its whole run, taken first, so a host command, which probes it,
   refuses at once while an installer runs or is about to, even while the
   installer still waits for the deployment lock (R-LCK-4, R-LCK-5); a
   second installer finds it held and is refused (R-LCK-2);
-- **host command** (``paths.COMMAND_LOCK``): one host command at a time; a
+- **host command** (``Files.command``): one host command at a time; a
   second refuses at once, naming the first from the note the first wrote
   in the lock's file when it took it (R-LCK-16).
 
@@ -54,8 +55,8 @@ import signal
 import stat
 from dataclasses import dataclass
 
-from . import paths
 from .durable import PRIVATE, ROOT
+from .layout import LockFiles as Files
 from .output import shown
 from .supervise import OUTPUT_LIMIT, POLL, Call, Child, Interrupts, Refused
 
@@ -115,15 +116,6 @@ class Unknown(LockRefused):
         self.error = error
 
 
-@dataclass(frozen=True)
-class Files:
-    """Where the three locks are; tier P points them at a scratch directory."""
-
-    deployment: object = paths.DEPLOYMENT_LOCK
-    intent: object = paths.INTENT_LOCK
-    command: object = paths.COMMAND_LOCK
-
-
 @dataclass(eq=False)
 class Lock:
     """A lock this run holds: its file and the descriptor that holds it."""
@@ -137,7 +129,9 @@ class Locks:
     """Takes and releases the three locks for one run.
 
     ``durable`` opens and locks the files; ``supervisor`` (prepared) gives
-    the clock and the interruptible pause; ``report`` says why a run waits.
+    the clock and the interruptible pause; ``report`` says why a run waits;
+    ``files`` are where the locks are (``Files``, the product's
+    ``Layout.locks``), which have no default.
     """
 
     def __init__(
@@ -145,14 +139,16 @@ class Locks:
         durable,
         supervisor,
         report,
-        files=None,
+        files,
         probe_wait=PROBE_WAIT,
         command_wait=COMMAND_WAIT,
     ):
+        if not isinstance(files, Files):
+            raise TypeError("the locks' files are the product's (layout.LockFiles)")
         self.durable = durable
         self.supervisor = supervisor
         self.report = report
-        self.files = files or Files()
+        self.files = files
         self.probe_wait = probe_wait
         self.command_wait = command_wait
 

@@ -166,7 +166,7 @@ def test_the_harness_passes_only_a_run_that_removed_exactly_what_it_said(
     host, left = with_leftovers(held="held" in case)
     host.apt.installed["curl"] = "config-files"
     expected = left[:1] if case == "removes one it is not given" else left
-    log = host.durable().open_log(paths.INSTALL_LOG)
+    log = host.durable().open_log(paths.INSTALL_LOG, "Sync", "install log")
     log("An earlier run's line.\n")
     log.close()
 
@@ -408,7 +408,7 @@ def test_an_ending_at_the_check_before_the_first_removal_changed_nothing(
     # L8: after the confirmation and the whole first pass, and before
     # looking is cleared, so a lookup's end still only looked.
     host, left = with_leftovers()
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     said, status = tool.ONLY_LOOKED, 1
     if isinstance(ending, Interrupted):
         # A TERM while the first pass looked, as the supervisor counts it.
@@ -443,7 +443,7 @@ def test_a_signal_during_a_removal_ends_the_sweep_before_anything_more(count):
     # M1 (R-PROC-2): the check before each later removal, or, after the
     # last, before the interim end.
     host, left = with_leftovers(count)
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     unlink = host.fs_unlink
 
     def signalled(path):

@@ -520,12 +520,17 @@ def main(release):
         return hold(
             arguments,
             Syscalls(),
-            Host().durable(),
+            Host(oneoff.check).durable(),
             dict(os.environ),
             lambda: report_stream(REPORT),
         )
-    supervisor = Supervisor(Syscalls(), None)
-    return run(arguments, Host(supervisor), supervisor, sys.argv[0], release)
+    # Sync's own check of every call, and the one program a call may run
+    # through a held descriptor (cosign), reach the shared host and
+    # supervisor here.
+    supervisor = Supervisor(Syscalls(), None, held=paths.LAYOUT.held_programs)
+    return run(
+        arguments, Host(oneoff.check, supervisor), supervisor, sys.argv[0], release
+    )
 
 
 def run(arguments, host, supervisor, zipapp, release, terminal=None, errors=None):
@@ -1258,7 +1263,7 @@ class Installer(flow.Run):
     release it installs, and what its checks found."""
 
     REFUSALS = (Refusal, preflight.Refused, packages.Refused, release_json.Refused)
-    REFUSALS += flow.Run.REFUSALS
+    REFUSALS += (*flow.Run.REFUSALS, state.Refused)
 
     # The release this run installs (``sync-vX.Y.Z``), once ``go`` has
     # it, and ``--rollback``'s backup once checked: its path and size.
@@ -1280,6 +1285,10 @@ class Installer(flow.Run):
     # own, and its device and inode as made; then ``release.json``'s
     # fields, for the verification and pulls (7.2d on).
     work_at = work_fd = work_made = published = None
+
+    def __init__(self, host, supervisor, launcher, terminal=None, errors=None):
+        """A run of Sync's installer: ``flow.Run`` over Sync's layout."""
+        super().__init__(paths.LAYOUT, host, supervisor, launcher, terminal, errors)
 
     def go(self, options, version):
         """Take the locks and check the host (the module's steps 4 to

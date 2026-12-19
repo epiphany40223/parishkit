@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, paths, release, syscalls
+from parishkit.sync.host import durable, oneoff, paths, release, syscalls
 from parishkit.sync.host import host as real
 from parishkit.sync.host.host import Disk, Host
 from parishkit.sync.host.supervise import (
@@ -58,13 +58,13 @@ def test_the_fake_host_has_nothing_the_real_one_lacks_but_the_harnesss():
 def test_both_hosts_are_filesystems_durable_works_over():
     assert issubclass(Host, Disk) and issubclass(Disk, durable.Filesystem)
     assert issubclass(FakeHost, FakeFilesystem)
-    for host in (Host(), FakeHost()):
+    for host in (Host(oneoff.check), FakeHost()):
         store = host.durable()
         assert store.fs is host
 
 
 def test_the_real_hosts_answers_have_the_forms_the_flows_expect():
-    host = Host()
+    host = Host(oneoff.check)
     first, second = host.clock(), host.clock()
     assert second >= first
     assert host.now() > EPOCH
@@ -389,11 +389,11 @@ def test_the_real_host_names_the_kernels_own_files_and_never_blocks_on_its_termi
 def test_an_interrupted_run_asks_nothing_and_ends_interrupted_not_for_its_terminal():
     # Where tier L runs, standard input opens as no terminal: without
     # the check first, this would be NoTerminal.
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     supervisor.prepare()
     supervisor.interrupts.handle(signal.SIGTERM)
     with pytest.raises(Interrupted):
-        Host(supervisor).answer("it", "go on? ")
+        Host(oneoff.check, supervisor).answer("it", "go on? ")
 
 
 class HostOs:
@@ -419,7 +419,7 @@ def answered(monkeypatch, typed=(), writes=(), newline=None, **settings):
     refusal's type), the keyboard and the lines recorded."""
     signals = list(settings.pop("signals_at", ()))  # a parameter's own list
     keyboard = Keyboard(typed=list(typed), signals_at=signals, **settings)
-    supervisor = Supervisor(keyboard, None)
+    supervisor = Supervisor(keyboard, None, held=())
     supervisor.prepare()
     tries = list(writes)
 
@@ -436,7 +436,9 @@ def answered(monkeypatch, typed=(), writes=(), newline=None, **settings):
     monkeypatch.setattr(real, "os", HostOs(write=write, close=close))
     recorded = []
     try:
-        got = Host(supervisor).answer("the confirmation", "go on? ", 5, recorded.append)
+        got = Host(oneoff.check, supervisor).answer(
+            "the confirmation", "go on? ", 5, recorded.append
+        )
     except (BadAnswer, Unanswered, Interrupted, NoTerminal) as refusal:
         got = NoTerminal if isinstance(refusal, NoTerminal) else type(refusal)
     return got, keyboard, recorded
@@ -521,14 +523,14 @@ def test_a_signal_in_the_wait_to_show_the_question_ends_no_line(monkeypatch):
 
 def test_a_question_never_shown_leaves_no_line_to_end(monkeypatch):
     keyboard = Keyboard(not_ready=NoTerminal("run it in the foreground"))
-    supervisor = Supervisor(keyboard, None)
+    supervisor = Supervisor(keyboard, None, held=())
     supervisor.prepare()
     written = []
     seen = HostOs(write=lambda *given: written.append(given), close=lambda fd: None)
     monkeypatch.setattr(real, "terminal_input", lambda what: 7)
     monkeypatch.setattr(real, "os", seen)
     with pytest.raises(NoTerminal, match="run it in the foreground"):
-        Host(supervisor).answer("the confirmation", "go on? ")
+        Host(oneoff.check, supervisor).answer("the confirmation", "go on? ")
     assert written == []
 
 
@@ -586,7 +588,7 @@ def test_one_show_is_one_write_taken_not_taken_cut_short_or_refused(
     "text", ["", "go\non? ", "go on?\x1b[2J", "\x7f", "é" * 513, "y" * 1025]
 )
 def test_a_question_is_one_printable_line_of_at_most_1024_bytes(text):
-    for host in (Host(Supervisor(Fake(), None)), FakeHost()):
+    for host in (Host(oneoff.check, Supervisor(Fake(), None, held=())), FakeHost()):
         host.answers = ["yes"]
         with pytest.raises(ValueError, match="^it: a question is one printable line"):
             host.answer("it", text)

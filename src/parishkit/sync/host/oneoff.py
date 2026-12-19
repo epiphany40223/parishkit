@@ -163,16 +163,17 @@ def check(call):
     ``run`` or ``create`` must start with ``REQUIRED``'s flags, in order;
     the options after them are read by arity (``options``), and none may
     be one of ``GUARDED``. A call run through a held descriptor must be
-    of one of ``supervise.HELD_PROGRAMS``, as ``Call`` holds it to.
+    of one of Sync's held programs (``paths.LAYOUT.held_programs``), as
+    the supervisor Sync's tools build holds it to too.
     """
     # A call run through a held descriptor runs that file, so its argv[0]
-    # cannot say whether it is Podman: only a program Call allows to be
-    # run that way (none of them Podman) may be, should a call get past
-    # Call's own guard.
-    if call.program_fd is not None and call.argv[0] not in supervise.HELD_PROGRAMS:
+    # cannot say whether it is Podman: only a program the supervisor allows
+    # to be run that way (none of them Podman) may be, should a call get
+    # past the supervisor's own guard.
+    held = paths.LAYOUT.held_programs
+    if call.program_fd is not None and call.argv[0] not in held:
         raise Unsafe(
-            f"{call.what}: only {', '.join(supervise.HELD_PROGRAMS)} may run "
-            "through a held descriptor"
+            f"{call.what}: only {', '.join(held)} may run through a held descriptor"
         )
     argv = program(call)
     if posixpath.basename(argv[0]) != "podman":

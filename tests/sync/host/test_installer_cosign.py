@@ -362,7 +362,7 @@ def test_an_interrupt_leaves_cosign_as_it_was_and_names_what_was_done(when):
         replace_with("another hash")(host)
     else:
         unplant(host, LIB)
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     interrupting(host, supervisor, when)
     out = ended(host, supervisor=supervisor, status=143)
     stopped = "Stopped by signal 15; cleaning up. "
