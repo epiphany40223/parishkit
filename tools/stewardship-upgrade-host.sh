@@ -14,9 +14,9 @@
 #   is production; `local BUILD` selects local mode, BUILD being the packed
 #   checkout in the VM (for deploy/stewardship/Dockerfile.faketime).
 #
-# Production mode must stay byte-identical: a run with eight arguments and
-# without the updater's run ID (below) behaves and prints exactly as the
-# heredoc it was extracted from. Local mode differs in exactly these ways
+# Production mode must stay byte-identical: a good run with eight arguments
+# and without the updater's run ID (below) behaves and prints exactly as the
+# heredoc it was extracted from; one that fails says more (#3492). Local mode differs in exactly these ways
 # (local-environment specification, "Operator script"):
 #   - it refuses unless ROOT carries the local marker and YAML says
 #     `profile: local`, so it can never run on another deployment;
@@ -94,7 +94,6 @@
 #   - writes its progress to that file, each line on disk before the step it
 #     announces (`announce`);
 #   - pulls nothing, and refuses an image that is not on the host;
-#   - refuses when Docker does not say what runs;
 #   - asks for the public address at the local proxy, not through DNS;
 #   - neither stops nor starts the scheduler, which the updater stopped;
 #   - starts no background service before web is healthy, and stops a web
@@ -201,74 +200,102 @@ stop_unseen_web() {
     compose_quiet "$stop_limit" "stopping web, not seen healthy" stop web ||
         echo "    that failed: if web runs, the site may show errors, not the maintenance page." >&2
 }
+told=()
+tell() {
+    # tell LINE: print a line of the clean-up, which `finish` then looks for
+    # in the log.
+    echo "$1"
+    told+=("$1")
+}
+start_again() {
+    # start_again WHAT SERVICE...: the clean-up starts again what the run
+    # stopped, and says last how that ended and what is left to do.
+    local what=$1 service running down="" site="The site is down."
+    shift
+    if compose_quiet "$up_limit" "$what" up --detach --wait --wait-timeout "$wait_timeout" "$@"; then
+        tell "==> Started again, on the release they ran before: $*."
+        return 0
+    fi
+    undo_failed=1
+    if running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running); then
+        for service in "$@"; do grep -qxF "$service" <<<"$running" || down+=" $service"; done
+        : "${down:= none, but not all of them are healthy}"
+        ! grep -qxF web <<<"$running" || site="Web runs."
+    else
+        down=" not known" site="Nor is it known whether web runs: Docker does not answer."
+    fi
+    tell "==> NOT everything started again. Still stopped:$down. $site Once \`docker ps\` answers: ${dc[*]} up --detach --wait $*"
+}
 finish() {
     rc=$?
-    # Under the updater nobody is there to repeat a clean-up cut short, so a
-    # first signal during it is caught and does nothing (PS-R-016), and a
-    # line that cannot be printed, its reader gone with that signal, does not
-    # end it.
-    [ "$under_update" = 0 ] || { trap : HUP INT TERM PIPE; set +e; }
+    # Nothing cuts this clean-up short, which would leave services stopped: a
+    # first signal during it is caught and only noted (PS-R-016), and a line
+    # that cannot be printed, its reader gone with that signal, does not end
+    # it.
+    trap 'echo "    a signal came during the clean-up, which goes on" >>"$log"' HUP INT TERM
+    trap : PIPE
+    set +e
     # Output back to the log first: bash runs a trap, and an exit, inside
     # the call it interrupted with that call's redirections in place, so
     # after a signal during `oneoff ... >/dev/null` these lines would
     # otherwise be lost. Through the tee (fd 3, its copy of the tee pipe)
     # while it runs; once a dropped ssh session has ended it (SIGPIPE),
     # straight to the file, so the restarts below, whose signals are no
-    # longer ignored, do not die writing to its pipe. fd 3 goes to the file
-    # too then: `limited` records a restart's expired limit there (PS-R-014).
+    # longer ignored, do not die writing to its pipe. fd 3 is the file from
+    # here on, since the tee may still die: `limited` records a restart's
+    # expired limit there (PS-R-014).
     if [ "${output_gone-0}" = 0 ] && kill -0 "$tee_pid" 2>/dev/null; then
         exec >&3 2>&3 || true
     else
-        exec >>"$log" 2>&1 3>&1 || true
+        exec >>"$log" 2>&1 || true
     fi
+    exec 3>>"$log"
     if [ "$rc" -ne 0 ]; then
         case "$phase" in
-            prepare) echo "==> Failed before anything stopped; nothing changed." ;;
+            prepare) tell "==> Failed before anything stopped; nothing changed." ;;
             background | stopped) if [ "$resumed" = 1 ]; then
                 # Web was already down when this run began (below): the
                 # database may be in a state the services refuse, so nothing
                 # is started and the maintenance page stays up.
-                echo "==> Failed before the retarget, with web already stopped when this run began:"
-                echo "    nothing is started; caddy serves the maintenance page. Re-run with the same"
-                echo "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
-                echo "    the users upgrade), or roll back ($roll_back)."
+                tell "==> Failed before the retarget, with web already stopped when this run began:"
+                tell "    nothing is started; caddy serves the maintenance page. Re-run with the same"
+                tell "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
+                tell "    the users upgrade), or roll back ($roll_back)."
             elif [ "$phase" = background ]; then
-                echo "==> Failed before web stopped; restarting the background services."
+                tell "==> Failed before web stopped; restarting the background services."
                 restart_background
             else
                 # Nothing was retargeted, so the current release's documents
                 # are intact: start every online service of the file again,
                 # including any that restarted meanwhile and was stopped too.
-                echo "==> Failed with web stopped but nothing retargeted; starting everything again."
-                compose_quiet "$up_limit" "starting every online service again" \
-                    up --detach --wait --wait-timeout "$wait_timeout" "${wanted[@]}" || undo_failed=1
+                tell "==> Failed with web stopped but nothing retargeted; starting everything again."
+                start_again "starting every online service again" "${wanted[@]}"
             fi ;;
             online)
-                echo "==> Failed after web started healthy: $image is serving."
+                tell "==> Failed after web started healthy: $image is serving."
                 if [ "$mode" = rollback ]; then
-                    echo "    Fix forward with a corrected release (runbook, Rollback)."
+                    tell "    Fix forward with a corrected release (runbook, Rollback)."
                 else
-                    echo "    Fix forward or roll back (runbook, Rollback)."
+                    tell "    Fix forward or roll back (runbook, Rollback)."
                 fi ;;
             offline)
                 stop_unseen_web
-                echo "==> Failed with web stopped: caddy serves the maintenance page."
+                tell "==> Failed with web stopped: caddy serves the maintenance page."
                 if [ "$mode" = rollback ]; then
-                    echo "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
-                    echo "    refused, see the runbook's Rollback section (a field the newer release added)."
+                    tell "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
+                    tell "    refused, see the runbook's Rollback section (a field the newer release added)."
                 else
-                    echo "    Re-run with the same digest, or roll back ($roll_back)."
+                    tell "    Re-run with the same digest, or roll back ($roll_back)."
                 fi ;;
         esac
     fi
     report_outcome "$rc"
     # Only now: the restarts above write their output there.
     rm -rf "$work"
-    # Let tee flush the last lines before ssh exits (fd 3 is its copy of
-    # stderr, which `oneoff` writes to). Closing these lets it end, except
-    # after an exit inside a redirected call: bash then still holds the
-    # copy of the pipe it keeps to restore when that call returns, so the
-    # tee ends only once this shell has. It is given at most 5 s, and
+    # Let tee flush the last lines before ssh exits. Closing these lets it
+    # end, except after an exit inside a redirected call: bash then still
+    # holds the copy of the pipe it keeps to restore when that call returns,
+    # so the tee ends only once this shell has. It is given at most 5 s, and
     # waited for only once it has ended (a wait would never return). Its
     # number came straight from $!, and kill -0 sends no signal.
     exec >&- 2>&- 3>&-
@@ -279,6 +306,11 @@ finish() {
         tries=$((tries + 1))
     done
     wait "$tee_pid" 2>/dev/null || true
+    # A dropped session's tee dies before it writes a line to the file. `cat`,
+    # since after a failed write bash's own echo may print the line twice.
+    for line in ${told[@]+"${told[@]}"}; do
+        grep -qxF -- "$line" "$log" || cat <<<"$line" >>"$log"
+    done
     exit "$rc"
 }
 trap finish EXIT
@@ -440,6 +472,11 @@ limited() {
         rc=0
         wait "$!" || rc=$?
     done
+    if [ "$rc" -gt 128 ]; then
+        # A signal's, if it came as the call ended: the shell kept the call's.
+        rc=0
+        wait "$!" || rc=$?
+    fi
     [ "$nested" = 1 ] || job=""
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
@@ -447,6 +484,22 @@ limited() {
         [ -z "${oneoff_name-}" ] || stop_oneoff "time limit" >&3
     fi
     return "$rc"
+}
+# The one-off container that runs, by name; empty when none does.
+oneoff_name=""
+stop_oneoff() {
+    # stop_oneoff WHY: kill and remove the running one-off container, if
+    # there is one, saying so. Its `docker compose run` client ends with it;
+    # a signal's trap then stops the client too (stop_job).
+    local name=$oneoff_name
+    [ -n "$name" ] || return 0
+    oneoff_name=""
+    limited "$query_limit" "killing the one-off container $name" docker kill "$name" >/dev/null 2>&1 || true
+    if limited "$query_limit" "removing the one-off container $name" docker rm --force "$name" >/dev/null 2>&1; then
+        echo "    one-off container $name killed and removed ($1)"
+    else
+        echo "    one-off container $name was already gone, or could not be removed ($1): look with \`docker ps\` before a repeat"
+    fi
 }
 # A signal (Ctrl-C or kill on the host; SIGPIPE once a dropped ssh session
 # has taken tee's output away) ends the run like a failure, but first kills
@@ -574,25 +627,9 @@ compose_quiet() {
 # Each one-off container `oneoff` starts is named after this run and its
 # step, so a kill can reach the container itself by name.
 oneoff_prefix="$project-$mode-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-oneoff_name=""
-stop_oneoff() {
-    # stop_oneoff WHY: kill and remove the running one-off container, if
-    # there is one, saying so. Its `docker compose run` client ends with it;
-    # a signal's trap then stops the client too (stop_job).
-    local name=$oneoff_name
-    [ -n "$name" ] || return 0
-    oneoff_name=""
-    limited "$query_limit" "killing the one-off container $name" docker kill "$name" >/dev/null 2>&1 || true
-    if limited "$query_limit" "removing the one-off container $name" docker rm --force "$name" >/dev/null 2>&1; then
-        echo "    one-off container $name killed and removed ($1)"
-    else
-        echo "    one-off container $name was already gone ($1)"
-    fi
-}
 start_progress() {
     # Under the updater, before anything is read or asked: make the progress
-    # file, new and 0600. The updater keeps its directory for itself. Called
-    # once stop_oneoff exists, which a signal's trap calls.
+    # file, new and 0600. The updater keeps its directory for itself.
     [ "$under_update" = 1 ] || return 0
     local file=${PARISHKIT_UPDATE_PROGRESS_FILE-} why=""
     if [ -z "$PARISHKIT_UPDATE_RUN_ID" ]; then
@@ -1405,12 +1442,12 @@ if [ "$profile" = local ]; then image_id=${image##*:}; else image_id=${image##*s
 not_ours='postgres|valkey'
 [ "$under_update" = 0 ] || not_ours+='|scheduler'
 unanswered() {
-    # unanswered WHAT: Docker did not answer a question asked before anything
-    # stops. Run by hand, the run goes on as if the answer were empty. Under
-    # the updater, where nobody sees that, it is a refusal (status 1).
-    [ "$under_update" = 1 ] || return 0
-    echo "Docker did not say $1; refusing." >&2
-    return 1
+    # unanswered WHAT: Docker did not answer what the run must know before it
+    # stops a service, or before the retarget. A refusal, never "nothing
+    # runs": a later failure would then start nothing again, a fallback be
+    # undone unseen, or an old service run on through a migration.
+    echo "Docker did not say $1; refusing. Repeat the $mode once \`docker ps\` answers." >&2
+    exit 1
 }
 # The current file's online services: what the stopped-phase trap starts
 # again. Step 6 re-reads the list from the re-rendered file, since the
@@ -1426,8 +1463,8 @@ wanted=($(limited "$query_limit" "listing the Compose file's services" "${dc[@]}
 # starts a service before its own step 6: a failure before the retarget
 # leaves the maintenance page up rather than starting services into a state
 # they refuse (or restarting what was down for another reason).
-running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running ||
-    unanswered "which services run")
+running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
+    unanswered "which services run"
 grep -qxF web <<<"$running" || resumed=1
 [ "$resumed" = 0 ] || announce resumed=yes
 if [ "$under_update" = 1 ] && grep -qxF scheduler <<<"$running"; then
@@ -1436,6 +1473,36 @@ if [ "$under_update" = 1 ] && grep -qxF scheduler <<<"$running"; then
 fi
 [ "$resumed" = 0 ] ||
     echo "    web is not running: repeating a run that left the maintenance page up; a failure before the retarget starts nothing"
+# Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
+# consumer) would be lost when the services are recreated below; the
+# runbook says to repeat them by hand, so refuse and let the operator
+# decide rather than silently undo one. The v1.33.0 bulk send quick-stop
+# (PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND) is not such a fallback any more:
+# since #2520 the bulk Family send is the only path and no release from
+# here on can honour the variable, so a set value is only reported. An
+# empty value (what a v1.33.0 render with the switch on passes) is ignored.
+# A stopped container counts too, since its service is started again below;
+# a one-off does not, and a service that never had a container has none.
+# Asked before the full stop below, which removes the containers.
+for role in mail-dispatch worker scheduler; do
+    ids=$(limited "$query_limit" "finding the $role container" docker ps --all --quiet \
+        --filter "label=com.docker.compose.project=$project" \
+        --filter "label=com.docker.compose.service=$role" \
+        --filter "label=com.docker.compose.oneoff=False") ||
+        unanswered "whether $role has a container"
+    [ -n "$ids" ] || continue
+    # shellcheck disable=SC2086 # one container id per word
+    container_env=$(limited "$query_limit" "inspecting the $role container" \
+        docker inspect --format '{{join .Config.Env "\n"}}' $ids) ||
+        unanswered "how $role's container runs"
+    if grep -E '^PARISHKIT_STEWARDSHIP_(FAMILY_MAIL_TRANSPORT|MAIL_CONSUMERS)=.' <<<"$container_env"; then
+        echo "$role has a container, running or stopped, with a runtime fallback (above); $mode by hand per the runbook." >&2
+        exit 1
+    fi
+    quickstop=$(grep -m1 '^PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=.' <<<"$container_env" || true)
+    [ -z "$quickstop" ] ||
+        echo "    $role ran with $quickstop; this release has no such switch and always sends in bulk"
+done
 if [ "$resumed" = 1 ]; then
     # A run whose full stop (after step 3, below) failed partway left
     # postgres stopped or removed, or on networks the current file does not
@@ -1473,35 +1540,6 @@ fi
 
 database=$(jq -er '.deployment.postgres.name' "$services/web.yaml")
 origin=$(jq -er '.deployment.public_origin' "$services/web.yaml")
-
-# Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
-# consumer) would be lost when the services are recreated below; the
-# runbook says to repeat them by hand, so refuse and let the operator
-# decide rather than silently undo one. The v1.33.0 bulk send quick-stop
-# (PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND) is not such a fallback any more:
-# since #2520 the bulk Family send is the only path and no release from
-# here on can honour the variable, so a set value is only reported. An
-# empty value (what a v1.33.0 render with the switch on passes) is ignored.
-# Under the updater stopped containers count too: it has stopped the scheduler.
-every_state=()
-[ "$under_update" = 0 ] || every_state=(--all)
-for role in mail-dispatch worker scheduler; do
-    id=$(limited "$query_limit" "finding the $role container" \
-        "${dc[@]}" ps -q ${every_state[@]+"${every_state[@]}"} "$role" 2>/dev/null ||
-        unanswered "whether $role has a container")
-    [ -n "$id" ] || continue
-    # A container gone between ps and inspect has no fallback to keep.
-    container_env=$(limited "$query_limit" "inspecting the $role container" \
-        docker inspect --format '{{join .Config.Env "\n"}}' "$id") ||
-        { unanswered "how $role's container ($id) runs" || exit 1; container_env=; }
-    if grep -E '^PARISHKIT_STEWARDSHIP_(FAMILY_MAIL_TRANSPORT|MAIL_CONSUMERS)=.' <<<"$container_env"; then
-        echo "$role runs with a runtime fallback (above); $mode by hand per the runbook." >&2
-        exit 1
-    fi
-    quickstop=$(grep -m1 '^PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=.' <<<"$container_env" || true)
-    [ -z "$quickstop" ] ||
-        echo "    $role ran with $quickstop; this release has no such switch and always sends in bulk"
-done
 
 [ -r "$services/worker.yaml" ] || { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
 switches=()
@@ -2376,16 +2414,16 @@ if has_command "$new_commands" uploader-password-check; then
 fi
 
 step "1. Stopping the background services (web keeps serving)"
-background=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running |
-    grep -vxE "web|caddy|$not_ours" || true)
+running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
+    unanswered "which services run"
+background=$(grep -vxE "web|caddy|$not_ours" <<<"$running" || true)
 restart_background() {
     # Abandon the run before anything was retargeted: bring the services
     # that were stopped back, unless web was already down when the run
     # began (a repeated run; see `resumed`), when nothing is started.
     [ "$resumed" = 0 ] || return 0
     # shellcheck disable=SC2086
-    [ -z "$background" ] || compose_quiet "$up_limit" "restarting the background services" \
-        up --detach --wait --wait-timeout "$wait_timeout" $background || undo_failed=1
+    [ -z "$background" ] || start_again "restarting the background services" $background
 }
 announce phase=background
 phase=background
@@ -2510,8 +2548,9 @@ announce phase=stopped
 stopped_at=$(date -u +%s)
 phase=stopped
 compose_quiet "$stop_limit" "stopping web" stop web
-still=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running |
-    grep -vxE 'caddy|postgres|valkey' || true)
+running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
+    unanswered "which services run"
+still=$(grep -vxE 'caddy|postgres|valkey' <<<"$running" || true)
 if [ -n "$still" ]; then
     echo "Online services restarted meanwhile ($still); stopping them too."
     # shellcheck disable=SC2086
