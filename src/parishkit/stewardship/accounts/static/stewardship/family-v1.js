@@ -165,13 +165,16 @@
     return box;
   }
   // Why a Submit was not saved and the page shows the current form (#3371):
-  // it needs an answer this page did not ask for, or the form was replaced.
+  // it needs an answer this page did not ask for, or the page cannot be put
+  // onto the current form. That is mostly a website update, but also a form
+  // already ended (sent again after a lost reply), so RELOADED names no
+  // cause. A form opened again in another tab is no reason (2026-12-19).
   const CHANGED = "Your response was not submitted. The parish's records changed while this " +
     "form was open, so it now shows the current information and your changes were not kept. " +
     "Please check your answers and submit again.";
-  const RELOADED = "Your response was not submitted. This form was opened again in another tab " +
-    "or window, or this website was updated, so it now shows the current information and your " +
-    "changes were not kept. Please check your answers and submit again.";
+  const RELOADED = "Your response was not submitted. This form is out of date, so it now " +
+    "shows the current information and your changes were not kept. " +
+    "Please check your answers and submit again.";
   // A proposed Member's page and Review panel (#3089).
   const NEW_MEMBER = "New household member — the parish office will add this person after checking.";
   // The one word for a value nobody has given (#3090), and what stands in its
@@ -3492,9 +3495,11 @@
         } else if (result.error === "review_required" || result.error === "reload_required") {
           // Nothing was saved (#3371). review_required carries the current
           // form: this one had changed while open, and the current one needs
-          // an answer this one did not ask for. reload_required means this tab's
-          // form was replaced (opened again in another tab of this session)
-          // or a deploy changed the form; the tab fetches the current form.
+          // an answer this one did not ask for. reload_required means this
+          // page cannot be put onto the current form: mostly a deploy changed
+          // the form, or this form had already ended (a form opened again in
+          // another tab stays open and is accepted, #3371); the tab fetches
+          // the current form.
           // Either way the page shows the current form and says why, in one
           // sentence; the Family's unsent changes are lost. A failed fetch
           // is not an uncertain Submit, so it must not reach the catch below.

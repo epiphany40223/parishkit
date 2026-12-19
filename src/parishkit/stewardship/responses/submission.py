@@ -113,6 +113,18 @@ def _asked_members(payload):
         return frozenset()
 
 
+def _refused(request, service, unseen):
+    """Nothing is saved: the current form for the page, in place of ``unseen``.
+
+    ``unseen`` is the form a stale Submit was put onto, which nobody saw. It
+    ends as replaced, as the page's own form already has; another tab's form
+    in the session stays open (``issue_baseline``).
+    """
+    current = issue_baseline(request, service)
+    end_baseline(unseen.baseline, state="replaced")
+    return SubmissionResult(refreshed=current)
+
+
 def submit_family(request, service, *, baseline_id, payload, card_answers=None):
     """Check current admission/relevant versions, then commit all final effects.
 
@@ -183,7 +195,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             validated, household, stale = validate(refreshed.baseline.pk, payload)
             if stale:
                 # Not expected: the fresh form is current. Refuse, not loop.
-                return SubmissionResult(refreshed=issue_baseline(request, service))
+                return _refused(request, service, refreshed)
         census = "census" in validated.current.modules
 
         def complete(payload, held=frozenset()):
@@ -234,7 +246,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             # Something the page never had needs an answer (a Member new in
             # ParishSoft without a last name, a question that Testing turned
             # on): nothing is saved, and the page shows the current form (#3371).
-            return SubmissionResult(refreshed=issue_baseline(request, service))
+            return _refused(request, service, refreshed)
         mode = "test" if session.mode == "testing" else "live"
         sequence = (
             Submission.objects.filter(campaign=campaign, mode=mode).aggregate(

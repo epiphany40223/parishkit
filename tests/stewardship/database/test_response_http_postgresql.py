@@ -487,37 +487,36 @@ def test_multiple_source_addresses_submit_unchanged_and_revisit(live_response_se
     assert answers_for(load_form(harness)) == answers
 
 
-def test_second_tab_form_load_needs_a_fresh_form(response_service):
-    """#315 M2: a replaced baseline is a definite refusal the tab recovers from.
+def test_an_older_tabs_submit_is_accepted(response_service):
+    """#3371 (Administrator, 2026-12-19): two tabs are two devices.
 
-    Loading the form again in the same session (a second tab) replaces the
-    first tab's baseline, so its Submit is refused with ``reload_required``.
-    Nothing is saved; the first tab loads a fresh form, which takes the same
-    answers, made again (#3371).
+    Loading the form again in the same session (a second tab) leaves the first
+    tab's form open, so its Submit is accepted, not refused with
+    ``reload_required`` as before (#315 M2). The accepted Submit ends the
+    session, as every one does, and with it the second tab's form: a Submit
+    from that tab then finds the session ended.
     """
     harness = response_service
     first = load_form(harness)
     answers = answers_for(first)
     answers["members"]["3"]["first_name"] = "First tab edit"
     second = load_form(harness)
-    assert FamilyFormBaseline.objects.get(pk=first["baseline"]).state == "replaced"
+    assert first["baseline"] != second["baseline"]
+    assert FamilyFormBaseline.objects.get(pk=first["baseline"]).state == "open"
     response = post(
         harness.client,
         "/family/submit",
         {"baseline": first["baseline"], "answers": answers},
     )
-    assert response.status_code == 409
-    assert response.json() == {"error": "reload_required"}
-    assert not Submission.objects.exists()
-    fresh = load_form(harness)
-    assert fresh["baseline"] not in {first["baseline"], second["baseline"]}
+    assert response.status_code == 200, response.content
+    stored = Submission.objects.get()
+    assert str(stored.baseline_id) == first["baseline"]
+    assert stored.answers["members"]["3"]["first_name"] == "First tab edit"
+    assert FamilyFormBaseline.objects.get(pk=second["baseline"]).state == "cancelled"
     response = post(
         harness.client,
         "/family/submit",
-        {"baseline": fresh["baseline"], "answers": answers},
+        {"baseline": second["baseline"], "answers": answers_for(second)},
     )
-    assert response.status_code == 200, response.content
-    assert (
-        Submission.objects.get().answers["members"]["3"]["first_name"]
-        == "First tab edit"
-    )
+    assert response.status_code == 403
+    assert Submission.objects.count() == 1

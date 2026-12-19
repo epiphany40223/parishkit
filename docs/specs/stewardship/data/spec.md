@@ -2888,14 +2888,16 @@ and where that differs from ParishSoft, Staff see both as a change To review.
 
 The result is then validated completely against the fresh baseline, as any
 Submit is. A value the Family entered that is not valid is marked at its field,
-and the page's form stays open. Two Submits at the same moment are taken one
-after the other: both are accepted, and the one committed last counts.
+and the page's form stays open. Two Submits at the same moment from two
+devices are taken one after the other: both are accepted, and the one committed
+last counts. From two tabs of one browser the second finds the session ended
+(below).
 
 A Submit is refused, saving nothing, only when:
 
-- its baseline is missing, expired, replaced or for another session, or a
-  release changed the form's schema, projection version or definition
-  (`reload_required`, below), or the session or campaign has ended;
+- a release changed the form's schema, projection version or definition, or
+  its baseline is missing, ended or for another session (`reload_required`,
+  below), or the session or campaign has ended;
 - the current form needs an answer the page did not ask for and nobody has
   (`review_required`, with the current form): a Member new in ParishSoft has no
   first name, last name or gender, or Testing turned on the pledge or took away
@@ -2903,10 +2905,40 @@ A Submit is refused, saving nothing, only when:
 
 On a refusal the page shows the current form and says why; the Family's unsent
 changes are lost. No server draft or browser-persistent storage holds them.
-Loading the form again in the same session replaces the session's earlier open
-baseline, and a deploy that changes the form schema or projection version
-invalidates it. After such a refusal the tab fetches a fresh authorized form
+A deploy that changes the form schema or projection version invalidates an
+open baseline; after such a refusal the tab fetches a fresh authorized form
 itself.
+
+Two devices follow "last Submit wins". Two tabs of one browser share one
+sign-in, so they follow it only until a Submit is accepted (Administrator,
+2026-12-19; an accepted Submit still signs the browser out):
+
+- Loading the form again in the same session (a refresh, or a duplicated tab)
+  issues a new baseline and leaves the session's earlier ones open, each with
+  its own pin. A Submit from either tab, the older one too, is taken as
+  another device's would be: out of date only if something changed meanwhile,
+  and then put onto the current form as above. Only a stale Submit replaces a
+  baseline: its own, by the one it is put onto. A refused Submit leaves the
+  other tabs' forms open.
+- An accepted Submit ends the session
+  ([Review and submission](../parishioner-portal/spec.md#review-and-submission))
+  and cancels every baseline still open in it. The browser is then signed out:
+  the other tab's unsent changes are not saved, and its next request (its
+  Submit, or the presence check it sends about every 30 seconds while shown)
+  finds the session ended and shows the ended screen. Signing in again shows
+  the stored answers. So in one browser the first accepted Submit counts, not
+  the last.
+- Opening the form again from the invitation link or with the Family code in
+  the same browser is a new sign-in: it revokes the browser's session and
+  replaces its token, so the tab already open is signed out at once, before
+  anything is submitted, and shows the ended screen at its next request.
+
+So a session can hold several open baselines and pins: one for each load or
+refresh of the form, and an out-of-date one a release refused. There is no cap
+for each session; the session bounds them. A Submit or sign-out cancels them
+all, the session ends after an hour idle or four hours at most, and the hourly
+session purge cancels the open baselines of an ended session and releases
+their pins.
 
 A form whose definition has changed under it is out of date in the same way,
 even when the release did not raise the projection version
@@ -2918,9 +2950,11 @@ configuration, so a release that only upgrades that library changes it. Submit
 rebuilds the form's inputs from its own retained snapshot and configuration and
 compares both stored digests. The projection digest includes the definition
 digest, so a real change of definition moves both: Submit answers 409
-`reload_required`, stores nothing, and leaves the baseline open until the fresh
-form replaces it. Retained inputs the new release can no longer read are out of
-date too.
+`reload_required`, stores nothing, and leaves the baseline open until the
+session ends. Retained inputs the new release can no longer read are out of
+date too. These are the refusals a release still needs: the old form can no
+longer be drawn as it was drawn, so its Submit cannot be put onto the current
+form by the rule above.
 
 A release that reads or compares values differently under an unchanged
 definition must still raise a version: the comparison version, which is part of

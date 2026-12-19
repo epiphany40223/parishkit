@@ -49,18 +49,22 @@ def test_issued_baseline_is_answer_free_and_exactly_pinned(response_service):
     )
 
 
-def test_refresh_replaces_metadata_and_pin_not_answers(response_service):
+def test_a_second_tab_keeps_the_first_tabs_form_open(response_service):
+    """Loading the form again in the session (a refresh, or another tab) issues
+    a new baseline and leaves the earlier one open with its own pin, so the
+    earlier tab's Submit is taken as another device's would be (#3371,
+    Administrator 2026-12-19). Neither holds answers."""
     first = issue(response_service).baseline
     second = issue(response_service).baseline
     first.refresh_from_db()
-    assert first.state == "replaced" and first.ended_at is not None
+    assert first.state == "open" and first.ended_at is None
     assert second.state == "open" and second.pk != first.pk
     assert first.projection_digest == second.projection_digest
     assert set(
         SourceSnapshotPin.objects.filter(parent_kind="form_baseline").values_list(
             "parent_id", flat=True
         )
-    ) == {second.pk}
+    ) == {first.pk, second.pk}
 
 
 def test_different_session_gets_its_own_baseline(response_service):
@@ -216,6 +220,8 @@ def test_real_web_grants_issue_replace_and_cancel_baseline(response_service):
         first = issue(response_service).baseline
         second = issue(response_service).baseline
         with work_transaction():
+            # A stale Submit's form is replaced by the one it is put onto.
+            assert end_baseline(first, state="replaced")
             assert end_baseline(second, state="cancelled")
         first.refresh_from_db()
         assert first.state == "replaced"

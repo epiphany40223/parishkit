@@ -1438,21 +1438,25 @@ ParishSoft changed a value it shows) is accepted, and the last page submitted
 wins: its answers count as a whole, and the parish's records keep a newer value
 where the page left them alone
 ([last Submit wins](../data/spec.md#last-submit-wins), #3371). The Family is
-never asked to choose between its answer and a changed record.
+never asked to choose between its answer and a changed record. A form opened
+again in another tab of the same browser is no reason to refuse it either, but
+the tabs share one sign-in, so an accepted Submit in one signs the other out;
+the data spec says [what two tabs do](../data/spec.md#last-submit-wins).
 
 A Submit is refused, saving nothing, only in the cases the
 [data spec](../data/spec.md#last-submit-wins) lists. The page then shows the
 current form from its first step, with the current values and a warning at the
 top; the Family's unsent changes are lost (the rule is that a page load, refresh
-included, shows the server's current values). When the form was replaced
-(`reload_required`) the warning is "Your response was not submitted. This form
-was opened again in another tab or window, or this website was updated, so it now
-shows the current information and your changes were not kept. Please check your
-answers and submit again." When the current form needs an answer this page did
-not ask for (`review_required`) it is "Your response was not submitted. The
-parish's records changed while this form was open, so it now shows the current
-information and your changes were not kept. Please check your answers and submit
-again."
+included, shows the server's current values). When the page cannot be put
+onto the current form (`reload_required`: mostly a website update that changed
+the form, but also a form already ended or gone, such as one sent again after
+a lost reply) the warning is "Your response was not submitted. This form is
+out of date, so it now shows the current information and your changes were not
+kept. Please check your answers and submit again." When the current form needs
+an answer this page did not ask for (`review_required`) it is "Your response
+was not submitted. The parish's records changed while this form was open, so
+it now shows the current information and your changes were not kept. Please
+check your answers and submit again."
 A definite refusal, such as a temporary server outage, says the answers were
 not submitted and remain in the tab; only a lost reply is reported as
 uncertain.

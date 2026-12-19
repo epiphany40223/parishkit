@@ -213,16 +213,13 @@ def issue_baseline(request, service, *, replacing=None, sent=None):
     ``replacing`` and ``sent`` issue the one a stale Submit is put onto (#3371).
     Nobody sees that form, so it takes the creation time of the one it replaces:
     the Timeline and the engagement row then show one opening, at its own time.
+    Only that one is replaced. Any other form open in this session (another tab
+    of the browser) stays open, so its Submit is taken as another device's would
+    be (Administrator, 2026-12-19); the session's Submit or end cancels them all.
     """
     with work_transaction():
         configuration, campaign, family, session = admitted_family(request, service)
         mode = "test" if session.mode == "testing" else "live"
-        owned = FamilyFormBaseline.objects.filter(
-            family=family,
-            family_session_id=session.pk,
-            mode=mode,
-            rehearsal_epoch_id=session.rehearsal_epoch_id,
-        )
         current = SourceCurrent.objects.select_for_update().get()
         if current.snapshot_id is None:
             raise FormInputsUnavailable("The Family form inputs are unavailable.")
@@ -271,8 +268,8 @@ def issue_baseline(request, service, *, replacing=None, sent=None):
             admit=_pin_admission,
             expires_at=baseline.expires_at,
         )
-        for previous in owned.filter(state="open").exclude(pk=baseline.pk):
-            end_baseline(previous, state="replaced")
+        if replacing is not None:
+            end_baseline(replacing.baseline, state="replaced")
         # "Form opened" for the response funnel (#477). Baselines are durable
         # themselves, but the engagement row gives reporting one place to read
         # and lets the backfill fill rows written before this hook existed; the

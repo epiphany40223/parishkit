@@ -198,12 +198,13 @@ def unseen(locator):
     return locator.evaluate("e => e.hidden || e.getBoundingClientRect().width <= 1")
 
 
-# The one sentence a refused Submit shows over the current form (#3371).
+# The one sentence a Submit refused with reload_required shows over the current
+# form (#3371): mostly a website update, but also a form already ended, so it
+# names no cause. A form opened again in another tab is no refusal.
 RELOADED = (
-    "Your response was not submitted. This form was opened again in another tab "
-    "or window, or this website was updated, so it now shows the current "
-    "information and your changes were not kept. Please check your answers and "
-    "submit again."
+    "Your response was not submitted. This form is out of date, so it now shows "
+    "the current information and your changes were not kept. Please check your "
+    "answers and submit again."
 )
 
 
@@ -903,30 +904,33 @@ def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(
     expect(page.get_by_text("check your last submission time")).to_be_hidden()
 
 
-def test_form_opened_in_second_tab_reloads_the_first_tab(page, component_origin):
-    """#315 M2, #3371: a replaced baseline fetches and shows the current form.
+def test_form_opened_in_second_tab_leaves_the_first_tab_to_submit(
+    page, component_origin
+):
+    """#3371 (Administrator, 2026-12-19): two tabs follow the rule of two devices.
 
     A small fake server models the real rule: each form load issues a new
-    baseline and replaces the session's earlier one, and Submit answers
-    ``reload_required`` for any baseline that is not the latest. The first
-    tab's unsent edit is lost, and one sentence says why.
+    baseline and leaves the session's earlier ones open, so Submit accepts any
+    baseline it issued (until a Submit ends the session). The first tab's Submit
+    sends its own baseline and its own edit, and is thanked; nothing is
+    reloaded, and no form is fetched again.
     """
     issued, submissions = [], []
 
     def load(route):
-        """Issue a fresh baseline, replacing every earlier one."""
+        """Issue a fresh baseline; the earlier ones stay open."""
         form = form_payload()
         issued.append(form["baseline"])
         route.fulfill(json={"form": form})
 
     def submit(route):
-        """Accept only the session's current baseline."""
+        """Accept any baseline this session was issued."""
         body = route.request.post_data_json
         submissions.append(body)
-        if body["baseline"] != issued[-1]:
-            route.fulfill(status=409, json={"error": "reload_required"})
-        else:
+        if body["baseline"] in issued:
             route.fulfill(json={"accepted": True})
+        else:
+            route.fulfill(status=409, json={"error": "reload_required"})
 
     context = page.context
     context.route("**/family/form", load)
@@ -946,21 +950,17 @@ def test_form_opened_in_second_tab_reloads_the_first_tab(page, component_origin)
     second.close()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_have_text(RELOADED)
-    assert len(issued) == 3
-    expect(show(page, page.get_by_label("First name (required)"))).to_have_value("Alex")
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
-    assert [body["baseline"] for body in submissions] == issued[::2]
-    assert submissions[-1]["answers"]["members"]["3"]["first_name"] == "Alex"
+    assert len(issued) == 2
+    assert [body["baseline"] for body in submissions] == issued[:1]
+    assert submissions[0]["answers"]["members"]["3"]["first_name"] == "My edit"
 
 
 def test_replaced_baseline_shows_the_changed_records(page, component_origin):
     """#3371: after reload_required the page shows the current records.
 
-    The records changed while this tab's baseline was replaced: the Family's
-    unsent edit is lost and every field shows the current value.
+    A website update changed the form, and the records changed too: the
+    Family's unsent edit is lost and every field shows the current value.
     """
     loads = []
 
