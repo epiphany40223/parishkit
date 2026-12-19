@@ -65,6 +65,7 @@ KNOWN_OVERRIDES = {
         "@media (max-width: 40rem) .stat-value-long",
         "@media (max-width: 40rem) .stat-value-longest",
         ".stat-value .toggletip",
+        # The export row's own spacing, which stays (#2804 step 6).
         ".export-actions",
         ".export-status",
         ".export-pane",
