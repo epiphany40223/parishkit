@@ -359,7 +359,15 @@ question with its own visible error line (the red outline and message under it)
 gets no second notice. Only a problem with no
 error line of its own, such as a page not yet gone through, gets a note
 beside the navigation buttons, which also describes the focused control for
-assistive technology.
+assistive technology. When more answers on the page need the Family than the
+focused one, a screen reader also hears how many ("2 more answers on this page
+need checking."), in a note that is not seen. On Next it says only that, since
+the focused question's own error is read with it; Enter on a card's answer that
+already has focus, where nothing else would be read, names the question too.
+The unseen note goes as soon as any answer changes, so it never says what is no
+longer true. There is no visible summary, a
+[recorded exception](../ui/spec.md#exceptions) to UI-R-015
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
@@ -381,9 +389,10 @@ viewed: otherwise it opens the first page not yet viewed and says so. It then
 checks every page and, if an answer is missing, opens that page and focuses the
 question, so the response cannot be completed until all steps are done.
 Because Review may change pages, its note always names the question and its
-page ("Please check “First name” on the “Alex Sample” page.") and describes the
-focused control; under the one-notice rule it is visible only when the question
-has no error line of its own, and otherwise is for screen readers only. Browser
+page ("Please check “First name” on the “Alex Sample” page."), then any count
+of more answers, and describes the focused control; under the one-notice rule
+it is visible only when the question has no error line of its own, and otherwise
+is for screen readers only. Browser
 Back/Forward move between pages. Every page shows the
 Family's name (for example "The Squyres Family") so the Family can confirm the
 right household is open, in one quiet context line with the step ("The

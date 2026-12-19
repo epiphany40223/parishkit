@@ -7,6 +7,8 @@ errors says how many are left. With text twice the size too, nothing moves
 when a message comes or goes and nothing runs off the page.
 """
 
+import re
+
 import pytest
 
 from .test_components import axe_violations
@@ -23,6 +25,7 @@ from .test_family_response import (
     prepare,
     review,
     show,
+    unseen,
     visit_every_page,
 )
 from .waits import painted
@@ -508,4 +511,45 @@ def test_an_i_has_a_44_px_target_of_its_own(page, component_origin, width):
     assert_targets(page, 1)
     show(page, page.locator("#family-email_opt_out"))
     assert_targets(page, 1)
+    assert errors == []
+
+
+def test_a_screen_reader_hears_how_many_answers_are_left(page, component_origin):
+    """Next stops on the first error; the note, unseen, counts the others. It
+    goes with the next edit, here or in another field, so it is never stale."""
+    errors = open_form(page, component_origin, form_payload())
+    option(page, "edit", "3").check()
+    right = {"first_name": "Alex", "last_name": "Sample", "email": "alex@example.org"}
+    for name, value in zip(right, ("", "", "wrong"), strict=True):
+        field(page, name).fill(value)
+    note = page.locator("[data-nav-error]")
+    counts = ["2 more answers on this page need checking."]
+    counts += ["1 more answer on this page needs checking."]
+    for (name, value), words in zip(list(right.items())[:2], counts, strict=True):
+        next_page(page)
+        control = field(page, name)
+        expect(control).to_be_focused()
+        expect(note).to_have_text(words)
+        assert unseen(note)
+        # The field's own error is read first, and only once.
+        label = {"first_name": "first name", "last_name": "last name"}[name]
+        expect(control).to_have_accessible_description(
+            re.compile(f"^Enter a {label}\\.(?!.*{label}).*{re.escape(words)}$", re.I)
+        )
+        control.fill(value)
+        expect(note).to_have_text("")
+        expect(control).not_to_have_accessible_description(re.compile("more answer"))
+    next_page(page)
+    expect(field(page, "email")).to_be_focused()
+    expect(note).to_have_text("")
+    # Another field fixed first: the count on the focused one goes as well.
+    field(page, "last_name").fill("")
+    field(page, "first_name").fill("")
+    next_page(page)
+    expect(note).to_have_text(counts[0])
+    field(page, "last_name").fill("Sample")
+    expect(note).to_have_text("")
+    expect(field(page, "first_name")).not_to_have_accessible_description(
+        re.compile("more answer")
+    )
     assert errors == []

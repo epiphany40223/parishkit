@@ -1276,8 +1276,7 @@
     facts.hidden = choice.hidden = choice.disabled = gated;
     node("legend", question + " (required)", choice);
     const radios = answerBoxes(choice, id + "-card", [["ok", words[0]], ["edit", words[1]]],
-      {required: "", "data-group-check": "", "aria-describedby": id + "-card-error"},
-      (value, label) => { navNote(""); choose(value, label); });
+      {required: "", "data-group-check": "", "aria-describedby": id + "-card-error"}, choose);
     radios.edit.setAttribute("aria-controls", id + "-details");
     // The status line keeps room for every wording this card can show
     // (invisible copies in one grid cell), so choosing moves nothing
@@ -2715,6 +2714,15 @@
     const text = shownText(legend || input.labels?.[0]);
     return text ? "“" + text.replace(/\s*\(.*\)$/, "") + "”" : "the highlighted question";
   }
+  function alsoToFix(page) {
+    // How many more answers on the page need the Family, after the one Next
+    // or Review stopped on, or "" (#3097). For screen readers: each field
+    // shows its own error. One card's two radio buttons are one answer.
+    const left = new Set([...page.querySelectorAll(":is(input, select, textarea):invalid")].map(
+      (input) => input.name || input.id)).size - 1;
+    return left < 1 ? "" : left === 1 ? " 1 more answer on this page needs checking." :
+      " " + left + " more answers on this page need checking.";
+  }
   function stopTarget(control) {
     // What Next or Review focuses for an invalid control: itself, or the
     // button that confirms the household answer waiting on it (#3051), its
@@ -2743,8 +2751,13 @@
       const target = reveal(stopTarget(invalid));
       // Next pressed (Enter) on the card answer it would focus: focus does not
       // move, so nothing would be read. The quiet note says it instead.
+      // Otherwise the question's own error is read as it takes focus, and the
+      // note adds only how many more are marked, which a screen reader would
+      // not know (#3097).
       const again = document.activeElement === target && Boolean(target.closest(".card-choice"));
-      navNote(inlineError(target) && !again ? "" : "Please check " + questionName(invalid) + ".", target, again);
+      const own = inlineError(target);
+      navNote(((own && !again ? "" : "Please check " + questionName(invalid) + ".") +
+        alsoToFix(page.element)).trim(), target, own);
       focusStop(target);
       return false;
     }
@@ -2888,6 +2901,12 @@
     watchPresses(nav);
     node("p", null, nav, {class: "notice notice-danger family-nav-error", role: "alert",
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
+    // What screen readers alone are told of a stop (a quiet note) is true only
+    // until an answer changes: the error it names, or the count, may be fixed
+    // (#3097). It is unseen, so nothing moves as it goes.
+    editor.addEventListener("input", () => {
+      if (nav.querySelector("[data-nav-error].visually-hidden")) navNote("");
+    });
     // One three-slot row on every page (#1933): Back left, the action
     // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it
@@ -2959,9 +2978,9 @@
         // control's own error line is on screen: then the note is quiet (for
         // screen readers only), so sighted Families see one notice.
         if (invalid) {
-          const title = pages.find((page) => page.key === currentPage)?.title;
-          navNote("Please check " + questionName(invalid) + (title ? " on the “" + title + "” page" : "") + ".",
-            target, inlineError(target));
+          const page = pages.find((entry) => entry.key === currentPage);
+          navNote("Please check " + questionName(invalid) + " on the “" + page.title + "” page." +
+            alsoToFix(page.element), target, inlineError(target));
         }
         focusStop(target);
       }
