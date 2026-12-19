@@ -4840,21 +4840,24 @@ two ways of reading to a screen reader. **Precedent.**
   ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)). A
   value also always stays inside its tile, at every window width and
   font size: a row puts fewer tiles across rather than make a tile too
-  narrow for its value. Every row of tiles stacks on a phone, including
-  those not yet drawn by the shared code. When even a stacked tile is too
-  narrow (a very narrow window with large text), its value is drawn
-  smaller to fit, still on one line of the same height, so the page never
-  scrolls sideways
-  ([#1667](https://github.com/epiphany40223/parishkit/issues/1667)).
+  narrow for its value. Every row of tiles stacks on a phone. When even a
+  stacked tile is too narrow (a very narrow window with large text), its
+  value is drawn smaller to fit, still on one line of the same height, so
+  the page never scrolls sideways
+  ([#1667](https://github.com/epiphany40223/parishkit/issues/1667)). A
+  short value, of seven characters or fewer, still fits there at a larger
+  size than a long one, so it is not made as small
+  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **Balanced lines.** A row of four or five tiles drawn by the shared
   component never leaves one tile alone on a line, at any row width: four
   go 4 or 2 + 2 across, five go 5 or 3 + 2, and either stacks when even
   that is too narrow
-  ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)). The
-  rows still drawn by hand (Home, Campaign comparison, Financial
-  stewardship and Ministry requests) do not follow it yet; they pick it up
-  when they move onto the component
-  ([#1540](https://github.com/epiphany40223/parishkit/issues/1540)).
+  ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)).
+- **Drawn once.** `stewardship-parts.css` draws the tiles, with these
+  sizes and balanced lines, on every Admin page; a page's sheet only
+  spaces the row, but for the Reports pages', which also keeps a value's
+  line 1.6 px taller until the Administrator picks one height
+  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **One label, one set.** A count shown with the same label on two pages
   counts the same records under each page's defaults, on every page, not
   only the Reports and queries pages (whose shared "Families counted"

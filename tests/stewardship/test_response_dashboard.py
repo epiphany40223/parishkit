@@ -229,7 +229,7 @@ def test_population_tiles_follow_families_counted():
         page = render(ReportQuery(scope=scope), value=value)
         row = re.search(r'aria-label="Population">(.*?)</ul>', page).group(1)
         return (
-            re.findall(r'<span class="stat-value">([^<]+)</span>', row),
+            re.findall(r'<span class="stat-value[^"]*">([^<]+)</span>', row),
             re.findall(r'<span class="stat-detail">([^<]+)</span>', row),
         )
 

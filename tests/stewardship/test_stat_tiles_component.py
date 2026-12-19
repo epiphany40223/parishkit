@@ -149,7 +149,9 @@ def test_the_include_reads_label_value_and_details_in_order():
 @pytest.mark.parametrize(
     ("value", "fit"),
     [
-        (Money(100000), ""),  # "$1,000.00", 9 characters
+        (Money(20000), ""),  # "$200.00", 7 characters
+        (1234567, "stat-value-medium"),  # "1,234,567", 9
+        (Money(100000), "stat-value-medium"),  # "$1,000.00", 9
         (Money(98265700), "stat-value-long"),  # "$982,657.00", 11
         (Money(999999999), "stat-value-long"),  # "$9,999,999.99", 13
         (Money(9999999999), "stat-value-longest"),  # "$99,999,999.99", 14

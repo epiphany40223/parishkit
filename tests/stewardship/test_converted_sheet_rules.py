@@ -58,12 +58,9 @@ KNOWN_OVERRIDES = {
     },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
-        ".stat-tiles",
+        # A value's line is 1.6px taller here, a question for the
+        # Administrator (#2804 step 7).
         ".stat-value",
-        ".stat-value-longest",
-        "@media (max-width: 40rem) .stat-value",
-        "@media (max-width: 40rem) .stat-value-long",
-        "@media (max-width: 40rem) .stat-value-longest",
         ".stat-value .toggletip",
         # The export row's own spacing, which stays (#2804 step 6).
         ".export-actions",

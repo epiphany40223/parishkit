@@ -28,47 +28,14 @@
 
 /* ==== Shared partials ===================================================== */
 
-/* ---- Stat tiles (stat-tiles.html; ui-conventions "Stat tiles") ---------- */
+/* ---- Stat tiles (stat-tiles.html) ---------------------------------------- */
 
-/* A row of cards, each its label, a one-line value and its explanation; a
-   row's tiles stretch to one height, so their share bars line up. Every
-   value's line is 2.1rem tall whatever its size (as on classic pages, #1537), so a value that changes in
-   place moves nothing (UI-R-011). A row's columns are at least 12.5rem,
-   wide enough for its longest value. */
-.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0 0 var(--s4); padding: 0; list-style: none; }
-.stat-tiles:last-child { margin-bottom: 0; }
-/* Only the line's height differs from stewardship-parts.css. This sheet
-   loads after it, so a font size here would beat the shared
-   .stat-value-long size and push a long value past its tile (#1537). */
+/* stewardship-parts.css draws them. These pages put room under a row, and
+   keep a value's line 1.6px taller, its "i" centred in it (an override
+   left until the Administrator picks one height, #2804). */
+.stat-tiles:not(:last-child) { margin-bottom: var(--s4); }
 .stat-value { line-height: 2.1rem; }
-/* 1rem, as on classic pages: 17 characters at 1rem fit the 12.5rem tile
-   in Linux's wide DejaVu font, and a larger size does not. */
-.stat-value-longest { font-size: 1rem; }
-/* On a phone the tiles stack, and a value shrinks with the room left for
-   it so it never widens the page: the room is the window less the page's,
-   the panel's and the tile's gutters and borders (6rem and 4px) and 20px
-   for a scrollbar, and each size's divisor is the 12.5rem tile's 10.5rem
-   of room over that size. 12px, not a rem, keeps a value legible at
-   extreme text sizes without outgrowing the room. */
-@media (max-width: 40rem) {
-  .stat-value { font-size: clamp(12px, (100vw - 6rem - 24px) / 7, var(--text-2xl)); }
-  .stat-value-long { font-size: clamp(12px, (100vw - 6rem - 24px) / 8.4, var(--text-xl)); }
-  .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 24px) / 10.5, 1rem); }
-}
-/* Balanced lines (#1537): a row of four or five tiles never leaves one
-   alone on a line, so four go 4 or 2 + 2 across (stewardship-parts.css)
-   and five go 5 or 3 + 2. The arithmetic: each track's minimum is 12.5rem
-   while the whole row fits on one line, and otherwise a third of the row ("(W
-   - 100%) * 100000" is
-   huge until the row is W wide); five whose third is under 12.5rem stack.
-   W is the row's width with every tile at 12.5rem and the gaps (.75rem
-   each). */
-@media (min-width: 40.0625rem) {
-  .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
-}
-/* An unknown value's "—" keeps its toggletip inside the value's line,
-   so a value that becomes unknown in place moves nothing. */
-.stat-value .toggletip { vertical-align: top; margin-top: .3rem; line-height: 1; }
+.stat-value .toggletip { margin-top: .3rem; }
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
