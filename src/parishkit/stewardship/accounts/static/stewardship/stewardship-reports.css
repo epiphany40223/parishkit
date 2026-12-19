@@ -188,9 +188,7 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
    side by side they fit one 14rem grid cell. While Clear has nothing to do
    it is the family's unavailable button, and its reason a floating tip
    (admin-tip, shown by admin-menu-v1.js), so nothing moves;
-   stewardship-parts.css shows and hides the tip, and these pages still
-   layer it as they did (#2804). */
-.admin-tip { display: none; position: fixed; z-index: 20; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
+   stewardship-parts.css draws the tip. */
 
 /* ---- Chips (status-badge: the share methods, Edited, Staff, and the
    "no longer in" marks) ------------------------------------------------- */

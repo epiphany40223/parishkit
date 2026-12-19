@@ -69,7 +69,6 @@ KNOWN_OVERRIDES = {
         ".export-status",
         ".export-pane",
         # Part 2: Financial stewardship and the Family directory (#2760).
-        ".admin-tip",
         ".field-error-line",
         ".money-input",
         ".money-prefix",
