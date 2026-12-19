@@ -4,9 +4,10 @@ The step bar and the full step list that the setup wizard's stepper
 share, so the two cannot drift (#1402; ui-conventions "Step bars").
 
 Each bar segment of a step that can be opened is a link to its page, named
-"Step N of M: label — status" and marked aria-current="step" when it is the
-current step; the same text shows as a floating tooltip on hover and
-keyboard focus, which moves nothing. A step that cannot open yet (a missing
+"Step N of M: label. Status", joined as the Family bar joins them; the current
+step's is "Current step. Status", as the list below says it (#3424), and it is
+marked aria-current="step". The same text shows as a floating tooltip on
+hover and keyboard focus, which moves nothing. A step that cannot open yet (a missing
 prerequisite, the ordering rule or the running data load) is not a link: its
 segment stays focusable but aria-disabled, and its name and tooltip say why
 ("Not available yet: ..."). Clicking or tapping it only focuses it, which
@@ -23,7 +24,7 @@ Include with:
   track_label: the bar's accessible name.
   list_id, list_summary: the disclosure's id and its summary text.
   list_open: open the list (the setup overview page).
-{% endcomment %}<ol class="setup-track" aria-label="{{ track_label }}">{% for step in wizard.steps %}{% if step.current %}{% blocktranslate trimmed asvar tip with number=step.number total=wizard.total label=step.label status=step.status %}Step {{ number }} of {{ total }}: {{ label }} — Current step — {{ status }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed asvar tip with number=step.number total=wizard.total label=step.label status=step.status %}Step {{ number }} of {{ total }}: {{ label }} — {{ status }}{% endblocktranslate %}{% endif %}<li><a {% if step.url %}href="{{ step.url }}"{% else %}role="link" aria-disabled="true" tabindex="0" data-step-unavailable{% endif %} class="setup-track-{{ step.state }}{% if step.current %} setup-track-current{% endif %} setup-tip-{% step_tip_side step.number wizard.total %}"{% if step.current %} aria-current="step"{% endif %} data-tip="{{ tip }}"><span class="setup-sr-only">{{ tip }}</span></a></li>{% endfor %}</ol>
+{% endcomment %}<ol class="setup-track" aria-label="{{ track_label }}">{% for step in wizard.steps %}{% if step.current %}{% blocktranslate trimmed asvar tip with number=step.number total=wizard.total label=step.label status=step.status %}Step {{ number }} of {{ total }}: {{ label }}. Current step. {{ status }}{% endblocktranslate %}{% else %}{% blocktranslate trimmed asvar tip with number=step.number total=wizard.total label=step.label status=step.status %}Step {{ number }} of {{ total }}: {{ label }}. {{ status }}{% endblocktranslate %}{% endif %}<li><a {% if step.url %}href="{{ step.url }}"{% else %}role="link" aria-disabled="true" tabindex="0" data-step-unavailable{% endif %} class="setup-track-{{ step.state }}{% if step.current %} setup-track-current{% endif %} setup-tip-{% step_tip_side step.number wizard.total %}"{% if step.current %} aria-current="step"{% endif %} data-tip="{{ tip }}"><span class="setup-sr-only">{{ tip }}</span></a></li>{% endfor %}</ol>
 <details class="setup-stepper-list" id="{{ list_id }}" data-keep-open{% if list_open %} open{% endif %}>
 <summary>{{ list_summary }}</summary>
 {% include 'stewardship/stepper-step-list.html' %}

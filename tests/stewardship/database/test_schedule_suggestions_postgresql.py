@@ -147,7 +147,7 @@ def test_the_suggested_schedules_are_listed_and_added(auth_service, google):
     with web():
         page = unescape(browser.get(LIST).content.decode())
     assert status_of(stepper(page.encode()), "Dates and mail schedules") == (
-        "Current step — Completed"
+        "Current step. Completed"
     )
     assert "Suggested schedules" not in page and "data-campaign-add" not in page
     assert "Continue to Campaign images" in page

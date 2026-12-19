@@ -145,7 +145,7 @@ def test_load_step_shows_one_state_at_a_time(auth_service, google):
     region = stepper(html.encode())
     assert "Step 2 of 8:" in region
     assert "<strong>Load ParishSoft data</strong>" in region
-    assert status_of(region, "Load ParishSoft data") == "Current step — Not done yet"
+    assert status_of(region, "Load ParishSoft data") == "Current step. Not done yet"
     # Not loaded: the line, every stage box waiting, and the load button,
     # which acts in place and also redraws the action row.
     assert state(html) == "offer" and NOT_LOADED in summary(html)
@@ -255,7 +255,7 @@ def test_families_complete_the_load_step(auth_service, google):
     populate(row, keys(), [FamilyStatus(1, True, True, True, True)])
     html = page(browser)
     region = stepper(html.encode())
-    assert status_of(region, "Load ParishSoft data") == "Current step — Completed"
+    assert status_of(region, "Load ParishSoft data") == "Current step. Completed"
     assert "2 of 8 steps completed" in region
     assert "did not load" not in summary(html)
     assert "data-campaign-load-start" not in html
@@ -297,7 +297,7 @@ def test_only_refreshes_since_creation_and_families_count(auth_service, google):
     succeeded = refresh_run("succeeded")
     html = page(browser)
     region = stepper(html.encode())
-    assert status_of(region, "Load ParishSoft data") == "Current step — Not done yet"
+    assert status_of(region, "Load ParishSoft data") == "Current step. Not done yet"
     assert state(html) == "empty" and NO_FAMILIES in summary(html)
     assert OFFER not in html and NOT_LOADED not in summary(html)
     # No button at all: not the plain Load again, and no Continue.

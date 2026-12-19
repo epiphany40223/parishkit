@@ -81,6 +81,27 @@ def test_admin_templates_carry_no_sensitive_data_banner():
     assert offending == []
 
 
+# The step bar and its list (setup, Campaign setup and Go live), Go live's
+# re-save list, Campaign images and Campaign comparison's pledge bands.
+COLON_LISTS = (
+    "stepper-steps.html",
+    "stepper-step-list.html",
+    "resave-list.html",
+    "artwork-settings.html",
+    "campaign-comparison-bands.html",
+)
+
+
+@pytest.mark.parametrize("name", COLON_LISTS)
+def test_lists_join_a_name_to_its_state_without_an_em_dash(name):
+    """These lists join a name to its state with a colon or a full stop (#3424)."""
+    text = (TEMPLATES / name).read_text(encoding="utf-8")
+    text = re.sub(
+        r"{%\s*comment\b.*?endcomment\s*%}|{#.*?#}", "", text, flags=re.DOTALL
+    )
+    assert "—" not in text
+
+
 # --- Retired words (#2330) -------------------------------------------------
 #
 # The ui-conventions spec's "Retired words" table lists every word retired

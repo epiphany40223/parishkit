@@ -961,9 +961,9 @@ def test_setup_step_bar_links_open_steps_and_explains_the_rest(
     tips = segments.evaluate_all("nodes => nodes.map(n => n.dataset.tip)")
     assert names == tips
     for number, (name, (label, status)) in enumerate(zip(names, steps, strict=True), 1):
-        assert name.startswith(f"Step {number} of 12: {label} — "), name
+        assert name.startswith(f"Step {number} of 12: {label}. "), name
         assert name.endswith(status), name
-    assert "— Current step — " in names[2]
+    assert ". Current step. " in names[2]
     assert segments.nth(2).get_attribute("aria-current") == "step"
     # A 44px target each, as on the Family bar, with no horizontal scroll.
     assert all(

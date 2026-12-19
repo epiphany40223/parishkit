@@ -56,7 +56,7 @@ def test_stepper_follows_an_applied_change_and_offers_the_next_step(
     # Campaign settings is completed by creating the campaign; the default
     # share options the campaign started with complete nothing.
     assert status_of(region, "Campaign settings") == "Completed"
-    assert status_of(region, "Share options") == "Current step — Not done yet"
+    assert status_of(region, "Share options") == "Current step. Not done yet"
     assert "1 of 8 steps completed" in region
     settings = reverse("admin:campaign_settings")
     content = reverse("admin:content_catalog")
@@ -75,7 +75,7 @@ def test_stepper_follows_an_applied_change_and_offers_the_next_step(
     # The dialog then redraws the page's regions from its own address: the
     # stepper marks the step completed (as on a reload).
     region = stepper(browser.get(path).content)
-    assert status_of(region, "Share options") == "Current step — Completed"
+    assert status_of(region, "Share options") == "Current step. Completed"
     assert "2 of 8 steps completed" in region
     assert "Next: Pages and emails" in region
     # Change status, which the dialog follows, offers the same next step.

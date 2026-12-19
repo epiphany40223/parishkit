@@ -90,7 +90,7 @@ def test_share_options_save_directly_and_complete_the_step(auth_service, google)
     with web():
         assert b"Applied: your change is saved" in browser.get(status_url).content
         region = stepper(browser.get(path).content)
-    assert status_of(region, "Share options") == "Current step — Completed"
+    assert status_of(region, "Share options") == "Current step. Completed"
     # A repeat of the same page's save (its answer lost), now that its
     # version is out of date, is answered with the same change.
     with web():

@@ -311,7 +311,7 @@ def test_create_is_step_one_of_the_campaign_wizard(page, component_origin):
     for index, label in enumerate(labels):
         assert later.nth(index).get_attribute("aria-disabled") == "true"
         assert later.nth(index).get_attribute("data-tip") == (
-            f"Step {index + 2} of 8: {label} — "
+            f"Step {index + 2} of 8: {label}. "
             "Not available yet: Create the campaign first."
         )
     address = page.url

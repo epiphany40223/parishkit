@@ -35,7 +35,7 @@ FINISH = '.setup-track a[data-tip*="Finish setup"]'
 def track_labels(page):
     """The step bar's step names, in order, from each segment's tooltip."""
     return page.locator(".setup-track a").evaluate_all(
-        "links => links.map(link => link.dataset.tip.split(': ')[1].split(' — ')[0])"
+        "links => links.map(link => link.dataset.tip.split(': ')[1].split('. ')[0])"
     )
 
 

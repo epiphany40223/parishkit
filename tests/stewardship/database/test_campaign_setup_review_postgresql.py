@@ -59,7 +59,7 @@ def test_continue_keeps_an_unchanged_step_and_opens_the_next(auth_service, googl
     with web():
         page = browser.get(path).content.decode()
     assert status_of(stepper(page.encode()), "Share options") == (
-        "Current step — Not done yet"
+        "Current step. Not done yet"
     )
     # The action row: Back to Campaign settings and the Continue form.
     assert f'action="{CONTINUE}"' in page
@@ -79,7 +79,7 @@ def test_continue_keeps_an_unchanged_step_and_opens_the_next(auth_service, googl
     )
     with web():
         region = stepper(browser.get(path).content)
-    assert status_of(region, "Share options") == "Current step — Completed"
+    assert status_of(region, "Share options") == "Current step. Completed"
     assert "2 of 8 steps completed" in region
     # Pressed again (Back, then Continue), nothing more is recorded; it still
     # opens the next step not done yet.
