@@ -18,16 +18,20 @@ import pytest
 from parishkit.sync.host import durable, output, state
 
 from .fakefs import Clock, FakeFilesystem, PowerCut, Tokens, token
+from .neutral import EXAMPLE
 
 STATE = PurePosixPath("/srv/state")
 NAME = STATE / "state.json"
 OLD = b'{"release": "1.0.0"}'
 NEW = b'{"release": "1.1.0", "https_verified": true}'
-# The install log, in /var/log as stock Ubuntu has it (root:syslog 0775;
-# syslog's group, 102 on a fresh install, is any group but root's here).
+# A tool's log, in /var/log as stock Ubuntu has it (root:syslog 0775;
+# syslog's group, 102 on a fresh install, is any group but root's here):
+# a product's that is not Sync's (``neutral``), as the shared ``durable``
+# is given its product's name and what it calls the log.
 LOGS = PurePosixPath("/var/log")
-LOG_DIR = LOGS / "parishkit-sync"
-LOG = LOG_DIR / "install.log"
+LOG = EXAMPLE.log
+LOG_DIR = LOG.parent
+OWNER = (EXAMPLE.product, EXAMPLE.log_label)
 SYSLOG = 102
 # The first temporary name a write tries, with the fake's first token.
 TEMP = STATE / f".state.json.{token(1)}.tmp"
@@ -152,7 +156,7 @@ def test_a_write_takes_a_typed_view_a_few_bytes_at_a_time():
 
 def test_the_install_log_escapes_what_it_cannot_encode():
     fs, disk = logging()
-    disk.open_log(LOG)("name \udcff\n")
+    disk.open_log(LOG, *OWNER)("name \udcff\n")
     assert fs.read(LOG) == b"name \\udcff\n"
 
 
@@ -648,11 +652,25 @@ def test_the_install_log_is_roots_alone_and_appended_to():
     fs, disk = logging()
     fs.plant_dir(LOG_DIR, mode=0o700)
     fs.plant(LOG, b"earlier\n", mode=0o600)
-    log = disk.open_log(LOG)
-    output.Output(lambda: 0, log=log, terminal=io.StringIO()).say("hello")
+    log = disk.open_log(LOG, *OWNER)
+    output.Output(
+        lambda: 0, log=log, terminal=io.StringIO(), log_name=EXAMPLE.log_name
+    ).say("hello")
     log.close()
     assert fs.stat(LOG) == ("file", 0o600, 0, 0)
     assert fs.read(LOG) == b"earlier\n1970-01-01T00:00:00Z hello\n"
+
+
+def test_a_log_opened_without_its_products_name_and_label_is_refused():
+    # Shared code names no product's log (#3469): each tool gives its
+    # layout's product and label, and a call without them is refused
+    # before anything is touched.
+    fs, disk = logging()
+    before = fs.operation_names()
+    for owner in ((), (EXAMPLE.product,), (None, "log"), (EXAMPLE.product, None)):
+        with pytest.raises(TypeError):
+            disk.open_log(LOG, *owner)
+    assert fs.operation_names() == before
 
 
 def test_a_new_install_log_and_its_directory_are_made_roots_alone():
@@ -663,7 +681,7 @@ def test_a_new_install_log_and_its_directory_are_made_roots_alone():
     # other and checked, never re-owned or re-moded, each closed once the
     # next is open; the log, made root's 0600, checked too.
     fs, disk = logging()
-    disk.open_log(LOG)("line\n")
+    disk.open_log(LOG, *OWNER)("line\n")
     assert fs.stat(LOG_DIR) == ("dir", 0o700, 0, 0)
     assert fs.stat(LOG) == ("file", 0o600, 0, 0)
     assert fs.operation_names() == [
@@ -672,9 +690,9 @@ def test_a_new_install_log_and_its_directory_are_made_roots_alone():
         *("fs_open_dir", "fs_fstat", "fs_close", "fs_append_at", "fs_close"),
         *("fs_fstat", "fs_write"),
     ]
-    assert fs.operations[8] == ("fs_mkdir_plain_at", 5, "parishkit-sync", 0o700)
-    assert fs.operations[9] == ("fs_open_dir", 5, "parishkit-sync")
-    assert fs.operations[12] == ("fs_append_at", 6, "install.log", 0o600, 0, 0)
+    assert fs.operations[8] == ("fs_mkdir_plain_at", 5, LOG_DIR.name, 0o700)
+    assert fs.operations[9] == ("fs_open_dir", 5, LOG_DIR.name)
+    assert fs.operations[12] == ("fs_append_at", 6, LOG.name, 0o600, 0, 0)
 
 
 def test_a_directory_swapped_in_between_the_make_and_the_open_is_refused():
@@ -692,7 +710,7 @@ def test_a_directory_swapped_in_between_the_make_and_the_open_is_refused():
 
     fs.fs_mkdir_plain_at = swapped
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert raised.value.errno == durable.NOT_ITS_OWN
     assert f"it is {SYSLOG}:{SYSLOG} with mode 0700" in str(raised.value)
     assert fs.stat(LOG_DIR) == ("dir", 0o700, SYSLOG, SYSLOG)
@@ -707,7 +725,7 @@ def test_a_log_directory_made_in_a_setgid_var_log_is_refused():
     fs.plant_dir("/var")
     fs.plant_dir(LOGS, mode=0o2775, gid=SYSLOG)
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert raised.value.errno == durable.NOT_ITS_OWN
     assert f"it is 0:{SYSLOG} with mode 2700" in str(raised.value)
     assert fs.names(LOG_DIR) == []
@@ -725,7 +743,7 @@ def test_a_log_directory_another_run_made_first_is_used():
         make(at, name, mode)
 
     fs.fs_mkdir_plain_at = beaten
-    disk.open_log(LOG)("line\n")
+    disk.open_log(LOG, *OWNER)("line\n")
     assert fs.read(LOG) == b"line\n"
 
 
@@ -750,11 +768,11 @@ def test_an_existing_install_log_not_roots_alone_is_refused_never_reowned(
     fs.plant_dir(LOG_DIR, mode=0o700)
     fs.plant(LOG, b"theirs\n", mode=mode, uid=uid, gid=gid)
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     said = str(raised.value)
     assert raised.value.errno == durable.NOT_ITS_OWN
     assert said.startswith(
-        f"[Errno 1] The install log {LOG} must be root's alone (owner and "
+        f"[Errno 1] The update log {LOG} must be root's alone (owner and "
         "group root:root, no access for its group or others), but it is "
         f"{uid}:{gid} with mode {mode:04o}, and it was left as it is."
     )
@@ -772,7 +790,7 @@ def test_the_install_log_is_never_a_link():
     fs.plant_dir(LOG_DIR, mode=0o700)
     fs.plant_link(LOG, "/etc/shadow")
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert raised.value.errno == errno.ELOOP
 
 
@@ -782,7 +800,7 @@ def test_the_install_log_never_has_another_name():
     fs.plant(LOG, b"")
     fs.fs_link(LOG, LOG_DIR / "elsewhere")
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert raised.value.errno == durable.HARD_LINKED
 
 
@@ -804,15 +822,15 @@ def test_a_log_directory_not_roots_alone_is_refused(mode, uid, gid):
     fs, disk = logging()
     fs.plant_dir(LOG_DIR, mode=mode, uid=uid, gid=gid)
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert raised.value.errno == durable.NOT_ITS_OWN
     # The PM's wording: the directory, what it is, what it must be, and
     # the exact commands that make it so.
     assert str(raised.value) == (
-        f"[Errno 1] The install log's directory {LOG_DIR} must be root's "
+        f"[Errno 1] The update log's directory {LOG_DIR} must be root's "
         "alone (owner and group root:root, no access for its group or "
         f"others), but it is {uid}:{gid} with mode {mode:04o}, and it was "
-        "left as it is. If it is Sync's own, make it so with: sudo chown "
+        "left as it is. If it is Example's own, make it so with: sudo chown "
         f"root:root {LOG_DIR} && sudo chmod 0700 {LOG_DIR}"
     )
     assert fs.stat(LOG_DIR) == ("dir", mode, uid, gid)
@@ -851,7 +869,7 @@ def test_a_link_or_file_where_a_log_directory_belongs_is_refused(plant, number):
     fs.plant_dir("/etc")
     plant(fs)
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert raised.value.errno == number
     assert fs.names("/etc") == []
     # Only a name with nothing at it is made: a link or file there is
@@ -873,7 +891,7 @@ def test_the_directory_above_var_log_must_be_roots_alone(var, why):
     fs.plant_dir("/var", **var)
     fs.plant_dir(LOGS, mode=0o775, gid=SYSLOG)
     with pytest.raises(OSError) as raised:
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert raised.value.errno == durable.NOT_ITS_OWN
     assert why in str(raised.value)
     assert fs.names(LOGS) == []
@@ -883,7 +901,7 @@ def test_a_missing_var_log_is_not_made():
     fs, disk = machine()
     fs.plant_dir("/var")
     with pytest.raises(FileNotFoundError):
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert fs.names("/var") == []
 
 
@@ -895,8 +913,8 @@ def test_another_directory_of_roots_alone_renamed_into_place_keeps_the_log_in_it
     fs, disk = logging()
     fs.plant_dir(LOGS / "private", mode=0o700)
     fs.fs_rename(LOGS / "private", LOG_DIR)
-    disk.open_log(LOG)("line\n")
-    assert fs.names(LOGS) == ["parishkit-sync"]
+    disk.open_log(LOG, *OWNER)("line\n")
+    assert fs.names(LOGS) == [LOG_DIR.name]
     assert fs.read(LOG) == b"line\n"
 
 
@@ -906,10 +924,10 @@ def test_another_services_log_in_a_directory_renamed_into_place_is_left_alone():
     # re-owned, so that service's file is left as it was.
     fs, disk = logging()
     fs.plant_dir(LOGS / "private", mode=0o700)
-    fs.plant(LOGS / "private" / "install.log", b"theirs\n", uid=61000, gid=61000)
+    fs.plant(LOGS / "private" / LOG.name, b"theirs\n", uid=61000, gid=61000)
     fs.fs_rename(LOGS / "private", LOG_DIR)
     with pytest.raises(OSError):
-        disk.open_log(LOG)
+        disk.open_log(LOG, *OWNER)
     assert fs.stat(LOG) == ("file", 0o600, 61000, 61000)
     assert fs.read(LOG) == b"theirs\n"
 

@@ -189,7 +189,7 @@ def test_the_harness_fails_a_refusal_before_the_log_that_did_more_than_look(
         if did == "ran a program":
             host.run(Call("x", JOBS, 5, 1))
         elif did == "opened the log":
-            store.open_log(paths.INSTALL_LOG).close()
+            store.open_log(paths.INSTALL_LOG, "Sync", "install log").close()
         if did != "went on":
             raise preflight.Refused("Nothing was changed.")
 
@@ -335,7 +335,7 @@ def test_other_units_jobs_are_not_waited_for():
     host = host_with()
     host.systemctl.jobs = list(OTHERS)
     host.answers = ["yes"]
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     out = acquired(host, supervisor=supervisor)
     assert out == f"{tool.NOT_YET}\n" and supervisor.syscalls.clock == START
     # Once, and once more after the confirmation (7.1e2b).
@@ -347,7 +347,7 @@ def test_a_job_for_syncs_units_is_waited_for_and_the_run_goes_on_when_it_ends():
     host.systemctl.jobs = [*OTHERS, START_JOB, STOP_JOB]
     host.systemctl.finish_after = 3
     host.answers = ["yes"]
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     out = acquired(host, supervisor=supervisor)
     waiting = (
         f"Waiting up to 60 s for systemd to finish its jobs for Sync's units: {NAMED}."
@@ -362,7 +362,7 @@ def test_a_job_for_syncs_units_is_waited_for_and_the_run_goes_on_when_it_ends():
 def test_a_job_that_does_not_end_is_refused_at_the_limit_naming_it(held):
     host = host_with(held=held)
     host.systemctl.jobs = [START_JOB, STOP_JOB]
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     out = refused(host, supervisor=supervisor).splitlines()
     assert out[0].startswith("Waiting up to 60 s for systemd") and len(out) == 2
     # What, the limit and the time spent.
@@ -380,7 +380,7 @@ def test_the_wait_ends_at_its_limit_whatever_the_poll(monkeypatch):
     monkeypatch.setattr(preflight, "JOBS_POLL", 7.0)
     host = host_with()
     host.systemctl.jobs = [START_JOB]
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     assert "after 58 s (the limit is 60 s" in refused(host, supervisor=supervisor)
     assert supervisor.syscalls.clock == START + LAST
     assert len(host.systemctl.calls) == 9
@@ -417,7 +417,7 @@ def test_slow_lookups_are_held_to_the_waits_limit_too(seconds, limits):
     # graces of its stop, and with none left no lookup is started.
     host = host_with()
     host.systemctl.jobs = [START_JOB]
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     given = slow(host, supervisor, seconds)
     out = refused(host, supervisor=supervisor)
     assert "after 58 s (the limit is 60 s, stopping a lookup included): pa" in out
@@ -430,7 +430,7 @@ def test_a_lookup_that_will_not_stop_ends_within_the_waits_limit(on_kill, total)
     # limit, a grace after TERM, and one more after KILL.
     host = host_with()
     fake = Fake()
-    supervisor = Supervisor(fake, None)
+    supervisor = Supervisor(fake, None, held=())
 
     def during(call):
         """Run the call as a program that ignores TERM (and KILL)."""
@@ -466,7 +466,7 @@ def test_an_answer_that_comes_after_the_deadline_is_no_answer(jobs, seconds):
     host = host_with()
     host.systemctl.jobs = jobs
     host.systemctl.finish_after = 1
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     slow(host, supervisor, seconds, late=True)
     out = refused(host, supervisor=supervisor).splitlines()[-1]
     assert out == (
@@ -479,7 +479,7 @@ def test_an_answer_that_comes_after_the_deadline_is_no_answer(jobs, seconds):
 
 def test_no_jobs_at_the_deadline_itself_passes():
     host = host_with()
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     slow(host, supervisor, preflight.JOBS_WAIT, late=True)
     host.answers = ["yes"]
     assert acquired(host, supervisor=supervisor) == f"{tool.NOT_YET}\n"
@@ -509,7 +509,7 @@ def test_a_wait_for_systemds_jobs_ends_at_once_on_an_interrupt():
     host.systemctl.jobs = [START_JOB]
     fake = Fake()
     fake.signals_at.append((START + 3, signal.SIGTERM))
-    status, out, _ = installer_run(host, supervisor=Supervisor(fake, None))
+    status, out, _ = installer_run(host, supervisor=Supervisor(fake, None, held=()))
     assert status == 128 + signal.SIGTERM
     assert f"Stopped by signal {signal.SIGTERM.value}; cleaning up." in out
     assert fake.clock < START + 4

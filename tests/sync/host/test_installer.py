@@ -49,9 +49,9 @@ from parishkit.sync.host.supervise import Supervisor
 
 from . import fakecosign
 from .fakecurl import scripted
-from .test_command import IMAGE, LEFT, installed, widened
+from .test_command import IMAGE, LEFT, holding, installed, widened
 from .test_command import holder_arguments as command_holder_arguments
-from .test_locks import HolderFake, holding
+from .test_locks import HolderFake
 from .test_supervise import START, Fake, Process
 
 RELEASE = "1.2.3"
@@ -188,7 +188,7 @@ def host():
 
 def installer_run(host, *arguments, supervisor=None, zipapp=str(ZIPAPP)):
     """Run the installer; return its status, output and errors."""
-    supervisor = supervisor or Supervisor(Fake(), None)
+    supervisor = supervisor or Supervisor(Fake(), None, held=())
     out, errors = io.StringIO(), io.StringIO()
     with pinned():
         status = tool.run(
@@ -204,9 +204,9 @@ def log_of(host):
 
 def another(host):
     """Another tool's Locks over the same host."""
-    other = Supervisor(Fake(), None)
+    other = Supervisor(Fake(), None, held=())
     other.prepare()
-    return locks.Locks(host.durable(), other, [].append)
+    return locks.Locks(host.durable(), other, [].append, paths.LAYOUT.locks)
 
 
 def free(host):
@@ -226,7 +226,7 @@ def free(host):
 
 @pytest.mark.parametrize("arguments", [["-h"], ["--help"]])
 def test_the_help_names_the_release_and_does_nothing_else(host, arguments):
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     before = len(host.operations)
     status, out, errors = installer_run(host, *arguments, supervisor=supervisor)
     assert (status, errors) == (0, "")
@@ -292,7 +292,7 @@ def test_the_help_names_the_release_and_does_nothing_else(host, arguments):
     ],
 )
 def test_a_usage_mistake_is_said_and_nothing_is_done(host, arguments, said):
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     before = len(host.operations)
     status, out, _ = installer_run(host, *arguments, supervisor=supervisor)
     assert status == tool.USAGE_STATUS == 2
@@ -359,7 +359,7 @@ def untrusted(host, zipapp=str(ZIPAPP), commands=True):
     shown to have refused before any lock, log line, handler or program.
     It ends with the checked run of /root's copy unless ``commands`` is
     false (/root itself refused), when it gives no command at all."""
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     status, out, errors = installer_run(host, zipapp=zipapp, supervisor=supervisor)
     assert (status, errors) == (1, "")
     assert out.startswith("The installer refuses to run from ")
@@ -803,7 +803,7 @@ def test_a_zipapp_reached_other_than_through_roots_own_directories_is_refused(
 
 
 def test_a_run_takes_both_locks_and_ends_with_nothing_of_the_portals_changed(host):
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     status, out, errors = installer_run(host, "--yes", supervisor=supervisor)
     assert (status, errors) == (1, "")
     # After the confirmation's summary (test_installer_confirm).
@@ -859,7 +859,7 @@ def test_a_second_installer_is_refused_naming_how_to_find_the_first(host):
 def test_a_running_host_command_is_waited_for_bounded_then_refused(host):
     other = another(host)
     held = other.for_command("parishkit-sync setup")
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     status, out, _ = installer_run(host, supervisor=supervisor)
     other.release(*held)
     assert status == 1
@@ -877,7 +877,7 @@ def test_a_wait_for_the_lock_ends_at_once_on_an_interrupt(host):
     held = other.for_command("parishkit-sync setup")
     fake = Fake()
     fake.signals_at.append((START + 2, signal.SIGINT))
-    status, out, _ = installer_run(host, supervisor=Supervisor(fake, None))
+    status, out, _ = installer_run(host, supervisor=Supervisor(fake, None, held=()))
     other.release(*held)
     assert status == 128 + signal.SIGINT
     assert f"Stopped by signal {signal.SIGINT.value}; cleaning up." in out
@@ -961,6 +961,28 @@ def test_main_runs_the_installer_from_its_own_path(recorded, monkeypatch):
     )
     assert isinstance(machine, real_host.Host) and machine.supervisor is supervisor
     assert isinstance(supervisor.syscalls, syscalls.Syscalls)
+    # Sync's own checks reach the shared host and supervisor (#3469).
+    assert machine.call_check is oneoff.check
+    assert supervisor.held == paths.LAYOUT.held_programs == (str(paths.COSIGN),)
+
+
+def test_syncs_layout_is_its_paths_and_its_words():
+    # What the shared modules are given of Sync's own (#3469): the paths
+    # its table names, and the words its messages have always said.
+    layout = paths.LAYOUT
+    assert (layout.product, layout.log_label) == ("Sync", "install log")
+    assert layout.log_name == f"install log {paths.INSTALL_LOG}"
+    assert (layout.log, layout.work_dir, layout.lib_dir, layout.cosign) == (
+        paths.INSTALL_LOG,
+        paths.WORK_DIR,
+        paths.LIB_DIR,
+        paths.COSIGN,
+    )
+    assert (
+        layout.locks.deployment,
+        layout.locks.intent,
+        layout.locks.command,
+    ) == (paths.DEPLOYMENT_LOCK, paths.INTENT_LOCK, paths.COMMAND_LOCK)
 
 
 def test_the_launcher_starts_the_proved_zipapp_with_python_isolated():
@@ -1260,7 +1282,7 @@ def test_every_call_the_flow_holds_is_accepted_as_it_was_held():
     # record's image, then the removal of its one-off; each later task
     # adds the calls it holds.
     host = ready(ROLLBACK)
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     run = tool.Installer(host, supervisor, LAUNCHER, io.StringIO(), io.StringIO())
     run.start()
     run.held = run.locks.for_installer()
@@ -1284,7 +1306,7 @@ def test_every_call_the_flow_holds_is_accepted_as_it_was_held():
 def test_a_holder_keeps_the_deployment_lock_chosen_by_its_path(host):
     # Not by its place among the locks held: whatever their order, the
     # holder keeps the deployment lock alone, never the intent lock.
-    run = tool.Installer(host, Supervisor(Fake(), None), LAUNCHER)
+    run = tool.Installer(host, Supervisor(Fake(), None, held=()), LAUNCHER)
     run.start()
     intent, deployment = run.locks.for_installer()
     for held in ((intent, deployment), (deployment, intent)):
@@ -1305,7 +1327,7 @@ def test_hold_mode_refuses_a_limit_that_is_no_bound(limit):
 
 
 def test_every_limit_the_installer_uses_is_finite(host):
-    run = tool.Installer(host, Supervisor(Fake(), None), LAUNCHER)
+    run = tool.Installer(host, Supervisor(Fake(), None, held=()), LAUNCHER)
     run.start()
     calls = (backup.restore_call("x", LEFT, IMAGE), oneoff.removal(LEFT))
     limits = [run.locks.probe_wait, run.locks.command_wait, locks.LOCK_POLL]

@@ -29,8 +29,6 @@ import errno
 import re
 import sys
 
-from . import paths
-
 # The longest untrusted value shown in full.
 SHOWN_LIMIT = 200
 
@@ -139,12 +137,19 @@ class Output:
     without one) it is None. ``terminal`` is a text stream, standard
     output unless a test gives another (a lock holder gives the tool's
     standard error); ``errors`` is where ``repeat`` writes, standard error
-    unless a test gives another.
+    unless a test gives another. ``log_name`` is the log as ``repeat``
+    and ``unclosed`` name it, its label and path (the tool's
+    ``Layout.log_name``, such as "install log /var/log/..."): an output
+    given a log must be given its name, and one given no name cannot say
+    that a log lost lines (``ValueError``).
     """
 
-    def __init__(self, clock, log=None, terminal=None, errors=None):
+    def __init__(self, clock, log=None, terminal=None, errors=None, log_name=None):
+        if log is not None and log_name is None:
+            raise ValueError("an output given a log must be given its name")
         self._clock = clock
         self._log = log
+        self._log_name = log_name
         self._terminal = sys.stdout if terminal is None else terminal
         self._errors = sys.stderr if errors is None else errors
         self.scrub = Scrubber()
@@ -172,34 +177,41 @@ class Output:
             self._write(data.decode("utf-8", "replace"))
 
     def repeat(self, failures):
-        """Say again on standard error the messages the install log failed
-        to take, each ``(text, error)``, and that the log is incomplete
+        """Say again on standard error the messages the log failed to
+        take, each ``(text, error)``, and that the log is incomplete
         (PS-R-014). The flow calls this once its cleanup has ended; it
         changes nothing else, the exit status included. A standard error
         that cannot be written is let go: nothing more can be said."""
         if not failures:
             return
+        self._named()
         for text, _ in failures:
             self._error(text)
         self._error(
-            f"The install log {paths.INSTALL_LOG} is incomplete: the "
+            f"The {self._log_name} is incomplete: the "
             f"{'message' if len(failures) == 1 else f'{len(failures)} messages'} "
             f"above could not be written to it ({failures[-1][1]})."
         )
 
     def unclosed(self, error):
-        """Say on standard error that closing the install log failed, so
+        """Say on standard error that closing the log failed, so
         lines written to it may be lost (PS-R-014); the flow calls this
         last, and it changes nothing else, the exit status included."""
+        self._named()
         self._error(
-            f"The install log {paths.INSTALL_LOG} may be incomplete: it "
-            f"could not be closed ({error})."
+            f"The {self._log_name} may be incomplete: it could not be closed ({error})."
         )
 
     def error(self, text):
         """Say a message on standard error only: a refusal made before
         anything else may be written (a holder mode's, ``command.hold``)."""
         self._error(text)
+
+    def _named(self):
+        """Refuse (``ValueError``) to say what a log lost from an output
+        given no log's name, which would have none to give it."""
+        if self._log_name is None:
+            raise ValueError("an output given no log's name cannot name one")
 
     def _error(self, text):
         """Write one line to standard error, as well as it can."""

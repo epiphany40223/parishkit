@@ -64,7 +64,7 @@ HELPERS = frozenset(
         "__init__.py conftest.py fakeapt.py fakecosign.py fakecurl.py "
         "fakefs.py fakegetent.py fakehost.py fakepodman.py fakesystemctl.py "
         "guard.py guard_examples.py guard_stack_examples.py nested.py "
-        "structure.py tiers.py"
+        "neutral.py structure.py tiers.py"
     )
 )
 

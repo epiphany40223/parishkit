@@ -11,7 +11,12 @@ from parishkit.sync.host import oneoff, output
 from parishkit.sync.setup import tokens
 from parishkit.sync.setup.models import SETUP
 
+from .neutral import EXAMPLE
+
 NOON = 1_796_385_600  # 2026-12-04T12:00:00Z
+# The log as messages name it, as a product's layout gives it: one that
+# is not Sync's (``neutral``), whose tools' words are their own.
+LOG_NAME = EXAMPLE.log_name
 
 
 def test_untrusted_values_are_shown_plain():
@@ -109,7 +114,7 @@ class Log:
 def test_a_message_reaches_the_terminal_whole_and_the_log_scrubbed():
     code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
     terminal, log = io.StringIO(), Log()
-    out = output.Output(lambda: NOON, log=log, terminal=terminal)
+    out = output.Output(lambda: NOON, log=log, terminal=terminal, log_name=LOG_NAME)
     out.say(f"Setup code:\n    {code}")
     assert terminal.getvalue() == f"Setup code:\n    {code}\n"
     assert log.lines == [
@@ -121,7 +126,7 @@ def test_a_message_reaches_the_terminal_whole_and_the_log_scrubbed():
 def test_a_message_recorded_reaches_the_log_alone_scrubbed():
     code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
     terminal, log = io.StringIO(), Log()
-    out = output.Output(lambda: NOON, log=log, terminal=terminal)
+    out = output.Output(lambda: NOON, log=log, terminal=terminal, log_name=LOG_NAME)
     out.record(f"Asked: the code {code}?")
     assert terminal.getvalue() == ""
     assert log.lines == [f"2026-12-04T12:00:00Z Asked: the code {output.SCRUBBED}?\n"]
@@ -168,7 +173,7 @@ class Gone:
 )
 def test_a_terminal_that_has_gone_is_not_fatal(error):
     log, gone = Log(), Gone(error)
-    out = output.Output(lambda: NOON, log=log, terminal=gone)
+    out = output.Output(lambda: NOON, log=log, terminal=gone, log_name=LOG_NAME)
     out.say("still logged")
     out.say("and again")
     # Written to once only: after the failure the terminal is left alone.
@@ -189,7 +194,7 @@ def test_standard_output_that_has_gone_is_dropped(monkeypatch):
 
 def test_a_closed_terminal_has_gone_too():
     gone = Gone(ValueError("I/O operation on closed file"), closed=True)
-    out = output.Output(lambda: NOON, log=Log(), terminal=gone)
+    out = output.Output(lambda: NOON, log=Log(), terminal=gone, log_name=LOG_NAME)
     out.say("one")
     out.say("two")
     assert gone.writes == 1
@@ -201,7 +206,7 @@ def test_a_closed_terminal_has_gone_too():
 def test_another_failure_loses_one_message_and_keeps_the_terminal(error):
     # Only a reader that has gone is let go; other failures may pass.
     log, failing = Log(), Gone(error)
-    out = output.Output(lambda: NOON, log=log, terminal=failing)
+    out = output.Output(lambda: NOON, log=log, terminal=failing, log_name=LOG_NAME)
     out.say("one")
     out.say("two")
     assert failing.writes == 2
@@ -226,7 +231,9 @@ def test_an_escaped_or_cut_value_cannot_hide_a_setup_code(monkeypatch):
     code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
     assert code not in output.shown("\n" + code)
     log = Log()
-    out = output.Output(lambda: NOON, log=log, terminal=io.StringIO())
+    out = output.Output(
+        lambda: NOON, log=log, terminal=io.StringIO(), log_name=LOG_NAME
+    )
     out.say("got " + output.shown("line\n" + code))
     assert all(code not in line for line in log.lines)
 
@@ -255,7 +262,7 @@ def test_a_reader_gone_during_an_escaped_retry_is_let_go(monkeypatch):
     terminal = io.TextIOWrapper(BrokenPipe(), encoding="latin-1", write_through=True)
     monkeypatch.setattr(sys, "stdout", terminal)
     log = Log()
-    out = output.Output(lambda: NOON, log=log)
+    out = output.Output(lambda: NOON, log=log, log_name=LOG_NAME)
     out.say("check \u2713")
     assert sys.stdout is None
     out.say("still logged")
@@ -275,31 +282,51 @@ def test_a_cut_value_says_how_long_the_original_was():
 
 def test_a_programs_output_reaches_the_terminal_as_it_is_and_never_the_log():
     log, terminal = Log(), io.StringIO()
-    out = output.Output(lambda: NOON, log, terminal=terminal)
+    out = output.Output(lambda: NOON, log, terminal=terminal, log_name=LOG_NAME)
     code = "Q" * 43
     out.relay(f"code: {code}\nno newline".encode() + b"\xff")
     assert terminal.getvalue() == f"code: {code}\nno newline�"
     assert log.lines == []
 
 
-def test_the_messages_the_log_failed_to_take_are_said_again_on_standard_error():
+def test_an_output_given_a_log_must_be_given_its_name():
+    # The name is the product's (its Layout's log_name): no default.
+    with pytest.raises(ValueError, match="given its name"):
+        output.Output(lambda: NOON, log=Log())
+
+
+def test_an_output_given_no_logs_name_cannot_say_what_a_log_lost():
+    # It would have no name to give it; nothing is written.
     errors = io.StringIO()
     out = output.Output(lambda: NOON, terminal=io.StringIO(), errors=errors)
+    out.repeat([])  # nothing lost: nothing to say
+    with pytest.raises(ValueError, match="no log's name"):
+        out.repeat([("first", OSError("one"))])
+    with pytest.raises(ValueError, match="no log's name"):
+        out.unclosed(OSError("one"))
+    assert errors.getvalue() == ""
+
+
+def test_the_messages_the_log_failed_to_take_are_said_again_on_standard_error():
+    errors = io.StringIO()
+    out = output.Output(
+        lambda: NOON, terminal=io.StringIO(), errors=errors, log_name=LOG_NAME
+    )
     out.repeat([])
     assert errors.getvalue() == ""
     out.repeat([("first", OSError("one")), ("second", OSError("disk full"))])
     assert errors.getvalue().splitlines() == [
         "first",
         "second",
-        "The install log /var/log/parishkit-sync/install.log is incomplete: the 2 "
-        "messages above could not be written to it (disk full).",
+        "The update log /var/log/parishkit/example-update.log is incomplete: "
+        "the 2 messages above could not be written to it (disk full).",
     ]
 
 
 def test_standard_error_that_cannot_encode_or_has_gone_is_let_go():
     raw = io.BytesIO()
     errors = io.TextIOWrapper(raw, encoding="ascii")
-    out = output.Output(lambda: NOON, errors=errors)
+    out = output.Output(lambda: NOON, errors=errors, log_name=LOG_NAME)
     out.repeat([("café", OSError("full"))])
     assert raw.getvalue().splitlines()[0] == b"caf\\xe9"
     errors.close()

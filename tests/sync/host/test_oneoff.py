@@ -235,9 +235,9 @@ def test_a_later_override_is_refused_naming_it():
 
 
 def test_the_check_refuses_any_program_but_cosign_through_a_held_descriptor():
-    # Call refuses such a call first (M1); one that got past it, with
-    # argv[0] naming something else, is refused before it starts, Podman
-    # or not, since argv[0] is not then what runs.
+    # The supervisor refuses such a call too, given Sync's held programs
+    # (M1); here, with argv[0] naming something else, it is refused before
+    # it starts, Podman or not, since argv[0] is not then what runs.
     cosign = Call("cosign", (str(paths.COSIGN), "verify"), 5, 1, program_fd=9)
     oneoff.check(cosign)
     for argv in ((str(paths.PODMAN), "run", "image"), ("/usr/bin/true",)):
@@ -301,7 +301,17 @@ def test_the_real_host_checks_a_call_before_it_starts_anything():
     unsafe = Call("podman run", ("/usr/bin/podman", "run", "--rm", IMAGE), 5, 1)
     for call in (unsafe, held(unsafe)):
         with pytest.raises(oneoff.Unsafe):
-            Host(Unstarted()).run(call)
+            Host(oneoff.check, Unstarted()).run(call)
+
+
+def test_a_real_host_without_its_products_check_is_refused():
+    # The shared host names no product's check (#3469): Sync passes
+    # oneoff.check, and a host given none is refused when it is built,
+    # never one that would start a call unchecked.
+    with pytest.raises(TypeError):
+        Host()
+    with pytest.raises(TypeError, match="check"):
+        Host(None, Unstarted())
 
 
 def test_the_fake_host_checks_a_call_as_the_real_one_does():

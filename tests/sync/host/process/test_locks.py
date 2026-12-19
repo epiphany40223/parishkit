@@ -587,7 +587,7 @@ from pathlib import PurePosixPath
 from parishkit.sync.host import durable, locks, supervise, syscalls
 from parishkit.sync.host.host import Disk
 spec = json.loads(sys.argv[1])
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 disk = durable.Durable(Disk(), lambda: "0" * 16, time.monotonic)
 files = locks.Files(*(PurePosixPath(path) for path in spec["files"]))
@@ -827,7 +827,7 @@ second = disk.open_lock(PurePosixPath(sys.argv[2]))
 assert (first, second) == (syscalls.HELD, syscalls.HELD + 1), (first, second)
 disk.lock(first, True)
 disk.lock(second, True)
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 LIST = (
     sys.executable,

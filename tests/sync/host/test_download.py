@@ -9,37 +9,44 @@ the guard holds every test to that.
 """
 
 import contextlib
+import dataclasses
 import errno
 from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import download, paths, syscalls
+from parishkit.sync.host import download, syscalls
 from parishkit.sync.host.supervise import Ended, Interrupted, Result
 
 from .fakecurl import scripted
 from .fakefs import token
 from .fakehost import FakeHost
+from .neutral import EXAMPLE
 
+# A product's places, which the shared download module is given (#3469):
+# one not Sync's (``neutral``).
+LAYOUT = EXAMPLE
 URL = "https://github.com/epiphany40223/parishkit/releases/download/x/release.json"
-OUTPUT = paths.WORK_DIR / "release.json"
+OUTPUT = LAYOUT.work_dir / "release.json"
 LIMIT = 65536
 # cosign's download: into the temporary file durable makes beside it.
 COSIGN_URL = (
     "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
 )
-COSIGN_TEMP = paths.LIB_DIR / f".cosign.{token(1)}.tmp"
+COSIGN_TEMP = LAYOUT.lib_dir / f".cosign.{token(1)}.tmp"
 
 
 def fetching(host, *answers):
     """Script ``answers`` and fetch ``URL`` into ``OUTPUT`` on ``host``,
     in its working directory (made if missing); return what was read."""
-    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    host.plant_dir(LAYOUT.work_dir, mode=0o700)
     host.curl.scripted.extend(answers)
     store = host.durable()
-    work = store.open_trusted(paths.WORK_DIR)
-    download.fetch(host.run, store, work, "release.json", URL, OUTPUT, LIMIT, 60)
-    return download.received(store, work, OUTPUT.name, LIMIT)
+    work = store.open_trusted(LAYOUT.work_dir)
+    download.fetch(
+        LAYOUT, host.run, store, work, "release.json", URL, OUTPUT, LIMIT, 60
+    )
+    return download.received(LAYOUT, store, work, OUTPUT.name, LIMIT)
 
 
 def failure(*answers):
@@ -50,7 +57,7 @@ def failure(*answers):
 
 
 def test_the_call_is_curls_pinned_argument_list_in_the_base_environment():
-    call = download.call("release.json", URL, OUTPUT, LIMIT, 60)
+    call = download.call(LAYOUT, "release.json", URL, OUTPUT, LIMIT, 60)
     assert call.argv == (
         *("/usr/bin/curl", "-q", "--noproxy", "*"),
         *("--proto", "=https", "--proto-redir", "=https"),
@@ -61,7 +68,7 @@ def test_the_call_is_curls_pinned_argument_list_in_the_base_environment():
         *("--cacert", "/etc/ssl/certs/ca-certificates.crt"),
         *("--capath", "/dev/null/nonexistent"),
         *("--fail", "--silent", "--show-error"),
-        *("-w", "%{http_code}", "-o", "/run/parishkit-sync-install/release.json"),
+        *("-w", "%{http_code}", "-o", "/run/parishkit-example-update/release.json"),
         URL,
     )
     assert (call.limit, call.grace, call.env) == (70, 10.0, ())
@@ -80,10 +87,10 @@ def test_the_call_is_curls_pinned_argument_list_in_the_base_environment():
         ("https://example.org/\x1b", OUTPUT, 1, 1),
         ("https://example.org/é", OUTPUT, 1, 1),
         (URL, PurePosixPath("/run/release.json"), 1, 1),
-        (URL, paths.WORK_DIR, 1, 1),
-        (URL, paths.WORK_DIR / "..", 1, 1),
-        (URL, paths.WORK_DIR / "a" / "b", 1, 1),
-        (URL, f"{paths.WORK_DIR}x/y", 1, 1),
+        (URL, LAYOUT.work_dir, 1, 1),
+        (URL, LAYOUT.work_dir / "..", 1, 1),
+        (URL, LAYOUT.work_dir / "a" / "b", 1, 1),
+        (URL, f"{LAYOUT.work_dir}x/y", 1, 1),
         (URL, "/tmp/parishkit-sync-install/release.json", 1, 1),
         ("https://h/" + "x" * 2039, OUTPUT, 1, 1),
         (URL, OUTPUT, 0, 1),
@@ -95,11 +102,11 @@ def test_the_call_is_curls_pinned_argument_list_in_the_base_environment():
 )
 def test_the_builder_refuses_what_its_flow_should_never_give(url, output, limit, total):
     with pytest.raises(ValueError):
-        download.call("x", url, output, limit, total)
+        download.call(LAYOUT, "x", url, output, limit, total)
 
 
 def test_cosigns_call_is_the_same_list_into_its_temporary_file():
-    call = download.call("cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
+    call = download.call(LAYOUT, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
     assert call.argv == (
         *("/usr/bin/curl", "-q", "--noproxy", "*"),
         *("--proto", "=https", "--proto-redir", "=https"),
@@ -111,7 +118,7 @@ def test_cosigns_call_is_the_same_list_into_its_temporary_file():
         *("--capath", "/dev/null/nonexistent"),
         *("--fail", "--silent", "--show-error"),
         *("-w", "%{http_code}", "-o"),
-        f"/usr/local/lib/parishkit-sync/.cosign.{token(1)}.tmp",
+        f"/usr/local/lib/parishkit-example/.cosign.{token(1)}.tmp",
         COSIGN_URL,
     )
     # 900 s, TOTAL_LIMIT itself: cosign's total in 7.2d2, about 0.16 MB/s
@@ -123,18 +130,18 @@ def test_cosigns_call_is_the_same_list_into_its_temporary_file():
 @pytest.mark.parametrize(
     ("output", "limit", "where"),
     [
-        (COSIGN_TEMP, 256 << 20, paths.LIB_DIR),
-        (str(COSIGN_TEMP), 1, paths.LIB_DIR),
-        (OUTPUT, 16 << 20, paths.WORK_DIR),
+        (COSIGN_TEMP, 256 << 20, LAYOUT.lib_dir),
+        (str(COSIGN_TEMP), 1, LAYOUT.lib_dir),
+        (OUTPUT, 16 << 20, LAYOUT.work_dir),
         # A name of that form in the working directory is the working
         # directory's, bounded as it is.
-        (paths.WORK_DIR / COSIGN_TEMP.name, 16 << 20, paths.WORK_DIR),
+        (LAYOUT.work_dir / COSIGN_TEMP.name, 16 << 20, LAYOUT.work_dir),
     ],
 )
 def test_a_download_goes_into_the_working_directory_or_cosigns_temporary(
     output, limit, where
 ):
-    assert download.directory_of("x", output, limit) == where
+    assert download.directory_of(LAYOUT, "x", output, limit) == where
 
 
 @pytest.mark.parametrize(
@@ -142,40 +149,71 @@ def test_a_download_goes_into_the_working_directory_or_cosigns_temporary(
     [
         (COSIGN_TEMP, (256 << 20) + 1),
         (COSIGN_TEMP, 0),
-        (paths.COSIGN, 1),
-        (paths.LIB_DIR / ".cosign.tmp", 1),
-        (paths.LIB_DIR / f".state.json.{token(1)}.tmp", 1),
-        (paths.LIB_DIR / f".cosign.{token(10).upper()}.tmp", 1),
-        (paths.LIB_DIR / f".cosign.{token(1)[1:]}.tmp", 1),
-        (paths.LIB_DIR / f".cosign.{token(1)}0.tmp", 1),
-        (paths.LIB_DIR / "sub" / COSIGN_TEMP.name, 1),
-        (f"{paths.LIB_DIR}//{COSIGN_TEMP.name}", 1),
-        (f"{paths.LIB_DIR}/./{COSIGN_TEMP.name}", 1),
-        (paths.LIB_DIR.parent / COSIGN_TEMP.name, 1),
-        (f"{paths.LIB_DIR}x/{COSIGN_TEMP.name}", 1),
+        (LAYOUT.cosign, 1),
+        (LAYOUT.lib_dir / ".cosign.tmp", 1),
+        (LAYOUT.lib_dir / f".state.json.{token(1)}.tmp", 1),
+        (LAYOUT.lib_dir / f".cosign.{token(10).upper()}.tmp", 1),
+        (LAYOUT.lib_dir / f".cosign.{token(1)[1:]}.tmp", 1),
+        (LAYOUT.lib_dir / f".cosign.{token(1)}0.tmp", 1),
+        (LAYOUT.lib_dir / "sub" / COSIGN_TEMP.name, 1),
+        (f"{LAYOUT.lib_dir}//{COSIGN_TEMP.name}", 1),
+        (f"{LAYOUT.lib_dir}/./{COSIGN_TEMP.name}", 1),
+        (LAYOUT.lib_dir.parent / COSIGN_TEMP.name, 1),
+        (f"{LAYOUT.lib_dir}x/{COSIGN_TEMP.name}", 1),
         # Another directory whose name is as long as LIB_DIR's.
-        (f"{str(paths.LIB_DIR)[:-1]}X/{COSIGN_TEMP.name}", 1),
-        (paths.WORK_DIR / COSIGN_TEMP.name, (16 << 20) + 1),
+        (f"{str(LAYOUT.lib_dir)[:-1]}X/{COSIGN_TEMP.name}", 1),
+        (LAYOUT.work_dir / COSIGN_TEMP.name, (16 << 20) + 1),
     ],
 )
 def test_nothing_else_is_a_place_a_download_may_go(output, limit):
     with pytest.raises(ValueError):
-        download.call("x", COSIGN_URL, output, limit, 900)
+        download.call(LAYOUT, "x", COSIGN_URL, output, limit, 900)
 
 
 def test_the_builders_bounds_are_its_own():
-    call = download.call("x", "https://h/" + "x" * 2038, OUTPUT, 16 << 20, 900)
+    call = download.call(LAYOUT, "x", "https://h/" + "x" * 2038, OUTPUT, 16 << 20, 900)
     assert call.argv[17:19] == ("--max-filesize", "16777216")
     assert (call.argv[14], len(call.argv[-1])) == ("900", 2048)
     # /run is a RAM tmpfs others share (R-PROC-22): 16 MiB at most there.
     with pytest.raises(ValueError, match="a RAM tmpfs others share, is 1 to 16777216"):
-        download.call("x", URL, OUTPUT, (16 << 20) + 1, 60)
+        download.call(LAYOUT, "x", URL, OUTPUT, (16 << 20) + 1, 60)
+
+
+def test_the_places_are_the_layouts_given_and_none_is_no_place():
+    # The shared module holds no product's directories (#3469): another
+    # product's layout moves both places, and no layout is an error
+    # before any call is made, never a download somewhere by default.
+    other = dataclasses.replace(
+        LAYOUT,
+        work_dir=PurePosixPath("/run/other-install"),
+        lib_dir=PurePosixPath("/usr/local/lib/other"),
+        cosign=PurePosixPath("/usr/local/lib/other/cosign"),
+    )
+    temp = other.lib_dir / f".cosign.{token(1)}.tmp"
+    assert download.directory_of(other, "x", temp, 1) == other.lib_dir
+    assert download.directory_of(other, "x", other.work_dir / "a", 1) == other.work_dir
+    for output in (OUTPUT, COSIGN_TEMP):
+        with pytest.raises(ValueError, match="not a name in /run/other-install"):
+            download.call(other, "x", URL, output, 1, 60)
+    host = FakeHost()
+    for given in (None, LAYOUT.locks):
+        for function, *arguments in (
+            (download.call, "x", URL, OUTPUT, LIMIT, 60),
+            (download.directory_of, "x", OUTPUT, LIMIT),
+            (download.name_of, "x", OUTPUT),
+            (download.fetch, host.run, host, 3, "x", URL, OUTPUT, 1, 60),
+            (download.get, host.run, "x", URL, COSIGN_TEMP, 1, 60),
+            (download.received, host, 3, OUTPUT.name, LIMIT),
+        ):
+            with pytest.raises(TypeError, match="product's layout"):
+                function(given, *arguments)
+    assert (host.operations, host.curl.calls) == ([], [])
 
 
 def test_a_200_downloads_and_the_file_is_read_through_descriptors():
     host = FakeHost()
     assert fetching(host, scripted(body=b"{}")) == b"{}"
-    assert host.curl.calls == [download.call("x", URL, OUTPUT, LIMIT, 60).argv]
+    assert host.curl.calls == [download.call(LAYOUT, "x", URL, OUTPUT, LIMIT, 60).argv]
     assert fetching(FakeHost(), scripted(body=b"")) == b""
 
 
@@ -194,7 +232,7 @@ def got_cosign(host, *answers):
     which is made first, empty, 0755, as ``durable`` makes it."""
     host.plant(COSIGN_TEMP, mode=0o755)
     host.curl.scripted.extend(answers)
-    download.get(host.run, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
+    download.get(LAYOUT, host.run, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
 
 
 def test_get_removes_nothing_first_and_curl_writes_the_file_in_place():
@@ -203,7 +241,7 @@ def test_get_removes_nothing_first_and_curl_writes_the_file_in_place():
     inode = host.fs_lstat(COSIGN_TEMP).st_ino
     host.curl.scripted.append(scripted(body=b"cosign"))
     start = len(host.operations)
-    download.get(host.run, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
+    download.get(LAYOUT, host.run, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
     assert "fs_unlink" not in [op[0] for op in host.operations[start:]]
     assert (host.read(COSIGN_TEMP), host.stat(COSIGN_TEMP)) == (
         b"cosign",
@@ -211,7 +249,7 @@ def test_get_removes_nothing_first_and_curl_writes_the_file_in_place():
     )
     assert host.fs_lstat(COSIGN_TEMP).st_ino == inode
     assert host.curl.calls == [
-        download.call("cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900).argv
+        download.call(LAYOUT, "cosign", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900).argv
     ]
 
 
@@ -221,19 +259,19 @@ def test_a_failed_write_into_cosigns_temporary_names_its_directory():
         got_cosign(host, scripted(23, b"curl: (23) Failure writing output\n", b"200"))
     assert str(raised.value) == (
         f"Could not download cosign from {COSIGN_URL}: this host could not "
-        f"write the download into {paths.LIB_DIR}, or ran short of memory; "
+        f"write the download into {LAYOUT.lib_dir}, or ran short of memory; "
         "curl said: curl: (23) Failure writing output."
     )
 
 
-@pytest.mark.parametrize("output", [OUTPUT, paths.WORK_DIR / COSIGN_TEMP.name])
+@pytest.mark.parametrize("output", [OUTPUT, LAYOUT.work_dir / COSIGN_TEMP.name])
 def test_get_never_writes_into_the_working_directory(output):
     # There a download goes through fetch, which removes an earlier
     # try's file first: get would leave it to be read as this one's.
     host = FakeHost()
     host.plant(output, b"partial")
     with pytest.raises(ValueError, match="get writes only cosign's temporary"):
-        download.get(host.run, "x", URL, output, LIMIT, 60)
+        download.get(LAYOUT, host.run, "x", URL, output, LIMIT, 60)
     assert (host.read(output), host.curl.calls) == (b"partial", [])
 
 
@@ -252,7 +290,7 @@ def test_the_fake_curl_writes_over_a_file_at_its_output_as_curl_does():
     host = FakeHost()
     host.plant(OUTPUT, b"older and longer")
     host.curl.scripted.append(scripted(body=b"new"))
-    host.run(download.call("x", URL, OUTPUT, LIMIT, 60))
+    host.run(download.call(LAYOUT, "x", URL, OUTPUT, LIMIT, 60))
     assert host.read(OUTPUT) == b"new"
 
 
@@ -262,7 +300,7 @@ def test_the_fake_curl_told_fresh_makes_a_file_of_its_own_instead():
     host.plant(OUTPUT, b"", mode=0o755)
     inode = host.fs_lstat(OUTPUT).st_ino
     host.curl.scripted.append(scripted(body=b"new", fresh=True))
-    host.run(download.call("x", URL, OUTPUT, LIMIT, 60))
+    host.run(download.call(LAYOUT, "x", URL, OUTPUT, LIMIT, 60))
     assert (host.read(OUTPUT), host.stat(OUTPUT)) == (b"new", ("file", 0o644, 0, 0))
     assert host.fs_lstat(OUTPUT).st_ino != inode
 
@@ -273,12 +311,12 @@ def test_the_fake_curl_told_fresh_makes_a_file_of_its_own_instead():
 def test_a_long_url_is_shown_bounded(ends):
     url = "https://h/" + "x" * 290
     host = FakeHost()
-    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    host.plant_dir(LAYOUT.work_dir, mode=0o700)
     host.curl.scripted.append(scripted(code=b"000", **ends))
     store = host.durable()
-    work = store.open_trusted(paths.WORK_DIR)
+    work = store.open_trusted(LAYOUT.work_dir)
     with pytest.raises(download.Failed, match=r"x\.\.\. \(300 characters\): "):
-        download.fetch(host.run, store, work, "x", url, OUTPUT, LIMIT, 60)
+        download.fetch(LAYOUT, host.run, store, work, "x", url, OUTPUT, LIMIT, 60)
 
 
 def test_curl_that_cannot_be_started_refuses_in_words():
@@ -336,7 +374,7 @@ CLASSES = [
     *(
         (
             status,
-            f"this host could not write the download into {paths.WORK_DIR}, "
+            f"this host could not write the download into {LAYOUT.work_dir}, "
             "or ran short of memory",
         )
         for status in (23, 26, 27)
@@ -362,7 +400,7 @@ def test_each_curl_status_says_its_class_and_curls_own_first_line(status, words)
 def test_curls_own_timeout_says_its_limits_and_the_time_it_took():
     # R-PROC-1: what, the limit and the elapsed time, for curl's own 28.
     ended = Result(Ended(28, 10.04), b"curl: (28) Failed to connect\n000")
-    assert str(download.refusal(ended, "x", URL, LIMIT, 45, paths.WORK_DIR)) == (
+    assert str(download.refusal(ended, "x", URL, LIMIT, 45, LAYOUT.work_dir)) == (
         f"Could not download x from {URL}: it did not finish within its time "
         "limits (45 s in all, 10 s to connect); curl gave up after 10.0 s; "
         "curl said: curl: (28) Failed to connect."
@@ -403,11 +441,11 @@ def received(plant, limit=LIMIT):
     """What ``received`` gives for what ``plant(host)`` put in the work
     directory at ``got``, or the refusal's words."""
     host = FakeHost()
-    host.plant_dir(paths.WORK_DIR, mode=0o700)
-    plant(host, paths.WORK_DIR / "got")
-    work = host.durable().open_trusted(paths.WORK_DIR)
+    host.plant_dir(LAYOUT.work_dir, mode=0o700)
+    plant(host, LAYOUT.work_dir / "got")
+    work = host.durable().open_trusted(LAYOUT.work_dir)
     try:
-        return download.received(host.durable(), work, "got", limit)
+        return download.received(LAYOUT, host.durable(), work, "got", limit)
     except download.Failed as refused:
         return str(refused)
 
@@ -416,10 +454,10 @@ def test_the_download_is_read_whole_up_to_its_limit_and_refused_past_it():
     assert received(lambda host, at: host.plant(at, b"x" * 10), limit=10) == b"x" * 10
     assert received(lambda host, at: host.plant(at)) == b""
     assert received(lambda host, at: None) == (
-        f"curl wrote no file at {paths.WORK_DIR}/got."
+        f"curl wrote no file at {LAYOUT.work_dir}/got."
     )
     assert received(lambda host, at: host.plant(at, b"x" * 11), limit=10) == (
-        f"The download {paths.WORK_DIR}/got is larger than 10 bytes, which "
+        f"The download {LAYOUT.work_dir}/got is larger than 10 bytes, which "
         "curl's limit should have stopped."
     )
 
@@ -454,12 +492,12 @@ def test_the_download_is_refused_unless_root_s_alone_and_regular(plant, said):
 def test_a_failed_open_or_read_says_why(at, said):
     # Operations from the open: fs_open_read_at, fs_fstat, fs_read.
     host = FakeHost()
-    host.plant(paths.WORK_DIR / "got")
-    work = host.durable().open_trusted(paths.WORK_DIR)
+    host.plant(LAYOUT.work_dir / "got")
+    work = host.durable().open_trusted(LAYOUT.work_dir)
     host.failures[len(host.operations) + at] = OSError(errno.EIO, "I/O error")
     with pytest.raises(download.Failed) as raised:
-        download.received(host.durable(), work, "got", LIMIT)
-    assert str(raised.value) == f"The download {paths.WORK_DIR}/got {said}"
+        download.received(LAYOUT, host.durable(), work, "got", LIMIT)
+    assert str(raised.value) == f"The download {LAYOUT.work_dir}/got {said}"
 
 
 def test_fetch_never_writes_cosigns_temporary_file():
@@ -467,12 +505,14 @@ def test_fetch_never_writes_cosigns_temporary_file():
     # made fresh for curl to write in place, never removed by fetch.
     host = FakeHost()
     host.plant(COSIGN_TEMP, b"made", mode=0o755)
-    host.plant_dir(paths.WORK_DIR, mode=0o700)
+    host.plant_dir(LAYOUT.work_dir, mode=0o700)
     store = host.durable()
-    work = store.open_trusted(paths.WORK_DIR)
+    work = store.open_trusted(LAYOUT.work_dir)
     start = len(host.operations)
-    with pytest.raises(ValueError, match="not a name in /run/parishkit-sync-install"):
-        download.fetch(host.run, store, work, "x", URL, COSIGN_TEMP, 256 << 20, 900)
+    with pytest.raises(ValueError, match=f"not a name in {LAYOUT.work_dir}"):
+        download.fetch(
+            LAYOUT, host.run, store, work, "x", URL, COSIGN_TEMP, 256 << 20, 900
+        )
     assert "fs_unlink_at" not in [op[0] for op in host.operations[start:]]
     assert (host.read(COSIGN_TEMP), host.curl.calls) == (b"made", [])
 
@@ -481,9 +521,11 @@ def test_a_call_its_guards_refuse_removes_nothing_first():
     host = FakeHost()
     host.plant(OUTPUT, b"partial")
     store = host.durable()
-    work = store.open_trusted(paths.WORK_DIR)
+    work = store.open_trusted(LAYOUT.work_dir)
     with pytest.raises(ValueError):
-        download.fetch(host.run, store, work, "x", URL, OUTPUT, (16 << 20) + 1, 60)
+        download.fetch(
+            LAYOUT, host.run, store, work, "x", URL, OUTPUT, (16 << 20) + 1, 60
+        )
     assert (host.read(OUTPUT), host.curl.calls) == (b"partial", [])
 
 
@@ -491,10 +533,10 @@ def test_a_failed_removal_of_an_earlier_tries_file_says_why():
     host = FakeHost()
     host.plant(OUTPUT, b"partial")
     store = host.durable()
-    work = store.open_trusted(paths.WORK_DIR)
+    work = store.open_trusted(LAYOUT.work_dir)
     host.failures[len(host.operations)] = OSError(errno.EROFS, "Read-only")
     with pytest.raises(download.Failed) as raised:
-        download.fetch(host.run, store, work, "x", URL, OUTPUT, LIMIT, 60)
+        download.fetch(LAYOUT, host.run, store, work, "x", URL, OUTPUT, LIMIT, 60)
     assert str(raised.value) == (
         f"Could not download x from {URL}: could not remove an earlier try's "
         f"file {OUTPUT} (Read-only)."
@@ -512,9 +554,9 @@ def test_a_failed_removal_of_an_earlier_tries_file_says_why():
 def test_the_download_is_read_in_chunks_never_more_than_one_past(size, limit, asked):
     # Each read allocates what it asks: 64 KiB at most, never the limit.
     host = FakeHost()
-    host.plant(paths.WORK_DIR / "got", b"x" * size)
-    work = host.durable().open_trusted(paths.WORK_DIR)
+    host.plant(LAYOUT.work_dir / "got", b"x" * size)
+    work = host.durable().open_trusted(LAYOUT.work_dir)
     with contextlib.suppress(download.Failed):
-        download.received(host.durable(), work, "got", limit)
+        download.received(LAYOUT, host.durable(), work, "got", limit)
     reads = [op[2] for op in host.operations if op[0] == "fs_read"]
     assert reads == asked

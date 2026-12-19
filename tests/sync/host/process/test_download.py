@@ -18,7 +18,7 @@ writing in place into the file ``durable`` made for it (cosign's,
 
 The server is a child this test starts with ``os.posix_spawn`` (never a
 thread in the test process, #2913) and stops through its pidfd. Its
-certificates come from two throwaway authorities, A (``paths.CA_BUNDLE``
+certificates come from two throwaway authorities, A (``download.CA_BUNDLE``
 here) and B, made here with ``cryptography``; nothing is committed.
 Without ``cryptography`` the module fails to import, and without curl
 8.4.0 or later each node fails: neither skips.
@@ -50,7 +50,7 @@ from cryptography.hazmat.primitives.serialization import (  # noqa: E402
 )
 from cryptography.x509.oid import NameOID  # noqa: E402
 
-from parishkit.sync.host import download, paths, syscalls  # noqa: E402
+from parishkit.sync.host import download, oneoff, paths, syscalls  # noqa: E402
 from parishkit.sync.host.host import Host  # noqa: E402
 from parishkit.sync.host.supervise import Call  # noqa: E402
 
@@ -188,14 +188,16 @@ def closed_port():
 @pytest.fixture
 def servers(machine, trusted, tmp_path, monkeypatch):
     """A's server and B's, each a child of this test, as their URLs'
-    starts; ``paths.CA_BUNDLE`` names A's authority, and
-    ``paths.WORK_DIR`` a scratch directory of root's. Each node fails
+    starts; ``download.CA_BUNDLE`` names A's authority, and
+    ``paths.WORK_DIR`` a scratch directory of root's (``layout``). Each node fails
     first unless ``/usr/bin/curl`` is 8.4.0 or later (its
     ``--max-filesize`` stops a transfer of unknown size)."""
     supervisor, _ = machine
     assert os.path.isfile(paths.CURL), "tier P needs curl 8.4.0 or later"
     # curl --version: 10 s and a 1 s grace bound it (#2225).
-    found = Host(supervisor).run(Call("curl", (str(paths.CURL), "--version"), 10, 1))
+    found = Host(oneoff.check, supervisor).run(
+        Call("curl", (str(paths.CURL), "--version"), 10, 1)
+    )
     version = re.match(rb"curl ([0-9]+)\.([0-9]+)\.([0-9]+) ", found.output or b"")
     assert version and tuple(map(int, version.groups())) >= (8, 4, 0), found.output
     started = []
@@ -230,7 +232,7 @@ def servers(machine, trusted, tmp_path, monkeypatch):
     monkeypatch.setattr(paths, "WORK_DIR", trusted)
     try:
         urls = {"A": serve("A"), "B": serve("B")}
-        monkeypatch.setattr(paths, "CA_BUNDLE", tmp_path / "A-ca.pem")
+        monkeypatch.setattr(download, "CA_BUNDLE", tmp_path / "A-ca.pem")
         yield urls
     finally:
         for pidfd in started:
@@ -244,23 +246,35 @@ def got():
     return Path(paths.WORK_DIR / "got")
 
 
+def layout():
+    """Sync's layout, with the places the fixtures point ``paths`` at now
+    (its scratch working and library directories), as download is given
+    it."""
+    return dataclasses.replace(
+        paths.LAYOUT,
+        work_dir=paths.WORK_DIR,
+        lib_dir=paths.LIB_DIR,
+        cosign=paths.COSIGN,
+    )
+
+
 def fetched(supervisor, url, total=TOTAL, env=None):
     """The ``Result`` of ``download.call`` for ``url`` through the real
     host, any file an earlier call left removed first; ``env`` replaces
     the call's own (a test's, to prove what curl reads)."""
     got().unlink(missing_ok=True)
-    call = download.call("a test download", url, got(), LIMIT, total)
+    call = download.call(layout(), "a test download", url, got(), LIMIT, total)
     if env is not None:
         call = dataclasses.replace(call, env=env)
-    return Host(supervisor).run(call)
+    return Host(oneoff.check, supervisor).run(call)
 
 
 def received():
     """The download at ``got``, read as the flows read it."""
-    store = Host().durable()
+    store = Host(oneoff.check).durable()
     work = store.open_trusted(paths.WORK_DIR)
     try:
-        return download.received(store, work, "got", LIMIT)
+        return download.received(layout(), store, work, "got", LIMIT)
     finally:
         store.close(work)
 
@@ -271,14 +285,16 @@ def test_a_200_from_a_server_of_a_trusted_authority_downloads(machine, servers):
     # creation of an empty output file"), so received() refuses none.
     started = time.monotonic()
     supervisor, reports = machine
-    host = Host(supervisor)
+    host = Host(oneoff.check, supervisor)
     store = host.durable()
     work = store.open_trusted(paths.WORK_DIR)
     try:
         for path, body in (("ok", BODY), ("empty", b"")):
             url = f"{servers['A']}/{path}"
-            download.fetch(host.run, store, work, "x", url, got(), LIMIT, TOTAL)
-            assert download.received(store, work, "got", LIMIT) == body
+            download.fetch(
+                layout(), host.run, store, work, "x", url, got(), LIMIT, TOTAL
+            )
+            assert download.received(layout(), store, work, "got", LIMIT) == body
     finally:
         store.close(work)
     assert reports == []
@@ -396,14 +412,16 @@ def test_curl_writes_in_place_into_the_file_durable_made_for_it(
     supervisor, reports = machine
     monkeypatch.setattr(paths, "LIB_DIR", trusted)
     monkeypatch.setattr(paths, "COSIGN", trusted / "cosign")
-    host = Host(supervisor)
+    host = Host(oneoff.check, supervisor)
     store = host.durable()
     cosign = Path(paths.COSIGN)
 
     def fill(path):
         """curl into the temporary file, from A's ``path``."""
         url = f"{servers['A']}/{path}"
-        return lambda temp: download.get(host.run, "x", url, temp, LIMIT, TOTAL)
+        return lambda temp: download.get(
+            layout(), host.run, "x", url, temp, LIMIT, TOTAL
+        )
 
     def check(reader):
         """The file read back must be what the server sent."""

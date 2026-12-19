@@ -15,15 +15,17 @@ bounded and interruptible, in the base environment alone (``env=()``:
 - one deadline over every hop (``--max-time``), ``CONNECT`` seconds for
   each connection, and the most the file may be (``--max-filesize``),
   which ``received`` checks again;
-- the system's certificate authorities alone (``paths.CA_BUNDLE``, and
-  ``paths.NO_CA_DIR`` in place of curl's own default directory);
+- the system's certificate authorities alone (``layout.CA_BUNDLE``, and
+  ``layout.NO_CA_DIR`` in place of curl's own default directory);
 - ``--fail``, so an HTTP error is curl's status 22, and ``-w`` writing
   the last response's code after everything else;
 - ``-o`` into one of two places (``directory_of``): a plain name in the
   installer's working directory in ``/run`` (``WORK_LIMIT``), or
-  cosign's temporary file in ``paths.LIB_DIR`` on disk
+  cosign's temporary file in its library directory on disk
   (``COSIGN_LIMIT``), which ``durable`` made and curl writes in place
-  (``Durable.write_by``).
+  (``Durable.write_by``). Both are the product's: each function that
+  needs them is given its ``layout.Layout`` first (Sync's
+  ``paths.LAYOUT``: ``work_dir``, ``lib_dir`` and ``cosign``).
 
 curl's answer is read by one rule (``refusal``): its output ends with
 the HTTP code, exactly three digits (``000`` when no response came),
@@ -52,8 +54,9 @@ harness.
 import errno
 import re
 
-from . import paths, supervise
+from . import supervise
 from .durable import NOT_REGULAR, leftover_of
+from .layout import CA_BUNDLE, CURL, NO_CA_DIR, Layout
 from .output import reason, shown
 from .supervise import Call
 
@@ -62,7 +65,7 @@ from .supervise import Call
 # seconds; at most ``REDIRECTS`` redirects are followed.
 TOTAL_LIMIT = 900
 URL_LIMIT = 2048
-# The most bytes a download into ``paths.WORK_DIR`` may be: /run is a
+# The most bytes a download into the working directory may be: /run is a
 # small RAM tmpfs that systemd, Podman and the locks share (R-PROC-22),
 # and release.json is 64 KiB. cosign goes to a trusted directory on
 # disk instead, its temporary file there at most ``COSIGN_LIMIT`` bytes:
@@ -106,7 +109,7 @@ CLASSES = (
     (
         (35, 51, 53, 54, 58, 59, 60, 77, 83, 90, 91),
         "the secure (TLS) connection failed, or the server's certificate is "
-        f"not one this host's certificate authorities ({paths.CA_BUNDLE}) "
+        f"not one this host's certificate authorities ({CA_BUNDLE}) "
         "trust, as when a proxy or firewall intercepts HTTPS",
     ),
     ((22,), "the server answered {http}"),
@@ -138,56 +141,59 @@ class Failed(Exception):
         self.http = http
 
 
-def call(what, url, output, limit, total):
+def call(layout, what, url, output, limit, total):
     """The call that downloads ``url`` into ``output``: at most ``limit``
     bytes within ``total`` seconds, with the fixed argument list above.
 
     Its guards are the flow's own (``ValueError``, R-REF-14): ``url``
     as ``URL`` says, of at most ``URL_LIMIT`` characters; ``output`` and
-    ``limit`` as ``directory_of`` says; ``total`` at most ``TOTAL_LIMIT``;
-    whole numbers.
+    ``limit`` as ``directory_of`` says, in the product's ``layout``;
+    ``total`` at most ``TOTAL_LIMIT``; whole numbers.
     """
-    return _call(what, url, output, limit, total)[0]
+    return _call(layout, what, url, output, limit, total)[0]
 
 
-def _call(what, url, output, limit, total):
+def _call(layout, what, url, output, limit, total):
     """``call``'s call, and the directory its output is in (``directory_of``,
     read once), as a tuple."""
+    _given(layout)
     if not (isinstance(url, str) and len(url) <= URL_LIMIT and URL.fullmatch(url)):
         raise ValueError(f"{what}: not a URL curl may be given: {shown(url)}")
-    where = directory_of(what, output, limit)
+    where = directory_of(layout, what, output, limit)
     if not (type(total) is int and 1 <= total <= TOTAL_LIMIT):
         raise ValueError(f"{what}: {total!r} is not 1 to {TOTAL_LIMIT} seconds")
     argv = (
-        *(str(paths.CURL), "-q", "--noproxy", "*"),
+        *(str(CURL), "-q", "--noproxy", "*"),
         *("--proto", "=https", "--proto-redir", "=https"),
         *("--globoff", "--disallow-username-in-url"),
         *("--location", "--max-redirs", str(REDIRECTS)),
         *("--max-time", str(total), "--connect-timeout", str(CONNECT)),
         *("--max-filesize", str(limit)),
-        *("--cacert", str(paths.CA_BUNDLE), "--capath", str(paths.NO_CA_DIR)),
+        *("--cacert", str(CA_BUNDLE), "--capath", str(NO_CA_DIR)),
         *("--fail", "--silent", "--show-error"),
         *("-w", "%{http_code}", "-o", str(output), url),
     )
     return Call(what, argv, total + MARGIN, GRACE, env=()), where
 
 
-def directory_of(what, output, limit):
+def directory_of(layout, what, output, limit):
     """The directory a download into ``output`` of at most ``limit``
-    bytes goes to, once both are what one of its two places takes
-    (``ValueError`` otherwise): cosign's temporary file in
-    ``paths.LIB_DIR``, exactly as ``durable`` names it
+    bytes goes to, once both are what one of its two places in the
+    product's ``layout`` takes (``ValueError`` otherwise): cosign's
+    temporary file in ``layout.lib_dir``, exactly as ``durable`` names it
     (``.cosign.TOKEN.tmp``), at most ``COSIGN_LIMIT`` bytes; or else a
-    plain name in ``paths.WORK_DIR`` (``name_of``), at most
+    plain name in ``layout.work_dir`` (``name_of``), at most
     ``WORK_LIMIT``. The path rebuilt from the name must be ``output``
     itself, so nothing reaches another directory."""
-    name = str(output)[len(str(paths.LIB_DIR)) + 1 :]
-    made = paths.LIB_DIR / name
-    if leftover_of(name) == paths.COSIGN.name and str(made) == str(output):
-        where, most, why = paths.LIB_DIR, COSIGN_LIMIT, "cosign's temporary file"
+    _given(layout)
+    lib_dir, work_dir = layout.lib_dir, layout.work_dir
+    name = str(output)[len(str(lib_dir)) + 1 :]
+    made = lib_dir / name
+    if leftover_of(name) == layout.cosign.name and str(made) == str(output):
+        where, most, why = lib_dir, COSIGN_LIMIT, "cosign's temporary file"
     else:
-        name_of(what, output)
-        where, most, why = paths.WORK_DIR, WORK_LIMIT, "a RAM tmpfs others share"
+        name_of(layout, what, output)
+        where, most, why = work_dir, WORK_LIMIT, "a RAM tmpfs others share"
     if not (type(limit) is int and 1 <= limit <= most):
         raise ValueError(
             f"{what}: a download into {where}, {why}, is 1 to {most} bytes, "
@@ -196,18 +202,28 @@ def directory_of(what, output, limit):
     return where
 
 
-def name_of(what, output):
-    """``output``'s one plain name in ``paths.WORK_DIR`` (``ValueError``
-    otherwise): the path rebuilt from it is ``output`` itself, and its
-    parent the working directory."""
-    name = str(output)[len(str(paths.WORK_DIR)) + 1 :]
-    made = paths.WORK_DIR / name
-    if str(made) != str(output) or made.parent != paths.WORK_DIR or name == "..":
-        raise ValueError(f"{what}: not a name in {paths.WORK_DIR}: {output!r}")
+def name_of(layout, what, output):
+    """``output``'s one plain name in the product's working directory,
+    ``layout.work_dir`` (``ValueError`` otherwise): the path rebuilt from
+    it is ``output`` itself, and its parent the working directory."""
+    _given(layout)
+    work_dir = layout.work_dir
+    name = str(output)[len(str(work_dir)) + 1 :]
+    made = work_dir / name
+    if str(made) != str(output) or made.parent != work_dir or name == "..":
+        raise ValueError(f"{what}: not a name in {work_dir}: {output!r}")
     return name
 
 
-def fetch(run, store, work_fd, what, url, output, limit, total):
+def _given(layout):
+    """Refuse (``TypeError``) anything but a product's ``layout.Layout``,
+    before anything is touched: a download names no product's places of
+    its own."""
+    if not isinstance(layout, Layout):
+        raise TypeError("a download needs its product's layout (layout.Layout)")
+
+
+def fetch(layout, run, store, work_fd, what, url, output, limit, total):
     """Download ``url`` into ``output`` (``call``) through ``run``, its
     name in the working directory open at ``work_fd`` removed first
     (``store``'s, none there being fine). A download that did not end
@@ -215,9 +231,9 @@ def fetch(run, store, work_fd, what, url, output, limit, total):
     a removal or a run of curl that fails. An interrupt goes on as
     ``run`` raises it."""
     # The call's guards first, so nothing is removed for a call refused.
-    made, where = _call(what, url, output, limit, total)
+    made, where = _call(layout, what, url, output, limit, total)
     try:
-        store.unlink_at(work_fd, name_of(what, output))
+        store.unlink_at(work_fd, name_of(layout, what, output))
     except FileNotFoundError:
         pass
     except OSError as error:
@@ -228,7 +244,7 @@ def fetch(run, store, work_fd, what, url, output, limit, total):
     _answered(run, made, what, url, limit, total, where)
 
 
-def get(run, what, url, output, limit, total):
+def get(layout, run, what, url, output, limit, total):
     """Download ``url`` into cosign's temporary file ``output`` (``call``)
     through ``run``, removing nothing first: the file is the one
     ``durable`` made for curl to write into in place. Any other output,
@@ -237,12 +253,12 @@ def get(run, what, url, output, limit, total):
     earlier try left first. A download that did not end with HTTP 200
     raises ``Failed``, in words (``refusal``), and so does a run of curl
     that fails. An interrupt goes on as ``run`` raises it."""
-    made, where = _call(what, url, output, limit, total)
-    if where != paths.LIB_DIR:
+    made, where = _call(layout, what, url, output, limit, total)
+    if where != layout.lib_dir:
         raise ValueError(
             f"{what}: get writes only cosign's temporary file in "
-            f"{paths.LIB_DIR}, not {output!r} (fetch downloads into "
-            f"{paths.WORK_DIR})"
+            f"{layout.lib_dir}, not {output!r} (fetch downloads into "
+            f"{layout.work_dir})"
         )
     _answered(run, made, what, url, limit, total, where)
 
@@ -256,7 +272,7 @@ def _answered(run, made, what, url, limit, total, where):
         result = run(made)
     except OSError as error:
         raise Failed(
-            f"{_failed(what, url)}: could not run {paths.CURL} ({reason(error)})."
+            f"{_failed(what, url)}: could not run {CURL} ({reason(error)})."
         ) from None
     if supervise.status(result) == 0 and result.output == b"200":
         return
@@ -314,13 +330,15 @@ def refusal(result, what, url, limit, total, where):
     return Failed(f"{_failed(what, url)}: {why}.", status, http)
 
 
-def received(store, work_fd, name, limit):
+def received(layout, store, work_fd, name, limit):
     """The bytes of the download ``name`` in the working directory open
-    at ``work_fd``, read through descriptors: no link followed, a regular
+    at ``work_fd`` (the product's ``layout.work_dir``, which its refusals
+    name), read through descriptors: no link followed, a regular
     file, root's, with one name, and at most ``limit`` bytes, read to
     one more (``Failed`` otherwise, none there included: curl makes a
     file even for an empty body)."""
-    where = shown(str(paths.WORK_DIR / name))
+    _given(layout)
+    where = shown(str(layout.work_dir / name))
     try:
         fd = store.open_read_at(work_fd, name)
     except FileNotFoundError:

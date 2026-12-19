@@ -26,7 +26,7 @@ import secrets
 import stat
 import time
 
-from . import oneoff, paths
+from . import layout
 from .durable import (
     HARD_LINKED,
     NOT_ITS_OWN,
@@ -246,9 +246,9 @@ class Disk(Filesystem):
         Linux refuses a link opened with ``O_DIRECTORY | O_NOFOLLOW`` as
         not a directory; that is said as ``ELOOP``, as everywhere else."""
         if at is None:
-            if name != str(paths.ROOT):
-                raise ValueError(f"a walk starts at {paths.ROOT}, not {name!r}")
-            return os.open(paths.ROOT, DIRECTORY)
+            if name != str(layout.ROOT):
+                raise ValueError(f"a walk starts at {layout.ROOT}, not {name!r}")
+            return os.open(layout.ROOT, DIRECTORY)
         try:
             return os.open(name, DIRECTORY, dir_fd=at)
         except NotADirectoryError:
@@ -406,30 +406,40 @@ class Host(Disk):
     adds the effects its flow needs (the terminal, ...);
     ``FakeHost`` in the tests answers each the same way. Only each tool's
     entry point builds one, rooted at ``/``, and it has no test hook.
+
+    ``call_check`` is the product's own check of every call before it
+    starts (Sync's ``oneoff.check``, which refuses a Podman call without
+    the flags it must have): it has no default, so a host built without
+    one is refused, never one that skips it. (Not the supervisor's
+    ``check``, its poll for an interrupt.)
     """
 
-    def __init__(self, supervisor=None):
+    def __init__(self, call_check, supervisor=None):
+        if not callable(call_check):
+            raise TypeError("a host needs its product's check of every call")
+        self.call_check = call_check
         self.supervisor = supervisor
 
     def run(self, call):
         """Run a program to its end under the supervisor; return its
         ``Result``.
 
-        ``oneoff.check`` comes first, so a Podman call without the flags it
-        must have is refused before anything starts (R-OTH-2). A call that
-        is not a terminal's writes its output to an unlinked temporary
-        file (``O_TMPFILE``, so it has no name anyone could reach, and a
-        killed tool leaves no child writing to a pipe nobody reads), read
-        back once it has ended, bounded (``read_all``; the supervisor
-        stops a call that writes past the bound, R-PROC-22); a quiet
-        call's holds its standard error alone. Whatever ``supervise``
+        The product's ``call_check`` comes first, so a call it refuses
+        (Sync's Podman call without the flags it must have, R-OTH-2) is
+        refused before anything starts. A call that is not a terminal's
+        writes its output to an unlinked temporary file (``O_TMPFILE``,
+        so it has no name anyone could reach, and a killed tool leaves no
+        child writing to a pipe nobody reads), read back once it has
+        ended, bounded (``read_all``; the supervisor stops a call that
+        writes past the bound, R-PROC-22); a quiet call's holds its
+        standard error alone. Whatever ``supervise``
         raises (an interrupt, a call that could not be watched) goes on,
         its output dropped.
         """
-        oneoff.check(call)
+        self.call_check(call)
         if call.terminal:
             return Result(self.supervisor.run(call), None)
-        fd = os.open(paths.OUTPUT_DIR, os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
+        fd = os.open(layout.OUTPUT_DIR, os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
         try:
             ended = self.supervisor.run(dataclasses.replace(call, output=fd))
             return Result(ended, read_all(fd))
@@ -666,7 +676,7 @@ def standard_descriptors(descriptors=(0, 1, 2)):
         except OSError as error:
             if error.errno != errno.EBADF:
                 raise
-        null = os.open(paths.DEV_NULL, os.O_RDWR | os.O_NOCTTY)
+        null = os.open(layout.DEV_NULL, os.O_RDWR | os.O_NOCTTY)
         if null != fd:
             os.dup2(null, fd)
             os.close(null)

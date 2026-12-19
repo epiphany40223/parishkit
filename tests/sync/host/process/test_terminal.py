@@ -50,7 +50,7 @@ def foreground():
     return os.tcgetpgrp(0) == os.getpgrp()
 
 
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: say(report=text))
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: say(report=text), held=())
 sup.prepare()
 """
 # A tool the launcher hands the terminal waits, bounded, until it has it,
@@ -513,13 +513,13 @@ def test_a_call_killed_at_a_password_prompt_leaves_echo_on(terminal):
 # ``answer``, through standard input's terminal opened again.
 ASK = """
 import fcntl, struct, termios
-from parishkit.sync.host import host
+from parishkit.sync.host import host, oneoff
 
 
 def asked(limit=20):
     # Ask through the real host; how it ended, as a result's fields.
     try:
-        got = host.Host(sup).answer("the confirmation", "go on? ", limit)
+        got = host.Host(oneoff.check, sup).answer("the confirmation", "go on? ", limit)
         return {"answer": got}
     except supervise.Interrupted as error:
         return {"interrupted": error.signum}

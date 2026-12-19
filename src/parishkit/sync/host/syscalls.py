@@ -71,7 +71,7 @@ import signal
 import termios
 import time
 
-from . import paths
+from . import layout
 from .supervise import INTERRUPTS, LINE_LIMIT, NoTerminal, Refused
 from .supervise import Syscalls as Decisions
 
@@ -79,7 +79,7 @@ from .supervise import Syscalls as Decisions
 UNWATCHED_POLL = 0.1
 
 # Every child's environment starts from this, and a call may not replace it.
-BASE_ENVIRONMENT = {"PATH": paths.PROGRAM_PATH, "LC_ALL": "C.UTF-8"}
+BASE_ENVIRONMENT = {"PATH": layout.PROGRAM_PATH, "LC_ALL": "C.UTF-8"}
 
 # The descriptor a terminal call reads: the tool's standard input.
 TERMINAL = 0
@@ -508,7 +508,7 @@ def file_actions(call):
     """
     actions = []
     if not call.terminal:
-        null = str(paths.DEV_NULL)
+        null = str(layout.DEV_NULL)
         actions.append((os.POSIX_SPAWN_OPEN, 0, null, os.O_RDONLY, 0))
         if call.output is None or call.quiet:
             actions.append((os.POSIX_SPAWN_OPEN, 1, null, os.O_WRONLY, 0))

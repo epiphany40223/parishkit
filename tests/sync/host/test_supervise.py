@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from parishkit.sync.host import paths, supervise
+from parishkit.sync.host import supervise
 from parishkit.sync.host.supervise import (
     BadAnswer,
     Call,
@@ -26,6 +26,8 @@ from parishkit.sync.host.supervise import (
     Unanswered,
     Unfinished,
 )
+
+from .neutral import EXAMPLE
 
 START = 1000.0
 ME = 100  # the tool's own PID and group
@@ -238,7 +240,7 @@ def reports():
 
 @pytest.fixture
 def supervisor(fake, reports):
-    sup = supervise.Supervisor(fake, reports.append)
+    sup = supervise.Supervisor(fake, reports.append, held=())
     sup.prepare()
     return sup
 
@@ -494,7 +496,9 @@ def test_a_call_without_an_output_file_is_never_measured(fake, supervisor):
 
 def test_the_timeout_is_reported_before_the_stop(fake):
     # The record comes first (PS-R-014), whatever the stop then does.
-    sup = supervise.Supervisor(fake, lambda text: fake.events.append(("report",)))
+    sup = supervise.Supervisor(
+        fake, lambda text: fake.events.append(("report",)), held=()
+    )
     sup.prepare()
     fake.program(Process())
     sup.run(call())
@@ -517,7 +521,7 @@ def failing_report(text):
 )
 def test_a_report_that_fails_still_lets_the_stop_run(fake, leader, members):
     # A full disk under the log costs a message, never the stop (PS-R-014).
-    sup = supervise.Supervisor(fake, failing_report)
+    sup = supervise.Supervisor(fake, failing_report, held=())
     sup.prepare()
     fake.program(leader, *members)
     ended = sup.run(call())
@@ -550,7 +554,7 @@ def test_every_stop_ends_with_kill_to_the_group_before_the_reap(fake, path):
     fake.program(setting["leader"], *setting.get("members", []))
     fake.signals_at = list(setting.get("signals_at", []))
     fake.during_spawn = setting.get("during_spawn")
-    sup = supervise.Supervisor(fake, lambda text: None)
+    sup = supervise.Supervisor(fake, lambda text: None, held=())
     sup.prepare()
     with contextlib.suppress(Interrupted):
         sup.run(call())
@@ -633,7 +637,7 @@ def test_a_group_the_rules_forbid_is_refused_before_any_signal(fake, setting):
         setattr(fake, name, value)
     fake.program(Process())
     reports = []
-    sup = supervise.Supervisor(fake, reports.append)
+    sup = supervise.Supervisor(fake, reports.append, held=())
     sup.prepare()
     # Refused, then reported and left: the run does not finish.
     with pytest.raises(Unfinished) as raised:
@@ -771,7 +775,7 @@ def test_the_handler_only_counts():
 
 
 def test_the_handlers_are_installed_before_any_child_starts(fake):
-    sup = supervise.Supervisor(fake, lambda text: None)
+    sup = supervise.Supervisor(fake, lambda text: None, held=())
     with pytest.raises(RuntimeError, match="prepare"):
         sup.run(call())
     assert fake.events == []
@@ -895,8 +899,9 @@ def test_the_exit_status_without_signals_or_leftovers_is_the_runs_own(supervisor
     assert supervisor.exit_status(4) == 4
 
 
-# A call of the one program a held descriptor may run.
-HELD = (str(paths.COSIGN), "verify")
+# A call of the one program a held descriptor may run: a product's cosign
+# (one not Sync's, ``neutral``), as its layout gives it.
+HELD = (str(EXAMPLE.cosign), "verify")
 
 
 @pytest.mark.parametrize(
@@ -942,10 +947,6 @@ HELD = (str(paths.COSIGN), "verify")
         {"argv": HELD, "program_fd": 5, "terminal": True},
         {"quiet": True, "locks": (4,)},
         {"argv": HELD, "program_fd": 5, "locks": (4,)},
-        # Only cosign runs through a held descriptor: Podman's guards read
-        # argv[0], which then is not what runs (M1).
-        {"program_fd": 5},
-        {"argv": ("/usr/bin/cosign",), "program_fd": 5},
     ],
 )
 def test_a_call_with_bad_fields_is_refused(fields):
@@ -960,8 +961,8 @@ def test_a_good_call_is_accepted():
     assert (good.env, good.output, good.terminal) == ((("HOME", "/root"),), 7, False)
     assert Call("cosign", ("/usr/bin/cosign",), 5, 2, terminal=True).terminal
     # Quiet, through a held descriptor (3, the lowest, too), or both.
-    cosign = (str(paths.COSIGN), "verify")
-    assert cosign[:1] == supervise.HELD_PROGRAMS
+    cosign = HELD
+    assert cosign[:1] == EXAMPLE.held_programs
     for settings in ({"quiet": True}, {"program_fd": 3}, {"quiet": True, "output": 7}):
         assert Call("cosign", cosign, 5, 2, **settings)
     both = Call("cosign", cosign, 5, 2, quiet=True, program_fd=9)
@@ -971,6 +972,48 @@ def test_a_good_call_is_accepted():
         False,
         None,
     )
+
+
+@pytest.mark.parametrize(
+    ("held", "argv", "refusal"),
+    [
+        # Only the programs the supervisor is given run through a held
+        # descriptor: Podman's guards read argv[0], which then is not what
+        # runs (M1). A product's tools give it its cosign alone.
+        (EXAMPLE.held_programs, ("/usr/bin/podman",), "only "),
+        (EXAMPLE.held_programs, ("/usr/bin/cosign",), "only "),
+        # Given none (shared code names no product's cosign, #3469), no
+        # call runs so.
+        ((), HELD, "no program may run"),
+    ],
+)
+def test_a_held_call_of_a_program_the_supervisor_is_not_given_is_refused(
+    fake, reports, held, argv, refusal
+):
+    sup = supervise.Supervisor(fake, reports.append, held=held)
+    sup.prepare()
+    with pytest.raises(ValueError, match=refusal):
+        sup.run(Call("x", argv, 5, 2, program_fd=5))
+    assert fake.kinds("spawn") == []
+
+
+def test_a_supervisor_not_given_its_held_programs_is_refused(fake, reports):
+    # No default (#3469): a tool that forgets them is refused when it
+    # builds its supervisor, before anything runs, not at its first held
+    # call.
+    with pytest.raises(TypeError):
+        supervise.Supervisor(fake, reports.append)
+    with pytest.raises(TypeError):
+        supervise.Supervisor(fake, reports.append, held=None)
+    assert fake.events == []
+
+
+def test_a_held_call_of_a_program_the_supervisor_is_given_runs(fake, reports):
+    fake.program(Process(runs_for=1, status=0))
+    sup = supervise.Supervisor(fake, reports.append, held=EXAMPLE.held_programs)
+    sup.prepare()
+    assert sup.run(Call("cosign", HELD, 5, 2, program_fd=5)) == Ended(0, 1.0)
+    assert fake.kinds("spawn") == [("spawn", HELD)]
 
 
 def test_an_unexpected_error_while_following_still_stops_and_reaps(fake, supervisor):
@@ -1146,7 +1189,7 @@ def test_a_failed_give_back_is_reported_not_raised(fake, supervisor, reports):
 
 
 def test_a_failed_give_back_that_cannot_be_reported_is_kept(fake):
-    supervisor = supervise.Supervisor(fake, failing_report)
+    supervisor = supervise.Supervisor(fake, failing_report, held=())
     supervisor.prepare()
     fake.program(Process(runs_for=1))
     fake.fail_release = OSError("tcsetpgrp failed")
@@ -1287,7 +1330,7 @@ def asking(typed=(), blocked=0, **settings):
     prompt that notes each try among the keyboard's events: the first
     ``blocked`` find the terminal taking no output, then it is shown."""
     keyboard = Keyboard(typed=list(typed), **settings)
-    sup = supervise.Supervisor(keyboard, None)
+    sup = supervise.Supervisor(keyboard, None, held=())
     sup.prepare()
     left = [blocked]
 
@@ -1525,4 +1568,4 @@ def test_an_answers_limit_must_be_a_positive_finite_number(limit):
         sup.read_answer(WHAT, FD, prompt, limit)
     assert keyboard.events == [("prepare",)]
     with pytest.raises(RuntimeError, match="prepare"):
-        supervise.Supervisor(Keyboard(), None).read_answer(WHAT, FD, prompt)
+        supervise.Supervisor(Keyboard(), None, held=()).read_answer(WHAT, FD, prompt)

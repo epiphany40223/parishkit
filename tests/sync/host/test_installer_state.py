@@ -243,6 +243,7 @@ def refused(
 SHOW = (str(paths.DPKG_QUERY), *packages.SHOW, *packages.PACKAGES)
 WORK, FETCHED = paths.WORK_DIR, paths.WORK_DIR / release_json.NAME
 FETCH = download.call(
+    paths.LAYOUT,
     release_json.NAME,
     release_json.url("1.2.3"),
     FETCHED,
@@ -258,6 +259,7 @@ WORKING = frozenset(words("fs_mkdir_at fs_unlink_at fs_rmdir_at"))
 # renamed to cosign, or removed after a failed try; and only those.
 LIB = paths.LIB_DIR
 COSIGN_CALL = download.call(
+    paths.LAYOUT,
     release_json.COSIGN,
     release_json.cosign_url("amd64"),
     LIB / ".cosign.0000000000000000.tmp",

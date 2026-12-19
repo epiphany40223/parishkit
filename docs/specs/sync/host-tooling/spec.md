@@ -60,7 +60,8 @@ else of ParishKit is on the host; a later change should not "fix" them:
 - no `parishkit.cli`, `parishkit.config`, `parishkit.logging` or
   `parishkit.retry`: the package imports only the standard library;
 - fixed host paths, and no `PARISHKIT_ROOT` or path option: the paths are
-  the host's layout, kept in one table (`paths`), and no environment
+  the host's layout, kept in two tables (`layout` for the paths every
+  product's tools share, `paths` for Sync's own), and no environment
   variable or option moves them (R-REF-7).
 
 ## Runtime
@@ -196,7 +197,8 @@ structural tests enforce.
 | Module | Owns |
 |---|---|
 | `runtime` | the checks of [Runtime](#runtime) |
-| `paths` | every host path, in one table |
+| `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, and cosign) to the shared modules |
+| `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`) |
 | `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
 | `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
@@ -216,6 +218,25 @@ structural tests enforce.
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
 | `build` | the zipapp build tool |
+
+`runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
+`durable`, `locks`, `host`, `flow` and `download` are the modules every
+product's host tools will share
+([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), and
+they import none of Sync's (`tests/sync/host/test_imports.py`). What is
+Sync's reaches them as arguments: its `Layout`, which a run, the locks
+and each download are given; the log's name ("install log" and its
+path), which `output` is given with the log; the product's name and the
+log's label, which `durable` says when the log or its directory is not
+root's; the check of every call (`oneoff.check`), which the host is
+given; the programs a call may run through a held descriptor, which the
+supervisor is given; and its own refusals, which each tool adds to the
+run's. Each but the last has no default: a shared module built or called
+without it is refused (`TypeError` or `ValueError`) before anything is
+touched, and a supervisor given no held programs refuses every call
+through a held descriptor, so no check is ever skipped. A tool that
+leaves out its own refusals still ends with status 1, but says one as
+"Stopped: STEP failed (...)" rather than in its own words.
 
 ## Processes and signals
 
@@ -255,8 +276,10 @@ start goes through them, and nothing else in the package may import
   (R-LCK-11); one the tool holds at 3 already is copied onto itself,
   which glibc (2.29 and later; Ubuntu 24.04 ships 2.39) makes
   inheritable, as the process tests prove. A held descriptor is allowed
-  only for a call naming cosign (`argv[0]` one of
-  `supervise.HELD_PROGRAMS`): every check of a call's program, such as
+  only for a call naming cosign (`argv[0]` one of the programs the
+  supervisor is given, `Supervisor.held`, which each tool sets to its
+  `Layout.held_programs`; a supervisor given none refuses every such
+  call): every check of a call's program, such as
   Podman's flags (R-OTH-2), reads `argv[0]`, which is then not what
   runs. That guard is on the name; that the descriptor is the one the
   run checked is its caller's to keep (task 7.2e2). The kernel names
@@ -2405,7 +2428,8 @@ closed.
   `paths.NAME`, a name in `paths`' table of files written atomically, so
   the sweep knows every leftover's name (R-DUR-26); any other target, or
   a write passed on uncalled, fails;
-- `paths` alone holds host paths; the host alone reads `/proc`;
+- `paths` and `layout` alone hold host paths; the host alone reads
+  `/proc`;
 - `output` alone writes messages;
 - the one exception to these is `runtime`, which runs before any module of
   the package may be imported: it reads the kernel's name
@@ -2414,8 +2438,9 @@ closed.
 - no module reaches the network (`socket`, `ssl`, `http`, `urllib`,
   `ftplib`, `smtplib`, `xmlrpc`, `asyncio`, `imaplib`, `poplib`,
   `nntplib`, `telnetlib`, `multiprocessing.connection`), and only
-  `download` names `paths.CURL` (and the fake host, which maps it to its
-  fake), so every download is its call (R-OTH-8).
+  `download` names `CURL` (`layout`'s, which `paths` re-exports; and
+  the fake host, which maps it to its fake), so every download is its
+  call (R-OTH-8).
 
 What a call must contain is checked at run time where it is made: the host
 refuses a `podman run` or `podman create` without `--log-driver none`

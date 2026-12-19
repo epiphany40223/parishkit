@@ -91,7 +91,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from parishkit.sync.host import durable, paths
+from parishkit.sync.host import durable, layout
 
 # What a new file or directory is, on the disk, until it is flushed.
 CREATED = (0, 0, 0)
@@ -475,8 +475,8 @@ class FakeFilesystem(durable.Filesystem):
         open at ``at``, no link followed."""
         self._operation("fs_open_dir", at, name)
         if at is None:
-            if name != str(paths.ROOT):
-                raise ValueError(f"a walk starts at {paths.ROOT}, not {name!r}")
+            if name != str(layout.ROOT):
+                raise ValueError(f"a walk starts at {layout.ROOT}, not {name!r}")
             return self._open(self.root, "dir", name)
         node = self._dir(at).entries.get(name)
         if node is None:

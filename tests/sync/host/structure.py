@@ -11,8 +11,8 @@ spawns or signals, only the entry points import ``syscalls`` or the real
 host, only the host's filesystem adapter (and ``build``) writes, only
 ``durable`` calls that adapter's ``fs_…`` primitives (so every write
 goes through it, R-DUR-2), only ``output`` writes messages, only
-``paths`` (and ``runtime`` and ``build``, before and outside the
-package) holds host paths, only the host reads ``/proc``, and nobody
+``paths`` and ``layout`` (and ``runtime`` and ``build``, before and
+outside the package) hold host paths, only the host reads ``/proc``, and nobody
 reaches names indirectly or another object's private names. A
 declaration is an exact name, never a pattern or a whole module.
 ``durable_write_targets`` reads, for a separate test, the target of every
@@ -135,6 +135,9 @@ ALLOWED = {
         )
     ),
     "paths": set(words("path:/ pathlib.PurePosixPath")),
+    # The paths every host has, and a product's Layout (#3469): the
+    # shared modules' paths, as paths is Sync's.
+    "layout": set(words("path:/ pathlib.PurePosixPath")),
     # One-off containers: pure logic over the run it is given; it reads a
     # program's name from its path.
     "oneoff": set(words("import:posixpath posixpath.basename")),
@@ -438,8 +441,9 @@ RULES = (
     # group or ends itself by a signal (R-LCK-8, R-PROC-4).
     ("calling the lock holder's primitives", HOLDER_ONLY, {"locks"}),
     # runtime's refusal names /usr/bin/python3, before paths may be imported;
-    # build writes it as each zipapp's shebang.
-    ("holding a host path", ("path:/",), {"paths", "runtime", "build"}),
+    # build writes it as each zipapp's shebang. layout holds the paths
+    # every host has, which the shared modules use and paths takes.
+    ("holding a host path", ("path:/",), {"paths", "layout", "runtime", "build"}),
     # syscalls reads a group's members, for supervise.
     ("reading /proc", ("path:/proc",), {"host", "runtime", "syscalls"}),
     # The real machine is built only by each tool's entry point; every other

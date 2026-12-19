@@ -43,6 +43,7 @@ from parishkit.sync.host import (  # noqa: E402
     build,
     durable,
     locks,
+    oneoff,
     paths,
     state,
 )
@@ -106,7 +107,7 @@ def lock_files():
     will do. The tier P job's container is its own, run as root."""
     assert os.geteuid() == 0, "tier P runs as root, as its CI job's container does"
     assert Path(paths.OUTPUT_DIR).is_dir()
-    return locks.Files()
+    return paths.LAYOUT.locks
 
 
 @pytest.fixture
@@ -126,7 +127,7 @@ def rolling_back():
     try:
         assert not path.exists(), "tier P's container must have no Sync installed"
         written = True
-        state.write_record(Host().durable(), ROLLBACK)
+        state.write_record(Host(oneoff.check).durable(), ROLLBACK)
         yield path
     finally:
         if written:

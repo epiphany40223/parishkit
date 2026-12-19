@@ -26,6 +26,7 @@ import pytest
 from parishkit.sync.host import (
     build,
     durable,
+    flow,
     locks,
     oneoff,
     paths,
@@ -47,7 +48,8 @@ from parishkit.sync.host.supervise import (
 from .fakefs import Tokens
 from .fakehost import PID, FakeHost
 from .fakepodman import Container, Outcome
-from .test_locks import HolderFake, holding
+from .test_locks import HolderFake
+from .test_locks import holding as holding_on
 from .test_supervise import ME, Fake, Process
 
 # Sync's image as a release publishes it (``release.SYNC_REPOSITORY``).
@@ -93,12 +95,12 @@ def host():
 
 @pytest.fixture
 def supervisor():
-    return Supervisor(Fake(), None)
+    return Supervisor(Fake(), None, held=())
 
 
 def host_command(host, *arguments, supervisor=None):
     """Run the host command; return its status, output and errors."""
-    supervisor = supervisor or Supervisor(Fake(), None)
+    supervisor = supervisor or Supervisor(Fake(), None, held=())
     out, errors = io.StringIO(), io.StringIO()
     status = tool.run(list(arguments), host, supervisor, LAUNCHER, "1.2.3", out, errors)
     return status, out.getvalue(), errors.getvalue()
@@ -122,9 +124,15 @@ def podman_calls(host):
 
 def another(host):
     """Another tool's Locks over the same host."""
-    other = Supervisor(Fake(), None)
+    other = Supervisor(Fake(), None, held=())
     other.prepare()
-    return locks.Locks(host.durable(), other, [].append)
+    return locks.Locks(host.durable(), other, [].append, paths.LAYOUT.locks)
+
+
+def holding(host, **changes):
+    """``test_locks.holding`` over Sync's lock files: a holder's fake and
+    store, as a host command's holder inherits its locks."""
+    return holding_on(host, paths.LAYOUT.locks, **changes)
 
 
 def locks_free(host):
@@ -909,6 +917,23 @@ def test_main_runs_a_host_command_with_its_own_launcher(recorded, monkeypatch):
     )
     assert isinstance(machine, real_host.Host) and machine.supervisor is supervisor
     assert isinstance(supervisor.syscalls, syscalls.Syscalls)
+    # Sync's own checks reach the shared host and supervisor (#3469).
+    assert machine.call_check is oneoff.check
+    assert supervisor.held == paths.LAYOUT.held_programs == (str(paths.COSIGN),)
+
+
+def test_a_run_is_given_syncs_layout_and_without_one_is_refused():
+    # The shared run reads no path of Sync's: the host command gives it
+    # Sync's layout, and a run given none, or something else, is refused
+    # before it touches anything (#3469).
+    host = FakeHost()
+    supervisor = Supervisor(Fake(), None, held=())
+    job = tool.Job(host, supervisor, ("launcher",))
+    assert job.layout is paths.LAYOUT
+    for given in (None, paths.LAYOUT.locks):
+        with pytest.raises(TypeError, match="product's layout"):
+            flow.Run(given, host, supervisor, ("launcher",))
+    assert host.operations == []
 
 
 # A held call's program, as the flow holds it: its one-off, of the
