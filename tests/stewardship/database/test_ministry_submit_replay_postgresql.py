@@ -729,7 +729,7 @@ class Walk(Replay):
                 (key, self.chance.choice(model.MINISTRIES))
                 for key in members
                 if self.chance.random() < 0.4
-            ]
+            ] or [(members[0], 9)]  # none would leave the model's forms fresh
             here = [k for k in members if self.worlds[k].person in ("here", "unlisted")]
             moved = [key for key in here if self.chance.random() < 0.08]
             self.note("refresh", listed, moved)
