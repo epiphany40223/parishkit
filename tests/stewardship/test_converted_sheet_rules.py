@@ -138,7 +138,6 @@ FIELDS = "step 5: a converted form page's field group, once per page sheet"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
-STATUS_BADGE = "step 6: Reports' muted .status-badge, a parts :is() member"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
 # wrapper. Page key -> reason, per sheet.
@@ -148,9 +147,6 @@ SHARED_COPIES = {
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
-    },
-    "stewardship-reports.css": {
-        ".status-badge": STATUS_BADGE,
     },
     "stewardship-schedules.css": {
         ".schedule-page .repeat-days": FIELDS,

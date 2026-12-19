@@ -4719,6 +4719,12 @@ look per state:
   ([#2257](https://github.com/epiphany40223/parishkit/issues/2257), after
   Financial stewardship's chip,
   [#2196](https://github.com/epiphany40223/parishkit/issues/2196)).
+- **Plain badges.** A stage chip or a status badge that shows none of the
+  states above, such as **To review** or a share method, has the family's
+  neutral badge colours on every Admin page: `--text-muted` words on
+  `--surface-sunken`. The Edited chip and an upcoming schedule's badge have
+  the accent's, `--accent-text` on `--accent-soft`
+  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **Contrast.** Text meets 4.5:1, and icons and borders 3:1, against their
   background. Not current's border is the control border, because the
   fainter `--border` fails the 3:1 minimum.
