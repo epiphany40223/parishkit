@@ -48,9 +48,13 @@ A timeout's record
 ([PS-R-014](../specs/process-safety/spec.md#limits-stopping-and-reaping))
 is printed on standard error and appended to `STEWARDSHIP_OPS_LOG` (default
 `~/.local/state/parishkit/stewardship-ops.log`), and the script exits with
-status 3. A refusal or failure exits with 1, a usage error with 2. HUP,
-Ctrl-C (INT) and TERM, sent to the script alone or to its process group,
-stop the current call at once and exit with 129, 130 or 143.
+status 3. `release_evidence.py` can stop a hung call, such as a `git fetch`,
+and still find its answer another way. When it ends, `release.sh` and
+`merge-train.sh` record every call it stopped, and whether it went on, gave
+up or was itself stopped by a signal. Going on does not end the script. A
+refusal or failure exits with 1, a usage error with 2. HUP, Ctrl-C (INT) and
+TERM, sent to the script alone or to its process group, stop the current
+call at once and exit with 129, 130 or 143.
 
 Each call runs as a job of the script's own shell, in a process group of
 its own, and that shell stops it: TERM to the group at its limit or on a

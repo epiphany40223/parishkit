@@ -421,8 +421,8 @@ exceptions until they are fixed, not compliance.
 
 - **Stewardship:** the operator scripts' helpers in
   [`tools/stewardship-ops/lib.sh`](../../../tools/stewardship-ops/lib.sh)
-  (`ops_limited`, `ops_job`, `ops_stop_job`, `ops_timeout`, `is_pid` and
-  the refused-value report;
+  (`ops_limited`, `ops_job`, `ops_lookup`, `ops_stop_job`, `ops_timeout`,
+  `is_pid` and the refused-value report;
   see the [operator script guide](../../guides/stewardship-operator-scripts.md#settings-and-safety))
   and their tests, `tests/stewardship/test_ops_pid_checks.py`
   ([#2562](https://github.com/epiphany40223/parishkit/issues/2562)); the

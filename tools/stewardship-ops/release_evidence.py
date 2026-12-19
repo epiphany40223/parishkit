@@ -491,6 +491,19 @@ def partial_output(stderr):
     return f"; it had written: {text}" if text else ""
 
 
+def name_stopped(record):
+    """Name a call stopped at its limit to the operator script that asked.
+
+    lib.sh's ops_lookup sets RELEASE_EVIDENCE_STOPPED to a file of its own
+    and writes the operator's log from it (#3478); elsewhere, as in CI, it is
+    unset and nothing is written. A failed write never replaces the timeout
+    (PS-R-014), which is on stderr already.
+    """
+    if path := os.environ.get("RELEASE_EVIDENCE_STOPPED"):
+        with contextlib.suppress(OSError), open(path, "a", encoding="utf-8") as file:
+            file.write(f"{record}\n")
+
+
 def docs_safe(path):
     """Whether a changed path cannot change what was built, tested or run."""
     if path in NOT_DOCS_SAFE:
@@ -689,7 +702,8 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
     timeout stops the whole group (stop_group(): TERM, a grace, KILL): a
     helper that git starts (ssh, a remote helper) would otherwise keep the
     output pipes open and the wait would hang. The timeout is logged (what,
-    the limit and the elapsed time, PS-R-014) before the stop, so the record
+    the limit and the elapsed time, PS-R-014), and named to an operator
+    script that asked (name_stopped()), before the stop, so the record
     exists whatever ends this process during the grace. A signal (stop()
     raises SystemExit) or any other error while waiting stops the group the
     same way, with no timeout record, and propagates; a signal received
@@ -747,11 +761,17 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
             STOPPING = True
             timed_out = True
             elapsed = time.monotonic() - start
-            message = f"{what} (limit {limit} s, elapsed {elapsed:.0f} s)"
+            spent = f" (limit {limit} s, elapsed {elapsed:.0f} s)"
+            message = f"{what}{spent}"
+            partial = partial_output(expired.stderr)
             # A broken stderr must not replace the stop or the timeout
             # (PS-R-014); recheck still prints the message on stdout.
             with contextlib.suppress(OSError, AttributeError, ValueError):
-                log(f"timed out: {message}{partial_output(expired.stderr)}")
+                log(f"timed out: {message}{partial}")
+            # A commit's name in it may be a server's answer. The time is the
+            # stop's: the script records the call only once the lookup ends.
+            now = time.strftime("%H:%M:%SZ", time.gmtime())
+            name_stopped(f"{cleaned(what)}{spent}, stopped at {now}{partial}")
             raise TimedOut(message) from None
     except BaseException:
         ended = stop_group(process, what, unreaped=timed_out)
