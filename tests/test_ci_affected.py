@@ -542,6 +542,9 @@ DOCS_ROOT_NAMERS = {
     "tests/stewardship/test_release_evidence.py": "temporary trees",
     "tools/ci/affected.py": "classifier",
     "tools/stewardship-ops/release_evidence.py": "classifier",
+    # Checks that a manual prerequisite's guide is one named file under
+    # docs/ (#3517); it walks nothing.
+    "tools/ci/release_record.py": "guide path",
     # Reads Sync's prototypes; Sync's run collects it too.
     "tests/test_prototypes.py": "prototypes",
 }
