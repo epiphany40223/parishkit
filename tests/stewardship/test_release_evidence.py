@@ -2090,6 +2090,256 @@ def test_the_checkout_s_own_fetch_is_tried_again_after_a_hang(tmp_path, monkeypa
     assert hung and sorted(paths) == ["b.py", "c.py"]
 
 
+# ---------------------------------------------------------------------------
+# All candidates are fetched at once first (#3454). World stands in for gh,
+# git and the remote, so a lookup's answer can be compared with and without
+# that fetch.
+A, B, C, OTHER = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
+
+
+class World:
+    """Fake limited() for a whole select of runs on A, B and C, newest first.
+
+    remote is how the remote answers a fetch of each commit: "served",
+    "missing", "late" (served to a scratch repository, but refused to the
+    checkout) or "hangs". batch is how a fetch of several ends: "honest" (as
+    the remote would), "late", "hangs", "refused", "breaks" (cannot start),
+    "stopped" (a signal ends the tool), "fails" (it records every commit,
+    but fails), "garbage" (it passes, but records nonsense) or "partial" (it
+    passes, but records only the first commit the remote serves). trees are
+    the paths that differ, held the commits the checkout has, api whether
+    GitHub's API has a commit.
+    """
+
+    # What each refusal says, which the log must not repeat as it is.
+    refusal = "fatal: https://u:hunter2@h/: upload-pack: not our ref"
+
+    def __init__(self, monkeypatch, remote="", trees=None, held="ABC", api=False):
+        names = dict(zip("ABC", (A, B, C), strict=True))
+        answers = dict(zip("ABC", remote.split() or ["served"] * 3, strict=True))
+        self.remote = {names[name]: answer for name, answer in answers.items()}
+        self.trees = {A: "src/x.py", B: "src/x.py", C: "src/x.py"}
+        self.trees |= {names[name]: path for name, path in (trees or {}).items()}
+        self.held = self.first_held = {names[name] for name in held}
+        self.api = api
+        self.batch = "honest"
+        self.calls = []
+        monkeypatch.setattr(evidence, "limited", self.limited)
+
+    def limited(self, what, limit, command):
+        """Answer one command as the fake gh, git and remote would."""
+        self.calls.append((what, limit, command))
+
+        def done(status=0, out="", err=""):
+            return subprocess.CompletedProcess(command, status, out, err)
+
+        if command[:3] == ["gh", "run", "list"]:
+            # Nothing may ask about the commit of a run that is not a full one.
+            partial = run(4, OTHER, title="CI (jobs: affected)")
+            runs = [partial, run(3, A), run(2, B), run(1, C)]
+            return done(out=json.dumps(runs))
+        if command[0] == "gh":
+            return done(out=command[2].rpartition("/")[2] if self.api else "")
+        where, args = command[2], command[3:]
+        if args[0] == "init":
+            (Path(where) / ".git").mkdir()
+        if args[:2] == ["remote", "get-url"]:
+            return done(out=f"{GITHUB}\n")
+        if args[0] == "cat-file":
+            return done(int(args[2].partition("^")[0] not in self.held))
+        if args[0] == "rev-list":
+            return done(out="".join(f"{c}\n" for c in args if c in self.held))
+        if args[0] == "diff-tree" and args[-2] not in self.held:
+            return done(128, err="fatal: bad object")
+        if args[0] == "diff-tree":
+            return done(out=self.trees[args[-2]] and f"{self.trees[args[-2]]}\0")
+        if args[0] != "fetch":
+            return done()
+        commits = [arg for arg in args if len(arg) == 40]
+        assert commits, "a fetch that names no commit fetches every branch"
+        assert {"-v", "--progress"} < set(args), "a hung fetch would log nothing"
+        mode = self.batch if len(commits) > 1 else "honest"
+        ends = {mode}
+        if mode in ("honest", "late"):
+            ends |= {self.remote[commit] for commit in commits}
+        scratch = "--filter=tree:0" in args
+        if mode == "stopped":
+            raise SystemExit(143)
+        if mode == "breaks":
+            raise OSError(7, "Argument list too long")
+        if "hangs" in ends:
+            raise evidence.TimedOut(f"{what} (limit {limit} s, elapsed {limit} s)")
+        if ends & {"missing", "refused"} or ("late" in ends and not scratch):
+            return done(128, err=self.refusal)
+        if not scratch:
+            self.held.update(commits)
+            return done()
+        named = commits
+        if mode == "partial":
+            named = [c for c in commits if self.remote[c] == "served"][:1]
+        text = "".join(f"{commit}\t\tof somewhere\n" for commit in named).encode()
+        if mode == "garbage":
+            text = b"\xff\x00<html>\n\n\t"
+        (Path(where) / ".git" / "FETCH_HEAD").write_bytes(text)
+        return done(int(mode == "fails"))
+
+    def select(self, capsys, batch):
+        """select's exit status and answer, the batch ending as batch says;
+        None asks about each commit alone, as before #3454."""
+        self.batch, self.held, self.calls = batch, set(self.first_held), []
+        argv = ["select", "--repo", "o/r", "--commit", "tag"]
+        with pytest.MonkeyPatch.context() as patch:
+            if batch is None:
+                patch.setattr(evidence, "fetch_together", lambda *_args: [])
+            status = evidence.main(argv)
+        out, self.err = capsys.readouterr()
+        assert "hunter2" not in self.err
+        return status, out
+
+    def fetches(self):
+        """How many commits each fetch named, in order."""
+        return [
+            sum(len(arg) == 40 for arg in command)
+            for _what, _limit, command in self.calls
+            if "fetch" in command
+        ]
+
+
+# What select must answer: its exit status and the deciding run, if any.
+LOOKUPS = {
+    "the newest decides": ({"trees": {"A": ""}}, (0, "3\tcompleted")),
+    "the oldest decides": ({"trees": {"C": "docs/x.md"}}, (0, "1\tcompleted")),
+    "none decides": ({}, (0, "")),
+    "the checkout lacks them": ({"trees": {"C": ""}, "held": ""}, (0, "1\tcompleted")),
+    "the checkout lacks one": ({"trees": {"C": ""}, "held": "AB"}, (0, "1\tcompleted")),
+    # The checkout holds it, which must not answer for the remote.
+    "the newest is missing": (
+        {"remote": "missing served served"},
+        (0, "3\tunreadable"),
+    ),
+    "the checkout cannot fetch one": (
+        {"remote": "served late served", "held": "AC"},
+        (0, "2\tunreadable"),
+    ),
+    "a later one is missing": (
+        {"remote": "served missing served", "trees": {"C": ""}},
+        (0, "2\tunreadable"),
+    ),
+    # Never asked about before #3454, so it must not matter.
+    "one behind the decider is missing": (
+        {"remote": "served served missing", "trees": {"B": ""}},
+        (0, "2\tcompleted"),
+    ),
+    "one behind the decider hangs": (
+        {"remote": "served served hangs", "trees": {"B": ""}},
+        (0, "2\tcompleted"),
+    ),
+    "a hang the API settles": (
+        {"remote": "hangs served served", "trees": {"C": ""}, "api": True},
+        (0, "1\tcompleted"),
+    ),
+    "a hang nothing settles": ({"remote": "served hangs served"}, (3, "")),
+    "every fetch hangs": ({"remote": "hangs hangs hangs"}, (3, "")),
+    "every commit is missing": (
+        {"remote": "missing missing missing"},
+        (0, "3\tunreadable"),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", LOOKUPS)
+def test_fetching_together_never_changes_the_answer(monkeypatch, capsys, case):
+    """However the fetch of all candidates ends, select answers and exits as
+    when it asks about each commit alone (#3454)."""
+    options, (status, answer) = LOOKUPS[case]
+    world = World(monkeypatch, **options)
+    alone = world.select(capsys, None)
+    assert alone[0] == status and alone[1].startswith(answer)
+    assert bool(alone[1]) == bool(answer)
+    batches = "honest late hangs refused breaks fails garbage partial"
+    for batch in batches.split():
+        assert world.select(capsys, batch) == alone, batch
+
+
+def test_one_fetch_replaces_every_single_one(monkeypatch, capsys):
+    """A healthy lookup makes one fetch, however many candidates there are,
+    and one more for however many of them the checkout lacks."""
+    world = World(monkeypatch, held="A")
+    world.select(capsys, "honest")
+    assert world.fetches() == [3, 2]
+    limits = [limit for _what, limit, command in world.calls if "fetch" in command]
+    assert limits == [evidence.BATCH_SECONDS] * 2
+    assert world.held == {A, B, C}
+    world.select(capsys, None)
+    assert world.fetches() == [1, 1, 1, 1, 1]
+
+
+@pytest.mark.parametrize(
+    ("batch", "why"),
+    [
+        ("hangs", "3 candidate commits into a scratch repository failed, so each"),
+        ("hangs", "(limit 30 s, elapsed 30 s)"),
+        ("refused", "fetched alone: fatal: https://***@h/: upload-pack: not our ref"),
+        ("breaks", "Argument list too long"),
+        ("late", "git fetch of the candidate commits the checkout lacks failed"),
+    ],
+)
+def test_a_fetch_that_settles_nothing_costs_one_try(monkeypatch, capsys, batch, why):
+    """The single fetches follow at once, and the log says which failed and why."""
+    world = World(monkeypatch, held="A" if batch == "late" else "ABC")
+    world.select(capsys, batch)
+    # What the first proved stays so when only the checkout's own failed.
+    assert world.fetches() == ([3, 2, 1, 1] if batch == "late" else [3, 1, 1, 1])
+    assert why in world.err
+
+
+def test_only_commits_are_named(monkeypatch):
+    """Anything that is not a commit's SHA (an option, say) is never put on
+    the command, and one commit is left to its own fetch."""
+    world = World(monkeypatch)
+    odd = ["--upload-pack=x", "", "main", None]
+    assert evidence.fetch_together(".", "origin", [*odd, A, B, A]) == [A, B]
+    assert evidence.fetch_together(".", "origin", [A, A]) == []
+    [fetch] = [command for *_rest, command in world.calls if "fetch" in command]
+    assert fetch[-4:] == ["--filter=tree:0", GITHUB, A, B]
+
+
+def test_a_signal_ends_the_lookup(monkeypatch, capsys):
+    """stop()'s SystemExit is no failed fetch for the single ones to mend."""
+    with pytest.raises(SystemExit):
+        World(monkeypatch).select(capsys, "stopped")
+
+
+def test_git_fetches_all_or_refuses_all(tmp_path, monkeypatch, capsys):
+    """The real git: commits on no branch of the clone, and one that only the
+    checkout holds, which the remote refuses along with the rest."""
+    work = checkout_with_remote(tmp_path)
+    monkeypatch.setattr(
+        evidence.os, "killpg", lambda *args: pytest.fail(f"refused: killpg{args}")
+    )
+    first = commit_files(work, "one", "a.py")
+    git(work, "push", "-q", "origin", "main")
+    git(tmp_path, "clone", "-q", f"file://{tmp_path}/remote.git", "clone")
+    clone = str(tmp_path / "clone")
+    second = commit_files(work, "two", "b.py")
+    third = commit_files(work, "three", "c.py")
+    git(work, "push", "-q", "origin", "main")
+    commits = [third, first, second]
+    assert evidence.fetch_together(clone, "origin", commits) == commits
+    for commit in commits:
+        git(tmp_path / "clone", "cat-file", "-e", f"{commit}^{{tree}}")
+    # With nothing to bring, whatever its user fetched last stays so.
+    last = tmp_path / "clone/.git/FETCH_HEAD"
+    assert first not in last.read_text()
+    last.write_text("mine")
+    assert evidence.fetch_together(clone, "origin", commits) == commits
+    assert last.read_text() == "mine"
+    local = commit_files(tmp_path / "clone", "never pushed", "d.py")
+    assert evidence.fetch_together(clone, "origin", [first, local]) == []
+    assert f"not our ref {local}" in capsys.readouterr().err
+    assert evidence.differing_paths(clone, "origin", local, first) is None
+
+
 SECRETS = [
     "fatal: unable to access 'https://user:hunter2@example.org/r.git/': no",
     "fatal: unable to access 'https://hunter2@example.org/r.git/': no",
@@ -2139,7 +2389,7 @@ def test_a_long_output_is_cut_after_it_is_cleaned():
 
 
 def test_no_failed_call_s_output_is_logged_raw(monkeypatch, capsys):
-    """Their own words are cleaned, and start no workflow command."""
+    """gh's and git's own words are cleaned, and start no workflow command."""
     leak = "remote: ###[error]no https://u:hunter2@h/"
     monkeypatch.setattr(
         evidence,
@@ -2150,9 +2400,10 @@ def test_no_failed_call_s_output_is_logged_raw(monkeypatch, capsys):
     with pytest.raises(RuntimeError):
         evidence.list_runs("o/r", 5)
     assert evidence.github_serves(GITHUB, COMMIT) is False
+    assert evidence.differing_paths(".", "origin", COMMIT, "HEAD") is None
     err = capsys.readouterr().err
     logged = "remote: ### [error]no https://***@h/"
-    assert err.count(logged) == len(err.splitlines()) == evidence.GH_ATTEMPTS + 1
+    assert err.count(logged) == len(err.splitlines()) == evidence.GH_ATTEMPTS + 2
 
 
 def test_a_hung_fetch_logs_what_it_had_written(stubbed, monkeypatch):
