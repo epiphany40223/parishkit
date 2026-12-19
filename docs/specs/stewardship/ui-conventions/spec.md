@@ -5942,11 +5942,20 @@ A **worklist** (a table a reader works through, such as the review
 pipeline's [review worklist](../review-pipeline/spec.md#review-worklist)) has its filters
 always open, never behind a disclosure, above the table, and its export
 buttons below the table. Its filters sit on one compact row, each label
-visible above its field: each field keeps a narrow fixed or bounded
+visible above its field. Each field keeps a narrow fixed or bounded
 width (the exact widths are in the stylesheet), so at laptop width
 (1366 px, the Admin menu beside) the fields and Apply filters and Clear
 filters share one row and the first table row starts inside a 1366×768
 window ([#1653](https://github.com/epiphany40223/parishkit/issues/1653)).
+A menu is as wide as its longest choice within its bounds, so its chosen
+value shows whole. A menu whose choices carry counts, which an answer
+rewords, reserves the width its choices would take with each count at
+9,999, so a count that changes digits moves nothing beside it
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+The open menu shows every choice whole, for keyboard and touch alike; a
+value cut at the bound also shows whole as the menu's title on hover, a
+convenience only, set just while the value is cut
+([#3423](https://github.com/epiphany40223/parishkit/issues/3423)).
 A label longer than its field wraps above it rather than being cut, and
 the row wraps only when the window is too narrow for it; on a phone each
 field takes the whole row. Its Apply filters and Clear filters follow

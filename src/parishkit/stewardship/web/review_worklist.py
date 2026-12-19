@@ -601,6 +601,16 @@ def bulk_buttons(stream, roles, *, items="items", silent=frozenset()):
     return buttons
 
 
+# A choice label's count: "(1,234)" at its end (``stage_choices``).
+COUNT = re.compile(r"\(([0-9][0-9,]*)\)$")
+
+
+def _widest_count(match):
+    """``match``'s count as wide as "9,999", or as its own digits if longer."""
+    digits = re.sub("[0-9]", "9", match[1])
+    return f"({digits if len(digits) > len('9,999') else '9,999'})"
+
+
 def stage_choices(counts, stages):
     """The Stage filter's choices with their counts, To review first.
 
@@ -1005,6 +1015,18 @@ class Worklist:
     def pages_label(self):
         """The table navigator's name."""
         return f"{self.caption} pages"
+
+    @property
+    def stage_sizes(self):
+        """The Stage menu's choices as its reserved width is measured.
+
+        Each choice's count, which follows every decision (``syncControls``
+        in ui-v1.js), is drawn as wide as "9,999" (or as its own digits,
+        when longer), so the menu, sized by its widest label in the page's
+        own font, keeps its width while a count changes digits (#3423,
+        UI-R-011).
+        """
+        return [COUNT.sub(_widest_count, label) for _, label in self.stage_choices]
 
     @property
     def notice_id(self):
