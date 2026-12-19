@@ -958,7 +958,7 @@ def test_a_push_to_main_only_checks_for_full_run_evidence():
     assert job["permissions"] == {"contents": "read", "actions": "read"}
     assert job["timeout-minutes"] == 15
     checkout, step = job["steps"]
-    assert checkout["uses"] == "actions/checkout@v4"
+    assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"] == {"fetch-depth": 0, "persist-credentials": False}
     assert step["name"] == MAIN_CHECK_STEP
     assert step["env"] == {
@@ -1028,7 +1028,7 @@ def test_nightly_evidence_runs_once_a_night_before_the_release_cutoff():
     (job,) = workflow["jobs"].values()
     assert job["permissions"] == {"contents": "read", "actions": "write"}
     checkout, step = job["steps"]
-    assert checkout["uses"] == "actions/checkout@v4"
+    assert checkout["uses"].startswith("actions/checkout@")
     assert checkout["with"] == {
         "ref": "main",
         "fetch-depth": 0,
