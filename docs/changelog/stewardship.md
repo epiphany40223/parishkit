@@ -6,6 +6,89 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.52.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.51.0...stewardship-v1.52.0) (2026-12-19)
+
+
+### Features
+
+* **help:** add For Administrators and Questions for IT staff ([20a00ec](https://github.com/epiphany40223/parishkit/commit/20a00ec727fbca25354a967d14fe1e073bc7cee1)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **help:** add the For Staff role topic ([b146e3c](https://github.com/epiphany40223/parishkit/commit/b146e3cf719a1f443bad63d908c1d6ebd901dfe0))
+* **help:** add the Practising in Testing mode topic ([af77653](https://github.com/epiphany40223/parishkit/commit/af77653159dbdddeab63a9f8c66c635c93f0e17b))
+* **help:** end a help topic's page with Linked from ([7354716](https://github.com/epiphany40223/parishkit/commit/7354716d0db264965837aa2289baaba61ad77955))
+* **help:** end each campaign guide with Common problems ([357038c](https://github.com/epiphany40223/parishkit/commit/357038cd72bb97c27149c22f13c004fc39645fa1))
+* **help:** give every help topic its group ([a45be2b](https://github.com/epiphany40223/parishkit/commit/a45be2b048c729e5f7dfd3a7b04fcfc5ee23134a))
+* **help:** lay the help centre out by topic group ([aa16c49](https://github.com/epiphany40223/parishkit/commit/aa16c4960b9d806109d3dc11d9c0fb9c9956b651))
+* **help:** lay the help centre out by topic group ([3552d9d](https://github.com/epiphany40223/parishkit/commit/3552d9d87c6e7d20ed2c186e986a098c1b24318b))
+* **help:** move the remaining About panels into help topics ([9f30def](https://github.com/epiphany40223/parishkit/commit/9f30def83198d9a3e597dc784eb1f7067f9d663e))
+* **help:** open setup and restore review help during them ([848b27e](https://github.com/epiphany40223/parishkit/commit/848b27e235fb44e73500ef09dc65c053adc8b8ac)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **help:** retire the setup and restore review About panels ([ea23c0b](https://github.com/epiphany40223/parishkit/commit/ea23c0b2d4aec2343dddce00c2891e808d91d743)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** convert Ministry follow-up and Data to fix ([2df2a1b](https://github.com/epiphany40223/parishkit/commit/2df2a1bdca683cc5abe6d96d947f56f2294c3479))
+* **stewardship:** convert Past campaigns and the report pages ([9e7e0b3](https://github.com/epiphany40223/parishkit/commit/9e7e0b36d17e700fff72558d0176c3cbe66b0cd9))
+* **stewardship:** convert Past campaigns and the report pages ([ece132f](https://github.com/epiphany40223/parishkit/commit/ece132fb5b9422a6795525b324f46d5fdf94c8df))
+* **stewardship:** convert the Admin error pages to the family look ([3837b41](https://github.com/epiphany40223/parishkit/commit/3837b41ca186496f0d63026eb36f399b04976b27))
+* **stewardship:** convert the Parish settings pages to the family look ([f8f2264](https://github.com/epiphany40223/parishkit/commit/f8f22648dd71287d14b75323d638054cc96e11cd))
+* **stewardship:** convert the Parish settings pages to the family look ([ceaafb4](https://github.com/epiphany40223/parishkit/commit/ceaafb4eaa1b5ba5802179b83f52b90e4b5f862e))
+* **stewardship:** draw the setup wizard's steps in the family look ([f5215be](https://github.com/epiphany40223/parishkit/commit/f5215be435b8142508f45b6aa727473fed0feeb3))
+* **stewardship:** draw the setup wizard's steps in the family look ([3e52a78](https://github.com/epiphany40223/parishkit/commit/3e52a781e25061a95dd3ac0a6a0a03c5f72964c1))
+* **stewardship:** move the mail pages' About words into help ([44a6fad](https://github.com/epiphany40223/parishkit/commit/44a6faddac8665e92ef1fbd36b6010c354ba14eb)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** retire About panels on schedule and Users pages ([fde74e5](https://github.com/epiphany40223/parishkit/commit/fde74e5706d6accd67b3e3caa7b57a3f4baf92ce)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** retire About panels on the System health pages ([d0b2ecd](https://github.com/epiphany40223/parishkit/commit/d0b2ecdf05f18ee3e422d60bc811a237506aef13))
+* **stewardship:** retire About this page on schedule and Users pages ([20ddf71](https://github.com/epiphany40223/parishkit/commit/20ddf71b2129b93971f4a369344d37369c13d564))
+* **stewardship:** retire About this page on the Integrations pages ([68d7e28](https://github.com/epiphany40223/parishkit/commit/68d7e288e49f82952854b1c35c9897f1e6648301)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** retire About this page on the mail pages ([a63df4c](https://github.com/epiphany40223/parishkit/commit/a63df4c240de5a40af9c3dc3e1ca755775ed3a1f))
+* **stewardship:** retire About this page on the Report emails pages ([433af9a](https://github.com/epiphany40223/parishkit/commit/433af9a064ef062b4d4de6bee4b49621299f3aa6)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** retire Campaign setup's About this page panels ([11c37ee](https://github.com/epiphany40223/parishkit/commit/11c37ee850f68523520728ed603587c506774814)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** retire the go-live pages' About this page panels ([905a280](https://github.com/epiphany40223/parishkit/commit/905a28092bb3d843bb0b885ee757fb172d070b91)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** retire the mail pages' About panels ([d584e46](https://github.com/epiphany40223/parishkit/commit/d584e465dc2f5d022b1d0c53b6e2dfc1d15bfbda)), refs [#3196](https://github.com/epiphany40223/parishkit/issues/3196)
+* **stewardship:** show cannot participate under Not now too ([04311ba](https://github.com/epiphany40223/parishkit/commit/04311bac21de1a2a1f40b9101e8a699ea45eb997))
+* **stewardship:** show cannot participate under Not now too ([022b9f3](https://github.com/epiphany40223/parishkit/commit/022b9f37385635a5dcb320858c9eb4e1c5739118))
+
+
+### Bug Fixes
+
+* **help:** say the ParishSoft key also writes census changes ([8ef93f2](https://github.com/epiphany40223/parishkit/commit/8ef93f2644d0e2b2d7fa4cd3c0f21b87cfe7ab5e))
+* **help:** say the ParishSoft key also writes census changes ([08a964a](https://github.com/epiphany40223/parishkit/commit/08a964a8c3f01f96636570867a06810b2e94b81a)), refs [#3415](https://github.com/epiphany40223/parishkit/issues/3415)
+* **stewardship:** always start web in the dev deploy ([e7f2c0e](https://github.com/epiphany40223/parishkit/commit/e7f2c0e871eaad790de08d3f3be19b9be3c5f5c8))
+* **stewardship:** always start web in the dev deploy ([5289a69](https://github.com/epiphany40223/parishkit/commit/5289a69de0644cc790f4d0cb8bbd9127e9e04346))
+* **stewardship:** assert static strip work, not wall-clock time ([5e66f76](https://github.com/epiphany40223/parishkit/commit/5e66f76743f03a55527cd8ce85f63dc12ad59f2b))
+* **stewardship:** assert static strip work, not wall-clock time ([a3091c7](https://github.com/epiphany40223/parishkit/commit/a3091c72f9e141bf972e86e2ae85ba9fede1bfd3))
+* **stewardship:** draw every form page's checkbox rows one way ([8c356af](https://github.com/epiphany40223/parishkit/commit/8c356af6f536558daee58f2442e4676b869cdf5e)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** draw every form page's fields one way ([751759f](https://github.com/epiphany40223/parishkit/commit/751759f07e5840cd3f2b0f922761ebb4f8b259c8))
+* **stewardship:** draw One at a time as an ordinary panel ([6af79c6](https://github.com/epiphany40223/parishkit/commit/6af79c62cce91a9fa2a68cd74af84e14554d8fc4)), refs [#3418](https://github.com/epiphany40223/parishkit/issues/3418)
+* **stewardship:** drop the colon after a link card's stages ([7f6aa38](https://github.com/epiphany40223/parishkit/commit/7f6aa389e5c2981c9a0776e63d85159472f7528b)), refs [#3418](https://github.com/epiphany40223/parishkit/issues/3418)
+* **stewardship:** empty worklists say so once and export nothing ([e5467b9](https://github.com/epiphany40223/parishkit/commit/e5467b9719f91a6e44ad721a18b51a8dae4fda66))
+* **stewardship:** fit a leader's steps on a phone at 200% text ([4c4df00](https://github.com/epiphany40223/parishkit/commit/4c4df004b436f3f0f07af60ee9ecf227eb11f6f0)), refs [#3447](https://github.com/epiphany40223/parishkit/issues/3447)
+* **stewardship:** fit a leader's steps on a phone with enlarged text ([d6cb599](https://github.com/epiphany40223/parishkit/commit/d6cb5997f1708e3c559ced25f01350ead8fedbb6))
+* **stewardship:** fit Admin tables, tabs and filters at 1366 and 320 px ([a5bbfd6](https://github.com/epiphany40223/parishkit/commit/a5bbfd62b013e97377658a024f8d61888a3bc9cd))
+* **stewardship:** fit Home and review work on a phone at 200% text ([79950c3](https://github.com/epiphany40223/parishkit/commit/79950c33d19cfdbf88bd82c77248b20a4da4bbb8)), refs [#3418](https://github.com/epiphany40223/parishkit/issues/3418)
+* **stewardship:** freeze processes while stopping a job's tree ([995163c](https://github.com/epiphany40223/parishkit/commit/995163c5d5a74dc39995234ba7eb0ff7275446ea))
+* **stewardship:** give a leader's Step 2 one primary button ([6bbf4f9](https://github.com/epiphany40223/parishkit/commit/6bbf4f9c61af2b6856552cfa2704642d2c250f0a)), refs [#3418](https://github.com/epiphany40223/parishkit/issues/3418)
+* **stewardship:** give Parish settings and Integrations .form-fields ([22e4bc4](https://github.com/epiphany40223/parishkit/commit/22e4bc4cee568c0e4b00a6f13e7ca05976688ab9)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** keep a table caption within its scrolling box ([bdfdcf8](https://github.com/epiphany40223/parishkit/commit/bdfdcf89f7a1f76426dcb1fdadaf8ac7f2cc2813))
+* **stewardship:** keep card labels whole and use one primary button ([ebbd12d](https://github.com/epiphany40223/parishkit/commit/ebbd12d826bc65de9c164517bc0bbd046a9040e4))
+* **stewardship:** keep link card names whole on narrow cards ([b9a9abb](https://github.com/epiphany40223/parishkit/commit/b9a9abb8fe1ea6afdea0faba2cf18266d833453f)), refs [#3418](https://github.com/epiphany40223/parishkit/issues/3418)
+* **stewardship:** keep the error page when its menu cannot be drawn ([bc5101e](https://github.com/epiphany40223/parishkit/commit/bc5101e876c35b8c0f9a34e36e54ff0e8aeea782))
+* **stewardship:** keep the error page when its menu cannot be drawn ([251a41e](https://github.com/epiphany40223/parishkit/commit/251a41e3bb523449f0128146ab06a96279728338))
+* **stewardship:** keep wizard focus clear of the pinned bottom row ([a89dcd1](https://github.com/epiphany40223/parishkit/commit/a89dcd186b3454850bc29c342ccd38bd9aaf8a35))
+* **stewardship:** make every form page's labels 1.5rem tall ([03aa7c8](https://github.com/epiphany40223/parishkit/commit/03aa7c83a4294f534b80b6be737caf2e16b73724)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** offer no export of an empty worklist ([7c04022](https://github.com/epiphany40223/parishkit/commit/7c040228201e262689a70d17f3d2cad785a8aee2)), refs [#3427](https://github.com/epiphany40223/parishkit/issues/3427)
+* **stewardship:** put every form field's errors under its box ([7a667ea](https://github.com/epiphany40223/parishkit/commit/7a667ea092db88d1fc67924a661ff609023c048d)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** reflow the review wizard's buttons with large text ([b1b8368](https://github.com/epiphany40223/parishkit/commit/b1b8368c1c2f77871724fb7e3a3b82660cba95b2))
+* **stewardship:** reflow the review wizard's buttons with large text ([734b0ba](https://github.com/epiphany40223/parishkit/commit/734b0ba1e9796e83172f48be7994d3f409b01192)), refs [#3433](https://github.com/epiphany40223/parishkit/issues/3433)
+* **stewardship:** say an empty worklist is empty only once ([df23e13](https://github.com/epiphany40223/parishkit/commit/df23e134961eea54bd2a48c83fa9c4a04e2a25e7)), refs [#3427](https://github.com/epiphany40223/parishkit/issues/3427)
+* **stewardship:** show Past campaigns' import in its campaign cell ([711102e](https://github.com/epiphany40223/parishkit/commit/711102ef4620deaecf37a82d2e69fcca429dfaa7))
+* **stewardship:** show the whole name in the review wizard on a phone ([f8ab823](https://github.com/epiphany40223/parishkit/commit/f8ab823623e93b04cddfed126a5d857a78e3c478))
+* **stewardship:** show the whole name in the review wizard on a phone ([904ba96](https://github.com/epiphany40223/parishkit/commit/904ba96811a4c4fdef386f6bdced2c7458cfe210))
+* **stewardship:** size worklist filter menus to their choices ([3b4d392](https://github.com/epiphany40223/parishkit/commit/3b4d3928d506494d4d7d102af147a5cc9a93d789))
+* **stewardship:** wrap a New Member's decisions with large text ([af45df4](https://github.com/epiphany40223/parishkit/commit/af45df4af1ae619b8d37b37eba48e724b3381538))
+* **stewardship:** wrap a New Member's decisions with large text ([e3980fd](https://github.com/epiphany40223/parishkit/commit/e3980fd1e7305ed04ac609d2d484fca1a4874beb)), refs [#3435](https://github.com/epiphany40223/parishkit/issues/3435)
+* **ui:** fade a tab row's end while more tabs follow ([852fdae](https://github.com/epiphany40223/parishkit/commit/852fdaeb47e627864160d0f04b25c5c259799679))
+
+
+### Performance Improvements
+
+* **stewardship:** read the current Ministry leaders with JIT off ([3446c7a](https://github.com/epiphany40223/parishkit/commit/3446c7a6e1630e1a37fc71250c87932458bbd6b4))
+
 ## [1.51.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.50.0...stewardship-v1.51.0) (2026-12-18)
 
 
