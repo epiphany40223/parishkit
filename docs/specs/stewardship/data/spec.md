@@ -1862,8 +1862,8 @@ Every final click creates an immutable `Submission` version containing:
   when the form sent no card answers. Only the
   [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them, and
   the [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
-  and the rule of when a [Limitations](../reports/spec.md#limitations) decision
-  ends read `not_asked`.
+  and the rules of [which Limitations answers count](../reports/spec.md#limitations)
+  and when a decision on one ends read `not_asked`.
 
 The current effective live response points to the latest accepted live version.
 Test versions are isolated from live calculations, response prefilling,
@@ -2083,8 +2083,9 @@ derives the item's stage.
 A cannot-participate or cannot-attend answer stores nothing beyond the
 response. Each review decision on one is an immutable
 `stewardship_limitation_review` row naming the Family campaign record, the
-answer (a Member's key, or the Family itself), the Family's effective live
-response (or its latest in the current Testing rehearsal) it was decided on,
+answer (a Member's key, or the Family itself), the live response (or the one
+of the current Testing rehearsal) that
+[gives the answer](../reports/spec.md#limitations),
 a per-answer sequence, the decision, the note, the actor
 and the time ([Limitations](../reports/spec.md#limitations)).
 
