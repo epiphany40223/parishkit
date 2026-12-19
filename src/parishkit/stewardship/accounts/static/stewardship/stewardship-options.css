@@ -8,9 +8,9 @@
  * the footer; the share options are a table editor in that body (#2995),
  * and each Campaign images slot a panel of its own. The other fields are Django
  * field groups whose markup the review and refusal machinery shares, so
- * this sheet lays them out as family fields instead of renaming them: the
- * help line under the label (the help line and label row themselves: the
- * shared .form-fields), a field's reserved error line under its box.
+ * this sheet lays them out as family fields instead of renaming them (the
+ * help line under the label, the label row and a field's reserved error
+ * line under its box: the shared .form-fields).
  * Campaign images keeps each slot's fixed preview frame above its file
  * field, a page icon drawn in a Light and a Dark panel side by side and
  * the banner in one light panel (stewardship-parts.css, #3001), or one
@@ -45,15 +45,9 @@
 /* Each field group: its label, its help line, its control, then room. */
 .options-form :is(.panel-body, fieldset) > div:not(.field-error-line, .label-row, .share-head, .share-add, [hidden]) { margin: 0 0 var(--s4); }
 .options-form :is(.panel-body, fieldset) > div:last-child { margin-bottom: 0; }
-/* The help line and the label row: the shared .form-fields. */
-.options-page .label-row > .toggletip { display: flex; }
-/* A field's reserved error line, or a refused upload's error list, which
-   Django's field group draws between the label (and its help) and the box,
-   goes under the box, so the label sits on its box and a refusal appearing
-   moves nothing (UI-R-011). */
-.options-page div:has(> :is(.field-error-line, .errorlist) + input) { display: flex; flex-direction: column; }
-.options-page div:has(> :is(.field-error-line, .errorlist) + input) > :is(.field-error-line, .errorlist) { order: 1; }
-.options-page div:has(> .errorlist + input) > .errorlist { margin: var(--s1) 0 0; }
+/* The help line, the label row, a label's height and a field's error
+   lines under its box (a refused upload's among them): the shared
+   .form-fields. */
 
 /* ---- Share options ---------------------------------------------------------- */
 

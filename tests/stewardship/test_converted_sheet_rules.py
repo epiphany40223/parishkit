@@ -140,12 +140,6 @@ CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
-# Field-group rules only some .form-fields pages have, so moving them to the
-# shared sheet would change the others: each waits for the Administrator's
-# choice of one look (#2804 step 5b).
-LEVEL_LABELS = "step 5: a plain label as tall as a label row, two groups only"
-TIP_ROW = 'step 5: a label row\'s "i" drawn as flex, three groups only'
-OWN_LABEL_ROWS = "step 5: its label rows differ, so its form waits for .form-fields"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
@@ -156,43 +150,19 @@ TOGGLETIP = "step 6: Home's and Reports' older toggletip look"
 # wrapper. Page key -> reason, per sheet.
 SHARED_COPIES = {
     "stewardship-campaign.css": {
-        ".campaign-form .errorlist": FIELDS,
-        ".campaign-form .label-row > label": LEVEL_LABELS,
         ".campaign-form :is(input, select, textarea):disabled": FIELDS,
-        ".campaign-form :is(label:not(:has(> input)), .label-row)": LEVEL_LABELS,
-    },
-    "stewardship-content.css": {
-        ".content-page .content-form .errorlist": FIELDS,
-    },
-    # Integrations draws its form's field groups' error lines, help lines
-    # and label rows itself; the label rows match the shared ones but miss
-    # the refresh schedule's nested "Full refresh times" row, so all wait
-    # for its form to take .form-fields (#2804).
-    "stewardship-integrations.css": {
-        "#integration-form .helptext": OWN_LABEL_ROWS,
-        "#integration-form > div > .errorlist": FIELDS,
-        "#integration-form > div > .label-row": OWN_LABEL_ROWS,
-        "#integration-form > div > .label-row > label": OWN_LABEL_ROWS,
-        "#integration-form > div > :is(.field-error-line, .errorlist)": FIELDS,
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
-    },
-    "stewardship-parish-settings.css": {
-        ".parish-form .helptext": OWN_LABEL_ROWS,
     },
     "stewardship-reports.css": {
         ".status-badge": STATUS_BADGE,
     },
     "stewardship-schedules.css": {
-        ".schedule-page .label-row > label": LEVEL_LABELS,
         ".schedule-page .repeat-days": FIELDS,
-        ".schedule-page :is(label:not(:has(> input)), .label-row)": LEVEL_LABELS,
     },
     "stewardship-setup.css": {
         ".setup-page form .helptext": "keep: Setup's help lines stop at 70ch",
-        ".setup-page form > div > .errorlist": FIELDS,
-        ".setup-page form > div > .field-error-line": FIELDS,
     },
 }
 # The selectors (as forms()) two or more page sheets define with a
@@ -211,28 +181,10 @@ PAGE_SHEET_REPEATS = {
     ): {
         ".panel-body > :last-child": SPACING,
     },
-    (
-        "stewardship-campaign.css",
-        "stewardship-options.css",
-        "stewardship-schedules.css",
-    ): {
-        ".label-row > .toggletip": TIP_ROW,
-    },
-    ("stewardship-campaign.css", "stewardship-schedules.css"): {
-        ".label-row": LEVEL_LABELS,
-        ".label-row > label": LEVEL_LABELS,
-        "label:not(:has(> input))": LEVEL_LABELS,
-    },
     # A form's fieldset without the family's room under it (#2804: seen
     # once the guard read #followup-form as a wrapper).
     ("stewardship-campaign.css", "stewardship-followup.css"): {
         "fieldset": FIELDS,
-    },
-    # Django's error list kept above the box, on Campaign and in Setup's
-    # field groups (#2804: seen once the guard read a form's field groups,
-    # .setup-page form > div, as a wrapper).
-    ("stewardship-campaign.css", "stewardship-setup.css"): {
-        ".errorlist": FIELDS,
     },
     (
         "stewardship-content.css",
@@ -244,14 +196,6 @@ PAGE_SHEET_REPEATS = {
     ("stewardship-content.css", "stewardship-schedules.css"): {
         ".panel-body > p:not(.help)": SPACING,
         "[data-in-place-region] > * + :not(dialog)": SPACING,
-    },
-    ("stewardship-integrations.css", "stewardship-parish-settings.css"): {
-        ".helptext": OWN_LABEL_ROWS,
-    },
-    # The reserved error line moved under the box in a form's field groups
-    # (#2804, as above).
-    ("stewardship-integrations.css", "stewardship-setup.css"): {
-        ".field-error-line": FIELDS,
     },
     ("stewardship-mail.css", "stewardship-schedules.css"): {
         ".choice-pair > .choice-pair-options": FIELDS,

@@ -1961,8 +1961,13 @@ status line says the refusal in that line instead
 ([field errors stay on the form](#review-dialog), #1410).
 
 Short fields that share a row (a date beside a time) keep their boxes level:
-a field's reserved error line sits under its box, never between the label and
-the box, so no field's box is pushed below its neighbour's (#1851).
+a field's reserved error line, and Django's own error list where a field has
+no reserved line, sits directly under its box, never between the label and
+the box, so no field's box is pushed below its neighbour's (#1851). This
+holds on every page that carries `.form-fields`
+([page help](#page-help), #2804). A
+time entry field's reading line follows its error, so a refused time's
+message is never drawn under an empty reading line.
 
 A time entry field's server refusal is the shown list with its error id
 (`<id>_error`): a list that is hidden or cleared is no refusal, so an empty
@@ -3954,10 +3959,15 @@ blocks the field, such as having no emails to schedule, always stays
 visible in that line's place.
 Validation errors are separate and keep their own line. On a converted
 page, `.form-fields` in `stewardship-parts.css`, on the form or its page
-wrapper, draws a Django field group's help line and its label row (a label
-with its "i"), so a page converted later puts that class on its form
-rather than styling them again
-([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
+wrapper, draws a Django field group the same way on every page that
+carries it: its help line; its label row (a label with its "i"), exactly
+the "i"'s 1.5rem tall, and a plain label as tall, so a tip coming or going
+moves nothing (#1630); its errors under the box, as
+[field errors](#field-errors-and-live-checks) says; and a checkbox beside
+its label at the family check's offset. The report editor and Ministry
+follow-up do not carry it and draw their fields their own way. A page
+converted later puts that class on its form rather than styling them
+again ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
 field remains described by its full help, so screen readers announce it
 without opening the tip. `test_admin_help_guards.py` fails when an Admin
 template's help line (`class="help"` or Django's `helptext`) or an Admin

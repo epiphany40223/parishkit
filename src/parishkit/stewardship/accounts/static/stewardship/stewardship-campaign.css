@@ -7,9 +7,9 @@
  * are Django field groups (a label or a label with its "i" tip, a help
  * line, the control) whose markup the review and refusal machinery shares,
  * so this sheet lays them out as the family's fields instead of renaming
- * them: the help line under the label (the help line and label row
- * themselves: the shared .form-fields), a checkbox beside its label, the two
- * campaign dates side by side, a live end date's reserved answer line, and
+ * them (the help line, label row, a field's error lines and a checkbox
+ * beside its label: the shared .form-fields), the two campaign dates side
+ * by side, a live end date's reserved answer line, and
  * each module's settings (the Ministries, the commitment and comparison
  * periods, the Families in this campaign) as a section of the panel under
  * a divider. Linked from those two pages' head blocks only; tokens only
@@ -45,14 +45,11 @@
    #3066 review); below it, the shared .choice-group's room. Margins
    collapse, so a group that already follows that much room gains none. */
 .campaign-form fieldset.choice-group { margin: var(--s3) 0; }
-/* The help line and the label row: the shared .form-fields. */
-/* A plain label is as tall as a label row holding an "i" tip, so locking or
-   freeing a setting, which adds or drops its tip, never changes its block's
-   height or moves its control (#1630). */
-.campaign-form :is(label:not(:has(> input)), .label-row) { min-height: 1.5rem; }
-.campaign-form .label-row > label { min-height: 0; }
-.campaign-form .label-row > .toggletip { display: flex; }
-.campaign-form .errorlist { margin: 0 0 var(--s1); }
+/* The help line, the label row, a plain label's height (#1630), a field's
+   error lines under its box and a checkbox beside its label: the shared
+   .form-fields. The form's own errors, drawn at the top of its body
+   (form.top_errors), keep a step before the first field. */
+.campaign-form .panel-body > .errorlist { margin: 0 0 var(--s1); }
 .campaign-form input[type=date] { max-width: 12rem; }
 .campaign-form select[multiple] { min-height: 8rem; padding: var(--s1); background-image: none; }
 /* A locked setting's value stays readable: it is the record an
@@ -60,25 +57,15 @@
 .campaign-form :is(input, select, textarea):disabled, .campaign-form select:disabled option { color: var(--text-muted); }
 .campaign-form select[multiple] + .help { margin: var(--s1) 0 var(--s4); }
 
-/* A checkbox beside its label, its help line under the label, whichever
-   order the field group draws them in. */
-.campaign-form div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--s2); align-items: start; }
-.campaign-form div:has(> input[type=checkbox]) > input[type=checkbox] { grid-column: 1; grid-row: 1; margin-top: .25rem; }
-.campaign-form div:has(> input[type=checkbox]) > :is(label, .label-row) { grid-column: 2; grid-row: 1; margin: 0; font-weight: 600; }
-/* A locked checkbox's label row (its "i" says why) is exactly as tall as an
-   open one's plain label, so freeing it moves nothing (#1630): the label
-   wraps, never the "i". */
-.campaign-form div:has(> input[type=checkbox]) > .label-row { flex-wrap: nowrap; }
-.campaign-form div:has(> input[type=checkbox]) > .helptext { grid-column: 2; grid-row: 2; margin: var(--s1) 0 0; }
-.campaign-form div:has(> input[type=checkbox]) > .errorlist { grid-column: 2; grid-row: 3; margin: var(--s1) 0 0; }
-
-/* The dates: each a short column whose help line follows its box, so two
-   side by side keep their boxes level. The campaign's two share a row
-   (.field-pair, #2144), and a live end date (.field-live) takes the rest of
-   it, its answer line reserved for the longest answer (the invisible copy
-   in .field-error-size), so no answer moves the settings below. */
+/* The dates: each a short column whose help line follows its box, after
+   its error lines (the shared .form-fields puts them under the box), as on
+   the schedule pages, so two side by side keep their boxes level. The
+   campaign's two share a row (.field-pair, #2144), and a live end date
+   (.field-live) takes the rest of it, its answer line reserved for the
+   longest answer (the invisible copy in .field-error-size), so no answer
+   moves the settings below. */
 .campaign-form div:has(> input[type=date]):not([hidden]) { display: inline-flex; flex-direction: column; width: min(15rem, 100%); margin-inline-end: var(--s5); vertical-align: top; }
-.campaign-form div:has(> input[type=date]) > .helptext { order: 1; margin: var(--s1) 0 0; }
+.campaign-form div:has(> input[type=date]) > .helptext { order: 2; margin: var(--s1) 0 0; }
 .campaign-form .field-pair { display: flex; flex-wrap: wrap; align-items: start; }
 .campaign-form .field-pair > div.field-live:not([hidden]) { flex: 1 1 16rem; width: auto; margin-inline-end: 0; }
 
