@@ -180,21 +180,15 @@ def test_mobile_ministry_edit_review_and_definitive_submit(
     assert not errors
 
 
-@pytest.mark.parametrize("withdrawing", [False, True])
-def test_stale_hidden_choice_requires_explicit_discard_without_hidden_label(
-    page, component_origin, withdrawing
-):
-    """A removed selection cannot be resubmitted or silently dropped after refresh."""
+def test_a_refused_submit_shows_the_current_ministries(page, component_origin):
+    """#3371: the page takes the current form's list and choices, and says why."""
     form = ministry_form(census=False)
-    if withdrawing:
-        form["ministries"]["members"]["3"]["join"] = [9]
     fresh = deepcopy(form)
     fresh["ministries"]["options"] = [{"id": 4, "name": "Choir"}]
-    fresh["ministries"]["members"]["3"]["join"] = []
     submissions = []
 
     def submit(route):
-        """First Submit refreshes; the second receives the new complete aggregate."""
+        """First Submit is refused with the current form; the next is accepted."""
         submissions.append(route.request.post_data_json["answers"])
         if len(submissions) == 1:
             route.fulfill(status=409, json={"error": "review_required", "form": fresh})
@@ -208,31 +202,13 @@ def test_stale_hidden_choice_requires_explicit_discard_without_hidden_label(
         page.get_by_role(
             "checkbox", name="Food pantry", exact=True, include_hidden=True
         ),
-    ).set_checked(not withdrawing)
+    ).check()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(
-            page,
-            page.get_by_role(
-                "button",
-                name="Discard unavailable choices and use the current list",
-                include_hidden=True,
-            ),
-        )
-    ).to_be_visible()
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "The parish's records changed while this form was open"
+    )
     assert "Food pantry" not in page.locator("main").inner_text()
-    review(page)
-    assert len(submissions) == 1
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    show(
-        page,
-        page.get_by_role(
-            "button",
-            name="Discard unavailable choices and use the current list",
-            include_hidden=True,
-        ),
-    ).click()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(

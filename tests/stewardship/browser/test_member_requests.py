@@ -1,16 +1,13 @@
-"""Real terminal/local-Member controls, explicit stale resolution and no drafts."""
+"""Real terminal/local-Member controls and no drafts."""
 
-from copy import deepcopy
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
 from .test_family_response import (
     answer,
     expect,
-    form_payload,
     household,
-    member_field,
     review,
     show,
 )
@@ -141,75 +138,6 @@ def test_proposed_add_edit_remove_and_submit_are_tab_only(
     assert submitted[0]["proposed_members"][replacement]["birth_date"] == "unknown"
 
 
-def test_terminal_request_stale_competition_requires_choice(page, component_origin):
-    fresh, submitted = form_payload(), []
-    fresh["members"][0]["request"] = {
-        "deceased_status": True,
-        "confirmed": True,
-        "death_date": "2026-01-01",
-    }
-
-    def submit(route):
-        """Refresh once, then accept the explicit new final choice."""
-        submitted.append(route.request.post_data_json["answers"])
-        route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ) if len(submitted) == 1 else route.fulfill(json={"accepted": True})
-
-    start(page, component_origin, submit=submit)
-    household(page, "moved_household")
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    group = page.locator('[data-conflict="members.3.request"]')
-    expect(group).to_be_visible()
-    # The chooser shows the date in the parish format, too.
-    assert "Passed away, date: January 1, 2026" in group.inner_text()
-    review(page)
-    assert len(submitted) == 1
-    group.get_by_role("button", name="Use the updated response", exact=False).click()
-    expect(page.locator("#member-3-confirmed-deceased_status")).to_be_checked()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submitted[-1]["members"]["3"] == fresh["members"][0]["request"]
-
-
-def test_proposed_concurrent_withdrawal_does_not_silently_revive_edit(
-    page, component_origin
-):
-    form, identity, submitted = form_payload(), str(uuid4()), []
-    proposed = deepcopy(form["members"][0])
-    proposed.update(id=identity, relationship="Proposed household member")
-    form["proposed_members"] = [proposed]
-    fresh = deepcopy(form)
-    fresh["baseline"] = str(uuid4())
-    fresh["proposed_members"] = []
-
-    def submit(route):
-        """Return another response's withdrawal, not an automatic overwrite."""
-        submitted.append(route.request.post_data_json["answers"])
-        route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ) if len(submitted) == 1 else route.fulfill(json={"accepted": True})
-
-    start(page, component_origin, form=form, submit=submit)
-    show(page, page.locator(f"#member-{identity}-first_name")).fill("Edited")
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    group = page.locator(f'[data-conflict="proposed_members.{identity}"]')
-    expect(group).to_be_visible()
-    group.get_by_role("button", name="Use the updated response", exact=False).click()
-    expect(page.locator(f"#member-{identity}-first_name")).to_have_count(0)
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submitted[-1]["proposed_members"] == {}
-
-
 # The server's own birth/death ordering message (member_requests.py, #3089).
 DEATH_ERROR = (
     "Enter a valid date of death, not before the birth date or in the future, "
@@ -248,87 +176,6 @@ def test_death_date_error_maps_to_control_and_future_is_inline(page, component_o
         ),
     ).click()
     expect(page.locator("#member-3-death_date")).to_be_focused()
-
-
-@pytest.mark.parametrize("keep_edit", [True, False])
-def test_ordinary_edit_competing_with_new_terminal_request_needs_choice(
-    page, component_origin, keep_edit
-):
-    """An ordinary edit cannot silently endorse another response's terminal choice."""
-    fresh, submitted = form_payload(), []
-    fresh["members"][0]["request"] = {"moved_household": True, "confirmed": True}
-
-    def submit(route):
-        """Expose the concurrent response once, then record the explicit new Submit."""
-        submitted.append(route.request.post_data_json["answers"])
-        if len(submitted) == 1:
-            route.fulfill(status=409, json={"error": "review_required", "form": fresh})
-        else:
-            route.fulfill(json={"accepted": True})
-
-    start(page, component_origin, submit=submit)
-    show(page, page.locator("#member-3-first_name")).fill("Edited")
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    group = page.locator('[data-conflict="members.3.request"]')
-    expect(group).to_be_visible()
-    review(page)
-    assert len(submitted) == 1
-    group.get_by_role(
-        "button",
-        name="Keep my household request" if keep_edit else "Use the updated response",
-        exact=False,
-    ).click()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    if keep_edit:
-        assert submitted[-1]["members"]["3"]["first_name"] == "Edited"
-    else:
-        assert submitted[-1]["members"]["3"] == fresh["members"][0]["request"]
-
-
-def test_terminal_toggle_and_review_back_preserve_hidden_field_conflict(
-    page, component_origin
-):
-    """Temporarily hiding a field must not waive its competing-value choice."""
-    fresh, submitted = form_payload(), []
-    member_field(fresh, "first_name")["value"] = "Updated records"
-
-    def submit(route):
-        """Require one refreshed-baseline review with a competing name."""
-        submitted.append(route.request.post_data_json["answers"])
-        if len(submitted) == 1:
-            route.fulfill(status=409, json={"error": "review_required", "form": fresh})
-        else:
-            route.fulfill(json={"accepted": True})
-
-    start(page, component_origin, submit=submit)
-    show(page, page.locator("#member-3-first_name")).fill("My edit")
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.locator('[data-conflict="members.3.first_name"]'))
-    ).to_be_visible()
-    household(page, "moved_household")
-    review(page)
-    expect(
-        show(page, page.locator(".family-step", has_text="Review and submit"))
-    ).to_be_visible()
-    page.get_by_role("button", name="Back to edit").click()
-    household(page, "current")
-    group = page.locator('[data-conflict="members.3.first_name"]')
-    expect(group).to_be_visible()
-    expect(page.locator("#member-3-first_name")).to_be_disabled()
-    group.get_by_label("Use updated records", exact=False).check()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submitted[-1]["members"]["3"]["first_name"] == "Updated records"
 
 
 @pytest.mark.parametrize("width", [390, 1280])

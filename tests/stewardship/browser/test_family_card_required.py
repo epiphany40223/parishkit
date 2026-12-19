@@ -254,7 +254,7 @@ def with_nickname(form, value):
 
 def test_browser_history_cannot_skip_a_card(page, component_origin):
     """Back goes from Review to the last page, past a Member whose answer a
-    refresh cleared; the check before Review opens that Member's page."""
+    refused Submit cleared; the check before Review opens that Member's page."""
     form = form_payload()
     second = deepcopy(form["members"][0])
     second["id"] = "4"
@@ -271,16 +271,23 @@ def test_browser_history_cannot_skip_a_card(page, component_origin):
     page.evaluate("history.back()")
     expect(page.locator('[data-page="additional"]')).to_be_visible()
     choose_next(page)
+    # Nothing was saved, so Family information asks again too (#3371).
+    expect(page.locator('[data-page="household"]')).to_be_visible()
+    option(page, "ok", "household").check()
+    page.locator('[data-step-link="additional"]').dispatch_event("click")
+    choose_next(page)
     expect(page.locator('[data-page="member-3"]')).to_be_visible()
     expect(option(page, "ok", "3")).to_be_focused()
     expect(page.locator("#member-3-card-error")).to_have_text(ASK)
-    cleared(page, "4")
+    # The second Member's card asks again too: nothing was saved.
+    expect(page.locator("#member-4-card-error")).to_have_text(ASK)
     assert errors == []
 
 
 def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
-    """A refresh that changed what All correct confirmed asks again, and Review
-    stops there from any page, saying which question and where."""
+    """A refused Submit saved nothing, so the current form's cards ask again
+    (#3371), and Review stops there from any page, saying which question and
+    where."""
     form = ministry_form()
     fresh = with_nickname(form, "Lex")
     errors = open_member(page, component_origin, form, refused_with(fresh))
@@ -292,6 +299,11 @@ def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
     # The last page, reached by the step bar: no Next passes the Member.
     page.locator('[data-step-link="additional"]').dispatch_event("click")
     page.locator("[data-page-review]").click()
+    # Nothing was saved, so Family information asks again first (#3371).
+    expect(page.locator('[data-page="household"]')).to_be_visible()
+    option(page, "ok", "household").check()
+    page.locator('[data-step-link="additional"]').dispatch_event("click")
+    page.locator("[data-page-review]").click()
     expect(page.locator('[data-page="member-3"]')).to_be_visible()
     expect(option(page, "ok", "3")).to_be_focused()
     expect(page.locator("#member-3-card-error")).to_have_text(ASK)
@@ -300,10 +312,10 @@ def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
         "Please check “Are these details right?” on the “Alex Sample” page."
     )
     expect(note).to_have_class("notice notice-danger family-nav-error visually-hidden")
-    # The Ministry answer stands: nothing it confirmed changed.
-    expect(option(page, "ok")).to_be_checked()
-    cleared(page, "3-ministry")
+    # The Ministry card asks again too.
+    expect(option(page, "ok")).not_to_be_checked()
     option(page, "ok", "3").check()
+    option(page, "ok").check()
     page.locator('[data-step-link="additional"]').dispatch_event("click")
     page.locator("[data-page-review]").click()
     expect(page.get_by_role("button", name="Submit to Sample Parish")).to_be_visible()

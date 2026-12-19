@@ -308,9 +308,8 @@ def test_financial_page_is_the_parish_text_then_one_pledge_panel(
 
 
 def test_financial_records_notices_are_family_notices(page, component_origin):
-    """Unavailable records and a refresh are notices with their icons."""
+    """Unavailable records are a notice with its icon."""
     form = financial_form(available=False)
-    form["financial"]["refreshed"] = True
     prepare(page, component_origin, form=form)
     panel = show(page, page.locator("#financial-section"))
     unavailable = panel.locator(".notice.notice-info")
@@ -321,20 +320,13 @@ def test_financial_records_notices_are_family_notices(page, component_origin):
     expect(unavailable.locator("svg.icon use")).to_have_attribute(
         "href", re.compile("#i-info$")
     )
-    changed = panel.locator(".notice.notice-warning")
-    expect(changed).to_have_text(
-        "Financial records or choices changed. Review the updated information "
-        "before submitting again."
-    )
-    expect(changed.locator("svg.icon use")).to_have_attribute(
-        "href", re.compile("#i-warning$")
-    )
+    expect(panel.locator(".notice.notice-warning")).to_have_count(0)
     page.get_by_label("Annual pledge in dollars").fill("0")
     assert review(page)
     financial = page.locator(".review-panel").filter(
         has=page.get_by_role("heading", name="Financial stewardship")
     )
-    expect(financial.locator(".notice.notice-warning")).to_have_count(1)
+    expect(financial.locator(".notice.notice-warning")).to_have_count(0)
     # A zero pledge has no share methods and draws no empty list.
     expect(financial.locator("ul")).to_have_count(0)
 

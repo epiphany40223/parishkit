@@ -144,6 +144,14 @@ def clean(page, axe_source, scheme="light"):
     expect(page.locator(".ministry-panel .notice")).to_have_count(0)
 
 
+def refused_with(fresh):
+    """A Submit handler that refuses with the ``fresh`` form: the current one
+    (#3371)."""
+    return lambda route: route.fulfill(
+        status=409, json={"error": "review_required", "form": fresh}
+    )
+
+
 def recorder(sent):
     """Capture the one final Submit's answers, then accept it."""
 
@@ -152,25 +160,6 @@ def recorder(sent):
         route.fulfill(json={"accepted": True})
 
     return submit
-
-
-def refused_with(fresh):
-    """A Submit handler that asks for review with the ``fresh`` form."""
-    return lambda route: route.fulfill(
-        status=409, json={"error": "review_required", "form": fresh}
-    )
-
-
-def submit_refused(page):
-    """Review, then Submit, which the server refuses with a fresh form.
-
-    Then open the first Member's page again, as the Family would.
-    """
-    assert review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.get_by_role("button", name="Submit to Sample Parish")).to_have_count(0)
-    page.locator('[data-step-link="member-3"]').dispatch_event("click")
-    expect(page.locator('[data-page="member-3"]')).to_be_visible()
 
 
 @every_size
@@ -386,71 +375,6 @@ def test_cannot_participate_keeps_the_answer(
     assert errors == []
 
 
-def test_unavailable_choices_start_on_change_details(
-    page, component_origin, axe_source
-):
-    """A refresh that made a choice unavailable asks again, behind Change details.
-
-    The card starts on Change details while that question stands, even over
-    an earlier All correct. All correct may still be chosen, but Next chooses
-    Change details again and focuses the question.
-    """
-    fresh = ministry_form()
-    fresh["ministries"]["options"] = [{"id": 4, "name": "Choir"}]
-    errors = open_form(page, component_origin, ministry_form(), refused_with(fresh))
-    option(page, "edit").check()
-    choices(page).get_by_text("Join more ministries", exact=True).click()
-    choices(page).get_by_role("checkbox", name="Food pantry", exact=True).check()
-    option(page, "ok").check()
-    submit_refused(page)
-    discard = page.get_by_role(
-        "button", name="Discard unavailable choices and use the current list"
-    )
-    expect(option(page, "edit")).to_be_checked()
-    expect(choices(page)).to_be_visible()
-    expect(discard).to_be_visible()
-    says(page, EDIT)
-    option(page, "ok").check()
-    expect(choices(page)).to_be_hidden()
-    page.locator("[data-page-next]").click()
-    expect(option(page, "edit")).to_be_checked()
-    expect(discard).to_be_visible()
-    expect(discard).to_be_focused()
-    # Answering the question redraws the page; Change details stays.
-    discard.click()
-    expect(discard).to_have_count(0)
-    expect(option(page, "edit")).to_be_checked()
-    assert facts(page) == [("Ministries", "Choir")]
-    clean(page, axe_source)
-    assert errors == []
-
-
-def test_a_member_taken_off_the_list_has_no_card(page, component_origin, axe_source):
-    """A Member a refresh took off the Ministry list keeps today's question.
-
-    There is no Ministry card; the question stands in its place, and the
-    census card still names Ministry participation until it is answered.
-    """
-    fresh = ministry_form()
-    fresh["ministries"]["members"] = {}
-    errors = open_form(page, component_origin, ministry_form(), refused_with(fresh))
-    option(page, "edit").check()
-    choices(page).get_by_role("group", name="Choir").get_by_label(STOP).check()
-    option(page, "ok", key="3").check()
-    submit_refused(page)
-    discard = page.get_by_role("button", name="Discard unavailable Ministry edits")
-    expect(discard).to_be_visible()
-    expect(card(page)).to_have_count(0)
-    says(page, CENSUS_OK, key="3")
-    assert reserved(page, "3") == [CENSUS_OK, CENSUS_EDIT, FIX]
-    clean(page, axe_source)
-    discard.click()
-    expect(discard).to_have_count(0)
-    expect(card(page)).to_have_count(0)
-    says(page, OK, key="3")
-    assert errors == []
-
-
 @pytest.mark.parametrize("path", ["ministries.members.3.join", "service.members.3"])
 def test_a_ministry_refusal_shows_the_choices(page, component_origin, axe_source, path):
     """A refusal about a Member's Ministries chooses Change details first."""
@@ -477,72 +401,6 @@ def test_a_ministry_refusal_shows_the_choices(page, component_origin, axe_source
     expect(option(page, "edit")).to_be_checked()
     expect(choices(page)).to_be_visible()
     says(page, EDIT)
-    clean(page, axe_source)
-    assert errors == []
-
-
-# What each refresh changes in the stored form, and the card's facts after it.
-REFRESHES = {
-    "none": ({}, False, [("Ministries", "Choir")]),
-    "current": (
-        {"current": [4, 9]},
-        False,
-        [("Ministries", "Choir, Food pantry")],
-    ),
-    "join": (
-        {"join": [9]},
-        False,
-        [("Ministries", "Choir"), ("Joining", "Food pantry" + UPDATED)],
-    ),
-    "leave": (
-        {"leave": [4]},
-        False,
-        [("Ministries", "Choir"), ("Stopping", "Choir" + UPDATED)],
-    ),
-    "cannot": (
-        {"leave": [4]},
-        True,
-        [("Ministries", "Choir"), LIMITATION, ("Stopping", "Choir" + UPDATED)],
-    ),
-    "cannot-unchanged": (
-        {"leave": [4]},
-        True,
-        [("Ministries", "Choir"), LIMITATION, ("Stopping", "Choir" + UPDATED)],
-    ),
-}
-
-
-@pytest.mark.parametrize("change", list(REFRESHES))
-def test_a_refresh_that_changed_the_ministries_clears_all_correct(
-    page, component_origin, axe_source, change
-):
-    """All correct confirmed other Ministries, so a changed refresh asks again.
-
-    A refresh that changed the Member's current Ministries, stored joins,
-    stored stops or "cannot participate" clears it. An unchanged refresh
-    keeps the answer, also for a Member who already cannot participate.
-    """
-    entry, cannot, listed = REFRESHES[change]
-    form = service_form()
-    if change == "cannot-unchanged":
-        form["ministries"]["members"]["3"].update(entry)
-        form["service"]["members"]["3"]["cannot_serve"] = cannot
-    fresh = deepcopy(form)
-    fresh["ministries"]["members"]["3"].update(entry)
-    fresh["service"]["members"]["3"]["cannot_serve"] = cannot
-    changed = fresh != form
-    assert changed == (change not in {"none", "cannot-unchanged"})
-    errors = open_form(page, component_origin, form, refused_with(fresh))
-    option(page, "ok").check()
-    option(page, "ok", key="3").check()
-    submit_refused(page)
-    expect(option(page, "ok")).to_be_checked(checked=not changed)
-    expect(option(page, "edit")).not_to_be_checked()
-    expect(choices(page)).to_be_hidden()
-    says(page, "" if changed else OK)
-    # The census card's answer follows its own values, which did not change.
-    expect(option(page, "ok", key="3")).to_be_checked()
-    assert facts(page) == listed
     clean(page, axe_source)
     assert errors == []
 
@@ -614,38 +472,6 @@ def test_all_correct_sends_what_it_sent_before_the_card(page, component_origin, 
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
     assert sent == [main_answers(cannot)]
-    assert errors == []
-
-
-def test_review_reaches_a_hidden_ministry_question(page, component_origin, axe_source):
-    """Review, like Next, opens Change details for a question behind it.
-
-    A refresh made a join unavailable; the Family chose All correct, which
-    hides that question. Review stops on the Member's page, chooses Change
-    details and focuses the question's control.
-    """
-    fresh = ministry_form()
-    fresh["ministries"]["options"] = [{"id": 4, "name": "Choir"}]
-    errors = open_form(page, component_origin, ministry_form(), refused_with(fresh))
-    option(page, "edit").check()
-    choices(page).get_by_text("Join more ministries", exact=True).click()
-    choices(page).get_by_role("checkbox", name="Food pantry", exact=True).check()
-    option(page, "ok").check()
-    submit_refused(page)
-    discard = page.get_by_role(
-        "button", name="Discard unavailable choices and use the current list"
-    )
-    option(page, "ok").check()
-    expect(choices(page)).to_be_hidden()
-    page.locator('[data-step-link="household"]').dispatch_event("click")
-    expect(page.locator('[data-page="member-3"]')).to_be_hidden()
-    page.locator("[data-step-review]").dispatch_event("click")
-    expect(page.locator('[data-page="member-3"]')).to_be_visible()
-    expect(option(page, "edit")).to_be_checked()
-    expect(choices(page)).to_be_visible()
-    expect(discard).to_be_focused()
-    says(page, EDIT)
-    clean(page, axe_source)
     assert errors == []
 
 

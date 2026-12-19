@@ -98,57 +98,23 @@ def test_review_says_a_period_already_begun_began(page, component_origin):
     assert review_answer(page, "Starts").count() == 0
 
 
-@pytest.mark.parametrize("stale_edit", [False, True])
-def test_retained_terminal_ministry_eligibility_without_census(
-    page, component_origin, stale_edit
-):
-    """Private eligibility excludes Ministry answers; stale edits need discard."""
+def test_retained_terminal_ministry_eligibility_without_census(page, component_origin):
+    """Private eligibility excludes Ministry answers."""
     fresh = financial_form(ministry=True)
     fresh["effective_member_count"] = 0
     fresh["ministries"]["members"] = {}
-    form = financial_form(ministry=True) if stale_edit else fresh
     submissions, errors = [], []
     page.on("pageerror", lambda error: errors.append(str(error)))
 
     def submit(route):
-        """A refreshed form never automatically submits the remaining pledge."""
+        """Record the answers and accept them."""
         submissions.append(route.request.post_data_json["answers"])
-        if stale_edit and len(submissions) == 1:
-            route.fulfill(status=409, json={"error": "review_required", "form": fresh})
-        else:
-            route.fulfill(json={"accepted": True})
+        route.fulfill(json={"accepted": True})
 
-    begin(page, component_origin, form, submit)
+    begin(page, component_origin, fresh, submit)
     show(page, page.get_by_label("Annual pledge in dollars")).fill("25")
     show(page, page.get_by_label("Pledge frequency")).select_option("annual")
     show(page, page.locator(f"#financial-option-{CHECK}")).check()
-    if stale_edit:
-        show(
-            page,
-            page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(
-                "Stop"
-            ),
-        ).check()
-        final_submit(page)
-        expect(
-            show(
-                page,
-                page.get_by_role(
-                    "button",
-                    name="Discard unavailable Ministry edits",
-                    include_hidden=True,
-                ),
-            )
-        ).to_be_visible()
-        review(page)
-        assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-        assert len(submissions) == 1
-        show(
-            page,
-            page.get_by_role(
-                "button", name="Discard unavailable Ministry edits", include_hidden=True
-            ),
-        ).click()
     assert page.get_by_role("group", name="Household", include_hidden=True).count() == 0
     assert page.get_by_text("Ministry participation", exact=True).count() == 0
     final_submit(page)
@@ -159,71 +125,6 @@ def test_retained_terminal_ministry_eligibility_without_census(
     assert submissions[-1]["members"] == {"3": {}}
     assert submissions[-1]["financial"]["annual_pledge"] == "25"
     assert not errors
-
-
-@pytest.mark.parametrize("kind", ["moved_household", "deceased_status"])
-@pytest.mark.parametrize("action", ["join", "leave"])
-def test_concurrent_terminal_request_requires_explicit_ministry_discard(
-    page, component_origin, kind, action
-):
-    """An unchanged household status cannot silently discard a stale Ministry edit."""
-    form = financial_form(census=True, ministry=True)
-    fresh = deepcopy(form)
-    fresh["members"][0]["request"] = {kind: True, "confirmed": True}
-    if kind == "deceased_status":
-        fresh["members"][0]["request"]["death_date"] = ""
-    submissions = []
-
-    def submit(route):
-        """The first attempt returns another response's now-terminal household."""
-        submissions.append(route.request.post_data_json["answers"])
-        if len(submissions) == 1:
-            route.fulfill(status=409, json={"error": "review_required", "form": fresh})
-        else:
-            route.fulfill(json={"accepted": True})
-
-    begin(page, component_origin, form, submit)
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
-    if action == "join":
-        show(page, page.get_by_text("Join more ministries", exact=True)).click()
-        show(
-            page,
-            page.get_by_role(
-                "checkbox", name="Food pantry", exact=True, include_hidden=True
-            ),
-        ).check()
-    else:
-        show(
-            page,
-            page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(
-                "Stop"
-            ),
-        ).check()
-    final_submit(page)
-    expect(page.locator("#member-3-confirmed-" + kind)).to_be_checked()
-    expect(
-        show(
-            page,
-            page.get_by_role(
-                "button", name="Discard unavailable Ministry edits", include_hidden=True
-            ),
-        )
-    ).to_be_visible()
-    review(page)
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    assert len(submissions) == 1
-    show(
-        page,
-        page.get_by_role(
-            "button", name="Discard unavailable Ministry edits", include_hidden=True
-        ),
-    ).click()
-    final_submit(page)
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submissions[-1]["ministries"]["members"] == {}
-    assert submissions[-1]["members"]["3"][kind] is True
 
 
 @pytest.mark.parametrize(
@@ -388,122 +289,76 @@ def test_terminal_and_proposed_counts_preserve_financial_answers(
     expect(review_answer(page, PLEDGE)).to_have_text(re.compile(r"^\$25 \("))
 
 
-@pytest.mark.parametrize("changed", ["pledge", "removed", "text_requirement"])
-def test_financial_stale_response_preserves_edits_and_requires_resolution(
-    page, component_origin, changed
-):
-    """No stale Submit or removed/config-changed choice can silently overwrite data."""
+def test_thank_you_says_the_stored_pledge(page, component_origin):
+    """#3371: what the server stored, over what this page sent."""
     form = financial_form()
     form["financial"]["answers"] = {
         "annual_pledge": "12.00",
         "frequency": "annual",
-        "shares": {},
+        "shares": {CHECK: ""},
     }
-    fresh = deepcopy(form)
-    if changed == "pledge":
-        fresh["financial"]["answers"]["annual_pledge"] = "30.00"
-    elif changed == "removed":
-        fresh["financial"]["options"] = fresh["financial"]["options"][:1]
-    else:
-        fresh["financial"]["options"][1]["free_text"] = False
-    submissions = []
-
-    def submit(route):
-        """The refreshed baseline is not an accepted response or an automatic retry."""
-        submissions.append(route.request.post_data_json["answers"])
-        route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ) if len(submissions) == 1 else route.fulfill(json={"accepted": True})
-
-    begin(page, component_origin, form, submit)
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("25.00")
-    show(page, page.get_by_label("I will share another way", exact=True)).check()
-    show(page, page.get_by_label("Details for I will share another way")).fill(
-        "Keep this note"
+    stored = {
+        "pledge": {"annual_pledge": "130.00", "frequency": "monthly"},
+        "joins": [],
+        "notes": [],
+    }
+    begin(
+        page,
+        component_origin,
+        form,
+        lambda route: route.fulfill(json={"accepted": True, "recap": stored}),
     )
     final_submit(page)
-    review(page)
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    assert len(submissions) == 1
-    if changed == "pledge":
-        # An unresolved conflict has no error line of its own, so the note
-        # beside the buttons still explains the block (#295).
-        expect(page.locator("[data-nav-error]")).to_have_text(
-            "Make a choice above first."
-        )
-        show(
-            page,
-            page.get_by_role(
-                "radio", name="Use my edit", exact=False, include_hidden=True
-            ),
-        ).check()
-    elif changed == "removed":
-        # The required confirmation has its own error line (the note names
-        # the first problem, the now-empty share group).
-        expect(page.locator(f"#financial-removed-{OTHER}-error")).to_be_visible()
-        # Confirmation removes its own control immediately; click, rather than
-        # waiting for a checked state on a control that must no longer exist.
-        show(
-            page, page.get_by_label("Remove this unavailable method before continuing")
-        ).click()
-        # A positive pledge still needs a share method once the old one is gone.
-        show(page, page.locator(f"#financial-option-{CHECK}")).check()
-    else:
-        # Its own error line explains the block; no second visible note.
-        expect(page.locator(f"#financial-discard-{OTHER}-error")).to_be_visible()
-        assert unseen(page.locator("[data-nav-error]"))
-        show(
-            page, page.get_by_label("Discard this note and keep the selected method")
-        ).click()
-    final_submit(page)
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submissions[1]["financial"]["annual_pledge"] == "25.00"
-    assert submissions[1]["financial"]["shares"] == (
-        {CHECK: ""}
-        if changed == "removed"
-        else {OTHER: "" if changed == "text_requirement" else "Keep this note"}
-    )
+    expect(page.locator(".family-recap")).to_contain_text("pledge: $130 (")
+    expect(page.locator(".family-recap")).to_contain_text("per month")
+    expect(page.locator("#family-flow .notice-warning")).to_have_count(0)
 
 
-def test_deselected_removed_method_cannot_create_an_unresolvable_conflict(
-    page, component_origin
-):
-    """A concurrent note edit cannot block a valid withdrawal of a removed method."""
+def test_refused_submit_shows_the_current_pledge_and_methods(page, component_origin):
+    """#3371: the only way to give the Family chose is gone, so it must choose.
+
+    The Submit is refused, and the page shows the current form: its pledge,
+    not the one typed, and only the methods still offered; the Family submits
+    again from there.
+    """
     form = financial_form()
     form["financial"]["answers"] = {
-        "annual_pledge": "0.00",
-        "frequency": "",
-        "shares": {OTHER: "Old note"},
+        "annual_pledge": "12.00",
+        "frequency": "annual",
+        "shares": {CHECK: ""},
     }
     fresh = deepcopy(form)
+    fresh["baseline"] = "fresh-baseline"
     fresh["financial"]["options"] = fresh["financial"]["options"][:1]
-    fresh["financial"]["answers"]["shares"][OTHER] = "Another session note"
     submissions = []
 
     def submit(route):
-        """A new explicit Submit is required even when removal resolves itself."""
-        submissions.append(route.request.post_data_json["answers"])
+        """Refuse the first Submit with the current form; accept the next."""
+        submissions.append(route.request.post_data_json)
         if len(submissions) == 1:
             route.fulfill(status=409, json={"error": "review_required", "form": fresh})
         else:
             route.fulfill(json={"accepted": True})
 
     begin(page, component_origin, form, submit)
-    # Share methods apply to a positive pledge; replace the old note's method.
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("10")
-    show(page, page.get_by_label("Pledge frequency")).select_option("annual")
-    show(page, page.locator(f"#financial-option-{CHECK}")).check()
-    show(page, page.get_by_label("I will share another way", exact=True)).uncheck()
+    show(page, page.get_by_label("Annual pledge in dollars")).fill("25.00")
+    show(page, page.get_by_label("I will share another way", exact=True)).check()
+    page.get_by_label("Details for I will share another way").fill("Stock")
     final_submit(page)
-    expect(page.locator(".family-nav")).to_be_visible()
-    assert len(submissions) == 1
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "The parish's records changed while this form was open"
+    )
+    expect(show(page, page.get_by_label("Annual pledge in dollars"))).to_have_value(
+        "12.00"
+    )
+    expect(page.get_by_label("I will share another way", exact=True)).to_have_count(0)
     final_submit(page)
     expect(
         show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
     ).to_be_visible()
-    assert submissions[1]["financial"]["shares"] == {CHECK: ""}
+    assert submissions[1]["baseline"] == "fresh-baseline"
+    assert submissions[1]["answers"]["financial"]["annual_pledge"] == "12.00"
+    assert submissions[1]["answers"]["financial"]["shares"] == {CHECK: ""}
 
 
 @pytest.mark.parametrize("count,label", [(0, "This household"), (1, "I"), (2, "We")])
@@ -640,7 +495,6 @@ LIMITATION = (
 )
 HISTORY = "As of "
 UNAVAILABLE = "your giving history right now. You can still make your pledge."
-CHANGED = "Financial records or choices changed."
 PERIOD = "This pledge is for the stewardship period"
 
 
@@ -672,13 +526,12 @@ def test_cannot_contribute_leaves_only_the_heading_and_the_box(
     page.set_viewport_size({"width": size[0], "height": size[1]})
     form = financial_form(available=records != "none")
     form["content"]["financial"] = text
-    form["financial"]["refreshed"] = True
     if records == "partial":
         form["financial"]["pledge"]["available"] = False
     shown = {
-        "history": [HISTORY, CHANGED, PERIOD],
-        "partial": [HISTORY, UNAVAILABLE, CHANGED, PERIOD],
-        "none": [UNAVAILABLE, CHANGED, PERIOD],
+        "history": [HISTORY, PERIOD],
+        "partial": [HISTORY, UNAVAILABLE, PERIOD],
+        "none": [UNAVAILABLE, PERIOD],
     }[records]
     if opened:
         form["financial"]["answers"] = {
@@ -698,7 +551,7 @@ def test_cannot_contribute_leaves_only_the_heading_and_the_box(
         words, spoken = panel_words(page), panel.aria_snapshot()
         if ticked:
             assert words == ["Your 2055 pledge", LIMITATION]
-            for hidden in (HISTORY, UNAVAILABLE, CHANGED, PERIOD, "Annual pledge"):
+            for hidden in (HISTORY, UNAVAILABLE, PERIOD, "Annual pledge"):
                 assert hidden not in spoken, spoken
         else:
             joined = "\n".join(words)
@@ -784,71 +637,6 @@ def test_cannot_contribute_stays_where_it_is_ticked(
     # Unticking brought the Family's pledge back.
     expect(annual).to_have_value("1200" if pledged else "")
     assert errors == []
-
-
-@pytest.mark.parametrize(
-    ("choice", "ticked"),
-    [("Use updated records: cannot contribute", True), ("Use my edit", False)],
-    ids=["updated-records", "my-edit"],
-)
-def test_choosing_which_pledge_to_keep_leaves_the_box_in_place(
-    page, component_origin, choice, ticked
-):
-    """#3251: settling "Choose which value to keep" on the same box holds it too.
-
-    Another device ticked "cannot contribute" while this tab changed the
-    pledge. The choice redraws the form like the box itself does, so the box
-    it is about must not jump on a scrolled phone page (UI-R-011).
-    """
-    page.set_viewport_size({"width": 390, "height": 844})
-    form = financial_form()
-    # Long text above the panel, so the page scrolls well past its top.
-    form["content"]["financial"] = "<p>Thank you for your generosity.</p>" * 30
-    form["financial"]["answers"] = {
-        "annual_pledge": "12.00",
-        "frequency": "annual",
-        "shares": {CHECK: ""},
-    }
-    fresh = deepcopy(form)
-    fresh["financial"]["answers"] = {
-        "annual_pledge": "",
-        "frequency": "",
-        "shares": {},
-        "cannot_give": True,
-    }
-    begin(
-        page,
-        component_origin,
-        form,
-        lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    annual = show(page, page.get_by_label("Annual pledge in dollars"))
-    annual.fill("25.00")
-    final_submit(page)
-    box = show(page, page.locator("#financial-cannot-give"))
-    expect(box).to_be_disabled()
-    # Until it is settled the choice stays, under the box that another device
-    # ticked; the giving history and the pledge it hides are gone (#3276).
-    choose = page.locator('[data-conflict="financial.cannot_give"]')
-    expect(choose).to_be_visible()
-    history = page.get_by_text("you have contributed", exact=False)
-    expect(history).to_be_hidden()
-    expect(annual).to_be_hidden()
-    painted(page)
-    assert page.evaluate(BOX_NEAR_TOP) > 0, "the page is scrolled"
-    painted(page)
-    place = box.bounding_box()
-    page.get_by_role("radio", name=choice, exact=False).click()
-    # The settled choice leaves the page, and the box it was about takes over.
-    expect(choose).to_have_count(0)
-    expect(box).to_be_checked(checked=ticked)
-    expect(history).to_be_visible(visible=not ticked)
-    expect(box).to_be_focused()
-    painted(page)
-    found = box.bounding_box()
-    assert same_place(found, place), (found, place)
 
 
 # The form's kept height, where the window is, and how far it can scroll.

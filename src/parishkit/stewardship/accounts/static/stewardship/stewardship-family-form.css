@@ -336,11 +336,9 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    A field's group adds no space of its own (its heading is the panel's and
    its legend is for screen readers), so its labels keep the form's spacing,
    and the opt-out's box sits under the heading, not a field's gap below. */
-.fam-form .household-panel > fieldset:not([data-conflict]) { margin: 0; }
-/* A refreshed form's choice buttons (a removed Member's "Discard
-   unavailable Ministry edits", for one) wrap on a 320 px phone instead of
-   running past its edge. */
-.fam-form [data-conflict] .btn { padding-block: var(--s1); white-space: normal; text-align: start; }
+.fam-form .household-panel > fieldset { margin: 0; }
+/* The Thank You page's lines on what could not be kept (#3371), each apart. */
+#family-flow .notice-body p + p { margin-top: var(--s2); }
 .fam-form .household-panel > h2 + fieldset > legend + .tip-line { margin-top: 0; }
 /* An address's status line, under its heading, keeps one line's room when
    empty, so the Updated mark that typing brings moves nothing below it
