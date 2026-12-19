@@ -1,0 +1,7 @@
+{% load i18n static %}{% comment %}
+  What a saved page or email that today's cleaning would change needs, as the
+  family's badge (UI-R-022, #3416): the warning icon while it can't be sent
+  (``blocked``), the information icon while it only needs saving again. Every
+  list of them draws it, and the editor's notice uses the same two icons
+  (content-settings.html), so a state looks the same wherever it is shown.
+{% endcomment %}<span class="badge badge-{% if blocked %}warning{% else %}info{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if blocked %}warning{% else %}info{% endif %}"/></svg>{% if blocked %}{% translate "Can't be sent until fixed" %}{% else %}{% translate "Re-save recommended" %}{% endif %}</span>

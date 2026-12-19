@@ -29,9 +29,16 @@
   (#3227 D14). A problem's links are separated by commas, so two "Test
   “…”" labels never run together.
 
-  Under the problems, the page says what going live does now, and that it
-  ends Testing: until a scheduled campaign starts, Cancel go-live on
-  Production activation brings Testing back (#3226).
+  Under the problems, the saved pages and emails to re-save are in up to
+  three lists (go_live_check.resave_groups, #3416): the scheduled emails that
+  can't be sent, which are also a problem above, so they never show under
+  "Everything is ready."; the emails that can't be sent but that no schedule
+  sends; and the rest, unscheduled drafts included, which are cleaned
+  whenever they are shown or sent.
+
+  Then the page says what going live does now, and that it ends Testing:
+  until a scheduled campaign starts, Cancel go-live on Production activation
+  brings Testing back (#3226).
 
   A converted page (#2775, A5c part 5 of #2420): the family look on
   admin-page.html, which draws the heading. The step's content is a family
@@ -62,7 +69,14 @@
 <p>{% if state == 'stop_failed' %}{% translate "Start go-live stays unavailable until stopping finishes. Retrying changes no other data." %}{% else %}{% translate "Start go-live is available again once this finishes; this page updates by itself." %}{% endif %}</p>
 {% elif state == 'closed' %}<p>{% translate "Review the campaign's dates, then check readiness again." %}</p>
 {% else %}{% if problems %}<ul class="go-live-problems">{% for problem in problems %}<li>{{ problem.text }}{% for url, label in problem.links %}{% if forloop.first %} {% else %}, {% endif %}<a href="{{ url }}">{{ label }}</a>{% endfor %}</li>{% endfor %}</ul>{% endif %}
-{% if preview.resave %}<div id="resave-content"><p>{% translate "These saved pages and emails have markup that sending now removes. Open each one, then preview and apply it again to store the cleaned version. An invitation or reminder marked “Can't be sent until fixed” cannot be sent until its Family code or link is put back." %}</p>{% include "stewardship/resave-list.html" with items=preview.resave %}</div>{% endif %}
+{% if resave %}<div id="resave-content" class="go-live-resave">
+{% if resave.scheduled %}<div data-resave-group="scheduled"><h3>{% translate "Scheduled emails that can't be sent" %}</h3>
+<p>{% translate "These stop you from going live. In each one, the Family code or link is only inside markup that sending removes. Open it, put the code or link back where Families should see it, then save it." %}</p>{% include "stewardship/resave-list.html" with items=resave.scheduled %}</div>{% endif %}
+{% if resave.unscheduled %}<div data-resave-group="unscheduled"><h3>{% translate "Not scheduled: fix before you use them" %}</h3>
+<p>{% translate "No mail schedule sends these emails, so they don't stop you from going live. In each one, the Family code or link is only inside markup that sending removes. Put it back before you schedule the email, or delete the email if you don't need it." %}</p>{% include "stewardship/resave-list.html" with items=resave.unscheduled %}</div>{% endif %}
+{% if resave.recommended %}<div data-resave-group="recommended"><h3>{% translate "Pages and emails to re-save" %}</h3>
+<p>{% translate "These don't stop you from going live. An email isn't sent just because it is listed here: each one is cleaned whenever it is shown or sent. Open it, check that nothing is missing, then save it again to store the cleaned version." %}</p>{% include "stewardship/resave-list.html" with items=resave.recommended %}</div>{% endif %}
+</div>{% endif %}
 {% with summary=admin_chrome.campaign_wizard.summary %}{% if summary %}<h3 id="go-live-summary-heading">{% translate "Campaign setup" %}</h3>
 <ul class="go-live-summary" aria-labelledby="go-live-summary-heading" data-go-live-summary>{% for line in summary %}<li>{% if line.url %}<a href="{{ line.url }}">{{ line.label }}</a>{% else %}{{ line.label }}{% endif %}: {% if line.key == 'mail_test' and mail_test_summary %}{{ mail_test_summary }}{% else %}{{ line.text }}{% endif %}</li>{% endfor %}</ul>{% endif %}{% endwith %}
 <ul class="go-live-warnings">{% if warnings.backup_at %}<li>{% translate "Last backup completed" %} <time data-local-instant datetime="{{ warnings.backup_at|instant }}">{{ warnings.backup_at|instant }}</time>. {% menu_link "system_health" _("System health") %}</li>{% else %}<li>{% translate "No backup has completed yet." %} {% menu_link "system_health" _("System health") %}</li>{% endif %}{% if warnings.debug %}<li>{% translate "Debug logging is on. Turn it off before going live." %} {% menu_link "system_health" _("System health") %}</li>{% endif %}</ul>

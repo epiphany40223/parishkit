@@ -42,6 +42,11 @@ STATES = (
         "Check readiness and public web address",
     ),
     (
+        "/go-live-blocked",
+        "1 thing to fix before going live",
+        "Check readiness and public web address",
+    ),
+    (
         "/go-live-unchecked",
         "Everything else is ready.",
         "Check readiness and public web address",

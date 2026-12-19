@@ -127,9 +127,9 @@ PROBLEMS = {
     ),
     "slack_check_required": _("Verify the current Slack credential and channel."),
     "family_email_unsendable": _(
-        "Fix the invitation or reminder that Pages and emails marks “Can't be "
-        "sent until fixed”: its Family code or link is only inside markup that "
-        "sending removes."
+        "Fix each email that Check lists under “Scheduled emails that can't be "
+        "sent”: its Family code or link is only inside markup that sending "
+        "removes."
     ),
     # The test Go live needs is Preview and test email's sample test, never
     # a chosen-Family test of real Families (#3227 D14, which worded it so
@@ -305,6 +305,9 @@ def _check_context(request, service, campaign_id):
             "preview": preview,
             "campaign": preview.campaign,
             "problems": _problems(preview),
+            "resave": go_live_check.resave_groups(
+                preview.resave, preview.configuration.unsendable_emails
+            ),
             # Campaign setup's Preview and test email line, by the rule the
             # problems above use, so the two never disagree (#3227 D14).
             "mail_test_summary": mail_test_words(preview.mail_test_id is not None),

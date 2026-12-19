@@ -384,6 +384,10 @@ CONVERTED_PARTS_GROUPS = {
         "share-error.html",
         "share-preview.html",
         "go-live-steps.html",
+        # Check's lists to re-save, which System health draws too, with each
+        # row's state as Pages and emails draws it (#3416).
+        "resave-list.html",
+        "resave-state.html",
         "go-live-start-review.html",
         "go-live-confirm-review.html",
         "production-cancel-review.html",

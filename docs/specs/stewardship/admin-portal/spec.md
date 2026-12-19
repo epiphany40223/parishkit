@@ -7169,9 +7169,33 @@ each linking to its editor
 ([#838](https://github.com/epiphany40223/parishkit/issues/838)). Only an
 invitation or reminder that a mail schedule selects and that is marked
 "Can't be sent until fixed" is a readiness problem
-(`family_email_unsendable`), because sending refuses it; the rest send their
-cleaned form, so they are listed without blocking. Production confirmation
-re-reads the same check.
+(`family_email_unsendable`), because sending refuses it. Check lists all these
+rows in up to three parts, each row with its state's icon
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status);
+[#3416](https://github.com/epiphany40223/parishkit/issues/3416)):
+
+- **Scheduled emails that can't be sent**: the ones that block, so they never
+  appear under "Everything is ready.";
+- **Not scheduled: fix before you use them**: invitations and reminders that
+  can't be sent either, but that no mail schedule sends; and
+- **Pages and emails to re-save**: the rest, which are cleaned whenever they
+  are shown or sent. An old draft that nothing sends is here too, so the
+  part says that an email isn't sent just because it is listed.
+
+The problem line names the first part, where the emails to fix are. Each
+state has one icon wherever it is drawn (Pages and emails, the editor's
+notice, Check and System health): the warning for "Can't be sent until
+fixed", the information icon for "Re-save recommended".
+
+One rule says which emails are scheduled, for the block and for the list
+(`scheduled_family_emails` in `go_live_configuration.py`): the ones a saved
+invitation or reminder schedule of this campaign sends. A schedule whose
+Testing send was stopped or already went out still counts, because a Testing
+send doesn't count once live; a removed schedule does not. Production
+confirmation re-reads the same check. Rejected: blocking on any email that
+can't be sent (an unused draft would stop a campaign for no reason), and not
+listing the unscheduled ones (they would surprise whoever schedules one
+later).
 
 The Admin-only Family list (the **Testing responses** page, named by the
 [responses and submissions](../ui-conventions/spec.md#responses-and-submissions)

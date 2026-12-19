@@ -33,6 +33,12 @@
    rule spaces them from what comes before. */
 .go-live-page .go-live-step :is(ul, ol):not(.stage-boxes) { margin-bottom: 0; padding-inline-start: var(--s5); }
 .go-live-page .go-live-step :is(ul, ol):not(.stage-boxes) > li + li { margin-top: var(--s1); }
+/* The content to re-save, in up to three lists, each under its heading,
+   between two rules, so the warnings after it don't read as its last list. */
+.go-live-page .go-live-resave { padding-block: var(--s4); border-block: 1px solid var(--border); }
+.go-live-page .go-live-resave > * + * { margin-top: var(--s4); }
+.go-live-page .go-live-resave p { margin: var(--s1) 0 var(--s2); }
+.go-live-page .go-live-resave ul { margin-top: 0; }
 /* The public web address check's result, under the action row. */
 .go-live-page .go-live-check-result { margin: var(--s2) 0 0; font-size: var(--text-md); }
 
