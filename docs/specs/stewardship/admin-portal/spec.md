@@ -4108,8 +4108,8 @@ from the campaign's selections. Staff/Admin records, source rosters, past
 submissions and existing follow-up requests remain intact. The server
 enforces the same eligibility as the UI and rechecks it at submission. A
 stale form cannot create new actions for a Ministry no longer offered, and
-omission of hidden fields never cancels retained requests. Use the ordinary
-changed-baseline reconfirmation flow for stale forms.
+omission of hidden fields never cancels retained requests
+([last Submit wins](../data/spec.md#last-submit-wins)).
 
 A Ministry's name never affects its visibility. A Ministry name is an opaque
 string: every page, report, export, email and the Family form shows the full
@@ -4435,10 +4435,10 @@ campaign's selections never change.
 The review lists each added and removed Ministry, with each one's submitted
 answers (current join and stop requests) and open follow-up requests (the
 removed Ministries' table has Ministry, then the two counts; each Ministry
-is named, never shown by its DUID), and the number of Families with a form open now. Every
-open form lists every offered Ministry, so all of those Families get the
-usual changed-baseline review before they can submit; the review cannot be
-narrowed to fewer Families. No mail is
+is named, never shown by its DUID), and the number of Families with a form open now.
+Those forms still list the old Ministries and can be submitted: a join or a stop
+of a removed Ministry is left out, and the Family is told on the Thank You page
+([last Submit wins](../data/spec.md#last-submit-wins)). No mail is
 sent.
 
 Confirming records a `campaign_ministries_requested` audit event for the

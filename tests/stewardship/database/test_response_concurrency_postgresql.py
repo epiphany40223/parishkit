@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from functools import partial
 from queue import Queue
 from time import monotonic, sleep
 
@@ -25,7 +26,7 @@ from parishkit.stewardship.source.leases import acquire_source, release_source
 from parishkit.stewardship.source.models import SourceSnapshotPin
 
 from .lock_observer import wait_for_lock
-from .response_builders import response_source
+from .response_builders import post, response_source
 from .source_builders import permit, prepare, promote, running_source_task
 from .test_response_submission_postgresql import form_and_answers, submit
 
@@ -65,7 +66,7 @@ def contender(ready, action):
 def test_source_promotion_and_submit_serialize(
     live_response_service, first_owner, relevant
 ):
-    """Either winner yields one coherent response or an explicit fresh review."""
+    """Either winner yields one coherent response, checked against its own form."""
     harness = live_response_service
     form, answers = form_and_answers(harness)
     answers["members"]["3"]["first_name"] = "Family edit"
@@ -97,33 +98,34 @@ def test_source_promotion_and_submit_serialize(
             assert not future.done()
         later = future.result(timeout=10)
     result = later if first_owner == "promotion" else result
-    if first_owner == "promotion" and relevant:
-        assert result.submission is None and result.refreshed is not None
-        assert result.refreshed.baseline.source_id == snapshot.pk
-        assert not Submission.objects.exists()
-        assert not SubmissionReceiptOccurrence.objects.exists()
-    else:
-        response = result.submission
-        assert response is not None and result.refreshed is None
-        assert (
-            Submission.objects.count()
-            == SubmissionReceiptOccurrence.objects.count()
-            == 1
-        )
-        assert response.reviewed_source_id == form.baseline.source_id
-        assert response.validation_source_id == (
-            snapshot.pk if first_owner == "promotion" else form.baseline.source_id
-        )
-        proposal = ProposedChange.objects.get(submission=response)
-        assert proposal.execution == ("conflict" if relevant else "pending")
-        for source_id in {
-            response.reviewed_source_id,
-            response.validation_source_id,
-            proposal.current_source_id,
-        }:
-            assert SourceSnapshotPin.objects.filter(
-                parent_kind="submission", parent_id=response.pk, snapshot_id=source_id
-            ).exists()
+    response = result.submission
+    assert response is not None and result.refreshed is None
+    assert (
+        Submission.objects.count() == SubmissionReceiptOccurrence.objects.count() == 1
+    )
+    # A relevant promotion first makes the open form out of date: its Submit is
+    # put onto a fresh form of the new snapshot and accepted (#3371), and the
+    # Family's change is judged against the value ParishSoft has now.
+    rebased = first_owner == "promotion" and relevant
+    assert response.reviewed_source_id == (
+        snapshot.pk if rebased else form.baseline.source_id
+    )
+    assert response.validation_source_id == (
+        snapshot.pk if first_owner == "promotion" else form.baseline.source_id
+    )
+    proposal = ProposedChange.objects.get(submission=response)
+    assert proposal.submitted_value == "Family edit"
+    assert proposal.execution == (
+        "conflict" if relevant and first_owner == "submission" else "pending"
+    )
+    for source_id in {
+        response.reviewed_source_id,
+        response.validation_source_id,
+        proposal.current_source_id,
+    }:
+        assert SourceSnapshotPin.objects.filter(
+            parent_kind="submission", parent_id=response.pk, snapshot_id=source_id
+        ).exists()
 
 
 def test_simultaneous_duplicate_submit_has_one_atomic_winner(live_response_service):
@@ -149,6 +151,108 @@ def test_simultaneous_duplicate_submit_has_one_atomic_winner(live_response_servi
     assert (
         Submission.objects.count() == SubmissionReceiptOccurrence.objects.count() == 1
     )
+
+
+def test_two_sessions_submitting_together_both_win_in_commit_order(
+    live_response_service,
+):
+    """Two adults press Submit at the same moment (#3371): both are accepted,
+    with no error, and the one that commits last is the current response.
+
+    Both forms are opened before either Submit, and both Submits wait at the
+    common work lock until it is released, so they really run together.
+    """
+    from dataclasses import replace
+
+    from .response_builders import login
+
+    first = live_response_service
+    client, response = login(first.code)
+    second = replace(first, client=client, request=response.wsgi_request)
+    sent, own = {}, {"first": "nickname", "second": "maiden_name"}
+    for name, harness in (("first", first), ("second", second)):
+        form, answers = form_and_answers(harness)
+        answers["members"]["3"]["first_name"] = f"{name} adult"
+        # Each also changes a record the other leaves alone.
+        answers["members"]["3"][own[name]] = f"{name} own"
+        sent[name] = (harness, form, answers)
+    ready = Queue()
+
+    def submit_as(name):
+        """Submit one session's own form, as its browser would."""
+        return submit(*sent[name])
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with work_transaction():
+            futures = {
+                name: pool.submit(contender, ready, lambda name=name: submit_as(name))
+                for name in sent
+            }
+            for _ in futures:
+                wait_for_work_lock(ready.get(timeout=5))
+        results = {name: future.result(timeout=20) for name, future in futures.items()}
+    rows = {name: result.submission for name, result in results.items()}
+    assert all(row is not None for row in rows.values())
+    assert all(result.refreshed is None for result in results.values())
+    earlier, later = sorted(rows.values(), key=lambda row: row.family_version)
+    assert (earlier.family_version, later.family_version) == (1, 2)
+    assert later.prior_submission_id == earlier.pk
+    winner = next(name for name, row in rows.items() if row.pk == later.pk)
+    assert later.answers["members"]["3"]["first_name"] == f"{winner} adult"
+    assert (
+        Submission.objects.count() == SubmissionReceiptOccurrence.objects.count() == 2
+    )
+    # The earlier proposal is superseded by the later one for the same field.
+    assert {
+        (row.submission_id, row.execution)
+        for row in ProposedChange.objects.filter(field="first_name")
+    } == {(earlier.pk, "superseded"), (later.pk, "pending")}
+    # Each adult's own record is kept, with one row: none lost, none doubled.
+    for name, field in own.items():
+        assert later.answers["members"]["3"][field] == f"{name} own"
+        change = ProposedChange.objects.get(field=field)
+        assert (change.submission_id, change.submitted_value, change.execution) == (
+            rows[name].pk,
+            f"{name} own",
+            "pending",
+        )
+
+
+def test_two_sessions_joining_ministries_together(response_service):
+    """The same moment with a Ministry each (#3371): the later commit's choices
+    count as a whole, and each choice has one request."""
+    from parishkit.stewardship.workflows.models import MinistryRequest
+
+    from .test_ministry_submit_postgresql import MEMBER, Home, joins
+    from .test_stale_submit_postgresql import PANTRY, USHERS, Device
+
+    home = Home(response_service)
+    joined = {"first": PANTRY, "second": USHERS}
+    devices = {name: Device.open(home.harness) for name in joined}
+    for name, device in devices.items():
+        joins(MEMBER, joined[name])(device.answers)
+    ready = Queue()
+
+    def press(device):
+        """Submit over HTTP, without web_login(): only one can be open at a time."""
+        body = {"baseline": device.form["baseline"], "answers": device.answers}
+        return post(device.harness.client, "/family/submit", body)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with work_transaction():
+            futures = {
+                name: pool.submit(contender, ready, partial(press, device))
+                for name, device in devices.items()
+            }
+            for _ in futures:
+                wait_for_work_lock(ready.get(timeout=5))
+        replies = {name: future.result(timeout=20) for name, future in futures.items()}
+    assert {reply.status_code for reply in replies.values()} == {200}
+    later = Submission.objects.get(family_version=2)
+    (last,) = later.answers["ministries"]["members"][MEMBER]["join"]
+    (first,) = set(joined.values()) - {last}
+    assert home.states(MEMBER) == sorted([(first, "cancelled"), (last, "new")])
+    assert MinistryRequest.objects.count() == 2
 
 
 @pytest.mark.parametrize("first_owner", ["promotion", "baseline"])

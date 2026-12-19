@@ -410,19 +410,22 @@ def send(harness, form, answers):
     )
 
 
-def test_an_open_form_of_an_affected_family_is_reviewed_again(response_service):
-    """A form open while the setting changes: its Family looks again, the rest
-    of its answers kept by the page, and the fresh form takes them."""
+def test_an_open_form_of_an_affected_family_is_accepted(response_service):
+    """A form open while the setting changes: the Submit is accepted as it is
+    (#3371), and the next form shows the Ministry as one to join."""
     harness = live(response_service, choir=["Interested"])
     form = load_form(harness)
     answers = answers_for(form)
     answers["additional_information"] = "Please call us"
     leave_out(harness, "Interested")
-    refused = send(harness, form, answers)
-    assert not refused.json().get("accepted"), refused.content
+    reply = send(harness, form, answers)
+    assert reply.json()["accepted"] is True, reply.content
+    assert reply.json()["recap"]["notes"] == []
     assert not MinistryRequest.objects.exists()
-    fresh = load_form(harness)
+    fresh = revisit(harness)
     assert current(form) == [4] and current(fresh) == []
+    assert fresh["additional_information"] == "Please call us"
+    answers = answers_for(fresh)
     answers["ministries"]["members"]["3"] = {"join": [4], "leave": []}
     assert send(harness, fresh, answers).json()["accepted"] is True
     request = MinistryRequest.objects.get()

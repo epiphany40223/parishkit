@@ -376,37 +376,6 @@ def test_a_refused_household_answer_is_shown(page, component_origin, field):
     assert errors == []
 
 
-@pytest.mark.parametrize("change", ["", "address", "emails", "envelope", "registered"])
-def test_all_correct_stands_only_for_what_it_confirmed(page, component_origin, change):
-    """A refresh that changed a listed fact asks again; another one does not."""
-    form = house_form()
-    fresh = deepcopy(form)
-    fields = fresh["household"]["fields"]
-    if change == "address":
-        fields[0]["value"]["line1"] = "7 Ash St"
-    elif change == "emails":
-        fields[1]["value"] = True
-    elif change == "envelope":
-        fresh["family"]["envelopeNumber"] = "124"
-    elif change == "registered":
-        fresh["family"]["registration_date"] = "2001-05-06"
-    else:
-        member_field(fresh, "nickname")["value"] = "Lex"
-    _, errors = open_page(
-        page, component_origin, form, HOUSE, submit=refused_with(fresh)
-    )
-    option(page, "ok", HOUSE).check()
-    assert review(page)
-    refused(page)
-    page.locator('[data-step-link="household"]').dispatch_event("click")
-    expect(panels(page)).to_be_hidden()
-    expect(option(page, "ok", HOUSE)).to_be_checked(checked=not change)
-    if change:
-        choose_next(page)
-        expect(page.locator("#member-household-card-error")).to_have_text(ASK)
-    assert errors == []
-
-
 def test_the_browsers_history_cannot_skip_the_household(page, component_origin):
     """The check before Review covers Family information too, from any page."""
     form = house_form()
@@ -487,30 +456,6 @@ def test_a_cleared_marital_status_reads_as_its_own_choice(page, component_origin
     expect(page.locator(".review-box dt")).to_have_text(["Marital status"])
     expect(review_fact(page, "Marital status")).to_have_text("Unknown Was: Married")
     assert errors == []
-
-
-def test_a_competing_marital_status_reads_as_its_own_choice(page, component_origin):
-    """Against a marital status the parish recorded meanwhile, the Family's
-    blank is "Unknown" there too, not "Not provided"."""
-    form = form_payload()
-    member_field(form, "marital_status")["value"] = "Married"
-    fresh = deepcopy(form)
-    member_field(fresh, "marital_status")["value"] = "Single"
-    _, errors = open_page(
-        page, component_origin, form, "member-3", submit=refused_with(fresh)
-    )
-    option(page, "edit", "3").check()
-    page.locator("#member-3-marital_status").select_option(label="Unknown")
-    assert review(page)
-    refused(page)
-    conflict = show(page, page.locator('[data-conflict="members.3.marital_status"]'))
-    expect(conflict.locator("label")).to_have_text(
-        ["Use my edit: Unknown", "Use updated records: Single"]
-    )
-    assert errors == []
-
-
-# ---- A Member in no Ministry -----------------------------------------------
 
 
 @every_size
@@ -871,39 +816,6 @@ def test_no_click_order_sends_a_refused_join(page, component_origin, seed):
     assert review(page), steps
     send(page)
     assert accepted(sent[0]), (steps, sent[0]["answers"])
-    assert errors == []
-
-
-def test_not_now_hides_the_unavailable_notice(page, component_origin):
-    """The "no longer available" notice points at the choices below, so Not
-    now hides it with them; Next comes back to it (#3090 review)."""
-    fresh = joinless(service_form)
-    fresh["ministries"]["options"] = [{"id": 4, "name": "Choir"}]
-    _, errors = open_page(
-        page,
-        component_origin,
-        joinless(service_form),
-        "member-3",
-        submit=refused_with(fresh),
-    )
-    option(page, "ok", "3").check()
-    option(page, "edit").check()
-    page.get_by_role("checkbox", name="Food pantry", exact=True).check()
-    assert review(page)
-    refused(page)
-    page.locator('[data-step-link="member-3"]').dispatch_event("click")
-    discard = page.get_by_role(
-        "button", name="Discard unavailable choices and use the current list"
-    )
-    expect(option(page, "edit")).to_be_checked()
-    expect(discard).to_be_visible()
-    option(page, "ok").check()
-    expect(discard).to_be_hidden()
-    expect(page.get_by_text("Review the current choices below.")).to_be_hidden()
-    expect(page.get_by_label(SERVE)).to_be_visible()
-    page.locator("[data-page-next]").click()
-    expect(option(page, "edit")).to_be_checked()
-    expect(discard).to_be_focused()
     assert errors == []
 
 

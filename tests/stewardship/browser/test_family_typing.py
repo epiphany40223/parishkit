@@ -6,13 +6,12 @@ phone-sized touch browser and prove the page is edited in place: the same
 DOM nodes stay, the window does not scroll, and focus and caret stay put.
 """
 
-from copy import deepcopy
 from itertools import chain
 
 import pytest
 
 from ..test_financial_answers import CHECK, OTHER
-from .test_family_financial import final_submit, financial_form
+from .test_family_financial import financial_form
 from .test_family_ministry import begin
 from .test_family_response import expect, show
 
@@ -172,41 +171,6 @@ def test_zero_and_back_clears_the_details_in_place(phone, component_origin):
     expect(details).to_have_value("")
     assert page.evaluate(SAME_NODES, CONTROLS) == []
     expect(annual).to_be_focused()
-
-
-def test_zero_with_an_open_changed_record_choice_rebuilds(phone, component_origin):
-    """The rare rebuild: a zero pledge must also drop a frequency conflict."""
-    page = phone
-    form = financial_form()
-    form["financial"]["answers"] = {
-        "annual_pledge": "12.00",
-        "frequency": "annual",
-        "shares": {},
-        "cannot_give": False,
-    }
-    fresh = deepcopy(form)
-    fresh["financial"]["answers"]["frequency"] = "monthly"
-    page.route(
-        "**/family/submit",
-        lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    begin(page, component_origin, form, None)
-    show(page, page.get_by_label("Pledge frequency (required)")).select_option("weekly")
-    page.locator(f"#financial-option-{CHECK}").check()
-    final_submit(page)
-    conflict = page.locator('[data-conflict="financial.frequency"]')
-    expect(show(page, conflict)).to_be_visible()
-    annual = page.get_by_label("Annual pledge in dollars")
-    assert page.evaluate(SAME_NODES, CONTROLS) == []
-    annual.fill("0")
-    # Rebuilt: the choice is gone, the field is new and still has focus.
-    expect(conflict).to_have_count(0)
-    expect(page.get_by_label("Pledge frequency (required)")).to_be_hidden()
-    assert "financial-annual_pledge" in page.evaluate(SAME_NODES, CONTROLS)
-    expect(annual).to_be_focused()
-    expect(annual).to_have_value("0")
 
 
 # #384 L5: controls that still rebuild the form keep the page still around

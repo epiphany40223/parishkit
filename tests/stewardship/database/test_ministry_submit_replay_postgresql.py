@@ -4,7 +4,9 @@
 reach. Here the real form, Staff's services, refreshes and the campaign take the
 same steps in PostgreSQL, and after each one the stored rows, what the form shows
 and what Ministry requests lists are the model's. So the rule, the readers and the
-database's guards agree, and no submit is refused.
+database's guards agree, and no submit is refused. A submit of a form that is out of
+date is put onto a new one (#3371): the model takes the same step from that form with
+the answer stored, and ``check_stale`` judges that answer by what the page sent.
 
 First come the cases of the issues and their reviews, then random sequences over a
 household: each person is a sequence of its own, as the rule reads one at a time.
@@ -124,13 +126,9 @@ class Replay:
     # --- The Family ---
 
     def open(self, number):
-        """Open a tab; one left behind by another's submit gets a fresh form."""
-        tab, self.old[number] = self.old[number], None
-        if tab is None:
-            tab = Tab(self.home)
-        else:
-            assert tab.submit() is False
-        self.tabs[number] = tab
+        """Open a tab, in place of one left behind by another's submit."""
+        self.old[number] = None
+        self.tabs[number] = Tab(self.home)
         for key, world in self.worlds.items():
             self.worlds[key] = model.open_form(world, number)
         self.check_form(number)
@@ -151,24 +149,20 @@ class Replay:
 
     def submit(self, number, answers, *, refused=False):
         """Send each person's answer in ``answers``, everybody else as drawn.
-        Returns whether it was accepted; else the tab has a fresh form. ``refused``
-        has the database refuse the Ministry part, which changes no request."""
-        tab = self.tabs[number]
-        answers = {key: self.untouched(key, number) for key in self.worlds} | answers
-        for key, answer in answers.items():
-            self.give(tab, key, answer)
-        if any(
+        ``refused`` has the database refuse the Ministry part, which changes no
+        request; not on a form that is out of date."""
+        tab = self.tabs[number] or self.old[number]
+        stale = any(
             world.forms[number] is None or not model.fresh(world, number)
             for world in self.worlds.values()
-        ):
-            assert tab.submit() is False
-            self.reached["fresh form"] += 1
-            for key, world in self.worlds.items():
-                take = model.refetch if world.forms[number] else model.open_form
-                self.worlds[key] = take(world, number)
-            self.check_form(number)
-            return False
-        if refused:
+        )
+        if stale:
+            answers = self.submit_stale(tab, number, answers)
+        else:
+            answers = {k: self.untouched(k, number) for k in self.worlds} | answers
+            for key, answer in answers.items():
+                self.give(tab, key, answer)
+        if refused and not stale:
             with ministry_part_refused():
                 assert tab.submit()
             for key, answer in answers.items():
@@ -176,7 +170,8 @@ class Replay:
             self.reached["refused"] += 1
             self.settle(number)
             return True
-        assert tab.submit()
+        if not stale:
+            assert tab.submit()
         response = Submission.objects.order_by("-family_version").first()
         self.reached["submits"] += 1
         for key, answer in answers.items():
@@ -215,6 +210,103 @@ class Replay:
             self.worlds[key] = after
         self.settle(number)
         return True
+
+    def submit_stale(self, tab, number, answers):
+        """Submit a form that is out of date, with the ``answers`` its page could
+        give and the rest as drawn. Brings each world to the new form the server
+        put the submit onto, and returns the answers it stored."""
+        options = {row["id"] for row in tab.form["ministries"]["options"]}
+        for key in self.worlds:
+            drawn = self.on_page(tab, key)
+            if drawn is None and not (
+                self.worlds[key].person == "none" and answers.get(key)
+            ):
+                continue  # not on the page, or reported moved there: as drawn
+            group = "members" if key.isdecimal() else "proposed_members"
+            entry = tab.form["ministries"][group].get(key, {})
+            current = set(entry.get("current", ())) & options
+            possible = {("leave", m) for m in current} | {
+                ("join", m) for m in options - current
+            }
+            answer = answers.get(key, drawn)
+            if isinstance(answer, model.Limited):
+                answer = model.Limited(c for c in possible if c[0] == "leave")
+            elif answer is not None:
+                answer = answer & possible
+            self.give(tab, key, answer)
+        baseline = FamilyFormBaseline.objects.get(pk=tab.form["baseline"])
+        drawn_after = baseline.prior_submission
+        since = drawn_after.family_version if drawn_after else 0
+        page = shown_choices(entries_of(baseline.shown_items, MINISTRY))
+        sent = {key: self.said(tab.now, key) for key in self.worlds}
+        assert tab.submit()
+        response = Submission.objects.order_by("-family_version").first()
+        self.reached["stale submits"] += 1
+        self.reached["after another submit"] += since + 1 < response.family_version
+        stored = {}
+        for key, world in self.worlds.items():
+            stored[key] = self.said(response.answers, key)
+            later = MinistryRequest.objects.filter(
+                pk__in=self.rows[key],
+                parish_added=False,
+                submission__family_version__gt=since,
+            ).values_list("pk", flat=True)
+            onto = model.refetch(
+                world,
+                number,
+                [page.get(str(pk)) for pk in self.rows[key]],
+                {i for i, pk in enumerate(self.rows[key]) if pk in later},
+                sent[key],
+                stored[key],
+            )
+            took_off = sent[key] is None and self.on_page(tab, key) is not None
+            if took_off and world.person == "entered":
+                # Taking back a New Member Staff entered since reaches Staff.
+                onto = onto._replace(
+                    forms=model.put(
+                        onto.forms, number, (True, world.offered, world.listed)
+                    )
+                )
+                self.reached["entered, taken back"] += 1
+            self.worlds[key] = onto
+            self.check_stale(key, sent[key], stored[key])
+        return stored
+
+    def check_stale(self, key, sent, kept):
+        """The stored answer ``kept`` is what the page ``sent``, whole, less what
+        can't be asked any more; whatever Staff or another tab did since."""
+        if sent is None or kept is None:
+            return  # moved, gone or not asked about: the model judges that
+        world = self.worlds[key]
+        if isinstance(sent, model.Limited):
+            assert kept == model.limit(world), (key, sent, kept)
+            return
+        assert kept == {c for c in sent if model.can_show(world, c)}, (key, sent, kept)
+        self.reached["decided meanwhile"] += sum(
+            r.own in sent and model.stands_for(r) != r.own for r in world.requests
+        )
+
+    def said(self, answers, key):
+        """A person's choices in some answers, sent or stored; None without any."""
+        group = "members" if key.isdecimal() else "proposed_members"
+        entry = answers["ministries"][group].get(key)
+        if entry is None:
+            return None
+        service = (answers.get("service") or {}).get(group, {}).get(key, {})
+        limited = group == "members" and service.get("cannot_serve")
+        return (model.Limited if limited else frozenset)(
+            (action, ministry)
+            for action in ("join", "leave")
+            for ministry in entry.get(action, ())
+            if ministry in model.MINISTRIES
+        )
+
+    def on_page(self, tab, key):
+        """The choices a tab's own form drew for a person, whatever came since; None
+        for one it did not ask about."""
+        if any(row["id"] == key and row["request"] for row in tab.form["members"]):
+            return None
+        return self.said(tab.form, key)
 
     def settle(self, number):
         """A response is stored: no tab has a form that counts, and all is checked."""
@@ -712,6 +804,25 @@ class Walk(Replay):
         self.note("submit", number, answers)
         return answers
 
+    def answer_late(self, tab):
+        """Answers of a tab that another one's submit left behind: for some people
+        one choice changed, "Cannot participate", or taken off the page."""
+        answers = {}
+        for key in self.worlds:
+            drawn, move = self.on_page(tab, key), self.chance.random()
+            if drawn is None or move < 0.5:
+                continue
+            if move > 0.93:
+                answers[key] = None
+            elif move > 0.88 and key.isdecimal():
+                answers[key] = model.Limited()
+            else:
+                ministry = self.chance.choice(model.MINISTRIES)
+                action = self.chance.choice(("join", "leave"))
+                answers[key] = frozenset(drawn) ^ {(action, ministry)}
+        self.note("late submit", answers)
+        return answers
+
     def round(self):
         """One thing happens to the household."""
         move = self.chance.random()
@@ -734,6 +845,8 @@ class Walk(Replay):
             moved = [key for key in here if self.chance.random() < 0.08]
             self.note("refresh", listed, moved)
             self.refresh(listed, moved)
+        elif self.tabs[number] is None and self.old[number] and move < 0.75:
+            self.submit(number, self.answer_late(self.old[number]))
         elif self.tabs[number] is None or move < 0.5:
             self.note("open", number)
             self.open(number)

@@ -69,6 +69,7 @@ sections:
     "Export admission order": [DAT-09, BG-08]
     "Effective-value merge": [DAT-08]
     "Submission concurrency": [DAT-06, DAT-08]
+    "Last Submit wins": [DAT-06, DAT-08, FAM-06]
     "ParishSoft refresh reconciliation": [DAT-03, DAT-08]
     "Review and publication": [DAT-09]
     "Retention and deletion": [DAT-09, OPS-07]

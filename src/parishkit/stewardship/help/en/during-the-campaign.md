@@ -37,6 +37,11 @@ see each Family's [Family code](help:glossary#family-code) there. When a
 Family phones, they can choose **Open form** beside its code to fill the form
 in for them.
 
+A Family can answer again, also from a second phone or computer. The last page
+it submits counts as a whole for its answers: the pledge, the Ministries and the
+other choices. A household or Member detail it left alone on that page keeps its
+newer value, such as your correction.
+
 A Family's name opens its [Timeline](help:timeline): everything about
 that Family. [Families and codes](help:families-and-codes) says which Families
 the reports count.

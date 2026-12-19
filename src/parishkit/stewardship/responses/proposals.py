@@ -435,6 +435,15 @@ def _derive_reviewed(submission, validated):
         for identity in previous.keys() - entries.keys()
         if identity[0] == "proposed_member"
     }
+    # One it showed and this response removes may be on no response since: another
+    # device's, from a form drawn after Staff entered them, lacks them (#3371).
+    previous = {
+        identity: rows[entry["item"]]
+        for identity, entry in entries.items()
+        if identity[0] == "proposed_member"
+        and identity not in hidden
+        and identity[1] not in submission.answers["proposed_members"]
+    } | previous
     previous = {
         identity: old
         for identity, old in previous.items()
