@@ -47,9 +47,11 @@ from .test_sent_mail_postgresql import family_message, notices
 pytestmark = pytest.mark.django_db(transaction=True)
 
 # One status-bar link: its address, which one it is, whether it is hidden,
-# and the number it shows.
+# and the number it shows. Its words may be in a full and a short form, each
+# its own span (#3426).
 STATUS_LINK = re.compile(
-    r'<a href="([^"]+)" data-delivery-(here|other)( hidden)?>[^<]*'
+    r'<a href="([^"]+)" data-delivery-(here|other)( hidden)?>'
+    r'(?:[^<]|<span class="words-(?:full|short)"[^>]*>[^<]*</span>)*'
     r"<span data-delivery-unknown(?:-other)?>([0-9,]+)</span></a>"
 )
 ROW = re.compile(r'href="/admin/mail/sent/([0-9a-f-]{36})/"')
