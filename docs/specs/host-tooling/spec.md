@@ -734,8 +734,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   - **The next run** reads it in stage 1 and again under the locks. A
     record whose change never started (a run cut short in the barrier
     or the backup) is undone as an abandonment, logged and notified, and
-    the run goes on. A record at `change` that is not marked failed (a
-    run killed mid-change) is marked failed now. A failed record is a
+    the run goes on. Undoing it starts every service the cut-short run
+    had stopped, not the scheduler alone. Under P-11's coarse hook the
+    progress file says whether the change had started, and HT-R-047 how
+    to undo it. A record at `change` that is not marked failed (a run
+    killed mid-change) is marked failed now. A failed record is a
     refusal that changes nothing and leaves the site as it is: it names
     the target, the stage, the time and the commands below, the log
     says so at each check, and the notice is not repeated (HT-R-032).
@@ -752,19 +755,22 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     comparison after (HT-R-043) decides; `finished`, with the record's
     target's, accepting the new target's entries that name it
     (HT-R-042). A resume sets the record's target to the release it
-    tried, and `migrations` from its own report. Under
-    P-11's coarse hook the host half is run again whole, which is safe
-    to repeat. Success removes the record (HT-R-032 says when the mark
-    clears); any other outcome (refused, busy, abandoned or failed)
-    keeps it failed, never calls `barrier_off` and leaves the site as
-    it was, logged as such.
+    tried, and `migrations` from its own report, but never back to
+    `none`: a resume that found nothing left to migrate, or did not get
+    that far, keeps what the record says. Under P-11's coarse hook the
+    host half is run again whole, which is safe to repeat. Success
+    removes the record (HT-R-032 says when the mark clears); any other
+    outcome (refused, busy, abandoned or failed) keeps it failed, never
+    calls `barrier_off` and leaves the site as it was, logged as such.
   - **Finishing by hand,** a person then runs `update --record-running`
     (above). **Going back** (the catastrophic path) is the scripted
     rollback or `pk-restore`, which take over a failed record.
   - *Why:* otherwise fail forward and the catastrophic restore start
     only by deleting the record by hand, and a run cut short after
     `barrier_on` leaves the scheduler stopped unseen.
-  - *Test:* a record at `barrier` is undone and the run goes on; one at
+  - *Test:* a record at `barrier` is undone and the run goes on; one cut
+    short in the backup has every service running again before that; a
+    resume that migrates nothing keeps a recorded `partial`; one at
     `change` is marked failed; a failed one refuses every timer run, a
     newer release included; `--resume` runs the busy checks and the
     barrier unless the writers were recorded stopped, compares as each
@@ -1134,8 +1140,9 @@ common engine (HT-R-034) to the checks.
     - **Run by the engine.** The core sets `PARISHKIT_UPDATE_RUN_ID`
       (its run ID) for the host half, its one signal for every
       first-phase difference, its fixed argument list unchanged: it
-      skips its pulls, leaves the scheduler to the core (stopped
-      before, never restarted on an abandonment), and compares.
+      skips its pulls, leaves the scheduler to the core, reports its
+      progress ([HT-R-047](#the-host-half-under-the-updater)), and
+      compares.
       Without it (the scripted upgrade, the local environment's
       `deploy`) it behaves as today and reports `schema=skipped`,
       logged as "not run by the engine".
@@ -1143,13 +1150,15 @@ common engine (HT-R-034) to the checks.
       fingerprint into the run's directory under the state directory
       (HT-R-018) and names it in `PARISHKIT_SCHEMA_FINGERPRINT`; run by
       the engine without it, the host half abandons before it stops
-      anything.
+      anything. An updater that does not set it could then never update,
+      so asking for it takes a new contract number (HT-R-047).
     - **The comparison.** After the migrations and grants, before any
       background service starts, the host half runs the core's
       comparison as a one-off of the new image, the file mounted
       read-only. A difference is a failure, named in its transcript.
-      Its last line reports `schema=equal`, `schema=different` or
-      `schema=skipped`, with how far it got (P-11).
+      Its progress file reports `schema=equal`, `schema=different` or
+      `schema=skipped`, with how far it got (HT-R-047; the slice that
+      adds the comparison adds that line).
     - **A missing result.** Run by the engine, a report that reached
       the migrations without `schema=equal` is a failure, a missing
       result included, so an older or misconfigured host half cannot
@@ -1643,9 +1652,11 @@ from the timer or by hand with `update --now`
   ([HT-R-046](#host-state-and-locks) says what that person can run).
   To keep that first case as wide as it safely can, `start` brings up only
   `web` and Caddy, and `resume` starts the background services after
-  the HTTPS check. Today's host half starts them all before its final
-  checks, so while it runs as P-11's coarse hook, every failure in
-  those checks fails forward.
+  the HTTPS check. *Proposed (2026-12-19, #3468):* under the updater
+  the host half starts no background service until `web` is healthy, and
+  makes its HTTPS check after that. Until the automatic rollback is built
+  and the scripted rollback has been rehearsed on a host, every failure
+  from the retarget on is left for a person.
 - **Codes and links unchanged.** No install re-run, repair or update
   regenerates a keyring, the Family-code key or a handoff key, or
   changes a Family code or link already emailed (Stewardship's
@@ -1669,11 +1680,11 @@ makes the comparison after the migrations and grants, under
 every stage around it with the hooks written in Python from the start
 (`preflight`, `running_release`, `images`, `prune`, `disk_needs`,
 `schema_read`, `link_needs`, `busy`, `barrier_on`, `barrier_off`,
-`rollback`, `notify`). Its last line reports how far it got (its phase,
-whether a migration started, whether a background service started, and
-the comparison's result): a failure it undid before `web` stopped is
-*abandoned*, anything later *failed*. Before it runs unattended, its
-public-origin probe gains HT-R-027's `--resolve` to the local Caddy.
+`rollback`, `notify`). Its progress file reports how far it got (its
+phase, whether a migration started, whether a background service started,
+and the comparison's result) and how it ended, which
+[HT-R-047](#the-host-half-under-the-updater) specifies. Its public-origin
+probe has HT-R-027's `--resolve` to the local Caddy.
 
 Its own refusals before anything stops run later in the first phase.
 Today they run in its step 1, with the site up; inside the coarse
@@ -1693,9 +1704,9 @@ so none is dropped. Each duty the core owns is done once, by one side:
 | Locks and host state | the backup and off-site copy locks (#235) only | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
 | Busy check | the operator runs `predeploy-check.sh` by hand | the core, twice, through `busy` |
-| Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped |
+| Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
 | Maintenance page | Caddy serves it once step 2 stops `web` | unchanged, in the host half |
-| Pre-upgrade backup and off-site copy | step 1, abandoning without them | unchanged, in the host half; the core's `preflight` checks only that the uploader is configured (P-8) |
+| Pre-upgrade backup and off-site copy | step 1, abandoning without them | in the host half, under one limit (HT-R-047); the core's `preflight` checks only that the uploader is configured (P-8) |
 | Schema and link checks | the version and the migration ledger; step 1's upgrade check, which proves read-only that the grants, the logins, the writer guard and the operators match the target image; each frozen file's own closing check; no comparison of the whole schema and no link check | the core, before anything stops (HT-R-041, HT-R-042); after the change, the host half, under [HT-R-043](#checks-before-and-after-a-change)'s contract |
 | Health and origin probe | step 6's checks, the origin through DNS | the host half, the origin through `--resolve`; the core does not repeat the HTTPS check and takes the child's result as `health` |
 | Rollback | a separate run of the scripted rollback | `rollback` runs the host half in its rollback mode, only when the child's report shows P-7's conditions hold; otherwise it fails forward |
@@ -1706,6 +1717,154 @@ Porting splits the coarse hook into the fine ones, in Python, one stage
 at a time, each moving its row out of the host half; it is not a second
 engine. The host half retires once the coarse hook is empty and parity
 is shown.
+
+#### The host half under the updater
+
+- **HT-R-047 Progress that survives a kill.** *Proposed (2026-12-19,
+  [#3468](https://github.com/epiphany40223/parishkit/issues/3468),
+  applying P-11):* the host half comes from the target's image and runs
+  under the running release's updater, so what passes between them is a
+  numbered contract. This is its one description; **the number is 1.**
+  - **The number.** The script carries it on a line of its own,
+    `progress_contract=1`. The core reads that line from the copy it took
+    out of the verified image. It refuses a number it does not know, or a
+    script without the line, before it runs the script, so before anything
+    stops.
+  - **Changing it.** The script is always newer than the updater that runs
+    it, so a careless change would lock every server out of updates:
+    - A line with a new name keeps the number, since a reader passes over
+      a name it does not know.
+    - A changed meaning or order, a new value of a known name, or a
+      variable the script asks for takes a new number.
+    - An updater that knows the new number ships at least one release
+      before the script that uses it, and that script's release names such
+      a release, or a later one, as its `min_from_version` (HT-R-015).
+  - **What the core sets,** beside the script's fixed arguments (the
+    production profile only):
+    - `PARISHKIT_UPDATE_RUN_ID`: the run's ID. It alone makes the run the
+      updater's. Set but empty is refused. Without it the script behaves,
+      and prints, as it always did.
+    - `PARISHKIT_UPDATE_PROGRESS_FILE`: the absolute path of this run's
+      progress file, in a directory that only root can write. The script
+      makes the file, 0600, and refuses one that exists, with nothing read
+      or stopped.
+  - **What the core does itself:**
+    - It puts every image on the host by digest first.
+    - It stops the scheduler first, and starts it (with Compose's `up`,
+      since a full stop removes its container) once the script has ended
+      with `outcome=done` or `outcome=abandoned`, except in a resume, where
+      only `outcome=done` starts it (HT-R-046). The script refuses a
+      scheduler that runs, and neither starts nor checks it. So the core
+      checks it once started: its health, its image, its debug setting and
+      its database sources.
+    - It keeps the deployment lock held for as long as any of the script
+      runs, also when the core itself is killed (Sync's
+      [R-LCK-8](../sync/host-tooling/spec.md#requirements)), and never
+      starts the script while an earlier one runs.
+    - It stops the script with TERM to its process group, since the script
+      answers a TERM sent to it alone only after a wait for the copy lock.
+      Its grace before a KILL is at least 3,600 seconds: the script's
+      clean-up starts services again, which may take nearly that long.
+    - It sees that the uploader's cron line is in root's crontab or the
+      system's: a run that nobody started with `sudo` reads no other
+      user's, and would refuse every release that checks that line.
+  - **The file** is text, one `name=value` a line, only ever appended to.
+    Each line is flushed to disk before the script goes on, and the file's
+    directory before the first. A line marked *before* below is on disk
+    before the act it announces begins; one marked *after* states what has
+    happened.
+
+    | Line | When | Meaning |
+    |---|---|---|
+    | `contract=1` | first | the number above |
+    | `phase=prepare` | before | the checks, with nothing stopped |
+    | `resumed=yes` | after | `web` did not run when the script began, so a failure starts nothing. Absent otherwise |
+    | `phase=background` | before | the background services are stopped, then the backup and its off-site copy are made; `web` serves, without `resumed=yes` |
+    | `phase=stopped` | before | `web` is stopped; everything can still be started again. With `resumed=yes` it comes twice: first after `resumed=yes`, for what a repeat finishes before its backup |
+    | `phase=offline` | before | the retarget, **the point of no return**; then PostgreSQL and Valkey where they move, the migrations, the static files and the start of `web` |
+    | `migrations=started` | before | the first change to the database. Absent when nothing has to migrate, and in a rollback |
+    | `migrations=finished` | after | every migration and grant is done |
+    | `phase=online` | after | `web` answers as healthy |
+    | `background=started` | before | the first background service is started |
+    | `undone=yes` | after | everything the script had stopped runs again, on the release it ran before |
+    | `outcome=done` | last | the target runs and every check passed |
+    | `outcome=abandoned` | last | the host is as the script found it: a failure in `phase=prepare` without `resumed=yes`, or `undone=yes` |
+    | `outcome=failed` | last | anything else: left for a person |
+
+    The report email conversion, which runs on every upgrade and changes
+    nothing once no digest is left to convert, has no line.
+  - **When to read it.** Only once the script has ended: a script that
+    still runs has written no `outcome=` either, and the file cannot tell
+    the two apart. The core knows it because it waited for its child, or
+    because it now holds the deployment lock. A killed script's one-off
+    container (the backup, the retarget or a migration) may still be
+    working. The core judges the run only when none of the project's
+    one-off containers is left.
+  - **How to read it.** The core reads this file alone, never the
+    transcript's last line, and the exit status only to log it.
+    - *No file, or none with a complete `contract=` line:* the script did
+      nothing. With no `phase=` line after it, nothing was stopped.
+    - *A last line without its newline is torn:* ignore it. Up to
+      `phase=stopped`, what it would have announced never began; from
+      `phase=offline` on, the rule for a missing `outcome=` holds.
+    - *An unknown name* is logged and passed over. *An unknown value of a
+      known name,* or a line that is no `name=value`, is a damaged file:
+      read it as one without an outcome that reached `phase=offline`.
+    - *With an `outcome=`,* believe it over the last `phase=` and over
+      `undone=yes`: a signal between a line and its act leaves them one
+      step apart. No line is missing, so an absent `migrations=started` or
+      `background=started` proves that none was.
+    - *No `outcome=`:* the script was cut short (a kill, a power cut or a
+      full disk), in the phase last named, whatever its exit status. From
+      `phase=offline` on, a line may be missing: take a migration and a
+      background service as possibly started, even without their lines.
+    - `migrations=started` without `migrations=finished` is a migration
+      that may be partly done (HT-R-046's `partial`).
+    - *The site,* after `outcome=failed` or without an outcome: with
+      `phase=background` last, `web` serves and the background services
+      may be stopped; with `phase=stopped` or `phase=offline` last, or
+      `resumed=yes` before `phase=online`, take the site as down; with
+      `phase=online` last, `web` serves the new release.
+    - The file tells only of its own run. What an earlier, unfinished run
+      did is in the core's `changing` record.
+  - **Undoing a run cut short.** Without `outcome=` and `resumed=yes`, and
+    with `phase=background` or `phase=stopped` last, nothing was
+    retargeted, but what the script stopped is still stopped, and a later
+    run that fails starts only what it stopped itself. So the core starts
+    every online service of the Compose file (`up`), the scheduler among
+    them, before it calls the change undone (HT-R-046). With
+    `resumed=yes` it starts nothing: the change stays failed.
+  - **A line that cannot be written.** Up to `phase=offline` the script
+    stops before the act and starts again what it had stopped. From the
+    retarget on it goes on, since stopping would only leave the site down.
+    Either way it writes nothing more, so the file has no gap, no line
+    follows a torn one, and there is no `outcome=`.
+  - **Docker does not answer.** A question about what runs that gets no
+    answer, asked before anything stops, is a refusal, never "nothing
+    runs".
+  - **Web first.** The script asks `web` itself for its health before it
+    starts a background service. Whenever it fails after the retarget and
+    before `phase=online`, it stops `web`, so that Caddy shows the
+    maintenance page and not a site that does not work.
+  - **One limit for the copy.** The backup, its off-site copy and the waits
+    for the copy lock share 45 minutes, counted from the backup's start,
+    because the background services are stopped meanwhile and the window
+    is three hours. Reaching it is an abandonment. It is below the
+    backup's own limits, which Stewardship's operations spec
+    [records as an exception](../stewardship/operations/spec.md#observability-and-health).
+    The longer limits, which add up to more than seven hours, stay for the
+    scripted upgrade.
+  - **Its clean-up is not cut short.** A signal during it, a first one
+    included, is caught and does nothing (PS-R-016), so `undone=yes` and
+    the outcome are still written.
+  - *Why:* a killed script or a power cut writes no last line, which is
+    when the report matters most.
+  - *Test:* the exact lines of good runs; each flushed before the call it
+    announces; a KILL and an interrupt in every phase; a run repeated after
+    a KILL; a signal during the clean-up, and one to the whole group; a
+    line that cannot be written, in every phase; a file that exists
+    refused; and the existing tests of the script, unchanged, without the
+    run ID.
 
 ### Sync
 
@@ -1829,7 +1988,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-8 | Decided | Off-site uploader required for automatic updates on Production (a new install waits for it) | [Stewardship](#stewardship) |
 | P-9 | Decided | Policy in portal settings, as a non-secret file | [Timer and policy](#timer-and-policy) |
 | P-10 | Decided | JSON-line log and status file, read by the portal | [Logging and status](#logging-and-status) |
-| P-11 | Decided | The existing bash host half is the common engine's first coarse `change` hook for Stewardship, split into fine hooks in Python later (follows from P-24) | [Stewardship](#stewardship) |
+| P-11 | Decided (its progress report, HT-R-047, proposed) | The existing bash host half is the common engine's first coarse `change` hook for Stewardship, split into fine hooks in Python later (follows from P-24) | [Stewardship](#stewardship) |
 | P-12 | Decided, changed | No mode for installs made by hand; the one existing install gets a one-off, uncommitted migration | [Re-runs](#re-runs) |
 | P-13 | Decided | Fixed paths for the tools; Stewardship's root in `state.json` | [Host state and locks](#host-state-and-locks) |
 | P-14 | Decided, changed | One product per server advised; another product warns; sharing only with both on Podman, behind one front door (#3232); groundwork built in | [Supported set](#supported-set) |

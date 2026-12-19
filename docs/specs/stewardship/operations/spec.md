@@ -1361,6 +1361,13 @@ scripted upgrade retires, and a hand-run upgrade is the updater run by
 hand
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
+The updater (not built yet) will run the same host half as the scripted
+upgrade and the local environment's `deploy`. *Proposed (2026-12-19,
+[#3468](https://github.com/epiphany40223/parishkit/issues/3468)):* it sets
+a run ID, and only then the host half differs, as
+[HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater) says.
+Everything below describes the run without it.
+
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade
 if that backup has no recorded off-host copy; only then does it stop web,
@@ -3639,6 +3646,18 @@ line come first. That floor is the scheduled lock wait
 reap, plus two `STREAM_WAIT_SECONDS` thread joins of 30 s each. The
 files step and the manifest come on top and have no limit of their own, so
 the caller adds a margin for them.
+
+*Proposed exception (2026-12-19,
+[#3468](https://github.com/epiphany40223/parishkit/issues/3468)):* under
+the updater the pre-upgrade backup shares 45 minutes with its off-site
+copy (HT-R-047), less than that floor. The worker and mail-dispatch are
+stopped meanwhile and the update window is three hours, so a backup this
+slow is better given up, and tried again in the next window, than waited
+for. The backup's own stop and its System logs entry then do not come
+first, a departure from PS-R-013. The host half kills the backup, removes
+its container, records what, the limit and the elapsed time in its
+transcript under `/var/log` (PS-R-014), and starts the services again with
+`web` still serving.
 
 Each runtime login may write only the operational log entries its own code
 writes (#389). The table's writer trigger holds a closed list of (schema,
