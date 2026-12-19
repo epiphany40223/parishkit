@@ -70,6 +70,12 @@ class Device:
             form = load_form(mine)
         return cls(mine, form, answers_for(form))
 
+    def tab(self):
+        """Open the form again in another tab of this browser: the same session."""
+        with web_login():
+            form = load_form(self.harness)
+        return Device(self.harness, form, answers_for(form))
+
     def post(self, **cards):
         """Press Submit; the reply as it is."""
         with web_login():
@@ -362,6 +368,39 @@ def test_staffs_ministry_decisions_stand(response_service, between):
         "join": [12],
         "leave": [],
     }
+
+
+@pytest.mark.parametrize("between", ["nothing", "tab", "device", "refresh"])
+def test_a_request_staff_ignored_stays_ignored(response_service, between):
+    """Administrator, 2026-12-19: a page opened before Staff ignored a Ministry
+    request, with that choice left as it was, is submitted afterwards: Staff's
+    decision stands, and the request does not come back To review. The same
+    whether nothing else changed, the form was opened again in another tab
+    (which shows the choice gone), another device submitted, or a refresh came.
+    """
+    home = Home(response_service)
+    home.submit(joins(MEMBER, PANTRY))
+    device = Device.open(home.harness)
+    assert chosen_on(device) == [PANTRY]
+    asked = home.request(MEMBER, PANTRY)
+    home.decide_request(asked, "ignore")
+    assert home.stages()[str(asked.pk)] == "ignored"
+    if between == "tab":
+        assert chosen_on(device.tab()) == []
+    elif between != "nothing":
+        more(home, between)
+    row, _ = device.submit()
+    assert chosen(row) == [PANTRY]
+    assert home.states(MEMBER) == [(PANTRY, "resolved")]
+    assert MinistryRequest.objects.count() == 1
+    assert home.stages() == {str(asked.pk): "ignored"}
+    # The next form still shows what is in force: no Food pantry.
+    assert chosen_on(Device.open(home.harness)) == []
+
+
+def chosen_on(device):
+    """The Ministries a device's open form has ticked for the Member."""
+    return device.answers["ministries"]["members"][MEMBER]["join"]
 
 
 @BETWEEN
