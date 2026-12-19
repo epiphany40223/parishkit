@@ -366,7 +366,10 @@ def _ministries(result, payload, shown, current, notes):
         # A Ministry ParishSoft now lists the person in needs no join, and one it
         # no longer does no stop: the parish has done it. The validation sorts them.
         join = {d for action, d in choices if action == "join"} & offered
-        entry = {"join": list(join - set(roster))}
+        # "Cannot participate" joins none, as the page sends it. The current form
+        # can still draw a join under it, such as a request the parish added, for
+        # somebody this page did not have (a Member ParishSoft lists again).
+        entry = {"join": [] if unable else list(join - set(roster))}
         if group == "members":
             leave = {d for action, d in choices if action == "leave"} & set(roster)
             entry["leave"] = list(roster if unable else leave)

@@ -936,6 +936,15 @@ def test_a_member_the_page_did_not_have():
     assert alex(result) == ([PANTRY], [], False)
 
 
+def test_a_member_the_page_did_not_have_cannot_participate():
+    """The current form draws a join (a request the parish added) beside "Cannot
+    participate": the answer joins none, as a page sends it, so the Submit is not
+    refused for a person it never had (#3371, a random walk's refusal)."""
+    now = form(join=(PANTRY,), current=(CHOIR,), unable=True)
+    result = submit(form(gone=True), now)
+    assert alex(result) == ([], [CHOIR], True)
+
+
 def test_a_new_member_added_on_either_device():
     """Each device's is kept: the other page never had the person."""
     now = form(added={})
