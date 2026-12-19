@@ -141,6 +141,7 @@ class ContainerOnlyGate:
         # that do not; a file is container-only whole (PS-R-018).
         "stewardship/test_quality_ci.py",
         "stewardship/test_quality_select.py",
+        "stewardship/test_upgrade_host_progress.py",
         "stewardship/test_upgrade_script.py",
         "stewardship/test_web_supervisor.py",
         "stewardship/test_worker_fatal_exit.py",

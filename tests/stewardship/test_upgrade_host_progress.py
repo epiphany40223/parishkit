@@ -1,0 +1,907 @@
+"""The upgrade's host half, run by the updater (#3216, #3468; HT-R-047).
+
+`PARISHKIT_UPDATE_RUN_ID` is the updater's one signal to
+`tools/stewardship-upgrade-host.sh`. These tests run the script as
+test_upgrade_script.py does, with its stand-ins and that variable set, and pin
+the six differences: the progress file, no pull, the public address asked at
+the local proxy, the scheduler left alone, no background service before web is
+healthy, and one limit for the backup and its off-site copy. Without the
+variable, test_upgrade_script.py holds the script to what it always did.
+"""
+
+# PS-R-018: this file may run only in a test container; outside one,
+# tests/conftest.py leaves it out before import and this refuses the import.
+# ruff: noqa: E402
+import os
+import sys
+
+if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1":
+    raise RuntimeError(
+        f"{__name__} runs only on Linux with PARISHKIT_CONTAINER_TESTS=1 "
+        "(a test container or CI; PS-R-018, tests/conftest.py)"
+    )
+
+import json
+import re
+import shutil
+import signal
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from . import test_upgrade_script as host_half
+from .test_upgrade_script import (
+    CONTRACT_HELP,
+    COPY_HELP,
+    CURRENT,
+    HOST,
+    INTERRUPTS,
+    OLD_IMAGES,
+    OLD_VALKEY,
+    PINS,
+    TARGET,
+    UPLOADER_HELP,
+    UPLOADER_LINE,
+    executable_stub,
+    first,
+    flock_calls,
+    interrupted_run,
+    left_running,
+    run_host,
+    split_topology,
+)
+
+# This module runs the upgrade's host half for real, kill paths included, so
+# all of it runs only isolated (tests/conftest.py, #2743).
+pytestmark = pytest.mark.container_only
+
+RUN = "20261219T090000Z-7f3a"
+START = ["contract=1", "phase=prepare"]
+STOPS = [*START, "phase=background", "phase=stopped"]
+MIGRATIONS = ["migrations=started", "migrations=finished"]
+UP = ["phase=online", "background=started"]
+SCHEMA_CHANGE = {"noop": "f", "schema_change": "1"}
+STOP_BACKGROUND = " stop worker mail-dispatch"
+START_BACKGROUND = " up --detach --wait worker mail-dispatch"
+
+# What the stand-in docker does besides, once a call is recorded, under a run
+# ID only: the updater has stopped the scheduler (unless FAKE_SCHEDULER_UP);
+# `seen` gets the last progress line on disk when the call began, then the
+# call; FAKE_PAUSE holds a call until the test releases it, however the script
+# ends, and then fails it, while one that FAKE_HOLD holds then goes on; `ps -q`
+# names a stopped service's container only with `--all`; FAKE_TAKES gives calls
+# a duration on the fake clock ("SECONDS PART", one a line); FAKE_SPOIL puts a
+# directory where the progress file was, so no line can be written from then
+# on. FAKE_ABSENT is an image that is not on the host, FAKE_FETCHED one the
+# updater fetched.
+UPDATER_DOCKER = r"""
+if [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ]; then
+    [ -n "${FAKE_SCHEDULER_UP-}" ] ||
+        grep -qxF scheduler "$FAKE_STATE/stopped" 2>/dev/null ||
+        echo scheduler >>"$FAKE_STATE/stopped"
+    on_disk=""
+    while IFS= read -r line; do on_disk=$line; done <"$FAKE_STATE/synced"
+    echo "$on_disk|$*" >>"$FAKE_STATE/seen"
+    if [ -n "${FAKE_SPOIL-}" ] && [[ "$*" == *"$FAKE_SPOIL"* ]]; then
+        mv "$PARISHKIT_UPDATE_PROGRESS_FILE" "$FAKE_STATE/spoiled"
+        mkdir "$PARISHKIT_UPDATE_PROGRESS_FILE"
+    fi
+    while read -r seconds part; do
+        [ -n "$seconds" ] && [[ "$*" == *"$part"* ]] || continue
+        clock=0
+        [ ! -e "$FAKE_STATE/clock" ] || read -r clock <"$FAKE_STATE/clock"
+        echo $((clock + seconds)) >"$FAKE_STATE/clock"
+    done <<<"${FAKE_TAKES-}"
+    for held in "${FAKE_PAUSE-}" "${FAKE_HOLD-}"; do
+        [ -n "$held" ] && [[ "$*" == *"$held"* ]] || continue
+        for _ in {1..600}; do
+            [ ! -e "$FAKE_STATE/release" ] || break
+            /bin/sleep 0.05
+        done
+        [ "$held" = "${FAKE_HOLD-}" ] || exit 1
+    done
+    if [[ "$*" == *" ps -q "* && "$*" != *" --all "* ]] &&
+        grep -qxF "${*: -1}" "$FAKE_STATE/stopped"; then
+        exit 0
+    fi
+    [ -z "${FAKE_FETCHED-}" ] || [ -e "$FAKE_STATE/pulled" ] ||
+        echo "$FAKE_FETCHED" >"$FAKE_STATE/pulled"
+    if [[ "$*" == "image inspect --format "*RepoDigests* ]]; then
+        [ "${*: -1}" != "${FAKE_ABSENT-}" ] ||
+            { echo "Error: No such image: ${*: -1}" >&2; exit 1; }
+        echo "${FAKE_DIGESTS:-${*: -1}}"
+        exit 0
+    fi
+fi
+"""
+# `sync FILE`: what is on disk from then on. FAKE_SYNC_REAL is the real one,
+# run first with the same arguments. FAKE_SYNC_FAIL is the line whose flush
+# fails, and FAKE_SYNC_HANG the one whose flush hangs, which is recorded as a
+# call. A directory is only recorded.
+SYNC = r"""
+echo "$*" >>"$FAKE_STATE/syncs"
+[ -z "${FAKE_SYNC_REAL-}" ] || "$FAKE_SYNC_REAL" "$@" || exit
+[ -f "$1" ] || exit 0
+on_disk=""
+while IFS= read -r line; do on_disk=$line; done <"$1"
+[ -z "${FAKE_SYNC_FAIL-}" ] || [ "$on_disk" != "$FAKE_SYNC_FAIL" ] || exit 1
+if [ -n "${FAKE_SYNC_HANG-}" ] && [ "$on_disk" = "$FAKE_SYNC_HANG" ]; then
+    echo "sync $on_disk" >>"$FAKE_LOG"
+    exec /bin/sleep 60
+fi
+cp "$1" "$FAKE_STATE/synced"
+"""
+
+
+@pytest.fixture(autouse=True)
+def updater_docker(monkeypatch):
+    """Add the updater's part to the stand-in docker, after its first line."""
+    record = 'echo "$*" >>"$FAKE_LOG"\n'
+    assert host_half.FAKE_DOCKER.count(record) == 1
+    monkeypatch.setattr(
+        host_half,
+        "FAKE_DOCKER",
+        host_half.FAKE_DOCKER.replace(record, record + UPDATER_DOCKER),
+    )
+
+
+def progress_file(tmp_path):
+    """Where the updater of these tests wants the progress."""
+    return tmp_path / "updater" / "progress"
+
+
+def update(tmp_path, mode="upgrade", *, env=None, **options):
+    """`run_host` as the updater runs it; `env` may change what it sets.
+
+    The calls come back as run_host returns them.
+    """
+    executable_stub(tmp_path / "bin", "sync", SYNC)
+    (tmp_path / "updater").mkdir(mode=0o700, exist_ok=True)
+    env = {
+        "PARISHKIT_UPDATE_RUN_ID": RUN,
+        "PARISHKIT_UPDATE_PROGRESS_FILE": str(progress_file(tmp_path)),
+        **(env or {}),
+    }
+    return run_host(tmp_path, mode, env=env, **options)
+
+
+def signalled(monkeypatch, tmp_path, *, group):
+    """What FAKE_HOLD holds goes on once run_host has sent its signal.
+
+    With `group` the script leads a process group of its own and the signal
+    goes to all of it, the log's tee included, as the updater sends it.
+    """
+
+    class Script(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, start_new_session=group, **kwargs)
+
+        def send_signal(self, signum):
+            if not group:
+                super().send_signal(signum)
+            elif self.poll() is None:
+                # PS-R-008: the group it leads, its leader not yet reaped.
+                os.killpg(self.pid, signum)
+            (tmp_path / "state" / "release").touch()
+
+    stand_in = SimpleNamespace(**{**vars(subprocess), "Popen": Script})
+    monkeypatch.setattr(host_half, "subprocess", stand_in)
+
+
+def progress(tmp_path, file=None):
+    """The progress file's lines; every one of them is complete."""
+    text = (file or progress_file(tmp_path)).read_text()
+    assert text.endswith("\n")
+    return text.splitlines()
+
+
+def on_disk_at(tmp_path, fragment):
+    """The last progress line on disk when the first such call began."""
+    seen = (tmp_path / "state" / "seen").read_text().splitlines()
+    pairs = [re.sub(r" --wait-timeout \d+", "", pair).partition("|") for pair in seen]
+    return next(line for line, _, call in pairs if fragment in call)
+
+
+# ---------------------------------------------------------------------------
+# The progress file.
+
+
+@pytest.mark.parametrize(
+    ("mode", "fake", "lines"),
+    [
+        ("upgrade", SCHEMA_CHANGE, [*STOPS, "phase=offline", *MIGRATIONS, *UP]),
+        ("upgrade", {}, [*STOPS, "phase=offline", *UP]),
+        ("rollback", {}, [*STOPS, "phase=offline", *UP]),
+        (
+            "upgrade",
+            {"web_down": 1},
+            [*START, "resumed=yes", "phase=stopped", *STOPS[2:], "phase=offline", *UP],
+        ),
+    ],
+    ids=["migrating", "same schema", "rollback", "web was down"],
+)
+def test_a_good_run_writes_exactly_these_lines(tmp_path, mode, fake, lines):
+    """The whole file, in order, of the runs that end well.
+
+    Here the real `sync` takes every call's arguments too.
+    """
+    update(tmp_path, mode, sync_real=shutil.which("sync"), **fake)
+    assert progress(tmp_path) == [*lines, "outcome=done"]
+    assert progress_file(tmp_path).stat().st_mode & 0o7777 == 0o600
+
+
+def test_each_line_is_on_disk_before_the_act_it_announces(tmp_path):
+    """Flushed by name, the directory first, and before the act's first call."""
+    update(tmp_path, **SCHEMA_CHANGE)
+    for fragment, line in (
+        ("compose ls", "phase=prepare"),
+        (STOP_BACKGROUND, "phase=background"),
+        ("-T backup-worker", "phase=background"),
+        (" stop web", "phase=stopped"),
+        (" retarget-image ", "phase=offline"),
+        ("CREATE EXTENSION", "migrations=started"),
+        ("--limits-only", "migrations=started"),
+        (" --rm -T migration", "migrations=started"),
+        (" upgrade-reports ", "migrations=finished"),
+        (" up --detach --wait web", "migrations=finished"),
+        (START_BACKGROUND, "background=started"),
+    ):
+        assert on_disk_at(tmp_path, fragment) == line, fragment
+    syncs = (tmp_path / "state" / "syncs").read_text().splitlines()
+    file = progress_file(tmp_path)
+    assert syncs == [str(file.parent)] + [str(file)] * len(progress(tmp_path))
+    assert (tmp_path / "state" / "synced").read_text() == file.read_text()
+
+
+# Where a run is cut short: the call it is making, the script's own phase, the
+# lines on disk at that moment, what an interrupted run adds, and the options.
+CUT_SHORT = {
+    "collecting": (" collect-static ", "prepare", START, ["outcome=abandoned"], {}),
+    "backup": (
+        "-T backup-worker",
+        "background",
+        STOPS[:-1],
+        ["undone=yes", "outcome=abandoned"],
+        {},
+    ),
+    "stopping web": (
+        " stop web",
+        "stopped",
+        STOPS,
+        ["undone=yes", "outcome=abandoned"],
+        {},
+    ),
+    "web answered": (
+        "sync phase=online",
+        "online",
+        [*STOPS, "phase=offline", "phase=online"],
+        ["outcome=failed"],
+        {"sync_hang": "phase=online"},
+    ),
+    "retarget": (
+        " retarget-image ",
+        "offline",
+        [*STOPS, "phase=offline"],
+        ["outcome=failed"],
+        {},
+    ),
+    "migration": (
+        " --rm -T migration",
+        "offline",
+        [*STOPS, "phase=offline", "migrations=started"],
+        ["outcome=failed"],
+        SCHEMA_CHANGE,
+    ),
+    "after the migration": (
+        " upgrade-reports ",
+        "offline",
+        [*STOPS, "phase=offline", *MIGRATIONS],
+        ["outcome=failed"],
+        SCHEMA_CHANGE,
+    ),
+    "starting web": (
+        "--wait-timeout 900 web",
+        "offline",
+        [*STOPS, "phase=offline"],
+        ["outcome=failed"],
+        {},
+    ),
+    "starting the rest": (
+        "--wait-timeout 900 worker mail-dispatch",
+        "online",
+        [*STOPS, "phase=offline", *UP],
+        ["outcome=failed"],
+        {},
+    ),
+}
+
+
+def killed_run(tmp_path, case):
+    """KILL the run of CUT_SHORT's `case` during its call; check what it left."""
+    fragment, _, lines, _, options = CUT_SHORT[case]
+    mark = os.urandom(16).hex()
+    try:
+        update(
+            tmp_path,
+            status=-signal.SIGKILL,
+            pause=fragment,
+            interrupt=(fragment, signal.SIGKILL),
+            drop_output=True,
+            env={"PK_UPGRADE_TEST_MARK": mark},
+            **options,
+        )
+    finally:
+        # The call the script was waiting for outlives it; let it end.
+        (tmp_path / "state" / "release").touch()
+    assert left_running(mark) == []
+    assert progress(tmp_path) == lines
+    assert (tmp_path / "state" / "synced").read_text().splitlines() == lines
+
+
+# "web answered" is cut short in the flush itself, which a KILL leaves running.
+@pytest.mark.parametrize("case", sorted(CUT_SHORT.keys() - {"web answered"}))
+def test_a_killed_run_leaves_how_far_it_got(tmp_path, case):
+    """A KILL, as a power cut, runs no trap: what was flushed is all there is."""
+    killed_run(tmp_path, case)
+
+
+def services_down(tmp_path):
+    """The services that do not run, but for the scheduler."""
+    stopped = (tmp_path / "state" / "stopped").read_text().split()
+    return sorted({"web", "worker", "mail-dispatch", "caddy"} & set(stopped))
+
+
+@pytest.mark.parametrize("backup_fails", [False, True], ids=["good", "backup fails"])
+@pytest.mark.parametrize(
+    ("case", "down"),
+    [
+        ("backup", ["mail-dispatch", "worker"]),
+        ("stopping web", ["mail-dispatch", "worker"]),
+        ("migration", ["mail-dispatch", "web", "worker"]),
+    ],
+)
+def test_a_run_repeated_after_a_kill(tmp_path, case, down, backup_fails):
+    """HT-R-046, HT-R-047: what the killed run stopped is the updater's to start.
+
+    It does so before the next run when nothing was retargeted. That run then
+    stops, and on a failure starts again, all of them. After the retarget the
+    next run is a resume, which finds web down and starts nothing on a failure.
+    """
+    killed_run(tmp_path, case)
+    assert services_down(tmp_path) == down
+    resume = case == "migration"
+    if not resume:
+        # The updater's `up` of every online service.
+        (tmp_path / "state" / "stopped").write_text("")
+    second = tmp_path / "updater" / "second"
+    update(
+        tmp_path,
+        again=True,
+        status=int(backup_fails),
+        env={"PARISHKIT_UPDATE_PROGRESS_FILE": str(second)},
+        **({"backup_fail": 1} if backup_fails else {}),
+        **CUT_SHORT[case][4],
+    )
+    lines = [*START, "resumed=yes", "phase=stopped"] if resume else START
+    lines = [*lines, "phase=background"]
+    if backup_fails:
+        end = ["outcome=failed"] if resume else ["undone=yes", "outcome=abandoned"]
+    else:
+        changed = MIGRATIONS if resume else []
+        end = ["phase=stopped", "phase=offline", *changed, *UP, "outcome=done"]
+    assert progress(tmp_path, second) == [*lines, *end]
+    assert services_down(tmp_path) == (down if resume and backup_fails else [])
+    # The first run's file is left as it was.
+    assert progress(tmp_path) == CUT_SHORT[case][2]
+
+
+@pytest.mark.parametrize("case", sorted(CUT_SHORT))
+def test_an_interrupted_run_says_how_it_ended(tmp_path, case):
+    """TERM runs the clean-up, whose result is the file's last lines."""
+    fragment, phase, lines, end, options = CUT_SHORT[case]
+    calls, _ = interrupted_run(
+        tmp_path, signal.SIGTERM, "TERM", fragment, phase, run=update, **options
+    )
+    assert progress(tmp_path) == [*lines, *end]
+    # Started again before it is said to be; web stopped, or left alone.
+    if "undone=yes" in end:
+        assert " up --detach --wait " in calls[-1]
+        assert "scheduler" not in calls[-1]
+    if case == "starting web":
+        assert calls[-1].endswith(" stop web")
+    if case in ("web answered", "starting the rest"):
+        assert len([call for call in calls if call.endswith(" stop web")]) == 1
+
+
+@pytest.mark.parametrize("group", [False, True], ids=["the script", "its group"])
+def test_a_signal_during_the_clean_up_does_not_cut_it_short(
+    tmp_path, monkeypatch, group
+):
+    """PS-R-016: the first signal, while the services are starting again.
+
+    The run had failed by itself, so it ends with its own status. With the
+    host's real `timeout`, whose calls lead groups of their own.
+    """
+    signalled(monkeypatch, tmp_path, group=group)
+    restart = " up --detach --wait --wait-timeout 900 worker mail-dispatch"
+    update(
+        tmp_path,
+        status=1,
+        backup_fail=1,
+        hold=restart,
+        interrupt=(restart, signal.SIGTERM),
+        real_timeout=True,
+    )
+    assert progress(tmp_path) == [*STOPS[:-1], "undone=yes", "outcome=abandoned"]
+    assert services_down(tmp_path) == []
+
+
+def test_a_signal_to_the_whole_group_ends_the_run_like_any(tmp_path, monkeypatch):
+    """The log's tee ends with it; the clean-up and its lines do not."""
+    signalled(monkeypatch, tmp_path, group=True)
+    calls, log = interrupted_run(
+        tmp_path,
+        signal.SIGTERM,
+        "TERM",
+        "-T backup-worker",
+        "background",
+        run=update,
+        real_timeout=True,
+    )
+    assert calls[-1].endswith(START_BACKGROUND)
+    assert "restarting the background services" in log
+    assert progress(tmp_path) == [*STOPS[:-1], "undone=yes", "outcome=abandoned"]
+
+
+@INTERRUPTS
+def test_every_signal_ends_the_file_alike(tmp_path, signum, name):
+    """HUP, INT and TERM are one path."""
+    interrupted_run(tmp_path, signum, name, " retarget-image ", "offline", run=update)
+    assert progress(tmp_path) == [*STOPS, "phase=offline", "outcome=failed"]
+
+
+@pytest.mark.parametrize(
+    ("fake", "said", "lines"),
+    [
+        (
+            {"backup_fail": 1, "up_fail": "mail-dispatch"},
+            "restarting the background services",
+            STOPS[:-1],
+        ),
+        ({"stop_fail": 1, "up_fail": "caddy"}, "starting everything again", STOPS),
+    ],
+    ids=["web serves", "web stopped"],
+)
+def test_a_failure_that_could_not_be_undone_is_failed(tmp_path, fake, said, lines):
+    """`undone=yes` is a fact: services that do not start again are not undone."""
+    _, output, _ = update(tmp_path, status=1, **fake)
+    assert said in output
+    assert progress(tmp_path) == [*lines, "outcome=failed"]
+
+
+def test_a_repeat_that_fails_leaves_the_site_down_and_says_failed(tmp_path):
+    """Web was down when it began, so nothing is started and nothing undone."""
+    calls, _, _ = update(tmp_path, status=1, backup_fail=1, web_down=1)
+    assert not any(" up --detach " in call for call in calls)
+    lines = [*START, "resumed=yes", "phase=stopped", "phase=background"]
+    assert progress(tmp_path) == [*lines, "outcome=failed"]
+
+
+@pytest.mark.parametrize(
+    ("line", "never", "undo"),
+    [
+        ("contract=1", "compose ls", None),
+        ("phase=background", " stop ", None),
+        ("phase=stopped", " stop web", " up --detach --wait worker mail-dispatch"),
+        (
+            "phase=offline",
+            " retarget-image ",
+            " up --detach --wait web worker mail-dispatch caddy",
+        ),
+    ],
+)
+def test_a_line_that_cannot_be_flushed_stops_the_run_while_it_can(
+    tmp_path, line, never, undo
+):
+    """The act it announces does not happen; what was stopped starts again.
+
+    Nothing follows the line, so the file's reader takes the run for cut short.
+    """
+    calls, output, _ = update(tmp_path, status=1, sync_fail=line)
+    assert f"Could not write '{line}' to the progress file " in output
+    assert "Stopping before the next step; nothing was retargeted." in output
+    assert not any(never in call for call in calls)
+    if undo is None:
+        assert not any(" up --detach " in call for call in calls)
+    else:
+        assert calls[-1].endswith(undo)
+    assert progress(tmp_path)[-1] == line
+
+
+@pytest.mark.parametrize("line", [*MIGRATIONS, *UP])
+def test_a_lost_line_never_stops_the_run_after_the_retarget(tmp_path, line):
+    """Stopping there would only leave the site down.
+
+    Without an outcome the reader knows that lines may be missing, so it
+    never takes a lost `migrations=started` for "no migration started".
+    """
+    _, output, _ = update(tmp_path, sync_fail=line, **SCHEMA_CHANGE)
+    assert f"Upgraded to {TARGET} in" in output
+    assert output.count("Could not write '") == 1
+    assert "the run goes on; nothing more is written there." in output
+    assert progress(tmp_path)[-1] == line
+
+
+@pytest.mark.parametrize(
+    ("line", "status"),
+    [("phase=stopped", 1), ("migrations=started", 0)],
+    ids=["site up", "retargeted"],
+)
+def test_a_flush_that_hangs_is_ended_and_acts_the_same(tmp_path, line, status):
+    """PS-R-012, PS-R-014: the real `timeout`, its limit cut to 2 s here."""
+    calls, output, _ = update(
+        tmp_path,
+        status=status,
+        sync_hang=line,
+        shorten="sync /",
+        real_timeout=True,
+        **SCHEMA_CHANGE,
+    )
+    assert "TIMEOUT: flushing the progress file to disk killed after " in output
+    assert f"Could not write '{line}' to the progress file " in output
+    assert any(call.endswith(" stop web") for call in calls) is (status == 0)
+    assert progress(tmp_path)[-1] == line
+
+
+@pytest.mark.parametrize(
+    ("spoil", "status"),
+    [(STOP_BACKGROUND, 1), (" retarget-image ", 0)],
+    ids=["site up", "retargeted"],
+)
+def test_a_file_that_can_no_longer_be_written_acts_the_same(tmp_path, spoil, status):
+    """The write itself fails here, not its flush."""
+    calls, output, _ = update(tmp_path, status=status, spoil=spoil, **SCHEMA_CHANGE)
+    assert "Could not write '" in output
+    stopped_web = any(call.endswith(" stop web") for call in calls)
+    assert stopped_web is (status == 0)
+
+
+# ---------------------------------------------------------------------------
+# What the updater sets.
+
+
+@pytest.mark.parametrize(
+    "kind", ["exists", "a dangling link", "no directory", "no name"]
+)
+def test_a_progress_file_that_is_not_new_is_refused_before_anything(tmp_path, kind):
+    """Every run has a file of its own; nothing there is followed or changed."""
+    directory = tmp_path / "updater"
+    directory.mkdir(mode=0o700)
+    file = directory / "progress"
+    if kind == "exists":
+        file.write_text("outcome=done\n")
+    elif kind == "a dangling link":
+        file.symlink_to(tmp_path / "elsewhere")
+    elif kind == "no directory":
+        file = tmp_path / "missing" / "progress"
+    given = "" if kind == "no name" else str(file)
+    calls, output, _ = update(
+        tmp_path, status=2, env={"PARISHKIT_UPDATE_PROGRESS_FILE": given}
+    )
+    assert "could not make the progress file" in output
+    assert calls == []
+    assert not (tmp_path / "elsewhere").exists()
+    if kind == "exists":
+        assert progress(tmp_path) == ["outcome=done"]
+
+
+def test_an_empty_run_id_is_refused(tmp_path):
+    """It is never an ordinary run, which would pull."""
+    calls, output, _ = update(tmp_path, status=2, env={"PARISHKIT_UPDATE_RUN_ID": ""})
+    assert "PARISHKIT_UPDATE_RUN_ID is empty; refusing." in output
+    assert calls == []
+    assert not progress_file(tmp_path).exists()
+
+
+def test_the_local_profile_is_not_the_updaters(tmp_path):
+    """Its images, its clock and its origin are not a release's."""
+    calls, output, _ = update(tmp_path, status=2, profile="local")
+    assert "the updater runs only the production profile; refusing." in output
+    assert calls == []
+
+
+def test_the_contract_number_can_be_read_without_running_the_script(tmp_path):
+    """The updater refuses a number it does not know before it runs anything."""
+    (number,) = re.findall(r"^progress_contract=(.*)$", HOST.read_text(), re.M)
+    update(tmp_path)
+    assert progress(tmp_path)[0] == f"contract={number}" == "contract=1"
+
+
+# ---------------------------------------------------------------------------
+# No pull.
+
+
+@pytest.mark.parametrize(
+    ("fake", "also"),
+    [
+        ({}, " retarget-image "),
+        ({"help": CONTRACT_HELP, "crontab": UPLOADER_LINE}, " egress-probe --gateway "),
+        (
+            {"help": UPLOADER_HELP, "uploader_logins": 1, "routes": ""},
+            " uploader-password-check --config ",
+        ),
+    ],
+    ids=["plain", "egress probe", "password check"],
+)
+def test_nothing_is_pulled(tmp_path, fake, also):
+    """Neither by name nor by a `docker run` that misses its image."""
+    calls, output, _ = update(
+        tmp_path, run_valkey=OLD_VALKEY, fetched=PINS["valkey"], **fake
+    )
+    assert not any(call.startswith("pull ") for call in calls)
+    runs = [call for call in calls if call.startswith("run ")]
+    assert any(also in call for call in runs)
+    assert all(" --pull never " in call for call in runs)
+    assert "Using the image the updater fetched" in output
+    # The moved image that the updater fetched is used.
+    assert any("--force-recreate --no-deps valkey" in call for call in calls)
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+@pytest.mark.parametrize("fake", [{"absent": TARGET}, {"digests": CURRENT}])
+def test_a_release_image_that_is_not_here_is_refused(tmp_path, mode, fake):
+    """Missing, or here without that digest: refused with the site untouched."""
+    calls, output, _ = update(tmp_path, mode, status=1, **fake)
+    assert f"{TARGET} is not on this host by its digest" in output
+    assert not any(call.startswith("pull ") or " stop " in call for call in calls)
+    assert progress(tmp_path) == [*START, "outcome=abandoned"]
+
+
+@pytest.mark.parametrize("service", sorted(PINS))
+def test_a_service_image_that_is_not_here_is_refused(tmp_path, service):
+    """The same for the images of postgres, valkey and caddy (#3126)."""
+    calls, output, _ = update(
+        tmp_path, status=1, **{f"run_{service}": OLD_IMAGES[service]}
+    )
+    assert f"{PINS[service]} is not on this host; the updater fetches" in output
+    assert not any(call.startswith("pull ") or " stop " in call for call in calls)
+    assert progress(tmp_path) == [*START, "outcome=abandoned"]
+
+
+# ---------------------------------------------------------------------------
+# The public address.
+
+
+@pytest.mark.parametrize(
+    ("origin", "address"),
+    [
+        ("https://stewardship.example.test", "stewardship.example.test:443"),
+        ("https://stewardship.example.test:8443", "stewardship.example.test:8443"),
+    ],
+)
+def test_the_public_address_is_asked_of_the_local_proxy(tmp_path, origin, address):
+    """HT-R-027: the public name, at 127.0.0.1, with its certificate checked."""
+
+    def named(root):
+        path = root / "config" / "services" / "web.yaml"
+        document = json.loads(path.read_text())
+        document["deployment"]["public_origin"] = origin
+        path.write_text(json.dumps(document))
+
+    calls, _, _ = update(tmp_path, prepare=named)
+    assert [call for call in calls if call.startswith("curl ")] == [
+        "curl -q -fsS -o /dev/null --max-time 20 --noproxy * --proto =https "
+        f"--resolve {address}:127.0.0.1 {origin}/"
+    ]
+
+
+def test_a_local_proxy_that_does_not_answer_fails_the_run(tmp_path):
+    """After the background services started: for a person (P-7)."""
+    _, output, _ = update(tmp_path, status=1, origin_fail=1)
+    assert "the local proxy does not answer for the public origin" in output
+    assert progress(tmp_path) == [*STOPS, "phase=offline", *UP, "outcome=failed"]
+
+
+# ---------------------------------------------------------------------------
+# The scheduler.
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"mode": "rollback"},
+        {"status": 1, "backup_fail": 1},
+        {"status": 1, "stop_fail": 1},
+        {"status": 1, "web_fail": 1},
+    ],
+    ids=["upgrade", "rollback", "backup fails", "web does not stop", "web unhealthy"],
+)
+def test_the_scheduler_is_neither_stopped_nor_started(tmp_path, options):
+    """The updater stopped it, and starts it once the run has ended."""
+    calls, output, _ = update(tmp_path, **options)
+    acts = [call for call in calls if " stop " in call or " up --detach " in call]
+    # Whole words: pytest names the temporary directory after this test.
+    assert acts and not any("scheduler" in call.split() for call in acts)
+    # Nor is it missed by the final check.
+    assert "scheduler: " not in output
+
+
+def test_a_scheduler_that_still_runs_is_refused(tmp_path):
+    """The updater's barrier did not hold: nothing is stopped."""
+    calls, output, _ = update(tmp_path, status=1, scheduler_up=1)
+    assert "The scheduler still runs" in output
+    assert not any(" stop " in call for call in calls)
+    assert progress(tmp_path) == [*START, "outcome=abandoned"]
+
+
+def test_a_repeat_refused_in_its_checks_is_not_abandoned(tmp_path):
+    """Web was down: the scheduler must not start on a database half changed."""
+    update(tmp_path, status=1, scheduler_up=1, web_down=1)
+    assert progress(tmp_path) == [*START, "resumed=yes", "outcome=failed"]
+
+
+def test_a_stopped_scheduler_with_the_transport_fallback_refuses_too(tmp_path):
+    """The updater stopped it, but its container still says how it ran.
+
+    The twin of test_a_scheduler_running_the_transport_fallback_refuses_too.
+    """
+    line = "PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message"
+    calls, output, _ = update(
+        tmp_path, status=1, running_env=line, running_roles="scheduler"
+    )
+    assert "scheduler runs with a runtime fallback (above)" in output
+    assert not any(" stop " in call for call in calls)
+    assert progress(tmp_path) == [*START, "outcome=abandoned"]
+
+
+@pytest.mark.parametrize(
+    ("question", "said"),
+    [
+        ("ps --services --status running", "which services run"),
+        ("ps -q --all scheduler", "whether scheduler has a container"),
+        ("Config.Env", "how scheduler's container (id-scheduler) runs"),
+    ],
+)
+def test_docker_not_answering_is_a_refusal(tmp_path, question, said):
+    """Never taken for "web is down" or for "no fallback": nothing stops."""
+    calls, output, _ = update(
+        tmp_path,
+        status=1,
+        timeout=question,
+        running_env="OTHER=1",
+        running_roles="scheduler",
+    )
+    assert f"Docker did not say {said}; refusing." in output
+    assert not any(" stop " in call for call in calls)
+    assert progress(tmp_path) == [*START, "outcome=abandoned"]
+
+
+# ---------------------------------------------------------------------------
+# Web before any background service.
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+def test_an_unhealthy_web_is_stopped_and_nothing_else_starts(tmp_path, mode):
+    """The maintenance page shows: caddy serves, web does not run."""
+    calls, output, _ = update(tmp_path, mode, status=1, web_fail=1)
+    assert not any(START_BACKGROUND in call for call in calls)
+    start_web = first(calls, " up --detach --wait web")
+    start_caddy = first(calls, " up --detach --wait caddy")
+    stops = [i for i, call in enumerate(calls) if call.endswith(" stop web")]
+    assert len(stops) == 2
+    assert stops[0] < start_web < start_caddy < stops[1] == len(calls) - 1
+    stopped = (tmp_path / "state" / "stopped").read_text().splitlines()
+    assert {"web", "worker", "mail-dispatch"} <= set(stopped)
+    assert "caddy" not in stopped
+    assert "web is not healthy; no background service was started." in output
+    assert "caddy serves the maintenance page." in output
+    assert progress(tmp_path) == [*STOPS, "phase=offline", "outcome=failed"]
+
+
+def test_web_is_healthy_before_the_first_background_service(tmp_path):
+    """Asked of web itself, not taken from `up --wait` alone."""
+    calls, _, _ = update(tmp_path)
+    healthy = first(calls, "pk-stewardship health")
+    assert first(calls, " up --detach --wait web") < healthy
+    assert healthy < first(calls, START_BACKGROUND)
+
+
+# ---------------------------------------------------------------------------
+# One limit for the backup and its off-site copy.
+
+
+def limit_of(tmp_path, fragment):
+    """The time limit the first call containing the fragment ran under."""
+    limited = (tmp_path / "state" / "limited").read_text().splitlines()
+    call = next(call for call in limited if fragment in call)
+    return int(re.match(r"--kill-after=30 (\d+) ", call).group(1))
+
+
+@pytest.mark.parametrize(
+    ("backup", "copy", "copy_limit", "lock"),
+    [(100, 200, 2600, 1800), (1000, 200, 1700, 1470), (100, 2590, 2600, 1)],
+    ids=["quick", "slow", "used up"],
+)
+def test_the_backup_and_its_copy_share_45_minutes(
+    tmp_path, backup, copy, copy_limit, lock
+):
+    """Each call gets what the ones before it left, and at least a second.
+
+    A wait for the lock ends 30 s before the limit, so that a copy still
+    running is reported as one, and not as a kill.
+    """
+    calls, _, _ = update(
+        tmp_path,
+        prepare=split_topology,
+        help_running=COPY_HELP,
+        running_image=CURRENT,
+        routes="",
+        takes=f"{backup} -T backup-worker\n{copy} -T backup-uploader",
+    )
+    assert limit_of(tmp_path, "-T backup-worker") == 2700
+    assert limit_of(tmp_path, "-T backup-uploader") == copy_limit
+    waits = calls[first(calls, "-T backup-uploader")]
+    assert f" --wait-lock {min(copy_limit - 30, 1800)} " in waits
+    assert f"-E 75 -w {lock} 9" in flock_calls(tmp_path)
+
+
+def test_a_copy_that_cannot_end_in_time_is_not_begun(tmp_path):
+    """The backup left less than a minute: abandoned at once."""
+    calls, output, _ = update(
+        tmp_path,
+        status=1,
+        prepare=split_topology,
+        help_running=COPY_HELP,
+        running_image=CURRENT,
+        routes="",
+        takes="2641 -T backup-worker",
+    )
+    assert "The 2700s for the backup and its off-site copy are used up" in output
+    assert not any("-T backup-uploader" in call for call in calls)
+    assert calls[-1].endswith(START_BACKGROUND)
+    assert progress(tmp_path) == [*STOPS[:-1], "undone=yes", "outcome=abandoned"]
+
+
+@pytest.mark.parametrize("call", ["-T backup-worker", "-T backup-uploader"])
+def test_the_shared_limit_abandons_and_starts_the_services_again(tmp_path, call):
+    """Reached with web still serving: the next window tries again."""
+    calls, output, _ = update(
+        tmp_path,
+        status=1,
+        timeout=call,
+        prepare=split_topology,
+        help_running=COPY_HELP,
+        running_image=CURRENT,
+        routes="",
+    )
+    assert "(limit 2700s). Web keeps serving." in output
+    assert not any(" stop web" in call for call in calls)
+    assert calls[-1].endswith(START_BACKGROUND)
+    assert progress(tmp_path) == [*STOPS[:-1], "undone=yes", "outcome=abandoned"]
+
+
+# ---------------------------------------------------------------------------
+# Without the run ID.
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+def test_without_a_run_id_nothing_of_this_happens(tmp_path, mode):
+    """The run ID alone decides: the other variable changes no byte."""
+    seen = []
+    for name in ("plain", "with"):
+        path = tmp_path / name
+        executable_stub(path / "bin", "sync", SYNC)
+        (path / "updater").mkdir(mode=0o700)
+        file = str(progress_file(path))
+        env = {"PARISHKIT_UPDATE_PROGRESS_FILE": file} if name == "with" else {}
+        calls, output, _ = run_host(path, mode, env=env)
+        assert list((path / "updater").iterdir()) == []
+        assert not (path / "state" / "syncs").exists()
+        assert not any("--pull never" in call for call in calls)
+        assert any(call == f"pull --quiet {TARGET}" for call in calls)
+        text = "\n".join([*calls, output]).replace(str(path), "P")
+        times = r"\d\d:\d\d:\d\d \(\+\d+s\)|\d{8}T\d{6}Z(-\d+)?|\b\d+s\b"
+        seen.append(re.sub(times, "T", text))
+    assert seen[0] == seen[1]
