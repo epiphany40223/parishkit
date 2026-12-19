@@ -177,7 +177,8 @@ def rendered(zone, now, settings, windows):
 
 
 def as_before(html):
-    """``html`` with the two intended markup changes mapped back."""
+    """``html`` with the three intended markup changes mapped back."""
+    html = html.replace('class="disclosure schedule-day"', 'class="schedule-day"')
     html = re.sub(r' data-day="\d{4}-\d{2}-\d{2}"( data-today)?', "", html)
     return re.sub(
         r'<time class="help" datetime="([^"]+)" data-other-zone-time '
@@ -189,12 +190,12 @@ def as_before(html):
 
 def listed(html):
     """The list part: from the first day section to the end."""
-    return html[html.index('<details class="schedule-day"') :]
+    return html[html.index('<details class="disclosure schedule-day"') :]
 
 
 def gridded(html):
     """The part above the list: the seven-day grid and its legend."""
-    return html[: html.index('<details class="schedule-day"')]
+    return html[: html.index('<details class="disclosure schedule-day"')]
 
 
 def collapsed(html):

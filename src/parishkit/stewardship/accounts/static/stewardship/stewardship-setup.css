@@ -126,5 +126,6 @@
 /* A test page's panel: its heading, help and form, then the recent tests. */
 #setup-test-panel > * + * { margin-top: var(--s4); }
 .setup-test-status > h2 { font-size: var(--text-base); }
-/* Off-site backups' one-time Google steps: a disclosure panel. */
-.setup-page > details.panel > summary { min-height: 44px; font-weight: 600; cursor: pointer; }
+/* Off-site backups' one-time Google steps: a disclosure panel, its line a
+   44 px touch target like the step list's. */
+.setup-page > details.panel > summary { min-height: 44px; }

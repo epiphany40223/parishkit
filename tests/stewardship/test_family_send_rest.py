@@ -354,7 +354,7 @@ def test_see_the_email_comes_after_the_buttons_and_is_collapsed():
     sample = {"subject": "Our pledge", "html": "<p>Dear Sample Family</p>"}
     html = region({"rest_preview": preview(sample=sample)})
     assert html.index("Keep it stopped") < html.index("See the email")
-    assert '<details class="rest-sample" data-rest-sample>' in html
+    assert '<details class="disclosure rest-sample" data-rest-sample>' in html
     assert "A sample with made-up Family details." in html
     assert "Our pledge" in html and "Dear Sample Family" in html
     assert "See the email" not in region({"rest_preview": preview()})

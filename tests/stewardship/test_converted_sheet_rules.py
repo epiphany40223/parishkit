@@ -1026,6 +1026,42 @@ def test_only_the_shared_sheet_draws_a_disclosures_chevron():
     assert chevrons({"a.css": ".x > summary { font-size: inherit }"}) == []
 
 
+# The disclosures drawn by a sheet of their own, by their class: the content
+# editor's two folded copies, whose rows hold the family's chevron icon and
+# each copy's state (content-editor-v1.css, #3268). Whether they take the
+# shared look is a question for the Administrator (#2804).
+OWN_DISCLOSURES = {"editor-fold"}
+
+
+def unmarked_disclosures(sources):
+    """The <details> tags without the class "disclosure", as (file, tag)
+    pairs, but for OWN_DISCLOSURES: ``sources`` maps each file to its text.
+    Such a disclosure shows the browser's own triangle."""
+    return sorted(
+        (name, tag)
+        for name, text in sources.items()
+        for tag in re.findall(r"<details\b[^>]*>", text)
+        if not {"disclosure", *OWN_DISCLOSURES}
+        & set(" ".join(re.findall(r'class="([^"]*)"', tag)).split())
+    )
+
+
+def test_every_admin_disclosure_has_the_shared_look():
+    """Each <details> an Admin template or template tag draws has the class
+    "disclosure", so the shared sheet draws its summary and its chevron
+    (#2804): seven still showed the browser's own triangle. (The Family
+    form's disclosures are built by its script.)"""
+    tags = TEMPLATES.parents[1] / "templatetags" / "stewardship.py"
+    paths = [*TEMPLATES.rglob("*.html"), tags]
+    sources = {path.name: path.read_text(encoding="utf-8") for path in paths}
+    assert sum(text.count("<details") for text in sources.values()) > 20
+    assert unmarked_disclosures(sources) == []
+    # Mutation check: the old tags, with no class or only a page's own.
+    old = ("<details>", '<details class="panel">', '<details class="share-words">')
+    for tag in old:
+        assert unmarked_disclosures({"a.html": tag}) == [("a.html", tag)]
+
+
 def _is_fieldset(selector):
     """Whether a selector's subject (its last compound, read with its :is()
     and :where() lists expanded) is a fieldset."""

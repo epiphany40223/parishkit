@@ -1685,10 +1685,12 @@ Accept.
 **Why.** A link to one area should show that area, not every area that
 starts open; and a card that looks like one thing should answer a click
 anywhere on it, not only on its "Show details" cue. **Shared code.**
-`.disclosure` in `stewardship-parts.css`, on each native disclosure that
-opens by the family's chevron, draws its summary and the chevron; a page's
-sheet may size or colour its own summary's words, never draw a chevron
-([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
+`.disclosure` in `stewardship-parts.css`, on every native disclosure of an
+Admin page, draws its summary and its chevron; a page's sheet may size or
+colour its own summary's words, never draw a chevron
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
+content editor's two folded copies keep a row of their own, with the
+family's chevron icon (`content-editor-v1.css`).
 `system-health-v1.js`; a page that adds fragment-opened disclosures or
 disclosure cards follows the same rules. Opening and closing still moves
 only content after the toggle ([no layout shift](#no-layout-shift)).

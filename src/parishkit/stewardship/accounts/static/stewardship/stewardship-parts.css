@@ -583,9 +583,10 @@ td > .live-changed:not([hidden]) + br { display: none; }
 
 /* Every Admin disclosure with the family's chevron, which turns when open
    (#2804): a page's sheet sets only what its own summary's words need,
-   never the chevron (test_converted_sheet_rules.py). Home's All three
-   parts (#3028) is a button disclosure (aria-expanded) with the same
-   chevron; stewardship-overview.css draws the rest. */
+   never the chevron (test_converted_sheet_rules.py, which also holds every
+   Admin <details> to the class). Home's All three parts (#3028) is a button
+   disclosure (aria-expanded) with the same chevron; stewardship-overview.css
+   draws the rest. */
 .disclosure > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 .disclosure > summary::-webkit-details-marker { display: none; }
 .disclosure > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
@@ -1039,10 +1040,10 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
 .page .repeat-days > label { display: inline-flex; min-height: 1.5rem; font-weight: 400; }
 /* A repeat rule's date list awaiting a newer answer: muted in place. */
 [data-repeat-preview][aria-busy="true"], [data-repeat-preview][aria-busy="true"] * { color: var(--text-muted); cursor: progress; }
-/* The schedule preview (components/occurrences.html): a day's times in
-   columns, a struck send muted; the compact list plain. */
+/* The schedule preview (components/occurrences.html): a day, a disclosure
+   as above, its times in columns, a struck send muted; the compact list
+   plain. */
 details.schedule-day { margin: var(--s1) 0; }
-details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 .schedule-day-times { columns: 14rem auto; margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .occurrence-list { margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 :is(.schedule-day-times, .occurrence-list) s { color: var(--text-muted); }
@@ -1068,7 +1069,6 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    schedule pages' review draws the partial too (schedule-review.html), so
    these rules reach it there. */
 .content-sample + details { margin: var(--s2) 0 0; }
-.content-sample + details > summary { min-height: 1.5rem; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
 .content-sample + details > pre { margin: var(--s2) 0 0; padding: var(--s3); border-radius: var(--radius); background: var(--surface-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 
 /* ---- More shared partials, first drawn by the Users page (#3073) --------- */

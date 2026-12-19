@@ -53,7 +53,6 @@
 
 /* The words that fill themselves in, closed until asked for. */
 .share-words { margin: 0 0 var(--s4); font-size: var(--text-sm); }
-.share-words > summary { min-height: 1.5rem; color: var(--accent-text); cursor: pointer; }
 .share-words > p { margin: var(--s2) 0; }
 .share-words dl { display: grid; gap: var(--s1); margin: 0; }
 .share-words dl > div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); column-gap: var(--s4); }

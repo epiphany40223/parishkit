@@ -5,7 +5,7 @@
   (set-up-stewardship#backup, which its Help control opens; #2283, #3196).
   Nothing here is shown or hidden in place, so nothing moves under the
   pointer.
-{% endcomment %}<details class="panel"><summary>{% translate "One-time setup in Google (for your Google Workspace administrator)" %}</summary>
+{% endcomment %}<details class="panel disclosure"><summary>{% translate "One-time setup in Google (for your Google Workspace administrator)" %}</summary>
 <ol>
 {% include 'stewardship/backup-google-steps.html' %}
 <li>{% blocktranslate trimmed with mailbox=backup_mailbox|default:_("the delegated mailbox user") %}Create a folder for the backups, preferably in a shared drive so it does not belong to one person's account. Add the delegated mailbox user saved on Outgoing email settings ({{ mailbox }}) as a member of that shared drive with Content manager access.{% endblocktranslate %}</li>

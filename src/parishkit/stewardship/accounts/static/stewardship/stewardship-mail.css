@@ -125,8 +125,8 @@
 #send-stop ul { padding-inline-start: var(--s5); }
 #send-stop .actions { margin-top: var(--s3); }
 .rest-sample { margin-top: var(--s4); }
-.rest-sample > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
-.rest-sample > * + * { margin-top: var(--s2); }
+/* Its lines stay closer than the other disclosures' first one below. */
+#send-stop .rest-sample > * + * { margin-top: var(--s2); }
 
 /* ---- Family email history and Families on the form now -------------------- */
 

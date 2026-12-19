@@ -230,4 +230,6 @@ def test_the_page_draws_the_grid_by_class_with_a_text_alternative():
     # Nothing is shaded, so the legend names only the marks and now.
     assert "Reminder:" not in grid_html and "Now</li>" in grid_html
     # The list still follows the grid.
-    assert html.index("schedule-grid-scroll") < html.index('class="schedule-day"')
+    assert html.index("schedule-grid-scroll") < html.index(
+        'class="disclosure schedule-day"'
+    )
