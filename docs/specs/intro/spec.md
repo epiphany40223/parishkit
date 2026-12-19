@@ -803,11 +803,13 @@ commit's scope, which has three consequences:
   part in a pull request of its own.
 - A product's changelog also lists shared changes made for the other.
 
-Release Please reads `main`'s history newest first and stops at the product's
-last release. This repository merges pull requests with merge commits, so
-a commit written before a release and merged after it sits below that commit,
-and Release Please never sees it. It always sees the merge commit, whose body
-is the pull request's title. Therefore:
+Release Please reads `main`'s whole history, merge commits and the commits
+they brought in alike, newest first by date, and stops at the product's last
+release. This repository merges pull requests with merge commits. So it always
+sees the merge commit, whose body is the pull request's title. It also sees
+each of the pull request's own commits that is dated after the release, which
+is most of them; one dated before the release and merged after it lies beyond
+the release, and is never seen. Therefore:
 
 - **A pull request's title is a commit header**, `type(scope): description`,
   whose type is as strong as its strongest commit's: a breaking change over
@@ -831,8 +833,9 @@ is the pull request's title. Therefore:
   END_COMMIT_OVERRIDE
   ```
 
-  Such a block replaces the title **and every commit** of the pull request,
-  and its entries repeat once for each commit newer than the last release.
+  Such a block replaces the title **and every commit** of the pull request.
+  Its entries are listed once, like any other, but its breaking change's note
+  repeats for each commit newer than the last release.
   Otherwise use it only to correct the changelog after a merge, until the
   release: edit the description, then rebuild the release pull request. On a
   stacked pull request, first check with
@@ -841,13 +844,34 @@ is the pull request's title. Therefore:
   whose title the block would then replace.
 - **Never write either marker's name in a description's prose.** Release
   Please takes whatever follows the first mention as the block.
-- **A change can appear twice in a changelog**, by its pull request's merge
-  commit and by its own commit. That is accepted (#3309): Release Please has
-  no setting that leaves out either one. Never avoid it with an empty merge
-  commit body. The repository's default merge message must stay the pull
-  request's title (`merge_commit_message`: `PR_TITLE`): without it,
-  Stewardship `1.50.0` would have lost three of the six pull requests it
-  lists, whose commits were older than `1.49.0`.
+- **A changelog lists each change once**
+  ([#3444](https://github.com/epiphany40223/parishkit/issues/3444)). Release
+  Please would list most twice, by the merge commit and by the commit itself,
+  and has no setting that leaves out either one. So while it rebuilds a
+  release pull request, `tools/ci/changelog-once.cjs` drops an entry when the
+  merge commit that brought its commit in has an entry with the same words
+  under the same heading, and moves the issues it refers to there. It does so
+  in what Release Please is about to send, so the changelog, the pull
+  request's description and the release notes taken from it agree, and the
+  branch is still pushed once. The version is not touched: Release Please
+  sets it first, from every commit.
+  - A commit that says something its pull request's title does not stays
+    beside the title's entry: the staff are told what changed from this list.
+  - If it cannot be done, the changelog keeps its repeats, the rebuild
+    succeeds with a warning, and the release can go on.
+  - `release_please.py` kills a git call after one minute, and the script
+    kills `release_please.py` after two. Recorded exceptions to the
+    [process-safety rules](../process-safety/spec.md#limits-stopping-and-reaping):
+    KILL comes at once and goes to that process alone (PS-R-004, PS-R-013),
+    since it only reads the checkout and leaves nothing to clean up; and the
+    record is the workflow run's log, which outlives the job (PS-R-014).
+  - Never avoid repeats with an empty merge commit body. The repository's
+    default merge message must stay the pull request's title
+    (`merge_commit_message`: `PR_TITLE`): without it, Stewardship `1.50.0`
+    would have lost three of the six pull requests it lists, whose commits
+    were older than `1.49.0`.
+  - Versions released before this keep their repeats, as their published
+    notes do.
 
 `ci.yml`'s `commits` job holds every pull request to these rules
 (`tools/ci/release_please.py title`), and
