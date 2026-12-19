@@ -64,12 +64,21 @@ from .content_forms import (
     stale_markup,
     text_is_generated,
 )
+from .email_order import creation_order
 from .hosted_file_content import visual_html
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .receipt_note import fold, legacy_note
 from .request_patch import build_candidate
-from .schedule_forms import KINDS, email_usage, excerpt, schedule_order
+from .schedule_forms import (
+    KINDS,
+    copy_name,
+    copy_numbers,
+    copy_suffix,
+    email_usage,
+    excerpt,
+    schedule_order,
+)
 from .schedule_preview import work_summary
 from .schedule_table import schedule_rows
 from .sessions import authenticated_admin
@@ -245,7 +254,13 @@ def catalog_entries(configuration, campaign):
     Shared with ``resave_recommended``, so Go live and System
     health flag exactly the rows this list marks (#838).
     """
-    records = _records(configuration, campaign.pk)
+    # Emails in writing order, so look-alikes are listed and numbered
+    # oldest first (#3421).
+    records = creation_order(
+        configuration.active_configuration,
+        campaign.pk,
+        _records(configuration, campaign.pk),
+    )
     # A retired closing note counts as part of the confirmation email (#260).
     note = legacy_note(records, campaign.pk)
     pages = []
@@ -276,6 +291,9 @@ def catalog_entries(configuration, campaign):
     # schedules (#446), so look-alike emails can be told apart and an unused
     # one can be removed.
     usage = campaign_email_usage(configuration, campaign.pk)
+    # Two emails of one type with one subject are told apart by copy
+    # number, as the schedule pages name them (``email_names``).
+    numbers = copy_numbers([row for row in records if row["values"]["kind"] == "email"])
     emails = []
     for slot, label in OFFERED_EMAIL_LABELS.items():
         rows = [
@@ -283,16 +301,15 @@ def catalog_entries(configuration, campaign):
             for row in records
             if (row["values"]["kind"], row["values"]["slot"]) == ("email", slot)
         ]
-        subjects = [row["values"]["subject"] for row in rows]
         revisions = [
             {
                 "id": row["id"],
                 "subject": row["values"]["subject"],
-                # The start of the ID tells apart two emails of one type
-                # with the same subject, as on the schedules' email list.
-                "short_id": short_id,
+                # "(copy 2)" after the subject of a later email of one type
+                # with the same subject (#3421), as on the schedule pages.
+                "copy": copy_suffix(number) if number else None,
                 # How the row's actions and the Delete dialog name it.
-                "name": f"{subject} ({short_id})" if short_id else subject,
+                "name": copy_name(row["values"]["subject"], number),
                 "excerpt": excerpt(values.get("text")),
                 "used_by": usage.get(row["id"], []),
                 # Only an email no schedule sends can be deleted (#879), and
@@ -309,8 +326,7 @@ def catalog_entries(configuration, campaign):
                 ),
             }
             for row in rows
-            for subject in [row["values"]["subject"]]
-            for short_id in [row["id"][:8] if subjects.count(subject) > 1 else None]
+            for number in [numbers[row["id"]]]
             # The confirmation email is listed with any retired closing note
             # folded in, as receipts send it (#260).
             for values in [

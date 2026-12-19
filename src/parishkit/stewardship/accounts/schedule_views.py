@@ -42,6 +42,7 @@ from .admin_editing import confirm, error_response, principal
 from .authentication import runtime
 from .campaign_mail import admits_test_mail
 from .content_views import _records
+from .email_order import creation_order
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .schedule_changes import NO_CHANGES, build_preview, confirm_scope, preview_salt
@@ -68,8 +69,16 @@ UNCHANGED = _(
 )
 
 
-def campaign_email_names(records):
-    """Readable names of the campaign's schedulable emails, by email ID."""
+def campaign_email_names(configuration, campaign_id):
+    """Readable names of the campaign's schedulable emails, by email ID.
+
+    Emails that share a subject are numbered in writing order (#3421).
+    """
+    records = creation_order(
+        configuration.active_configuration,
+        campaign_id,
+        _records(configuration, campaign_id),
+    )
     return email_names(
         [
             row
@@ -122,7 +131,7 @@ def _list(
         campaign_schedules(configuration, campaign.pk), key=schedule_order
     )
     records = _records(configuration, campaign.pk)
-    names = campaign_email_names(records)
+    names = campaign_email_names(configuration, campaign.pk)
     now = timezone.now()
     rows = schedule_rows(
         previous,
@@ -435,7 +444,11 @@ def schedule_settings(request, campaign_id):
             schedules = Schedules(
                 request.POST if request.method == "POST" else None,
                 prefix="schedules",
-                templates=_records(state[0], campaign_id),
+                templates=creation_order(
+                    state[0].active_configuration,
+                    campaign_id,
+                    _records(state[0], campaign_id),
+                ),
                 campaign_id=campaign_id,
                 campaign=previous,
                 previous=campaign_schedules(state[0], campaign_id),

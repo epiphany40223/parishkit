@@ -541,9 +541,21 @@ schedule.
 
 A schedule's **Email to send** list tells look-alike emails apart
 ([#446](https://github.com/epiphany40223/parishkit/issues/446)). Each email has
-one readable name: its subject, plus the start of its ID only when another
-email of the same mail type has the same subject. The list, the scheduled
-emails table and [Pages and emails](#default-content) all use that name. Each
+one readable name: its subject, plus a copy number when an earlier email
+of the same mail type has the same subject ("Please respond (copy 2)",
+[#3421](https://github.com/epiphany40223/parishkit/issues/3421); it was the
+start of the email's ID until then). Copies are numbered in the order the
+emails were first written: saving an email again gives it a new revision
+ID, but it keeps its place, found through the applied configuration
+history. The first keeps its subject alone, so adding or deleting a later
+copy never renames it. Numbers stay dense: deleting an email moves only the
+later copies of its subject down by one, as removing a schedule renumbers
+the Reminders after it; an email a schedule sends can't be deleted. The
+list, the scheduled emails table, the [Campaign calendar](#campaign-calendar),
+Go live's test-email links and [Pages and emails](#default-content) all use
+that name; the list and Pages and emails also list the emails in that
+order. The full ID is not shown: an Administrator using `pk-admin` finds it
+in the email's Edit address. Each
 choice reads the name and the saved schedules that send it ("sent by Reminder
 1, Reminder 2", or "not sent by any schedule"). The list's "i" tip says what
 it holds and that editing a saved email changes it for every schedule that
@@ -6076,8 +6088,10 @@ Each default passes the normal content validation described under
 
 On Pages and emails, each mail type's emails are a short Admin table shown
 whole ([#446](https://github.com/epiphany40223/parishkit/issues/446)): the
-subject (linking to its editor, with the start of its ID when two of that
-type share a subject), the start of its plain text, the saved schedules that
+subject (linking to its editor, with its copy number when an earlier email
+of that type has the same subject, the name a schedule's **Email to send**
+list uses, [#3421](https://github.com/epiphany40223/parishkit/issues/3421)),
+the start of its plain text, the saved schedules that
 send it, named as on Dates and mail schedules ("No schedule" when none
 does), default or edited text, and its test page (Preview and send
 test, a link). Each table is an action table

@@ -28,6 +28,8 @@ from parishkit.stewardship.accounts.series_edits import rule_text
 from parishkit.stewardship.campaigns.models import ScheduleDefinition
 
 from ..campaign_factory import campaign as campaign_record
+from ..campaign_factory import schedule
+from ..content_factory import content
 from ..policy_factory import address
 from .auth_builders import signed_in
 from .campaign_builders import change
@@ -99,6 +101,43 @@ def test_calendar_lists_each_send_and_changes_nothing(auth_service, google):
     assert f'href="{CALENDAR}"' in unescape(browser.get(LIST).content.decode())
     assert browser.get(f"{CALENDAR}?page=2").status_code == 400
     assert browser.post(CALENDAR).status_code in {403, 405}
+
+
+def test_same_subject_reminders_are_told_apart_by_copy_number(auth_service, google):
+    """Two reminder emails with one subject: the later reads "(copy 2)" (#3421).
+
+    Every email by date names each reminder's email by something a person
+    knows, the order the emails were written, never the start of an ID.
+    """
+    store = auth_service.store
+    campaign, emails = draft_with_schedules(store)
+    owner = str(campaign.pk)
+    later = content(owner, kind="email", slot="reminder", subject="reminder mail")
+    second = schedule(
+        owner,
+        kind="reminder",
+        template_version=later["id"],
+        subject="reminder mail",
+        date="2054-10-28",
+    )
+    assert (
+        change(
+            store,
+            store.active(),
+            uuid4(),
+            [
+                {"operation": "add", "section": "content", **later},
+                {"operation": "add", "section": "schedules", **second},
+            ],
+        ).state
+        == "applied"
+    )
+    browser, _ = signed_in()
+    page = unescape(browser.get(CALENDAR).content.decode())
+    assert "<td>reminder mail</td>" in page
+    assert "<td>reminder mail (copy 2)</td>" in page
+    for row in (emails["reminder"], later):
+        assert f"({row['id'][:8]})" not in page
 
 
 def test_a_schedule_that_has_run_is_listed_without_edit(

@@ -57,7 +57,6 @@ from parishkit.stewardship.web.tables import Sorting, whole_table
 
 from .admin_editing import error_response, principal
 from .authentication import runtime
-from .content_views import _records
 from .schedule_calendar_events import calendar_events
 from .schedule_entry_views import ERRORS, _recheck, added_on, year_month
 from .schedule_forms import schedule_order
@@ -335,7 +334,7 @@ def schedule_calendar(request, campaign_id):
                 values,
                 work_summary(campaign.pk),
                 now,
-                campaign_email_names(_records(configuration, campaign.pk)),
+                campaign_email_names(configuration, campaign.pk),
             )
             # Report emails' sends, named by each report (#1786).
             sends = sorted(

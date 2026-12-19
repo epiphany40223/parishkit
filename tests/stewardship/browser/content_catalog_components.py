@@ -8,6 +8,8 @@ Rendered from the real template, so the browser checks need no database:
   redirect to the change's status page, here already Applied, after which the
   dialog redraws the email tables from the page's refresh address, which
   shows the first unused reminder gone.
+- ``COPIES``: three emails of one subject, whose refresh address shows the
+  second gone and the third, now "(copy 2)" (#3421).
 - ``BULK``: the same page whose refresh address shows both unused reminders
   gone, which also drops the table's selection column and bulk bar.
 - ``REFUSED`` and ``FAILED``: pages whose Delete is refused with the server's
@@ -28,9 +30,11 @@ from uuid import uuid4
 
 from django.template.loader import render_to_string
 
+from parishkit.stewardship.accounts.schedule_forms import copy_name, copy_suffix
 from parishkit.stewardship.help import rendering
 
 CATALOG = "/content-catalog"
+COPIES = "/content-catalog-copies"
 HELP_PAGE = "/page-help/content-catalog"
 BULK = "/content-catalog-bulk"
 REFUSED = "/content-catalog-refused"
@@ -44,16 +48,18 @@ NOT_APPLIED = "/content-change-failed"
 REFUSAL = "This email is used by a mail schedule, so it can't be removed."
 POSTS = {}
 # The rows' revision IDs, which the Delete controls post.
-USED, SPARE, OTHER = (str(uuid4()) for _ in range(3))
+USED, SPARE, OTHER, THIRD = (str(uuid4()) for _ in range(4))
 
 
-def _reminder(identifier, subject, short_id, *, used_by=(), state="edited"):
+def _reminder(identifier, subject, number, *, used_by=(), state="edited"):
     """One Reminder table row, shaped as ``content_views.catalog_entries`` builds it."""
     return {
         "id": identifier,
+        "row_id": f"content-email-{identifier}",
         "subject": subject,
-        "short_id": short_id,
-        "name": f"{subject} ({short_id})" if short_id else subject,
+        # A later email with the same subject reads "(copy N)" (#3421).
+        "copy": copy_suffix(number) if number else None,
+        "name": copy_name(subject, number),
         "excerpt": "Welcome to {{ parish_name }}.",
         "used_by": list(used_by),
         "deletable": not used_by,
@@ -83,7 +89,7 @@ def _page(values, reminders, *, refresh_url, delete_url=DELETE):
     """Pages and emails listing ``reminders`` and the confirmation email."""
     confirmation = {
         "subject": "Thank you",
-        "short_id": None,
+        "copy": None,
         "name": "Thank you",
         "excerpt": "Thank you for responding.",
         "used_by": [],
@@ -133,11 +139,14 @@ def _status(values, state, **receipt):
 def components(context, admin):
     """Every page above, and the POST answers (see the module docstring)."""
     values = context | {"admin_chrome": admin}
-    used = _reminder(
-        USED, "Please respond", "1a2b3c4d", used_by=["Reminder 1", "Reminder 2"]
-    )
-    spare = _reminder(SPARE, "Please respond", "5e6f7a8b", state="default")
+    used = _reminder(USED, "Please respond", None, used_by=["Reminder 1", "Reminder 2"])
+    spare = _reminder(SPARE, "Please respond", 2, state="default")
     other = _reminder(OTHER, "Last call", None)
+
+    def third(number):
+        """The latest "Please respond", as copy ``number``."""
+        return _reminder(THIRD, "Please respond", number)
+
     rows = [used, spare, other]
     POSTS.update(
         {
@@ -181,6 +190,16 @@ def components(context, admin):
         HELP_PAGE: _page(helped, rows, refresh_url=CATALOG),
         f"{CATALOG}-one-deleted": _page(
             values, [used, other], refresh_url=f"{CATALOG}-one-deleted"
+        ),
+        # Three emails of one subject: deleting the second renames the third.
+        COPIES: _page(
+            values,
+            [used, spare, third(3)],
+            refresh_url=f"{COPIES}-deleted",
+            delete_url=DELETE,
+        ),
+        f"{COPIES}-deleted": _page(
+            values, [used, third(2)], refresh_url=f"{COPIES}-deleted"
         ),
         BULK: _page(
             values, rows, refresh_url=f"{BULK}-deleted", delete_url=f"{BULK}/deletion"

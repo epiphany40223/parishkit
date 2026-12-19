@@ -8,6 +8,9 @@ import pytest
 from parishkit.stewardship.accounts.campaign_mail import admits_test_mail
 from parishkit.stewardship.accounts.schedule_forms import (
     Schedules,
+    copy_name,
+    copy_numbers,
+    copy_suffix,
     email_choices,
     email_names,
     email_usage,
@@ -88,29 +91,100 @@ def test_choices_say_who_sends_each_email_and_never_read_the_same():
     rows = emails()
     initial, first, second = rows
     labels = dict(email_choices(rows, {first["id"]: ["Reminder 1", "Reminder 2"]}))
-    assert labels[first["id"]] == (
-        f"Please respond ({first['id'][:8]}) — sent by Reminder 1, Reminder 2"
-    )
+    assert labels[first["id"]] == ("Please respond — sent by Reminder 1, Reminder 2")
     assert labels[second["id"]] == (
-        f"Please respond ({second['id'][:8]}) — not sent by any schedule"
+        "Please respond (copy 2) — not sent by any schedule"
     )
     assert labels[initial["id"]] == "Invitation — not sent by any schedule"
 
 
-def test_email_names_add_the_id_only_for_a_shared_subject_of_one_type():
-    """Two reminders share a subject; an invitation with it would not count."""
+def test_email_names_number_only_a_shared_subject_of_one_type():
+    """Two reminders share a subject; an invitation with it would not count.
+
+    The later one in writing order reads "(copy 2)"; the first keeps its
+    subject alone (#3421), and no name holds any part of an ID (#878).
+    """
     rows = emails()
     initial, first, second = rows
     names = email_names(rows)
     assert names == {
         initial["id"]: "Invitation",
-        first["id"]: f"Please respond ({first['id'][:8]})",
-        second["id"]: f"Please respond ({second['id'][:8]})",
+        first["id"]: "Please respond",
+        second["id"]: "Please respond (copy 2)",
     }
     assert email_names([initial, first]) == {
         initial["id"]: "Invitation",
         first["id"]: "Please respond",
     }
+    same = content(OWNER["id"], kind="email", slot="initial", subject="Please respond")
+    assert email_names([same, first])[same["id"]] == "Please respond"
+
+
+def test_copies_are_numbered_in_writing_order():
+    """The order given is the order numbered, whatever the IDs (#3421)."""
+    owner = OWNER["id"]
+    rows = [
+        content(owner, kind="email", slot="reminder", subject="Same") for _ in range(3)
+    ]
+    assert copy_numbers(rows) == {
+        rows[0]["id"]: None,
+        rows[1]["id"]: 2,
+        rows[2]["id"]: 3,
+    }
+    backwards = list(reversed(rows))
+    assert [email_names(backwards)[row["id"]] for row in backwards] == [
+        "Same",
+        "Same (copy 2)",
+        "Same (copy 3)",
+    ]
+
+
+def test_a_copy_passes_over_a_name_another_subject_has():
+    """Someone's own subject "Same (copy 2)" keeps that name to itself: the
+    second "Same" is copy 3, whichever was written first (#3421)."""
+    owner = OWNER["id"]
+    first, second, typed = (
+        content(owner, kind="email", slot="reminder", subject=subject)
+        for subject in ("Same", "Same", "Same (copy 2)")
+    )
+    for order in ([first, second, typed], [typed, first, second]):
+        assert email_names(order) == {
+            first["id"]: "Same",
+            second["id"]: "Same (copy 3)",
+            typed["id"]: "Same (copy 2)",
+        }
+
+
+def test_deleting_a_copy_moves_only_later_ones_down():
+    """Numbers stay dense: the first keeps its plain name, later ones close up.
+
+    Deleting copy 2 of three makes copy 3 the new copy 2; deleting the
+    first makes copy 2 the plain subject. Nothing before a deleted email
+    changes its name.
+    """
+    owner = OWNER["id"]
+    first, second, third = (
+        content(owner, kind="email", slot="reminder", subject="Same") for _ in range(3)
+    )
+    assert email_names([first, third]) == {
+        first["id"]: "Same",
+        third["id"]: "Same (copy 2)",
+    }
+    assert email_names([second, third]) == {
+        second["id"]: "Same",
+        third["id"]: "Same (copy 2)",
+    }
+    assert email_names([first, second]) == {
+        first["id"]: "Same",
+        second["id"]: "Same (copy 2)",
+    }
+
+
+def test_copy_name_reads_the_subject_then_its_copy():
+    """A first email is its subject; a later one adds "(copy N)"."""
+    assert copy_name("Please respond", None) == "Please respond"
+    assert copy_name("Please respond", 2) == "Please respond (copy 2)"
+    assert str(copy_suffix(12)) == "(copy 12)"
 
 
 def test_a_saved_reminder_offers_its_type_with_usage_labels():
@@ -123,11 +197,11 @@ def test_a_saved_reminder_offers_its_type_with_usage_labels():
         ("", "Choose a template"),
         (
             first["id"],
-            f"Please respond ({first['id'][:8]}) — sent by Reminder 1, Reminder 2",
+            "Please respond — sent by Reminder 1, Reminder 2",
         ),
         (
             second["id"],
-            f"Please respond ({second['id'][:8]}) — not sent by any schedule",
+            "Please respond (copy 2) — not sent by any schedule",
         ),
     ]
 
