@@ -652,7 +652,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -1007,7 +1007,7 @@ jobs:
           path: ~/.cache/pip
           key: pip-playwright-container-${{ hashFiles('requirements.txt', 'requirements/*.txt') }}
           restore-keys: pip-playwright-container-
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -1645,7 +1645,7 @@ jobs:
           path: ~/.cache/pip
           key: pip-playwright-container-${{ hashFiles('requirements.txt', 'requirements/*.txt') }}
           restore-keys: pip-playwright-container-
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
