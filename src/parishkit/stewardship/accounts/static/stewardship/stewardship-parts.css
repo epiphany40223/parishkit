@@ -239,6 +239,14 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 .btn-icon.is-selected, .btn-icon[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
 .table-actions { white-space: nowrap; }
 .table-actions .btn-icon + .btn-icon { margin-inline-start: var(--s1); }
+/* A New Member's "Adding this Member:" line (review-census-section.html),
+   which the Family hub's Member tab and the review wizard's New Member page
+   draw alike, is an inline-size container, so the decisions in it wrap by
+   the width the line has, in its own text size, not the window's (WCAG
+   1.4.4, 1.4.10; #3435): the wizard's labelled decisions take one to a
+   line under a step in stewardship-review.css. The hub's icon buttons are
+   about 7em wide, which a 320 px line holds at twice the text. */
+.census-addition { container: census-addition / inline-size; }
 
 /* ---- Tables (the family's .table-wrap and .table) ------------------------ */
 

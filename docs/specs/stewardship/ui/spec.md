@@ -1278,6 +1278,11 @@ tips and dialogs are the decision toggles' own.
   tables), is taller than with icons. Where the table's box is between the
   card layout's 57rem and 62rem (about a 1,280 px window beside the menu)
   the words alone are drawn, so the widest table keeps its table layout.
+  A New Member's "Adding this Member:" line, outside the tables, takes
+  them one to a line where two no longer fit it, measured in the line's
+  own text size, so larger text on a phone never runs them past the
+  screen's edge (WCAG 1.4.4, 1.4.10;
+  [#3435](https://github.com/epiphany40223/parishkit/issues/3435)).
 - **Cards.** In the
   [card layout](../ui-conventions/spec.md#review-work-tables) the decisions
   take the line under the row's name, which keeps its selection box

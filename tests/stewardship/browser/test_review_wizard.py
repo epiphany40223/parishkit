@@ -28,6 +28,7 @@ from .test_charts import assert_clean, watch
 from .test_family_response import expect
 from .test_review_wizard_names import larger_text
 from .test_table_sorting import MARK, MARKED
+from .timeline_components import HUB_NEW_MEMBER
 from .waits import eventually, focused, has_attribute, has_text, hidden, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -681,13 +682,9 @@ def test_larger_text_wraps_the_rows_onto_a_phone(page, component_origin, width, 
     for path in PAGE_PATHS:
         page.goto(component_origin + path)
         where = f"{path} at {width} px, {scale} text"
-        # The New Member page's Accept and Ignore, in its section, are
-        # wider than a phone at twice the text (#3435), so there the rows
-        # alone are held.
-        if not (path == PAGE_PATHS[2] and scale == "200%"):
-            assert page.evaluate(
-                "document.documentElement.scrollWidth <= innerWidth"
-            ), f"the page scrolls sideways: {where}"
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+            f"the page scrolls sideways: {where}"
+        )
         screen = page.evaluate("document.documentElement.clientWidth")
         buttons = page.evaluate(NAV_BUTTONS)
         for row in ("top", "bottom"):
@@ -699,6 +696,90 @@ def test_larger_text_wraps_the_rows_onto_a_phone(page, component_origin, width, 
                 # Playwright's own checks: visible, stable, enabled and the
                 # one element a tap at its centre reaches.
                 moves.nth(i).click(trial=True, timeout=5000)
+
+
+# Each decision on the New Member's addition line: its word, whether it is
+# available, its box and the line's.
+ADDITION_BUTTONS = """() => [...document.querySelectorAll(
+    '.census-addition button')].map((button) => {
+  const {left, right, top, bottom} = button.getBoundingClientRect();
+  const line = button.closest('.census-addition').getBoundingClientRect();
+  return {name: button.getAttribute('aria-label'),
+    available: button.getAttribute('aria-disabled') !== 'true',
+    left, right, top, bottom, lineLeft: line.left, lineRight: line.right};
+})"""
+
+
+@pytest.mark.parametrize("scale", ["150%", "200%"])
+@pytest.mark.parametrize("width", [320, 390])
+@pytest.mark.parametrize("path", [PAGE_PATHS[2], HUB_NEW_MEMBER])
+def test_larger_text_wraps_a_new_members_decisions_onto_a_phone(
+    page, component_origin, path, width, scale
+):
+    """With larger text on a 320 or 390 px phone, a New Member's "Adding
+    this Member:" decisions wrap by the line's own width rather than run
+    past the screen's edge (WCAG 1.4.4, 1.4.10; #3435), on the review
+    wizard's New Member page and the Family hub's Member tab, which draw
+    the line alike: the page never scrolls sideways, and each decision
+    lies wholly inside the line and the screen, overlaps no other and, if
+    available (Accept and Ignore), takes a tap."""
+    larger_text(page, scale)
+    page.set_viewport_size({"width": width, "height": 700})
+    page.goto(component_origin + path)
+    where = f"{path} at {width} px, {scale} text"
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (
+        f"the page scrolls sideways: {where}"
+    )
+    screen = page.evaluate("document.documentElement.clientWidth")
+    boxes = page.evaluate(ADDITION_BUTTONS)
+    assert len(boxes) == 3, (where, boxes)
+    for i, box in enumerate(boxes):
+        what = (where, box)
+        assert box["left"] >= max(0, box["lineLeft"]) - 0.5, what
+        assert box["right"] <= min(screen, box["lineRight"]) + 0.5, what
+        assert not any(overlap(box, other) for other in boxes[i + 1 :]), what
+    if path == PAGE_PATHS[2] and boxes[1]["top"] > boxes[0]["bottom"]:
+        # Stacked in one column, every decision is as wide as the widest
+        # (a grid column, not a flex wrap that leaves each its own width).
+        for edge in ("left", "right"):
+            assert max(b[edge] for b in boxes) - min(b[edge] for b in boxes) <= 0.5, (
+                f"the stacked decisions differ in width: {where}",
+                boxes,
+            )
+    assert [box["name"].split()[0] for box in boxes if box["available"]] == [
+        "Accept",
+        "Ignore",
+    ], (where, boxes)
+    available = page.locator(".census-addition button:not([aria-disabled=true])")
+    for i in range(available.count()):
+        # Playwright's own checks: visible, stable, enabled and the one
+        # element a tap at its centre reaches, once scrolled to.
+        available.nth(i).click(trial=True, timeout=5000)
+
+
+# The Accept-and-Ignore pair's width, from Accept's left edge to Ignore's
+# right edge, and the line's font size, both in px.
+PAIR_WIDTH = """() => {
+  const line = document.querySelector('.census-addition');
+  const [accept, ignore] = [...line.querySelectorAll(
+      'button:not([aria-disabled=true])')].map((b) => b.getBoundingClientRect());
+  return {pair: ignore.right - accept.left,
+    font: parseFloat(getComputedStyle(line).fontSize)};
+}"""
+
+
+def test_a_new_members_decision_pair_fits_under_the_wrap_step(page, component_origin):
+    """At default text on a wide window, the New Member line's Accept and
+    Ignore pair measures under 12.8em of the line's text, so the 13em step
+    below which they stack (stewardship-review.css, #3435) keeps headroom:
+    a longer decision word or a wider font that pushed the pair past 13em
+    would overflow in a band of sizes the four phone cases might miss."""
+    page.set_viewport_size({"width": 1366, "height": 800})
+    page.goto(component_origin + PAGE_PATHS[2])
+    measured = page.evaluate(PAIR_WIDTH)
+    em = measured["pair"] / measured["font"]
+    print(f"decision pair: {em:.3f}em")
+    assert em < 12.8, f"the Accept/Ignore pair is {em:.2f}em wide, near the 13em step"
 
 
 PLEDGES = "**/admin/reports/financial/pledges/"

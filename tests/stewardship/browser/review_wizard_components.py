@@ -61,7 +61,7 @@ from parishkit.stewardship.reports.review_wizard import SORTS, WAITING
 
 from ..hub_samples import ANSWERS, HOME_ID, NAMES, census_worklist, hub_rows, pledge_tab
 from .review_work_components import CAMPAIGN, COUNTS, chrome
-from .timeline_components import HOME_CHANGE
+from .timeline_components import HOME_CHANGE, NEW_MEMBER_CHANGE
 
 START_PATH = "/review-wizard"
 LEADER_START_PATH = "/review-wizard-leader"
@@ -105,12 +105,12 @@ NOT_LISTED_PATH = "/review-wizard-not-listed"
 # The Ministry page's two requests, the ids their worklist items carry.
 MINISTRY_JOIN = "22222222-0000-4000-8000-000000000009"
 MINISTRY_LEAVE = "22222222-0000-4000-8000-000000000004"
-# The hub unit tests' deceased Member 5, its two changes, and the Member the
-# Family added, with the ids their census worklist items carry.
+# The hub unit tests' deceased Member 5 and its two changes, with the ids
+# their census worklist items carry, and the Member the Family added (its
+# addition is timeline_components' NEW_MEMBER_CHANGE, as the hub's).
 DECEASED = "11111111-0000-4000-8000-000000000005"
 DEATH_DATE = "11111111-0000-4000-8000-000000000006"
 ADDED = "6f1c1b6e-0000-4000-8000-000000000001"
-ADDITION = "11111111-0000-4000-8000-000000000008"
 MEMBER_CHANGES = {
     DECEASED: {
         "entity_key": "5",
@@ -247,20 +247,8 @@ def new_member_section():
     Family's answers for the Member."""
     census = hub_shape(ANSWERS, NAMES, hub_rows())
     member = next(m for m in census.members if m.entity == ("proposed_member", ADDED))
-    addition = {
-        "id": ADDITION,
-        "entity_kind": "proposed_member",
-        "entity_key": ADDED,
-        "field": "new_member",
-        "handling": "manual",
-        "baseline_available": False,
-        "baseline_value": None,
-        "current_value": None,
-        "submitted_value": ANSWERS["proposed_members"][ADDED],
-        "member_name": "Adams, Zed",
-    }
     acted = census_subject(
-        member, census_worklist(addition, prefix="review-member-census")
+        member, census_worklist(NEW_MEMBER_CHANGE, prefix="review-member-census")
     )
     return Section(
         listed=True,

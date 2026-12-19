@@ -378,6 +378,17 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
    takes a ring outside it on hover. */
 .review-table .review-actions { width: 1%; white-space: nowrap; }
 .decision-buttons { display: inline-grid; grid-template-columns: repeat(2, auto); gap: var(--s1); }
+/* A New Member's addition line (its container, stewardship-parts.css) is
+   only as wide as the page's text column, so with larger text on a phone
+   two decisions to a line, about 12.3em of the line's text, ran past the
+   screen's edge (#3435). Under 13em, in the line's own em so the step
+   follows the text size as well as the width, the decisions take one to a
+   line, in reading order, in one column as wide as the widest. Each keeps
+   its word and the room it holds (UI-R-011, #3262); the usual text size
+   never reaches the step from 320 px up. */
+@container census-addition (max-width: 13em) {
+  .decision-buttons { grid-template-columns: auto; }
+}
 .btn.decision-button { justify-content: flex-start; gap: var(--s1); padding-inline: .375rem; }
 /* A decision that Tab, Shift+Tab or a script (the in-place redraw's focus)
    scrolls to the top stops low enough that its row's first line, with the

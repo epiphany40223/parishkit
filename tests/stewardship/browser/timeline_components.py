@@ -35,6 +35,7 @@ from parishkit.stewardship.accounts.actor_names import (
 )
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.help import rendering
+from parishkit.stewardship.reports.hub_actions import census_subject
 from parishkit.stewardship.reports.hub_census import shape
 from parishkit.stewardship.reports.hub_streams import (
     financial_tab,
@@ -54,6 +55,7 @@ from parishkit.stewardship.reports.timelines import Timeline, events
 from parishkit.stewardship.web.dates import using
 
 from ..hub_samples import (
+    ADDED,
     ANSWERS,
     HOME,
     HOME_ID,
@@ -66,6 +68,7 @@ from ..hub_samples import (
     ROWS,
     census_worklist,
     family_tab,
+    hub_rows,
     other,
     pledge_tab,
     shaped_pledge,
@@ -310,6 +313,9 @@ HUB_PLEDGE_WIDE = "/hub-pledge-wide"
 # The Family tab while the page shows a Testing rehearsal's records
 # (#3151): the notice above the tabs, and no row action.
 HUB_TESTING = "/hub-testing"
+# The Member tab of the Member the Family added, its addition To review with
+# its row actions (#3435): the "Adding this Member:" line's decisions.
+HUB_NEW_MEMBER = "/hub-new-member"
 # The answers every hub page is drawn with, named in its head, which its
 # in-place reads send back (web/drawn_answers.py, #3151).
 DRAWN = "0123456789abcdef"
@@ -328,9 +334,35 @@ HOME_CHANGE = {
 }
 
 
+# The addition of the Member the Family added, as Census changes reads it.
+NEW_MEMBER_CHANGE = {
+    "id": "11111111-0000-4000-8000-000000000008",
+    "entity_kind": "proposed_member",
+    "entity_key": ADDED,
+    "field": "new_member",
+    "handling": "manual",
+    "baseline_available": False,
+    "baseline_value": None,
+    "current_value": None,
+    "submitted_value": ANSWERS["proposed_members"][ADDED],
+    "member_name": "Adams, Zed",
+}
+
+
 def acting(**values):
     """The hub's census with the Family tab's home address change acting."""
     return family_tab(census_worklist(HOME_CHANGE | values))
+
+
+def new_member_tab():
+    """The hub's census with the added Member's addition acting, and that
+    Member's tab key."""
+    census = shape(ANSWERS, NAMES, hub_rows())
+    added = next(m for m in census.members if m.entity == ("proposed_member", ADDED))
+    worklist = census_worklist(NEW_MEMBER_CHANGE, prefix=f"hub-{added.key}-census")
+    acted = census_subject(added, worklist)
+    members = tuple(acted if m is added else m for m in census.members)
+    return replace(census, members=members), added.key
 
 
 # The export form's values, as the view's ``export_context`` gives them.
@@ -425,6 +457,16 @@ def components(context, admin):
     pages[HUB_TESTING] = (
         TIMELINE,
         {"full": True, "parameters": {"tab": "family"}, "testing": True},
+    )
+    added, key = new_member_tab()
+    pages[HUB_NEW_MEMBER] = (
+        TIMELINE,
+        {
+            "full": True,
+            "parameters": {"tab": key},
+            "census": added,
+            "edit_today": "2054-10-05",
+        },
     )
     pages |= {
         path: (
