@@ -44,9 +44,9 @@
 .followup-page #followup-roster > * + * { margin-top: var(--s2); }
 /* The contact details: each term beside its value, one pair to a row, its
    words level with the value's first line (a contact line is taller); a
-   long email address breaks rather than widening the page at 320 px. A
-   line above the list (the Testing line, a proposed Member's or "No email
-   or phone given") stands the panel's small step above it. */
+   long value breaks rather than widening the page at 320 px. A line above
+   the list (the Testing line, a proposed Member's or "No email or phone
+   given") stands the panel's small step above it. */
 .followup-page #followup-contact dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--s2) var(--s4); margin: 0; font-size: var(--text-md); }
 .followup-page #followup-contact * + dl { margin-top: var(--s2); }
 .followup-page #followup-contact dt { color: var(--text-muted); }

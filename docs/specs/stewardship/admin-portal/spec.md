@@ -11685,10 +11685,11 @@ repeats the row header as the reader moves across a row's cells repeats
 them too; they are short, so this is accepted rather than splitting the
 name and the lines into separate cells of the shared worklist.
 The name's two-line clamp is the name's alone; a long email may break
-anywhere rather than widen the column, and a phone number stays on one
-line. Where the table has room (a 1366 px laptop window) the column is
-wide enough for a typical line, kind and value, on one line, and the name
-above may use that width before it wraps. Each line is 24 px high and its
+anywhere rather than widen the column (or the page, wherever the shared
+component draws it), and a phone number stays on one line. Where the table
+has room (a 1366 px laptop window) the column is wide enough for a typical
+line, kind and value, on one line, and the name above may use that width
+before it wraps. Each line is 24 px high and its
 link fills that height, here and wherever the shared component draws
 them, so a tap on one cannot hit the next
 ([UI-A-004](../../ui-conventions/spec.md#accessibility),
