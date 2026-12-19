@@ -68,6 +68,15 @@ NARROWER_OVERRIDES = {
     "stewardship-campaign.css": {
         ".campaign-form fieldset.choice-group": ".page .choice-group",
     },
+    # Home keeps its pane's two lines closer, and their lines a little
+    # taller, than My review work: a question for the Administrator (#2804
+    # step 7).
+    "stewardship-overview.css": {
+        ".home .review-work-wizard-text": ".review-work-wizard-text",
+        ".home :is(.review-work-wizard-help, .review-work-wizard-off)": (
+            ".review-work-wizard-help"
+        ),
+    },
     # Ministry follow-up's legends head the parts of its form's panel, as
     # wide as their fieldset (#2804: seen once the guard read #followup-form
     # as a wrapper).
@@ -117,7 +126,6 @@ REASON = re.compile(r"(?:step [2-7]|keep): \S")
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
 SPACING = "step 5: a form page's and its panel body's spacing"
-SPLIT = "step 7: the Review work split, drawn by Home and My review work"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
 # wrapper. Page key -> reason, per sheet.
@@ -172,21 +180,6 @@ PAGE_SHEET_REPEATS = {
         ".choice-pair > legend": FIELDS,
         "[data-time-entry=time]": FIELDS,
         "[type=date]": FIELDS,
-    },
-    ("stewardship-overview.css", "stewardship-review.css"): {
-        ".review-work-kicker": SPLIT,
-        ".review-work-or": SPLIT,
-        ".review-work-or::after": SPLIT,
-        ".review-work-or::before": SPLIT,
-        ".review-work-split": SPLIT,
-        ".review-work-split-row": SPLIT,
-        ".review-work-tables": SPLIT,
-        ".review-work-tables > .review-work-kicker": SPLIT,
-        ".review-work-wizard": SPLIT,
-        ".review-work-wizard > .btn": SPLIT,
-        ".review-work-wizard-help": SPLIT,
-        ".review-work-wizard-off": SPLIT,
-        ".review-work-wizard-text": SPLIT,
     },
 }
 # Page rules whose declarations are another rule's under another selector
