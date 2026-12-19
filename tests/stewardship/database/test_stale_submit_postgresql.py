@@ -251,6 +251,79 @@ def test_the_timeline_shows_each_opening_once(live_response_service):
     assert openings() == before > 0
 
 
+def form_state(device):
+    """The state of the form a device has open now."""
+    return FamilyFormBaseline.objects.get(pk=device.form["baseline"]).state
+
+
+@pytest.mark.parametrize("first", ["older", "newer"])
+def test_two_tabs_the_first_accepted_submit_signs_the_browser_out(
+    live_response_service, first
+):
+    """Administrator, 2026-12-19, with sign-out on every accepted Submit kept:
+    two tabs of one browser share one session. Whichever submits first is
+    accepted, the older tab too, also when a refresh came between (its Submit
+    is then put onto the current form, which replaces its own). The other tab's
+    form is cancelled with the session, not replaced (the stale path ends only
+    its own form), and its Submit is refused: its answers are not saved."""
+    harness = live_response_service
+    older = Device.open(harness)
+    newer = older.tab()
+    data = response_source()
+    data.members[3]["lastName"] = "Refreshed"
+    promote(*prepare(data), harness.campaign, harness.rings)
+    older.answers["additional_information"] = "From the older tab"
+    newer.answers["additional_information"] = "From the newer tab"
+    winner, loser = (older, newer) if first == "older" else (newer, older)
+    row, _ = winner.submit()
+    assert (
+        row.answers["additional_information"]
+        == winner.answers["additional_information"]
+    )
+    assert row.answers["members"][MEMBER]["last_name"] == "Refreshed"
+    assert str(row.baseline_id) not in {older.form["baseline"], newer.form["baseline"]}
+    assert (form_state(winner), form_state(loser)) == ("replaced", "cancelled")
+    refused = loser.post()
+    assert refused.status_code == 403
+    assert Submission.objects.count() == 1
+
+
+def test_a_refusal_leaves_another_tabs_form_open(response_service):
+    """#3371: a refused Submit ends only the page's own form and the one its
+    Submit was put onto, which nobody saw (both ``replaced``). The current
+    form it sends back is open, and so is another tab's form in the session,
+    which can then be submitted as it is. Testing turns the pledge on, so the
+    older page must be refused."""
+    device = Device.open(response_service)
+    financial_source(
+        response_service, modules=["census", "financial"], options=map(asdict, OPTIONS)
+    )
+    other = device.tab()
+    refused = device.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    page, tab = device.form["baseline"], other.form["baseline"]
+    current = refused.json()["form"]["baseline"]
+    session = FamilyFormBaseline.objects.get(pk=page).family_session_id
+    states = {
+        str(pk): state
+        for pk, state in FamilyFormBaseline.objects.filter(
+            family_session_id=session
+        ).values_list("pk", "state")
+    }
+    unseen = set(states) - {page, tab, current}
+    assert len(unseen) == 1
+    assert states == {
+        page: "replaced",
+        unseen.pop(): "replaced",
+        tab: "open",
+        current: "open",
+    }
+    other.answers["financial"] = pledge("100.00")
+    row, _ = other.submit()
+    assert str(row.baseline_id) == tab
+    assert row.answers["financial"] == pledge("100.00")
+
+
 # --- Staff's decisions on an answer ------------------------------------------
 
 
