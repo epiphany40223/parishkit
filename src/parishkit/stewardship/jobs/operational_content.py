@@ -110,13 +110,13 @@ TITLES = MappingProxyType(
         ),
         IncidentKind.SCHEDULER_LAG: gettext_noop("Scheduled work is overdue"),
         IncidentKind.WORKER_UNAVAILABLE: gettext_noop("Background worker unavailable"),
-        IncidentKind.ADMIN_ABUSE: gettext_noop("Sustained administration login abuse"),
+        IncidentKind.ADMIN_ABUSE: gettext_noop("Sustained Admin sign-in abuse"),
         IncidentKind.FAMILY_ABUSE: gettext_noop("Sustained Family sign-in abuse"),
         IncidentKind.LIMITER_UNAVAILABLE: gettext_noop(
-            "Login rate limiter unavailable"
+            "Sign-in rate limiter unavailable"
         ),
         IncidentKind.LIMITER_STATE_LOST: gettext_noop(
-            "Login rate limiter state was lost"
+            "Sign-in rate limiter state was lost"
         ),
         IncidentKind.PUBLICATION_AMBIGUOUS: gettext_noop(
             "Parish data publication is uncertain"

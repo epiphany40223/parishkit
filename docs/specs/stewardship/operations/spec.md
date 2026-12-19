@@ -1454,7 +1454,7 @@ the database. It then says so and never points to a database restore; the
 runbook's
 [service images](../../../guides/stewardship-deployment-runbook.md#service-images-3126)
 section gives the commands that put the previous images back first.
-Recreating Valkey opens the `limiter_state_lost` alert ("Login rate limiter
+Recreating Valkey opens the `limiter_state_lost` alert ("Sign-in rate limiter
 state was lost"), which clears by itself after five healthy minutes; the run
 says so.
 

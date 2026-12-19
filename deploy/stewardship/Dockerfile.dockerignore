@@ -281,6 +281,7 @@
 !src/parishkit/stewardship/schema/migrations/0252_removed_value_conflict.sql
 !src/parishkit/stewardship/schema/migrations/0253_active_ministry_roles.sql
 !src/parishkit/stewardship/schema/migrations/0254_leaders_no_jit.sql
+!src/parishkit/stewardship/schema/migrations/0255_signin_alert_titles.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

@@ -5532,7 +5532,7 @@ FULL_STOP = " stop postgres valkey"
 START_STORES = " up --detach --wait postgres valkey"
 RECREATE_VALKEY = " up --detach --wait --force-recreate --no-deps valkey"
 LIMITER_NOTE = (
-    'expect one "Login rate limiter state was lost" alert (limiter_state_lost), '
+    'expect one "Sign-in rate limiter state was lost" alert (limiter_state_lost), '
     "which clears by itself"
 )
 NO_RESTORE = "that alone is no reason to restore the\ndatabase: "
