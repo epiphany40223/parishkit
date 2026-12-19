@@ -1374,7 +1374,12 @@ A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade
 if that backup has no recorded off-host copy; only then does it stop web,
 retarget the image, run migrations and grants when the upgrade check says
-they are needed, and restart services. The image of a provisioned deployment
+they are needed, and restart services. It refuses before the retarget when
+Docker does not answer what runs, and before it stops anything when a
+`mail-dispatch`, `worker` or `scheduler` container, running or stopped, has
+a runtime mail fallback that the upgrade would undo
+([#3492](https://github.com/epiphany40223/parishkit/issues/3492)).
+The image of a provisioned deployment
 changes only through the image-retargeting command, which rewrites the rendered
 topologies and the provisioning record under the offline startup exclusion and
 refuses any other change; the operator then runs the migration profile and the

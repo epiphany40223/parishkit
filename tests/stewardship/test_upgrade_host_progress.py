@@ -6,7 +6,9 @@ test_upgrade_script.py does, with its stand-ins and that variable set, and pin
 the six differences: the progress file, no pull, the public address asked at
 the local proxy, the scheduler left alone, no background service before web is
 healthy, and one limit for the backup and its off-site copy. Without the
-variable, test_upgrade_script.py holds the script to what it always did.
+variable, test_upgrade_script.py holds the script to what it always did. What
+the script does alike when it fails, with the variable and without (#3492), is
+tested here for both (BOTH).
 """
 
 # PS-R-018: this file may run only in a test container; outside one,
@@ -26,6 +28,7 @@ import re
 import shutil
 import signal
 import subprocess
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -65,21 +68,25 @@ SCHEMA_CHANGE = {"noop": "f", "schema_change": "1"}
 STOP_BACKGROUND = " stop worker mail-dispatch"
 START_BACKGROUND = " up --detach --wait worker mail-dispatch"
 
-# What the stand-in docker does besides, once a call is recorded, under a run
-# ID only: the updater has stopped the scheduler (unless FAKE_SCHEDULER_UP);
-# `seen` gets the last progress line on disk when the call began, then the
-# call; FAKE_PAUSE holds a call until the test releases it, however the script
-# ends, and then fails it, while one that FAKE_HOLD holds then goes on; `ps -q`
-# names a stopped service's container only with `--all`; FAKE_TAKES gives calls
-# a duration on the fake clock ("SECONDS PART", one a line); FAKE_SPOIL puts a
-# directory where the progress file was, so no line can be written from then
-# on. FAKE_ABSENT is an image that is not on the host, FAKE_FETCHED one the
-# updater fetched.
+# What the stand-in docker does besides, once a call is recorded. In every run
+# FAKE_PAUSE holds a call until the test releases it, however the script ends,
+# and then fails it, while one that FAKE_HOLD holds then goes on;
+# FAKE_SCHEDULER_DOWN keeps the scheduler stopped; FAKE_REFUSED ("1,3 PART")
+# is Docker being down at the first and third call with PART: an error at once,
+# where a slow one reaches the limit (FAKE_TIMEOUT). Under a run ID only: the
+# updater has stopped the scheduler (unless FAKE_SCHEDULER_UP); `seen` gets
+# the last progress line on disk when the call began, then the call;
+# FAKE_TAKES gives calls a duration on the fake clock ("SECONDS PART", one a
+# line); FAKE_SPOIL puts a directory where the progress file was, so no line
+# can be written from then on. FAKE_ABSENT is an image that is not on the host,
+# FAKE_FETCHED one the updater fetched.
 UPDATER_DOCKER = r"""
-if [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ]; then
+if [ -n "${PARISHKIT_UPDATE_RUN_ID-}${FAKE_SCHEDULER_DOWN-}" ]; then
     [ -n "${FAKE_SCHEDULER_UP-}" ] ||
         grep -qxF scheduler "$FAKE_STATE/stopped" 2>/dev/null ||
         echo scheduler >>"$FAKE_STATE/stopped"
+fi
+if [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ]; then
     on_disk=""
     while IFS= read -r line; do on_disk=$line; done <"$FAKE_STATE/synced"
     echo "$on_disk|$*" >>"$FAKE_STATE/seen"
@@ -93,18 +100,6 @@ if [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ]; then
         [ ! -e "$FAKE_STATE/clock" ] || read -r clock <"$FAKE_STATE/clock"
         echo $((clock + seconds)) >"$FAKE_STATE/clock"
     done <<<"${FAKE_TAKES-}"
-    for held in "${FAKE_PAUSE-}" "${FAKE_HOLD-}"; do
-        [ -n "$held" ] && [[ "$*" == *"$held"* ]] || continue
-        for _ in {1..600}; do
-            [ ! -e "$FAKE_STATE/release" ] || break
-            /bin/sleep 0.05
-        done
-        [ "$held" = "${FAKE_HOLD-}" ] || exit 1
-    done
-    if [[ "$*" == *" ps -q "* && "$*" != *" --all "* ]] &&
-        grep -qxF "${*: -1}" "$FAKE_STATE/stopped"; then
-        exit 0
-    fi
     [ -z "${FAKE_FETCHED-}" ] || [ -e "$FAKE_STATE/pulled" ] ||
         echo "$FAKE_FETCHED" >"$FAKE_STATE/pulled"
     if [[ "$*" == "image inspect --format "*RepoDigests* ]]; then
@@ -113,6 +108,22 @@ if [ -n "${PARISHKIT_UPDATE_RUN_ID-}" ]; then
         echo "${FAKE_DIGESTS:-${*: -1}}"
         exit 0
     fi
+fi
+for held in "${FAKE_PAUSE-}" "${FAKE_HOLD-}"; do
+    [ -n "$held" ] && [[ "$*" == *"$held"* ]] || continue
+    for _ in {1..600}; do
+        [ ! -e "$FAKE_STATE/release" ] || break
+        /bin/sleep 0.05
+    done
+    [ "$held" = "${FAKE_HOLD-}" ] || exit 1
+done
+if [ -n "${FAKE_REFUSED-}" ] && [[ "$*" == *"${FAKE_REFUSED#* }"* ]]; then
+    echo x >>"$FAKE_STATE/refusals"
+    nth=$(($(wc -l <"$FAKE_STATE/refusals")))
+    [[ ",${FAKE_REFUSED%% *}," != *",$nth,"* ]] || {
+        echo "Cannot connect to the Docker daemon. Is it running?" >&2
+        exit 1
+    }
 fi
 """
 # `sync FILE`: what is on disk from then on. FAKE_SYNC_REAL is the real one,
@@ -164,6 +175,15 @@ def update(tmp_path, mode="upgrade", *, env=None, **options):
         **(env or {}),
     }
     return run_host(tmp_path, mode, env=env, **options)
+
+
+def by_hand(tmp_path, mode="upgrade", **options):
+    """`run_host` as the scripted upgrade runs it: no run ID, no progress."""
+    return run_host(tmp_path, mode, **options)
+
+
+# What both ways to run the script do alike (#3492). `run` is the runner.
+BOTH = pytest.mark.parametrize("run", [by_hand, update], ids=["hand", "updater"])
 
 
 def signalled(monkeypatch, tmp_path, *, group):
@@ -414,27 +434,232 @@ def test_an_interrupted_run_says_how_it_ended(tmp_path, case):
         assert len([call for call in calls if call.endswith(" stop web")]) == 1
 
 
-@pytest.mark.parametrize("group", [False, True], ids=["the script", "its group"])
+def last_logged(tmp_path, mode="upgrade"):
+    """The last line of the run's log on the host."""
+    (log,) = (tmp_path / "logs").glob(f"stewardship-{mode}-*.log")
+    return log.read_text().splitlines()[-1]
+
+
+def background_of(run):
+    """The services a run stops first: the scheduler is the updater's."""
+    return "worker mail-dispatch" if run is update else "worker scheduler mail-dispatch"
+
+
+# Every signal, to the script alone and to its group, whose log tee then ends.
+DURING_THE_CLEAN_UP = [
+    (signal.SIGTERM, False, "background"),
+    (signal.SIGTERM, True, "stopped"),
+    (signal.SIGHUP, True, "background"),
+    (signal.SIGINT, True, "stopped"),
+]
+
+
+@BOTH
+@pytest.mark.parametrize(("signum", "group", "phase"), DURING_THE_CLEAN_UP)
 def test_a_signal_during_the_clean_up_does_not_cut_it_short(
-    tmp_path, monkeypatch, group
+    tmp_path, monkeypatch, signum, group, phase, run
 ):
     """PS-R-016: the first signal, while the services are starting again.
 
-    The run had failed by itself, so it ends with its own status. With the
-    host's real `timeout`, whose calls lead groups of their own.
+    The run had failed by itself, so it ends with its own status, and the log
+    holds the signal and how the clean-up ended. With the host's real
+    `timeout`, whose calls lead groups of their own.
     """
     signalled(monkeypatch, tmp_path, group=group)
-    restart = " up --detach --wait --wait-timeout 900 worker mail-dispatch"
-    update(
+    services = background_of(run)
+    fails, end = {"backup_fail": 1}, STOPS[:-1]
+    if phase == "stopped":
+        services, fails, end = f"web {services} caddy", {"stop_fail": 1}, STOPS
+    restart = f" up --detach --wait --wait-timeout 900 {services}"
+    run(
+        tmp_path,
+        status=1,
+        hold=restart,
+        interrupt=(restart, signum),
+        real_timeout=True,
+        **fails,
+    )
+    stopped = (tmp_path / "state" / "stopped").read_text().split()
+    assert stopped == (["scheduler"] if run is update else [])
+    (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+    assert "    a signal came during the clean-up, which goes on\n" in log.read_text()
+    assert last_logged(tmp_path) == (
+        f"==> Started again, on the release they ran before: {services}."
+    )
+    if run is update:
+        assert progress(tmp_path) == [*end, "undone=yes", "outcome=abandoned"]
+
+
+@BOTH
+@pytest.mark.parametrize("signum", [0, signal.SIGHUP], ids=["dropped", "and HUP"])
+def test_a_session_dropped_during_the_clean_up_keeps_its_end_in_the_log(
+    tmp_path, monkeypatch, signum, run
+):
+    """Nobody reads the output any more, so the log's tee dies as it writes.
+
+    Without a signal (0 sends none) or with a HUP to the group. The restart
+    reaches its limit, cut to 2 s here: PS-R-014's line and the last one,
+    which says what is left to do, are in the log all the same.
+    """
+    signalled(monkeypatch, tmp_path, group=bool(signum))
+    services = background_of(run)
+    restart = f" up --detach --wait --wait-timeout 900 {services}"
+    run(
         tmp_path,
         status=1,
         backup_fail=1,
-        hold=restart,
-        interrupt=(restart, signal.SIGTERM),
+        hang=restart,
+        shorten=restart,
+        interrupt=(restart, signum),
+        drop_output=True,
         real_timeout=True,
     )
-    assert progress(tmp_path) == [*STOPS[:-1], "undone=yes", "outcome=abandoned"]
-    assert services_down(tmp_path) == []
+    (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+    said = log.read_text()
+    assert "TIMEOUT: restarting the background services killed after " in said
+    left = f"NOT everything started again. Still stopped: {services}. Web runs. "
+    assert said.count(left) == 1
+    assert last_logged(tmp_path).endswith(f" up --detach --wait {services}")
+
+
+REPEAT = "    Re-run with the same digest, or roll back (runbook, Rollback)."
+ALL = "web worker scheduler mail-dispatch caddy"
+BACKGROUND = "worker scheduler mail-dispatch"
+QUESTION = "ps --services --status running"
+
+
+@pytest.mark.parametrize(
+    ("fake", "last"),
+    [
+        ({"digests": CURRENT}, "==> Failed before anything stopped; nothing changed."),
+        ({"backup_fail": 1}, (BACKGROUND, "")),
+        ({"stop_fail": 1}, (ALL, "")),
+        (
+            {"backup_fail": 1, "up_fail": "mail-dispatch"},
+            (BACKGROUND, f"{BACKGROUND}. Web runs."),
+        ),
+        (
+            {"timeout": f" stop {BACKGROUND}", "up_fail": "mail-dispatch"},
+            (BACKGROUND, "none, but not all of them are healthy. Web runs."),
+        ),
+        (
+            {"refused": f"3 {QUESTION}", "up_fail": "caddy"},
+            (ALL, f"web {BACKGROUND}. The site is down."),
+        ),
+        (
+            {"refused": f"3,4 {QUESTION}", "up_fail": "caddy"},
+            (
+                ALL,
+                "not known. Nor is it known whether web runs: Docker does not answer.",
+            ),
+        ),
+        ({"retarget_fail": 1}, REPEAT),
+        ({"origin_fail": 1}, "    Fix forward or roll back (runbook, Rollback)."),
+        (
+            {"web_down": 1, "backup_fail": 1},
+            "    the users upgrade), or roll back (runbook, Rollback).",
+        ),
+    ],
+    ids=[
+        "nothing stopped",
+        "background started again",
+        "everything started again",
+        "background still stopped",
+        "unhealthy",
+        "site down",
+        "not known",
+        "retargeted",
+        "online",
+        "web was down",
+    ],
+)
+def test_the_last_line_says_where_a_failed_run_left_the_site(tmp_path, fake, last):
+    """By hand it is all a person has to go on, on the screen and in the log."""
+    status = 124 if "timeout" in fake else 1
+    _, output, root = run_host(tmp_path, "upgrade", status=status, **fake)
+    if isinstance(last, tuple):
+        services, stopped = last
+        compose = root / "config" / "services" / "compose.json"
+        last = f"==> Started again, on the release they ran before: {services}."
+        if stopped:
+            last = (
+                f"==> NOT everything started again. Still stopped: {stopped} Once "
+                f"`docker ps` answers: docker compose -f {compose} -p stewardship "
+                f"up --detach --wait {services}"
+            )
+    assert output.splitlines()[-1] == last
+    assert last_logged(tmp_path) == last
+
+
+def test_a_signal_as_a_call_ends_does_not_change_its_status(tmp_path):
+    """`wait` answers with the signal; the call's own status is asked again.
+
+    The script's `limited` alone. Its call ends only after the signal came,
+    and the stand-in for job_running returns only once it has ended.
+    """
+    text = HOST.read_text()
+    limited = text[text.index("limited() {\n") :]
+    body = r"""
+set -euo pipefail
+job=""
+cd "$1"
+trap ': >signalled' TERM
+timeout() {
+    /bin/sleep 0.3
+    : >started
+    while [ ! -e signalled ]; do /bin/sleep 0.02; done
+    return 3
+}
+job_running() {
+    while [ -n "$(jobs -rp)" ]; do /bin/sleep 0.02; done
+    return 1
+}
+"""
+    body += limited[: limited.index("\n}\n") + 3]
+    body += "rc=0\nlimited 60 'a call' true </dev/null || rc=$?\nexit \"$rc\"\n"
+    script = tmp_path / "limited.sh"
+    script.write_text(body)
+    with subprocess.Popen(["bash", str(script), str(tmp_path)]) as process:
+        try:
+            deadline = time.monotonic() + 20
+            while not (tmp_path / "started").exists():
+                assert time.monotonic() < deadline and process.poll() is None
+                time.sleep(0.02)
+            process.send_signal(signal.SIGTERM)
+            assert process.wait(timeout=20) == 3
+        finally:
+            (tmp_path / "signalled").touch()
+
+
+def test_a_one_off_that_docker_does_not_remove_is_not_called_gone(tmp_path):
+    """It may still work: the person looks before the next run."""
+    _, log = interrupted_run(
+        tmp_path,
+        signal.SIGTERM,
+        "TERM",
+        "-T backup-worker",
+        "background",
+        refused="1 rm --force ",
+    )
+    assert "was already gone, or could not be removed (SIGTERM): look with" in log
+
+
+@pytest.mark.parametrize(
+    ("run", "fragment", "options"),
+    [
+        (by_hand, "image inspect ", {"profile": "local"}),
+        (update, "sync contract=1", {"sync_hang": "contract=1"}),
+    ],
+    ids=["hand", "updater"],
+)
+def test_a_signal_in_the_first_call_ends_like_any(tmp_path, run, fragment, options):
+    """What its trap calls is there by then: 128 plus the signal, never 127."""
+    calls, log = interrupted_run(
+        tmp_path, signal.SIGTERM, "TERM", fragment, "prepare", run=run, **options
+    )
+    assert len(calls) == 1 and fragment in calls[0]
+    assert "Failed before anything stopped; nothing changed." in log
+    assert "command not found" not in log
 
 
 def test_a_signal_to_the_whole_group_ends_the_run_like_any(tmp_path, monkeypatch):
@@ -742,40 +967,122 @@ def test_a_repeat_refused_in_its_checks_is_not_abandoned(tmp_path):
     assert progress(tmp_path) == [*START, "resumed=yes", "outcome=failed"]
 
 
-def test_a_stopped_scheduler_with_the_transport_fallback_refuses_too(tmp_path):
-    """The updater stopped it, but its container still says how it ran.
+@BOTH
+@pytest.mark.parametrize("twice", ["", "scheduler"], ids=["one", "two containers"])
+def test_a_stopped_scheduler_with_the_transport_fallback_refuses_too(
+    tmp_path, run, twice
+):
+    """It is stopped, but its container still says how it ran.
 
     The twin of test_a_scheduler_running_the_transport_fallback_refuses_too.
     """
     line = "PARISHKIT_STEWARDSHIP_FAMILY_MAIL_TRANSPORT=per_message"
-    calls, output, _ = update(
-        tmp_path, status=1, running_env=line, running_roles="scheduler"
+    calls, output, _ = run(
+        tmp_path,
+        status=1,
+        scheduler_down=1,
+        running_env=line,
+        running_roles="scheduler",
+        role_twice=twice,
     )
-    assert "scheduler runs with a runtime fallback (above)" in output
+    assert "scheduler has a container, running or stopped, with a " in output
+    assert "Failed before anything stopped; nothing changed." in output
     assert not any(" stop " in call for call in calls)
-    assert progress(tmp_path) == [*START, "outcome=abandoned"]
+    if run is update:
+        assert progress(tmp_path) == [*START, "outcome=abandoned"]
 
 
+@BOTH
+def test_a_fallback_is_seen_before_the_full_stop_removes_its_container(tmp_path, run):
+    """A repeat with web and postgres down finishes the earlier full stop first."""
+    line = "PARISHKIT_STEWARDSHIP_MAIL_CONSUMERS=1"
+    calls, output, _ = run(
+        tmp_path, status=1, web_down=1, down="postgres", running_env=line
+    )
+    assert "with a runtime fallback (above)" in output
+    assert "Finishing the full stop" not in output
+    assert not any(" stop " in call or call.startswith("rm ") for call in calls)
+
+
+@BOTH
+def test_only_a_services_own_containers_say_how_it_runs(tmp_path, run):
+    """The stopped ones too, but no one-off's, which may end meanwhile."""
+    calls, _, _ = run(tmp_path, running_env="OTHER=1")
+    label = "--filter label=com.docker.compose"
+    for role in ("mail-dispatch", "worker", "scheduler"):
+        asked = (
+            f"ps --all --quiet {label}.project=stewardship "
+            f"{label}.service={role} {label}.oneoff=False"
+        )
+        assert calls.count(asked) == 1
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "containers", [{"running_env": "OTHER=1"}, {}], ids=["stopped", "never created"]
+)
+def test_a_repeat_after_a_half_finished_upgrade_is_not_refused(
+    tmp_path, run, containers
+):
+    """Its services are stopped on purpose, or have no container at all."""
+    run(tmp_path, status=1, retarget_fail=1, **containers)
+    assert services_down(tmp_path) == ["mail-dispatch", "web", "worker"]
+    second = tmp_path / "updater" / "second"
+    _, output, _ = run(
+        tmp_path,
+        again=True,
+        env={"PARISHKIT_UPDATE_PROGRESS_FILE": str(second)},
+        **containers,
+    )
+    assert "web is not running: repeating a run" in output
+    assert f"Upgraded to {TARGET} in" in output
+    assert services_down(tmp_path) == []
+
+
+@BOTH
+@pytest.mark.parametrize("slow", [True, False], ids=["slow", "down"])
 @pytest.mark.parametrize(
     ("question", "said"),
     [
         ("ps --services --status running", "which services run"),
-        ("ps -q --all scheduler", "whether scheduler has a container"),
-        ("Config.Env", "how scheduler's container (id-scheduler) runs"),
+        ("service=scheduler", "whether scheduler has a container"),
+        ("Config.Env", "how scheduler's container runs"),
     ],
 )
-def test_docker_not_answering_is_a_refusal(tmp_path, question, said):
+def test_docker_not_answering_is_a_refusal(tmp_path, question, said, run, slow):
     """Never taken for "web is down" or for "no fallback": nothing stops."""
-    calls, output, _ = update(
+    calls, output, _ = run(
         tmp_path,
         status=1,
-        timeout=question,
         running_env="OTHER=1",
         running_roles="scheduler",
+        **({"timeout": question} if slow else {"refused": f"1 {question}"}),
     )
-    assert f"Docker did not say {said}; refusing." in output
+    assert f"Docker did not say {said}; refusing. Repeat the upgrade once" in output
+    assert "Failed before anything stopped; nothing changed." in output
     assert not any(" stop " in call for call in calls)
-    assert progress(tmp_path) == [*START, "outcome=abandoned"]
+    if run is update:
+        assert progress(tmp_path) == [*START, "outcome=abandoned"]
+
+
+@BOTH
+def test_what_runs_is_not_known_before_the_first_stop(tmp_path, run):
+    """Asked again minutes after the first time: refused, with nothing stopped."""
+    calls, output, _ = run(tmp_path, status=1, refused=f"2 {QUESTION}")
+    assert "Docker did not say which services run; refusing." in output
+    assert "Failed before anything stopped; nothing changed." in output
+    assert not any(" stop " in call for call in calls)
+
+
+@BOTH
+def test_what_runs_is_not_known_before_the_retarget(tmp_path, run):
+    """An old service could run on through a migration: all is started again."""
+    calls, output, _ = run(tmp_path, status=1, refused=f"3 {QUESTION}")
+    assert "Docker did not say which services run; refusing." in output
+    assert not any(" retarget-image " in call for call in calls)
+    assert calls[-1].endswith(f" up --detach --wait web {background_of(run)} caddy")
+    if run is update:
+        assert progress(tmp_path) == [*STOPS, "undone=yes", "outcome=abandoned"]
 
 
 # ---------------------------------------------------------------------------

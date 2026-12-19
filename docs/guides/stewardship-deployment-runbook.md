@@ -895,18 +895,20 @@ ssh HOST 'sudo -n env true && echo ok'   # must print ok
 
 Before anything stops it refuses: an image reference that is not
 `REPOSITORY@sha256:` with 64 lowercase hex digits (locally, before ssh); a
-host without the Compose project; a `worker`, `scheduler` or
-`mail-dispatch` running under a runtime fallback (per-message transport or
-one mail consumer), which a recreate would silently undo; a pulled image
-that does not carry the named digest; and, unless
-`STEWARDSHIP_SCHEMA_CHANGE=1`, an advisory upgrade check that answers
-anything but `t`, which is step 1's cue to read the release notes. The
-1.33.0 bulk send quick-stop (`PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND` set in
-a container) is no longer such a fallback: the upgrade recreates the
-services anyway, the new Compose file passes no such variable, and no
-release since #2520 has the switch. The script only notes that it was set
-and continues on the bulk send. To clear the note first, recreate the
-services without the prefix.
+host without the Compose project; a Docker that does not answer which
+services run or how (repeat the run once `docker ps` answers); a `worker`,
+`scheduler` or `mail-dispatch` container, running or stopped, with a runtime
+fallback (per-message transport or one mail consumer), which a recreate would
+silently undo (recreate the service without the variable, or upgrade by hand
+with it, [step 6](#upgrade)); a pulled image that does not carry the named
+digest; and, unless `STEWARDSHIP_SCHEMA_CHANGE=1`, an advisory upgrade check
+that answers anything but `t`, which is step 1's cue to read the release
+notes. The 1.33.0 bulk send quick-stop
+(`PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND` set in a container) is no longer
+such a fallback: the upgrade recreates the services anyway, the new Compose
+file passes no such variable, and no release since #2520 has the switch. The
+script only notes that it was set and continues on the bulk send. To clear
+the note first, recreate the services without the prefix.
 From the off-site uploader's contract release on it also refuses a backup
 profile with a route out, and on Production a host without the uploader's
 cron line, a fixed Docker Engine or the one-shot networks' `INPUT` drop
@@ -1579,19 +1581,27 @@ backup, the off-site copy or a start or stop (a one-minute question to
 Docker or PostgreSQL, the source rules' check or a step of the database
 layout's full stop, at most 10 minutes, ends first), with an
 `INTERRUPTED:` line in the log, and it ends with 128 plus the signal's
-number. The host half refuses to start (exit 2) when one
-of HUP, INT, TERM or CHLD was ignored when it started (under `nohup`, for
-example), since an interrupt could then not stop it cleanly. A dropped ssh
-session delivers no signal: the running command finishes or reaches its
-limit, and the run ends at its next output, writing the rest of its log
-straight to the file. Before repeating a run that ended any
-other way, check that no one-off container is left (`docker ps`). A step-4
-command that fails has all of its output printed and logged after a
-`FAILED:` line, not only its last line, less what may carry database
-values: a PostgreSQL `DETAIL` line is withheld, and a Python traceback is
-reduced to its exception's class. The operator commands themselves print
-only the exception's class and SQLSTATE (or a configuration refusal's own
-sentence), never its message.
+number. A run that fails or is interrupted before the retarget first starts
+again what it had stopped, which may take up to 50 minutes; a further signal
+does not end that. Its last line then says what started again or, if some
+did not, what is still stopped and the command that starts it. Never use
+`kill -9`: it ends the run at once, with the services still stopped and no
+last line. The host half refuses to start (exit 2) when one of HUP, INT,
+TERM or CHLD was ignored when it started (under `nohup`, for example), since
+an interrupt could then not stop it cleanly. A dropped ssh session, or a
+Ctrl-C where the script was started from, ends only the view and delivers no
+signal: the running command finishes or reaches its limit, the run ends at
+its next output and starts services again as above, and its last lines are
+in the log on the host. Nothing refuses a second run beside it. So before
+you repeat a run that did not end in front of you, look on the host: at the
+last lines of the newest `/var/log/stewardship-upgrade-*.log`, that it no
+longer runs (`ps -eo pid,etime,args | grep '[s]ha256:'` shows nothing), and
+that no one-off container is left (`docker ps`). A step-4 command that fails
+has all of its output printed and logged after a `FAILED:` line, not only
+its last line, less what may carry database values: a PostgreSQL `DETAIL`
+line is withheld, and a Python traceback is reduced to its exception's
+class. The operator commands themselves print only the exception's class and
+SQLSTATE (or a configuration refusal's own sentence), never its message.
 
 If the conversion refuses (a list that differs from the preview's, or SQL's
 last-Administrator guard), the configuration keeps its sign-in rules, the
