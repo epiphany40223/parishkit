@@ -106,8 +106,9 @@
 
 /* Two large, friendly steps, each a panel whose heading starts with a
    "Step N" badge, so the number shows once. Step 1's download is the shared
-   export row at the large size, on this page only. */
-.leader-steps { display: grid; gap: var(--s4); }
+   export row at the large size, on this page only. The steps are a
+   container, so enlarged text on a phone can narrow them (below). */
+.leader-steps { display: grid; gap: var(--s4); container: leader-steps / inline-size; }
 .panel.leader-step { padding: var(--s5) clamp(var(--s4), 2.5vw, var(--s6)); }
 .leader-step-heading { display: flex; align-items: center; gap: var(--s3); margin: 0 0 var(--s2); }
 .leader-step-badge { flex: none; padding: var(--s1) var(--s3); border-radius: 999px; background: var(--accent); color: var(--accent-on); font-size: var(--text-md); font-weight: 650; white-space: nowrap; }
@@ -143,6 +144,21 @@
   .leader-choice-row { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); grid-template-rows: auto; gap: var(--s5); }
   .leader-choice-or { flex-direction: column; }
   .leader-choice-or::before, .leader-choice-or::after { width: 1px; height: auto; }
+}
+/* Enlarged text on a phone (#3447; WCAG 1.4.4 and 1.4.10) leaves the steps
+   under 15rem of room, which a 320 px window at the default text size
+   (18rem) never does, so nothing changes there. A heading's title then
+   drops under its badge rather than set the step's width beside it, and
+   the panels and both steps' buttons take a narrower inline padding, so
+   the longest words ("Download", "spreadsheet") fit inside their panel
+   rather than scroll the page sideways (beside a classic 15 px scrollbar,
+   Step 1's panel still runs a few px into the page margin at 200%; phones
+   overlay theirs). The buttons keep their words and still wrap only
+   between them (UI-R-021); the text keeps its size. */
+@container leader-steps (width < 15rem) {
+  .leader-step-heading { flex-wrap: wrap; row-gap: var(--s2); }
+  .panel.leader-step { padding-inline: var(--s1); }
+  .leader-step .export-actions .btn, .leader-choice > .btn { padding-inline: var(--s1); }
 }
 
 /* ---- Review one at a time: the start page --------------------------------- */
