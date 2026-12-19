@@ -318,15 +318,18 @@ def test_a_disclosure_has_the_shared_chevron_and_its_gap(
 
 @pytest.mark.parametrize("width", [320, 1366])
 def test_the_integration_list_is_one_panel_of_rows(page, component_origin, width):
-    """Every integration is a row of one panel, the rows apart, and every
-    one with a settings page links to it."""
+    """Every integration is a row of one panel, no row over another, and
+    every one with a settings page links to it."""
     open_page(page, component_origin, pages.LIST, width=width)
     styled(page)
     rows = page.locator(".integration-page .panel .integration-list > li")
     assert rows.count() == 6
-    assert rows.evaluate_all(
-        "rows => rows.slice(1).every((row, i) => row.getBoundingClientRect().top"
-        " >= rows[i].getBoundingClientRect().bottom)"
+    # The rows touch. Firefox rounds the edges, so two may seem to overlap by
+    # a tiny part of a pixel; half a pixel or more is a real overlap (#3462).
+    gaps = rows.evaluate_all(
+        "rows => rows.slice(1).map((row, i) => row.getBoundingClientRect().top"
+        " - rows[i].getBoundingClientRect().bottom)"
     )
+    assert len(gaps) == 5 and min(gaps) > -0.5, gaps
     # Outgoing email addresses alone has no page of its own to link.
     assert rows.locator("a").count() == 7

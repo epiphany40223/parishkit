@@ -2051,7 +2051,12 @@ def check_a_very_short_window(browser):
         foot = page.locator(".help-panel-foot").bounding_box()
         assert foot["y"] + foot["height"] <= 191
         page.locator("[data-help-close]").focus()
-        assert page.locator("[data-help-close]").bounding_box()["y"] >= 0
+        # WebKit may scroll to it a moment after the focus (#3462).
+        until(
+            page,
+            "document.querySelector('[data-help-close]')"
+            ".getBoundingClientRect().top >= 0",
+        )
     with opened(browser, width=341, height=400) as (page, _):
         page.evaluate("document.getElementById('help').click()")
         ready(page)
