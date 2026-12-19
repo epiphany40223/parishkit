@@ -1841,7 +1841,8 @@ is shown.
     follows a torn one, and there is no `outcome=`.
   - **Docker does not answer.** A question about what runs that gets no
     answer, asked before anything stops, is a refusal, never "nothing
-    runs".
+    runs". This holds for every run, also without the run ID
+    ([#3492](https://github.com/epiphany40223/parishkit/issues/3492)).
   - **Web first.** The script asks `web` itself for its health before it
     starts a background service. Whenever it fails after the retarget and
     before `phase=online`, it stops `web`, so that Caddy shows the
@@ -1855,16 +1856,17 @@ is shown.
     The longer limits, which add up to more than seven hours, stay for the
     scripted upgrade.
   - **Its clean-up is not cut short.** A signal during it, a first one
-    included, is caught and does nothing (PS-R-016), so `undone=yes` and
-    the outcome are still written.
+    included, is caught and only noted in the log (PS-R-016), so
+    `undone=yes` and the outcome are still written. This too holds for
+    every run, whose last line then says what still does not run.
   - *Why:* a killed script or a power cut writes no last line, which is
     when the report matters most.
   - *Test:* the exact lines of good runs; each flushed before the call it
     announces; a KILL and an interrupt in every phase; a run repeated after
     a KILL; a signal during the clean-up, and one to the whole group; a
     line that cannot be written, in every phase; a file that exists
-    refused; and the existing tests of the script, unchanged, without the
-    run ID.
+    refused; the refusals and the clean-up, with the run ID and without;
+    and the existing tests of the script without it.
 
 ### Sync
 

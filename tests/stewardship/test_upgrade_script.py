@@ -870,7 +870,10 @@ case "$*" in
             exit 1
         fi
         [[ "$*" != *" stop web"* ]] || : >"$FAKE_STATE/webstop-${FAKE_RUN_TAG:-}"
-        for s in "$@"; do [[ "$s" = -* ]] || echo "$s" >>"$stopped"; done
+        names=$*
+        for s in ${names##* stop }; do
+            [[ "$s" = -* ]] || echo "$s" >>"$stopped"
+        done
         if [ -n "$FAKE_RESTART_WORKER" ] && [ "$last" = web ]; then
             grep -vxF worker "$stopped" >"$stopped.new" || true
             mv "$stopped.new" "$stopped"
@@ -892,14 +895,22 @@ case "$*" in
     *" ps --services --status running")
         printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true ;;
     *" config --services") printf '%s\n' "${all[@]}" ;;
-    # FAKE_RUNNING_ENV: the mail-dispatch, worker and scheduler containers
-    # (or only FAKE_RUNNING_ROLES) run, and their environment carries these
-    # lines (a runtime fallback).
-    *" ps -q "*)
-        [ -z "$FAKE_RUNNING_ENV" ] ||
-            case " ${FAKE_RUNNING_ROLES:-mail-dispatch worker scheduler} " in
-                *" $last "*) echo "id-$last" ;;
-            esac ;;
+    # FAKE_RUNNING_ENV: mail-dispatch, worker and scheduler (or only
+    # FAKE_RUNNING_ROLES) have a container, whose environment carries these
+    # lines (a runtime fallback). A stopped one is named only with --all.
+    # FAKE_ROLE_TWICE is a service that has two.
+    "ps "*"--quiet --filter "*"service="*)
+        role=$*
+        role=${role#*service=}
+        role=${role%% *}
+        [ -n "$FAKE_RUNNING_ENV" ] || exit 0
+        case " ${FAKE_RUNNING_ROLES:-mail-dispatch worker scheduler} " in
+            *" $role "*) ;;
+            *) exit 0 ;;
+        esac
+        [[ "$*" == *" --all "* ]] || ! grep -qxF "$role" "$stopped" || exit 0
+        echo "id-$role"
+        [ "${FAKE_ROLE_TWICE-}" != "$role" ] || echo "id-$role-old" ;;
     *" ps --quiet") printf '%s\n' id-web id-worker ;;
     "compose ls"*)
         files=${FAKE_COMPOSE_FILES:-$FAKE_COMPOSE}
@@ -911,7 +922,7 @@ case "$*" in
         [ -z "$FAKE_DEBUG_ON" ] || [ "$last" != id-worker ] || on=1
         echo "PARISHKIT_DEBUG_LOGGING=$on"
         case "$last" in
-            id-mail-dispatch|id-worker|id-scheduler)
+            id-mail-dispatch|id-worker|id-scheduler|id-scheduler-old)
                 [ -z "$FAKE_RUNNING_ENV" ] || printf '%s\n' "$FAKE_RUNNING_ENV" ;;
         esac ;;
     *" collect-static --destination "*)
@@ -2265,8 +2276,8 @@ def test_a_running_mail_fallback_still_refuses(tmp_path, mode, line):
     calls, output, _ = run_host(tmp_path, mode, status=1, running_env=line)
     assert f"{line}\n" in output
     assert (
-        f"mail-dispatch runs with a runtime fallback (above); {mode} by hand"
-        " per the runbook.\n"
+        "mail-dispatch has a container, running or stopped, with a runtime "
+        f"fallback (above); {mode} by hand per the runbook.\n"
     ) in output
     assert not any(" stop " in call for call in calls)
     assert not any(" retarget-image " in call for call in calls)
@@ -2279,8 +2290,8 @@ def test_a_scheduler_running_the_transport_fallback_refuses_too(tmp_path):
         tmp_path, "upgrade", status=1, running_env=line, running_roles="scheduler"
     )
     assert (
-        "scheduler runs with a runtime fallback (above); upgrade by hand"
-        " per the runbook.\n"
+        "scheduler has a container, running or stopped, with a runtime "
+        "fallback (above); upgrade by hand per the runbook.\n"
     ) in output
     assert not any(" retarget-image " in call for call in calls)
 
