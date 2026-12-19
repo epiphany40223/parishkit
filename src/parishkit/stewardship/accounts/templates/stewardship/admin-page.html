@@ -18,7 +18,8 @@
   admin-shell.html. The "i" toggletip is the family's shared one too
   (parishkit/toggletip.css after the family layer, and toggletip.js;
   UI-R-005, #2728), as are a wide table's pinned row actions
-  (pinned-actions.css and pinned-actions.js; UI-R-033, #3277).
+  (pinned-actions.css and pinned-actions.js; UI-R-033, #3277) and the
+  mark that fades a tab row's end while more tabs follow (tabs.js, #3423).
 
   The styles are links, not imports, so they load together. theme.js and
   admin-gate-v1.js run in the head before the first paint: the family's
@@ -95,6 +96,7 @@
   <script src="{% static 'parishkit/shell.js' %}" defer></script>
   <script src="{% static 'parishkit/toggletip.js' %}" defer></script>
   <script src="{% static 'parishkit/pinned-actions.js' %}" defer></script>
+  <script src="{% static 'parishkit/tabs.js' %}" defer></script>
   {% if page_help %}<script src="{% static 'parishkit/help.js' %}" defer></script>{% endif %}
   {% if parish_branding.favicon %}<link rel="icon" type="image/png" href="{{ parish_branding.favicon }}">{% endif %}
   {% if not admin_chrome and parish_branding.name %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-brand.css' %}">{% endif %}

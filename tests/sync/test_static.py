@@ -29,6 +29,7 @@ OPTIONAL = (
     "reorder.js",
     "pinned-actions.css",
     "pinned-actions.js",
+    "tabs.js",
 )
 
 ASSETS = (
@@ -121,8 +122,9 @@ def test_sync_layer_imports_the_shared_family_layer():
 def test_sync_loads_the_light_fallback_and_no_other_optional_family_file():
     """The shared app also holds files for products that choose them: two
     sheets (#2607), the toggletip (#2610, until #2601), the Help panel
-    (#2616), drag to reorder (#2995) and the pinned row actions (#3277,
-    until its work resumes). Sync takes
+    (#2616), drag to reorder (#2995), the pinned row actions (#3277,
+    until its work resumes) and the tab row's end-fade mark (#3423; Sync's
+    two-tab rows fit). Sync takes
     ``fallback-light.css`` for the browser floor (#2691), by ``@import``
     straight after the family layer, so it comes after ``parishkit.css`` and
     before the shared shell and Sync's accent as on Stewardship's pages; no

@@ -2864,6 +2864,18 @@
   const tabsIn = (row) => [...row.querySelectorAll(":scope > [role=tab]")];
   const tabUnavailable = (tab) => tab.getAttribute("aria-disabled") === "true";
   const tabPanel = (tab) => document.getElementById(tab.getAttribute("aria-controls") || "");
+  // Scroll only `row`'s own box so its `tab` shows whole, or its start
+  // when it is wider than the row. The tab stops short of the row's end by
+  // its scroll padding, the width of the fade that says more tabs follow
+  // (parishkit.css, #3423), so the fade never covers it: on load and after
+  // a press on a tab that sat partly under the fade. The row moves only
+  // when the tab is not already whole and clear.
+  const revealTab = (row, tab) => {
+    const box = tab.getBoundingClientRect();
+    const edge = row.getBoundingClientRect();
+    const fade = parseFloat(getComputedStyle(row).scrollPaddingInlineEnd) || 0;
+    row.scrollLeft += Math.min(box.left - edge.left, Math.max(0, box.right - edge.right + fade));
+  };
   // Mark `tab` chosen in its row: aria-selected, the roving tabindex (only
   // the chosen tab is in the Tab order) and the one panel shown. The panel
   // area first keeps the height the reader's place needs (heldHeight), so a
@@ -2908,7 +2920,10 @@
     const panel = tabPanel(tab);
     if (!row || !panel || tabUnavailable(tab)) return;
     if (tab.getAttribute("aria-selected") === "true") {
-      if (!popped) tab.focus({preventScroll: true});
+      if (!popped) {
+        tab.focus({preventScroll: true});
+        revealTab(row, tab);
+      }
       return;
     }
     // A save in flight holds every in-place control, as refreshTable does.
@@ -2934,6 +2949,7 @@
     address.hash = "";
     if (!popped) window.history.pushState(null, "", address.href);
     showTab(row, tab);
+    revealTab(row, tab);
     if (panel.hasAttribute("data-tab-loaded")) {
       // Another tab's panel still loading is overtaken, so its answer can
       // neither show that panel nor take focus. Its region keeps no busy
@@ -3026,10 +3042,7 @@
   // below the window's foot.
   document.querySelectorAll(TAB_ROW).forEach((row) => {
     const tab = row.querySelector(":scope > [role=tab][aria-selected=true]");
-    if (!tab) return;
-    const box = tab.getBoundingClientRect();
-    const edge = row.getBoundingClientRect();
-    row.scrollLeft += Math.min(box.left - edge.left, Math.max(0, box.right - edge.right));
+    if (tab) revealTab(row, tab);
   });
   // Clear filters (#1651, UX conventions "Clear filters"): the button
   // beside a filter form's apply button (components/filter-actions.html)
