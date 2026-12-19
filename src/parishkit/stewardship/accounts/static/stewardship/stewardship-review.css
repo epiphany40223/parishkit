@@ -31,9 +31,11 @@
 
 /* My review work (#1690) is an overview page, so all five stream panels fit
    a laptop window (1366 x 768): each is one row, the stream's name beside
-   its cards; on a narrow window the cards wrap under the name. */
+   its cards; on a narrow window the cards wrap under the name. The name's
+   column is never wider than the panel, so enlarged text on a phone wraps
+   it rather than scroll the page sideways. */
 .panel.review-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: var(--s2) 0; padding: var(--s2) var(--s4); }
-.review-work > h2 { flex: 0 0 10rem; margin: 0; font-size: var(--text-lg); }
+.review-work > h2 { flex: 0 0 min(10rem, 100%); margin: 0; font-size: var(--text-lg); }
 .review-work > .link-cards { flex: 1 1 32rem; }
 
 /* Review one at a time beside the tables (review-work-split.html, #2123):

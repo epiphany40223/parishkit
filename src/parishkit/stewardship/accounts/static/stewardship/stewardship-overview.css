@@ -73,8 +73,10 @@
    negative top margin keeps its 24 px box from setting the heading row's
    baseline, so the heading and Hide stay put when Hide takes it off the
    line; its bottom keeps the gap to the guide link below it on a phone
-   (24 px target spacing, WCAG 2.5.8). */
-.home-start .home-start-more { gap: var(--s2); min-height: 1.5rem; margin-block-start: calc(var(--s1) * -1); padding: 0; font-weight: 600; }
+   (24 px target spacing, WCAG 2.5.8). Its words wrap between words when
+   enlarged text leaves a phone too little room, rather than scroll the
+   page sideways. */
+.home-start .home-start-more { gap: var(--s2); min-height: 1.5rem; margin-block-start: calc(var(--s1) * -1); padding: 0; font-weight: 600; white-space: normal; text-align: start; }
 .home-start .home-start-more:hover { background: none; text-decoration: underline; }
 /* Hide and Show share one box, sized by the wider label, so the swap never
    moves the button (UI-R-011); the hidden label is out of its name, and
@@ -171,7 +173,9 @@
 .review-work-tables > .review-work-kicker { margin-bottom: var(--s2); }
 .review-work-stream { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
 .review-work-stream + .review-work-stream { margin-top: var(--s3); }
-.review-work-stream > h3 { flex: 0 0 9rem; font-size: var(--text-base); }
+/* The name's column is never wider than the panel, so enlarged text on a
+   phone wraps it rather than scroll the page sideways. */
+.review-work-stream > h3 { flex: 0 0 min(9rem, 100%); font-size: var(--text-base); }
 .review-work-stream > .link-cards { flex: 1 1 28rem; grid-template-columns: repeat(auto-fit, minmax(min(11rem, 100%), 1fr)); }
 @container review-work (min-width: 48rem) {
   .review-work-split-row { flex-direction: row; align-items: stretch; gap: var(--s5); }
