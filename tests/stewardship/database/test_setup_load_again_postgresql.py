@@ -179,11 +179,11 @@ def test_load_again_runs_the_failed_final_load_again_and_setup_completes(
             assert stale.status_code == 409, stale.content
             assert code(stale) == "stale_version"
         assert TaskRun.objects.filter(root_id=root).count() == 2
-        # The page runs again, keeping the reserved line and box in place.
+        # The page runs again, keeping the panel below the boxes in place.
         page = browser.get(PAGE)
         assert page.status_code == 200, page.content
-        assert b"data-finishing-retried" in page.content
         assert b"data-load-again-notice" in page.content
+        assert b"Load again has been used 1 of 3 times." in page.content
         assert b"data-live-pending" in page.content
         assert b'name="action" value="load_again"' not in page.content
         assert b"data-in-place-focus" in page.content

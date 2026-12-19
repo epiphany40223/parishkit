@@ -1544,7 +1544,9 @@ nothing ([page help](#page-help)); `data-complete-hint="reserve"`
 on a complete-gate hint keeps its one line's height while empty instead of
 hiding it (#959); a table's notice that an in-place answer adds or drops
 sits below its upper navigator, in a `data-grow-only` slot that keeps its
-room until the page next loads ([Admin tables](#admin-tables), #3134); a
+room until the page next loads ([Admin tables](#admin-tables), #3134), as
+does Finishing setup's failure panel, which `live-status-v1.js` holds
+through its polls too (#3420); a
 field that a choice makes inapplicable stays in place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
 fields](#conditional-fields)); each Admin status count at the top of the page
@@ -5102,16 +5104,15 @@ emails and release, which are panels of controls rather than server work.
 
 Clarification for changing words. A box whose words change while the work
 runs (its status word, or a detail drawn under it, such as Finishing
-setup's explanation, acknowledgement count, records loaded and task
-reference) is as tall as the longest of the forms it can take while the
-work runs, from its first rendering: its shown words share one grid cell
+setup's acknowledgement count and records loaded) is as tall as the longest of the
+forms it can take while the work runs, from its first rendering: its shown words share one grid cell
 with invisible, aria-hidden copies of every one of those forms (with
 counts the size of a large parish's where the real ones are not known
 yet), so neither the box nor its row of boxes grows or shrinks as the
 work moves on. Likewise a
 status sentence above the boxes that changes with the work's state (a load's
-"Current status") shares one grid cell with invisible copies
-of every wording it can take, so the boxes below it never move; and a
+"Current status", or the line above Finishing setup's boxes) shares
+one grid cell with invisible copies of every wording it can take, so the boxes below it never move; and a
 line under the boxes that appears part-way through (a load's "Records
 saved for this setup" bar) keeps its space, invisible, until it
 appears. Each row of a list whose status words change (a load's downloaded
@@ -5119,23 +5120,20 @@ items) likewise shares a cell with invisible copies of its label
 and every status wording, in the heaviest weight the row takes, so a row
 never wraps to another line part-way through. A grid cell, not a fixed line count, because each browser wraps
 the same words differently. The forms reserved are the ones the page can
-show while it still updates itself; a failed step's explanation, which
-comes with a failure notice above the boxes and stops the updates, is not
-reserved, so a running box is not drawn tall enough for a long failure.
-Because every form is reserved, each one is a short line, so the box is
-not drawn much taller than what it shows. Every row of Finishing setup's
-list of boxes has the same height, the tallest row's, so a list that wraps
-onto a second row never shows a short row under a tall one. A failed
-Finishing setup drops the equal rows, so the failure's long explanation
-makes only its own row taller; updates have stopped by then, so nothing
-moves under the reader. A failed final load's Load again
-([admin portal](../admin-portal/spec.md#a-final-load-that-fails), #2506)
-starts the updates again without moving anything: once a load has run
-again, the list keeps natural rows, the final load's box also reserves
-every failure it can show with Load again, and a line reserved above the boxes
-holds the failure notice and, while the new run works, its "running
-again" sentence in one grid cell. Every other failure is retried only by
-starting a new setup.
+show while it still updates itself. Because every form is reserved, each
+one is a short line: a longer sentence (Finishing setup's request to the
+server operator, or why its final load waits to retry) goes in the line
+above the boxes, so no box is drawn much taller than its words. Every
+row of Finishing setup's list of boxes has the same height, the tallest row's, so a list that wraps
+onto a second row never shows a short row under a tall one.
+Finishing setup's failed box says the word Failed and one short reason
+("Failed: the parish data was incomplete"), which the box reserves too, so
+a failure changes no box's size. The explanation, what to do and any action
+go in one panel below the boxes, as wide as they are, which the
+[admin portal](../admin-portal/spec.md#a-failed-step) describes
+([#3420](https://github.com/epiphany40223/parishkit/issues/3420)).
+Rejected: widening the failed box, since the boxes' equal widths are what
+make progress readable, and the text would still be too long for a box.
 Other lists of boxes keep natural row heights: some (Load ParishSoft data)
 clear a failed box in place with Try again, and switching from natural to
 equal rows then would move the controls below.
