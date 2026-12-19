@@ -1,4 +1,4 @@
-"""The fake cosign: what ``FakeHost.run`` answers a cosign call with.
+"""The fake cosign: what ``SyncHost.run`` answers a cosign call with.
 
 The host-tooling spec's Testing (The host boundary). It models the three
 checks the installer makes of a release's image, the release workflow's
@@ -7,7 +7,7 @@ fails the test. ``signed`` holds what each image is signed and attested
 with, as ``(kind, identity, issuer)``: ``SIGNATURE``, or an attestation's
 type. Each call, in this order:
 
-- the bytes it runs (``FakeHost.executed``: the held descriptor's file)
+- the bytes it runs (``SyncHost.executed``: the held descriptor's file)
   must be ``binary``, the fakes' cosign, or it ends with 126, as a
   swapped program would fail;
 - the next of ``scripted``, a test's ``Outcome``, takes the call if any
@@ -34,7 +34,7 @@ the structural rules.
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from .fakepodman import Outcome, ended
+from .fakeprogram import Outcome, ended
 
 # The fakes' cosign: the bytes a run plants, downloads and pins.
 BINARY = b"\x7fELF the fakes' cosign v3.1.6"

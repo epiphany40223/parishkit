@@ -51,7 +51,8 @@ LOGIC = frozenset(
         "test_installer_packages.py "
         "test_installer_preflight.py test_installer_release.py "
         "test_installer_state.py test_installer_sweep.py test_locks.py test_oneoff.py "
-        "test_output.py test_runtime.py test_state.py test_supervise.py"
+        "test_output.py test_runtime.py test_setup_codes.py test_state.py "
+        "test_supervise.py test_synchost.py test_tools.py"
     )
 )
 STRUCTURAL = frozenset(
@@ -62,7 +63,8 @@ STRUCTURAL = frozenset(
 HELPERS = frozenset(
     words(
         "__init__.py conftest.py fakeapt.py fakecosign.py fakecurl.py "
-        "fakefs.py fakegetent.py fakehost.py fakepodman.py fakesystemctl.py "
+        "fakefs.py fakegetent.py fakehost.py fakepodman.py fakeprogram.py "
+        "fakesystemctl.py synchost.py "
         "guard.py guard_examples.py guard_stack_examples.py nested.py "
         "neutral.py structure.py tiers.py"
     )

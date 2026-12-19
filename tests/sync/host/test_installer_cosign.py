@@ -27,8 +27,8 @@ from parishkit.sync.host import paths, preflight, release, state
 
 from .fakecurl import Download, scripted
 from .fakefs import PowerCut
-from .fakehost import FakeHost
 from .fakepodman import Outcome
+from .synchost import SyncHost
 from .test_installer import (
     COSIGN_URL,
     FAKE_COSIGN,
@@ -473,7 +473,7 @@ def cosigned(host, stop=None):
 
 def bare():
     """A fake host with cosign's directory and its download, no cosign."""
-    host = FakeHost()
+    host = SyncHost()
     host.plant_dir(LIB)
     host.curl.defaults[COSIGN_URL] = scripted(body=FAKE_COSIGN)
     return host

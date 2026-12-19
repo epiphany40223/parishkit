@@ -75,7 +75,7 @@ HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
 HARNESS_MODULES = (
     *("fakeapt", "fakecosign", "fakecurl", "fakefs", "fakegetent", "fakehost"),
-    *("fakepodman", "fakesystemctl"),
+    *("fakepodman", "fakeprogram", "fakesystemctl", "synchost"),
 )
 
 # Standard modules of pure computation: names from them are not
@@ -306,30 +306,38 @@ ALLOWED = {
     "harness.fakehost": set(
         words(
             "relative1:fakefs.Clock relative1:fakefs.FakeFilesystem "
-            "relative1:fakefs.Tokens relative1:fakepodman.Container "
-            "relative1:fakeapt.FakeApt "
+            "relative1:fakefs.Tokens relative1:fakecurl.FakeCurl"
+        )
+    ),
+    # Sync's fake host: the shared one, with Sync's fake programs.
+    "harness.synchost": set(
+        words(
+            "relative1:fakehost.FakeHost relative1:fakehost.HARNESS_ONLY "
+            "relative1:fakepodman.Container relative1:fakeapt.FakeApt "
             "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
-            "relative1:fakesystemctl.FakeSystemctl relative1:fakecurl.FakeCurl "
-            "relative1:fakecosign.FakeCosign"
+            "relative1:fakesystemctl.FakeSystemctl relative1:fakecosign.FakeCosign"
         )
     ),
     # The fake programs: pure logic over their own state.
-    "harness.fakepodman": set(),
+    "harness.fakeprogram": set(),
+    "harness.fakepodman": set(
+        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
+    ),
     "harness.fakecurl": set(
-        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
     ),
     "harness.fakegetent": set(
-        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
     ),
     "harness.fakesystemctl": set(
-        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
     ),
     "harness.fakeapt": set(
-        words("relative1:fakepodman.Outcome relative1:fakepodman.ended")
+        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
     ),
     "harness.fakecosign": set(
         words(
-            "relative1:fakepodman.Outcome relative1:fakepodman.ended "
+            "relative1:fakeprogram.Outcome relative1:fakeprogram.ended "
             "pathlib.PurePosixPath"
         )
     ),

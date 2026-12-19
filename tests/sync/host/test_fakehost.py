@@ -1,13 +1,15 @@
-"""The fake host against the real one's interface (tier L).
+"""The shared fake host against the real one's interface (tier L).
 
 The host-tooling spec's Testing (The host boundary): the flows get a
 ``Host`` on the machine and a ``FakeHost`` in tests, so the fake must
 answer everything the real one does, deterministically. Constructing the
 real ``Host`` touches nothing; its clocks, token and user ID are read
-here only to check their forms.
+here only to check their forms. Both are given a product's check of
+every call; here, one that refuses nothing (``fakehost.unchecked``). A
+product's own fake host, with its check and fake programs, is tested
+with the product's tests.
 """
 
-import dataclasses
 import errno
 import os
 import signal
@@ -27,12 +29,11 @@ from parishkit.hosttools.supervise import (
     Unanswered,
 )
 from parishkit.hosttools.supervise import question as supervise_question
-from parishkit.sync.host import oneoff, paths, release
 
-from . import fakecosign, structure
 from .fakefs import FakeFilesystem, token
-from .fakehost import EPOCH, HARNESS_ONLY, FakeHost
-from .fakepodman import Container, Outcome, ended
+from .fakehost import EPOCH, HARNESS_ONLY, FakeHost, unchecked
+from .fakeprogram import Outcome, ended
+from .neutral import EXAMPLE
 from .test_supervise import START, Fake, Keyboard
 
 
@@ -51,21 +52,21 @@ def test_the_fake_host_has_nothing_the_real_one_lacks_but_the_harnesss():
     # A flow that called a harness name (host.read for the store's read)
     # would pass every tier L test and fail on the machine: each such name
     # is listed, so a new one is a decision, and the real host has none.
-    assert public(FakeHost()) - HARNESS_ONLY <= public(Host)
-    assert not HARNESS_ONLY & public(Host)
+    assert public(FakeHost()) - HARNESS_ONLY <= public(Host(unchecked))
+    assert not HARNESS_ONLY & public(Host(unchecked))
     assert public(FakeHost()) >= HARNESS_ONLY
 
 
 def test_both_hosts_are_filesystems_durable_works_over():
     assert issubclass(Host, Disk) and issubclass(Disk, durable.Filesystem)
     assert issubclass(FakeHost, FakeFilesystem)
-    for host in (Host(oneoff.check), FakeHost()):
+    for host in (Host(unchecked), FakeHost()):
         store = host.durable()
         assert store.fs is host
 
 
 def test_the_real_hosts_answers_have_the_forms_the_flows_expect():
-    host = Host(oneoff.check)
+    host = Host(unchecked)
     first, second = host.clock(), host.clock()
     assert second >= first
     assert host.now() > EPOCH
@@ -101,50 +102,41 @@ def test_a_fake_host_reboots_into_fake_hosts():
     assert {r.euid() for r in rebooted} == {7}
 
 
-def test_podmans_images_and_containers_outlast_a_reboot_none_running():
-    # As in /var/lib/containers: a pulled image stays, and so does a
-    # one-off a killed host command left (its --rm never ran), Exited.
-    host = FakeHost()
+class Refused(Exception):
+    """What the example check below raises."""
+
+
+def refuse_other(call):
+    """A product's check, for the example: it refuses any program but
+    curl, as the real host's check refuses before anything starts."""
+    if call.argv[0] != "/usr/bin/curl":
+        raise Refused(call.argv[0])
+
+
+def test_the_products_check_comes_before_a_call_is_noted_and_survives_a_reboot():
+    # The real host is given the product's check of every call and runs
+    # it first; so does the fake, so a refused call is never noted (nor
+    # given to a fake program), and a rebooted fake keeps the check.
+    host = FakeHost(call_check=refuse_other)
     host.plant_dir("/srv")
-    image = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "c" * 64
-    left = "parishkit-sync-run-77-00000000000000ff"
-    host.podman.images.add(image)
-    host.podman.volumes.add("parishkit-sync-data")
-    host.podman.containers[left] = Container(image)
-    rebooted = host.reboots()
-    assert rebooted
-    for after in rebooted:
-        assert after.podman.images == {image}
-        assert after.podman.volumes == {"parishkit-sync-data"}
-        assert after.podman.containers == {left: Container(image, running=False)}
-        # Copies: the host before the reboot is as it was, and each
-        # rebooted host's Podman is its own.
-        assert after.podman.containers is not host.podman.containers
-        assert after.programs[str(paths.PODMAN)] is after.podman
-    assert host.podman.containers[left].running
+    with pytest.raises(Refused):
+        host.run(Call("x", ("/usr/bin/other",), 5, 1))
+    assert host.calls == []
+    assert FakeHost().call_check is unchecked
+    for rebooted in host.reboots():
+        assert rebooted.call_check is refuse_other
+        with pytest.raises(Refused):
+            rebooted.run(Call("x", ("/usr/bin/other",), 5, 1))
+        assert rebooted.calls == []
 
 
-def test_dpkgs_packages_outlast_a_reboot():
+def test_a_call_of_a_program_with_no_fake_fails_the_test():
+    # Curl's is the shared fake's one program; a product's fake host adds
+    # its own, and anything else is reached by no tier L test.
     host = FakeHost()
-    host.plant_dir("/srv")
-    host.apt.installed["curl"] = "half-configured"
-    for after in host.reboots():
-        assert after.apt.installed == host.apt.installed
-        assert after.apt.installed is not host.apt.installed
-        assert after.programs[str(paths.APT_GET)] is after.apt
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ("/usr/bin/apt-get", "update"),
-        ("/usr/bin/apt-get", "-o", "DPkg::Lock::Timeout=600", "upgrade"),
-        ("/usr/bin/dpkg-query", "-W", "curl"),
-    ],
-)
-def test_the_fake_apt_fails_what_it_does_not_model(argv):
-    with pytest.raises(AssertionError, match="the fake apt does not model"):
-        FakeHost().run(Call("x", argv, 5, 1))
+    assert set(host.programs) == {"/usr/bin/curl"}
+    with pytest.raises(AssertionError, match="has no fake"):
+        host.run(Call("x", ("/usr/bin/other",), 5, 1))
 
 
 def test_a_call_through_a_held_descriptor_runs_what_it_was_opened_on():
@@ -153,7 +145,9 @@ def test_a_call_through_a_held_descriptor_runs_what_it_was_opened_on():
     # other. Opened by its path or through a walk's descriptors alike,
     # its directory opened or made.
     host = FakeHost()
-    cosign = paths.COSIGN
+    # The one program a call may run through a held descriptor: a
+    # product's pinned cosign (``Layout.held_programs``).
+    cosign = EXAMPLE.cosign
     host.plant_dir(cosign.parent.parent)
     walked = host.fs_open_dir(None, "/")
     for name in cosign.parts[1:-2]:
@@ -201,181 +195,6 @@ def test_a_call_through_a_held_descriptor_runs_what_it_was_opened_on():
         other_host.run(Call("x", (str(cosign),), 5, 1, program_fd=at))
 
 
-# The fake cosign: the release workflow's three checks, and nothing else.
-
-IMAGE = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "a" * 64
-WHO = release.identity("1.2.3")
-
-
-# cosign's HOME as the installer makes it: (kind, mode, uid, gid).
-HOME = ("dir", 0o700, 0, 0)
-
-
-def cosigned(home=HOME, **settings):
-    """A fake host with the fakes' cosign, its HOME planted as ``home``
-    says (None: not at all; the working directory is there, root's
-    0700, either way), and the three checks of ``IMAGE`` through
-    cosign's descriptor, each with ``settings``."""
-    host = FakeHost()
-    host.plant(paths.COSIGN, fakecosign.BINARY, mode=0o755)
-    host.plant_dir(paths.WORK_DIR, mode=0o700)
-    if home is not None:
-        kind, mode, uid, gid = home
-        plant = host.plant_dir if kind == "dir" else host.plant
-        plant(paths.COSIGN_HOME, mode=mode, uid=uid, gid=gid)
-    fd = host.durable().open_read(paths.COSIGN)
-    calls = release.verify_calls(IMAGE, WHO, fd)
-    return host, [dataclasses.replace(call, **settings) for call in calls]
-
-
-def test_the_fake_cosign_answers_each_check_signed_or_not_and_keeps_a_cache():
-    host, calls = cosigned()
-    issuer = release.OIDC_ISSUER
-    host.cosign.signed[IMAGE] = {
-        (fakecosign.SIGNATURE, WHO, issuer),
-        (release.PROVENANCE, WHO, issuer),
-        (release.SBOM, release.identity("1.2.4"), issuer),
-    }
-    results = [host.run(call) for call in calls]
-    assert [result.ended.status for result in results] == [0, 0, 1]
-    said = f"\nVerification for {IMAGE} --\nThe following checks were performed"
-    assert results[0].output.startswith(said.encode())
-    assert results[2].output.startswith(b"Error: no matching attestations: ")
-    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, "https://other")}
-    assert host.run(calls[0]).output.startswith(b"Error: no matching signatures: ")
-    assert host.cosign.calls == [call.argv for call in calls] + [calls[0].argv]
-    # Sigstore's trust root, under HOME, as cosign keeps it: its own
-    # directories root's 0755, its file root's 0644.
-    cache = paths.COSIGN_HOME.joinpath(*fakecosign.CACHE)
-    assert host.read(cache) == b'{"signed": {}}\n'
-    assert host.stat(cache) == ("file", 0o644, 0, 0)
-    for directory in (cache.parent, cache.parent.parent, cache.parents[2]):
-        assert host.stat(directory) == ("dir", 0o755, 0, 0)
-    host.cosign.scripted.append(Outcome(timed_out=True))
-    assert host.run(calls[1]).ended.timed_out
-
-
-@pytest.mark.parametrize(
-    "argv",
-    [
-        ("verify", IMAGE),
-        ("verify", "--certificate-oidc-issuer", release.OIDC_ISSUER)
-        + ("--certificate-identity", WHO, IMAGE),
-        ("verify", "--timeout", "1m", "--certificate-identity", WHO)
-        + ("--certificate-oidc-issuer", release.OIDC_ISSUER, IMAGE),
-        ("verify", "--certificate-identity", WHO)
-        + ("--certificate-oidc-issuer-regexp", ".*", IMAGE),
-        ("verify-attestation", "--type", "spdxjson", "--certificate-identity", WHO)
-        + ("--certificate-oidc-issuer", release.OIDC_ISSUER, IMAGE),
-        ("sign", "--yes", IMAGE),
-    ],
-)
-def test_the_fake_cosign_fails_what_it_does_not_model(argv):
-    host, (call, *_) = cosigned()
-    with pytest.raises(AssertionError, match="the fake cosign does not model"):
-        host.run(dataclasses.replace(call, argv=(str(paths.COSIGN), *argv)))
-
-
-@pytest.mark.parametrize(
-    "home",
-    [None, ("dir", 0o755, 0, 0), ("dir", 0o700, 10001, 0), ("file", 0o700, 0, 0)],
-)
-def test_the_fake_cosign_needs_a_home_of_roots_alone(home):
-    host, (call, *_) = cosigned(home)
-    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
-    for env in (call.env, ()):
-        result = host.run(dataclasses.replace(call, env=env))
-        assert result.ended.status == 1 and b"$HOME" in result.output
-    assert host.names(paths.WORK_DIR) == ([] if home is None else ["home"])
-
-
-def test_the_fake_cosign_is_stopped_for_its_output_unless_quiet():
-    host, (call, *_) = cosigned(quiet=False)
-    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
-    assert host.run(call).ended.overflowed
-
-
-def test_the_fake_cosign_runs_only_as_the_fakes_cosign_it_was_opened_as():
-    host, (call, *_) = cosigned()
-    host.cosign.signed[IMAGE] = {(fakecosign.SIGNATURE, WHO, release.OIDC_ISSUER)}
-    host.place(paths.COSIGN, b"\x7fELF another", mode=0o755, fresh=True)
-    # Through the descriptor, the file checked; by its name, the other.
-    assert host.run(call).ended.status == 0
-    by_name = host.run(dataclasses.replace(call, program_fd=None))
-    assert by_name.ended.status == 126 and b"cannot execute" in by_name.output
-
-
-def call(host, program, *arguments):
-    """Run ``program`` with ``arguments`` on the fake host; return its
-    status and output."""
-    result = host.run(Call("x", (str(program), *arguments), 5, 1))
-    return result.ended.status, result.output
-
-
-def test_the_fake_getent_answers_by_name_or_number_and_2_for_no_entry():
-    host = FakeHost()
-    assert host.machine() == host.architecture == "x86_64"
-    host.getent.accounts["parishkit-sync"] = (10001, 10002)
-    host.getent.groups["staff"] = 50
-    entry = (0, b"parishkit-sync:x:10001:10002:::\n")
-    assert call(host, paths.GETENT, "passwd", "10001") == entry
-    assert call(host, paths.GETENT, "passwd", "parishkit-sync") == entry
-    assert call(host, paths.GETENT, "group", "50") == (0, b"staff:x:50:\n")
-    assert call(host, paths.GETENT, "group", "staff") == (0, b"staff:x:50:\n")
-    # A key of digits is a number only, as glibc's getent reads it.
-    host.getent.accounts["777"] = (5, 5)
-    assert call(host, paths.GETENT, "passwd", "5")[0] == 0
-    for database, key in (("passwd", "777"), ("passwd", "staff"), ("group", "9")):
-        assert call(host, paths.GETENT, database, key) == (2, b"")
-    listed = b"parishkit-sync:x:10001:10002:::\n777:x:5:5:::\n"
-    assert call(host, paths.GETENT, "passwd") == (0, listed)
-    assert call(host, paths.GETENT, "group") == (0, b"staff:x:50:\n")
-    # A name's addresses, three lines each as glibc writes them, the
-    # name on the first; 2 for a name it has none for.
-    host.getent.names = {"a.example.org": ["2001:db8::7", "203.0.113.7"]}
-    assert call(host, paths.GETENT, "ahosts", "a.example.org") == (
-        0,
-        b"2001:db8::7     STREAM a.example.org\n2001:db8::7     DGRAM  \n"
-        b"2001:db8::7     RAW    \n203.0.113.7     STREAM \n"
-        b"203.0.113.7     DGRAM  \n203.0.113.7     RAW    \n",
-    )
-    assert call(host, paths.GETENT, "ahosts", "b.example.org") == (2, b"")
-    for unmodelled in (("ahosts",), ("hosts", "a.example.org"), ("passwd", "a", "b")):
-        with pytest.raises(AssertionError, match="does not model"):
-            call(host, paths.GETENT, *unmodelled)
-
-
-def test_the_fake_systemctl_lists_jobs_one_a_line_and_nothing_for_none():
-    host = FakeHost()
-    listing = ("list-jobs", "--no-legend", "--no-pager")
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, b"")
-    asked = []
-    host.systemctl.during = asked.append
-    host.systemctl.jobs = [
-        (12, "a.service", "start", "running"),
-        (7, "b.timer", "stop", "waiting"),
-    ]
-    listed = b"    12 a.service start running\n     7 b.timer stop waiting\n"
-    host.systemctl.finish_after = 2
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, listed)
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, listed)
-    assert asked == host.calls[1:]
-    assert call(host, paths.SYSTEMCTL, *listing) == (0, b"")
-    # is-active --quiet: by its status alone, 3 for any unit not active.
-    host.systemctl.active = {"a.service"}
-    assert call(host, paths.SYSTEMCTL, "is-active", "--quiet", "a.service") == (0, b"")
-    assert call(host, paths.SYSTEMCTL, "is-active", "--quiet", "b.service") == (3, b"")
-    for unmodelled in (
-        ("list-jobs",),
-        ("list-jobs", "--no-legend"),
-        ("is-active", "x"),
-        ("is-active", "--quiet"),
-        ("is-active", "--quiet", "a.service", "b.service"),
-    ):
-        with pytest.raises(AssertionError, match="does not model"):
-            call(host, paths.SYSTEMCTL, *unmodelled)
-
-
 def test_the_real_host_names_the_kernels_own_files_and_never_blocks_on_its_terminal():
     # Standard input's terminal is opened again by the kernel's name for
     # it, to write the question and read the answer, never blocking,
@@ -394,7 +213,7 @@ def test_an_interrupted_run_asks_nothing_and_ends_interrupted_not_for_its_termin
     supervisor.prepare()
     supervisor.interrupts.handle(signal.SIGTERM)
     with pytest.raises(Interrupted):
-        Host(oneoff.check, supervisor).answer("it", "go on? ")
+        Host(unchecked, supervisor).answer("it", "go on? ")
 
 
 class HostOs:
@@ -437,7 +256,7 @@ def answered(monkeypatch, typed=(), writes=(), newline=None, **settings):
     monkeypatch.setattr(real, "os", HostOs(write=write, close=close))
     recorded = []
     try:
-        got = Host(oneoff.check, supervisor).answer(
+        got = Host(unchecked, supervisor).answer(
             "the confirmation", "go on? ", 5, recorded.append
         )
     except (BadAnswer, Unanswered, Interrupted, NoTerminal) as refusal:
@@ -531,7 +350,7 @@ def test_a_question_never_shown_leaves_no_line_to_end(monkeypatch):
     monkeypatch.setattr(real, "terminal_input", lambda what: 7)
     monkeypatch.setattr(real, "os", seen)
     with pytest.raises(NoTerminal, match="run it in the foreground"):
-        Host(oneoff.check, supervisor).answer("the confirmation", "go on? ")
+        Host(unchecked, supervisor).answer("the confirmation", "go on? ")
     assert written == []
 
 
@@ -589,7 +408,7 @@ def test_one_show_is_one_write_taken_not_taken_cut_short_or_refused(
     "text", ["", "go\non? ", "go on?\x1b[2J", "\x7f", "é" * 513, "y" * 1025]
 )
 def test_a_question_is_one_printable_line_of_at_most_1024_bytes(text):
-    for host in (Host(oneoff.check, Supervisor(Fake(), None, held=())), FakeHost()):
+    for host in (Host(unchecked, Supervisor(Fake(), None, held=())), FakeHost()):
         host.answers = ["yes"]
         with pytest.raises(ValueError, match="^it: a question is one printable line"):
             host.answer("it", text)
@@ -650,13 +469,6 @@ def test_the_wall_clock_does_not_go_back_across_a_reboot():
     host.plant_dir("/srv")
     host.wall.now += 3600
     assert {r.now() for r in host.reboots()} == {host.now()}
-
-
-def test_the_fake_hosts_harness_is_held_to_the_structural_rules():
-    # Its modules are among those the structural tests read, under rules of
-    # their own: none may hold a host path, write or reach the machine.
-    assert {"harness.fakefs", "harness.fakehost"} <= set(structure.modules())
-    assert structure.dotted("harness.fakehost") == FakeHost.__module__
 
 
 def under_srv(number=None):

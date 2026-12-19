@@ -13,7 +13,6 @@ from pathlib import Path
 import pytest
 
 from parishkit.hosttools import build, runtime
-from parishkit.sync.host import tools
 
 # The source tree: build is in src/parishkit/hosttools.
 SOURCE = Path(build.__file__).resolve().parents[2]
@@ -224,50 +223,6 @@ def test_a_release_of_nine_digits_a_part_may_be_built():
     build.check(TOOL, "999999999.999999999.999999999")
 
 
-def imported(module):
-    """The modules of ``parishkit`` that ``module`` (a full name) imports,
-    as full names, read from its source: relative imports (``from . import
-    X``, ``from .X import Y``) and absolute ones (``from parishkit.hosttools
-    import X``, ``import parishkit.hosttools.X``). A name that is not a
-    module (``from .X import Y``'s ``Y``) is left out."""
-    path = SOURCE / (module.replace(".", "/") + ".py")
-    package = module.rsplit(".", 1)[0]
-    found = set()
-    for node in ast.walk(ast.parse(path.read_text())):
-        if isinstance(node, ast.Import):
-            bases = [alias.name for alias in node.names]
-            names = []
-        elif isinstance(node, ast.ImportFrom):
-            if node.level:
-                parts = package.split(".")
-                anchor = parts[: len(parts) - node.level + 1]
-                base = ".".join([*anchor, *([node.module] if node.module else [])])
-            else:
-                base = node.module
-            bases = [base]
-            names = [f"{base}.{alias.name}" for alias in node.names]
-        else:
-            continue
-        for name in [*bases, *names]:
-            file = SOURCE / (name.replace(".", "/") + ".py")
-            if name.startswith("parishkit.") and file.is_file():
-                found.add(name)
-    return found
-
-
-@pytest.mark.parametrize("tool", tools.TOOLS.values(), ids=lambda tool: tool.name)
-def test_every_tool_carries_every_module_its_entry_imports(tool):
-    # runtime imports the tool's modules up front: one its entry needs but
-    # the zipapp lacks would only fail on a host.
-    needed, queue = set(), [tool.entry]
-    while queue:
-        module = queue.pop()
-        if module not in needed:
-            needed.add(module)
-            queue.extend(imported(module))
-    assert needed <= set(tool.modules)
-
-
 def test_only_the_test_stamped_build_carries_test_modules():
     # The modules arrive in later pull requests; the check comes first.
     tool = build.Tool("t", made("testmode", "output").modules, OUTPUT, published=False)
@@ -296,14 +251,6 @@ def test_main_builds_only_the_tools_it_is_given(tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "x").exists()
 
 
-def test_syncs_tools_build_as_the_shared_build_does(tmp_path, monkeypatch):
-    monkeypatch.setenv("SOURCE_DATE_EPOCH", str(EPOCH))
-    out = tmp_path / "parishkit-sync"
-    assert tools.main(["parishkit-sync", "--release", "1.2.3", "--out", str(out)]) == 0
-    expected = build.zipapp(tools.TOOLS["parishkit-sync"], "1.2.3", SOURCE, EPOCH)
-    assert out.read_bytes() == expected
-
-
 @pytest.mark.parametrize(
     "epoch", [None, "", "1.5", "-1", "\u00b2", "\u0661", "99999999999", "0"]
 )
@@ -320,19 +267,10 @@ def test_main_needs_the_source_date_in_ascii_digits(
         )
     said = capsys.readouterr().err
     assert "SOURCE_DATE_EPOCH" in said
-    # The time the image's build stage gives (deploy/sync/Dockerfile), not
-    # the commit's: the message and the build agree.
+    # The time a product's image build stage gives (each product's tests
+    # hold its Dockerfile to it), not the commit's.
     assert "(the image builds with 315532800)" in said and "commit" not in said
     assert not (tmp_path / "x").exists()
-
-
-def test_the_images_build_uses_the_fixed_epoch_the_message_names():
-    # deploy/sync/Dockerfile builds the host command with ZIP_EPOCH, the
-    # time main's message names; a change to either must change both.
-    dockerfile = (SOURCE.parent / "deploy" / "sync" / "Dockerfile").read_text()
-    assert "python -m parishkit.sync.host.tools parishkit-sync " in dockerfile
-    assert f"SOURCE_DATE_EPOCH={build.ZIP_EPOCH} " in dockerfile
-    assert dockerfile.count("SOURCE_DATE_EPOCH=") == 1
 
 
 def test_main_refuses_a_bad_release_as_a_usage_error(tmp_path, monkeypatch, capsys):

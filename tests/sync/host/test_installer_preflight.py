@@ -26,8 +26,8 @@ from parishkit.sync.host import paths, preflight
 from parishkit.sync.host.release import url
 
 from .fakecurl import scripted
-from .fakehost import FakeHost
 from .fakepodman import Outcome
+from .synchost import SyncHost
 from .test_installer import (
     COSIGN_URL,
     FAKE_COSIGN,
@@ -284,7 +284,7 @@ def first_install():
     """A fake Ubuntu host with nothing of Sync's: none of the installer's
     own directories but what the system ships (/etc, /usr/local and its
     lib, /var/lib)."""
-    host = FakeHost()
+    host = SyncHost()
     ubuntu(host)
     for directory in ("/run", "/var/lib", "/usr/local/lib", "/etc"):
         host.plant_dir(directory)

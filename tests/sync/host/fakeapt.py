@@ -1,4 +1,4 @@
-"""The fake apt: what ``FakeHost.run`` answers apt-get and dpkg-query with.
+"""The fake apt: what ``SyncHost.run`` answers apt-get and dpkg-query with.
 
 The host-tooling spec's Testing (The host boundary). It keeps dpkg's
 packages, each name with dpkg's word for its status (a name not there
@@ -27,7 +27,7 @@ from dataclasses import dataclass, field
 
 from parishkit.sync.host import packages, paths
 
-from .fakepodman import Outcome, ended
+from .fakeprogram import Outcome, ended
 
 # apt's line for a lock another process holds (apt 2.7's words), and
 # for one whose open failed.

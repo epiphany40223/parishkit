@@ -36,8 +36,9 @@ from parishkit.sync.host import command as tool
 from parishkit.sync.host import oneoff, paths, release, state, tools
 
 from .fakefs import Tokens
-from .fakehost import PID, FakeHost
+from .fakehost import PID
 from .fakepodman import Container, Outcome
+from .synchost import SyncHost
 from .test_locks import HolderFake
 from .test_locks import holding as holding_on
 from .test_supervise import ME, Fake, Process
@@ -67,7 +68,7 @@ def installed(log_dir=True):
     Ubuntu has it (root:syslog 0775) with the log's directory (root's
     alone) unless ``log_dir`` is false, /run for the locks and the image
     pulled."""
-    host = FakeHost()
+    host = SyncHost()
     for directory in ("/run", "/var/lib/parishkit-sync"):
         host.plant_dir(directory)
     host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
@@ -916,7 +917,7 @@ def test_a_run_is_given_syncs_layout_and_without_one_is_refused():
     # The shared run reads no path of Sync's: the host command gives it
     # Sync's layout, and a run given none, or something else, is refused
     # before it touches anything (#3469).
-    host = FakeHost()
+    host = SyncHost()
     supervisor = Supervisor(Fake(), None, held=())
     job = tool.Job(host, supervisor, ("launcher",))
     assert job.layout is paths.LAYOUT

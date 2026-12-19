@@ -12,8 +12,9 @@ hold that, with failing examples:
   are the named exceptions, each by exact name: its failing examples,
   which start and signal on purpose under the guard, and the names its
   tests and the structural tests' examples quote;
-- ``FakeHost.run`` answers only with a fake program, and a program with
-  no fake fails the test (``test_fakehost.py``), so the fake Podman is
+- ``FakeHost.run`` (Sync's ``SyncHost``'s too) answers only with a
+  fake program, and a program with no fake fails the test
+  (``test_fakehost.py``), so the fake Podman is
   the only Podman a tier L test reaches;
 - the guard, armed for every tier L and S test, refuses any start or
   signal that still gets through (``test_guard.py``).

@@ -8,9 +8,6 @@ import sys
 import pytest
 
 from parishkit.hosttools import output
-from parishkit.sync.host import oneoff
-from parishkit.sync.setup import tokens
-from parishkit.sync.setup.models import SETUP
 
 from .neutral import EXAMPLE
 
@@ -18,6 +15,10 @@ NOON = 1_796_385_600  # 2026-12-04T12:00:00Z
 # The log as messages name it, as a product's layout gives it: one that
 # is not Sync's (``neutral``), whose tools' words are their own.
 LOG_NAME = EXAMPLE.log_name
+# A setup code's random bytes, as a product's codes have them: 32, which
+# ``output.SETUP_CODE``'s shape matches. Each product's own tests tie the
+# codes it issues to that shape.
+TOKEN_BYTES = 32
 
 
 def test_untrusted_values_are_shown_plain():
@@ -48,15 +49,8 @@ def test_a_backups_stamp_is_utc_to_the_second_with_no_colon():
     assert output.stamp(NOON + 0.9) == "20261204T120000Z"
 
 
-@pytest.mark.django_db
-def test_a_real_setup_code_has_the_scrubbed_shape():
-    # Ties SETUP_CODE to the codes Sync really issues.
-    code = tokens.issue(SETUP)
-    assert output.SETUP_CODE.fullmatch(code)
-
-
 def test_anything_shaped_like_a_setup_code_is_scrubbed():
-    code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
+    code = secrets.token_urlsafe(TOKEN_BYTES)
     scrub = output.Scrubber()
     text = f"enter this one-time setup code:\n\n    {code}\n\nIt works once."
     assert code not in scrub(text)
@@ -64,33 +58,6 @@ def test_anything_shaped_like_a_setup_code_is_scrubbed():
     # Longer and shorter runs of the same alphabet are not codes.
     assert scrub("a" * 44) == "a" * 44
     assert scrub("a" * 42) == "a" * 42
-
-
-@pytest.mark.parametrize("pid", ["999999", "1000000", "4194304", "10000000"])
-def test_a_one_offs_name_is_never_taken_for_a_setup_code(pid):
-    # With a seven-digit process ID (Linux's largest is 4194304) the name
-    # is 43 characters of the codes' alphabet; it must be named whole.
-    name = f"parishkit-sync-run-{pid}-00000000000000aa"
-    assert oneoff.is_name(name) and (len(name) == 43) == (len(pid) == 7)
-    assert output.shown(name) == name
-    said = f"Remove it: sudo podman rm --force {name}"
-    assert output.Scrubber()(said) == said
-    assert oneoff.NAME.pattern == output.ONE_OFF
-
-
-@pytest.mark.parametrize(
-    "code",
-    [
-        "parishkit-sync-run-1000000-00000000000000aX",  # not hexadecimal
-        "parishkit-sync-run-0100000-00000000000000aa",  # no process ID
-        "parishkit-sync-run-10000000-0000000000000aa",  # a token too short
-        "Xarishkit-sync-run-1000000-00000000000000aa",
-    ],
-)
-def test_what_only_looks_like_a_one_offs_name_is_still_scrubbed(code):
-    assert len(code) == 43 and not oneoff.is_name(code)
-    assert output.shown(code) == output.SCRUBBED
-    assert output.Scrubber()(f"a {code}.") == f"a {output.SCRUBBED}."
 
 
 def test_a_code_it_saw_is_scrubbed_whatever_its_shape():
@@ -113,7 +80,7 @@ class Log:
 
 
 def test_a_message_reaches_the_terminal_whole_and_the_log_scrubbed():
-    code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
+    code = secrets.token_urlsafe(TOKEN_BYTES)
     terminal, log = io.StringIO(), Log()
     out = output.Output(lambda: NOON, log=log, terminal=terminal, log_name=LOG_NAME)
     out.say(f"Setup code:\n    {code}")
@@ -125,7 +92,7 @@ def test_a_message_reaches_the_terminal_whole_and_the_log_scrubbed():
 
 
 def test_a_message_recorded_reaches_the_log_alone_scrubbed():
-    code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
+    code = secrets.token_urlsafe(TOKEN_BYTES)
     terminal, log = io.StringIO(), Log()
     out = output.Output(lambda: NOON, log=log, terminal=terminal, log_name=LOG_NAME)
     out.record(f"Asked: the code {code}?")
@@ -229,7 +196,7 @@ def test_an_escaped_or_cut_value_cannot_hide_a_setup_code(monkeypatch):
     # Escaping the character before a code (a newline becomes \x0a, whose
     # last character is in the code's alphabet) or cutting through it would
     # hide it from the log's scrubbing, so shown() removes it first.
-    code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
+    code = secrets.token_urlsafe(TOKEN_BYTES)
     assert code not in output.shown("\n" + code)
     log = Log()
     out = output.Output(
@@ -242,7 +209,7 @@ def test_an_escaped_or_cut_value_cannot_hide_a_setup_code(monkeypatch):
 def test_a_cut_through_a_setup_code_cannot_leave_part_of_it():
     # Spaces are not in the code's alphabet: the code stands on its own,
     # and the cut at 200 would otherwise leave its first ten characters.
-    code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
+    code = secrets.token_urlsafe(TOKEN_BYTES)
     assert code[:10] not in output.shown(" " * 190 + code)
 
 
@@ -274,7 +241,7 @@ def test_a_reader_gone_during_an_escaped_retry_is_let_go(monkeypatch):
 
 
 def test_a_cut_value_says_how_long_the_original_was():
-    code = secrets.token_urlsafe(tokens.TOKEN_BYTES)
+    code = secrets.token_urlsafe(TOKEN_BYTES)
     assert output.shown(code + " " * 300, limit=10).endswith("(343 characters)")
 
 
