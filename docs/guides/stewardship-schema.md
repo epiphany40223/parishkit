@@ -92,13 +92,16 @@ Only those pure literal array casts were normalized; predicates, literal values,
 ordering, surrounding SQL and all other definitions had to match exactly.
 
 `test_schema_baseline_postgresql.py` now compares strict catalog fingerprints
-against a checked-in, value-free fixture. It does not normalize definitions or
-regenerate expectations during tests. Existing current-state SQL, authorization,
-concurrency and deletion-protection tests remain in the database suite. Tests
-whose sole purpose was an obsolete intermediate upgrade/downgrade were retired.
+against a checked-in, value-free fixture, and never regenerates expectations
+during tests. Existing current-state SQL, authorization, concurrency and
+deletion-protection tests remain in the database suite. Tests whose sole purpose
+was an obsolete intermediate upgrade/downgrade were retired.
 
 The inventory includes relation/function owners and full ACLs, column-level ACLs,
-live column order and sequence parameters. Separate current-model checks compile
+live column order and sequence parameters. ACLs are sorted, so the order in which
+rights were granted does not count, and a definition that PostgreSQL prints
+otherwise after a dump and reload is brought to one form
+([HT-R-044](../specs/host-tooling/spec.md#the-schema-fingerprint)). Separate current-model checks compile
 complete empty tables from Django declarations in a scratch schema that is always
 rolled back.
 They compare column types, nullability, collations, defaults, generated
@@ -115,3 +118,47 @@ When intentionally changing schema or the pinned PostgreSQL major version,
 inspect the per-object inventory with `schema_inventory.inventory(connection)`
 and review the precise differences before updating the fingerprint. An unexplained
 fingerprint failure must not be resolved by blindly recapturing the fixture.
+
+## The fingerprint of a live database
+
+`pk-stewardship schema-fingerprint` reads the schema of the database that its
+configuration names, with the same code as the tests above, and prints the
+[fingerprint file](../specs/host-tooling/spec.md#the-schema-fingerprint): a
+format number and, for each table, column, constraint, index, function,
+trigger, rule, policy and applied migration, its name and a digest of its
+definition. The digests cover owners and rights. The file holds no data and no
+secrets.
+
+It changes nothing: it reads in one read-only transaction that PostgreSQL ends
+after 120 seconds. Nothing may be changing the schema while it reads. By hand,
+run it in the running web container: PostgreSQL accepts web's login from that
+container's address only
+([logins and their sources](../specs/stewardship/operations/spec.md#logins-and-their-sources)):
+
+```sh
+docker compose ... exec -T web pk-stewardship schema-fingerprint --config WEB_CONFIG > schema-fingerprint.json
+```
+
+With `--expected FILE`, a fingerprint taken earlier or elsewhere, it compares
+instead, and prints one line for each object that is `missing` from the live
+database, `extra` in it, or `changed`, with both digests, and then
+`schema=equal` or `schema=different count=N`. `FILE` must be readable inside the
+container.
+
+| Exit status | Meaning |
+|---|---|
+| 0 | The fingerprint was printed, or the two are equal |
+| 2 | Nothing was read or compared, or the file is another product's or has another format version; the reason is on standard error |
+| 3 | The two differ |
+
+Any other status is a failure. A script that needs an equal schema must check
+for both status 0 and `schema=equal` as the last line.
+
+It also refuses (status 2) when `session_replication_role` is set to anything
+but `origin` for the server, a database or a login: that switches triggers and
+foreign keys off without changing any definition.
+
+Compare like with like: a database under one release differs from another
+release's fingerprint wherever the schema changed between them. The
+[specification](../specs/host-tooling/spec.md#stewardship) lists what the
+fingerprint leaves out.

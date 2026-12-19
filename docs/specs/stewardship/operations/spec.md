@@ -1293,8 +1293,10 @@ must end in the same catalog. The rules:
   [Versioning and releases](../../intro/spec.md#versioning-and-releases))
   in a second database, migrates it with the current tree and compares the schema inventory with a fresh install of the current
   tree built in a third database; any difference fails CI, whose database
-  shards therefore check out the full history. Downgrade remains by database
-  restore only.
+  shards therefore check out the full history. A dumped and restored install,
+  with the real logins and grants, is compared with its source in
+  `tests/stewardship/test_database_provisioning_container.py`. Downgrade
+  remains by database restore only.
 - **A login never loses a privilege by accident.** `database-grants` never
   revokes: it refuses a login holding a table or column privilege the new
   release no longer declares, and a service refuses to start while its login

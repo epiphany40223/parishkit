@@ -1074,7 +1074,9 @@ common engine (HT-R-034) to the checks.
   and refuses, naming the differences. *Proposed (the details):*
   - **Who reads.** `schema_read` runs from a one-off of the running
     release's image, so the code that made that fingerprint in CI
-    reads the live database.
+    reads the live database. The comparison runs in the same command,
+    given the fingerprint file, so one version of the code makes and
+    compares both.
   - **The refusal** names each object that differs: its kind and name,
     whether it is missing, extra or changed, and the expected and live
     digests (the first 50 in the message, with the total, and all of
@@ -1191,14 +1193,17 @@ decision, *Proposed* until the Administrator approves them.
     only: never data, credentials, or identifiers that differ between
     installs of the same release (such as PostgreSQL OIDs).
   - **`format_version`** is raised whenever the container or a
-    reader's rendering changes. A guard test holds a digest of the
-    container code and of each reader's queries, and fails when either
-    changes without `format_version` being raised in the same change.
+    reader's rendering changes. Guard tests hold the container's exact
+    bytes and, for the current version, a digest of the reader's queries
+    and of what it renders from fixed rows, and fail when either changes
+    without `format_version` being raised in the same change. Until a
+    release has published a fingerprint, version 1 may still change.
   - **What it covers:** tables and views; columns (type, nullability,
     default, collation, order); checks, keys and foreign keys; indexes,
     and whether each is valid; function bodies and settings
     (`SECURITY DEFINER`, `SET search_path` and the other clauses);
-    triggers, and whether each is enabled; row policies; sequences;
+    triggers, and whether each is enabled, with those the engine keeps
+    to enforce a foreign key; rewrite rules; row policies; sequences;
     owners and rights, column rights included; and the applied
     migrations, by name only. A kind the engine lacks (SQLite has no
     owners, rights, functions or policies) is empty.
@@ -1208,9 +1213,13 @@ decision, *Proposed* until the Administrator approves them.
     (a table's, a column's, a sequence's, a function's) is the sorted
     set of its `aclexplode` entries `(grantee, grantor, privilege,
     grantable)`, never the stored list, whose order records which
-    grantee came first; so is any other list whose order means nothing.
+    grantee came first; a policy's roles, a table's or view's options
+    and a function's settings are sorted too.
     An upgraded database and a fresh install with the same rights give
-    equal fingerprints (HT-R-045's gate).
+    equal fingerprints (HT-R-045's gate). Likewise a definition the
+    engine prints in two ways, before and after a dump and reload, is
+    rendered one way, and the reader fixes the session settings that
+    change how definitions are printed.
   - **The readers** are the products' `schema_read` hooks, the only
     code that renders a definition: PostgreSQL's catalog for Stewardship
     ([Stewardship](#stewardship)); for Sync, SQLite's column, index and
@@ -1218,12 +1227,15 @@ decision, *Proposed* until the Administrator approves them.
     checks, triggers and views, which no pragma reports (that text
     keeps each object as the Django version that made it wrote it).
     Each reader renders and hashes each object; the container and the
-    comparison are the core's.
-  - **The comparison:** two fingerprints are equal when their
-    `format_version`, `engine` and `objects` are; the engine's version
-    is recorded for diagnosis only, as each release pins its database
-    image. A different `format_version` or `engine` cannot be compared
-    and counts as a difference, named as such.
+    comparison are the core's (`parishkit.schema_fingerprint`).
+  - **The comparison:** two fingerprints are equal when their `objects`
+    are; the release and the engine's version are recorded for diagnosis
+    only, as each release pins its database image. A file of another
+    `format_version`, `product` or `engine` cannot be compared: the
+    comparison refuses it, with the reason, and never reports "equal".
+    The report gives each object that is missing, extra or changed a
+    line of its own, with both digests: migrations first, then
+    relations, columns and the rest, each kind by name.
   - *Test:* a reader gives byte-identical fingerprints for two fresh
     installs of one release; changing one column default, function
     setting, grant, trigger state or index changes that object's digest
@@ -1457,11 +1469,12 @@ notices.
   in System logs; Sync: its logs), a Home line (last check, last update,
   installed version) and its alerts, CRITICAL when a failure leaves the
   site down. The updater holds no database login, so it logs even with
-  the database down (*Proposed:* `schema_read`'s one-off uses the
-  product's read-only login, Stewardship's inspect login, for one
-  connection); entries reach the portal when its worker runs, and a
-  notice for a site left down goes from the host (HT-R-026). Before
-  P-12 (no status file), Home says automatic updates are not set up.
+  the database down (*Proposed:* `schema_read`'s one-off uses one of the
+  product's own logins for one read-only transaction,
+  [Stewardship's](#stewardship) the migration login); entries reach the
+  portal when its worker runs, and a notice for a site left down goes
+  from the host (HT-R-026). Before P-12 (no status file), Home says
+  automatic updates are not set up.
 - **The install log** keeps the same JSON-line form, at the path above.
 
 ## Product modules
@@ -1548,27 +1561,54 @@ from the timer or by hand with `update --now`
   test and the upgrade-parity test of the [post-launch schema
   policy](../stewardship/operations/spec.md#post-launch-schema-policy)
   keep using it, so CI, those tests and the host read a schema with one
-  piece of code. The hook's wrapper, not `inventory()`, adds the applied
-  migrations (`django_migrations`, by name), so `schema-baseline.json`
-  (a count and a digest per kind, those tests' fixture, not the release
-  fingerprint) does not change with every migration.
-  - **Rights in a canonical order** (HT-R-044). Today `inventory()`
-    renders rights as the stored lists (`relacl::text`, `attacl::text`,
-    `proacl::text`), whose order differs between an upgraded site and
-    a fresh install. Slice 1 changes those three columns to the sorted
-    `aclexplode` set, so the `relations`, `columns` and `functions`
-    digests of `schema-baseline.json` change once, in that PR,
-    re-captured as the
-    [schema guide](../../guides/stewardship-schema.md#equivalence-and-regression-evidence)
-    says, the rights themselves unchanged.
-  - **What it leaves out:** what the inventory does not read today:
-    types, extensions, comments and objects outside
-    `public.stewardship_*` (as the upgrade-parity test lists), the
-    `public` schema's owner and rights, database-level and default
-    privileges (`pg_default_acl`), and the roles' attributes and
-    memberships. The upgrade check already covers much of that: the
-    logins' attributes, memberships and isolation, excess grants,
-    `CREATE` rights, the writer guard and stray operators.
+  piece of code. The hook is `pk-stewardship schema-fingerprint`
+  ([how to run it](../../guides/stewardship-schema.md#the-fingerprint-of-a-live-database)).
+  The hook's wrapper, not `inventory()`, adds the applied migrations
+  (`django_migrations`, by name), so `schema-baseline.json` (a count and
+  a digest per kind, those tests' fixture, not the release fingerprint)
+  does not change with every migration.
+  - **The login.** The updater's one-offs (HT-R-042 and HT-R-043) use the
+    `migration` profile: its login is accepted from its own network,
+    whether `web` runs or not, and the command's transaction is read-only
+    ([logins and their sources](../stewardship/operations/spec.md#logins-and-their-sources)).
+    The web login works only inside the running `web` container, whose
+    fixed address is its one source, so it is for a run by hand. The
+    inspection login cannot be used: it has no password and no source but
+    the socket in the PostgreSQL container.
+  - **Rights in a canonical order** (HT-R-044). `inventory()` renders
+    rights as the sorted `aclexplode` set. Where a relation's or a
+    function's stored list is NULL, that is the engine's default rights;
+    a column has none.
+  - **What a reload prints otherwise** (HT-R-044). PostgreSQL prints a
+    `varchar` column's `IN` list, and an unnamed literal in a later arm
+    of a subquery's `UNION`, one way when a migration first ran it and
+    another once a dump was reloaded. `inventory()` renders one form
+    for both; nothing else in the schema differs after a restore.
+  - **What it leaves out:** data, statistics, a sequence's position,
+    object numbers, the database's name and the role comments that name
+    the deployment, which all differ between equal installs; and what
+    the inventory does not read:
+    - objects outside `public.stewardship_*`: Django's own tables, their
+      rights and Stewardship's one trigger on them
+      (`production_cleanup_protect` on `django_session`);
+    - types, casts, extensions, event triggers, extended statistics
+      objects, publications and comments;
+    - partition keys and bounds, and inheritance (the schema uses none);
+    - column storage, compression and statistics settings, TOAST options,
+      a sequence's owning column, replica identity, the clustering mark,
+      and an index's `indislive` and `indimmediate` flags (the options
+      inside an index's definition count in the order they were set);
+    - the `public` schema's owner and rights, database-level and default
+      privileges (`pg_default_acl`), the roles' attributes and
+      memberships, and the settings stored for a database or a login.
+
+    The upgrade check already covers much of that: the logins'
+    attributes, memberships and isolation, excess grants, `CREATE`
+    rights, the writer guard and stray operators. Of the stored
+    settings, the command itself refuses a `session_replication_role`
+    other than `origin`, which would switch triggers and foreign keys
+    off. The slice that adds HT-R-042's comparison decides whether any
+    other, or an event trigger, needs a check.
 - **`link_needs`:** on Production, the pre-upgrade backup's off-host
   copy: about the size of the last nightly backup, the off-site
   provider's endpoints, the rate the uploader's recent copies achieved,

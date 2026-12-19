@@ -546,6 +546,7 @@ MODULE_SECONDS = {
     "test_reviewed_form_additions_postgresql.py": 5,
     "test_reviewed_form_postgresql.py": 5,
     "test_roster_entries_postgresql.py": 5,
+    "test_schema_fingerprint_postgresql.py": 1,
     "test_secret_requests_postgresql.py": 1,
     "test_send_rest_after_reminder_postgresql.py": 16,
     "test_series_in_force_postgresql.py": 4,
