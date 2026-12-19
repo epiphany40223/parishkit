@@ -742,6 +742,53 @@ def test_a_way_to_give_that_needs_a_note_while_open(response_service):
     assert lines(reply) == []
 
 
+def test_the_first_way_to_give_added_while_open(response_service):
+    """The page offered none, so it is never refused for choosing none (#3503).
+
+    Testing only. Nothing is saved and the page shows the current form, where one
+    must be chosen. A pledge of zero needs none and is accepted.
+    """
+    modules = ["census", "financial"]
+    financial_source(response_service, modules=modules)
+    device, zero = Device.open(response_service), Device.open(response_service)
+    mixed = Device.open(response_service)
+    assert device.form["financial"]["options"] == []
+    device.answers["financial"] = pledge("100.00", shares=())
+    zero.answers["financial"] = pledge("0.00", "", shares=())
+    mixed.answers["financial"] = pledge("100.00", "", shares=())
+    financial_source(response_service, modules=modules, options=map(asdict, OPTIONS))
+    refused = device.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    # Also beside an error of the page's own, the missing frequency: correcting
+    # that would not make the page complete.
+    both = mixed.post()
+    assert (both.status_code, both.json()["error"]) == (409, "review_required")
+    # The form the first was sent from is used up, and still nothing is saved.
+    again = device.post()
+    assert (again.status_code, again.json()["error"]) == (409, "reload_required")
+    assert not Submission.objects.exists()
+    row, reply = zero.submit()
+    assert row.answers["financial"] == pledge("0.00", "", shares=())
+    assert lines(reply) == []
+    # Opened after the change, and out of date by now for another reason: the
+    # error is shown at its field, and the form stays open.
+    device.form = refused.json()["form"]
+    assert {way["id"] for way in device.form["financial"]["options"]} == {CHECK, OTHER}
+    device.answers = answers_for(device.form)
+    device.answers["financial"] = pledge("100.00", shares=())
+    blank = device.post()
+    assert blank.status_code == 422
+    assert blank.json()["fields"] == {
+        "financial.shares": (
+            "Choose at least one way you would like to share your pledge."
+        )
+    }
+    assert Submission.objects.count() == 1
+    device.answers["financial"] = pledge("100.00")
+    row, _ = device.submit()
+    assert row.answers["financial"] == pledge("100.00")
+
+
 def test_an_error_on_the_page_is_shown_at_its_field(live_response_service):
     """A value the Family typed is refused as on any form, and the page's own
     form stays open: the corrected one is accepted."""

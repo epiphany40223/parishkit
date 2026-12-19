@@ -2961,10 +2961,11 @@ A Submit is refused, saving nothing, only when:
   below), or the session or campaign has ended;
 - the current form needs an answer the page did not ask for
   (`review_required`, with the current form). For example: Testing turned on a
-  question, or took away the only way to give the Family chose or made it need
-  a note; a Member the page showed as moved or deceased is asked about again and
-  has no gender in ParishSoft; or a new Member's birth date there is in the
-  future.
+  question, added the first ways to give while the page had a pledge above zero
+  ([#3503](https://github.com/epiphany40223/parishkit/issues/3503)), or took
+  away the only way to give the Family chose or made it need a note; a Member
+  the page showed as moved or deceased is asked about again and has no gender in
+  ParishSoft; or a new Member's birth date there is in the future.
 
 On a refusal the page shows the current form and says why; the Family's unsent
 changes are lost. No server draft or browser-persistent storage holds them.

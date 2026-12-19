@@ -625,7 +625,7 @@ def refused(page, now, edit=None):
     try:
         validate_financial_answers(result["financial"], options)
     except InvalidFinancialAnswers as error:
-        return {path: as_sent(path, answers, result) for path in error.fields}
+        return {path: as_sent(path, answers, result, page) for path in error.fields}
     return {}
 
 
@@ -656,6 +656,29 @@ def test_a_way_to_give_that_now_needs_a_note():
     assert refused(needs, moved, both) == {"financial.shares.online": True}
     noted = into("financial", "shares", value={"online": "From my bank"})
     assert refused(needs, moved, noted) == {}
+
+
+def test_the_first_way_to_give_added():
+    """A page that offered no way to give is never refused for choosing none
+    (#3503): the Family gets the current form. One that offered some is."""
+    none = form(ways=(), given=pledge(shares=()))
+    assert refused(none, form()) == {"financial.shares": False}
+    # Nor beside an error of the page's own (the PostgreSQL test has the reply).
+    blank = into("financial", "frequency", value="")
+    assert refused(none, form(), blank) == {
+        "financial.frequency": True,
+        "financial.shares": False,
+    }
+    # No pledge needs no way to give.
+    for answer in (pledge("0.00", "", ()), pledge("", "", (), True)):
+        assert refused(none, form(), into("financial", value=answer)) == {}
+    # Nor does any pledge while there are still none.
+    assert refused(none, form(ways=(), address="2 Oak")) == {}
+    # Opened after the change: out of date for another reason only.
+    unchosen = into("financial", "shares", value={})
+    moved = form(address="2 Oak")
+    assert refused(form(), moved, unchosen) == {"financial.shares": True}
+    assert refused(form(), moved) == {}
 
 
 CENSUS_OFF = {
@@ -1183,13 +1206,13 @@ def test_whose_value_an_error_names():
     """The page's own, which it can show, or one of the current form's."""
     page = {"members": {"3": {"first_name": "", "last_name": "A"}}}
     stored = {"members": {"3": {"first_name": "", "last_name": ""}}}
-    assert as_sent("members.3.first_name", page, stored)
-    assert not as_sent("members.3.last_name", page, stored)
-    assert as_sent("form", page, stored)
+    assert as_sent("members.3.first_name", page, stored, form())
+    assert not as_sent("members.3.last_name", page, stored, form())
+    assert as_sent("form", page, stored, form())
     # An address is one record: an empty city is ParishSoft's, not the page's.
     page = {"family": {"home_address": {"line1": "", "city": ""}}}
     stored = {"family": {"home_address": {"line1": "1 Main", "city": ""}}}
-    assert not as_sent("family.home_address.city", page, stored)
+    assert not as_sent("family.home_address.city", page, stored, form())
 
 
 def test_a_record_no_response_can_hold():
