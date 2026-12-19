@@ -34,13 +34,47 @@ class ComposeTimeout(subprocess.TimeoutExpired):
         )
 
 
-def timed_run(command, timeout):
-    """Run one bounded Docker command; a timeout raises ComposeTimeout."""
+def show_step(line):
+    """Show one step's time; the operational scenarios print it past capture."""
+    print(line, flush=True)
+
+
+def step_name(arguments):
+    """A Compose command's first words, such as ``run migration``.
+
+    Options, ``NAME=value`` words (one carries a password) and everything
+    from an inline script or a configuration path on are left out.
+    """
+    words = []
+    for argument in arguments:
+        if argument in ("-c", "-Atc", "--config"):
+            break
+        if not argument.startswith("-") and "=" not in argument:
+            words.append(argument)
+    return " ".join(words[:4])
+
+
+def timed_run(command, timeout, step=None):
+    """Run one bounded Docker command; a timeout raises ComposeTimeout.
+
+    A named ``step`` also shows one line with its time and limit, whatever
+    its outcome, so that a limit can be sized from passing runs (#3185).
+    """
     started = time.monotonic()
+    result = expired = None
     try:
-        return subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+        result = subprocess.run(
+            command, capture_output=True, text=True, timeout=timeout
+        )
     except subprocess.TimeoutExpired as error:
-        raise ComposeTimeout(error, time.monotonic() - started) from error
+        expired = error
+    elapsed = time.monotonic() - started
+    if step:
+        outcome = "timed out" if expired else f"exit {result.returncode}"
+        show_step(f"COMPOSE_STEP {step}: {elapsed:.1f} s of {timeout:g} s, {outcome}")
+    if expired:
+        raise ComposeTimeout(expired, elapsed) from expired
+    return result
 
 
 def compose_run(file, project, *arguments, check=True, timeout=60):
@@ -56,6 +90,7 @@ def compose_run(file, project, *arguments, check=True, timeout=60):
             *arguments,
         ],
         timeout,
+        step=step_name(arguments),
     )
     if check and result.returncode:
         detail, problem = "", None

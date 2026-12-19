@@ -8,6 +8,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from threading import Lock
 from uuid import uuid4
 
 import pytest
@@ -22,6 +23,7 @@ from parishkit.stewardship.runtime_topology import render_runtime
 from parishkit.stewardship.runtime_valkey import server_acl
 from parishkit.stewardship.startup_interlock import MARKER
 
+from . import compose_commands
 from .compose_commands import compose_run, timed_run
 from .test_container_isolation import _fixture_volume
 from .test_runtime_topology import IMAGE as PRODUCTION_IMAGE
@@ -40,6 +42,23 @@ IMAGE = os.environ.get(
 # Docker refuses overlapping subnets, so when CI runs scenarios at once on
 # one daemon (#2845), every lane but one names its own disjoint set.
 NETWORKS_VARIABLE = "PARISHKIT_OPERATIONAL_NETWORKS"
+
+
+@pytest.fixture(autouse=True)
+def steps_shown(capsys, monkeypatch):
+    """Show each Compose step's time in the log, of a passing scenario too.
+
+    pytest would drop a passing test's output. The lock is for the setup
+    scenarios, which run Compose commands from two threads.
+    """
+    lock = Lock()
+
+    def show(line):
+        """Print one line past pytest's capture."""
+        with lock, capsys.disabled():
+            print(line, flush=True)
+
+    monkeypatch.setattr(compose_commands, "show_step", show)
 
 
 def seed_runtime(root, *, production=False, provider_mode="configured"):
