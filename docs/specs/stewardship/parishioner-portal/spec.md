@@ -1306,13 +1306,11 @@ giving history and its notices, the period sentence and the pledge,
 frequency and share-method fields are hidden, from screen readers too, and
 no field is required
 ([#3276](https://github.com/epiphany40223/parishkit/issues/3276)). The
-parish's text above the panel stays. A choice of which value to keep, when
-another device checked it, also stays until it is settled. The response
-records a zero pledge marked as "cannot contribute"; unchecking brings
-everything back with the Family's earlier entries. The checkbox sits above
-everything it hides or shows, and checking or unchecking it leaves it where
-it is on screen, with focus, however far the page is scrolled; so does
-choosing which value to keep when another device checked it
+parish's text above the panel stays. The response records a zero pledge
+marked as "cannot contribute"; unchecking brings everything back with the
+Family's earlier entries. The checkbox sits above everything it hides or
+shows, and checking or unchecking it leaves it where it is on screen, with
+focus, however far the page is scrolled
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
 [#3251](https://github.com/epiphany40223/parishkit/issues/3251)). The server
 rejects a pledge, frequency or share method submitted with this answer.
