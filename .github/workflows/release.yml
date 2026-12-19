@@ -189,9 +189,12 @@ jobs:
       - name: Require a successful full CI run of the release tree
         id: evidence
         # A full run takes 45 to 75 minutes once it has runners. 160 polls a
-        # minute apart, each with its own bounded gh and git calls (about 170
-        # to 200 minutes at worst), allow as long again for a busy queue, and
-        # a stuck wait ends as this named step rather than at the job's limit.
+        # minute apart, each a few seconds of gh and git calls (about 170
+        # minutes, or 200 on a slow GitHub), allow as long again for a busy
+        # queue, and a stuck wait ends as this named step rather than at the
+        # job's limit. A poll whose fetches hang takes longer (BATCH_SECONDS
+        # in release_evidence.py states its worst case), so the loop also
+        # ends by itself after 200 minutes, to print its advice.
         timeout-minutes: 210
         env:
           GH_TOKEN: ${{ github.token }}
@@ -253,6 +256,7 @@ jobs:
               *)
                 echo "Full CI run ${run} on ${head}: ${status}; waiting." ;;
             esac
+            test "${SECONDS}" -lt 12000 || break
             sleep 60
           done
           echo "::error::Timed out waiting for full CI evidence for ${RELEASE_COMMIT}. The full CI run may still be going: when it has passed, re-run this release's failed jobs (gh run rerun ${GITHUB_RUN_ID} --failed). The version is not spent."

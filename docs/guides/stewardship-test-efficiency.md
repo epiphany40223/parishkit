@@ -1436,7 +1436,8 @@ run on each commit counts, so a later failed or cancelled run withdraws an
 earlier success, and the newest run whose commit qualifies decides: it must
 have passed (a pending run is waited for). Whether a run's commit can be read
 is decided by the remote (the commit is fetched by SHA into an empty
-repository), never by a local checkout, so `release.sh` and `release.yml`'s
+repository, all candidates in one fetch first, and each alone when that
+fails), never by a local checkout, so `release.sh` and `release.yml`'s
 fresh clone choose the same run. A newer full run whose commit cannot be
 fetched is refused rather than skipped, since it might be a newer failure.
 `release.yml` applies the rule on every tag push, independently of

@@ -288,6 +288,42 @@ PROBE_RETRY_SECONDS = 5
 # The probe's own limit (#3445). It fetches one commit without its trees,
 # which takes about a second; on GitHub's runners it sometimes hangs.
 PROBE_SECONDS = 30
+# Every candidate commit is first asked for in one fetch (#3454), which takes
+# about two seconds, and a second one brings those the checkout lacks. This
+# is the limit of each.
+#
+# The worst case of one select, where stopping a hung call adds up to
+# GRACE_SECONDS + REAP_SECONDS (10 s): these two fetches take 80 s at most,
+# once for each listing read. When the first fails, each candidate the rule
+# reaches is asked about alone, as before #3454: in under a second when
+# healthy, in 66 s when its fetches hang and GitHub's API answers at once,
+# in 145 s at most. (Its own fetch into a checkout that lacks it has
+# GIT_SECONDS, and a second hang of that ends the select.) So one hang costs
+# a lookup about a minute, but if every fetch hung, 100 candidates would take
+# about two hours: only the caller's limit (the step's, the job's or wait's)
+# ends that.
+BATCH_SECONDS = 30
+COMMIT_SHA = re.compile(r"[0-9a-f]{40}")
+# Every fetch here: -v and --progress say how far one got, for the log of a
+# hung one ("POST git-upload-pack" once the remote has answered at all).
+FETCH = ("fetch", "-v", "--progress", "--no-tags")
+# What may be secret in a command's error output: a URL's user information,
+# the rest of a line from a header or a credential's name on (and a value on
+# the line after "basic" or "bearer"), and tokens.
+SECRET = re.compile(
+    r"(?<=://)\S+(?=@)"
+    r"|(?:header|authorization|cookie|passw|credential|secret|token)\S*\s*[:=]"
+    r"(?:[^\r\n]*\b(?:basic|bearer)\s+\S+)?[^\r\n]*"
+    r"|\b(?:basic|bearer)\s+\S+"
+    r"|gh[a-z]_[\w.-]+|github_pat_\w+",
+    re.IGNORECASE,
+)
+# The most of it that is searched for those (the patterns take quadratic
+# time), cut at a line's end that none of them spans, and that one log line
+# carries.
+SEARCHED_CHARACTERS = 4000
+LINE_END = re.compile(r"(?<!\s)(?<!basic)(?<!bearer)\s*[\r\n]", re.IGNORECASE)
+OUTPUT_CHARACTERS = 500
 # Listings of a named run's candidates, and the pause unit between them.
 LIST_ATTEMPTS = 4
 LIST_RETRY_SECONDS = 10
@@ -427,6 +463,32 @@ class TimedOut(Exception):
 def log(message):
     """One progress or failure line on stderr."""
     print(f"release_evidence: {message}", file=sys.stderr, flush=True)
+
+
+def cleaned(text):
+    """A command's error output for the log: one line, without credentials.
+
+    Only its end is kept (OUTPUT_CHARACTERS), cut after the cleaning, so the
+    cut cannot hide the start of a credential from it. "##[" is broken up:
+    it starts a workflow command anywhere in a line.
+    """
+    if len(text) > SEARCHED_CHARACTERS:
+        cut = LINE_END.search(text, len(text) - SEARCHED_CHARACTERS)
+        text = text[cut.end() :] if cut else ""
+    text = re.sub(r"[^ -~]+", " ", SECRET.sub("***", text))
+    return " ".join(text.split()).replace("##[", "## [")[-OUTPUT_CHARACTERS:]
+
+
+def partial_output(stderr):
+    """What a command stopped at its limit had written to stderr (bytes or
+    None), for its timeout's log line; empty when that is nothing.
+
+    An unfinished last line is dropped: it may end inside a credential that
+    cleaned() could then not recognize.
+    """
+    text = (stderr or b"").decode(errors="replace")
+    text = cleaned(text[: max(text.rfind("\n"), text.rfind("\r")) + 1])
+    return f"; it had written: {text}" if text else ""
 
 
 def docs_safe(path):
@@ -635,7 +697,8 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
     stream, its output goes straight to this process's stderr as it runs (a
     long check shows progress, and a hung one leaves its partial output),
     and the result carries none. With env, the command gets that environment
-    instead of this process's.
+    instead of this process's. The timeout's record ends with
+    partial_output().
     """
     global STARTING, STOPPING
     start = time.monotonic()
@@ -678,7 +741,7 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
             if PENDING is not None:
                 sys.exit(128 + PENDING)
             stdout, stderr = process.communicate(timeout=limit)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as expired:
             # First, so a signal from here on is only recorded: the outer
             # handler then still stops the group before exiting (PS-R-016).
             STOPPING = True
@@ -688,7 +751,7 @@ def limited(what, limit, command, cwd=None, stream=False, env=None):
             # A broken stderr must not replace the stop or the timeout
             # (PS-R-014); recheck still prints the message on stdout.
             with contextlib.suppress(OSError, AttributeError, ValueError):
-                log(f"timed out: {message}")
+                log(f"timed out: {message}{partial_output(expired.stderr)}")
             raise TimedOut(message) from None
     except BaseException:
         ended = stop_group(process, what, unreaped=timed_out)
@@ -792,42 +855,51 @@ def github_serves(url, commit):
         log(f"{what} could not start: {error}")
         return False
     if answer.returncode:
-        log(f"{what} failed: {answer.stderr.strip()}")
+        log(f"{what} failed: {cleaned(answer.stderr)}")
         return False
     return answer.stdout.strip() == commit
+
+
+def scratch_fetch(what, limit, url, commits):
+    """Fetch commits by SHA, alone (no trees), into an empty scratch repository.
+
+    Nothing a checkout holds can answer for the remote there. Returns the
+    finished git fetch and the commits its FETCH_HEAD names. git writes those
+    last, once the remote has served every commit asked for and the scratch
+    repository holds them.
+    """
+    # A fetch stopped at its limit may still be deleting its files.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+        limited("git init", GIT_SECONDS, ["git", "-C", scratch, "init", "-q"])
+        fetch = [*FETCH, "--depth=1", "--filter=tree:0", url, *commits]
+        result = limited(what, limit, ["git", "-C", scratch, *fetch])
+        head = Path(scratch, ".git", "FETCH_HEAD")
+        named = head.read_text(errors="replace") if head.is_file() else ""
+    return result, {line.partition("\t")[0] for line in named.splitlines()}
 
 
 def remote_serves(url, remote, commit):
     """Whether the remote at url serves commit, by SHA, to a fresh clone.
 
-    The commit alone (no trees) is fetched into an empty scratch
-    repository, so nothing a checkout holds can answer for the remote. A
-    failed or hung fetch is tried once more: a network blip must not read as
-    a missing commit. False only when every try failed by itself. When one
-    hung and none passed, GitHub's API is asked instead, since a failure
-    beside a hang is likelier the network's than the remote's answer; unless
-    the API has the commit, the hang's TimedOut is raised, so the caller
-    tries again rather than taking the commit for missing.
+    A failed or hung scratch_fetch is tried once more: a network blip must
+    not read as a missing commit. False only when every try failed by itself.
+    When one hung and none passed, GitHub's API is asked instead, since a
+    failure beside a hang is likelier the network's than the remote's answer;
+    unless the API has the commit, the hang's TimedOut is raised, so the
+    caller tries again rather than taking the commit for missing.
     """
     hung = None
+    what = f"git fetch of {commit} into a scratch repository"
     for attempt in range(1, PROBE_ATTEMPTS + 1):
-        # A fetch stopped at its limit may still be deleting its files.
-        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
-            limited("git init", GIT_SECONDS, ["git", "-C", scratch, "init", "-q"])
-            fetch = ["fetch", "-q", "--no-tags", "--depth=1", "--filter=tree:0"]
-            try:
-                probe = limited(
-                    f"git fetch of {commit} into a scratch repository",
-                    PROBE_SECONDS,
-                    ["git", "-C", scratch, *fetch, url, commit],
-                )
-            except TimedOut as error:
-                hung = error
-                reason = f"timed out: {error}"
-            else:
-                if probe.returncode == 0:
-                    return True
-                reason = probe.stderr.strip()
+        try:
+            probe, _ = scratch_fetch(what, PROBE_SECONDS, url, [commit])
+        except TimedOut as error:
+            hung = error
+            reason = f"timed out: {error}"
+        else:
+            if probe.returncode == 0:
+                return True
+            reason = cleaned(probe.stderr)
         log(f"cannot fetch {commit} from {remote} (attempt {attempt}): {reason}")
         if attempt < PROBE_ATTEMPTS:
             nap(PROBE_RETRY_SECONDS)
@@ -839,41 +911,89 @@ def remote_serves(url, remote, commit):
     raise hung
 
 
-def differing_paths(checkout, remote, base, target):
+def remote_url(checkout, remote):
+    """The URL the checkout fetches remote from, or None, logging why."""
+    command = ["git", "-C", checkout, "remote", "get-url", remote]
+    url = limited("git remote get-url", GIT_SECONDS, command)
+    if url.returncode:
+        log(f"cannot read the URL of remote {remote}: {cleaned(url.stderr)}")
+        return None
+    return url.stdout.strip()
+
+
+def fetch_together(checkout, remote, commits):
+    """Ask the remote for every candidate commit at once (#3454).
+
+    Returns those it serves, and brings the ones the checkout lacks into it.
+    One scratch_fetch asks for each commit by its own SHA, as remote_serves
+    does for one, and the remote refuses the whole fetch when it lacks any.
+    So each commit returned is as proven as by a fetch of its own, whatever
+    the checkout holds or the remote sends for another commit's sake.
+
+    A commit not returned is unsettled, never missing: differing_paths asks
+    about it alone, as it asks about every commit after any failure here.
+    """
+    wanted = [sha for sha in dict.fromkeys(commits) if COMMIT_SHA.fullmatch(str(sha))]
+    served = []
+    # One commit is asked about alone: the same fetch, with its retry.
+    if len(wanted) < 2:
+        return served
+    what = f"git fetch of {len(wanted)} candidate commits into a scratch repository"
+    try:
+        if (url := remote_url(checkout, remote)) is None:
+            return served
+        fetch, named = scratch_fetch(what, BATCH_SECONDS, url, wanted)
+        if fetch.returncode == 0:
+            served = [sha for sha in wanted if sha in named]
+            what = "git fetch of the candidate commits the checkout lacks"
+            # This lists those it holds.
+            known = ["rev-list", "--no-walk", "--ignore-missing", *served]
+            held = limited("git rev-list", GIT_SECONDS, ["git", "-C", checkout, *known])
+            lacked = [sha for sha in served if sha not in held.stdout.split()]
+            # Never without a commit: git would then fetch every branch. And
+            # a fetch of nothing new would still replace its FETCH_HEAD.
+            if lacked:
+                command = ["git", "-C", checkout, *FETCH, remote, *lacked]
+                fetch = limited(what, BATCH_SECONDS, command)
+        if fetch.returncode:
+            log(f"{what} failed, so each is fetched alone: {cleaned(fetch.stderr)}")
+    except Exception as error:  # noqa: BLE001
+        # Whatever went wrong, the single fetches decide, as without this.
+        log(f"{what} failed, so each is fetched alone: {cleaned(str(error))}")
+    return served
+
+
+def differing_paths(checkout, remote, base, target, served=()):
     """Every path whose content, mode or type differs between two commits.
 
     Whether base is readable is decided by the remote, never by this
-    checkout (remote_serves), so a commit that only an operator's checkout
-    still holds (an abandoned train branch) reads as unreadable here exactly
-    as it does in release.yml's fresh clone. The checkout then fetches base
-    too when it lacks it, for the comparison.
+    checkout (served, which fetch_together has shown, or remote_serves), so a
+    commit that only an operator's checkout still holds (an abandoned train
+    branch) reads as unreadable here exactly as it does in release.yml's
+    fresh clone. The checkout then fetches base too when it still lacks it,
+    for the comparison.
     Returns None, logging why, when base cannot be read; that never
     qualifies. Raises TimedOut when fetches hang, which says nothing about
     base. The comparison itself is tree_differences.
     """
-
-    def git(what, *args, where=checkout):
-        return limited(what, GIT_SECONDS, ["git", "-C", where, *args])
-
-    url = git("git remote get-url", "remote", "get-url", remote)
-    if url.returncode:
-        log(f"cannot read the URL of remote {remote}: {url.stderr.strip()}")
-        return None
-    if not remote_serves(url.stdout.strip(), remote, base):
-        return None
-    if git("git cat-file", "cat-file", "-e", f"{base}^{{commit}}").returncode:
+    if base not in served:
+        url = remote_url(checkout, remote)
+        if url is None or not remote_serves(url, remote, base):
+            return None
+    command = ["git", "-C", checkout, "cat-file", "-e", f"{base}^{{commit}}"]
+    if limited("git cat-file", GIT_SECONDS, command).returncode:
+        command = ["git", "-C", checkout, *FETCH, remote, base]
         # The remote has just served it, so a hang here is worth another try.
         for attempt in range(1, PROBE_ATTEMPTS + 1):
             try:
-                what = f"git fetch of {base}"
-                fetch = git(what, "fetch", "-q", "--no-tags", remote, base)
+                fetch = limited(f"git fetch of {base}", GIT_SECONDS, command)
                 break
             except TimedOut:
                 if attempt == PROBE_ATTEMPTS:
                     raise
                 nap(PROBE_RETRY_SECONDS)
         if fetch.returncode:
-            log(f"cannot fetch {base} from {remote}: {fetch.stderr.strip()}")
+            log(f"cannot fetch {base} from {remote}: {cleaned(fetch.stderr)}")
             return None
     return tree_differences(checkout, base, target)
 
@@ -1057,7 +1177,7 @@ def gh_json(what, command):
         result = limited(what, GH_SECONDS, command)
         if result.returncode == 0:
             return json.loads(result.stdout)
-        log(f"{what} failed (attempt {attempt}): {result.stderr.strip()}")
+        log(f"{what} failed (attempt {attempt}): {cleaned(result.stderr)}")
         if attempt < GH_ATTEMPTS:
             nap(5 * attempt)
     raise RuntimeError(f"{what} failed")
@@ -1237,6 +1357,7 @@ def choose(
     run_id=None,
     pause=LIST_RETRY_SECONDS,
     product=DEFAULT_PRODUCT,
+    prepare=lambda commits: None,
 ):
     """Return (chosen, runs) for select's command line, for product's evidence.
 
@@ -1248,7 +1369,8 @@ def choose(
     When the last listing still disagrees, no run decides (None), so the
     caller refuses rather than tag on a stale success or on a run
     release.yml could not see. Each retry and the give-up log what, the
-    limit and the elapsed time.
+    limit and the elapsed time. prepare gets the commits a listing may ask
+    paths_between about, before it does.
     """
     # Each comparison fetches from the remote; a re-read listing reuses them.
     compared = {}
@@ -1280,6 +1402,7 @@ def choose(
     start = time.monotonic()
     for attempt in range(1, LIST_ATTEMPTS + 1):
         runs = list_runs(repo, limit)
+        prepare([run["headSha"] for run in runs if is_full_run(run, product)])
         chosen = select(runs, target, paths_once, product)
         doubt = named and listing_doubt(runs, named, chosen)
         if not doubt:
@@ -1889,14 +2012,22 @@ def selection(args):
     when no full run qualifies. Raises TimedOut past a git or gh limit and
     RuntimeError when gh fails every attempt.
     """
+    where = (args.checkout, args.remote)
+    served = set()
+
+    def prepare(commits):
+        """Ask for the commits not yet known to be served, all at once."""
+        served.update(fetch_together(*where, [c for c in commits if c not in served]))
+
     chosen, runs = choose(
         args.repo,
         args.limit,
         args.commit,
-        lambda base, target: differing_paths(args.checkout, args.remote, base, target),
+        lambda base, target: differing_paths(*where, base, target, served),
         args.run,
         args.retry_seconds,
         args.product,
+        prepare,
     )
     if chosen is None:
         return None, runs
