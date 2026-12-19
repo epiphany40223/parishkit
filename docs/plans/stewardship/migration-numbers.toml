@@ -260,3 +260,9 @@ number = 255
 issue = 3455
 branch = "pr/alert-titles-sign-in"
 status = "reserved"
+
+[[reservation]]
+number = 256
+issue = 3472
+branch = "pr/nameless-new-member"
+status = "reserved"

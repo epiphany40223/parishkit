@@ -92,8 +92,8 @@ EARLY = timedelta(days=21)
 MIGRATION = Path(__file__).resolve().parents[3] / (
     "src/parishkit/stewardship/schema/migrations/0231_testing_before_start.sql"
 )
-# The later file that replaces one of its five functions again (#3258).
-LATER = MIGRATION.with_name("0240_optional_language.sql")
+# The later file that replaces one of its five functions last (#3258, #3472).
+LATER = MIGRATION.with_name("0256_nameless_new_member.sql")
 # The date rule of each function 0231 replaces: its new text and its older one.
 CHANGED = {
     "stewardship_family_mail_epoch_v1": (
@@ -135,7 +135,7 @@ def replaced(text, name):
 
 def upgrade():
     """Put the last release's functions back, then upgrade through 0231 itself,
-    and through 0240, whose submission guard would otherwise stay undone."""
+    and through 0256, whose submission guard would otherwise stay undone."""
     text = MIGRATION.read_text(encoding="utf-8")
     with connection.cursor() as cursor:
         for name in CHANGED:

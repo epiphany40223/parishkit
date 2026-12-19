@@ -4496,6 +4496,25 @@ BEGIN
                 ELSE public.stewardship_response_field_source_v1(
                     NEW.validation_source_id,NEW.family_id,member_key,field_name) END;
             PERFORM public.stewardship_response_comparison_v1(field_name,field_value);
+            -- ParishSoft can list a Member without a name or gender while a
+            -- form is open (#3472). Its page could not ask for them, so the
+            -- blank stands, but only where ParishSoft has none either and the
+            -- form that this Submit replaced did not list the Member. A
+            -- session has one open form at a time, so that is the one form
+            -- which ended in this transaction: an earlier form of the session,
+            -- or one replaced by loading the page again, does not count. The
+            -- source function gives NULL for anyone not in the household.
+            IF field_name IN ('first_name','last_name','gender') AND NOT member_proposed
+               AND coalesce(field_value#>>'{}','')='' THEN
+                IF coalesce(public.stewardship_response_comparison_v1(field_name,source_value->'value'),'')=''
+                   AND EXISTS (SELECT 1 FROM public.stewardship_family_form_baseline page
+                       WHERE page.family_session_id=baseline.family_session_id AND page.state='replaced'
+                         AND page.ended_at>=transaction_timestamp()
+                         AND public.stewardship_response_field_source_v1(
+                             page.source_id,NEW.family_id,member_key,field_name) IS NULL) THEN
+                    CONTINUE;
+                END IF;
+            END IF;
             IF field_name='birth_date' THEN
                 IF field_value<>'null'::jsonb AND (field_value#>>'{}')::date>NEW.submitted_on THEN
                     RAISE EXCEPTION 'Member birth date cannot be in the future' USING ERRCODE='23514';
