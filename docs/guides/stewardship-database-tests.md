@@ -126,6 +126,8 @@ requires. It needs `git` with the release tags reachable from the checkout:
 the nearest `stewardship-v*` tag before the tested commit, or an older `v*`
 one, leaving out releases that were never published (`UNPUBLISHED_TAGS` in
 `tools/release_tags.py`, whose every entry must be a tag in the checkout).
+`test_schema_fingerprint_postgresql.py` holds what the schema reader sees:
+changes to each kind of object, and that the order of grants does not count.
 
 ## Isolated parallel local coverage
 

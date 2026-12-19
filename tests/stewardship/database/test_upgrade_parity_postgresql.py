@@ -41,7 +41,8 @@ import psycopg
 import pytest
 from django.db import connection
 
-from parishkit.stewardship.schema_inventory import QUERIES, definitions, inventory
+from parishkit.stewardship.schema_inventory import QUERIES, definitions
+from parishkit.stewardship.schema_read import read_objects
 
 ROOT = Path(__file__).resolve().parents[3]
 # The release tag naming rule, shared with the release tools (#2203).
@@ -302,7 +303,7 @@ def test_previous_release_upgraded_matches_fresh_install(tmp_path):
                     f"database upgraded from {tag} differs from a fresh install:\n"
                     + "\n".join(differences)
                 )
-                assert inventory(upgraded) == inventory(fresh)
+                assert read_objects(upgraded) == read_objects(fresh)
                 assert seed_rows(upgraded) == seed_rows(fresh)
         finally:
             for name in (upgraded_name, fresh_name):

@@ -59,6 +59,9 @@ _COMMAND_OPTIONS = {
         "scratch_password_file",
         "keep",
     },
+    # The live database's schema, read only: its fingerprint, or what differs
+    # from a given one (#3467).
+    "schema-fingerprint": {"config", "expected"},
     "smoke": {
         "config",
         "target",
@@ -265,6 +268,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         "due-at",
         "manifest",
         "dump",
+        "expected",
         "scratch-host",
         "scratch-port",
         "scratch-password-file",
@@ -425,6 +429,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .restore_compare import execute_restore_compare
 
         return execute_restore_compare(args)
+    if args.command == "schema-fingerprint":
+        from .schema_read import execute_schema_fingerprint
+
+        return execute_schema_fingerprint(args)
     if args.command == "smoke":
         from .smoke import execute_smoke
 
