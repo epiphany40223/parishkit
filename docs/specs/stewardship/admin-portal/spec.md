@@ -192,9 +192,9 @@ Stewardship help topic, the one topic the Admin may read during setup; the
 help centre and every other topic stay closed until setup completes
 ([retiring About this page](../ui/spec.md#retiring-about-this-page)). A
 non-Admin sees "The system is not configured yet" and can only
-log out/retry. Family routes behave similarly. Once configured, a successful
-login returns to a validated local destination or the role-appropriate home;
-open redirects are prohibited.
+sign out; reloading the page tries again. Family routes behave similarly.
+Once configured, a successful login returns to a validated local destination
+or the role-appropriate home; open redirects are prohibited.
 
 Logout revokes the application session and records an audit event. Idle and
 absolute expiry follow the [architecture session policy](../architecture/spec.md#identity-and-session-security).

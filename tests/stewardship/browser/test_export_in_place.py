@@ -383,8 +383,7 @@ def test_a_sign_in_refusal_is_not_the_exports_reason(
         ),
         (
             admin_errors.RESTORING_SIGNED_IN,
-            "The parish must finish its maintenance review before normal "
-            "access resumes.",
+            "The portal opens again when the restore finishes.",
         ),
     ],
 )

@@ -175,6 +175,32 @@ def test_two_sentences_stay_a_list():
     )
 
 
+@pytest.mark.parametrize(
+    "kind,line",
+    [
+        ("maintenance", "The portal opens again when the restore finishes."),
+        ("setup", "The parish must complete setup before this portal is available."),
+    ],
+)
+def test_the_signed_in_portal_unavailable_page(kind, line):
+    """One line and a secondary Sign out; no sign-in link, since the gate
+    draws this page only for someone signed in (#3417)."""
+    from parishkit.stewardship.accounts.access_gate import status_page
+
+    request = RequestFactory().get("/admin/users", **PAGE)
+    response = status_page(request, kind=kind, admin=True)
+    body = response.content.decode()
+    assert response.status_code == 503
+    assert _notice(body) == f"<p>{line}</p>"
+    content = body[body.index('<div class="error-page">') :]
+    content = content[: content.index("page-foot")]
+    assert "<a " not in content and "btn-primary" not in content
+    button = re.findall(r"<button([^>]*)>([^<]*)</button>", content)
+    assert [words for _, words in button] == ["Sign out"]
+    assert "button-secondary" in button[0][0]
+    assert 'action="/admin/logout"' in content
+
+
 def test_lookup_errors_render_not_found_pages():
     """Admin LookupError keeps its 404 JSON and becomes a readable 404 page."""
     response = error_response(LookupError("private"))
