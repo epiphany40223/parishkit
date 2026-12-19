@@ -113,6 +113,9 @@ REGISTRY = {
     "not_reported": ("version", "error"),
     # A Family's submit ended in an internal error (#3317).
     "submit_failed": ("version", "error"),
+    # A warning: alerts are also sent by email, which has problems of its
+    # own (#3457).
+    "slack_alert_failed": ("version", "warning"),
     "source_failing": ("source", "warning"),
     "source_failed": ("source", "warning"),
     "source_late": ("source", "warning"),
@@ -358,7 +361,9 @@ class Problem:
     name, as an Administrator typed it, so it is never part of the
     document. ``organization`` is the loaded ParishSoft organization, named
     "Name (ID)" (#1554), which a refused organization's
-    (``source_tenant_mismatch``) words name.
+    (``source_tenant_mismatch``) words name. ``task_id`` is the failed
+    Slack alert's task (``slack_alert_failed``, #3457), which its sentence
+    links.
     """
 
     kind: str
@@ -373,6 +378,7 @@ class Problem:
     family_id: str | None = None
     kept: bool = False
     also_kept: bool = False
+    task_id: str | None = None
 
     @property
     def names(self):
@@ -438,6 +444,7 @@ class Problem:
             "refusal_unrecorded": _("refused address not set aside"),
             # The critical-problems banner's words too (#3317).
             "submit_failed": _("A Family's response was not saved in full"),
+            "slack_alert_failed": _("Slack alert failed"),
             "versions_differ": _("versions differ"),
             "schema_mismatch": _("database does not match"),
         }.get(self.kind, self.kind)
@@ -808,6 +815,7 @@ def find_problems(
     organization=None,
     key_unusable_at=None,
     submit_failures=None,
+    slack_failure=None,
 ):
     """Every current problem, in the order the page lists them.
 
@@ -835,6 +843,8 @@ def find_problems(
     usable key (#2548), while that is newer than the newest backup, else
     None. ``submit_failures`` is ``HealthFacts.submit_failures``: the
     Families whose submit failed and has not been settled (#3317).
+    ``slack_failure`` is ``HealthFacts.slack_failure``: the newest Slack
+    alert while it failed and nothing has settled that (#3457), else None.
     """
     running = [line for line in processes if line.running]
     senders = [line for line in running if line.sender]
@@ -891,6 +901,14 @@ def find_problems(
                 family_id=submit_failures.family_id,
                 kept=submit_failures.kept,
                 also_kept=submit_failures.also_kept,
+            )
+        )
+    if slack_failure is not None:
+        problems.append(
+            Problem(
+                "slack_alert_failed",
+                at=slack_failure.at,
+                task_id=slack_failure.task_id,
             )
         )
     if refresh is not None:
@@ -1653,6 +1671,39 @@ def submit_failure_params():
     return {"critical_window": int(WINDOW.total_seconds())}
 
 
+# The newest finished Slack alert's task and end while it failed with the
+# channel and bot token now in use, else NULL (#3457). The web login reads no
+# Slack result row, and the task's end says the same, whether Slack refused
+# the alert, gave no answer, or it failed before anything was sent. An alert
+# still on its way, or cancelled, settles nothing. ``OFFSET 0`` keeps the
+# planner from walking every finished task, newest first, to the last alert,
+# which may be months old: Home runs this on every view. ``used`` is the
+# configuration applied when the alert's last try began, so a setting changed
+# during that try isn't blamed for it: once another channel or token is in
+# use, or Slack is removed, the failure says nothing of it.
+SLACK_FAILURE = (
+    "(SELECT json_build_array(alert.id,alert.updated_at) "
+    "FROM (SELECT * FROM (SELECT id,state,updated_at "
+    "FROM public.stewardship_task_run WHERE task_type='operational_slack' "
+    "AND state IN ('succeeded','failed') OFFSET 0) finished "
+    "ORDER BY updated_at DESC,id DESC LIMIT 1) alert "
+    "CROSS JOIN LATERAL (SELECT configuration_id "
+    "FROM public.stewardship_config_activation "
+    "WHERE created_at<=coalesce((SELECT max(e.created_at) "
+    "FROM public.stewardship_task_event e "
+    "WHERE e.run_id=alert.id AND e.action='claim'),alert.updated_at) "
+    "ORDER BY sequence DESC LIMIT 1) used "
+    "JOIN public.stewardship_applied_integration was "
+    "ON was.configuration_id=used.configuration_id AND was.kind='slack' "
+    "JOIN public.stewardship_applied_integration in_use ON in_use.kind='slack' "
+    "AND in_use.configuration_id=(SELECT active_configuration_id "
+    "FROM public.stewardship_system_configuration) "
+    "WHERE alert.state='failed' "
+    "AND (in_use.settings->>'channel_id',in_use.credential_fingerprint) "
+    "IS NOT DISTINCT FROM (was.settings->>'channel_id',was.credential_fingerprint))"
+)
+
+
 # A record's ``debug_logging`` is the process's effective state, except that
 # a record written before the debug-off switch now set no longer counts as
 # debug logging in effect: the process applies the switch before its next
@@ -1736,9 +1787,11 @@ HEALTH_SQL = (
     "(array_agg(c.mode ORDER BY c.created_at DESC,c.family_duid))[1] AS mode,"
     f"array_agg({SUBMIT_FAILURE_ROUTE} "
     "ORDER BY c.created_at DESC,c.family_duid) AS routes "
-    f"FROM {CURRENT_SUBMIT_FAILURES} c) n)"
+    f"FROM {CURRENT_SUBMIT_FAILURES} c) n),"
+    # The newest Slack alert, while it failed (#3457).
+    f"{SLACK_FAILURE}"
 )
-HEALTH_COLUMNS = 13
+HEALTH_COLUMNS = 14
 _TIMES = ("started_at", "reported_at", "sender_since", "sender_until")
 
 
@@ -1789,6 +1842,15 @@ class SubmitFailures:
 
 
 @dataclass(frozen=True)
+class SlackFailure:
+    """The newest Slack alert, which failed (``SLACK_FAILURE``, #3457): its
+    task's id and when it ended."""
+
+    task_id: str
+    at: datetime
+
+
+@dataclass(frozen=True)
 class HealthFacts:
     """What ``HEALTH_SQL`` read, parsed.
 
@@ -1805,7 +1867,8 @@ class HealthFacts:
     as recorded (not yet checked), or None; ``reminders_scheduled`` whether
     the current campaign has a Reminder still to come; ``key_unusable_at``
     when a backup was last refused for want of a usable key (#2548);
-    ``submit_failures`` is a ``SubmitFailures``.
+    ``submit_failures`` is a ``SubmitFailures``, and ``slack_failure`` a
+    ``SlackFailure`` or None.
     """
 
     rows: list
@@ -1821,6 +1884,7 @@ class HealthFacts:
     reminders_scheduled: bool
     key_unusable_at: datetime | None = None
     submit_failures: SubmitFailures = SubmitFailures()
+    slack_failure: SlackFailure | None = None
 
 
 def _instant(value):
@@ -1835,7 +1899,7 @@ def health_facts(columns):
     """
     (rows, incidents, applied, backup_at, unrecorded, *rest) = columns
     fingerprint, started_at, key_set_at, request, workgroup, scheduled, *rest = rest
-    refused, (failed, since, duid, mode, routes, family_id) = rest
+    refused, (failed, since, duid, mode, routes, family_id), slack = rest
     kept = [route == "family:submit:ministry" for route in routes or ()]
     for row in rows:
         for name in _TIMES:
@@ -1866,6 +1930,7 @@ def health_facts(columns):
             kept=kept[:1] == [True],
             also_kept=kept[:1] == [False] and any(kept),
         ),
+        None if slack is None else SlackFailure(slack[0], _instant(slack[1])),
     )
 
 
@@ -2254,6 +2319,7 @@ def shared_inputs(configuration, facts, now, *, key_fallback=False):
         "organization": _tenant_organization(facts.incidents),
         "key_unusable_at": _key_unusable(facts),
         "submit_failures": facts.submit_failures,
+        "slack_failure": facts.slack_failure,
     }
 
 
