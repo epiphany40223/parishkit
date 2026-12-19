@@ -41,6 +41,7 @@ from parishkit.stewardship.system_health import (
     DropAcceptanceStatus,
     DropCount,
     Problem,
+    SlackFailure,
     Subject,
     SubmitFailures,
     SystemHealth,
@@ -319,6 +320,7 @@ def test_every_problem_kind_has_one_home_tile_and_a_severity():
         "not_running",
         "not_reported",
         "submit_failed",
+        "slack_alert_failed",
         "source_failing",
         "source_failed",
         "source_late",
@@ -1066,6 +1068,54 @@ def test_an_unrecorded_follow_up_refusal_is_a_problem_linking_its_email():
     assert "3 addresses the mail service refused permanently" in body
     assert "See the newest email</a>" in body
     assert several.summary == "refused address not set aside"
+
+
+SLACK_SENTENCE = (
+    f"The newest alert to Slack failed at {NOW.isoformat()}, so alerts may not "
+    "be reaching your Slack channel. In Slack, check that the channel still "
+    "exists and that your app is in it. If so, check the channel ID or replace "
+    "the bot token: Slack notifications. This warning stays until a later alert "
+    "arrives, even after a repair in Slack, or until you change the channel or "
+    "the token. See the failed alert"
+)
+
+
+def test_a_failed_slack_alert_is_a_warning_that_says_what_to_do():
+    """#3457: in Version and services, after its errors: what to check,
+    where, and when it ends; never Slack's words, nor a promise of email."""
+    assert "slack_alert_failed" not in problems()
+    task = str(UUID(int=3457))
+    found = find_problems(
+        mode="production",
+        processes=(),
+        missing=(),
+        schema_current=False,
+        incidents={},
+        refresh=None,
+        backup_at=None,
+        submit_failures=SubmitFailures(
+            1, NOW - timedelta(hours=1), 1234567, "production", None
+        ),
+        slack_failure=SlackFailure(task, NOW),
+    )
+    assert [problem.kind for problem in found] == [
+        "submit_failed",
+        "slack_alert_failed",
+        "schema_mismatch",
+    ]
+    problem = found[1]
+    assert problem.tiles == ("version",) and problem.severity == "warning"
+    assert problem.summary == "Slack alert failed"
+    alone = dashboard(health(problems=(problem,)))
+    assert (alone.state, alone.warnings[0].key) == ("warning", "version")
+    body = render_to_string(
+        "stewardship/system-health-problem.html", {"problem": problem}
+    )
+    assert " ".join(re.sub(r"<[^>]+>", "", body).split()) == SLACK_SENTENCE
+    assert re.findall(r'<a href="([^"]+)">([^<]+)</a>', body) == [
+        ("/admin/system/integrations/slack/", "Slack notifications"),
+        (f"/admin/system/background/{task}/", "See the failed alert"),
+    ]
 
 
 def test_a_failed_family_submit_is_a_problem_naming_the_family():

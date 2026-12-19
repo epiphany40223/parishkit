@@ -12979,7 +12979,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the deployment runbook's upgrade link is in the versions sentence |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the deployment runbook's upgrade link is in the versions sentence |
 
 Each action region is drawn when the page loads, whatever the tile's
 state, and never removed: when its action does not apply it stays greyed
@@ -13048,6 +13048,29 @@ in registry order, so the page and Home cannot disagree.
     newer request or (when it failed or did not finish) the next nightly
     backup, hours away, so a command-line watch of the page stops once
     only they remain (`WAIT_CANNOT_CLEAR` in `system_health.py`).
+- **A failed Slack alert** ([#3457](https://github.com/epiphany40223/parishkit/issues/3457)).
+  `slack_alert_failed` is a warning, since alerts are also sent by email.
+  Email has problems of its own, so the sentence promises nothing of it. It
+  has no CRITICAL event of its own: that entry would itself be sent as an
+  alert, for the failing Slack to refuse.
+  - **It starts** when the newest finished Slack alert, the last to finish
+    whenever it was raised, failed: Slack refused it, gave no answer, or it
+    failed before anything was sent. The alert's task is what the web login
+    reads; it has no grant on Slack's results, so the sentence never says
+    why, and links the task instead.
+  - **It ends** when a later alert arrives, or once the Slack channel or the
+    bot token in use is no longer the one set when its last try began, or
+    Slack is removed. The failure says nothing of a new setting. That is
+    not proof that the new one works: saving checks only that Slack knows a
+    new token, never the channel, so the next alert tells. Going back to
+    the channel and token that failed brings the problem back. An alert
+    still on its way, or cancelled, ends nothing. There is no Slack test
+    after setup, so a fault repaired in Slack alone (the app invited back
+    to the channel) ends it only with the next alert, as the sentence says.
+  - **The read** is one column of `HEALTH_SQL`, so Home's query count stays
+    the same. It reads the Slack alerts alone, never the whole task
+    history. The configuration applied when the alert's last try began, and
+    the one applied now, give the channel and the token's fingerprint.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to
