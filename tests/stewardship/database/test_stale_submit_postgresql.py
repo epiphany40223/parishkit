@@ -1067,6 +1067,44 @@ def test_all_correct_over_other_facts_is_asked_again(response_service):
     assert Device.open(harness).form["card_answers"] == row.card_answers
 
 
+@pytest.mark.parametrize("answer", [OK, EDIT])
+def test_the_households_card_answer_goes_round(response_service, answer):
+    """The household's card (#3376) as a Member's. The phone changes the address
+    under the laptop, whose All correct confirmed another one, so the next form
+    asks. Answered over that address, it is kept, also once ParishSoft holds it
+    with its ZIP+4, until ParishSoft changes the address or the opt-out. Change
+    details stays."""
+    harness = response_service
+    start(harness)
+    nothing = {"members": {}, "ministries": {}}
+    cards = nothing | {"household": answer}
+    asked = nothing if answer == OK else cards
+    laptop, phone = Device.open(harness), Device.open(harness)
+    moved = address(line1="9 Phone Way")
+    phone.answers["family"]["home_address"] = moved
+    row, _ = phone.submit(card_answers=cards)
+    assert row.card_answers == cards
+    row, _ = laptop.submit(card_answers=cards)
+    assert row.answers["family"]["home_address"] == moved
+    assert row.card_answers == asked
+    again = Device.open(harness)
+    assert again.form["card_answers"] == asked
+    row, _ = again.submit(card_answers=cards)
+    assert row.card_answers == cards
+    assert Device.open(harness).form["card_answers"] == cards
+    parish = {
+        "primaryAddress1": moved["line1"],
+        "primaryCity": moved["city"],
+        "primaryState": moved["region"],
+        "primaryPostalCode": moved["postal_code"],
+        "primaryZipPlus": "1234",
+    }
+    refresh(harness, family=parish)
+    assert Device.open(harness).form["card_answers"] == cards
+    refresh(harness, family=parish | {"sendNoMail": True})
+    assert Device.open(harness).form["card_answers"] == asked
+
+
 PERSON = member(birth_date="1960-01-01")
 
 

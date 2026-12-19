@@ -59,6 +59,7 @@ def pledge(amount="100.00", frequency="annual", shares=("plate",), cannot=False)
 def form(
     *,
     address="1 Main",
+    opt_out=False,
     member=None,
     request=None,
     gone=False,
@@ -90,7 +91,7 @@ def form(
         "household": {
             "fields": [
                 {"name": "home_address", "kind": "text", "value": address},
-                {"name": "email_opt_out", "kind": "boolean", "value": False},
+                {"name": "email_opt_out", "kind": "boolean", "value": opt_out},
                 {
                     "name": "mailing_address",
                     "kind": "text",
@@ -1053,6 +1054,34 @@ def test_all_correct_is_not_kept_for_other_facts():
         result = submit(form(), now, cards=cards("edit", "ok"))
         assert result.card_answers == {"members": {}, "ministries": {}}
     assert submit(form(), form(), cards=None).card_answers is None
+
+
+HOUSE = {"members": {}, "ministries": {}}
+
+
+@pytest.mark.parametrize("answer", ["ok", "edit"])
+def test_the_households_card_answer(answer):
+    """It follows a Member's rule (#3376): All correct goes when the address or
+    the opt-out the page showed is not the one stored, and Change details always
+    stays."""
+    sends = HOUSE | {"household": answer}
+    moved = form(address="9 Oak")
+    assert submit(form(), form(), cards=sends).card_answers == sends
+    kept = HOUSE if answer == "ok" else sends
+    for now in (moved, form(opt_out=True)):
+        assert submit(form(), now, cards=sends).card_answers == kept
+    # The page's own change is stored, so the page showed it.
+    edit = into("family", "home_address", value="5 Elm")
+    assert submit(form(), moved, edit, cards=sends).card_answers == sends
+    # A form without the census has no such card.
+    assert submit(form(), form(census=False), cards=sends).card_answers == HOUSE
+
+
+def test_a_missing_or_malformed_household_answer():
+    """One is never added, and the validation refuses the other."""
+    assert submit(form(), form(), cards=HOUSE).card_answers == HOUSE
+    forged = HOUSE | {"household": ["ok"]}
+    assert submit(form(), form(), cards=forged).card_answers == forged
 
 
 # --- What no page sends ------------------------------------------------------

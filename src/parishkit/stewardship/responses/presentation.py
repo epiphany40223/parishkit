@@ -236,12 +236,17 @@ def form_presentation(form, *, as_drawn=False, answered=frozenset()):
         "proposed_members": proposed,
         "ministries": ministries,
         "service": _service_presentation(ministries, prior),
-        # What the Family answered on each Member's cards last time (#3319).
+        # What the Family answered on the cards last time (#3319, #3376).
         "card_answers": earlier_card_answers(
             census_prior,
             prior,
             members=frozenset(row["id"] for row in members if not row["request"]),
             drawn=indexed,
+            household={
+                field.field: field.effective.value.value
+                for field in values
+                if field.entity == "family" and field.field in HOUSEHOLD_FIELDS
+            },
             ministries=ministries,
         ),
         "cannot_attend": bool(prior and prior.answers.get("cannot_attend")),

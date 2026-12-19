@@ -28,6 +28,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 
 from .answers import InvalidAnswers
+from .census import FORM_FIELDS
 
 # An item that one of the forms, or the Submit, does not have.
 ABSENT = object()
@@ -435,7 +436,8 @@ def _cards(card_answers, result, payload, differ):
 
     "All correct" over facts that are not the ones the page showed confirmed
     other facts, so it is left out and the next form asks again. A card answer
-    changes no other answer, and one may be missing (``card_answers``).
+    changes no other answer, and one may be missing (``card_answers``). The
+    household's card (#3376) follows the same rule as a Member's.
     """
     if type(card_answers) is not dict:
         return card_answers
@@ -452,7 +454,7 @@ def _cards(card_answers, result, payload, differ):
         "members": {key for key, values in members.items() if "first_name" in values},
         "ministries": set(result["ministries"].get("members", ())),
     }
-    return {
+    kept = {
         group: {
             key: value
             for key, value in answers.items()
@@ -462,6 +464,16 @@ def _cards(card_answers, result, payload, differ):
         else answers
         for group, answers in card_answers.items()
     }
+    home = result["family"]
+    if not home or (
+        kept.get("household") == "ok"
+        and any(
+            payload["family"].get(field.name) != home[field.name]
+            for field in FORM_FIELDS
+        )
+    ):
+        kept.pop("household", None)
+    return kept
 
 
 def _record(path):

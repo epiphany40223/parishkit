@@ -138,8 +138,8 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
     cannot reuse a submitted baseline. One refusal does not: the Ministry
     request guard's, which leaves out the Ministry changes alone
     (``SubmissionResult.ministry_refusal``, #3307).
-    ``card_answers`` is how each Member's cards were answered (#3319), or None
-    from a form opened before the browser sent them.
+    ``card_answers`` is how the household's card (#3376) and each Member's
+    (#3319) were answered, or None from a form opened before the browser sent them.
     """
     with work_transaction():
         configuration, campaign, family, session = admitted_family(request, service)

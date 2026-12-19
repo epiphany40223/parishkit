@@ -1840,9 +1840,13 @@ Every final click creates an immutable `Submission` version containing:
   unchanged from its form baseline
   ([shown items](../review-pipeline/spec.md#shown-items); added by frozen
   migration 0143); and
-- `card_answers`, how each existing Member's cards were answered
+- `card_answers`, how each existing Member's cards and the household's were
+  answered
   ([Answering each card](../parishioner-portal/spec.md#answering-each-card)):
-  `{"members": {DUID: "ok" | "edit"}, "ministries": {DUID: "ok" | "edit"}}`,
+  `{"members": {DUID: "ok" | "edit"}, "ministries": {DUID: "ok" | "edit"},
+  "household": "ok" | "edit"}`, without `household` from a form that has no such
+  card or is older than
+  [#3376](https://github.com/epiphany40223/parishkit/issues/3376),
   or null from a form that did not send it (added by frozen migration 0247,
   which checks only that it is null or an object). It is kept apart from the
   normalized answers because it changes none of them: only the Family's next
@@ -2885,9 +2889,10 @@ nothing it typed or chose for the parish is dropped silently:
   one off the page after Staff entered them is a change To review, as on a form
   that is not out of date. Once a refresh lists the person there is no change
   left to make, so a line asks the Family to call the parish office.
-- **All correct** over facts that are not the ones stored (the Member's details
-  or the Ministries changed meanwhile) confirmed something else, so it is not
-  stored and the next form asks again. Change details is always kept.
+- **All correct** over facts that are not the ones stored (the Member's details,
+  the household's or the Ministries changed meanwhile) confirmed something
+  else, so it is not stored and the next form asks again. Change details is
+  always kept.
 
 A record the Family left alone never makes its Submit fail. ParishSoft's newer
 value is stored as it is, also an email address that is not valid or a birth
