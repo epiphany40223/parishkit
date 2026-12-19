@@ -668,6 +668,13 @@
     const error = field.id && document.getElementById(`${field.id}_error`);
     return error && !error.hidden ? error : null;
   };
+  // The reserved error line that directly follows a time field's box, if one
+  // does (the wizard's suggested report emails, schedule-settings.html): the
+  // field's reading then goes after that line (#3451).
+  const timeErrorLine = (field) => {
+    const next = field.nextElementSibling;
+    return next?.matches(".field-error-line") ? next : null;
+  };
   const clearServerTimeError = (field) => {
     const error = serverTimeError(field);
     if (!error) return;
@@ -806,8 +813,9 @@
     });
   };
   // Give each new time field its reading line (which describes the field)
-  // and live region, and check it: for the page, a swapped-in region, or a
-  // cloned schedule row.
+  // and live region, after its box or the error line reserved directly under
+  // the box (timeErrorLine), and check it: for the page, a swapped-in region,
+  // or a cloned schedule row.
   const wireTimeEntry = (root) => {
     // A swap replaced some fields: their pending timers have nothing to do.
     cancelTimeChecks();
@@ -825,7 +833,7 @@
         field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"),
           reading.id].filter(Boolean).join(" "));
       }
-      field.after(reading, live);
+      (timeErrorLine(field) || field).after(reading, live);
       timeParts.set(field, {reading, live, timer: 0, spoken: ""});
       checkTimeField(field, {quiet: Boolean(serverTimeError(field))});
       forms.add(field.form);
@@ -7372,6 +7380,11 @@
       if (invalid) {
         node.setAttribute("aria-invalid", "true");
         node.setAttribute("data-field-error", "");
+      }
+      // A reading that shares its place with the error line gives way to the
+      // answer's refusal at once, as it does when a page is drawn with one.
+      if (timeParts.has(node) && timeErrorLine(node)) {
+        checkTimeField(node, {quiet: Boolean(serverTimeError(node))});
       }
     });
     // A summary an earlier refusal placed inside the form's region (below)

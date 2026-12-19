@@ -1979,7 +1979,10 @@ it once both are. Each row has:
   points have no time), required while the row is ticked and greyed in
   place while it is not
   ([conditional fields](../ui-conventions/spec.md#conditional-fields)), so
-  ticking moves nothing;
+  ticking moves nothing. The server's refusal and the time's reading never
+  show together, so they share one place directly under the box, which keeps
+  the height of the longest of them: the row's height never changes
+  ([#3451](https://github.com/epiphany40223/parishkit/issues/3451));
 - the status "Not saved yet".
 
 While a ticked row's time is empty or unreadable, Add these schedules and
