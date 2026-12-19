@@ -11688,9 +11688,13 @@ The name's two-line clamp is the name's alone; a long email may break
 anywhere rather than widen the column, and a phone number stays on one
 line. Where the table has room (a 1366 px laptop window) the column is
 wide enough for a typical line, kind and value, on one line, and the name
-above may use that width before it wraps; the cell's lines are set a
-little tighter than other text. So a typical Member's first row (one
-email, two phones) still ends inside that window, with room to spare
+above may use that width before it wraps. Each line is 24 px high and its
+link fills that height, here and wherever the shared component draws
+them, so a tap on one cannot hit the next
+([UI-A-004](../../ui-conventions/spec.md#accessibility),
+[#3485](https://github.com/epiphany40223/parishkit/issues/3485)). A typical
+Member's first row (one email, two phones) still ends inside that window,
+with room to spare
 ([#1950](https://github.com/epiphany40223/parishkit/issues/1950)); a
 Member with more contact lines (more phones, or a longer email) may run
 past the first screen. A narrower table wraps the kind above its value. The request page, this cell and
