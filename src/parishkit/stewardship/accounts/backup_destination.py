@@ -34,6 +34,9 @@ class OffsiteStatus:
     at: datetime | None
     last_copy_at: datetime | None
     set_name: str | None
+    # The folder the newest outcome is about, which the Administrator may
+    # have changed since; None for "disabled" and "none".
+    folder_id: str | None = None
 
 
 def offsite_status():
@@ -73,6 +76,7 @@ def offsite_status():
             older.created_at,
             last_copy_at,
             set_name,
+            newest.folder_id,
         )
     if newest.state == "uploaded":
         return OffsiteStatus(
@@ -81,6 +85,7 @@ def offsite_status():
             newest.created_at,
             last_copy_at,
             set_name,
+            newest.folder_id,
         )
     if newest.state == "disabled":
         return OffsiteStatus(
@@ -96,6 +101,7 @@ def offsite_status():
         newest.created_at,
         last_copy_at,
         set_name,
+        newest.folder_id,
     )
 
 

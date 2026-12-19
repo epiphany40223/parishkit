@@ -216,9 +216,12 @@ fieldset.choice-question { margin: 0; }
    sends. */
 .report-sends-row > td { padding-block: var(--s2); }
 #deleted-report-emails > h3 { margin: var(--s4) 0 0; font-size: var(--text-base); }
-/* A status's word stays whole beside its icon; the paused time and the
-   Sent mail link follow it on lines of their own. */
-.report-emails [data-report-badge] { vertical-align: middle; }
+/* A state's badge (state-badge.html) stays whole, the paused time and the
+   Sent mail link after it; a result that is a sentence ("Not sent: no
+   current recipients") wraps inside its badge rather than widen the table.
+   Edit report email draws the same results in its past sends. */
+.mail-page [data-state-badge] { vertical-align: middle; }
+.mail-page [data-state-badge]:is([data-state-badge="nothing"], [data-state-badge="nobody"], [data-state-badge="uncertain"]) { border-radius: var(--radius-lg); white-space: normal; }
 
 /* ---- New and Edit report email --------------------------------------------- */
 

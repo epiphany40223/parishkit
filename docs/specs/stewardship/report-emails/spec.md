@@ -1191,7 +1191,25 @@ status, and the row's actions. Status is one of Upcoming, Sending, Paused
 stands out, #1966),
 Done (a one-time report that sent, or a repeating report with no send
 ahead) and "Needs attention" (a failed or uncertain send, linking Sent
-mail). Row actions: **Edit**, **Preview**, **Send a test to me**, **Send
+mail). Each status, and each send's result here and in
+[past sends](#past-sends), is the family's status badge
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status),
+[#3419](https://github.com/epiphany40223/parishkit/issues/3419)), drawn by
+`components/state-badge.html`:
+
+| State | Level | Icon |
+| --- | --- | --- |
+| Upcoming | information | clock |
+| Sending (a status or a result) | information | the family spinner, still under reduced motion |
+| Paused | warning | warning |
+| Needs attention; Uncertain: check Sent mail | warning | interrupted |
+| Done | neutral, since it says only that no send is ahead | check |
+| Sent | success | success |
+| Failed | error | error |
+| Not sent: nothing to report | neutral | skip |
+| Not sent: no current recipients | neutral | stop |
+
+Row actions: **Edit**, **Preview**, **Send a test to me**, **Send
 now**, **Pause** or **Resume**, and **Delete**. Every action acts in place
 ([in-place controls](../ui-conventions/spec.md#in-place-controls)), never
 reloading the page or moving the reader, with focus kept on the row's

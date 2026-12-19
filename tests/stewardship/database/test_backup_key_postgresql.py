@@ -90,6 +90,8 @@ def test_admin_replaces_the_key_after_proving_the_private_key(auth_service, goog
     browser, _ = signed_in()
     index = browser.get("/admin/system/integrations/").content
     assert b'href="/admin/system/integrations/backup_key/">Backup' in index
+    # The operator's key is proved by the first backup sealed to it (#3419).
+    assert b'data-state-badge="unused"' in index
     page = browser.get(URL)
     assert page.status_code == 200
     assert b"No backup has run yet" in page.content
@@ -98,6 +100,8 @@ def test_admin_replaces_the_key_after_proving_the_private_key(auth_service, goog
     assert b"Keep the old private key" in page.content
     # Once a backup has run, the page names the key it used.
     recorded(recipient_fingerprint="d" * 16)
+    index = browser.get("/admin/system/integrations/").content
+    assert b'data-state-badge="installed"' in index
     assert ("d" * 16).encode() in browser.get(URL).content
     private, public = keypair()
     # Not a key, and the current key itself, are refused before any proof.
@@ -182,6 +186,9 @@ def test_admin_replaces_the_key_after_proving_the_private_key(auth_service, goog
     assert configured(store) == [{"public_key": stored(private)}]
     shown = browser.get(URL).content
     assert fingerprint.encode() in shown and b"Set on this page" in shown
+    # No backup has used the new key yet, whatever the old one sealed (#3419).
+    index = browser.get("/admin/system/integrations/").content
+    assert b'data-state-badge="unused"' in index
     # The backup profile seals the next set to it.
     with backup_login(), transaction.atomic():
         assert backup.configured_recipient().fingerprint == fingerprint

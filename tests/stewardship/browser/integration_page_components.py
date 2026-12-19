@@ -22,6 +22,7 @@ from parishkit.stewardship.accounts.integration_forms import (
     InlineCredentialForm,
     IntegrationForm,
 )
+from parishkit.stewardship.accounts.integration_views import STATE_LABELS
 from parishkit.stewardship.backup_drive import DriveFailure
 from parishkit.stewardship.help import rendering
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
@@ -29,6 +30,10 @@ from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from .refresh_schedule_components import ORGANIZATION, PRODUCTION, _schedule
 
 LIST = "/integrations-all"
+# The list with every state it can show (#3419).
+LIST_STATES = "/integrations-states"
+# The list with every place that explains Needs attention (#3419).
+LIST_REASONS = "/integrations-reasons"
 PARISHSOFT = "/integration-parishsoft-full"
 BACKUP_FAILED = "/integration-backup-failed"
 GOOGLE = "/integration-google"
@@ -47,6 +52,35 @@ HELP_GOOGLE = "/page-help/integration-google"
 # Each integration, set up or not, as integration_list gives them: every
 # kind of row the list draws.
 SET_UP = {"parishsoft", "google_workspace", "backup"}
+# Each integration's state on LIST, and on LIST_STATES, where each state is
+# drawn at least once.
+STATES = {
+    "parishsoft": "configured",
+    "google_workspace": "configured",
+    "email": "unset",
+    "slack": "unset",
+    "backup": "configured",
+    "backup_key": "installed",
+}
+ALL_STATES = STATES | {
+    "google_workspace": "attention",
+    "slack": "unknown",
+    "backup": "unused",
+}
+# The links integration_views.attention_reasons gives, one of each.
+REASONS = {
+    "parishsoft": ("/admin/system/health/#health-source", "Check it on System health"),
+    "google_workspace": (
+        "/admin/system/health/#health-mail",
+        "Check it on System health",
+    ),
+    "slack": (
+        f"/admin/system/background/{UUID(int=3419)}/",
+        "Check it in Background work",
+    ),
+    "backup": ("/admin/system/integrations/backup/", "Check it on its page"),
+    "backup_key": ("/admin/", "Check it on Home"),
+}
 
 
 def components(context, admin, now):
@@ -80,10 +114,24 @@ def components(context, admin, now):
             ),
         )
 
-    rows = [
-        {"target": name, "label": label, "configured": name in SET_UP}
-        for name, label in LABELS.items()
-    ]
+    def listed(states, reasons=None, set_up=SET_UP):
+        """The list's rows, as ``integration_list`` gives them."""
+        reasons = reasons or {}
+        return [
+            {
+                "target": name,
+                "label": label,
+                "configured": name in set_up,
+                "state": states[name],
+                "state_label": STATE_LABELS[states[name]],
+                "reason": {"url": reasons[name][0], "label": reasons[name][1]}
+                if name in reasons
+                else None,
+            }
+            for name, label in LABELS.items()
+        ]
+
+    rows = listed(STATES)
     parishsoft = IntegrationForm(
         "parishsoft",
         initial=PRODUCTION | {"base_digest": "a" * 64},
@@ -107,6 +155,36 @@ def components(context, admin, now):
             render_to_string(
                 "stewardship/integrations.html",
                 context | {"admin_chrome": admin, "integrations": rows},
+            ),
+        ),
+        LIST_STATES: (
+            "text/html",
+            render_to_string(
+                "stewardship/integrations.html",
+                context
+                | {
+                    "admin_chrome": admin,
+                    "integrations": listed(
+                        ALL_STATES,
+                        {"google_workspace": REASONS["google_workspace"]},
+                        SET_UP | {"slack"},
+                    ),
+                },
+            ),
+        ),
+        LIST_REASONS: (
+            "text/html",
+            render_to_string(
+                "stewardship/integrations.html",
+                context
+                | {
+                    "admin_chrome": admin,
+                    "integrations": listed(
+                        STATES | dict.fromkeys(REASONS, "attention"),
+                        REASONS,
+                        SET_UP | {"slack"},
+                    ),
+                },
             ),
         ),
         HELP_LIST: (

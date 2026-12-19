@@ -808,7 +808,13 @@ def component_responses():
             "integrations",
             {
                 "integrations": [
-                    {"target": "parishsoft", "label": "ParishSoft", "configured": True}
+                    {
+                        "target": "parishsoft",
+                        "label": "ParishSoft",
+                        "configured": True,
+                        "state": "configured",
+                        "state_label": "Configured",
+                    }
                 ]
             },
         ),

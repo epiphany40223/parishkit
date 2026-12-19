@@ -3,21 +3,34 @@
   its settings page. A converted page (#3074, the System pages, A8 of #2420):
   the family look on admin-page.html, which draws the heading and the Help
   control that opens the integrations topic (#3196: no About panel); the
-  list is one family panel, a row per integration, laid out by
-  stewardship-integrations.css.
+  list is one family panel holding a table, a row per integration, with its
+  state as the family's status badge (components/state-badge.html, #3419)
+  and its links beside the badge, or under it where they do not fit on one
+  line: for Needs attention, the place that says why (integration_views.
+  attention_reasons), then the link that sets it up or changes it, unless
+  that is the same page. Two columns fit a 320 px phone, so the table never
+  scrolls. stewardship-integrations.css lays it out.
 {% endcomment %}
 {% block title %}{% translate "Integrations" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-integrations.css' %}">{% endblock %}
 {% block heading %}{% translate "Integrations" %}{% endblock %}
 {% block content %}
 <div class="integration-page">
-<div class="panel"><ul class="integration-list">{% for integration in integrations %}<li>
-{% if integration.target == 'backup' %}{% url 'admin:integration_settings' integration.target as backup_url %}{% if integration.configured %}<a href="{{ backup_url }}">{{ integration.label }}</a> — {% translate "Configured." %} <a href="{{ backup_url }}">{% translate "Change" %}</a>{% else %}{{ integration.label }} — {% translate "Not set up." %} <a href="{{ backup_url }}">{% translate "Set up off-site backups" %}</a>{% endif %}
-{% elif integration.target == 'backup_key' %}<a href="{% url 'admin:integration_settings' integration.target %}">{{ integration.label }}</a> — {% if integration.configured %}{% translate "Set in this portal." %}{% else %}{% translate "Installed on the server." %}{% endif %} <a href="{% url 'admin:integration_settings' integration.target %}">{% translate "View or replace" %}</a>
-{% elif integration.configured %}<a href="{% url 'admin:integration_settings' integration.target %}">{{ integration.label }}</a>
-{% elif integration.target == 'slack' %}{{ integration.label }} — {% translate "Not set up." %} <a href="{% url 'admin:integration_settings' integration.target %}">{% translate "Set up Slack" %}</a>
-{% else %}{{ integration.label }} — {% translate "Not set up yet. It is normally set up during initial setup." %}{% endif %}
-</li>{% endfor %}</ul></div>
+<div class="panel"><table class="data-table integration-table">
+<caption class="visually-hidden">{% translate "Integrations" %}</caption>
+<thead><tr><th scope="col">{% translate "Integration" %}</th><th scope="col">{% translate "Status" %}</th></tr></thead>
+<tbody>{% for integration in integrations %}{% url 'admin:integration_settings' integration.target as page_url %}<tr>
+<th scope="row">{% if integration.configured or integration.target == 'backup_key' %}<a href="{{ page_url }}">{{ integration.label }}</a>{% else %}{{ integration.label }}{% endif %}</th>
+<td><div class="integration-state">{% include "stewardship/components/state-badge.html" with state=integration.state label=integration.state_label %}
+{% if integration.reason %}<a href="{{ integration.reason.url }}">{{ integration.reason.label }}</a>{% endif %}
+{% if integration.reason.url == page_url %}
+{% elif integration.target == 'backup' %}{% if integration.configured %}<a href="{{ page_url }}">{% translate "Change" %}</a>{% else %}<a href="{{ page_url }}">{% translate "Set up off-site backups" %}</a>{% endif %}
+{% elif integration.target == 'backup_key' %}<a href="{{ page_url }}">{% translate "View or replace" %}</a>
+{% elif integration.configured %}
+{% elif integration.target == 'slack' %}<a href="{{ page_url }}">{% translate "Set up Slack" %}</a>
+{% else %}<span class="help">{% translate "It is normally set up during initial setup." %}</span>{% endif %}</div></td>
+</tr>{% endfor %}</tbody>
+</table></div>
 <p class="help">{% translate "A new key is checked with its service before use, but that check does not prove email or Slack alerts will be delivered; send a test to be sure." %}</p>
 </div>
 {% endblock %}
