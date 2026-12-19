@@ -918,6 +918,41 @@ def test_an_edited_email_is_a_new_email_only_that_schedule_sends(auth_service, g
     assert stays.state == "pending"
 
 
+def test_a_review_names_each_same_subject_email(auth_service, google):
+    """Switching between two emails with one subject reads as a change (#3421).
+
+    The review names each side's email as the page's list does, and an email
+    the change itself adds is numbered last, as it will be once applied.
+    """
+    store = auth_service.store
+    campaign, emails = setup(store)
+    later = content(
+        str(campaign.pk), kind="email", slot="reminder", subject="reminder mail"
+    )
+    patch = [{"operation": "add", "section": "content", **later}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    browser, _ = signed_in()
+    path = f"/admin/campaign/schedules/{definition('reminder').pk}/"
+
+    def reviewed(template, **email):
+        """The names the review gives the current and the proposed email."""
+        fields = entry(
+            store, date="2054-10-25", time="09:00", template_version=template
+        )
+        response = post(browser, path, fields | email)
+        assert response.status_code == 200, response.content
+        return re.findall(
+            r"<p>(reminder mail[^<]*)</p>", unescape(response.content.decode())
+        )
+
+    assert reviewed(later["id"])[:2] == ["reminder mail", "reminder mail (copy 2)"]
+    html = "<p>One more. {{ family_code }} {{ family_url }}</p>"
+    edited = reviewed(
+        emails["reminder"]["id"], **email_fields(subject="reminder mail", html=html)
+    )
+    assert "reminder mail (copy 3)" in edited
+
+
 def test_new_with_an_edited_email_adds_one_email_its_reminders_share(
     auth_service, google
 ):

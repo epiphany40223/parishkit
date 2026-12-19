@@ -174,3 +174,80 @@ def test_the_missing_test_names_the_sample_test(monkeypatch):
             "Test “Your 2027 stewardship response”",
         )
     ]
+
+
+def family_email_links(monkeypatch, *emails):
+    """Go live's link names for ``emails`` (``(slot, subject)``, in writing
+    order), all of them sent by schedules, in the emails' order."""
+    from parishkit.stewardship.accounts import go_live_views
+
+    owner = str(UUID(int=1))
+    records = [
+        {
+            "id": str(UUID(int=number)),
+            "values": {
+                "campaign_id": owner,
+                "kind": "email",
+                "slot": slot,
+                "subject": subject,
+            },
+        }
+        for number, (slot, subject) in enumerate(emails, 2)
+    ]
+    parish = {"values": {"name": "Sample Parish", "website": "", "phone": ""}}
+    dates = {"start_date": "2054-10-01", "end_date": "2054-10-31"}
+    version = SimpleNamespace(
+        pk=UUID(int=99),
+        canonical_document={
+            "sections": {
+                "content": records,
+                "parish": [parish],
+                "campaigns": [{"id": owner, "values": dates}],
+            }
+        },
+    )
+    monkeypatch.setattr(go_live_views, "_applied_version", lambda: version)
+    # Writing order is the list's order here (email_order reads history).
+    monkeypatch.setattr(
+        go_live_views, "creation_order", lambda version, campaign, emails: emails
+    )
+    monkeypatch.setattr(
+        go_live_views,
+        "sample_render",
+        lambda content, **_: {
+            "subject": content["subject"].replace("{{ campaign_year }}", "2055")
+        },
+    )
+    templates = tuple(row["id"] for row in reversed(records))
+    preview = SimpleNamespace(configuration=SimpleNamespace(family_templates=templates))
+    names = dict(go_live_views._family_emails(preview))
+    assert len(set(map(str, names.values()))) == len(emails)
+    return [str(names[row["id"]]) for row in records]
+
+
+def test_family_email_links_tell_same_subjects_apart(monkeypatch):
+    """Two selected emails with one subject: the later's link reads "(copy 2)",
+    as Pages and emails names it (#3421), never two identical links."""
+    assert family_email_links(
+        monkeypatch, ("reminder", "Same"), ("reminder", "Same")
+    ) == ["Same", "Same (copy 2)"]
+
+
+def test_family_email_links_are_numbered_as_they_read(monkeypatch):
+    """Two templates that fill in alike are still two links (#3421)."""
+    assert family_email_links(
+        monkeypatch,
+        ("reminder", "Respond {{ campaign_year }}"),
+        ("reminder", "Respond 2055"),
+    ) == ["Respond 2055", "Respond 2055 (copy 2)"]
+
+
+def test_family_email_links_name_the_type_of_an_invitation_alike(monkeypatch):
+    """An invitation and a reminder keep the numbers Pages and emails gives
+    them, each type its own, so two that still read alike say their type."""
+    assert family_email_links(
+        monkeypatch,
+        ("initial", "Same"),
+        ("reminder", "Same"),
+        ("reminder", "Same"),
+    ) == ["Same — Initial invitation", "Same — Reminder", "Same (copy 2)"]

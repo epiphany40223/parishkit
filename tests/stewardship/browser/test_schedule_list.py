@@ -146,8 +146,11 @@ def test_list_has_one_line_of_dates_and_actions_only_on_unsent_rows(
     assert edit.get_attribute("title") == "Edit Reminder 1"
     assert edit.get_attribute("href").startswith("/admin/campaign/schedules/")
     visible(reminder.get_by_role("button", name="Delete Reminder 1"))
-    # Two reminder emails share a subject, so each name adds its ID's start.
-    assert "reminder mail (" in reminder.inner_text()
+    # The reminders' emails share a subject, so the later one is a numbered
+    # copy (#3421).
+    assert "reminder mail" in reminder.inner_text()
+    assert "(copy" not in reminder.inner_text()
+    assert "reminder mail (copy 2)" in rows(page).nth(2).inner_text()
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert axe_violations(page, axe_source) == []
     assert not failures
@@ -212,7 +215,7 @@ def test_when_shows_the_whole_date_and_only_series_rows_say_repeats(
         rows(page).locator("td:nth-child(4)").evaluate_all(
             """cells => cells.forEach(cell => {
                 cell.textContent = 'A rather long reminder email name, as a '
-                    + 'parish might give one (1a2b3c4d)';
+                    + 'parish might give one (copy 2)';
             })"""
         )
         cells = rows(page).locator("td:has(> time)")
@@ -1642,8 +1645,8 @@ def test_edit_offers_the_schedules_own_email_below_its_choice(
     # Opening the fields moves nothing above them or under the pointer.
     assert page_top(choice) == pytest.approx(above, abs=1)
     assert page_top(box) == pytest.approx(box_at, abs=1)
-    # Reminder 1 sends the second reminder email, with hand-written plain
-    # text, so generation starts unticked.
+    # Reminder 1 sends the email with hand-written plain text, so generation
+    # starts unticked.
     generate = page.get_by_label("Make the plain text from the email text")
     assert subject.input_value() == "reminder mail"
     assert "A second reminder." in html.input_value()

@@ -1,7 +1,6 @@
 """Bounded logical mail schedules and combined draft-date reconciliation."""
 
 import json
-from collections import Counter
 from datetime import date
 from uuid import uuid4
 
@@ -312,21 +311,52 @@ def excerpt(text, limit=120):
     return f"{kept} …" if kept else "…"
 
 
-def email_names(emails):
-    """Each saved email's one readable name, by its ID (#878).
+def copy_numbers(emails):
+    """Each saved email's copy number among those sharing its subject (#3421).
 
-    The name is the email's subject. When another email of the same mail
-    type has the same subject, the start of the email's ID is added, as
-    Pages and emails shows it, so the schedule email lists and the scheduled
-    emails table never show two emails under one name.
+    ``emails`` are in writing order (``email_order.creation_order``). The
+    first email of a mail type with a subject has none (None); each later
+    one of that type with the same subject is 2, 3 and so on, passing over a
+    number whose name another email's own subject already is ("Same (copy
+    2)" typed as a subject). Numbers stay dense: deleting an email moves only
+    the later ones of its subject down by one, as removing a schedule
+    renumbers the Reminders after it.
     """
-    subjects = Counter(
-        (row["values"]["slot"], row["values"]["subject"]) for row in emails
-    )
+    keys = [(row["values"]["slot"], row["values"]["subject"]) for row in emails]
+    taken = set(keys)
+    last = {}
+    numbers = {}
+    for row, (slot, subject) in zip(emails, keys, strict=True):
+        number = last.get((slot, subject), 0) + 1
+        while number > 1 and (slot, copy_name(subject, number)) in taken:
+            number += 1
+        last[slot, subject] = number
+        numbers[row["id"]] = number if number > 1 else None
+    return numbers
+
+
+def copy_suffix(number):
+    """The words after a later copy's subject, such as "(copy 2)"."""
+    return _("(copy %(number)s)") % {"number": number}
+
+
+def copy_name(subject, number):
+    """An email's readable name: its subject, then its copy, if any."""
+    return subject if number is None else f"{subject} {copy_suffix(number)}"
+
+
+def email_names(emails):
+    """Each saved email's one readable name, by its ID (#878, #3421).
+
+    The name is the email's subject. When an earlier email of the same mail
+    type has the same subject, its copy number follows ("Please respond
+    (copy 2)", ``copy_numbers``), as Pages and emails shows it, so the
+    schedule email lists, the scheduled emails table and the calendar never
+    show two emails under one name. ``emails`` are in writing order.
+    """
+    numbers = copy_numbers(emails)
     return {
-        row["id"]: f"{row['values']['subject']} ({row['id'][:8]})"
-        if subjects[(row["values"]["slot"], row["values"]["subject"])] > 1
-        else row["values"]["subject"]
+        row["id"]: copy_name(row["values"]["subject"], numbers[row["id"]])
         for row in emails
     }
 

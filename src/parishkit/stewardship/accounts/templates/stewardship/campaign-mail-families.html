@@ -2,12 +2,12 @@
 {% block title %}{% translate "Try this email as real Families" %}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-content.css' %}"><script src="{% static 'stewardship/live-status-v1.js' %}" defer></script>{% endblock %}
 {% block heading %}{% translate "Try this email as real Families" %}{% endblock %}
-{% block data_line %}{{ campaign.active_configuration.name }} — {{ subject }}{% endblock %}
+{% block data_line %}{{ campaign.active_configuration.name }} — {{ email_name }}{% endblock %}
 {% block content %}{% comment %}
 Try this email as real Families (campaign_family_test_views; redesigned by
 #3227 PR C). A converted page (#2773): the family look on admin-page.html,
 which draws the heading and, on its data line, the campaign's name and the
-email's subject. Two flow steps (D10): Choose and send, then Open and try.
+email's name, its subject and any copy number (#3421). Two flow steps (D10): Choose and send, then Open and try.
 
 Regions (ui-v1.js in-place controls, UI-R-010). #family-test-review holds the
 step: the lead (or, once sent, the requested notice) and the Choose Families

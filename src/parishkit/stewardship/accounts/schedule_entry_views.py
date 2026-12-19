@@ -122,6 +122,7 @@ from .authentication import runtime
 from .campaign_mail import admits_test_mail
 from .content_forms import counts_now, sample_banner, sample_render
 from .content_views import _records
+from .email_order import creation_order
 from .limiting import LimiterUnavailable
 from .policy import Capability, allows
 from .schedule_changes import (
@@ -1902,7 +1903,10 @@ def _entry(request, campaign_id, schedule_id=None):
             )
         if scoped:
             posted = _with_shown_date(posted, schedule, values["timezone"], now)
-        records = _records(state[0], campaign.pk)
+        # The email list numbers same-subject emails in writing order (#3421).
+        records = creation_order(
+            state[0].active_configuration, campaign.pk, _records(state[0], campaign.pk)
+        )
         test_mail = admits_test_mail(state[0].mode, campaign)
         entry = entry_form(
             posted,

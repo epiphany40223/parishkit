@@ -7102,7 +7102,15 @@
     state.done = true;
     dialog.close();
     const fallback = dialog.dataset.confirmFallback || "";
+    // Each named row before the redraw (Pages and emails): one left with
+    // another name is a later copy that closed up after a deletion, which
+    // the dialog's data-done-moved sentence then says (#3421).
+    const named = [...document.querySelectorAll("tr[id][data-row-name]")];
     redrawFrom(fresh);
+    const moved = named.some(({id, dataset}) => {
+      const left = document.getElementById(id);
+      return left !== null && left.dataset.rowName !== dataset.rowName;
+    });
     const redrawn = row ? document.getElementById(row) : null;
     const target = (state.opener.isConnected && state.opener)
       || (kind && redrawn?.querySelector(`[data-row-action="${CSS.escape(kind)}"]`))
@@ -7116,8 +7124,9 @@
     // instead of the dialog's own "done" words, which would claim a change.
     const outcome = new DOMParser().parseFromString(answer.text, "text/html")
       .querySelector("[data-confirm-announce]")?.textContent.trim();
-    announce(outcome || fillIn(chosen.length === 1 ? state.doneOne : state.doneMany,
-      state.values));
+    const done = fillIn(chosen.length === 1 ? state.doneOne : state.doneMany, state.values);
+    const also = moved ? dialog.dataset.doneMoved || "" : "";
+    announce(outcome || [done, also].filter(Boolean).join(" "));
   };
 
   // The review dialog of Admin editors (UX conventions, "Review dialog",

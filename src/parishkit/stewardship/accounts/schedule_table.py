@@ -264,7 +264,7 @@ def schedule_rows(previous, campaign, summary, now, names=None, repeats=None):
     return rows
 
 
-def attach(schedules, campaign, summary, now):
+def attach(schedules, campaign, summary, now, names=None):
     """Pair each saved schedule's form with its table row; return the rows.
 
     The formset's first forms are its saved schedules, in the same order as
@@ -272,8 +272,9 @@ def attach(schedules, campaign, summary, now):
     row template reads to start the editor closed (or open) and to keep a
     past send's editor closed. Forms without it, such as the blank new row
     and every form on other pages that share the row template, are unchanged.
+    ``names`` are the emails' readable names (``schedule_rows``).
     """
-    rows = schedule_rows(schedules.previous, campaign, summary, now)
+    rows = schedule_rows(schedules.previous, campaign, summary, now, names)
     for form, row in zip(schedules.forms, rows, strict=False):
         problem = form.is_bound and bool(form.errors)
         # Any editor holding a change opens, read-only ones included: a

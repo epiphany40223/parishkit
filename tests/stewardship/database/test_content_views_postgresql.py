@@ -9,6 +9,7 @@ import pytest
 from django.test import Client
 
 from parishkit.stewardship.accounts import schedule_local
+from parishkit.stewardship.accounts.content_history import retained_content
 from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.request_models import ConfigurationChangeRequest
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -1068,8 +1069,9 @@ def test_catalog_lists_who_sends_each_email_and_offers_delete_when_unused(
 ):
     """The invitation sent by a schedule names it; an unused one offers Delete.
 
-    Two invitation emails share a subject, so each also shows the start of
-    its ID (#446).
+    Two invitation emails share a subject and were written in one change,
+    so the later by ID reads "(copy 2)" (#3421), never the start of an ID
+    (#446 showed one).
     """
     store = auth_service.store
     campaign, catalog, schedule = setup(store)
@@ -1102,15 +1104,18 @@ def test_catalog_lists_who_sends_each_email_and_offers_delete_when_unused(
         return page[page.rindex("<tr", 0, at) : page.index("</tr>", at)]
 
     rows = {identifier: row(identifier) for identifier in (used["id"], spare["id"])}
-    assert f"({used['id'][:8]})" in page and f"({spare['id'][:8]})" in page
+    first, later = sorted((used, spare), key=lambda row: row["id"])
+    names = {first["id"]: "Same", later["id"]: "Same (copy 2)"}
+    assert f"({used['id'][:8]})" not in page and f"({spare['id'][:8]})" not in page
+    assert '<span class="help">(copy 2)</span>' in rows[later["id"]]
     assert f'action="{DELETE}"' in page
     assert f'value="{store.active().digest}"' in page
     assert "Initial invitation" in rows[used["id"]]
-    assert 'aria-label="Edit Same (' in rows[used["id"]]
+    assert f'aria-label="Edit {names[used["id"]]}"' in rows[used["id"]]
     assert "Delete Same" not in rows[used["id"]]
     assert "data-select-row" not in rows[used["id"]]
     assert "No schedule" in rows[spare["id"]]
-    assert f'aria-label="Delete Same ({spare["id"][:8]})"' in rows[spare["id"]]
+    assert f'aria-label="Delete {names[spare["id"]]}"' in rows[spare["id"]]
     assert f'name="revision_id" value="{spare["id"]}"' in rows[spare["id"]]
     assert "#id_clear" not in page
 
@@ -1131,6 +1136,114 @@ def added(store, campaign, *rows, schedule=None, sent=None):
             }
         )
     assert change(store, store.active(), uuid4(), patch).state == "applied"
+
+
+def catalog_names(browser, catalog, *records):
+    """Each record's name on Pages and emails, as its Edit control reads it."""
+    page = unescape(browser.get(catalog).content.decode())
+    names = {}
+    for row in records:
+        at = page.index(f"/email/reminder/{row['id']}/")
+        cell = page[page.rindex("<tr", 0, at) : page.index("</tr>", at)]
+        names[row["id"]] = re.search(r'aria-label="Edit ([^"]*)"', cell)[1]
+    return names
+
+
+def test_copies_keep_their_writing_order_through_edits_and_deletes(
+    auth_service, google
+):
+    """Same-subject emails are numbered in the order they were written (#3421).
+
+    Their IDs are made to sort backwards, so only the history can give this
+    order. Editing the first saves it under a new ID, yet it keeps its place
+    and its plain name; deleting the second moves only the third down to
+    "(copy 2)".
+    """
+    store = auth_service.store
+    campaign, catalog, _schedule = setup(store)
+    owner = str(campaign.pk)
+    first, second, third = sorted(
+        (
+            content(owner, kind="email", slot="reminder", subject="Same")
+            for _ in range(3)
+        ),
+        key=lambda row: row["id"],
+        reverse=True,
+    )
+    for row in (first, second, third):
+        added(store, campaign, row)
+    browser, _ = signed_in()
+    assert catalog_names(browser, catalog, first, second, third) == {
+        first["id"]: "Same",
+        second["id"]: "Same (copy 2)",
+        third["id"]: "Same (copy 3)",
+    }
+    access = " {{ family_code }} {{ family_url }}"
+    edited = content(
+        owner,
+        kind="email",
+        slot="reminder",
+        subject="Same",
+        html=f"<p>Edited.{access}</p>",
+        text=f"Edited.{access}",
+    )
+    patch = [
+        {"operation": "remove", "section": "content", "id": first["id"]},
+        {"operation": "add", "section": "content", **edited},
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    assert catalog_names(browser, catalog, edited, second, third) == {
+        edited["id"]: "Same",
+        second["id"]: "Same (copy 2)",
+        third["id"]: "Same (copy 3)",
+    }
+    patch = [{"operation": "remove", "section": "content", "id": second["id"]}]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    assert catalog_names(browser, catalog, edited, third) == {
+        edited["id"]: "Same",
+        third["id"]: "Same (copy 2)",
+    }
+    # The read-only history names them alike, from the campaign's own version.
+    history = retained_content(auth_service, campaign.pk)
+    assert history["version"].digest == store.active().digest
+    shown = {row["id"]: row["subject"] for row in history["entries"]}
+    assert shown[edited["id"]] == "Same"
+    assert shown[third["id"]] == "Same (copy 2)"
+    # The Pages and emails rows are listed in that order too.
+    page = browser.get(catalog).content.decode()
+    assert page.index(edited["id"]) < page.index(third["id"])
+
+
+def test_changing_a_subject_renumbers_the_emails_that_share_it(auth_service, google):
+    """An edit keeps an email's place, so a new subject can renumber (#3421).
+
+    The older of two emails takes the newer one's subject: it was written
+    first, so it reads the subject alone and the untouched email becomes
+    "(copy 2)". Taking its own subject back restores both names.
+    """
+    store = auth_service.store
+    campaign, catalog, _schedule = setup(store)
+    owner = str(campaign.pk)
+
+    def email(subject):
+        """One new revision of a reminder email."""
+        return content(owner, kind="email", slot="reminder", subject=subject)
+
+    older, newer = email("Other"), email("Same")
+    added(store, campaign, older)
+    added(store, campaign, newer)
+    browser, _ = signed_in()
+    for subject, names in (("Same", ("Same", "Same (copy 2)")), ("Other", None)):
+        edited = email(subject)
+        patch = [
+            {"operation": "remove", "section": "content", "id": older["id"]},
+            {"operation": "add", "section": "content", **edited},
+        ]
+        assert change(store, store.active(), uuid4(), patch).state == "applied"
+        older = edited
+        assert catalog_names(browser, catalog, older, newer) == dict(
+            zip((older["id"], newer["id"]), names or ("Other", "Same"), strict=True)
+        )
 
 
 def saved_emails():

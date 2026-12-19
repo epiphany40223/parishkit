@@ -122,9 +122,9 @@ def test_rows_show_each_email_by_its_readable_name():
     """The name comes from the email; an unknown email keeps the subject."""
     templates = emails()
     rows = saved(templates)
-    names = {rows[1]["values"]["template_version"]: "Please respond (1a2b3c4d)"}
+    names = {rows[1]["values"]["template_version"]: "Please respond (copy 2)"}
     described = schedule_rows(rows, VALUES, {}, NOW, names)
-    assert described[1].email == "Please respond (1a2b3c4d)"
+    assert described[1].email == "Please respond (copy 2)"
     assert described[0].email == rows[0]["values"]["subject"]
 
 
