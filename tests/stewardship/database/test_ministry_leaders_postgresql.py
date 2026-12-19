@@ -43,6 +43,7 @@ from parishkit.stewardship.campaigns.leader_roles import (
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 
+from ..error_page_ways import ways
 from ..policy_factory import address, assignment
 from .auth_builders import OMIT, signed_in
 from .campaign_builders import change
@@ -395,8 +396,7 @@ def test_a_ruled_leader_who_leads_nothing_is_told_so(response_service, google):
         assert "Sign-in is unavailable" not in body
         # Signed in, so no sign-in hint or link either (#2165).
         assert "Your session may have ended" not in body
-        assert '<p><a href="/admin/login">Sign in again</a></p>' not in body
-        assert 'href="/admin/">Administration home</a>' in body
+        assert ways(body) == [("primary", "/admin/", "Go to My review work")]
 
 
 def test_the_leader_roles_stay_editable_on_a_live_campaign(response_service):

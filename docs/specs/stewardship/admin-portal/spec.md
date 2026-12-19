@@ -124,7 +124,7 @@ refusal, which the Admin base's session-ended dialog answers with its single
 Sign in again button. A form POST's page that shows the refusal offers
 exactly one sign-in link, returning to the page the form was posted from
 (its same-origin Referer, else the Admin home), and no "Return to the
-previous page" or "Administration home" link, since every other page would
+previous page" or "Go to Home" button, since every other page would
 refuse too. The Admin home and every gated Admin page before setup or during
 a restore review send an ended session to sign-in the same way.
 

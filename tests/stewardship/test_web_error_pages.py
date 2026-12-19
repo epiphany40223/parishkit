@@ -5,6 +5,7 @@ import re
 
 import pytest
 from django.db import DatabaseError
+from django.template.loader import render_to_string
 from django.test import RequestFactory, override_settings
 
 from parishkit.stewardship.accounts.admin_editing import error_response
@@ -17,6 +18,9 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.error_pages import BrowserErrorMiddleware, page_request
+
+from .error_page_ways import ways
+from .test_admin_page_help import chrome
 
 PAGE = {"HTTP_ACCEPT": "text/html,*/*;q=0.8", "HTTP_SEC_FETCH_MODE": "navigate"}
 # What ui-v1.js's in-place regions send.
@@ -132,25 +136,217 @@ def test_local_denial_carries_the_local_flag(monkeypatch, outage):
     assert "Google" not in body
 
 
-def test_return_links_are_same_origin_admin_pages_only():
-    """POSTs return to their form; GETs to a same-origin Admin Referer only."""
-    posted = through(
-        RequestFactory().post("/admin/parish", **PAGE),
-        error_response(ValueError("private submitted text")),
-    ).content.decode()
-    assert 'href="/admin/parish"' in posted
-    assert "private submitted text" not in posted
-    for referer, shown in [
-        ("http://testserver/admin/integrations", True),
-        ("https://attacker.example/admin/integrations", False),
-        ("http://testserver/admin/../family", False),
+BACK = ("primary", "/admin/integrations", "Return to the previous page")
+HOME = ("primary", "/admin/", "Go to Home")
+# Home beside another primary, on a page with no menu to reach it by.
+HOME_TOO = ("secondary", "/admin/", "Go to Home")
+SITE = "http://testserver"
+
+
+def _page(path, error, *, referer=None, method="get"):
+    """The error page ``error`` draws at ``path``, opened from ``referer``."""
+    headers = {"HTTP_REFERER": referer} if referer is not None else {}
+    request = getattr(RequestFactory(), method)(path, **headers, **PAGE)
+    response = error if hasattr(error, "status_code") else error_response(error)
+    return through(request, response).content.decode()
+
+
+# Referers that never give a way back, for a page load and a refused form.
+REFUSED_REFERERS = [
+    # Another origin, by host, scheme, port or user info.
+    "https://attacker.example/admin/integrations",
+    "https://attacker.example/admin/integrations?run=1",
+    "https://testserver/admin/integrations",
+    "http://testserver:8080/admin/integrations",
+    "http://testserver@attacker.example/admin/integrations",
+    "http://testserver.attacker.example/admin/integrations?run=1",
+    # Scheme-relative and script addresses have no matching scheme.
+    "//attacker.example/admin/integrations",
+    "//attacker.example/admin/integrations?run=1",
+    "http://testserver//attacker.example/admin/integrations?run=1",
+    "javascript:alert(1)",
+    "javascript:alert(1)//testserver/admin/integrations?run=1",
+    "data:text/html,attacker?run=1",
+    "/admin/integrations",
+    "/admin/integrations?run=1",
+    # Same origin, but not a returnable Admin page.
+    "http://testserver/admin/../family",
+    "http://testserver/admin/../family?run=1",
+    "http://testserver/family/",
+    "http://testserver/admin/%2e%2e/family",
+    "http://testserver/admin/%2e%2e/family?run=1",
+    "http://testserver/admin/%2f%2fattacker.example?run=1",
+    "http://testserver/admin/login",
+    "http://testserver/admin/login?next=/admin/integrations",
+    "http://testserver/admin\\attacker.example",
+    "http://testserver/admin/\\attacker.example?run=1",
+    # A good page whose query holds what no Admin link carries.
+    "http://testserver/admin/integrations?next=//attacker.example",
+    "http://testserver/admin/integrations?next=https://attacker.example",
+    "http://testserver/admin/integrations?a=\\attacker",
+    'http://testserver/admin/integrations?a="><script>attacker',
+    "http://testserver/admin/integrations?a=" + "x" * 1024,
+    # Not addresses at all: reading them raises (a 500 before #3417).
+    "http://[bad",
+    "http://[bad/admin/integrations?run=1",
+    "http://testserver]/admin/integrations",
+    "http://testserver\u2100/admin/integrations",
+    # Home, with or without a query, is the fallback anyway.
+    "http://testserver/admin/",
+    "http://testserver/admin/?run=1",
+    None,
+]
+
+
+@pytest.mark.parametrize("method", ["get", "post"])
+@pytest.mark.parametrize("referer", REFUSED_REFERERS)
+def test_no_way_back_but_to_an_admin_page_of_this_site(referer, method, caplog):
+    """Any Referer but this site's own Admin page leaves only Go to Home, for
+    a page load and a refused form (#3417), so the link is never an open
+    redirect (the Admin portal spec's login behaviour). The Referer is
+    neither shown nor logged."""
+    with caplog.at_level("DEBUG"):
+        body = _page(
+            "/admin/credentials/x",
+            StaleRecordError("private"),
+            referer=referer,
+            method=method,
+        )
+    assert ways(body) == [HOME]
+    for text in ("attacker", "private", "javascript:", "[bad", "run=1"):
+        assert text not in body
+        assert text not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/admin/integrations",
+        # Review one at a time: without its run the page answers 400.
+        "/admin/reports/review/3/?run=0b5f0c1e-6d0e-4f43-9a55-0a1f3f6f2c11",
+        # A filtered, sorted report on its fourth page.
+        "/admin/reports/pledges/?status=open&sort=-name&q=a%20b+c&page=4",
+        # Encoded characters in a query stay encoded, as text.
+        "/admin/integrations?q=%2F%2Fattacker.example%5C%22",
+    ],
+)
+@pytest.mark.parametrize("method", ["get", "post"])
+def test_the_way_back_is_the_whole_address_the_reader_came_from(path, method):
+    """The way back keeps the previous page's query (#3417): its filters, or
+    the run its address needs."""
+    body = _page(
+        "/admin/reports/review/4/?run=0b5f0c1e-6d0e-4f43-9a55-0a1f3f6f2c11",
+        validation_response([FieldError(ErrorCode.UNAVAILABLE)], status=503),
+        referer=SITE + path,
+        method=method,
+    )
+    assert ways(body) == [("primary", path, "Return to the previous page"), HOME_TOO]
+
+
+@pytest.mark.parametrize(
+    "referer,back",
+    [
+        ("http://testserver/admin/parish", "/admin/parish"),
+        ("http://testserver/admin/parish?tab=2", "/admin/parish?tab=2"),
+        ("http://testserver/admin/parish/edit", "/admin/parish/edit"),
+        ("https://attacker.example/admin/parish", None),
+        (None, None),
+    ],
+)
+@pytest.mark.parametrize(
+    "error,returns,opens",
+    [
+        (
+            ValueError("private submitted text"),
+            "Return to the form, correct the entries, and submit it again.",
+            "Open the form again, correct the entries, and submit it again.",
+        ),
+        (
+            StaleRecordError("private submitted text"),
+            "Return to the previous page to see the current information, then "
+            "make your change again.",
+            "Open the page again to see the current information, then make your "
+            "change again.",
+        ),
+    ],
+    ids=["invalid", "stale"],
+)
+def test_a_refused_form_returns_to_the_page_it_was_posted_from(
+    referer, back, error, returns, opens
+):
+    """A POST's way back is its same-origin Referer, the form's page, even
+    when that is the posted address itself; with none it is Home, and the
+    advice names a return only where the page offers one (#3417)."""
+    body = _page("/admin/parish", error, referer=referer, method="post")
+    if back:
+        assert ways(body) == [
+            ("primary", back, "Return to the previous page"),
+            HOME_TOO,
+        ]
+        assert returns in body and opens not in body
+    else:
+        assert ways(body) == [HOME]
+        assert opens in body and returns not in body
+    assert "private submitted text" not in body
+    assert "Go back" not in body
+
+
+def _refusal(status):
+    """A typed refusal of ``status``, as a view answers a page load."""
+    code = {
+        400: ErrorCode.INVALID,
+        403: ErrorCode.DENIED,
+        404: ErrorCode.UNAVAILABLE,
+        409: ErrorCode.NOT_AVAILABLE,
+        410: ErrorCode.GONE,
+        503: ErrorCode.UNAVAILABLE,
+    }[status]
+    return validation_response([FieldError(code)], status=status)
+
+
+@pytest.mark.parametrize("status", [403, 404, 409, 410, 503])
+def test_a_refused_page_is_never_its_own_way_back(status):
+    """Two addresses of one page that differ only in their query are refused
+    alike (a role, the campaign's state, a removed item), so neither offers
+    the other and the two never lead to each other (#3417)."""
+    first, second = "/admin/r/?page=1", "/admin/r/?page=2"
+    for path, referer in [(first, second), (second, first), (second, "/admin/r/")]:
+        body = _page(path, _refusal(status), referer=SITE + referer)
+        signing_in = {"/admin/login"} if status == 403 else set()
+        assert {url for _, url, _ in ways(body)} == {"/admin/"} | signing_in
+        assert "Return to the previous page" not in body
+
+
+def test_an_unknown_address_is_never_its_own_way_back():
+    """The same for a page not found, whose closed code is ``invalid``."""
+    body = _page(
+        "/admin/no-such?a=1",
+        error_pages.not_found_response(),
+        referer=SITE + "/admin/no-such?a=2",
+    )
+    assert ways(body) == [HOME]
+
+
+@pytest.mark.parametrize("code", [ErrorCode.INVALID, ErrorCode.REQUIRED])
+def test_a_refused_query_leads_back_to_the_same_page(code):
+    """A 400 refuses the address's own query, so the same page at another
+    address, with its own query, is a way back; the refused address itself
+    is not (#3417). The advice names no form, as none was posted."""
+    refused = "/admin/system/logs?from=x&level=error"
+    for referer, expected in [
+        ("/admin/system/logs", "/admin/system/logs"),
+        ("/admin/system/logs?level=error", "/admin/system/logs?level=error"),
+        (refused, None),
     ]:
-        body = through(
-            RequestFactory().get("/admin/credentials/x", HTTP_REFERER=referer, **PAGE),
-            error_response(StaleRecordError("private")),
-        ).content.decode()
-        assert ('href="/admin/integrations"' in body) is shown
-        assert "attacker" not in body
+        response = validation_response([FieldError(code)], status=400)
+        body = _page(refused, response, referer=SITE + referer)
+        assert ways(body) == (
+            [("primary", expected, "Return to the previous page"), HOME_TOO]
+            if expected
+            else [HOME]
+        )
+        assert "The link may be incomplete or out of date." in body
+        assert "the form" not in body
 
 
 def _notice(body):
@@ -158,11 +354,27 @@ def _notice(body):
     return re.search(r'<div class="notice-body">(.*?)</div>', _main(body), re.S)[1]
 
 
-def test_one_sentence_is_a_paragraph():
-    """A single closed message is never a one-item list (#3417)."""
-    original = validation_response([FieldError(ErrorCode.INVALID)])
-    body = through(RequestFactory().get("/admin/x", **PAGE), original).content.decode()
-    assert _notice(body) == "<p>Check this value.</p>"
+@pytest.mark.parametrize(
+    "code,status",
+    [
+        (ErrorCode.INVALID, 400),
+        (ErrorCode.REQUIRED, 400),
+        (ErrorCode.STALE, 409),
+        (ErrorCode.NOT_AVAILABLE, 409),
+        (ErrorCode.GONE, 410),
+        (ErrorCode.DENIED, 403),
+        (ErrorCode.UNAVAILABLE, 503),
+    ],
+)
+def test_one_sentence_is_a_paragraph_and_one_button_is_primary(code, status):
+    """For every closed code: no one-item list, one primary (UI-R-020)."""
+    request = RequestFactory().get("/admin/users", **PAGE)
+    original = validation_response([FieldError(code)], status=status)
+    body = through(request, original).content.decode()
+    message = json.loads(original.content)["errors"][0]["message"]
+    assert _notice(body) == f"<p>{message}</p>"
+    assert [way[0] for way in ways(body)].count("primary") == 1
+    assert len(ways(body)) <= 2
 
 
 def test_two_sentences_stay_a_list():
@@ -173,6 +385,80 @@ def test_two_sentences_stay_a_list():
     assert _notice(body) == (
         "<ul><li>Check this value.</li><li>Enter a value.</li></ul>"
     )
+
+
+def _with_menu(monkeypatch, request, response):
+    """The error page drawn beside a menu, which is a fixture's: the real one
+    reads the database."""
+
+    def draw(name, values, request=None):
+        """The template with the fixture's menu in place of the request's."""
+        return render_to_string(name, values | {"admin_chrome": chrome()})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(error_pages, "render_to_string", draw)
+        return error_pages.error_page(request, response).content.decode()
+
+
+def test_a_greyed_page_names_what_is_in_the_way_and_the_way_forward(monkeypatch):
+    """Not available: the menu's own reason, never a guessed state, with the
+    entry that changes it as the one secondary (#3417, #1128)."""
+    from parishkit.stewardship.accounts import admin_navigation as navigation
+    from parishkit.stewardship.web.refusals import (
+        UserFacingUnavailable,
+        unavailable_response,
+    )
+
+    greyed = navigation.Greyed(
+        "Share options",
+        navigation.FINANCIAL_MISSING,
+        ("Campaign settings", "/admin/campaign/settings/"),
+    )
+    request = RequestFactory().get(
+        "/admin/campaign/share",
+        HTTP_REFERER="http://testserver/admin/integrations",
+        **PAGE,
+    )
+    refused = unavailable_response(greyed.refusal())
+    body = _with_menu(monkeypatch, request, refused)
+    assert _notice(body) == f"<p>{navigation.FINANCIAL_MISSING}.</p>"
+    fix = ("/admin/campaign/settings/", "Go to Campaign settings")
+    assert ways(body) == [BACK, ("secondary", *fix)]
+    # Without the menu Home takes a place, and the fix is the next step.
+    body = through(request, unavailable_response(greyed.refusal())).content.decode()
+    assert ways(body) == [("primary", *fix), HOME_TOO]
+    # Opened from the page that fixes it: the button there keeps its name.
+    for query in ("", "?tab=2"):
+        request = RequestFactory().get(
+            "/admin/campaign/share", HTTP_REFERER=SITE + fix[0] + query, **PAGE
+        )
+        named = ("primary", fix[0] + query, fix[1])
+        body = _with_menu(monkeypatch, request, unavailable_response(greyed.refusal()))
+        assert ways(body) == [named]
+        body = through(request, unavailable_response(greyed.refusal()))
+        assert ways(body.content.decode()) == [named, HOME_TOO]
+    # A refusal with no fix of its own: its reason, and no state added.
+    plain = unavailable_response(UserFacingUnavailable("Mail is paused."))
+    body = through(request, plain).content.decode()
+    assert _notice(body) == "<p>Mail is paused.</p>"
+    assert "<p>Choose another page from the menu.</p>" in body
+    assert "state or the mode" not in body
+
+
+@pytest.mark.parametrize(
+    "role,name",
+    [
+        ("administrator", "Home"),
+        ("staff", "My review work"),
+        ("ministry_leader", "My review work"),
+    ],
+)
+def test_home_is_named_as_the_reader_knows_it(recheck, role, name):
+    """The way to /admin/ has the name the reader's menu gives it (#2405)."""
+    recheck.result = _principal(role)
+    request = _admitted(RequestFactory().get("/admin/users", **PAGE))
+    body = through(request, error_response(PermissionError("x"))).content.decode()
+    assert ways(body) == [("primary", "/admin/", f"Go to {name}")]
 
 
 @pytest.mark.parametrize(
@@ -250,7 +536,16 @@ def test_user_facing_refusals_explain_and_link_the_fix(kind, status):
     body = page.content.decode()
     assert page.status_code == status and page.stewardship_safe_error
     assert "The template is in use." in body and "Change the schedule first." in body
-    assert '<a href="/admin/setup/schedules">Go to Mail schedules</a>' in body
+    # Its fix link is the one secondary, after the primary way on (#3417).
+    primary = (
+        ("primary", "/admin/login", "Sign in again")
+        if kind == "UserFacingDenied"
+        else ("primary", "/admin/", "Go to Home")
+    )
+    assert ways(body) == [
+        primary,
+        ("secondary", "/admin/setup/schedules", "Go to Mail schedules"),
+    ]
     # The closed generic message is replaced, not repeated.
     assert "Check this value." not in body
 
@@ -324,13 +619,21 @@ def test_unexpected_fields_say_the_page_is_out_of_date():
     assert data["refusal"]["fix"] == "Reload the page, then try again."
     # The full page answering the POST is told to open the page again, by
     # its link: Reload there would send the same refused form again.
-    page = through(RequestFactory().post("/admin/setup/branding", **PAGE), response)
+    request = RequestFactory().post(
+        "/admin/setup/branding",
+        HTTP_REFERER="http://testserver/admin/setup/branding",
+        **PAGE,
+    )
+    page = through(request, response)
     body = page.content.decode()
     assert page.status_code == 400 and page.stewardship_safe_error
     assert "<h1>This page is out of date</h1>" in body
     assert "the page changed after you opened it" in body
     assert "Open the page again, then try again." in body
-    assert '<a href="/admin/setup/branding">Return to the previous page</a>' in body
+    assert ways(body) == [
+        ("primary", "/admin/setup/branding", "Return to the previous page"),
+        HOME_TOO,
+    ]
     for generic in (
         "Reload the page",
         "Check your entries",
@@ -422,7 +725,7 @@ def _assert_no_page(response, *, admin=True):
     assert "<h1>Page not found</h1>" in body
     assert "There is no page at this address." in body
     assert (
-        "Check the address, or use the links below to continue."
+        "Check the address, or use a button below to continue."
         if admin
         else "Check the address, or go to the sign-in page to continue."
     ) in body
@@ -443,7 +746,8 @@ def test_unknown_admin_address_shows_the_styled_page(client, debug):
     with override_settings(DEBUG=debug):
         response = client.get(SECRET, **PAGE)
     body = _assert_no_page(response)
-    assert 'href="/admin/">Administration home</a>' in body
+    # One way on, as the next step says ("a button below", #3417).
+    assert ways(body) == [HOME]
     # Signed out: the minimal Admin layout, with no menu.
     assert 'id="sidebar"' not in body
     # The outer security envelope still applies.
@@ -571,12 +875,9 @@ def test_a_role_refusal_page_offers_home_and_no_sign_in():
     )
     assert "Choose a page from the menu" in body
     assert "Your session may have ended" not in body
-    # The error page's own sign-in link (the Admin base also carries a hidden
-    # signed-out dialog with that text).
-    assert '<p><a href="/admin/login">Sign in again</a></p>' not in body
-    # One home link, in the actions row, not a second one as the fix.
-    assert '<p><a href="/admin/">' not in body
-    assert body.count('href="/admin/">Administration home</a>') == 1
+    # One way on: Home, never Sign in again, and the refusal's own link to
+    # Home is that step, not a second control (#3417).
+    assert ways(body) == [HOME]
 
 
 def test_a_role_refusal_reaches_scripts_as_the_same_closed_json():
@@ -596,7 +897,7 @@ def test_a_role_refusal_reaches_scripts_as_the_same_closed_json():
             "Choose a page from the menu, or ask a parish Administrator if you "
             "need this one."
         ),
-        "link": {"url": "/admin/", "label": "Administration home"},
+        "link": {"url": "/admin/", "label": "Go to Home"},
     }
 
 
@@ -606,22 +907,24 @@ def test_a_denial_linking_home_still_offers_sign_in_unless_it_says_not():
     from parishkit.stewardship.web.refusals import UserFacingDenied
 
     error = UserFacingDenied(
-        "This action is unavailable.", link="/admin/", link_label="Administration home"
+        "This action is unavailable.", link="/admin/", link_label="Go to Home"
     )
     request = RequestFactory().get("/admin/system/logs", **PAGE)
     body = through(request, response(error)).content.decode()
-    assert '<p><a href="/admin/login">Sign in again</a></p>' in body
-    # The home link still shows once, in the actions row.
-    assert body.count('href="/admin/">Administration home</a>') == 1
+    # Signing in is the step; Home, once, the way back (#3417).
+    assert ways(body) == [
+        ("primary", "/admin/login", "Sign in again"),
+        ("secondary", "/admin/", "Go to Home"),
+    ]
 
 
-def _principal():
-    """A current Administrator principal, as a view's admission finds one."""
+def _principal(role="administrator"):
+    """A current principal of ``role``, as a view's admission finds one."""
     from uuid import uuid4
 
     from parishkit.stewardship.accounts.policy import Principal
 
-    return Principal(identity=uuid4(), roles=frozenset({"administrator"}))
+    return Principal(identity=uuid4(), roles=frozenset({role}))
 
 
 def _admitted(request):
@@ -678,11 +981,10 @@ def _assert_signed_in_denial(response, message="Your access doesn&#x27;t include
         "Access is unavailable. Sign in again.",
         "Sign-in is unavailable",
         "Try signing in again",
-        # The error page's own link; the Admin base's hidden dialog has one.
-        '<p><a href="/admin/login">Sign in again</a></p>',
     ):
         assert text not in body
-    assert body.count('href="/admin/">Administration home</a>') == 1
+    # One way on, Home; never Sign in again (#3417).
+    assert ways(body) == [HOME]
     assert "Accept" in response["Vary"]
 
 
@@ -853,13 +1155,19 @@ def test_a_signed_in_scripts_denial_carries_the_signed_in_wording(recheck):
     assert request.principal is recheck.result
 
 
-def test_a_signed_in_scripts_own_refusal_keeps_its_sentence(recheck):
-    """A reviewed refusal keeps its own sentence; only the closed text changes."""
+@pytest.mark.parametrize(
+    "role,name", [("administrator", "Home"), ("staff", "My review work")]
+)
+def test_a_signed_in_scripts_own_refusal_keeps_its_sentence(recheck, role, name):
+    """A reviewed refusal keeps its own sentence; only the closed text changes,
+    and its link to Home has the name the reader's menu gives it (#3417)."""
+    recheck.result = _principal(role)
     request = _admitted(RequestFactory().get("/admin/system/logs", **SCRIPT))
     data = json.loads(through(request, _role_refusal()).content)
     assert data["refusal"]["message"] == (
         "This page is for Administrators. Your access doesn't include it."
     )
+    assert data["refusal"]["link"] == {"url": "/admin/", "label": f"Go to {name}"}
     assert data["errors"][0]["message"] == "Your access doesn't include this page."
 
 
@@ -948,7 +1256,10 @@ def test_a_typed_denial_page_whose_session_ended_keeps_sign_in(recheck, answer):
     body = response.content.decode()
     assert response.status_code == 403
     assert "Your session may have ended" in body
-    assert '<p><a href="/admin/login">Sign in again</a></p>' in body
+    assert ways(body) == [
+        ("primary", "/admin/login", "Sign in again"),
+        ("secondary", "/admin/", "Go to Home"),
+    ]
     assert "Your access doesn&#x27;t include" not in body
     assert recheck.calls == [("store", True)]
     assert not hasattr(request, "principal")

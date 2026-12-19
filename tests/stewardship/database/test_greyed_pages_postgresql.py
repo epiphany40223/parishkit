@@ -19,6 +19,7 @@ from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.campaigns.lifecycle import Action
 from parishkit.stewardship.campaigns.models import Campaign
 
+from ..error_page_ways import ways
 from ..policy_factory import address
 from ..test_share_forms import data_for
 from .auth_builders import signed_in, unguarded
@@ -41,12 +42,16 @@ def _opened(browser, name, reason, forward=None):
     assert f"{label} isn&#x27;t available right now" in body
     assert f"{reason}." in body
     assert STALE.decode() not in body
+    # Home is the primary, by the name this reader's menu gives it, and the
+    # entry that changes the reason the one secondary (#3417).
+    home, *onward = ways(body)
+    assert home[:2] == ("primary", "/admin/")
     if forward:
         target = navigation.PAGES[forward].label
         url = f"/admin/{_path(forward)}"
-        assert f'<a href="{url}">Go to {target}</a>' in body
+        assert onward == [("secondary", url, f"Go to {target}")]
     else:
-        assert ">Go to " not in body
+        assert onward == []
     # The menu marks the page's own entry, greyed, with the same reason.
     assert body.count(str(reason)) >= 2
     return response
@@ -96,7 +101,14 @@ def test_no_parishsoft_data_leads_to_the_refresh(auth_service, google):
     assert response.status_code == 409, body
     assert "Families the form cannot open isn&#x27;t available right now" in body
     assert f"{reason}." in body
-    assert f'<a href="/admin/{_path("source_refresh")}">Go to Refresh from' in body
+    assert ways(body) == [
+        ("primary", "/admin/", "Go to Home"),
+        (
+            "secondary",
+            f"/admin/{_path('source_refresh')}",
+            "Go to Refresh from ParishSoft",
+        ),
+    ]
     health = browser.get(f"/admin/{_path('system_health')}", **PAGE)
     assert health.status_code == 200
     # System health draws the list's link only while it has something to

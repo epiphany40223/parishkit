@@ -419,7 +419,14 @@ def drawn_error(name, admin_chrome, **context):
 @pytest.mark.parametrize(
     "name,context",
     [
-        ("error.html", {"title": "Not available", "error_messages": ["Gone."]}),
+        (
+            "error.html",
+            {
+                "title": "Not available",
+                "error_messages": ["Gone."],
+                "primary": ("/admin/", "Go to Home"),
+            },
+        ),
         ("availability.html", {"setup": True}),
         ("availability.html", {"setup": False}),
     ],

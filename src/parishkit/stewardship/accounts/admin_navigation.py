@@ -640,7 +640,7 @@ PAGE_REASONS = {"source_form": _downloaded()}
 # Testing (#3226). Missing ParishSoft data is fetched on Refresh from ParishSoft.
 # Other reasons (no current campaign, an archived campaign, a
 # structure fixed once the campaign went live) have no page that undoes them,
-# so their page offers only the usual way back and Home.
+# so their page offers only the usual way back or Home.
 FORWARD = (
     (FINANCIAL_MISSING, "campaign_settings"),
     (MINISTRY_MISSING, "campaign_settings"),
@@ -670,7 +670,7 @@ class Greyed(NamedTuple):
         The heading names the page, the message is the reason as a sentence
         (the menu's tips have no final stop), and the link, when there is
         one, opens the entry that changes it. The error page adds the usual
-        way back and Home.
+        way back or Home.
         """
         reason = str(self.reason)
         label, url = self.forward or (None, None)

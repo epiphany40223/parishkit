@@ -15,6 +15,8 @@ from parishkit.stewardship.web.error_pages import (
     sign_in_address,
 )
 
+from .error_page_ways import ways
+
 PAGE = {"HTTP_ACCEPT": "text/html,*/*;q=0.8", "HTTP_SEC_FETCH_MODE": "navigate"}
 SCRIPT = {"HTTP_ACCEPT": "application/json", "HTTP_SEC_FETCH_MODE": "cors"}
 # The Admin error page's own content, up to the site footer (#3076).
@@ -120,12 +122,14 @@ def test_a_form_post_shows_one_sign_in_link_and_no_dead_ends():
     response = through(request)
     assert response.status_code == 403
     section = _section(response)
-    # One link; the notice's icon (#3100) is a sprite <use href>, not one.
-    assert section.count("<a href=") == 1
-    assert 'href="/admin/login?next=%2Fadmin%2Ffiles">Sign in</a>' in section
-    assert ">Sign in again</a>" not in section
+    # One way on, the primary; the notice's icon (#3100) is a sprite
+    # <use href>, not a link.
+    assert section.count("<a ") == 1
+    assert ways(response.content.decode()) == [
+        ("primary", "/admin/login?next=%2Fadmin%2Ffiles", "Sign in")
+    ]
     assert "Return to the previous page" not in section
-    assert "Administration home" not in section
+    assert "Go to Home" not in section
 
 
 @pytest.mark.parametrize(
@@ -138,22 +142,23 @@ def test_a_form_post_without_a_safe_referer_signs_in_to_home(referer):
     request = RequestFactory().post("/admin/files/delete", **headers, **PAGE)
     response = through(request)
     assert response.status_code == 403
-    section = _section(response)
-    # One link; the notice's icon (#3100) is a sprite <use href>, not one.
-    assert section.count("<a href=") == 1
-    assert 'href="/admin/login">Sign in</a>' in section
+    # One way on; the notice's icon (#3100) is a sprite <use href>, not one.
+    assert _section(response).count("<a ") == 1
+    assert ways(response.content.decode()) == [("primary", "/admin/login", "Sign in")]
 
 
 def test_other_denials_keep_their_links():
-    """A plain denial still offers Sign in again and the home link."""
+    """A plain denial still offers Sign in again, the primary, and Home
+    (#3417)."""
     request = RequestFactory().get("/admin/users", **PAGE)
     response = BrowserErrorMiddleware(
         lambda _: error_response(PermissionError("private"))
     )(request)
     assert response.status_code == 403
-    body = response.content.decode()
-    assert '<p><a href="/admin/login">Sign in again</a></p>' in body
-    assert 'href="/admin/">Administration home</a>' in body
+    assert ways(response.content.decode()) == [
+        ("primary", "/admin/login", "Sign in again"),
+        ("secondary", "/admin/", "Go to Home"),
+    ]
 
 
 def _login_context(monkeypatch, query):

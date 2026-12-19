@@ -9,6 +9,7 @@ from parishkit.stewardship.accounts.branding_models import BrandingAsset, Brandi
 from parishkit.stewardship.accounts.setup_models import SetupAttempt, SetupDraftSection
 from parishkit.stewardship.web.content import MAX_IMAGE_BYTES
 
+from ..error_page_ways import ways
 from .auth_builders import signed_in
 from .role_grants import web_login
 from .test_bootstrap_postgresql import bootstrapped  # noqa: F401
@@ -197,6 +198,7 @@ def test_setup_logo_kept_again_after_back_and_a_stale_form_says_reload(request):
             },
             HTTP_ACCEPT="text/html",
             HTTP_SEC_FETCH_MODE="navigate",
+            HTTP_REFERER=f"http://testserver{url}",
         )
         body = stale.content.decode()
         assert stale.status_code == 400
@@ -204,6 +206,6 @@ def test_setup_logo_kept_again_after_back_and_a_stale_form_says_reload(request):
         assert "the page changed after you opened it" in body
         # Reload would post the same form again: open the page again.
         assert "Open the page again, then try again." in body
-        assert f'<a href="{url}">Return to the previous page</a>' in body
+        assert ways(body) == [("primary", url, "Return to the previous page")]
         assert "Check your entries" not in body and "unexpected data" not in body
         assert BrandingBundle.objects.count() == 1
