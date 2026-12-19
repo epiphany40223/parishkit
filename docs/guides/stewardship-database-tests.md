@@ -187,7 +187,7 @@ docker run --detach --name parishkit-storage-tests \
   --env POSTGRES_DB=stewardship_tests \
   --env POSTGRES_PASSWORD=disposable-test-only \
   --tmpfs /var/lib/postgresql \
-  postgres:18.7-trixie@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+  postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
 docker exec parishkit-storage-tests pg_isready -U stewardship_tests
 ```
 
