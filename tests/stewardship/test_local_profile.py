@@ -89,25 +89,25 @@ GOLDEN_ROOT = Path("/opt/parishkit")
 # and fixtures are unchanged).
 # #2692 re-pins the Valkey image to upstream's rebuild with Debian's openssl
 # security update (the Compose digests and fixtures only), and #2950 the
-# PostgreSQL image to its rebuild with Debian's glibc and openssl updates
-# (likewise).
+# PostgreSQL image to its rebuilds with Debian's glibc and openssl updates and
+# then its passwd update (likewise).
 # The "configured" Compose document and the Caddyfile are also committed in
 # full under fixtures/ so a difference can be read, not just detected.
 GOLDEN_DIGESTS = {
     ("initial", "compose"): (
-        "ba406d8f370df2c49412755eaba090f590433036b27e1bbfa83a55228bac43dc"
+        "4df197b4f2ea18b2524cd0ec7e3dc7c787c448602844d833b89194d546d87b07"
     ),
     ("initial", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured", "compose"): (
-        "ba406d8f370df2c49412755eaba090f590433036b27e1bbfa83a55228bac43dc"
+        "4df197b4f2ea18b2524cd0ec7e3dc7c787c448602844d833b89194d546d87b07"
     ),
     ("configured", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured-slack", "compose"): (
-        "088ba11719d340caaf84d857a2e8aa4fa446641efbd423478f7b5a0fbe2573a8"
+        "fdef7a428f2ed301aced444af54864dee18596fa6bf404e2ee0d822f06308d41"
     ),
     ("configured-slack", "documents"): (
         "557cbdeb3f3a68ea38ad1c4fdae3fd1ec5191179bbfd9dbb2f2f35f5d91ee431"

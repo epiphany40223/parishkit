@@ -33,7 +33,7 @@ from .source.loading import DROP_OVERRIDE_VARIABLE
 
 POSTGRES_IMAGE = (
     "postgres:18.7-trixie@sha256:"
-    "768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1"
+    "5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
 )
 VALKEY_IMAGE = (
     "valkey/valkey:9.2.2@sha256:"
