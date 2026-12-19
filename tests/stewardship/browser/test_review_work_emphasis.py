@@ -5,10 +5,11 @@ A link card's name never splits a word (UI-R-021): a narrow card stacks
 its count under its name instead, and the counts of a row of cards share a
 top. The One at a time pane is an ordinary panel whose one primary button
 keeps its label on one line beside the tables, and may wrap between words
-when stacked, so enlarged text never scrolls a phone's page sideways. A
-Ministry leader's Step 2 has one primary button, Review one at a time's,
-and none while nothing waits, which each choice then says in words
-(UI-R-020); a count reaching zero in place moves nothing.
+when stacked, so enlarged text never scrolls a phone's page sideways; nor
+do a Ministry leader's step headings and Step 1's download buttons
+(#3447). A Ministry leader's Step 2 has one primary button, Review one
+at a time's, and none while nothing waits, which each choice then says in
+words (UI-R-020); a count reaching zero in place moves nothing.
 """
 
 import pytest
@@ -270,21 +271,65 @@ def test_one_at_a_time_button_stays_on_one_line(
         assert page.locator(f"[data-leader-choice={key}] .btn").evaluate(LINES) == 1
 
 
+# Per page, its panels and the parts of them that enlarged text must wrap
+# inside them: the One at a time pane's button, and a leader's step
+# headings and Step 1's download buttons (#3447).
+ENLARGED = {
+    HOME_PATH: ("[data-review-wizard-card]", "[data-review-wizard-link]"),
+    PATH: ("[data-review-wizard-card]", "[data-review-wizard-link]"),
+    LEADER_PATH: (
+        "[data-leader-step]",
+        "[data-leader-step] .leader-step-heading,"
+        " [data-leader-step='1'] .export-buttons .btn",
+    ),
+}
+# Every part ``parts`` names, and each word of its text, inside its
+# ``panel``, and no word drawn on two lines. Returns the problems found,
+# empty when there are none.
+WRAPPED_INSIDE = """([panel, parts]) => {
+  const problems = [];
+  const nodes = document.querySelectorAll(parts);
+  if (!nodes.length) problems.push(`none: ${parts}`);
+  for (const node of nodes) {
+    const edge = node.closest(panel).getBoundingClientRect();
+    const outside = box => box.left < edge.left - 0.5 || box.right > edge.right + 0.5;
+    if (outside(node.getBoundingClientRect())) {
+      problems.push(`outside its panel: ${node.textContent.trim()}`);
+    }
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+      for (const match of text.data.matchAll(/\\S+/g)) {
+        const range = document.createRange();
+        range.setStart(text, match.index);
+        range.setEnd(text, match.index + match[0].length);
+        const lines = new Set([...range.getClientRects()]
+          .filter(r => r.width > 0).map(r => Math.round(r.top)));
+        if (lines.size > 1) problems.push(`split: ${match[0]}`);
+        if (outside(range.getBoundingClientRect())) {
+          problems.push(`outside its panel: ${match[0]}`);
+        }
+      }
+    }
+  }
+  return problems;
+}"""
+
+
 @pytest.mark.parametrize("size", ["150%", "200%"])
-@pytest.mark.parametrize("path", [HOME_PATH, PATH])
+@pytest.mark.parametrize("path", [HOME_PATH, PATH, LEADER_PATH])
 def test_enlarged_text_never_scrolls_a_phone_sideways(
     page, component_origin, path, size
 ):
     """At 320 px with the text enlarged to 150% and 200% (WCAG 1.4.4 and
-    1.4.10), Home and Staff's My review work never scroll sideways: the
-    stacked One at a time pane's button wraps between words, never inside
-    one (UI-R-021), and stays inside its pane, and the streams' names wrap
-    within their panels."""
+    1.4.10), Home and Staff's and a leader's My review work never scroll
+    sideways: the stacked One at a time pane's button, a leader's step
+    headings and Step 1's download buttons wrap between words, never inside
+    one (UI-R-021), and stay inside their panels, the buttons keeping their
+    words, and the streams' names wrap within their panels."""
     _open(page, component_origin, path, 320, "light")
     page.evaluate("size => { document.documentElement.style.fontSize = size; }", size)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
-    pane = page.locator("[data-review-wizard-card]")
-    outer = pane.bounding_box()
-    inner = pane.locator("[data-review-wizard-link]").bounding_box()
-    assert inner["x"] >= outer["x"] - 0.5
-    assert inner["x"] + inner["width"] <= outer["x"] + outer["width"] + 0.5
+    assert page.evaluate(WRAPPED_INSIDE, list(ENLARGED[path])) == []
+    if path == LEADER_PATH:
+        buttons = page.locator("[data-leader-step='1'] .export-buttons .btn")
+        expect(buttons).to_have_text(["Download spreadsheet (XLSX)", "Download PDF"])
