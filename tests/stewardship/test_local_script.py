@@ -938,7 +938,8 @@ def test_vm_create_uses_the_tracked_lima_configuration(tmp_path):
 # FAKE_IMAGE_EXISTS makes `image inspect` find every tag but FAKE_IMAGE_GONE;
 # FAKE_INSPECT_STATUS is its exit status otherwise (124: stopped at its time
 # limit, as `timeout` reports it); FAKE_NO_DOCKER_ANSWER makes `version`
-# fail, as when Docker is down; FAKE_DEPS_FAIL makes
+# fail, as when Docker is down; FAKE_BUILD_STATUS is the exit status of
+# `build` (default 0); FAKE_DEPS_FAIL makes
 # the postgres/valkey start fail; FAKE_LEFTOVER makes a container survive
 # `down`; FAKE_KILLED reports the worker as killed by the stop timeout.
 # The wizard and credentials seeder steps answer FAKE_SEED_RESULT (default:
@@ -956,6 +957,7 @@ case "$*" in
         [ -n "$FAKE_IMAGE_EXISTS" ] && [ "$last" != "$FAKE_IMAGE_GONE" ] ||
             exit "${FAKE_INSPECT_STATUS:-1}" ;;
     version) [ -z "$FAKE_NO_DOCKER_ANSWER" ] || exit 1 ;;
+    "build "*) exit "${FAKE_BUILD_STATUS:-0}" ;;
     *" provision-runtime --config "*)
         mkdir -p "$FAKE_ROOT/config/services" "$FAKE_ROOT/cache/static" \
             "$FAKE_ROOT/run" "$FAKE_ROOT/credentials/google_oauth" \
@@ -1633,13 +1635,15 @@ def test_reset_restores_only_an_existing_snapshot_after_stopping(tmp_path):
     )
 
 
+def files(*dirs):
+    """Every file under the directories, with its content."""
+    return {p: p.read_bytes() for d in dirs for p in d.rglob("*") if p.is_file()}
+
+
 @pytest.mark.parametrize("damage", [None, "no record"])
 def test_reset_refuses_a_snapshot_without_its_image_before_stopping(tmp_path, damage):
     """Image gone, or no record that names it: nothing stops or changes (#3482)."""
     before = {}
-
-    def files(*dirs):
-        return {p: p.read_bytes() for d in dirs for p in d.rglob("*") if p.is_file()}
 
     def prepare(root, etc, snapshots):
         running(root, etc, snapshots)
@@ -1698,6 +1702,79 @@ def test_reset_goes_on_when_docker_cannot_say_whether_the_image_is_there(
     calls, output, _ = run_vm(tmp_path, "reset", "x", prepare=prepare, env=env)
     assert reason in output and "limit 30s" in output
     assert first(calls, " stop --timeout 90") < first(calls, "rsync ")
+
+
+def reset_to_clock(tmp_path, clock, *, gone="", before=None, build=0, **options):
+    """Reset a normal-clock root to a CLOCK snapshot; GONE is not in the VM.
+
+    Every LOCAL snapshot has the fake-clock override, whatever its clock.
+    """
+
+    def prepare(root, etc, snapshots):
+        running(root, etc, snapshots)
+        snapshot_of(snapshots, "x", clock=clock)
+        services = snapshots / "x" / "root" / "config" / "services"
+        stores = {name: {"image": f"base-{name}"} for name in ("postgres", "valkey")}
+        compose = json.loads((services / "compose.json").read_text())
+        compose["services"] |= stores
+        (services / "compose.json").write_text(json.dumps(compose))
+        derived = {n: {"image": f"fake-{n}"} for n in ("web", "postgres", "valkey")}
+        (services / "compose.faketime.json").write_text(
+            json.dumps({"services": derived})
+        )
+        if gone:
+            dockerfiles = tmp_path / "build" / "deploy" / "stewardship"
+            (dockerfiles / "Dockerfile.faketime").write_text("FROM x\n")
+        if before is not None:
+            before.update(files(root, etc, snapshots))
+
+    env = {
+        "FAKE_IMAGE_EXISTS": "1",
+        "FAKE_IMAGE_GONE": gone,
+        "FAKE_BUILD_STATUS": str(build),
+    }
+    return run_vm(tmp_path, "reset", "x", prepare=prepare, env=env, **options)
+
+
+@pytest.mark.parametrize("gone", ["", "fake-valkey"])
+def test_reset_builds_missing_fake_clock_images_before_stopping(tmp_path, gone):
+    """Only what is missing, named by the snapshot's own files (#3484).
+
+    With nothing missing, not even the Dockerfile is needed.
+    """
+    calls, output, _ = reset_to_clock(tmp_path, "fake", gone=gone)
+    builds = [i for i, call in enumerate(calls) if call.startswith("build ")]
+    assert len(builds) == (1 if gone else 0)
+    for build in builds:
+        assert " BASE=base-valkey --tag fake-valkey " in calls[build]
+        assert build < first(calls, " stop --timeout 90")
+    assert first(calls, " stop --timeout 90") < first(calls, "rsync ")
+    assert "Starting web (fake clock mode)" in output
+    assert "nothing was stopped" not in output
+
+
+def test_reset_to_a_normal_clock_snapshot_ignores_fake_clock_images(tmp_path):
+    """It never starts on them: none is asked for, built or refused (#3484)."""
+    calls, output, _ = reset_to_clock(tmp_path, "normal", gone="fake-valkey", build=1)
+    assert not [call for call in calls if call.startswith("build ")]
+    assert "fake-" not in "".join(calls)
+    assert first(calls, " stop --timeout 90") < first(calls, "rsync ")
+    assert "Starting web (normal clock mode)" in output
+
+
+@pytest.mark.parametrize("build, reason", [(1, "FAILED"), (124, "TIMEOUT")])
+def test_reset_changes_nothing_when_a_fake_clock_image_fails(tmp_path, build, reason):
+    """A failed build, or one out of time, stops and changes nothing (#3484)."""
+    before = {}
+    calls, output, root = reset_to_clock(
+        tmp_path, "fake", gone="fake-postgres", before=before, build=build, status=1
+    )
+    assert f"{reason}: building fake-postgres" in output
+    assert "nothing was stopped or changed" in output
+    assert "run 'deploy', which sends it again" in output
+    assert "run this command again" in output
+    assert {call.split()[0] for call in calls} == {"image", "version", "build"}
+    assert files(root, tmp_path / "etc", tmp_path / "snapshots") == before
 
 
 def test_wipe_removes_containers_then_the_root_without_volumes(tmp_path):
