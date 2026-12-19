@@ -198,6 +198,9 @@ check that:
 - Django's system checks pass, warnings included, and
   `makemigrations --check` finds the shipped migrations complete;
 - every source file the ignore policy admits is present, and Sync is absent;
+- the upgrade's
+  [host files](../specs/stewardship/operations/spec.md#compose-files-and-images) are the
+  checkout's, byte for byte, root's and read-only;
 - `pg_dump` and `pg_restore` are the PostgreSQL server's major version.
 
 The lifecycle check runs `test_compose.IMAGE_TESTS` in the image's `tests`

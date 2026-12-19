@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Compare the host files in a Stewardship image with this checkout's (#3473).
+
+    release_host_files.py IMAGE
+
+A host will run these files as root, out of an image it has verified, and the
+signature only says that the release workflow built that image. So release.yml
+asks this of the digest it pushed, before anything is signed: the directory
+holds exactly the three files, byte for byte the checkout's, all root's, with
+the modes the Dockerfile sets (docs/specs/stewardship/operations/spec.md,
+"Compose files and images"). compose-core asks the same of the image it builds
+(test_compose.py), so a pull request finds what would stop a release.
+
+Nothing in the image runs, as whatever changed a file could also change the
+programs that would check it: the container is created, never started, and
+`docker cp` hands its directory over as a tar archive, read here in memory.
+
+Exits 0, or 1 with an ``::error::`` line for each difference, or for a docker
+command that failed. Standard library only, as the job installs no packages.
+"""
+
+import io
+import subprocess
+import sys
+import tarfile
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[2]
+SHARE = PurePosixPath("/usr/local/share")
+DIRECTORY = SHARE / "parishkit-stewardship"
+HOST_FILES = {
+    "tools/stewardship-upgrade-host.sh": 0o555,
+    "tools/stewardship-prune-images.sh": 0o555,
+    "tools/stewardship-ops/predeploy.sql": 0o444,
+}
+
+
+class DockerFailed(Exception):
+    """A docker command failed, which says nothing about the files."""
+
+
+def docker(*arguments):
+    """Run docker, with its messages going to the log; return its output."""
+    result = subprocess.run(["docker", *arguments], stdout=subprocess.PIPE, check=False)
+    if result.returncode:
+        raise DockerFailed(
+            f"docker {arguments[0]} failed (exit {result.returncode}; "
+            "its own message is in the log)"
+        )
+    return result.stdout
+
+
+def shipped(image):
+    """What the image holds at DIRECTORY, by path: kind, owner, mode, bytes."""
+    container = docker("create", image).decode().strip()
+    try:
+        archive = docker("cp", f"{container}:{DIRECTORY}", "-")
+    finally:
+        # A container left on a runner that is thrown away harms nothing, so
+        # it must not cost a release its version.
+        try:
+            docker("rm", container)
+        except DockerFailed as error:
+            print(f"::warning::{error}; container {container} is left behind")
+    found = {}
+    try:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            for entry in tar:
+                kind = "file" if entry.isreg() else "directory" if entry.isdir() else ""
+                content = tar.extractfile(entry).read() if entry.isreg() else None
+                # Older daemons put the file type's bits in the mode as well.
+                found[SHARE / entry.name] = (
+                    kind,
+                    f"{entry.uid}:{entry.gid}",
+                    f"{entry.mode & 0o7777:04o}",
+                    content,
+                )
+    except tarfile.TarError as error:
+        raise DockerFailed(f"docker cp gave no whole tar archive ({error})") from error
+    return found
+
+
+def differences(found):
+    """Say how what shipped() found differs from what the image must hold."""
+    expected = dict.fromkeys(
+        (DIRECTORY, DIRECTORY / "host"), ("directory", 0o755, None)
+    )
+    for name, mode in HOST_FILES.items():
+        path = DIRECTORY / "host" / PurePosixPath(name).name
+        expected[path] = ("file", mode, (ROOT / name).read_bytes())
+    for path in sorted(found.keys() - expected.keys()):
+        # Quoted: the name is the image's, and the log obeys "::" lines.
+        yield f"{str(path)!r} does not belong there"
+    for path, (kind, mode, content) in expected.items():
+        if path not in found:
+            yield f"{path} is missing"
+            continue
+        found_kind, owner, found_mode, found_content = found[path]
+        if found_kind != kind:
+            yield f"{path} is not a {kind}"
+            continue
+        if owner != "0:0":
+            yield f"{path} is owned by {owner}, not 0:0"
+        if found_mode != f"{mode:04o}":
+            yield f"{path} has mode {found_mode}, not {mode:04o}"
+        if found_content != content:
+            yield f"{path} does not have the checkout's content"
+
+
+def main(arguments):
+    """Check the one image named; return the exit status."""
+    if len(arguments) != 1:
+        print("usage: release_host_files.py IMAGE", file=sys.stderr)
+        return 2
+    try:
+        wrong = list(differences(shipped(arguments[0])))
+    except DockerFailed as error:
+        print(
+            f"::error::The image's host files could not be read: {error}. Unless "
+            f"that message says {DIRECTORY} does not exist, this is not the "
+            "image's fault: re-run this run's failed jobs."
+        )
+        return 1
+    for difference in wrong:
+        print(f"::error::The image's host files are not this checkout's: {difference}")
+    if wrong:
+        print(
+            "Never sign or use this image. The build must copy these files "
+            "unchanged, so find out what changed them before building again."
+        )
+        return 1
+    print(f"The image's {len(HOST_FILES)} host files are this checkout's.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
