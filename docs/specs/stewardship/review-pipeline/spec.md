@@ -441,7 +441,7 @@ form shows the Family the baseline overlaid with the reviewed result:
 | Ignored | the current baseline value, where the form can show it as an answer; otherwise the Family's own latest answer ([per stream](#what-the-reviewed-form-shows)) |
 | Added by the parish | the reviewer's value (a Ministry the parish added appears selected) |
 | Ready to update, Updating, Updated in ParishSoft, To enter by hand, Entered by hand, Entered incorrectly, To handle, Handled | the carried-forward value |
-| Confirmed | the current baseline, which now holds the value |
+| Confirmed | the current baseline, which now holds the value (a [country](#what-the-reviewed-form-shows) aside) |
 
 A shown value is marked changed, with the form's existing marker, exactly
 when the field carries change markers today (census fields and Ministry
@@ -1128,6 +1128,25 @@ stream, as the table above says. Notes on the table:
   ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)) and the
   email opt-out
   ([#3273](https://github.com/epiphany40223/parishkit/issues/3273)) have.
+- **A home address's country**
+  ([#3270](https://github.com/epiphany40223/parishkit/issues/3270)).
+  ParishSoft has no country, so its address alone would ask a Family
+  abroad again at every visit, and each answer would be a change with
+  nothing for Staff to enter. So a Confirmed or Ignored home address change
+  still shows its carried-forward address (for an Ignored one, the
+  Family's), unmarked, while ParishSoft's address differs from it only in
+  the country by the census comparison. It is then a shown item like any
+  other: left as shown it makes no change (rule 1), and another country is
+  a change To review. Once ParishSoft holds any other address, one that
+  gained a ZIP+4 included, the form shows that one, and asks for its country
+  unless it reads as a US address. An Entered by hand one is unmarked on the
+  same terms. Only the Family's newest change of the address counts, and not
+  once its last response gave another answer. An address in ParishSoft that
+  reads as a US one needs no country from the Family: it shows United States
+  when the change is Ignored, or once the Family has set it back to United
+  States, also over a country that Staff edited. Rejected: calling a
+  change of the country alone Confirmed once Staff had seen it, because the
+  form would still ask at every visit.
 - **An edited pledge set to $0.00** shows a zero pledge, so the frequency
   and share methods are hidden and cleared as the Family form already does
   for a zero pledge; the shown value is compared in that cleared form.
@@ -1192,7 +1211,8 @@ stream, as the table above says. Notes on the table:
   Accept of the Family's own change of the field, which withdraws an open
   addition, #2041) returns the field to what it would otherwise show. A Family change of the
   field that is not Ignored and is newer than the addition, whatever its
-  stage (Confirmed included, which records no shown item of its own), or
+  stage (Confirmed included, which records no shown item of its own but for a
+  home address's country), or
   still open (a change reopened before Back to review was refused for it,
   [census Add](../reports/spec.md#census-add)), is shown instead, as the
   table says (the Family's later answer); an Ignored change the addition
@@ -1231,7 +1251,8 @@ When a form is drawn as the reviewed form, the form's
 - `shown_items`: one entry per census, Ministry or pledge item in force for
   the Family, the pledge always included, Confirmed or not; a census or
   Ministry item that is Confirmed, withdrawn or replaced has none, since
-  the form shows the plain baseline for it. A Ministry request has one only if
+  the form shows the plain baseline for it (but for a home address's
+  [country](#what-the-reviewed-form-shows)). A Ministry request has one only if
   the form draws it, so an Ignored one has none, nor has any request of a person
   the form lacks. Each entry holds the stream,
   the item's identity, the stream's item version (the one the

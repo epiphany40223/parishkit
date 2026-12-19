@@ -640,7 +640,10 @@ home one. The rules:
   otherwise Country shows none and the Family chooses. The country shown is
   never recorded as ParishSoft's: the old value names none. A Family that
   chooses another country, or chooses one the form could not tell, has made
-  a change, which Staff see.
+  a change, which Staff see. Later visits show the country of its newest
+  change while ParishSoft still has that address
+  ([the rule](../review-pipeline/spec.md#what-the-reviewed-form-shows),
+  [#3270](https://github.com/epiphany40223/parishkit/issues/3270)).
 - **An address the form cannot take as drawn** (a part missing, a state or
   ZIP code it does not know, a country it cannot tell) is still filled in
   as far as it goes. Its status reads "Please complete this address." until
@@ -923,8 +926,11 @@ decides this:
 - **Family information.** The same, for the home address and the parish emails
   answer. The address is compared as one
   [entered in ParishSoft](../review-pipeline/spec.md#refresh-checks) is,
-  ignoring the country and a ZIP+4 suffix. The envelope number and the
-  registration date, which a Family cannot change, are not compared.
+  ignoring a ZIP+4 suffix, and by the country the form shows, which Staff may
+  have changed
+  ([#3270](https://github.com/epiphany40223/parishkit/issues/3270)). The
+  envelope number and the registration date, which a Family cannot change, are
+  not compared.
 - **Ministries.** The Ministries the Member ends up in must be the same: the
   current ones, less the stops, plus the joins. So the Family's own join or
   stop, made in ParishSoft, does not ask again, nor does a Ministry's new

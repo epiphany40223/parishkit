@@ -342,6 +342,29 @@ def test_an_address_to_complete_outranks_an_earlier_answer(page, component_origi
     assert errors == []
 
 
+@pytest.mark.parametrize("width", [320, 1366])
+def test_a_remembered_country_asks_nothing(page, component_origin, axe_source, width):
+    """#3270: once a Family abroad has given its country, a later visit shows
+    the whole address closed on its card, with nothing to complete and no
+    Updated mark, and leaving it sends it as it came and lists no change."""
+    abroad = home() | {"region": "Ontario", "postal_code": "M5V 2T6", "country": "CA"}
+    form = house_form(incomplete=False, value=abroad)
+    sent, errors = open_page(page, component_origin, form, HOUSE, width=width)
+    expect(panels(page)).to_be_hidden()
+    ((term, words),) = [fact for fact in facts(page) if fact[0] == "Home address"]
+    assert words.endswith("M5V 2T6, CA"), (term, words)
+    clean(page, axe_source)
+    option(page, "edit", HOUSE).check()
+    expect(page.locator("#family-home_address-country")).to_have_value("CA")
+    expect(page.locator("#family-home_address-status")).to_have_text("")
+    option(page, "ok", HOUSE).check()
+    assert review(page)
+    expect(page.locator(".review-box dt", has_text="Home address")).to_have_count(0)
+    send(page)
+    assert sent[0]["answers"]["family"]["home_address"] == abroad
+    assert errors == []
+
+
 def test_an_address_to_complete_opens_and_is_never_called_right(page, component_origin):
     """The parish's address lacks a part: the panels open quietly, Next
     shows the part's error there, All correct says what is wrong, and Next

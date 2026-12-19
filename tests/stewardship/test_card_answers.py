@@ -78,6 +78,8 @@ def test_an_old_response_has_no_answer(cards):
         ({"home_address": address(postal_code="40223-1234")}, True),
         ({"home_address": address(postal_code="40202")}, False),
         ({"home_address": address(line1="9 Oak St")}, False),
+        # Staff's country, which the form now shows (#3270), is not the Family's.
+        ({"home_address": address(country="CA")}, False),
         ({"home_address": None}, False),
         ({"email_opt_out": True}, False),
         # An answer nobody gave reads "Not provided", not "Send them".
@@ -90,6 +92,27 @@ def test_all_correct_stands_only_over_the_same_records(drawn, same):
     """Change details confirmed nothing, so it always carries over."""
     assert later(NONE | {"household": "ok"}, **drawn) == ("ok" if same else None)
     assert later(NONE | {"household": "edit"}, **drawn) == "edit"
+
+
+TORONTO = address(city="Toronto", region="Ontario", postal_code="M5V 2T6", country="CA")
+
+
+@pytest.mark.parametrize(
+    ("drawn", "same"),
+    [
+        # ``drawn`` is what the form shows: ParishSoft gives no country, but
+        # the form shows the one the Family gave while the address matches.
+        (TORONTO, True),
+        # Before the Family has given one, the form asks for it.
+        (TORONTO | {"country": ""}, False),
+        (TORONTO | {"postal_code": "M5V 3L9"}, False),
+    ],
+)
+def test_all_correct_stands_for_a_family_abroad(drawn, same):
+    """The Family's own country keeps its All correct (#3270)."""
+    submitted = {"home_address": TORONTO, "email_opt_out": False}
+    cards = NONE | {"household": "ok"}
+    assert later(cards, submitted, home_address=drawn) == ("ok" if same else None)
 
 
 def test_a_household_without_an_address_is_the_same():
