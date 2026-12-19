@@ -144,14 +144,15 @@ def opened(browser, *, path="/", width=1366, height=800, **options):
         context.close()
 
 
-def until(page, script, arg=None):
+def until(page, script, arg=None, *, said=None):
     """Wait for the script to be true, asked from here: wait_for_function
-    asks in the page with eval, which the policy refuses (#1155)."""
+    asks in the page with eval, which the policy refuses (#1155). `said` is
+    the failure's message, where the script alone would not explain it."""
     for _ in range(200):
         if page.evaluate(script, arg):
             return
         page.wait_for_timeout(50)
-    raise AssertionError(f"never true: {script}")
+    raise AssertionError(said or f"never true: {script}")
 
 
 def tab(page, back=False):
@@ -455,8 +456,17 @@ def check_scrolled_to_targets_clear_the_top_bar(browser):
             for each in landed:
                 assert bar - 1 <= each <= bar + 16, (width, landed)
             page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+            # The link starts above the view, and WebKit may scroll to it a
+            # moment after the focus (#3462).
+            assert page.evaluate(top, "#further-link") < 0, width
             page.locator("#further-link").focus()
-            assert page.evaluate(top, "#further-link") >= bar - 1, width
+            until(
+                page,
+                "([s, least]) =>"
+                " document.querySelector(s).getBoundingClientRect().top >= least",
+                ["#further-link", bar - 1],
+                said=f"at {width} px the focused link never cleared the top bar",
+            )
 
 
 def check_reduced_motion(browser):
