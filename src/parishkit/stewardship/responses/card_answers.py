@@ -12,6 +12,11 @@ Members' keyed by DUID::
 A response from a form without the household's card, or from before #3376, has
 no ``household``.
 
+The server adds two more keys, which no browser may send (``with_unseen``):
+``"unseen": ["4"]``, the Members the response names whom the Family never saw
+(#3483), and ``"not_asked": ["4"]``, everybody it has a Ministry answer for
+whom the Family was never asked about (#3490).
+
 They change no answer and no derived work, so they are kept apart from
 ``Submission.answers`` and everything that reads it.
 """
@@ -26,9 +31,11 @@ from .home_address import address_key
 from .inputs import FormInputsUnavailable
 from .member_census import MEMBER_FIELDS, gender_word
 from .source_inputs import load_ministry_inputs
+from .stale import _request
 
 GROUPS = ("members", "ministries")
 HOUSEHOLD = "household"
+UNSEEN, NOT_ASKED = "unseen", "not_asked"
 ALL_CORRECT, CHANGE_DETAILS = ANSWERS = "ok", "edit"
 
 
@@ -68,6 +75,48 @@ def validate_card_answers(payload, answers):
             {"form": "Reload the authorized form and review its fields."}
         )
     return payload
+
+
+def ministry_people(answers):
+    """The ids of everybody, New Members too, whose Ministries ``answers`` answer."""
+    return {key for people in answers["ministries"].values() for key in people}
+
+
+def _described(answers):
+    """The Members whose details ``answers`` hold, not a report that they moved or
+    died."""
+    return {key for key, answer in answers["members"].items() if not _request(answer)}
+
+
+def with_unseen(cards, answers, unasked, not_asked, prior):
+    """The validated ``cards`` with whom the Family never saw or was not asked about.
+
+    ``unasked`` are the Members that the submitted page did not have: a refresh
+    listed them while it was open (#3371), so the response, ``answers``, has them as
+    ParishSoft does, or holds the Family's standing report that they moved or died.
+    ``not_asked`` are those whose Ministries the page did not ask about, also when it
+    had them, as moved or deceased (#3490). One whom the Family's earlier response
+    (``prior``) itself answers for, perhaps from another device, is left out: what is
+    stored is that answer. A report there gives neither a Member's details nor their
+    Ministries, so once it no longer stands (Staff ignored it) nobody gave them.
+
+    Each key is left out when there is nobody, so a response without it, and every
+    older one, marks nobody. ``None`` cards then get the keys alone; every reader
+    takes the missing groups as no answers.
+    """
+    unasked = unasked & _described(answers)
+    if prior:
+        earlier = prior.card_answers or {}
+        unasked -= _described(prior.answers) - set(earlier.get(UNSEEN, ()))
+        not_asked = not_asked - (
+            ministry_people(prior.answers) - set(earlier.get(NOT_ASKED, ()))
+        )
+    named = {
+        key: sorted(people, key=lambda one: (len(one), one))
+        for key, people in ((UNSEEN, unasked), (NOT_ASKED, not_asked))
+        if people
+    }
+    return (cards or {}) | named if named else cards
 
 
 def earlier_card_answers(census_prior, prior, *, members, drawn, household, ministries):

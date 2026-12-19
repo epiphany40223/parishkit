@@ -323,13 +323,16 @@ def financial_tab(row, metadata):
 # response is the Family's effective one (the one the Limitations and
 # Additional information pages read); a Testing one is the Family's latest
 # in the rehearsal (#3151), which has no item when it came before migration
-# 0238 (``information_testing``). Takes %(family)s, %(campaign)s,
-# %(response_mode)s and %(epoch)s (``scope_values``).
+# 0238 (``information_testing``). The last column is everybody whose
+# Ministries that response's page did not ask about (``card_answers.with_unseen``,
+# #3490). Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
+# (``scope_values``).
 OTHER = """
 SELECT s.answers->'cannot_attend' = 'true'::jsonb,
     coalesce(s.answers->'service', '{}'::jsonb)::text,
     a.id, a.text, a.disposition, a.follow_up_needed, a.followed_up_at IS NOT NULL,
-    nullif(s.answers->>'additional_information', '')
+    nullif(s.answers->>'additional_information', ''),
+    coalesce(s.card_answers->'not_asked', '[]'::jsonb)::text
 FROM stewardship_family_campaign i
 JOIN stewardship_submission s ON s.id=CASE WHEN %(epoch)s::uuid IS NULL
         THEN i.effective_submission_id
@@ -360,6 +363,7 @@ OTHER_COLUMNS = (
     "follow_up_needed",
     "followed_up",
     "answer",
+    "not_asked",
 )
 
 
@@ -411,7 +415,8 @@ def read_hub_other(
     if found is None:
         return HubOther(information=information)
     row = dict(zip(OTHER_COLUMNS, found, strict=True))
-    row["service"] = json.loads(row["service"])
+    for name in ("service", "not_asked"):
+        row[name] = json.loads(row[name])
     return other_tab(
         row,
         members,
@@ -462,12 +467,17 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
         # Tab order first, then any Member without a tab.
         order = {subject.entity: place for place, subject in enumerate(members)}
         answered.sort(key=lambda item: (order.get(item[0], len(order)), item[0]))
+        # Nobody answered No for a person the submitted page did not ask about.
+        not_asked = set(row.get("not_asked") or ())
         for entity, entry in answered:
+            unable = (entry or {}).get("cannot_serve") is True
+            if entity[1] in not_asked and not unable:
+                continue
             name = labels.get(entity) or str(NAME_NOT_RECORDED)
             rows.append(
                 cannot_row(
                     _("Cannot participate in Ministries: %(name)s") % {"name": name},
-                    (entry or {}).get("cannot_serve") is True,
+                    unable,
                     item(*entity),
                 )
             )
