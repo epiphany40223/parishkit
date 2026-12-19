@@ -142,6 +142,11 @@
 /* A field's reserved error line (below) is already space: the next label
    needs only enough to read as the next field's, not the last one's (#3097). */
 .fam-form .family-error-line + :is(.label, .tip-line) { margin-top: var(--s2); }
+/* An "i"'s target is 44 px square (#3097). The shared one is drawn inside
+   the button's 1 px border, so it was 42, and reached over its label. This
+   one ends where the label, the field below and any button above begin, and
+   is wider on the free side. Nothing it is drawn on moves. */
+.fam-form .tip-toggle::before { inset-block: calc(-1 * var(--s4) - 1px) calc(-1 * var(--s1) - 1px); inset-inline: calc(-1 * var(--s2) - 1px) calc(-1 * var(--s3) - 1px); }
 .fam-form :is(.input, .select, .textarea) { display: block; max-width: 36rem; }
 .fam-form .textarea { min-height: 8rem; }
 /* A check row's box sits beside the first line of its words, however they
@@ -176,7 +181,6 @@
 .household-confirm-size { visibility: hidden; }
 .household-confirm p { margin: 0; }
 .fam-form .flow .household-confirm .btn { margin: var(--s2) 0 0; }
-.household-confirm + .tip-line { margin-top: var(--s3); }
 /* The form's disclosure: More name fields, at the end of the Name panel, and
    a person's details on Review (#3088). What it opens comes after it, so
    opening it moves nothing above. */

@@ -76,6 +76,17 @@ def test_a_parish_heading_is_one_step_between_its_text_and_the_page_heading():
     assert ratio == pytest.approx(1.25, abs=0.05)
 
 
+def test_an_i_has_a_44_px_target_that_ends_where_its_neighbours_begin():
+    """Its insets, from inside the 1 px border of the 24 px button, add up to
+    44 px and reach as far as the gaps round it, no farther (#3097)."""
+    rule = re.search(r"\.fam-form \.tip-toggle::before \{([^}]+)\}", FORM_SHEET)[1]
+    inset = re.findall(r"calc\(-1 \* var\((--s\d)\) - 1px\)", rule)
+    up, down, start, end = (16 * size(name) for name in inset)
+    assert (24 + up + down, 24 + start + end) == (44, 44)
+    # The label's gap (toggletip.css), and the space under the label's line.
+    assert (start, down) == (16 * size("--s2"), 16 * size("--s1"))
+
+
 def test_the_header_names_the_parish_and_then_the_campaign():
     """One header row: the parish, the campaign beneath (#2648)."""
     html = page()

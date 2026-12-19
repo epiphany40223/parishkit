@@ -416,7 +416,8 @@ sits behind a small "i" toggletip beside the label: the shared ParishKit
 toggletip ([family components](../../ui-conventions/spec.md#family-components)),
 which opens on click, tap, Enter or Space, never on hover, closes with Escape,
 a press elsewhere or focus moving on, and floats over the page, moving
-nothing.
+nothing. Its target is 44 px square and covers no part of another control or
+label ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 

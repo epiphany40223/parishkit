@@ -18,6 +18,7 @@ from .test_family_remaining_pages import at_end
 from .test_family_response import (
     expect,
     form_payload,
+    household,
     member_field,
     prepare,
     review,
@@ -444,4 +445,67 @@ def test_nothing_runs_off_the_page_with_text_twice_the_size(
     assert_row(page)
     at_end(page)
     assert axe_violations(page, axe_source) == []
+    assert errors == []
+
+
+# Each "i" shown: the size it is drawn and its target's, what is at the
+# target's four corners, and every other target it overlaps.
+TARGETS = """() => {
+  const seen = (node) => node.getClientRects().length
+    && getComputedStyle(node).visibility === "visible";
+  const others = [...document.querySelector("[data-page]:not([hidden])")
+    .querySelectorAll("a, button, input, select, textarea, summary, label")];
+  return [...document.querySelectorAll("[data-page]:not([hidden]) .tip-toggle")]
+    .filter(seen).map((button) => {
+      button.scrollIntoView({block: "center"});
+      const drawn = button.getBoundingClientRect();
+      const border = parseFloat(getComputedStyle(button).borderTopWidth);
+      const style = getComputedStyle(button, "::before");
+      const [x, y, width, height] = ["left", "top", "width", "height"].map(
+        (name) => parseFloat(style[name]));
+      const left = drawn.left + border + x, top = drawn.top + border + y;
+      const right = left + width, bottom = top + height;
+      const corners = [[left + 2, top + 2], [right - 2, top + 2],
+        [left + 2, bottom - 2], [right - 2, bottom - 2]];
+      return {drawn: [drawn.width, drawn.height], size: [width, height],
+        corner: corners[0],
+        own: corners.every(([a, b]) => document.elementFromPoint(a, b) === button),
+        meets: others.filter((node) => node !== button && seen(node)).filter((node) => {
+          const box = node.getBoundingClientRect();
+          return box.left < right - 0.5 && box.right > left + 0.5
+            && box.top < bottom - 0.5 && box.bottom > top + 0.5;
+        }).map((node) => node.id || node.textContent)};
+    });
+}"""
+
+
+def assert_targets(page, count):
+    """``count`` toggletips show, each with a 44 px target of its own."""
+    found = page.evaluate(TARGETS)
+    assert len(found) == count, found
+    for tip in found:
+        assert tip["drawn"] == pytest.approx([24, 24], abs=0.1), tip
+        assert tip["size"] == pytest.approx([44, 44], abs=0.1), tip
+        assert tip["own"] and tip["meets"] == [], tip
+    return found
+
+
+@pytest.mark.parametrize("width", [320, 390, 1366])
+def test_an_i_has_a_44_px_target_of_its_own(page, component_origin, width):
+    """On each page that has one; a press at the target's corner opens it."""
+    errors = open_form(page, component_origin, form_payload(), width=width)
+    option(page, "edit", "3").check()
+    found = assert_targets(page, 3)
+    page.mouse.click(*found[-1]["corner"])
+    last = page.locator("#member-3-details .tip-toggle").last
+    expect(last).to_have_attribute("aria-expanded", "true")
+    page.keyboard.press("Escape")
+    # Under a household answer's button, waiting to be confirmed.
+    household(page, "deceased_status")
+    assert_targets(page, 1)
+    household(page, "moved_household", confirm=False)
+    expect(page.locator("#member-3-confirmed-confirm")).to_be_visible()
+    assert_targets(page, 1)
+    show(page, page.locator("#family-email_opt_out"))
+    assert_targets(page, 1)
     assert errors == []
