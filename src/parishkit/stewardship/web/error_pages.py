@@ -32,6 +32,7 @@ from .namespaces import (
 )
 from .refusal_levels import refusal_level
 from .refusals import Refusal
+from .security import REFUSED_FORM, RefusedForm
 
 # The sign-in page's fixed flag (``?ended=1``) for a page load whose Admin
 # session had ended (#2058): it shows a short notice saying so. Never free
@@ -226,6 +227,49 @@ _FAMILY_GUIDANCE = {
     ),
 }
 
+# A form refused by its CSRF check (#3456): its heading, notice, and Admin and
+# Family next steps, by cause. An unknown cause may be a forged post, so its
+# words never suggest trying again. No words name the check or repeat anything
+# sent. A Family with a newer form open elsewhere is told to go on there:
+# signing in again here would end that form. A missing cookie may be blocked or
+# only cleared, so its words claim neither.
+_REFUSED_FORMS = {
+    RefusedForm.OUT_OF_DATE: (
+        _("This page is out of date"),
+        _(
+            "Nothing was done, and anything you typed in the form was not saved. "
+            "This can happen when you sign in again in another tab or window "
+            "after you open a page."
+        ),
+        _("Open the page again, then try again."),
+        _(
+            "If your form is open in another tab or window, continue there. If "
+            "not, go to the sign-in page to start again."
+        ),
+    ),
+    RefusedForm.NO_COOKIE: (
+        _("This website needs cookies"),
+        _(
+            "Nothing was done, and anything you typed in the form was not saved. "
+            "Your browser did not send a cookie that this website needs."
+        ),
+        _(
+            "Make sure your browser settings allow cookies for this website, "
+            "then open the page again."
+        ),
+        _(
+            "Make sure your browser settings allow cookies for this website, "
+            "then go to the sign-in page to start again."
+        ),
+    ),
+    RefusedForm.OTHER: (
+        _("Request not accepted"),
+        _("Nothing was done. This request could not be accepted."),
+        _("Use the button below to continue."),
+        _("Go to the sign-in page to continue."),
+    ),
+}
+
 # Portal addresses whose untyped 404s become the styled page: the Admin
 # portal, and the Family portal in its own layout. Everything else (static
 # assets, branding images, hosted files, probes, stray addresses) keeps the
@@ -327,15 +371,22 @@ def page_request(request):
     ``same-origin``. Without that header (older browsers, tests), only an
     explicit ``text/html`` in Accept marks a page, and ``X-Requested-With``
     always marks script. The supplied scripts send ``Accept: application/json``.
+    An Accept header that cannot be parsed asks for no page, so it never turns
+    a refusal into a server error (#3456).
     """
     if request.headers.get("X-Requested-With"):
         return False
     mode = request.headers.get("Sec-Fetch-Mode")
     if mode:
         return mode == "navigate"
+    try:
+        accepted = request.accepted_types
+    except (LookupError, ValueError):
+        # Django decodes an encoded parameter with the charset it names, which
+        # may be none that Python knows.
+        return False
     return any(
-        media.main_type == "text" and media.sub_type == "html"
-        for media in request.accepted_types
+        media.main_type == "text" and media.sub_type == "html" for media in accepted
     )
 
 
@@ -506,11 +557,12 @@ def _is_local():
     return value is not None and DeploymentProfile(value) is DeploymentProfile.LOCAL
 
 
-def error_page(request, response, *, live=None):
+def error_page(request, response, *, live=None, way_back=True):
     """Render a typed error response's closed messages as an HTML page.
 
     ``live`` says whether the caller's ``_live_principal`` check already
     found the session live, so it is not checked twice; None checks here.
+    ``way_back`` False offers no way back (``refused_form_page``).
     """
     setattr(request, ERROR_PAGE_ATTRIBUTE, True)
     if request.path_info.startswith(FAMILY_PREFIX):
@@ -520,7 +572,7 @@ def error_page(request, response, *, live=None):
     admin = is_admin(request)
     code = errors[0].code
     title = (_NOT_FOUND if response.status_code == 404 else _GUIDANCE[code])[0]
-    back = _back_path(request, response.status_code)
+    back = _back_path(request, response.status_code) if way_back else None
     guidance = _advice(request, response, code, back)
     if getattr(response, "stewardship_no_page", False):
         title = _NO_PAGE_TITLE
@@ -597,6 +649,77 @@ def error_page(request, response, *, live=None):
         _record_chrome_failure(error)
         content = render_to_string("stewardship/error.html", context)
     return _page_response(response, content)
+
+
+def refused_form_page(request, response):
+    """The page for a form that the CSRF check refused, or None (#3456).
+
+    ``response`` is ``web.security.csrf_failure``'s plain answer, which the
+    refusal log has already read; no view has run. Nothing the form sent is
+    read here: the page is closed words, chosen by the ``REFUSED_FORM`` mark,
+    and a same-origin Referer's checked way back (SEC-R-002).
+
+    None keeps the plain answer: for a script always, and for a person when
+    the page cannot be drawn, for whatever reason. One WARNING line then says
+    so, naming only the failure's type.
+
+    The page keeps the mark, so that it changes no cookie, as the plain
+    answer never has (``web.security.SecurityBoundaryMiddleware``).
+    """
+    if not page_request(request):
+        return None
+    cause = getattr(response, REFUSED_FORM)
+    try:
+        if is_admin(request):
+            return _admin_refused_form(request, response, cause)
+        # Any other address is the Family's, as its cookies are
+        # (``cookie_namespace``): "/" is where a Family code is posted.
+        title, message, _admin_fix, guidance = _REFUSED_FORMS[cause]
+        return _family_page(
+            request, response, title=title, message=message, guidance=guidance
+        )
+    except Exception as error:
+        from parishkit.stewardship.observability import Event, emit_failure
+
+        with contextlib.suppress(Exception):
+            emit_failure(
+                error,
+                event=Event.REPORT_SHAPING_FAILED,
+                level=logging.WARNING,
+                shaping="refused_form_page",
+                name_class=True,
+            )
+        return None
+
+
+def _admin_refused_form(request, response, cause):
+    """The Admin error page for a form the CSRF check refused (#3456).
+
+    An out-of-date form's page has the menu, from the same read-only session
+    check as a not-found page's. The menu's forms need a token, and one made
+    from the CSRF cookie the browser sent leaves its secret as it is. Without
+    that cookie there is no menu: the answer sets no cookie, so the token of
+    a menu's form could never be accepted.
+
+    A form that may be forged gets no session check, no menu and no way back,
+    only Home.
+    """
+    title, message, fix, _family_fix = _REFUSED_FORMS[cause]
+    if cause is RefusedForm.OUT_OF_DATE:
+        _admit_for_chrome(request)
+    typed = validation_response(
+        [FieldError(ErrorCode.DENIED)],
+        status=response.status_code,
+        refusal=Refusal(
+            message,
+            fix=fix,
+            title=title,
+            # The person is usually signed in already.
+            sign_in=False,
+        ),
+    )
+    known = cause is not RefusedForm.OTHER
+    return error_page(request, typed, live=False, way_back=known)
 
 
 def _ways_on(request, *, admin, code, refusal, back, signed_in, signed_out):
@@ -770,13 +893,28 @@ def _family_error_page(request, response):
     else:
         title, message, guidance = _FAMILY_GUIDANCE[code]
     denied = response.status_code != 404 and code == ErrorCode.DENIED
+    return _family_page(
+        request,
+        response,
+        title=title,
+        message=message,
+        guidance=guidance,
+        contact=denied,
+    )
+
+
+def _family_page(request, response, *, title, message, guidance, contact=False):
+    """The Family card with these closed words, in place of ``response``.
+
+    ``contact`` adds the parish's access-denied contact text.
+    """
     context = {
         "title": title,
         "message": message,
         "guidance": guidance,
         "warning": refusal_level(response.status_code).temporary,
         "local_environment": _is_local(),
-    } | _family_extras(request, contact=denied)
+    } | _family_extras(request, contact=contact)
     if context["local_environment"]:
         from ..accounts.branding_context import local_banner
 
@@ -846,12 +984,23 @@ class BrowserErrorMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        """Replace only responses that carry typed ``stewardship_errors``.
+        """Replace only the responses a person is owed a page for.
 
-        An untyped portal 404 first becomes the typed not-found response, so
-        it is negotiated like every other refusal.
+        Those are the typed ones (``stewardship_errors``), a form its CSRF
+        check refused (``REFUSED_FORM``) and a signed-in reader's generic
+        denial. An untyped portal 404 first becomes the typed not-found
+        response, so it is negotiated like every other refusal.
         """
         response = self.get_response(request)
+        if hasattr(response, REFUSED_FORM):
+            # A form refused by its CSRF check. A script, and a person whose
+            # page cannot be drawn, keep the plain answer (#3456).
+            page = refused_form_page(request, response)
+            if page is None:
+                return response
+            response.close()
+            setattr(page, REFUSED_FORM, getattr(response, REFUSED_FORM))
+            return page
         redrawn = self._signed_in_denial(request, response)
         if redrawn is not None:
             return redrawn

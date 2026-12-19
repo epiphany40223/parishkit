@@ -555,6 +555,7 @@ sections:
     "Single campaign": [ADM-03, ADM-12]
     "Addresses and legacy URLs": [ADM-03, ADM-12]
     "Error page ways on": [ADM-03, ARC-08]
+    "Forms refused before any view": [ARC-03, ARC-08]
     "Not-found pages": [ARC-03]
     "Unavailable menu pages": [ADM-03, ADM-12]
     "Pages the role may not open": [ADM-03, ADM-12]

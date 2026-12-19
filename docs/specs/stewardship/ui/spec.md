@@ -610,6 +610,10 @@ this is the Family page's own shape.
   | `not_available` | Not available right now | This is not available right now. | The campaign may not be open at the moment. Go to the sign-in page to see what you can do now. |
   | `gone` | Page unavailable | This link no longer works. | Go to the sign-in page to start again. |
 
+- **A form that its CSRF check refused** is the same card, on every address
+  outside the Admin portal, the sign-in page at `/` included. Its words are
+  in the UX conventions'
+  [forms refused before any view](../ui-conventions/spec.md#forms-refused-before-any-view).
 - **What it reads.** Nothing about the Family, the session or the address:
   only the parish's branding and the campaign-wide contact text, both
   rendered without the request, the same lookups the refused-code page
@@ -619,7 +623,8 @@ this is the Family page's own shape.
   restored campaign. A failure of either just leaves it out, so
   presentation never turns a refusal into a different error. It checks no
   Admin session, sets no cookie of its own and keeps the refusal's status,
-  `no-store`, `Retry-After` and cookie changes.
+  `no-store`, `Retry-After` and cookie changes, except that a form its CSRF
+  check refused changes no cookie at all.
 
 ## Help
 
