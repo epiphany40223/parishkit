@@ -195,11 +195,15 @@ decides by a page's base template:
   all draw the bar, convert together. Its
   [stage boxes](../ui-conventions/spec.md#stage-boxes) are one Progress
   panel and keep their equal rows and reserved words. The line above them
-  is the family's error notice when setup could not finish, and its
-  information notice while the final load runs again, in one reserved
-  place. Once setup is complete, the family's success notice takes the
-  boxes' place, with Continue at the right. Cancel setup is a panel of its
-  own below, with the page's only red button, and goes when setup is
+  is empty while setup simply runs, the family's warning notice when the
+  server operator must act or the final load waits to retry, its information
+  notice while that load runs again, and its error notice
+  when setup could not finish, in one reserved
+  place. A failed step is explained in a
+  [panel](../admin-portal/spec.md#a-failed-step) between the boxes and
+  Cancel setup. Once setup is complete, the family's success notice takes
+  the boxes' place, with Continue at the right. Cancel setup is a panel of
+  its own below, with the page's only red button, and goes when setup is
   complete. A recorded cancellation is a warning notice, since the original
   settings are still being put back. Sign out is secondary: it is never the
   page's next step

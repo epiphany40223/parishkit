@@ -1,0 +1,22 @@
+{% load i18n stewardship %}{% comment %}
+  One failed step in Finishing setup's panel (setup-finishing-failure.html,
+  #3420): its name, what happened and what to do, and it shows no
+  background task reference (#1969).
+
+  A failed final load carries Load again (#2506, step.load_again): an
+  in-place form that runs the load once more and swaps in the status region
+  (#setup-finishing-run). It comes right after the sentence saying what
+  happened and before the advice, with no name above the sentence unless
+  another step failed too. So when a poll brings the panel in above Cancel
+  setup, the button is drawn clear above the spot Cancel initial setup had,
+  however the sentence wraps, and a press on its way to that one starts
+  nothing (UI-R-011). The line after the button (step.note) says how many of
+  its runs are used, or why it is unavailable (the limit, or a changed
+  setup): the button then stays in place, disabled. The form sits in a kept
+  element (data-live-keep), so a polled copy's empty CSRF token takes the
+  page's own; only the page (status_url) draws the token. ui-v1.js's message
+  for a press that was refused or got no answer follows that line (#3287).
+{% endcomment %}{% if not step.load_again or failures|length > 1 %}<h3>{{ step.label }}</h3>
+{% endif %}<p>{{ step.explanation }}</p>
+{% if step.load_again %}{% translate "Load again" as load_again_label %}<div data-live-keep="load-again"><form class="setup-load-again" method="post" action="{% url 'admin:setup_finishing' %}#setup-finishing-run" data-in-place="setup-load-again" data-in-place-spoken><input type="hidden" name="csrfmiddlewaretoken" value="{% if status_url %}{{ csrf_token }}{% endif %}"><input type="hidden" name="attempt" value="{{ attempt.attempt_id }}"><input type="hidden" name="action" value="load_again"><input type="hidden" name="task" value="{{ step.task_id }}"><input type="hidden" name="request_key" value="{{ step.request_key }}">{% if step.load_again == "ready" %}{% button type="submit" aria-describedby="setup-load-again-note" %}{{ load_again_label }}{% endbutton %}{% else %}{% button type="submit" enabled=False aria-describedby="setup-load-again-note" %}{{ load_again_label }}{% endbutton %}{% endif %}<p id="setup-load-again-note">{{ step.note }}</p></form></div>
+{% endif %}{% if step.advice %}<p>{{ step.advice }}</p>{% endif %}
