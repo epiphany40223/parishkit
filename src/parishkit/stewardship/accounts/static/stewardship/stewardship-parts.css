@@ -2,8 +2,8 @@
  * Shared partials on a converted Admin page, in the family look (#2756).
  *
  * The shared partials (the Family hub's section components, the row
- * dialogs, link cards, the binary choice, the export row,
- * the filter templates, the table's navigator, sort
+ * dialogs, disclosures, link cards, the Review work split, the binary
+ * choice, the export row, the filter templates, the table's navigator, sort
  * headings and selection bar, stat tiles, charts, the inactivity dialog)
  * keep the classic classes and plain elements they were written with,
  * when classic pages drew them too (until #3076). No Admin page loads

@@ -321,9 +321,9 @@ decides by a page's base template:
   is the family's irreversible caution
   ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)).
 - **Shared partials keep one markup.** A partial that classic and
-  converted pages both drew (the Family hub's sections, row dialogs, link
-  cards, the binary choice, the export row, the review
-  worklist, the table selection bar, sort headings, the time entry's
+  converted pages both drew (the Family hub's sections, row dialogs,
+  disclosures, link cards, the Review work split, stat tiles, charts, the
+  binary choice, the export row, the review worklist, the table selection bar, sort headings, the time entry's
   reading line, the repeat rule, the schedule preview, the HTML content
   editor, the email sample and the [stage boxes](../ui-conventions/spec.md#stage-boxes))
   keeps its classic classes. `stewardship-parts.css`, which only
@@ -349,10 +349,10 @@ decides by a page's base template:
   rules are in `stewardship-parts.css` once: each selector is in one of
   its rules, and a page sheet repeats none of them, so a group's rule
   never restyles another group's pages
-  (`tests/stewardship/test_converted_sheet_rules.py`; the overrides left
-  from before that sheet existed are listed there until
-  [#2804](https://github.com/epiphany40223/parishkit/issues/2804) merges
-  them).
+  (`tests/stewardship/test_converted_sheet_rules.py`, which lists the few
+  overrides that are left: a page's own spacing, and the looks that differ
+  between groups until the Administrator picks one,
+  [#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **The Admin shell is one shell.** The [new shell](#shells) frames every
   Admin page
   ([#2662](https://github.com/epiphany40223/parishkit/issues/2662)). From

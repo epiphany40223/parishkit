@@ -14,11 +14,10 @@
  * which keep their classic markup. stewardship-admin.css names no classic
  * class, so it cannot hold these.
  *
- * The first part draws those shared partials where these pages need more
- * than stewardship-parts.css, which admin-page.html links first, gives
- * them; rules the two would share byte for byte are only there, and the
- * ones that differ merge with it later (#2804). The second part is the
- * Reports pages' own layout.
+ * stewardship-parts.css, which admin-page.html links first, draws the
+ * shared partials; the first part holds only what these pages need more of
+ * them, and the few looks that differ here until the Administrator picks
+ * one (#2804). The second part is the Reports pages' own layout.
  * Behaviour stays in ui-v1.js, chart-v1.js and live-status-v1.js, through
  * data attributes.
  * Specification: docs/specs/stewardship/ui/spec.md; the Reports pages'

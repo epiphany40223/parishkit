@@ -1,15 +1,14 @@
 /*
  * Stewardship's overview components on a converted Admin page (#2757, step
- * A4 of #2420): Home's regions, the link cards, the Review work split
- * and the few classic parts they hold (the status lead and sized text),
- * redrawn from family tokens. The shared
- * partials' rules (stewardship-parts.css, which admin-page.html links
- * first) are not repeated here.
+ * A4 of #2420): Home's regions, Review work's stream groups and the few
+ * classic parts they hold (the status lead and sized text), redrawn from
+ * family tokens. The shared partials (link cards, the Review work split,
+ * stat tiles) are drawn by stewardship-parts.css, which admin-page.html
+ * links first, and are not repeated here.
  *
  * Only a converted page links it, from its own head block, after the
  * sheets admin-page.html links; no classic page loads it, so it may name
- * the classes the shared component templates draw (link-cards.html,
- * review-work-split.html), which keep their classic
+ * the classes the shared component templates draw, which keep their classic
  * markup. stewardship-admin.css names no classic class, so it cannot hold
  * these.
  * Behaviour stays in ui-v1.js, through data attributes.
