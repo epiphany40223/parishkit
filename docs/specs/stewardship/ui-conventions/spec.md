@@ -5942,11 +5942,20 @@ A **worklist** (a table a reader works through, such as the review
 pipeline's [review worklist](../review-pipeline/spec.md#review-worklist)) has its filters
 always open, never behind a disclosure, above the table, and its export
 buttons below the table. Its filters sit on one compact row, each label
-visible above its field: each field keeps a narrow fixed or bounded
+visible above its field. Each field keeps a narrow fixed or bounded
 width (the exact widths are in the stylesheet), so at laptop width
 (1366 px, the Admin menu beside) the fields and Apply filters and Clear
 filters share one row and the first table row starts inside a 1366×768
 window ([#1653](https://github.com/epiphany40223/parishkit/issues/1653)).
+A menu is as wide as its longest choice within its bounds, so its chosen
+value shows whole. A menu whose choices carry counts, which an answer
+rewords, reserves the width its choices would take with each count at
+9,999, so a count that changes digits moves nothing beside it
+([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+The open menu shows every choice whole, for keyboard and touch alike; a
+value cut at the bound also shows whole as the menu's title on hover, a
+convenience only, set just while the value is cut
+([#3423](https://github.com/epiphany40223/parishkit/issues/3423)).
 A label longer than its field wraps above it rather than being cut, and
 the row wraps only when the window is too narrow for it; on a phone each
 field takes the whole row. Its Apply filters and Clear filters follow
@@ -6781,7 +6790,9 @@ holds one value, or one value with a short related value or chip (a date with
 its Staff chip; an installment with its unit); long text wraps within a sensible width, and detail that
 makes rows several lines tall belongs on the item's own page or in a
 disclosure. Dates and times in cells use the compact
-[date format](#date-format). Long free text never sits in a cell: a list of
+[date format](#date-format). A table's caption wraps within its box and
+stays at the box's start while the columns scroll, so a phone reads it
+whole ([#3423](https://github.com/epiphany40223/parishkit/issues/3423)). Long free text never sits in a cell: a list of
 choices shows as short chips (the shared `status-badge`), and any longer
 text that goes with one sits in a [toggletip](#page-help) beside it. A chip
 names its item by a short label where the item has one, so a cell can show

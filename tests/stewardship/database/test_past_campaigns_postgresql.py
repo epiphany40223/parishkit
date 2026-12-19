@@ -132,7 +132,8 @@ def test_review_apply_replace_and_remove_in_the_page(auth_service, google):
         assert applied.status_code == 302 and applied["Location"] == PAGE
         assert CampaignArchive.objects.get(state="active").pk == UUID(preview)
         result = text(browser.get(PAGE))
-        assert "by admin<wbr>@example.org" in result and "Stewardship 2054" in result
+        importer = '<span class="importer">admin<wbr>@example.org</span>'
+        assert f"by {importer}" in result and "Stewardship 2054" in result
         assert 'id="archive-outcome"' in result
         # The same file again: already imported, so Apply is unavailable.
         again_response = review(browser, first)

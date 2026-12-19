@@ -2561,6 +2561,8 @@ def component_responses():
         # The pinned row actions (#3277), which every Admin page loads.
         ("pinned-actions.css", "text/css"),
         ("pinned-actions.js", "application/javascript"),
+        # The tab row's end-fade mark (#3423), which every Admin page loads.
+        ("tabs.js", "application/javascript"),
         # The shared help panel, which an Admin page with a Help control
         # loads (#3196).
         ("help.css", "text/css"),

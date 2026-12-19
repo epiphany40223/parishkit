@@ -771,6 +771,8 @@ def test_the_base_links_the_family_layer_before_the_products():
     assert ("/static/parishkit/toggletip.js", " defer") in scripts
     # The pinned row actions (UI-R-033, #3277).
     assert ("/static/parishkit/pinned-actions.js", " defer") in scripts
+    # The tab row's end-fade mark (#3423).
+    assert ("/static/parishkit/tabs.js", " defer") in scripts
     # ui-v1.js names the family's icons for its in-place refusals (#3186).
     assert (
         '<script src="/static/stewardship/ui-v1.js"'

@@ -383,6 +383,31 @@ legend { padding: 0; margin-bottom: var(--s2); font-size: var(--text-md); font-w
    underline that marks the current tab, so the two never merge. */
 .tabs a:focus-visible, .tabs [role="tab"]:focus-visible { outline-offset: -5px; }
 .tabs [aria-current="page"], .tabs [aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+/* A row wider than its box fades out at its end, so a tab cut short there
+   reads as more to scroll to, not as the last one (#3423). The fade is an
+   overlay that takes no room: the row's last item, a strip in the page's
+   colour whose negative start margin cancels its own width and the gap
+   before it, so the row is exactly as wide as without it. It sticks to
+   the box's end while tabs run under it, and a pointer passes through it.
+   It is drawn only while the row can scroll further toward its end, which
+   the family's optional tab-row script marks (data-more, from the row's
+   scroll and size; the UI conventions spec, "Tabs"), so a row that fits,
+   or one scrolled to its end, looks as it would with no fade at all, as
+   does any row on a page without the script; showing or hiding it moves
+   nothing (UI-R-011). A tab brought into view (keys, or a page's own
+   scroll) stops short of it, by the row's scroll padding. */
+.tabs { scroll-padding-inline-end: var(--s8); }
+.tabs[data-more]::after {
+  content: ""; flex: none; position: sticky; inset-inline-end: 0;
+  width: var(--s8); margin-inline-start: calc(-1 * (var(--s8) + var(--s1)));
+  background: linear-gradient(to right, transparent, var(--surface));
+  pointer-events: none;
+}
+.tabs[data-more]:dir(rtl)::after { background: linear-gradient(to left, transparent, var(--surface)); }
+@media (forced-colors: active) {
+  .tabs[data-more]::after { forced-color-adjust: none; background: linear-gradient(to right, transparent, Canvas); }
+  .tabs[data-more]:dir(rtl)::after { background: linear-gradient(to left, transparent, Canvas); }
+}
 
 /* ---- Badges and status ------------------------------------------------- */
 

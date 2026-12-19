@@ -39,6 +39,7 @@ only here, escaped; audit events come from the service.
 """
 
 import re
+from dataclasses import replace
 from datetime import timedelta
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
@@ -49,6 +50,7 @@ from django.http import HttpResponseRedirect
 from django.http.multipartparser import MultiPartParserError
 from django.shortcuts import render
 from django.urls import reverse
+from django.utils.html import format_html
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
 
@@ -113,7 +115,9 @@ EXPIRED = {
 }
 
 # The table of imported years sorts on the server over every active import
-# (a short table shown whole); newest year first by default.
+# (a short table shown whole); newest year first by default. When and by
+# whom a year was imported is a line of its Campaign cell, not a column, so
+# it has no sort (#3423).
 SORTING = Sorting.by_column(
     {
         "year": lambda row: row["archive"].campaign_year,
@@ -125,10 +129,9 @@ SORTING = Sorting.by_column(
         "pledged": lambda row: row["archive"].annual_pledged,
         "active": lambda row: row["archive"].active_families,
         "kept": lambda row: row["archive"].family_rows_kept,
-        "imported": lambda row: row["archive"].imported_at,
     },
     default="-year",
-    descending_first={"year", "days", "families", "pledged", "active", "imported"},
+    descending_first={"year", "days", "families", "pledged", "active"},
 )
 
 
@@ -170,10 +173,21 @@ def _split_email(email):
 
 def _by(actor):
     """An importer for the table: the ``Actor`` of a current user, else the
-    address as ``_split_email`` splits it, or None for no account."""
+    address as ``_split_email`` splits it, or None for no account.
+
+    A current user with no Name is labelled by their address, which the
+    narrow Campaign cell may break only before its "@" (#3423), as it
+    breaks a former user's: the label is then the escaped address with a
+    line-break opportunity there, which ``actor_link`` draws as it is.
+    """
     if actor is None:
         return None
-    return actor if actor.user_id else _split_email(actor.email)
+    if not actor.user_id:
+        return _split_email(actor.email)
+    if actor.email and str(actor.label) == actor.email:
+        label = format_html("{}<wbr>{}", *_split_email(actor.email))
+        return replace(actor, label=label)
+    return actor
 
 
 def _row(archive, emails):

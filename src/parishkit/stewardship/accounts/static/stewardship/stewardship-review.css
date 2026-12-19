@@ -340,20 +340,37 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 
 /* The filters: one compact row that wraps only when the window is too
    narrow, so at 1366 px the fields and Apply and Clear share a row and the
-   first rows show on the first screen (#1653). A select starts at 8rem
-   and grows to 12rem, which holds Census changes' "Automatic and by hand"
-   whole (#2768); a search is a fixed 10.5rem (24rem beside Stage
-   alone). On a phone each field takes the whole row. */
+   first rows show on the first screen (#1653). A select is as wide as its
+   longest choice, from 8rem up to 16rem, so a chosen value shows whole
+   (Census changes' "Automatic and by hand" in Linux's wider DejaVu Sans
+   too) and only one longer than the cap is cut, its full value then the
+   select's title while it is cut (ui-v1.js; #2768, #3423, UI-R-030). A
+   menu whose choices carry counts (Stage, which an answer rewords) has a
+   reserved width instead: its hidden sizer holds each choice with its
+   count drawn as "9,999" (review_worklist.stage_sizes), in the select's
+   own font, padding and border, and the select lies over the sizer's
+   grid cell, out of flow, so it adds no width of its own (WebKit sizes an
+   in-flow select by its choices whatever its width or containment). So it
+   is as wide as its widest choice could grow, from the first paint, and
+   nothing beside it moves when a count changes digits, in any engine
+   (UI-R-011). A search
+   is a fixed 10.5rem (24rem beside Stage alone). On a phone each field
+   takes the whole row. */
 .worklist-filters { position: relative; display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s3); margin: 0 0 var(--s2); }
 .page .worklist-filters label { margin: 0 0 var(--s1); font-size: var(--text-sm); }
 .worklist-filters > div:not(.filter-actions) { flex: 1 1 8rem; min-width: 0; max-width: 12rem; margin: 0; }
 .worklist-filters > div:has(> input[name=search]) { flex: 0 0 10.5rem; max-width: none; }
 .worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 24rem; }
 .worklist-filters > div.wide { flex-basis: 16.5rem; max-width: 24rem; }
+.worklist-filters > div:not(.filter-actions, .wide):has(> select) { flex: 0 1 auto; min-width: 8rem; max-width: 16rem; }
+.worklist-filters > div:has(> .menu-sizer) { display: grid; grid-template-columns: minmax(0, 1fr); position: relative; }
+.worklist-filters .menu-sizer { display: grid; grid-area: 2 / 1; min-height: var(--control-h-sm); overflow: hidden; visibility: hidden; padding-inline: var(--s2) var(--s6); border: 1px solid transparent; font-size: var(--text-md); white-space: nowrap; }
+.worklist-filters .menu-sizer > span { grid-area: 1 / 1; align-self: center; }
+.page .worklist-filters > div:has(> .menu-sizer) > select { grid-area: 2 / 1; position: absolute; inset: 0; width: auto; }
 .page .worklist-filters > div > :is(input, select) { width: 100%; max-width: none; min-height: var(--control-h-sm); padding-block: 0; font-size: var(--text-md); }
 .page .worklist-filters > div > select { padding-inline: var(--s2) var(--s6); background-position: calc(100% - .85rem) 55%, calc(100% - .55rem) 55%; }
 .worklist-filters .filter-actions .btn { min-height: var(--control-h-sm); font-size: var(--text-sm); }
-@media (max-width: 40rem) { .worklist-filters > div:not(.filter-actions), .worklist-filters > div:has(> input[name=search]), .worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 100%; max-width: none; } }
+@media (max-width: 40rem) { .worklist-filters > div:not(.filter-actions), .worklist-filters > div:not(.filter-actions, .wide):has(> select), .worklist-filters > div:has(> input[name=search]), .worklist-filters:not(:has(> div:nth-of-type(4))) > div:has(> input[name=search]) { flex-basis: 100%; max-width: none; } }
 /* The filters' reserved hint is drawn on the notice line just below, not a
    line of its own; a decision's notice wins the line. Both stay reserved,
    so neither appearing moves the table (#1950). */

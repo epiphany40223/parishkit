@@ -10,7 +10,16 @@ past-campaigns topic (#3196: no About panel). The page follows in
 .past-campaigns-page, which the page sheet stewardship-past-campaigns.css
 spaces as one column: the imported campaigns' table, then This campaign's
 archive and Add an archive file, each a panel with its heading inside,
-which stewardship-parts.css draws as the family's. The table, its row
+which stewardship-parts.css draws as the family's. Each campaign's cell
+names when and by whom it was imported, under its name (a space between,
+so the cell's text reads as two phrases), rather than a column of its
+own, so at 1366 px nothing is cut under the pinned Remove (#3423).
+An importer's address breaks first before its "@"
+(past_campaign_views._by) and, only if a part is still wider than the
+column, within it (.importer), so no address widens the column. Each three-word heading binds two of its words with a no-break
+space, the pair that makes its narrower first or last line ("Final or" /
+"partial", "Family" / "rows kept"), so it wraps at most once, onto two
+lines, in as little width as two lines allow. The table, its row
 actions (pinned while the table scrolls, UI-R-033), the confirmation and
 review dialogs (the review dialog after the column, so its own margins
 centre it), the review's status line and the "i" tips are shared partials
@@ -31,10 +40,10 @@ table's form from the dialog.
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="past-campaigns-caption">
 <table class="data-table whole-words past-campaigns-table">
 <caption id="past-campaigns-caption">{% translate "Imported campaigns" %}</caption>
-<thead><tr>{% translate "Year" as heading %}{% sort_heading table "year" heading %}{% translate "Campaign" as heading %}{% sort_heading table "campaign" heading %}{% translate "Final or partial" as heading %}{% sort_heading table "final" heading %}{% translate "Day 1" as heading %}{% sort_heading table "start" heading %}{% translate "Days" as heading %}{% sort_heading table "days" heading "numeric" %}{% translate "Families responded" as heading %}{% sort_heading table "families" heading "numeric" %}{% translate "Annual pledges" as heading %}{% sort_heading table "pledged" heading "numeric" %}{% translate "Campaign Families" as heading %}{% sort_heading table "active" heading "numeric" %}{% translate "Family rows kept" as heading %}{% sort_heading table "kept" heading %}{% translate "Imported" as heading %}{% sort_heading table "imported" heading %}<th scope="col">{% translate "Actions" %}</th></tr></thead>
+<thead><tr>{% translate "Year" as heading %}{% sort_heading table "year" heading %}{% translate "Campaign" as heading %}{% sort_heading table "campaign" heading %}{% translate "Final or partial" as heading %}{% sort_heading table "final" heading %}{% translate "Day 1" as heading %}{% sort_heading table "start" heading %}{% translate "Days" as heading %}{% sort_heading table "days" heading "numeric" %}{% translate "Families responded" as heading %}{% sort_heading table "families" heading "numeric" %}{% translate "Annual pledges" as heading %}{% sort_heading table "pledged" heading "numeric" %}{% translate "Campaign Families" as heading %}{% sort_heading table "active" heading "numeric" %}{% translate "Family rows kept" as heading %}{% sort_heading table "kept" heading %}<th scope="col">{% translate "Actions" %}</th></tr></thead>
 <tbody>{% for row in table.rows %}<tr>
 <th scope="row">{{ row.label }}</th>
-<td>{{ row.archive.campaign_name }}</td>
+<td>{{ row.archive.campaign_name }} <span class="cell-detail">{% translate "Imported" %} <time class="nowrap" datetime="{{ row.archive.imported_at|instant }}" data-local-instant data-compact>{{ row.archive.imported_at|instant }}</time>{% if row.imported_by %} {% translate "by" %} <span class="importer">{% if row.imported_by.user_id %}{% actor_link row.imported_by %}{% else %}{{ row.imported_by.0 }}<wbr>{{ row.imported_by.1 }}{% endif %}</span>{% endif %}</span></td>
 <td>{% if row.archive.is_final %}{% translate "Final" %}{% else %}{% translate "Partial" %}{% endif %}</td>
 <td class="nowrap">{{ row.day_1 }}</td>
 <td class="numeric">{{ row.days }}</td>
@@ -42,7 +51,6 @@ table's form from the dialog.
 <td class="numeric nowrap">{{ row.pledged }}</td>
 <td class="numeric nowrap">{{ row.active }} {% blocktranslate asvar tip with source=row.provenance %}Counted from: {{ source }}{% endblocktranslate %}{% include "stewardship/components/toggletip.html" with tip_id="provenance-"|add:row.label tip_text=tip %}</td>
 <td>{% if row.archive.family_rows_kept %}{% translate "Yes" %}{% else %}{% translate "No" %}{% endif %}</td>
-<td><time class="nowrap" datetime="{{ row.archive.imported_at|instant }}" data-local-instant data-compact>{{ row.archive.imported_at|instant }}</time>{% if row.imported_by %}<span class="cell-detail">{% translate "by" %} {% if row.imported_by.user_id %}{% actor_link row.imported_by %}{% else %}{{ row.imported_by.0 }}<wbr>{{ row.imported_by.1 }}{% endif %}</span>{% endif %}</td>
 {% table_actions name=row.label delete=row.remove_value confirm="past-campaign-remove" field="archive" verb="remove" post=removal_url %}
 </tr>{% endfor %}</tbody>
 </table>

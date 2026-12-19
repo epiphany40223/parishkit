@@ -1,6 +1,7 @@
 """The shared review worklist's view helper and template (#1681)."""
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -232,6 +233,24 @@ def test_stage_choices_count_each_stage_and_end_with_every_stage():
         ("ignored", "Ignored (3)"),
         ("not_seen", "Not seen in ParishSoft (2)"),
         ("all", "Every stage (1,203)"),
+    ]
+
+
+def test_the_stage_menu_reserves_room_for_four_digit_counts():
+    """The Stage menu's sizer (#3423) draws each count as "9,999", or as its
+    own digits once longer, so the menu keeps its width while a decision
+    moves a count from one digit to four."""
+    sized = SimpleNamespace(
+        stage_choices=[
+            ("to_review", "To review (3)"),
+            ("ignored", "Ignored (1,200)"),
+            ("all", "Every stage (123,456)"),
+        ]
+    )
+    assert worklist.Worklist.stage_sizes.fget(sized) == [
+        "To review (9,999)",
+        "Ignored (9,999)",
+        "Every stage (999,999)",
     ]
 
 

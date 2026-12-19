@@ -6,7 +6,9 @@
   answer to the last decision, or none). Its parts, in order:
 
   - the filters, always open (UX conventions, "Admin tables": a worklist
-    has no Filters disclosure), Stage first with its counts, then the
+    has no Filters disclosure), Stage first with its counts (its hidden
+    .menu-sizer, w.stage_sizes, reserves the width of each choice with a
+    "9,999" count, so a count changing digits moves nothing; #3423), then the
     stream's own (worklist.filters_template), then Apply filters and Clear
     filters (components/filter-actions.html) right after the last field,
     on its row when it has room;
@@ -67,7 +69,7 @@
   the decision form (data-live-view).
 {% endcomment %}{% with w=worklist %}<form id="table-filters" class="worklist-filters" data-table-sync method="post" action="{{ w.action }}" data-require-complete data-missing-hint="{% translate 'Correct the filters to apply them.' %}">{% csrf_token %}
 {% for name, value in table.view_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
-<div><label for="{{ w.prefix }}-stage">{% translate "Stage" %}</label><select id="{{ w.prefix }}-stage" name="stage" data-sync-options>{% for value, label in w.stage_choices %}<option value="{{ value }}"{% if w.stage == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div><label for="{{ w.prefix }}-stage">{% translate "Stage" %}</label><select id="{{ w.prefix }}-stage" name="stage" data-sync-options>{% for value, label in w.stage_choices %}<option value="{{ value }}"{% if w.stage == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><span class="menu-sizer" aria-hidden="true">{% for size in w.stage_sizes %}<span>{{ size }}</span>{% endfor %}</span></div>
 {% if w.filters_template %}{% include w.filters_template %}{% endif %}
 {% with apply_hint=w.prefix|add:"-filter-hint" %}{% include "stewardship/components/filter-actions.html" with apply_hint=apply_hint %}
 <p class="help" id="{{ apply_hint }}" data-complete-hint="reserve"></p>{% endwith %}

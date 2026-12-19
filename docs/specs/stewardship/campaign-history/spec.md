@@ -528,10 +528,13 @@ and Ministry leaders never see the entry or the page.
 The page is **Past campaigns** at `/admin/parish/past-campaigns/`, in the
 Parish data menu group (a parish record, not part of one campaign; see
 [menu groups](../admin-portal/spec.md#menu-groups)). It leads with a table of
-imported campaigns, newest year first: Year, Campaign, Final or Partial, Day
-1, Days, Families responded, Annual pledges, Active Families, Family rows
-kept (Yes/No), Imported (local time, by whom), and a
-Remove row action. Below it, **Add an archive file** takes one `.xlsx` file
+imported campaigns, newest year first: Year, Campaign (with a line under
+its name saying when, in local time, and by whom it was imported), Final or
+Partial, Day 1, Days, Families responded, Annual pledges, Campaign
+Families, Family rows kept (Yes/No), and a Remove row action. The import line is part
+of the Campaign cell rather than a column of its own, so at 1366 px the
+table fits beside the menu with nothing under the pinned Remove
+([#3423](https://github.com/epiphany40223/parishkit/issues/3423)). Below it, **Add an archive file** takes one `.xlsx` file
 and a **Keep Family rows** checkbox, ticked by default, whose field tip
 says the rows are needed for the renewal figure and never leave the Admin
 portal. The `past-campaigns` help topic explains the archive files, where
