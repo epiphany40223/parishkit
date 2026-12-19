@@ -3088,7 +3088,10 @@ echo "    application version: ${version#pk-stewardship }"
 # 503 (as caddy's maintenance page does), so there the Server header is
 # what shows the application answered through caddy.
 if [ "$profile" = local ]; then
-    curl -ksSI --max-time 20 "$origin/" 2>/dev/null | grep -qi '^server: gunicorn' ||
+    # The headers are read into a variable first: under pipefail, a grep -q
+    # that ends early would kill curl with SIGPIPE (shellcheck SC2337).
+    headers=$(curl -ksSI --max-time 20 "$origin/" 2>/dev/null) || headers=
+    grep -qi '^server: gunicorn' <<<"$headers" ||
         problems+=("public origin $origin does not answer from the application")
 elif [ "$under_update" = 1 ]; then
     # HT-R-027: the public name and its real certificate, asked of this host's

@@ -306,8 +306,13 @@ answers() {
     # is a 503 "not configured yet" page, and Caddy's maintenance page is a
     # 503 too, so the status code cannot tell them apart: the Server header
     # does (gunicorn answered, not Caddy alone).
-    curl -ksSI --max-time 20 --resolve localhost:8443:127.0.0.1 https://localhost:8443/ 2>/dev/null |
-        grep -qi '^server: gunicorn'
+    #
+    # The headers are read into a variable first: under pipefail, a grep -q
+    # that ends early would kill curl with SIGPIPE and turn a match into a
+    # failure (shellcheck SC2337). A failing curl leaves the variable empty.
+    local headers
+    headers=$(curl -ksSI --max-time 20 --resolve localhost:8443:127.0.0.1 https://localhost:8443/ 2>/dev/null) || headers=
+    grep -qi '^server: gunicorn' <<<"$headers"
 }
 
 service_states() {

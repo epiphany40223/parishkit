@@ -1111,6 +1111,15 @@ for a in "$@"; do
     if [ "$a" = -d ]; then skip=1; continue; fi
     args+=("$a")
 done
+# FAKE_DATE_JUMP makes `date +%s` jump 100 s on every call, so a wait_until
+# whose command never succeeds reaches its limit at once (the stand-in sleep
+# does not wait).
+if [ -n "$FAKE_DATE_JUMP" ] && [[ " ${args[*]} " == *" +%s "* ]]; then
+    n=$(cat "$FAKE_LOG.clock" 2>/dev/null || echo 0)
+    echo $((n + 100)) >"$FAKE_LOG.clock"
+    echo "$n"
+    exit 0
+fi
 exec /bin/date "${args[@]}"
 """
 
@@ -1162,7 +1171,9 @@ def run_vm(tmp_path, *args, status=0, prepare=None, env=None):
     executable_stub(
         bin_dir,
         "curl",
-        'echo "curl $*" >>"$FAKE_LOG"; printf "HTTP/2 503\\r\\nserver: gunicorn\\r\\n"',
+        'echo "curl $*" >>"$FAKE_LOG"; [ -z "$FAKE_CURL_FAIL" ] || exit 7; '
+        'printf "HTTP/2 503\\r\\nserver: %s\\r\\n" "${FAKE_ORIGIN_SERVER:-gunicorn}"; '
+        '[ -z "$FAKE_CURL_CUT" ] || exit 28',
     )
     executable_stub(
         bin_dir,
@@ -1390,6 +1401,27 @@ def test_a_failed_dependency_start_is_reported_with_its_limit(tmp_path):
     assert "FAILED: starting postgres and valkey (exit 1 after" in output
     assert "limit 210s" in output
     assert "Starting web" not in output
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [{"FAKE_CURL_FAIL": "1"}, {"FAKE_CURL_CUT": "1"}, {"FAKE_ORIGIN_SERVER": "Caddy"}],
+    ids=["curl fails", "curl fails after the headers", "caddy's own page answers"],
+)
+def test_start_waits_for_the_application_not_caddy_or_a_failed_curl(tmp_path, answer):
+    """`answers` is false when curl fails or only Caddy answers (#3506).
+
+    The headers are read into a variable first; a failing curl must neither
+    end the script early (set -e, pipefail) nor count as an answer.
+    """
+    _, output, _ = run_vm(
+        tmp_path,
+        "start",
+        status=1,
+        prepare=installed,
+        env={**answer, "FAKE_DATE_JUMP": "1"},
+    )
+    assert "TIMEOUT: gave up waiting for https://localhost:8443/ to answer" in output
 
 
 @pytest.mark.parametrize(
