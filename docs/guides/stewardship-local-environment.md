@@ -94,7 +94,7 @@ never needs a copy of the repository.
 | `snapshot list` | Each snapshot's time, mode and campaign state, clock mode, commit, what a switch to it would do and size, then the VM's and the Mac's free space. |
 | `snapshot delete NAME` | Type the snapshot's name; it is removed and the VM disk is trimmed so the Mac gets the space back. |
 | `snapshot restore NAME` / `switch NAME` | Keep the deployed code and switch to `NAME`'s data ([below](#switching-between-testing-and-production-data)). |
-| `reset [--seeded \| NAME]` | Stop, restore that snapshot (image and data together) with `rsync --delete`, recreate and start the services. Refused before anything stops when the snapshot's image is no longer in the VM; the refusal says how to make the snapshot again. With no post-setup snapshot: type the instance name, and the root is removed and `up` runs again. |
+| `reset [--seeded \| NAME]` | Stop, restore that snapshot (image and data together) with `rsync --delete`, recreate and start the services. Before anything stops, it builds missing fake-clock images, and refuses when the application image is gone, saying how to make the snapshot again. With no post-setup snapshot: type the instance name, and the root is removed and `up` runs again. |
 | `reset --reinstall` | Type the instance name; the new image is built from this checkout first, then the root is removed and `up` runs again from that image. Snapshots are kept. |
 | `seed [--response-scale M]` | Seed a campaign in progress under the fake clock ([below](#seeding-a-campaign)); refuses on a seeded deployment. Takes a lock and keeps `~/.parishkit-local/seed.log`. |
 | `reseed` | `reset` to the post-setup snapshot, then `seed`. |

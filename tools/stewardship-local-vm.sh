@@ -219,26 +219,29 @@ dependencies_up() {
 }
 
 build_faketime_images() {
-    # The libfaketime-derived local images (specification, "Fake clock"):
-    # one FROM the application image just built and one each FROM the pinned
+    # build_faketime_images [SERVICES]: build what is missing of the
+    # libfaketime-derived local images (specification, "Fake clock"):
+    # one FROM the application image and one each FROM the pinned
     # PostgreSQL and Valkey images, tagged as the rendered override names
-    # them. Built here, after provisioning rendered the override, so the tags
-    # come from the code's rule and are never copied into this script.
-    local override="$services/compose.faketime.json" service base derived
+    # them. The tags are read from the override, in the running root's service
+    # files or a snapshot's (SERVICES), so they come from the code's rule and
+    # are never copied into this script.
+    local services=${1:-$services} service base derived
+    local override="$services/compose.faketime.json"
     if [ ! -f "$override" ]; then
         echo "    this image renders no fake-clock override; the clock stays real"
         return 0
     fi
-    [ -f "$build/deploy/stewardship/Dockerfile.faketime" ] ||
-        refuse "No packed Dockerfile.faketime at $build; refusing."
     step "Building the fake-clock images"
     for service in web postgres valkey; do
         base=$(jq -r --arg s "$service" '.services[$s].image' "$services/compose.json")
         derived=$(jq -r --arg s "$service" '.services[$s].image' "$override")
-        if docker image inspect "$derived" >/dev/null 2>&1; then
-            echo "    $derived (already built)"
+        if ! image_gone "$derived"; then
+            echo "    $derived (not rebuilt)"
             continue
         fi
+        [ -f "$build/deploy/stewardship/Dockerfile.faketime" ] ||
+            refuse "No packed Dockerfile.faketime at $build; refusing."
         timed 900 "building $derived" docker build --quiet \
             --file "$build/deploy/stewardship/Dockerfile.faketime" \
             --build-arg "BASE=$base" --tag "$derived" "$build/deploy/stewardship" >/dev/null
@@ -1199,6 +1202,13 @@ cmd_reset() {
         refuse "The $name snapshot can't start: its image (${snap_image:-not recorded}) is not in the VM; refusing (nothing stopped). To make it again: $again."
     fi
     load_env
+    # A fake-clock snapshot also starts on derived images. Those can be built
+    # again, so do it while a failure still costs nothing (#3484).
+    if [ "$(cat "$snapshots/$name/root/run/local/clock/mode" 2>/dev/null)" = fake ]; then
+        trap 'failure_note "The snapshot needs its fake-clock images; nothing was stopped or changed. Building them needs the network and the packed checkout in the VM. Check the network; if the checkout is missing, run '\''deploy'\'', which sends it again before it upgrades the running deployment. Then run this command again."' EXIT
+        build_faketime_images "$snapshots/$name/root/config/services"
+        trap - EXIT
+    fi
     step "Stopping the services to restore the $name snapshot"
     stop_services
     remove_containers

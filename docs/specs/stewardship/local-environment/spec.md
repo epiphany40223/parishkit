@@ -1873,9 +1873,9 @@ fake service, no such file and no marker, so none of this can reach it.
 root inside the VM, under `/opt/parishkit-snapshots/<name>` together with the
 deployment YAML and record, so a restore is self-contained except for its
 Docker images: the application image and, for a fake-clock snapshot, the
-[derived images](#fake-clock). Every `reset` to a snapshot refuses, before
-anything stops, when Docker says that the application image is no longer in
-the VM (#3482); it does not look for the derived ones. `reset --seeded` stops
+[derived images](#fake-clock). Before anything stops, every `reset` to a
+snapshot refuses when Docker says that the application image is no longer in
+the VM (#3482), and builds missing derived ones (#3484). `reset --seeded` stops
 the services and removes their containers and networks (never a volume; a
 snapshot from before #2111 renders other database networks, which Compose
 cannot attach existing containers to, as the operations specification's
