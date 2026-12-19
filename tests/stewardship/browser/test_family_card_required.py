@@ -401,6 +401,7 @@ def test_the_answers_are_sent_beside_the_form(page, component_origin, assisted):
     assert bodies[0]["card_answers"] == {
         "members": {"3": "edit"},
         "ministries": {"3": "ok"},
+        "household": "ok",
     }
 
 

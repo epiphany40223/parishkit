@@ -205,8 +205,12 @@ def test_the_household_card_asks_first(
         "home_address": home(),
         "email_opt_out": False,
     }
-    # How it was answered goes nowhere: the server keeps the Members' only.
-    assert sent[0]["card_answers"] == {"members": {"3": "ok"}, "ministries": {}}
+    # How it was answered is kept as the Members' are (#3376).
+    assert sent[0]["card_answers"] == {
+        "members": {"3": "ok"},
+        "ministries": {},
+        "household": "ok",
+    }
     assert errors == []
 
 
@@ -282,17 +286,16 @@ MARKED = {
 
 
 @pytest.mark.parametrize("kind", list(MARKED))
-def test_an_earlier_or_reviewed_answer_is_shown_open(page, component_origin, kind):
-    """It is seen before it is confirmed, and is sent again as it stands."""
+def test_an_earlier_or_reviewed_value_is_listed_and_asked(page, component_origin, kind):
+    """The card has it, marked, and asks as a Member's does (#3376) until it is
+    answered. The value is sent again as it stands."""
     marks, words = MARKED[kind]
     sent, errors = open_page(page, component_origin, house_form(**marks), HOUSE)
-    expect(option(page, "edit", HOUSE)).to_be_checked()
-    expect(page.locator("#family-home_address-line1")).to_be_visible()
     assert facts(page)[1] == ["Home address", HOME + words]
-    # It counts as answered, as a Member's card that opens so does.
+    expect(card(page, HOUSE).locator("input:checked")).to_have_count(0)
+    expect(panels(page)).to_be_hidden()
     choose_next(page)
-    expect(page.locator('[data-page="member-3"]')).to_be_visible()
-    page.get_by_role("button", name="Back", exact=True).click()
+    expect(page.locator("#member-household-card-error")).to_have_text(ASK)
     option(page, "ok", HOUSE).check()
     expect(panels(page)).to_be_hidden()
     assert facts(page)[1] == ["Home address", HOME + words]
@@ -304,6 +307,41 @@ def test_an_earlier_or_reviewed_answer_is_shown_open(page, component_origin, kin
     assert review(page)
     send(page)
     assert sent[0]["answers"]["family"]["home_address"] == home()
+    assert sent[0]["card_answers"]["household"] == "ok"
+    assert errors == []
+
+
+@pytest.mark.parametrize("kind", ["as-recorded", "conflict"])
+@pytest.mark.parametrize("answer", ["ok", "edit"])
+def test_a_later_visit_opens_on_the_earlier_answer(
+    page, component_origin, answer, kind
+):
+    """It counts as given (#3376), also over the Family's own change that waits
+    for the parish, which the card lists; Next goes on, and it is sent again."""
+    marks, words = MARKED.get(kind, ({}, ""))
+    form = house_form(**marks)
+    form["card_answers"]["household"] = answer
+    sent, errors = open_page(page, component_origin, form, HOUSE)
+    expect(option(page, answer, HOUSE)).to_be_checked()
+    expect(panels(page)).to_be_visible(visible=answer == "edit")
+    says(page, OK if answer == "ok" else EDIT, HOUSE)
+    assert facts(page)[1] == ["Home address", HOME + words]
+    choose_next(page)
+    expect(page.locator('[data-page="member-3"]')).to_be_visible()
+    assert review(page)
+    send(page)
+    assert sent[0]["card_answers"]["household"] == answer
+    assert errors == []
+
+
+def test_an_address_to_complete_outranks_an_earlier_answer(page, component_origin):
+    """An earlier All correct never covers a part Next would stop on."""
+    form = house_form(incomplete=True)
+    form["household"]["fields"][0]["value"]["city"] = ""
+    form["card_answers"]["household"] = "ok"
+    _, errors = open_page(page, component_origin, form, HOUSE)
+    expect(option(page, "edit", HOUSE)).to_be_checked()
+    expect(page.locator("#family-home_address-city")).to_be_visible()
     assert errors == []
 
 
