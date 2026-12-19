@@ -736,18 +736,20 @@ It provides:
   supervisor's check, which a host command's `durable` is given, so HUP,
   INT or TERM ends a copy after the chunk in hand and its cleanup runs as
   after any failure (R-PROC-2).
-- **The install log** (`/var/log/parishkit-sync/install.log`): opened for
-  appending only through `durable` (root's 0600, no link followed, one
-  name); `output` writes through it. `/var/log` breaks the precondition
-  above: stock Ubuntu 24.04 makes it `root:syslog` 0775, so the syslog
-  group may rename or replace its entries (task 8.1's run on a real VM
-  confirms the mode). So the log does not rest on `/var/log`'s mode
-  (`Durable.open_log`): `/var` is walked to from `/` as above, `/var/log`
-  is opened in it and `parishkit-sync` in that, each with no link
-  followed (`O_NOFOLLOW | O_DIRECTORY`). If absent, `parishkit-sync` is
-  made with a plain `mkdirat` at 0700 and then opened by its name like
-  one that was there; nothing re-owns or re-modes it, since root's
-  `mkdir` in a `/var/log` that is not setgid already makes it
+- **The install log** (`/var/log/parishkit-sync/install.log`;
+  *(Proposed)* it moves when the shared tools take Sync over, slice 11
+  of the shared [Order of work](../../host-tooling/spec.md#order-of-work)):
+  opened for appending only through `durable` (root's 0600, no link
+  followed, one name); `output` writes through it. `/var/log` breaks the
+  precondition above: stock Ubuntu 24.04 makes it `root:syslog` 0775,
+  so the syslog group may rename or replace its entries (task 8.1's run
+  on a real VM confirms the mode). So the log does not rest on
+  `/var/log`'s mode (`Durable.open_log`): `/var` is walked to from `/`
+  as above, `/var/log` is opened in it and `parishkit-sync` in that,
+  each with no link followed (`O_NOFOLLOW | O_DIRECTORY`). If absent,
+  `parishkit-sync` is made with a plain `mkdirat` at 0700 and then opened
+  by its name like one that was there; nothing re-owns or re-modes it,
+  since root's `mkdir` in a `/var/log` that is not setgid already makes it
   `root:root` (one another run made first, `EEXIST`, is opened the same
   way). Through its descriptor it must then be `root:root` with no
   permission for its group or others (`mode & 0o077 == 0`), so a
