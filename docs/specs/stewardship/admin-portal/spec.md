@@ -9943,12 +9943,19 @@ the server's own. The diagnosis reads only columns the web login already
 reads (the campaign's state, dates and pause, and the Family's eligibility
 and response) in one query. No schema change.
 
-The answers' fields share one reserved slot (a CSS grid cell holding every
-answer's panel), so the slot is as tall as its tallest answer before any
-choice is made; the answers not chosen are invisible and inert, and each
-answer's button sits at the bottom of the slot. Choosing, or changing, an
-answer therefore never moves the button or anything below the panel
-([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The radio
+The answers open in one slot below the question. Until one is chosen the
+slot holds its shortest panel, the one-line prompt ("Choose whether it
+reached its recipient."), and reserves no more, so nothing blank stands
+between the question and the notice after it
+([#3425](https://github.com/epiphany40223/parishkit/issues/3425)). Like a
+disclosure, an answer opens after the radio buttons: choosing or changing one
+never moves them or anything above them, and moves only what follows the slot
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The notice
+that a later send waits stays after the question, since it points back to it
+and holds no control. For a reader scrolled to the foot of the page, a
+shorter answer keeps the slot's height as far as needed, so the browser does
+not pull the radio buttons down under the pointer. The answers not chosen
+take no room and are inert. The radio
 buttons themselves are never in a form, so nothing but the chosen answer's
 own form is sent. Each button is unavailable until its note (and, for a
 resend, the tick) is complete, with the hint after it

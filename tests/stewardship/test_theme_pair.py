@@ -295,8 +295,7 @@ def campaign_slots(**assets):
 def test_campaign_images_pairs_the_page_icons_and_not_the_banner():
     """Campaign images draws each page icon's current image in a Light and
     a Dark panel and the email banner's in one light panel; an empty slot
-    draws one empty box holding "No image is set.", with no panels, sized
-    for its kind (#3001)."""
+    says "No image is set." on one line, with no panels (#3001, #3425)."""
     banner = SimpleNamespace(pk=UUID(int=1), width=1024, height=217)
     icon = SimpleNamespace(pk=UUID(int=2), width=64, height=64)
     html = render_to_string(
@@ -314,10 +313,8 @@ def test_campaign_images_pairs_the_page_icons_and_not_the_banner():
         "Welcome (Light)",
         "Welcome (Dark)",
     ]
-    empty = re.findall(
-        r'<p class="artwork-empty artwork-empty-(\w+)">([^<]*)</p>', html
-    )
-    assert empty == [("section", "No image is set.")] * 3
+    empty = re.findall(r'<p class="artwork-empty">([^<]*)</p>', html)
+    assert empty == ["No image is set."] * 3
     assert html.count('class="theme-pair"') == 2
 
 

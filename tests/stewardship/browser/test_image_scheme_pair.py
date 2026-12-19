@@ -210,52 +210,40 @@ def test_a_current_image_shows_in_both_schemes(
     assert problems == []
 
 
-# Each Campaign images slot's frame: its slot, its box, and its empty box's
-# box and text, if it is empty, or its pair's box.
+# What each Campaign images slot holds now: the slot, the text it shows in
+# place of an image, if any, and its panels and frames.
 SLOT_FRAMES = """() => [...document.querySelectorAll('.artwork-slot')].map((slot) => {
-  const frame = slot.querySelector('.artwork-frame');
-  const empty = frame.querySelector('.artwork-empty');
-  const pair = frame.querySelector('.theme-pair');
-  const box = (node) => {
-    const r = node.getBoundingClientRect();
-    return [r.width, r.height];
-  };
+  const current = slot.querySelector('.artwork-current');
+  const empty = current.querySelector('.artwork-empty');
   return {
     slot: slot.getAttribute('aria-labelledby').replace('artwork-slot-', ''),
-    frame: box(frame),
-    inner: box(empty || pair),
     text: empty ? empty.textContent : null,
-    panels: frame.querySelectorAll('.theme-panel').length,
+    panels: current.querySelectorAll('.theme-panel').length,
+    frames: current.querySelectorAll('.artwork-frame').length,
   };
 })"""
 
 
-@pytest.mark.parametrize("width", [320, 1366])
-def test_an_empty_campaign_image_slot_keeps_its_previews_room(
-    page, component_origin, width
-):
-    """An empty slot draws one empty box holding "No image is set.", with no
-    panels, as wide as the panels its image would have and as tall as they
-    and their caption, so a slot gaining or losing its image moves nothing
-    (#736): a page icon's slot that of the Welcome icon's pair, the banner's
-    that of its own single panel once it is set."""
+def test_an_empty_campaign_image_slot_draws_no_panel(page, component_origin):
+    """An empty slot says "No image is set." with no panel and no frame,
+    beside a page icon's pair and, once set, the banner's one panel
+    (test_reserved_space.py measures its one line, #3425)."""
     serve_images(page)
-    open_page(page, component_origin, artwork.PAGE, width=width)
-    empty = {frame["slot"]: frame for frame in page.evaluate(SLOT_FRAMES)}
-    for slot in ("banner", "member", "financial", "closing"):
-        assert empty[slot]["text"] == "No image is set.", empty[slot]
-        assert empty[slot]["panels"] == 0, empty[slot]
-    welcome = empty["welcome"]
-    assert welcome["text"] is None and welcome["panels"] == 2
-    for slot in ("member", "financial", "closing"):
-        assert same_place(empty[slot]["frame"], welcome["frame"]), (slot, empty)
-        assert same_place(empty[slot]["inner"][0], welcome["inner"][0]), (slot, empty)
-    page.goto(component_origin + artwork.SETTLED)
-    visible(page.locator("main h1"))
-    settled = {frame["slot"]: frame for frame in page.evaluate(SLOT_FRAMES)}
-    assert settled["banner"]["panels"] == 1
-    assert same_place(settled["banner"]["frame"], empty["banner"]["frame"])
-    assert same_place(settled["banner"]["inner"][0], empty["banner"]["inner"][0])
+    empty = {"text": "No image is set.", "panels": 0, "frames": 0}
+    icon = {"text": None, "panels": 2, "frames": 1}
+    for path, banner in (
+        (artwork.PAGE, empty),
+        (artwork.SETTLED, {"text": None, "panels": 1, "frames": 1}),
+    ):
+        open_page(page, component_origin, path, width=1366)
+        found = {slot.pop("slot"): slot for slot in page.evaluate(SLOT_FRAMES)}
+        assert found == {
+            "banner": banner,
+            "welcome": icon,
+            "member": empty,
+            "financial": empty,
+            "closing": empty,
+        }
 
 
 @pytest.mark.parametrize("width", [320, 1366])

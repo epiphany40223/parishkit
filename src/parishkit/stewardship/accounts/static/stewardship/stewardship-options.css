@@ -11,12 +11,11 @@
  * this sheet lays them out as family fields instead of renaming them (the
  * help line under the label, the label row and a field's reserved error
  * line under its box: the shared .form-fields).
- * Campaign images keeps each slot's fixed preview frame above its file
- * field, a page icon drawn in a Light and a Dark panel side by side and
- * the banner in one light panel (stewardship-parts.css, #3001), or one
- * empty box their size, the removal line's room whether or not it is
- * drawn, and the slot's reserved status line, which also says why an
- * upload was refused, so nothing moves (UI-R-011). The shared partials
+ * Campaign images draws each slot's current image above its file field, a
+ * page icon in a Light and a Dark panel side by side and the banner in one
+ * light panel (stewardship-parts.css, #3001), or one line while the slot
+ * has none (#3425), and keeps the slot's reserved status line, which also
+ * says why an upload was refused (UI-R-011). The shared partials
  * these pages draw (the review dialog and its outcome line, the
  * toggletip, Save's reason) are stewardship-parts.css's.
  * Linked from these pages' head blocks only; tokens only
@@ -184,14 +183,21 @@
 
 /* ---- Campaign images: each slot ------------------------------------------- */
 
-/* A slot is the same height with or without an image, so a redraw once a
-   change is applied never moves the slots below (#736). Its image is drawn
-   in its panels (stewardship-parts.css, #3001: a page icon in a Light and a
-   Dark one, the email banner in one light one), each frame keeping the
-   slot's image size, with a one-line caption under them. An empty slot
-   draws one empty box instead, holding "No image is set.", the size of
-   those panels and that caption. The removal line keeps a button's room
-   whether or not it is drawn. */
+/* What a slot holds now, above its file field: its image in its panels
+   (stewardship-parts.css, #3001: a page icon in a Light and a Dark one, the
+   email banner in one light one), each frame keeping the slot's image size
+   before the file arrives, with a one-line caption and Remove this image
+   under them; or one line, "No image is set." (#3425). It is a grow-only
+   slot (stewardship-parts.css), so its last part's margin is its own. A
+   change applied in place moves nothing under the reader: ui-v1.js keeps
+   the room of a removed image, and scrolls by the height of a new one
+   (holdOutcome). The browser's scroll anchoring would add a second scroll
+   to that one (Firefox, WebKit), so the slots are left out of it. The
+   trade-off: while only slots are in view, a notice that appears above them
+   moves them down, as the browser no longer makes it good. */
+[data-hold-outcome] { overflow-anchor: none; }
+.options-page .artwork-current { margin: 0 0 var(--s3); }
+.options-page .artwork-empty { margin: 0; color: var(--text-muted); }
 .options-page .artwork-frame { margin: 0 0 var(--s2); }
 .options-page .artwork-frame > figcaption { margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.25rem; }
 .options-page .artwork-box { display: block; position: relative; max-width: 100%; }
@@ -210,24 +216,6 @@
    wide (down to 1:2) is scaled to the frame's height instead, without
    being stretched, so its plate there is the frame's square. */
 .options-page .artwork-box-section > img.branding-preview { width: 100%; object-fit: contain; }
-/* An empty slot's one box: the room of the panels its image would have
-   and their caption. A page icon's two panels each hold its 6rem frame
-   inside their padding and border, under their label (1.25rem) and its
-   gap, side by side or, on a phone, stacked; the banner's one panel holds
-   its frame's shape, as wide as the column allows, in its padding and
-   border, with no label. Each box ends with the caption's room. */
-.options-page .artwork-empty { display: flex; align-items: center; justify-content: center; max-width: none; margin: 0; border: 1px dashed var(--border); border-radius: var(--radius); color: var(--text-muted); font-size: var(--text-sm); text-align: center; }
-.options-page .artwork-empty-section { box-sizing: border-box; width: calc(2 * (6rem + 2 * var(--s2) + 2px) + var(--s2)); height: calc(6rem + 2 * var(--s2) + 2px + 1.25rem + var(--s1) + var(--s1) + 1.25rem); }
-@media (max-width: 40rem) {
-  .options-page .artwork-empty-section { width: calc(6rem + 2 * var(--s2) + 2px); height: calc(2 * (6rem + 2 * var(--s2) + 2px + 1.25rem + var(--s1)) + var(--s2) + var(--s1) + 1.25rem); }
-}
-.options-page .artwork-empty-banner { box-sizing: content-box; width: min(1024px, 100% - 2 * var(--s2) - 2px); aspect-ratio: 1024 / 217; padding: var(--s2) var(--s2) calc(var(--s2) + var(--s1) + 1.25rem); }
-/* A browser without light-dark() shows a page icon's Light panel alone
-   (stewardship-parts.css), so the empty box keeps that one panel's room. */
-@supports not (color: light-dark(#000, #fff)) {
-  .options-page .artwork-empty-section { width: calc(6rem + 2 * var(--s2) + 2px); height: calc(6rem + 2 * var(--s2) + 2px + 1.25rem + var(--s1) + var(--s1) + 1.25rem); }
-}
-.options-page .artwork-remove { min-height: var(--control-h); margin: 0 0 var(--s3); }
 /* Remove this image, a quiet button, keeps its words in line with the
    caption above it. */
 .options-page .artwork-remove .btn { margin-inline-start: calc(-1 * var(--s2) - 1px); padding-inline: var(--s2); }
@@ -237,6 +225,10 @@
 .options-page fieldset.artwork-upload { margin: 0; }
 .options-page fieldset.artwork-upload > div { margin: 0 0 var(--s3); }
 .options-page .artwork-upload + .help { margin: var(--s1) 0 0; }
+/* Upload's reserved hint also says why a file is too large or empty, which
+   wraps to two lines on a phone at the default text size, so it keeps two
+   there (UI-R-011, #3425). */
+@media (max-width: 40rem) { .options-page .artwork-slot [data-complete-hint] { min-height: 2lh; } }
 /* The slot's status line (review-outcome.html) also says why an upload was
    refused (#1410), which can be longer than one line: it wraps, whole, in
    lines kept whether or not it says anything (two, or three on a phone),
