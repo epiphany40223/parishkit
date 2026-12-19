@@ -11,7 +11,7 @@ import pytest
 
 from .test_family_financial import financial_form
 from .test_family_ministry import begin, ministry_form
-from .test_family_response import expect, review, review_answer, show
+from .test_family_response import expect, household, review, review_answer, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -227,3 +227,59 @@ def test_a_members_section_error_names_the_member_and_links_to_them(
     expect(page.locator("#member-section-3")).not_to_have_attribute(
         "aria-describedby", "member-section-3-error"
     )
+
+
+@pytest.mark.parametrize("drawn", [True, False])
+def test_a_box_drawn_checked_sends_what_checking_it_does(page, component_origin, drawn):
+    """#3491: the form can show an older Yes, without the requests it made. Review
+    says what stops, and Submit sends the same as when the Family checks the box."""
+    form, submissions = service_form(), []
+    form["service"]["members"]["3"] = {"cannot_serve": drawn}
+    begin(page, component_origin, form, recorder(submissions))
+    box = show(page, page.get_by_label(SERVE))
+    if not drawn:
+        box.check()
+    expect(page.get_by_label(SERVE)).to_be_checked()
+    review(page)
+    expect(review_answer(page, "Limitations")).to_have_text(
+        "Cannot participate in any ministries"
+    )
+    expect(review_answer(page, "Stopping ministry")).to_have_text("Choir")
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(
+        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
+    ).to_be_visible()
+    answer = submissions[0]
+    assert answer["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
+    assert answer["service"]["members"]["3"] == {"cannot_serve": True}
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"moved_household": True, "confirmed": True},
+        {"deceased_status": True, "death_date": "", "confirmed": True},
+    ],
+    ids=["moved", "deceased"],
+)
+def test_a_report_taken_back_beside_a_checked_box(page, component_origin, report):
+    """#3491: the form opens with the Family's report that the Member moved or died,
+    and with its older Yes. Once the report is taken back, every current Ministry
+    stops, on the page, on Review and in what is sent, as the server requires."""
+    form, submissions = service_form(), []
+    form["members"][0]["request"] = report
+    form["service"]["members"]["3"] = {"cannot_serve": True}
+    begin(page, component_origin, form, recorder(submissions))
+    household(page, "current")
+    expect(show(page, page.get_by_label(SERVE))).to_be_checked()
+    expect(page.get_by_label(SERVE)).to_have_accessible_description("Choir will stop.")
+    review(page)
+    expect(review_answer(page, "Stopping ministry")).to_have_text("Choir")
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(
+        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
+    ).to_be_visible()
+    answer = submissions[0]
+    assert "first_name" in answer["members"]["3"]
+    assert answer["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
+    assert answer["service"]["members"]["3"] == {"cannot_serve": True}

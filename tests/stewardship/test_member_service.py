@@ -7,9 +7,11 @@ import pytest
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.configuration import campaign_values
+from parishkit.stewardship.responses import ministry_requests
 from parishkit.stewardship.responses.financial import ShareOption
 from parishkit.stewardship.responses.inputs import definition_digest
 from parishkit.stewardship.responses.ministry import MinistryInputs, MinistryOption
+from parishkit.stewardship.responses.ministry_requests import repeated_choices
 from parishkit.stewardship.responses.presentation import _service_presentation
 from parishkit.stewardship.responses.service import (
     DEFAULT_TALENTS,
@@ -285,8 +287,10 @@ def test_prior_talents_are_never_prefilled():
                     "2": {"cannot_serve": True, "talents": {}},
                 },
                 "proposed_members": {},
-            }
-        }
+            },
+            "ministries": ministries(),
+        },
+        card_answers=None,
     )
     shown = _service_presentation(ministries(), prior)
     # Kept empty for a tab loaded before #970, whose script reads it.
@@ -295,3 +299,196 @@ def test_prior_talents_are_never_prefilled():
         "1": {"cannot_serve": False},
         "2": {"cannot_serve": True},
     }
+
+
+LOCAL = "00000000-0000-4000-8000-00000000abcd"
+
+
+def response(not_asked=(), *, new=None, leave=(), **answers):
+    """A response with "Cannot participate" answers, Member 2's as ``m2``, who leaves
+    the Ministries in ``leave``; ``new`` is the New Member's."""
+    people = {key.strip("m"): value for key, value in answers.items()}
+    added = {} if new is None else {LOCAL: new}
+    groups = (("members", people), ("proposed_members", added))
+    return SimpleNamespace(
+        family_id="family",
+        mode="live",
+        rehearsal_epoch_id=None,
+        family_version=9,
+        answers={
+            "service": {
+                group: {
+                    key: {"cannot_serve": value, "talents": {}}
+                    for key, value in boxes.items()
+                }
+                for group, boxes in groups
+            },
+            "ministries": {
+                "members": {
+                    key: {"join": [], "leave": list(leave) if key == "2" else []}
+                    for key in people
+                },
+                "proposed_members": {key: {"join": []} for key in added},
+            },
+        },
+        card_answers={"not_asked": list(not_asked)} if not_asked else None,
+    )
+
+
+class Rows:
+    """A model whose queries give ``rows``. Each read's scope is noted in ``reads``."""
+
+    def __init__(self, rows, reads):
+        self.objects, self.rows, self.reads = self, rows, reads
+
+    def filter(self, **scope):
+        """Note the scope."""
+        self.reads.append(scope)
+        return self
+
+    def order_by(self, name):
+        """Newest first, as the rows are."""
+        assert name == "-family_version"
+        return self
+
+    def values_list(self, *_names):
+        """The rows."""
+        return self.rows
+
+
+@pytest.fixture
+def stored(monkeypatch):
+    """Store a Family's ``responses``, newest first, and the ``links`` of its Members;
+    the list that notes each read."""
+
+    def store(*responses, links=()):
+        """In place of the database."""
+        reads = []
+        rows = [
+            (
+                row.answers["service"],
+                row.answers["ministries"],
+                (row.card_answers or {}).get("not_asked"),
+            )
+            for row in responses
+        ]
+        monkeypatch.setattr(ministry_requests, "Submission", Rows(rows, reads))
+        monkeypatch.setattr(ministry_requests, "AddedMemberLink", Rows(links, reads))
+        return reads
+
+    return store
+
+
+def drawn(prior, *added, **options):
+    """The boxes of Members 1 and 2, and of New Members, on the form after ``prior``."""
+    page = ministries()
+    page["proposed_members"] = {key: {"join": []} for key in added}
+    shown = _service_presentation(page, prior, **options)
+    return [
+        entry["cannot_serve"]
+        for group in ("members", "proposed_members")
+        for entry in shown[group].values()
+    ]
+
+
+LEFT_OUT, YES = response(m1=False), response(m1=False, m2=True)
+NOT_ASKED = response(["2"], m1=False, m2=False)
+NO_MINISTRIES = SimpleNamespace(
+    answers={"service": {}, "ministries": {}}, card_answers=None
+)
+
+
+@pytest.mark.parametrize(
+    "responses,expected",
+    [
+        # Member 2 was left out, or reported as moved, once or more.
+        ([LEFT_OUT, YES], True),
+        ([LEFT_OUT, NO_MINISTRIES, LEFT_OUT, YES], True),
+        # A No that nobody gave is passed over, in the latest response and before.
+        ([NOT_ASKED, YES], True),
+        ([LEFT_OUT, NOT_ASKED, YES], True),
+        # A No that the Family gave, before the gap or in the latest response.
+        ([LEFT_OUT, response(m2=False), YES], False),
+        ([response(m1=False, m2=False), YES], False),
+        # Never answered.
+        ([LEFT_OUT, NOT_ASKED, LEFT_OUT], False),
+    ],
+)
+def test_the_box_shows_the_familys_last_answer(stored, responses, expected):
+    """#3491: the last answer for the person, not only the latest response's."""
+    stored(*responses)
+    assert drawn(responses[0]) == [False, expected]
+
+
+def test_the_box_of_a_member_the_family_added(stored):
+    """#3491: once a refresh links the two, the newer of the answers for the New
+    Member and for the ParishSoft Member; in one response, the latter's own."""
+    links, added = [(LOCAL, "2")], response(m1=False, new=True)
+    for responses, expected in (
+        ([added], True),
+        ([LEFT_OUT, added], True),
+        ([NOT_ASKED, added], True),
+        ([LEFT_OUT, response(m2=False), added], False),
+        ([LEFT_OUT, response(m2=False, new=True)], False),
+    ):
+        stored(*responses, links=links)
+        assert drawn(responses[0]) == [False, expected]
+    stored(added)
+    assert drawn(added) == [False, False]
+
+
+def test_the_box_of_a_new_member_left_out_for_a_while(stored):
+    """#3491: Staff ignored the New Member, and undid that after another response."""
+    stored(LEFT_OUT, response(m1=False, new=True))
+    assert drawn(LEFT_OUT, LOCAL) == [False, False, True]
+
+
+def test_the_earlier_responses_read(stored):
+    """#3491: the Family's own, of the same mode and rehearsal, up to the one the form
+    was drawn after; once, with one read of the links, however many are missing, and
+    only if somebody is."""
+    both, nobody = response(m1=True, m2=True), response()
+    reads = stored(both, nobody)
+    assert drawn(both) == [True, True] and reads == []
+    reads = stored(nobody, both)
+    assert drawn(nobody) == [True, True]
+    assert reads == [
+        {"family_id": "family", "member_key__in": {"1", "2"}},
+        {
+            "family_id": "family",
+            "mode": "live",
+            "rehearsal_epoch_id": None,
+            "family_version__lte": 9,
+        },
+    ]
+
+
+def test_the_form_a_submit_is_put_onto_has_no_older_yes(stored):
+    """#3490, #3491: what is stored for a person the page did not ask about. A Yes
+    needs its leaves, which nobody asked for, unless the latest response gave it."""
+    assert stored(LEFT_OUT, YES) == []
+    assert drawn(LEFT_OUT, earlier=False) == [False, False]
+    assert drawn(YES, earlier=False) == [False, True]
+
+
+@pytest.mark.parametrize(
+    "responses,repeated",
+    [
+        # The same leaves as the last answer gave, whatever lies between.
+        ([response(m2=True, leave=[7])], {("leave", 7)}),
+        ([LEFT_OUT, response(m2=True, leave=[7])], {("leave", 7)}),
+        ([NOT_ASKED, response(m2=True, leave=[7])], {("leave", 7)}),
+        # A No since, and nobody who answered: the Family checked the box now.
+        ([LEFT_OUT, response(m2=False), response(m2=True, leave=[7])], None),
+        ([LEFT_OUT], None),
+    ],
+)
+def test_what_a_box_left_checked_repeats(stored, responses, repeated):
+    """#3491: judged by the answer that the form drew, also from an older response. A
+    Ministry ParishSoft lists since (8) is not repeated."""
+    stored(*responses)
+    now = response(m1=False, m2=True, leave=[7, 8])
+    expected = {("member", "2"): repeated} if repeated else {}
+    assert repeated_choices(now, responses[0]) == expected
+    assert repeated_choices(response(m2=False, leave=[7]), responses[0]) == {}
+    assert repeated_choices(now, None) == {}
