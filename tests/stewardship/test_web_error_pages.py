@@ -18,6 +18,7 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.error_pages import BrowserErrorMiddleware, page_request
+from parishkit.stewardship.web.refusals import UserFacingMissing
 
 from .error_page_ways import ways
 from .test_admin_page_help import chrome
@@ -91,7 +92,9 @@ def test_browser_pages_show_closed_messages_and_next_steps(code, status, title):
     assert response["Cache-Control"] == "no-store"
     assert response.stewardship_safe_error
     assert title in body
-    assert json.loads(original.content)["errors"][0]["message"] in body
+    # A 404 says so itself: its code's message is an outage's (#3417).
+    message = json.loads(original.content)["errors"][0]["message"]
+    assert ("This item was not found." if status == 404 else message) in body
     assert 'href="/admin/"' in body
     assert '"errors"' not in body
     assert (response.get("Retry-After") == "5") is (status == 503)
@@ -493,7 +496,16 @@ def test_lookup_errors_render_not_found_pages():
     assert response.status_code == 404
     assert json.loads(response.content)["errors"][0]["code"] == "unavailable"
     page = through(RequestFactory().get("/admin/x", **PAGE), response)
-    assert page.status_code == 404 and "Page unavailable" in page.content.decode()
+    body = page.content.decode()
+    assert page.status_code == 404 and "<h1>Page unavailable</h1>" in body
+    # Its words agree: not found, never an outage to retry.
+    assert _notice(body) == "<p>This item was not found.</p>"
+    assert "This item may have been removed, or the link may be incomplete." in body
+    assert "temporarily unavailable" not in body and "Retry" not in body
+    # A refusal's own sentence still shows instead.
+    own = error_response(UserFacingMissing("Finish the earlier step."))
+    body = through(RequestFactory().get("/admin/x", **PAGE), own).content.decode()
+    assert _notice(body) == "<p>Finish the earlier step.</p>"
 
 
 def test_family_pages_link_only_to_the_family_sign_in():

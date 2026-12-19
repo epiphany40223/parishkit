@@ -131,6 +131,10 @@ _NOT_FOUND = (
     _("Page unavailable"),
     _("This item may have been removed, or the link may be incomplete."),
 )
+# A 404's sentence when its refusal has none of its own. A plain lookup error
+# carries the closed code of an outage, whose "temporarily unavailable. Retry
+# later" contradicts the page; scripts still get that code's message.
+_ITEM_NOT_FOUND = _("This item was not found.")
 
 # An address that no page answers (#927): no URL pattern matched, or a view
 # raised Http404. Static and closed, so nothing from the address is shown.
@@ -533,6 +537,8 @@ def error_page(request, response, *, live=None):
         live = code == ErrorCode.DENIED and _live_principal(request) is not None
     signed_in = live and not signed_out
     messages = list(dict.fromkeys(str(MESSAGES[e.code]) for e in errors))
+    if response.status_code == 404:
+        messages = [str(_ITEM_NOT_FOUND)]
     if signed_in:
         messages = [str(_SIGNED_IN.message)]
         guidance = _SIGNED_IN.fix
