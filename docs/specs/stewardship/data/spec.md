@@ -2845,10 +2845,17 @@ stands while the Family's answer is the one Staff decided on:
 - **The pledge** is the page's own. Staff's Ignore or Edit stands while it is
   the pledge they decided on; a changed pledge is To review.
 - **Each Ministry choice** is judged by its own request. One that the page only
-  repeats stays as Staff decided it (ignored, edited or entered). One it takes
+  repeats stays as Staff decided it (ignored, edited or entered): a request
+  Staff ignored while the page was open stays ignored, and is not To review
+  again (Administrator, 2026-12-19). One it takes
   back is withdrawn, with Staff's Edit of it. Only a choice the Family had not
   asked for before is new, and To review. The same choice made on two devices is
   one request. A request the parish added after the page was drawn stays.
+
+The Thank You page's recap shows what was stored, so it lists the page's own
+choices: a join that page repeated is listed there although Staff ignored the
+request, which stays Ignored, and the next form shows Staff's decision (the
+Ministry unticked).
 
 What can't be answered any more goes, without a question. The Family is told
 in one line for each on the

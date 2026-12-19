@@ -186,6 +186,10 @@ A Family asking again for a request already decided, on a form opened before
 Families saw reviewed results, makes no second request. The row says Family
 asked again, with the date.
 
+A request you ignored stays Ignored when the Family submits a page opened
+before you ignored it, with that choice left as it was: it does not come back
+To review.
+
 A Family sees a request the parish added as chosen. If it unticks an added
 join, or chooses to continue instead of an added leave, the request keeps its
 decision. Its row says Family unticked or Family chose to continue, with the
