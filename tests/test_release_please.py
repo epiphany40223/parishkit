@@ -352,18 +352,32 @@ def test_a_push_only_tags_and_a_build_follows_the_tagging():
                 "skip-github-pull-request": True,
             }
     assert tagged == list(PACKAGES)
-    assert build["steps"][-1]["with"] == {
+    *_, once, rebuild, warn = build["steps"]
+    assert rebuild["with"] == {
         "token": "${{ steps.token.outputs.token }}",
         "config-file": ".github/release-please/${{ env.PRODUCT }}.json",
         "skip-github-release": True,
     }
     # The depth is checked before Release Please reads anything.
-    _, fresh, depth, *rest = build["steps"]
+    _, fresh, depth, *rest, _ = build["steps"]
     assert depth["run"] == 'python3 tools/ci/release_please.py depth "$PRODUCT"'
     # A scheduled build leaves a current pull request, and its checks, alone.
     assert fresh["if"] == "${{ github.event_name == 'schedule' }}"
     for step in (depth, *rest):
         assert step["if"] == "${{ steps.fresh.outputs.fresh != 'true' }}"
+    # The pinned action runs as it is, with the changelog's clean-up loaded
+    # into it (#3444). A build without it still succeeds, which release.sh
+    # needs, and warns.
+    assert once["id"] == "once"
+    assert "/tools/ci/changelog-once.cjs" in once["run"]
+    assert (ROOT / "tools/ci/changelog-once.cjs").is_file()
+    assert rebuild["env"] == {"NODE_OPTIONS": "${{ steps.once.outputs.option }}"}
+    assert rebuild["id"] == "rebuild"
+    assert warn["if"] == (
+        "${{ steps.rebuild.outputs.prs_created == 'true' && "
+        "steps.rebuild.outputs.changelog_once != 'true' }}"
+    )
+    assert warn["run"].startswith('echo "::warning::${PRODUCT}')
     checkout = build["steps"][0]["with"]
     assert checkout["fetch-depth"] == 0 and checkout["persist-credentials"] is False
     # main now, with its manifest, never behind the tags fetched with it.
