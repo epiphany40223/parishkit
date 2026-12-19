@@ -689,6 +689,11 @@ phases as its stages of work and its three Admin roles as its roles
   there are two question topics, one for each audience. The introduction,
   the guides and the role topics are written for church staff and
   Ministry leaders, and send IT work to IT topics through Ask IT callouts.
+- **An Ask IT callout** is the information notice of the
+  [family components](../../ui-conventions/spec.md#family-components),
+  titled Ask IT, on a topic's page and in the Help panel. Its title is not a
+  heading. The panel's has no icon, since the panel takes every SVG out of
+  a topic ([#3428](https://github.com/epiphany40223/parishkit/issues/3428)).
 - **Diagrams** wait for the decision on
   [#3016](https://github.com/epiphany40223/parishkit/issues/3016). Until
   then a topic holds no image, and a flow is a numbered list.

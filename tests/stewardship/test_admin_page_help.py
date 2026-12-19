@@ -315,7 +315,7 @@ def test_held_emails_links_only_itself_during_a_review():
     )
     panel = panel_topic("held-emails", menu).content.decode()
     for html in (full, panel):
-        links = re.findall(r'href="([^"]*)"', html)
+        links = re.findall(r'<a href="([^"]*)"', html)
         assert all(link.startswith("/admin/help/held-emails/") for link in links)
         assert "System logs" in html and "How campaign mail works" in html
     # Open, the same topic links them.
