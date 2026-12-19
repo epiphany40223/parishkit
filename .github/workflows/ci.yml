@@ -1348,16 +1348,20 @@ jobs:
           LANE_LIMIT: "1500"
         # Two lanes at once (#3334), by file, balanced by measured call times
         # (December 2026, run one after another: 766-1004 s in all): lane 1
-        # is the database provisioning tests (about 440-630 s), lane 2 the
-        # other four files (about 330-370 s, nearly all test_database_layout).
+        # is the database provisioning tests (about 390-630 s), lane 2 the
+        # other five files: four of about 330-370 s, nearly all
+        # test_database_layout, and the release's upgrade proof (#3496), which
+        # installs the last release and upgrades it (expected 150-200 s). That
+        # makes lane 2 the longer one on most runs: the next test goes into
+        # lane 1 unless it creates a network.
         # A third lane would have to split the provisioning file by test and
         # would end no run sooner: the operational and browser jobs take
         # longer. Every test owns UUID-named containers, volumes and Compose
         # projects and ephemeral host ports, and each lane its own pytest
         # temporary directory. Only lane 2 creates Docker networks: the
-        # ingress test's subnet is fixed and the layout tests pick free ones
-        # at run time, so a network the other lane created at the same time
-        # could take either. The lanes share only the images.
+        # ingress and upgrade tests' subnets are fixed and the layout tests
+        # pick free ones at run time, so a network the other lane created at
+        # the same time could take either. The lanes share only the images.
         # test_database_gate.py checks both, and that the lanes run every
         # runtime container file once.
         run: |
@@ -1399,7 +1403,8 @@ jobs:
           lane lane-2 tests/stewardship/test_database_layout.py \
             tests/stewardship/test_runtime_provisioning_container.py \
             tests/stewardship/test_runtime_ingress_container.py \
-            tests/stewardship/test_broker_valkey_container.py &
+            tests/stewardship/test_broker_valkey_container.py \
+            tests/stewardship/test_release_fingerprint_container.py &
           second=$!
           # Wait for both, so one lane's failure never orphans the other.
           status=0
