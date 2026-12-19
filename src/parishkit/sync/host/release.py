@@ -5,7 +5,7 @@ of Sync publishes ``release.json`` beside its installer (the release
 workflow writes it): the version, Sync's image by its digest and the
 Caddy image it pairs with. The file is untrusted: it is downloaded
 (``download``) from its release's own address, built only from the
-stamped version (R-OTH-17), read strictly (``state.parsed``: UTF-8,
+stamped version (R-OTH-17), read strictly (``jsondata.parsed``: UTF-8,
 each field once, no NaN), and its shape checked before anything in it
 is used (``problem``). Its Sync image is trusted only once cosign has
 verified it, and the Caddy image only from that verified image's label
@@ -32,7 +32,7 @@ tested against the fake curl and the fake cosign of the tests' harness.
 import contextlib
 import re
 
-from parishkit.hosttools import cosign, download
+from parishkit.hosttools import cosign, download, jsondata
 from parishkit.hosttools.output import shown
 
 from . import paths, state
@@ -139,7 +139,7 @@ def fetched(run, store, work_fd, version):
         missing = f"Is {release} published, with its {NAME}? See {PAGE}{release}."
         raise Refused(f"{failed}{cosign.hint(failed, missing)}") from None
     try:
-        return state.parsed(data, lambda fields: problem(fields, version))
+        return jsondata.parsed(data, lambda fields: problem(fields, version))
     except ValueError as error:
         raise Refused(
             f"{NAME} of {state.TAG}{version} cannot be used: {error}. This is the "

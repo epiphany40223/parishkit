@@ -40,11 +40,11 @@ installed from it needs a fresh install.
 """
 
 import json
-import math
 import re
 import stat
 
 from parishkit.hosttools.durable import leftover_of
+from parishkit.hosttools.jsondata import parsed
 from parishkit.hosttools.output import reason
 
 from . import paths
@@ -140,10 +140,6 @@ class Unswept(Exception):
     def __init__(self, directory):
         super().__init__(str(directory))
         self.directory = directory
-
-
-class _Damaged(ValueError):
-    """What the strict JSON parse finds wrong, in words built here."""
 
 
 def _matches(pattern):
@@ -266,28 +262,6 @@ def record_problem(fields):
     return None
 
 
-def _once(pairs):
-    """A JSON object's fields, each name at most once."""
-    fields = dict(pairs)
-    if len(fields) != len(pairs):
-        raise _Damaged("a field appears more than once")
-    return fields
-
-
-def _no_constant(name):
-    """Refuse NaN and the infinities, which JSON does not have."""
-    raise _Damaged("it holds a value JSON does not allow")
-
-
-def _finite(text):
-    """A JSON number with a fraction or exponent, refused unless finite:
-    ``1e999`` would otherwise be read as infinity."""
-    value = float(text)
-    if not math.isfinite(value):
-        _no_constant(text)
-    return value
-
-
 def _whole(store, path):
     """The content of a plain, root's, whole file at ``path``.
 
@@ -324,39 +298,6 @@ def _whole(store, path):
     if not data.endswith(b"\n"):
         raise ValueError("it is cut short")
     return data
-
-
-def parsed(data, checked):
-    """A JSON file's fields from its content, parsed strictly and checked
-    by ``checked`` (None, or what is wrong); ``ValueError`` says, in
-    words built here, what is wrong. Strictly: UTF-8, each name of an
-    object once, no NaN or infinity (nor a number too large to be
-    finite), nesting and numbers bounded. Any
-    module reading JSON it did not write (``release``) reads it so."""
-    try:
-        fields = json.loads(
-            data.decode("utf-8"),
-            object_pairs_hook=_once,
-            parse_constant=_no_constant,
-            parse_float=_finite,
-        )
-    except UnicodeDecodeError:
-        raise ValueError("it is not UTF-8 text") from None
-    except json.JSONDecodeError as error:
-        raise ValueError(
-            f"it is not whole JSON (line {error.lineno}, column {error.colno})"
-        ) from None
-    except _Damaged:
-        raise
-    except RecursionError:
-        raise ValueError("it is nested too deeply") from None
-    except ValueError:
-        # Python's limit on an integer's digits: its own words would name it.
-        raise ValueError("it holds a number too long") from None
-    found = checked(fields)
-    if found is not None:
-        raise ValueError(found)
-    return fields
 
 
 def _load(store, path, checked):

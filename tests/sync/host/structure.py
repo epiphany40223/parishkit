@@ -210,6 +210,8 @@ ALLOWED = {
     # cosign, every product's (#3526): pure logic over the run and durable
     # store it is given; it reads a stat result's type (its kept-check).
     "cosign": set(words("import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG")),
+    # JSON the tools did not write, read strictly (#3526): pure logic.
+    "jsondata": set(),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
