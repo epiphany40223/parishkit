@@ -3,9 +3,9 @@ product's own.
 
 The modules of this package, which every product's host tools share
 (``runtime``, ``build``, this one, ``output``, ``supervise``,
-``syscalls``, ``durable``, ``locks``, ``host``, ``flow``, ``download``,
-``cosign``, ``jsondata``, ``releases``, ``resolve`` and ``workdir``;
-#3469, #3216, #3521, #3526),
+``syscalls``, ``durable``, ``records``, ``locks``, ``host``, ``flow``,
+``download``, ``cosign``, ``jsondata``, ``releases``, ``resolve`` and
+``workdir``; #3469, #3216, #3521, #3526, #3528),
 import none of a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them

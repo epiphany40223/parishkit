@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from hosttools.fakefs import PowerCut, token
 
-from parishkit.hosttools import durable, jsondata
+from parishkit.hosttools import durable, jsondata, records
 from parishkit.sync.host import paths, state
 
 from .synchost import SyncHost
@@ -306,7 +306,7 @@ BAD_FILES = [
         id="infinite",
     ),
     pytest.param(
-        dumped({**CURRENT, "padding": "x" * state.LIMIT}),
+        dumped({**CURRENT, "padding": "x" * records.LIMIT}),
         "it is larger than any file the tools write",
         id="large",
     ),
@@ -341,13 +341,14 @@ PARSE += ("long-number",)
     ("content", "why"), [file for file in BAD_FILES if file.id in PARSE]
 )
 def test_any_modules_json_is_parsed_as_strictly(content, why):
-    # The parse alone (``release`` reads its own file): a checker that
-    # finds nothing wrong still never sees what the parse refuses.
+    # The shared parse alone (``release`` reads its own file through it):
+    # a checker that finds nothing wrong still never sees what the parse
+    # refuses.
     with pytest.raises(ValueError, match=f"^{why}"):
-        state.parsed(content, lambda fields: None)
-    assert state.parsed(b'{"a": [1]}', lambda fields: None) == {"a": [1]}
+        jsondata.parsed(content, lambda fields: None)
+    assert jsondata.parsed(b'{"a": [1]}', lambda fields: None) == {"a": [1]}
     with pytest.raises(ValueError, match="^checked$"):
-        state.parsed(b"{}", lambda fields: "checked")
+        jsondata.parsed(b"{}", lambda fields: "checked")
 
 
 @pytest.mark.parametrize(
@@ -479,7 +480,7 @@ def test_state_that_would_be_refused_is_never_written(content, why):
     [
         (float("nan"), "it holds a value JSON does not allow"),
         ({"inside": float("-inf")}, "it holds a value JSON does not allow"),
-        ("x" * state.LIMIT, "it is larger than any file the tools write"),
+        ("x" * records.LIMIT, "it is larger than any file the tools write"),
         ({1, 2}, "it holds a value JSON cannot hold"),
         (b"bytes", "it holds a value JSON cannot hold"),
         ({"a": 1, 2: 3}, "it holds a value JSON cannot hold"),
@@ -503,7 +504,7 @@ def test_a_value_too_deep_is_refused_before_json_writes_anything(monkeypatch):
     def written(*args, **kwargs):
         raise AssertionError("json.dumps ran on a value nested too deeply")
 
-    monkeypatch.setattr(state.json, "dumps", written)
+    monkeypatch.setattr(records.json, "dumps", written)
     _, store = machine()
     too_deep = deep(jsondata.DEPTH - 1)  # one level past the limit
     with pytest.raises(ValueError, match=f"would be refused: {jsondata.DEEP}"):
@@ -513,7 +514,7 @@ def test_a_value_too_deep_is_refused_before_json_writes_anything(monkeypatch):
 def test_a_value_nested_to_the_readers_limit_is_written_and_read_back(monkeypatch):
     # Read limit == write limit: what the reader accepts can be written back.
     # Indented that deep a file is over the size limit, so lift that here.
-    monkeypatch.setattr(state, "LIMIT", 10_000_000)
+    monkeypatch.setattr(records, "LIMIT", 10_000_000)
     # ``deep(n)`` is n + 1 lists and the object holding it is one more
     # level, so n = DEPTH - 2 is exactly DEPTH levels.
     host, store = machine()
@@ -1114,7 +1115,7 @@ def test_the_list_is_recorded_in_order_and_cleared_one_by_one():
         lambda h: h.plant(paths.PENDING, b"restart\n", mode=0o666),
         lambda h: h.plant_dir(paths.PENDING),
         lambda h: h.plant_link(paths.PENDING, "/nowhere"),
-        lambda h: h.plant(paths.PENDING, b"restart\n" * state.LIMIT),
+        lambda h: h.plant(paths.PENDING, b"restart\n" * records.LIMIT),
     ],
 )
 def test_a_list_that_cannot_be_read_is_everything_pending(plant):

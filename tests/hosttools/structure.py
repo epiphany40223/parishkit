@@ -177,6 +177,9 @@ SHARED_TABLE = {
     "cosign": set(words("import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG")),
     # JSON the tools did not write, read strictly (#3526): pure logic.
     "jsondata": set(),
+    # The tools' JSON records (#3528), read and written through durable:
+    # it only looks at a file's type.
+    "records": set(words("import:stat stat.S_ISREG")),
     # A tool's working directory (#3526): pure logic over the durable
     # store it is given; it reads a stat result's type and mode.
     "workdir": set(words("import:stat stat.S_ISDIR stat.S_IMODE")),

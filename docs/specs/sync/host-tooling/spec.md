@@ -212,6 +212,7 @@ structural tests enforce.
 | `durable` | atomic writes, barriers, publishing, and the space left on a filesystem: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
+| `records` | the strict reading and writing of the tools' JSON files, which Sync's `state` reads through |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
@@ -233,9 +234,9 @@ structural tests enforce.
 | `tools` | Sync's tools (`tools.TOOLS`): each zipapp's modules and entry point, and the command that builds them |
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
-`durable`, `locks`, `host`, `flow`, `download`, `cosign`, `jsondata`,
-`releases`, `resolve` and `workdir` are the modules every product's host
-tools will share
+`durable`, `records`, `locks`, `host`, `flow`, `download`, `cosign`,
+`jsondata`, `releases`, `resolve` and `workdir` are the modules every
+product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

@@ -32,7 +32,7 @@ tested against the fake curl and the fake cosign of the tests' harness.
 import contextlib
 import re
 
-from parishkit.hosttools import cosign, download, jsondata
+from parishkit.hosttools import cosign, download, jsondata, records
 from parishkit.hosttools.output import shown
 
 from . import paths, state
@@ -48,7 +48,7 @@ REPORT = "https://github.com/epiphany40223/parishkit/issues"
 REPUBLISHED = "https://github.com/epiphany40223/parishkit/issues/2959"
 REPORT_IT = f"Report it at {REPORT}; the release's side of this is {REPUBLISHED}."
 # Its limits: the most bytes (no larger than state.json's), and seconds.
-LIMIT = state.LIMIT
+LIMIT = records.LIMIT
 TOTAL = 60
 # Its fields, and the one repository its Sync image may be from: the
 # release workflow's (sync-release.yml's SYNC_IMAGE, which a test holds
