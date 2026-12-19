@@ -178,6 +178,10 @@ def test_select_acknowledged_fingerprint_via_real_web_and_config_roles(
     assert review(value.browser).status_code == 409
     complete(value)
     old = value.service.store.active()
+    # ParishSoft is stopped until the switch, so the list never calls it
+    # Configured (#3419).
+    index = value.browser.get("/admin/system/integrations/").content
+    assert b'data-state-badge="attention"' in index
     with identity("pk_stewardship_web"):
         page = review(value.browser)
         # The dialog's confirmation, never a page of its own (#1568).

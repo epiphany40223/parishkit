@@ -1,5 +1,6 @@
 """Admin integration settings and sealed replacement intake; no provider IO in web."""
 
+import logging
 from uuid import UUID, uuid4
 
 from django.core import signing
@@ -15,6 +16,7 @@ from django.views.decorators.http import require_http_methods
 
 from parishkit.config import ConfigError
 from parishkit.stewardship.campaigns.work_locks import read_transaction
+from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.service_boundaries import ROTATING_TARGETS
 from parishkit.stewardship.source.refresh_status import (
     full_refresh_status,
@@ -40,7 +42,12 @@ from .admin_editing import (
 )
 from .authentication import runtime
 from .handoff_discovery import public_handoff
-from .integration_credentials import dismiss, save_credential, summary
+from .integration_credentials import (
+    dismiss,
+    save_credential,
+    summary,
+    unfinished_switches,
+)
 from .integration_forms import (
     LABELS,
     InlineCredentialForm,
@@ -135,13 +142,243 @@ def key_summary(configuration, target):
     return summary(target, _optional(configuration, target) or _unset(target))
 
 
+# An integration's states on the Integrations page, in the page's words. Each
+# has its badge in components/state-badge.html.
+CONFIGURED, INSTALLED, UNUSED, ATTENTION, UNKNOWN, UNSET = (
+    "configured",
+    "installed",
+    "unused",
+    "attention",
+    "unknown",
+    "unset",
+)
+STATE_LABELS = {
+    CONFIGURED: _("Configured"),
+    INSTALLED: _("Installed on the server"),
+    UNUSED: _("Not used yet"),
+    ATTENTION: _("Needs attention"),
+    UNKNOWN: _("Status unavailable"),
+    UNSET: _("Not set up yet"),
+}
+# The System health problems that say an integration itself is failing or
+# unproved, and whose it is; a mail sender that is not running is Google
+# Workspace mail's too (``_problem_target``). Slack has none: no problem kind
+# records an alert Slack did not take (``_failed_alert``).
+PROBLEM_TARGETS = {
+    "source_failing": "parishsoft",
+    "source_failed": "parishsoft",
+    "source_tenant_mismatch": "parishsoft",
+    "sender_halted": "google_workspace",
+    "sender_outage": "google_workspace",
+    "mail_provider_unavailable": "google_workspace",
+    "backup_offsite_failed": "backup",
+    "backup_key_unusable": "backup_key",
+    "backup_key_changed": "backup_key",
+    "backup_key_mismatch": "backup_key",
+    "backup_key_unchecked": "backup_key",
+}
+
+
+def integration_state(target, *, configured, reasons, unproved):
+    """One integration's state: set up never reads as success while it fails
+    or its setting is unproved (#3419).
+
+    ``reasons`` are ``attention_reasons``'s, and ``unproved`` the targets
+    whose applied setting no backup has used (``unproved_targets``), or None
+    when that and the problems could not be read: then nothing set up claims
+    to work. The key the operator installed is the one in use until one is
+    set here, so it is never "not set up".
+    """
+    installed = target == "backup_key" and not configured
+    if target in reasons:
+        return ATTENTION
+    if not configured and not installed:
+        return UNSET
+    if unproved is None:
+        return UNKNOWN
+    if target in unproved:
+        return UNUSED
+    return INSTALLED if installed else CONFIGURED
+
+
+def _problem_target(problem):
+    """The integration a System health problem is about, or None."""
+    from parishkit.stewardship.system_health import PROCESS_KINDS
+
+    if problem.kind in PROCESS_KINDS:
+        # One problem names every stopped service (#686); the mail sender's
+        # part is mail's, or mail would read as working while none is sent.
+        senders = any(s.service == "mail-dispatch" for s in problem.subjects)
+        return "google_workspace" if senders else None
+    return PROBLEM_TARGETS.get(problem.kind)
+
+
+def attention_reasons(
+    *, set_up, unfinished, problems=(), offsite=None, failed_alert=None
+):
+    """Where each integration that needs attention is explained.
+
+    Maps the integration to its link's ``url`` and ``label``: the place that
+    says what is wrong, so the list never sends anyone to a page that does
+    not (#3419). ``set_up`` are the targets in use and ``unfinished`` those
+    whose new key waits for Finish switching, perhaps before they are set
+    up; ``problems`` are System health's, ``offsite`` the applied folder's
+    newest copy outcome and ``failed_alert`` the failed Slack alert's task.
+    """
+    from parishkit.stewardship.system_health import (
+        BLOCKS_PAGE,
+        PROCESS_KINDS,
+        REGISTRY,
+    )
+
+    def own_page(target):
+        """The integration's own page, whose status lines say it."""
+        return {
+            "url": reverse("admin:integration_settings", args=[target]),
+            "label": _("Check it on its page"),
+        }
+
+    reasons = {target: own_page(target) for target in unfinished}
+    for problem in problems:
+        target = _problem_target(problem)
+        if target not in set_up or target in reasons:
+            continue
+        if problem.kind in BLOCKS_PAGE:
+            # System health cannot open while this holds; Home states it.
+            reasons[target] = {
+                "url": reverse("admin:index"),
+                "label": _("Check it on Home"),
+            }
+            continue
+        tile = "mail" if problem.kind in PROCESS_KINDS else REGISTRY[problem.kind][0]
+        reasons[target] = {
+            "url": reverse("admin:system_health") + f"#health-{tile}",
+            "label": _("Check it on System health"),
+        }
+    if offsite == "failed" and "backup" not in reasons:
+        # Until System health's next check lists it, only the page does.
+        reasons["backup"] = own_page("backup")
+    if failed_alert is not None and "slack" not in reasons:
+        reasons["slack"] = {
+            "url": reverse("admin:background_task_page", args=[failed_alert]),
+            "label": _("Check it in Background work"),
+        }
+    return reasons
+
+
+def unproved_targets(configuration, *, offsite, used_key):
+    """The off-site folder and backup key no backup has used as now set.
+
+    One rule for both: the newest backup must have used the applied setting,
+    so one just changed is as unproved as one just set up. ``offsite`` is
+    ``offsite_status``'s answer and ``used_key`` the fingerprint the newest
+    backup was sealed to. The web cannot read the key the operator
+    installed, so the newest backup's is taken to be that one, as the
+    key's own page takes it.
+    """
+    from parishkit.stewardship.system_health import configured_fingerprint
+
+    unproved = set()
+    folder = _records(configuration).get("backup")
+    if folder is not None:
+        saved = _saved_folder_id(folder["values"]["settings"].get("target"))
+        if saved is None or offsite.folder_id != saved:
+            unproved.add("backup")
+    try:
+        key = configured_fingerprint(configuration)
+    except ConfigError:
+        # An unreadable key is a System health problem too.
+        unproved.add("backup_key")
+    else:
+        if used_key is None or key not in {None, used_key}:
+            unproved.add("backup_key")
+    return unproved
+
+
+def _failed_alert():
+    """The newest finished Slack alert's task when it failed, else None.
+
+    The task is the one record of an alert's end that the web login reads. A
+    later alert that arrives settles it, as no Slack test exists. One query,
+    through an index on the task's type or its end.
+    """
+    from parishkit.stewardship.jobs.models import TaskRun
+
+    newest = (
+        TaskRun.objects.filter(
+            task_type="operational_slack", state__in=["succeeded", "failed"]
+        )
+        .order_by("-updated_at")
+        .values_list("pk", "state")
+        .first()
+    )
+    return newest[0] if newest is not None and newest[1] == "failed" else None
+
+
+def _health(configuration, records):
+    """The states' evidence: ``attention_reasons``'s and ``unproved``."""
+    from parishkit.stewardship.system_health import home_problems
+
+    from .backup_destination import offsite_status
+
+    now = timezone.now()
+    refresh = full_refresh_status(refresh_schedule(configuration), now, health=True)
+    offsite = offsite_status() if "backup" in records else None
+    unproved = unproved_targets(
+        configuration, offsite=offsite, used_key=refresh.health.backup_fingerprint
+    )
+    return {
+        # Home's and System health's own problems, read the same way.
+        "problems": home_problems(configuration, now, refresh),
+        # Another folder's failure says nothing of the one now set.
+        "offsite": None if offsite is None or "backup" in unproved else offsite.kind,
+        "failed_alert": _failed_alert() if "slack" in records else None,
+    }, unproved
+
+
 def integration_list(configuration):
-    """The Integrations page's rows: each target, its label and whether set up."""
+    """The Integrations page's rows: each target, its label, whether set up,
+    its state and, when it needs attention, the link that says why.
+
+    When the health facts cannot be read, the list still opens, since it is
+    the way to the pages where a key is fixed: what is set up then reads
+    Status unavailable, and the failure is logged.
+    """
     records = _records(configuration)
-    return [
-        {"target": name, "label": label, "configured": name in records}
-        for name, label in LABELS.items()
-    ]
+    unfinished = unfinished_switches(configuration)
+    try:
+        evidence, unproved = _health(configuration, records)
+    except DatabaseError as error:
+        emit_failure(
+            error,
+            event=Event.REPORT_SHAPING_FAILED,
+            level=logging.WARNING,
+            name_class=True,
+        )
+        evidence, unproved = {}, None
+    reasons = attention_reasons(
+        # The installed backup key is in use before one is set here.
+        set_up=records.keys() | {"backup_key"},
+        unfinished=unfinished,
+        **evidence,
+    )
+    rows = []
+    for name, label in LABELS.items():
+        configured = name in records
+        state = integration_state(
+            name, configured=configured, reasons=reasons, unproved=unproved
+        )
+        rows.append(
+            {
+                "target": name,
+                "label": label,
+                "configured": configured,
+                "state": state,
+                "state_label": STATE_LABELS[state],
+                "reason": reasons.get(name),
+            }
+        )
+    return rows
 
 
 def _form(target, *args, stored=None, **kwargs):

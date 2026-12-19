@@ -39,6 +39,8 @@ CHANGE = "Change status"
 PAGES = {
     "/integrations": ("Integrations", "ParishSoft"),
     pages.LIST: ("Integrations", "It is normally set up during initial setup."),
+    pages.LIST_STATES: ("Integrations", "Status unavailable"),
+    pages.LIST_REASONS: ("Integrations", "Check it in Background work"),
     pages.PARISHSOFT: (PARISHSOFT, "this key reached 3 organizations"),
     "/integration-settings": (PARISHSOFT, "did not accept the new API key"),
     "/integration-settings-late": (PARISHSOFT, "minutes late"),
@@ -128,7 +130,15 @@ def test_the_page_fits_and_passes_axe_on_the_family_base(
 
 @pytest.mark.parametrize("width", [320, 375])
 @pytest.mark.parametrize(
-    "path", [pages.LIST, pages.PARISHSOFT, pages.BACKUP_FAILED, dialog.SLACK_UNSELECTED]
+    "path",
+    [
+        pages.LIST,
+        pages.LIST_STATES,
+        pages.LIST_REASONS,
+        pages.PARISHSOFT,
+        pages.BACKUP_FAILED,
+        dialog.SLACK_UNSELECTED,
+    ],
 )
 def test_larger_text_on_a_phone_never_widens_the_page(
     page, component_origin, path, width
@@ -317,12 +327,15 @@ def test_a_disclosure_has_the_shared_chevron_and_its_gap(
 
 
 @pytest.mark.parametrize("width", [320, 1366])
-def test_the_integration_list_is_one_panel_of_rows(page, component_origin, width):
-    """Every integration is a row of one panel, no row over another, and
-    every one with a settings page links to it."""
+def test_the_integration_list_is_one_panels_table(page, component_origin, width):
+    """Every integration is a row of one panel's table, the rows apart, with
+    its state under a Status heading (#3419), and every one with a settings
+    page links to it."""
     open_page(page, component_origin, pages.LIST, width=width)
     styled(page)
-    rows = page.locator(".integration-page .panel .integration-list > li")
+    headings = page.locator(".integration-page .panel thead th")
+    assert headings.all_inner_texts() == ["Integration", "Status"]
+    rows = page.locator(".integration-page .panel tbody tr")
     assert rows.count() == 6
     # The rows touch. Firefox rounds the edges, so two may seem to overlap by
     # a tiny part of a pixel; half a pixel or more is a real overlap (#3462).

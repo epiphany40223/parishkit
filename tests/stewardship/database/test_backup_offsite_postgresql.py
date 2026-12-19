@@ -44,7 +44,7 @@ from ..drive_fakes import FakeDrive, write_sealed_set
 from . import campaign_builders
 from .auth_builders import signed_in
 from .role_grants import target_login
-from .task_logins import task_login
+from .task_logins import task_login, web_login
 from .test_integration_views_postgresql import hidden, post
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -831,6 +831,17 @@ def backups(store):
     ]
 
 
+def backup_state(browser):
+    """Off-site backups' state on the Integrations list (#3419), read with
+    the web's own database grants."""
+    with web_login():
+        response = browser.get("/admin/system/integrations/")
+    assert response.status_code == 200, response.content
+    html = response.content.decode()
+    row = html[html.index("Off-site backups (Google Drive)") :]
+    return re.search(r'data-state-badge="(\w+)"', row)[1]
+
+
 def test_admin_sets_tests_and_removes_the_drive_folder(workspace):
     """The Backups page adds the folder, queues a check, and turns copies off."""
     store = workspace.store
@@ -841,6 +852,7 @@ def test_admin_sets_tests_and_removes_the_drive_folder(workspace):
     # The Integrations list links to the setup page even before it's set up.
     index = browser.get("/admin/system/integrations/").content
     assert b"Off-site backups (Google Drive)" in index
+    assert backup_state(browser) == "unset"
     assert f'href="{URL}">Set up off-site backups</a>'.encode() in index
     page = browser.get(URL)
     assert page.status_code == 200
@@ -905,12 +917,24 @@ def test_admin_sets_tests_and_removes_the_drive_folder(workspace):
             "credential_fingerprint": None,
         }
     ]
+    # The list calls the folder configured only once a backup was copied
+    # there, and never while a copy has failed (#3419).
+    assert backup_state(browser) == "unused"
+    BackupUpload.objects.create(
+        state="failed",
+        set_name="20260927T020000Z",
+        manifest_digest="a" * 64,
+        folder_id=FOLDER,
+        failure_kind="not_found",
+    )
+    assert backup_state(browser) == "attention"
     BackupUpload.objects.create(
         state="uploaded",
         set_name="20260927T020000Z",
         manifest_digest="a" * 64,
         folder_id=FOLDER,
     )
+    assert backup_state(browser) == "configured"
     # Home no longer shows the off-site line (#1673); System health's
     # Backups panel does.
     home = browser.get("/admin/")

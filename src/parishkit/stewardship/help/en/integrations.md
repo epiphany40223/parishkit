@@ -16,6 +16,13 @@ alerts and Google Drive for off-site backups, with each one's state. Select
 one that is set up to open its page, which shows the settings in use now and
 where you change them or replace its key.
 
+A Status of Needs attention means something is wrong with the integration:
+the link beside it opens the page that says what. For Slack it means the
+newest alert did not arrive, and it stays until a later one does.
+
+Not used yet means no backup has used the folder or key as it is now set.
+Status unavailable means the system could not check just now.
+
 ParishSoft has [its own topic](help:connect-parishsoft), and so do
 [off-site backups](help:off-site-backups) and the [backup encryption
 key](help:backup-encryption-key).

@@ -458,7 +458,10 @@ decides by a page's base template:
   status work as
   [parish and integration configuration](../admin-portal/spec.md#parish-and-integration-configuration)
   says, with every word, review and in-place update as before:
-  - Integrations is one family panel, a row per integration.
+  - Integrations is one family panel holding a table, a row per
+    integration with its state as a badge
+    ([the Integrations list](../admin-portal/spec.md#parish-and-integration-configuration),
+    [#3419](https://github.com/epiphany40223/parishkit/issues/3419)).
   - An integration's key and Off-site backups' check and copy lines are
     family notices of their outcome's level, each with its icon
     ([UI-R-022](../../ui-conventions/spec.md#buttons-and-status)):

@@ -30,11 +30,19 @@
 .integration-page > * + *, .change-page > * + *, #integration-editor > * + * { margin-top: var(--s4); }
 /* A form's status line (review-outcome.html) sits close under its form. */
 #integration-editor > .review-outcome { margin-top: var(--s2); }
-/* Integrations: a row per integration in one panel. */
-.panel:has(> .integration-list) { padding: 0; }
-.integration-list { margin: 0; padding: 0; list-style: none; }
-.integration-list > li { padding: var(--s3) var(--s4); }
-.integration-list > li + li { border-top: 1px solid var(--border); }
+/* Integrations: a row per integration in one panel's table, its badge and
+   its link side by side, or one under the other where they do not fit. */
+.panel:has(> .integration-table) { padding: 0; }
+.integration-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s3); }
+.integration-state > .help { margin: 0; }
+/* On a phone the two columns share its width, and a badge of several words
+   wraps inside itself; a word too long for its column breaks, which only
+   larger text needs, rather than widen the page. */
+@media (max-width: 36rem) {
+  .integration-table { table-layout: fixed; overflow-wrap: anywhere; }
+  .integration-table thead th:first-child { width: 46%; }
+  .integration-state > .badge { border-radius: var(--radius-lg); white-space: normal; }
+}
 
 /* A long action (Finish switching to the new key, Run a full refresh now,
    Turn off off-site copies) wraps inside its notice or panel rather than

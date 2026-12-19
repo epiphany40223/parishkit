@@ -2867,6 +2867,57 @@ Apply follows the change there, and the form is redrawn at the applied
 version.
 Parish settings' address takes no query.
 
+**The Integrations list.** Integrations is a table of two columns,
+Integration and Status. Status is the family's status badge
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status),
+[#3419](https://github.com/epiphany40223/parishkit/issues/3419)), drawn by
+the partial Report emails uses, with the link that sets the integration up
+or changes it beside the badge. Set up never reads as success while one of
+the problems below holds, or while the newest backup used another setting:
+
+| State | Level | Icon | When |
+| --- | --- | --- | --- |
+| Configured | success | success | It has applied settings, and neither Needs attention nor Not used yet holds |
+| Installed on the server | success | success | The same, for the backup encryption key the operator installed |
+| Needs attention | warning | interrupted | One of the reasons below holds |
+| Not used yet | information | clock | The off-site folder or the backup encryption key, while no backup has used it as now set |
+| Status unavailable | neutral | help | It is set up, but the health facts could not be read |
+| Not set up yet | neutral | not set | It has no applied settings |
+
+Needs attention has, beside its badge, a link to the place that says why:
+
+| Integration | Reason | Link |
+| --- | --- | --- |
+| ParishSoft, Google Workspace mail, Slack | A new key waits for Finish switching, perhaps before the integration is set up | Its own page |
+| ParishSoft | [System health](#health-dashboard) lists `source_failing`, `source_failed` (a full refresh that did not finish, whatever stopped it) or `source_tenant_mismatch` | System health's ParishSoft tile |
+| Google Workspace mail | System health lists `sender_halted`, `sender_outage`, `mail_provider_unavailable`, or a mail sender in `not_running` or `not_reported` | System health's Mail sender tile |
+| Off-site backups | System health lists `backup_offsite_failed` | System health's Backups tile |
+| Off-site backups | The newest copy to the folder now set failed, and System health does not list it yet | Its own page |
+| Backup encryption key | System health lists `backup_key_unusable`, `backup_key_changed` or `backup_key_mismatch` | System health's Backups tile |
+| Backup encryption key | The configured key cannot be read (`backup_key_unchecked`), which keeps System health from opening | Home |
+| Slack | The newest finished Slack alert failed | That alert's page in Background work |
+
+- **One rule for a changed setting.** The newest backup must have used the
+  off-site folder or the key as now set. One just changed is therefore Not
+  used yet, as one just set up is, until the next backup. A copy that failed
+  in another folder is not the new folder's failure, though System health's
+  problem counts until its next check. The web cannot read the key the
+  operator installed, so the newest backup's is taken to be that key.
+- **What Configured does not say.** A ParishSoft refresh that is late
+  (`source_late`) or refused for its counts (`source_destructive_change`),
+  an overdue backup and a stopped service other than the mail sender are
+  not an integration's own problem, so only System health shows them.
+- **Slack.** System health has no problem for an alert Slack did not take,
+  so the list reads the alert's task. A failure stays until a later alert
+  arrives, since there is no Slack test; while no alert has been sent,
+  Configured says only that Slack is set up.
+- The problems are System health's own, read the way Home reads them. An
+  off-site copy's failure can show here before Home counts it, because
+  System health lists it only at its next check.
+- If the health facts cannot be read, the list still opens, since it leads
+  to the pages where a key is fixed. What is set up then reads Status
+  unavailable, never Configured, and the failure is logged.
+
 Outgoing email settings (the setup mail step and the post-setup outgoing
 email integration) include an optional From name: a single line of at most 100
 characters without control characters, `<`, `>`, `@`, quotes or backslashes.
