@@ -52,7 +52,7 @@ import posixpath
 import re
 
 from parishkit.hosttools import supervise
-from parishkit.hosttools.locks import HOLD
+from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import shown
 from parishkit.hosttools.supervise import Call
 
@@ -144,15 +144,6 @@ def name(pid, token):
 def is_name(found):
     """Whether ``found`` is shaped as a one-off's name (``NAME``)."""
     return NAME.fullmatch(found) is not None
-
-
-def program(call):
-    """The program a call runs, as an argument list: its own, or for a lock
-    holder's call (one with ``locks``) the program after the holder's own
-    arguments (``locks.HOLD``, the call's name, limit and grace)."""
-    if not call.locks:
-        return call.argv
-    return call.argv[call.argv.index(HOLD) + 4 :]
 
 
 def check(call):

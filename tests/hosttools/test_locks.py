@@ -444,6 +444,10 @@ def test_a_held_call_gives_the_holder_the_deployment_lock_and_the_programs_call(
     # The holder reads the program's call back from its arguments.
     back = locks.holder_call(call.argv[len(LAUNCHER) :])
     assert back == Call("podman run", program.argv, 30.0, 5.0)
+    # What it runs, read after the holder's arguments; a call that holds
+    # nothing runs its own argv.
+    assert locks.program(call) == program.argv
+    assert locks.program(program) == program.argv
 
 
 def test_a_host_commands_holder_keeps_its_command_lock_too(fs):

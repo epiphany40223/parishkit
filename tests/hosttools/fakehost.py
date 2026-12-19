@@ -26,7 +26,7 @@ harness: the structural tests hold them to the package's rules
 
 from parishkit.hosttools.durable import Durable
 from parishkit.hosttools.layout import CURL
-from parishkit.hosttools.locks import HOLD
+from parishkit.hosttools.locks import program as program_of
 from parishkit.hosttools.supervise import PROMPT_LIMIT, question
 
 from .fakecurl import FakeCurl
@@ -91,16 +91,6 @@ HARNESS_ONLY = frozenset(
 
 def unchecked(call):
     """The check of a fake host given no product's: it refuses nothing."""
-
-
-def program_of(call):
-    """The program a call runs, as an argument list: its own, or for a
-    lock holder's call (one with ``locks``) the program after the
-    holder's own arguments (``locks.HOLD``, the call's name, limit and
-    grace, as ``Locks.held`` puts them first)."""
-    if not call.locks:
-        return call.argv
-    return call.argv[call.argv.index(HOLD) + 4 :]
 
 
 class FakeHost(FakeFilesystem):

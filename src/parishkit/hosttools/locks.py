@@ -419,6 +419,16 @@ def holder_call(arguments):
     return Call(what, tuple(argv), float(limit), float(grace))
 
 
+def program(call):
+    """The program a call runs, as an argument list: its own, or for a
+    lock holder's call (one with ``locks``) the program after the
+    holder's own arguments (``HOLD``, the call's name, limit and grace,
+    as ``Locks.held`` puts them first)."""
+    if not call.locks:
+        return call.argv
+    return call.argv[call.argv.index(HOLD) + 4 :]
+
+
 def exit_status(status):
     """Return a program's status as its holder exits with it: its exit
     code, or 128 plus the signal that ended it."""
