@@ -99,7 +99,7 @@ def test_campaign_images_save_directly_and_complete_the_step(auth_service, googl
     assert set(artwork(row)["images"]) == {"banner", "welcome"}
     with web():
         region = stepper(browser.get(path).content)
-    assert status_of(region, "Campaign images") == "Current step — Completed"
+    assert status_of(region, "Campaign images") == "Current step. Completed"
     # A repeat of the same save (its answer lost) is the same change.
     again = save(browser, path, data)
     assert again.status_code == 302 and again["Location"] == status_url

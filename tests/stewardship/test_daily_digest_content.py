@@ -80,7 +80,7 @@ def test_daily_digest_keeps_exact_values_and_accessible_inline_chart():
         assert required in result.text
     # The Response dashboard is linked at the top and the bottom (#1532);
     # the saved copy of this email is not linked at all.
-    link = f"Open the Response dashboard (staff login required): {DASHBOARD}"
+    link = f"Open the Response dashboard (sign-in required): {DASHBOARD}"
     assert result.text.count(link) == 2
     assert result.text.split("\n")[1] == link and result.text.endswith(link)
     assert result.html.count(f'href="{DASHBOARD}"') == 2
@@ -732,7 +732,9 @@ def test_each_header_fact_appears_once():
         assert body.count("EST") == 1 and "America/New_York" not in body
         assert "Daily campaign digest" not in body
         assert body.count("November 2, 2026") == 1
-        assert "ParishSoft" not in body and "sign-in" not in body
+        assert "ParishSoft" not in body
+        # Only the text part's link says it needs a sign-in (#3424).
+        assert "sign-in" not in body.replace("(sign-in required)", "")
     opening = "Here is yesterday’s report; all data is as of the end of November"
     assert visible(result.html).lstrip().startswith(opening)
     assert result.text.startswith(opening)

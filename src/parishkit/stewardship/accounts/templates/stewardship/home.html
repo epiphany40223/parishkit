@@ -42,7 +42,7 @@
     </div>{% endif %}</div>
     {% endwith %}
     {% else %}<div class="panel-body">{% if dashboard.first_campaign %}{% include 'stewardship/home-first-campaign.html' with first_campaign=dashboard.first_campaign %}{% if dashboard.first_campaign == 'held' %}<p class="visually-hidden" role="status" data-live-announcer="first-campaign"></p>{% endif %}
-    {% else %}<p>{% translate "There is no current campaign. An installation runs one campaign, so a campaign cannot be created here." %}</p>{% endif %}
+    {% else %}<p>{% translate "There is no current campaign. A new campaign needs a new installation: ask your IT person." %}</p>{% endif %}
     <dl class="facts home-facts">{% include "stewardship/home-data-age.html" %}</dl>
     {% if dashboard.can_refresh %}<p><a href="{% url 'admin:source_refresh' %}">{% translate "Refresh now" %}</a></p>{% endif %}</div>{% endif %}
   </section>

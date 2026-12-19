@@ -823,7 +823,7 @@ opens straight into its content, in this order:
 5. The **closing button**: "Open the Response dashboard" when the report
    has a fact block (the text part repeats the link line), otherwise "Open
    protected report", linking the send's [saved copy](#saved-copies) (the
-   text part: "Open protected report (staff login required): URL").
+   text part: "Open protected report (sign-in required): URL").
 6. Blocks placed after the button.
 
 Fact blocks are Campaign totals, Participation charts, Day by day table and

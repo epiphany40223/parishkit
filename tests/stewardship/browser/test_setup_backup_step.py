@@ -50,7 +50,7 @@ def test_the_step_comes_before_finish_and_its_primary_follows_the_box(
     page.goto(component_origin + STEP)
     has_text(page.locator("h1"), "Off-site backups (optional)")
     labels = page.locator(".setup-track a").evaluate_all(
-        "links => links.map(link => link.dataset.tip.split(': ')[1].split(' — ')[0])"
+        "links => links.map(link => link.dataset.tip.split(': ')[1].split('. ')[0])"
     )
     assert labels[-3:] == [
         "Check parish data",

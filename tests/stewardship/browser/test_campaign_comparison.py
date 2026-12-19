@@ -390,7 +390,7 @@ def test_year_selector_shows_one_years_pledge_bands_in_place(page, component_ori
     expect(last_year).to_be_visible()
     expect(current).to_be_hidden()
     expect(last_year.locator("#bands-2026-caption")).to_contain_text(
-        "2026 — first quartile $400.00"
+        "2026: first quartile $400.00"
     )
     assert sent == []
     assert page.evaluate(MARKED) == "kept"

@@ -89,7 +89,7 @@ The Additional tab shows the answers that need the office: each Yes, and the
 Family's current Additional information where the campaign asks for it, with
 its stage. The No answers are under Show unchanged.
 
-Where you may decide an answer, its tab offers the same action icons and
+Where you may decide an answer, its tab offers the same actions and
 dialogs as its list's page, and the tab redraws in place.
 
 ## In Testing mode {#testing}

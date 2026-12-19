@@ -2075,9 +2075,12 @@ step for an Administrator is [Create the campaign](#create-the-campaign).
 Once a deployment has a campaign, that campaign stays its current campaign for
 good ([decision 31](#navigation-decisions)): a later campaign is a fresh
 installation, so Home offers no way to create a second one. If a deployment
-ever shows no current campaign after having had one, Home explains in plain
-language that there is no current campaign and that a campaign cannot be
-created here ([decision 23](#navigation-decisions)).
+ever shows no current campaign after having had one, Home says so and what to
+do next ([decision 23](#navigation-decisions)): a new campaign needs a new
+installation, so ask the IT person
+([#3424](https://github.com/epiphany40223/parishkit/issues/3424)). Staff and
+Ministry leaders sign in to My review work, which says there is no current
+campaign, so there is nothing to review.
 
 The Responses tiles are a row of
 [stat tiles](../ui-conventions/spec.md#stat-tiles)
@@ -11678,7 +11681,7 @@ latest response. Add is refused, in plain words in its dialog, for a DUID
 no Family response lists or ParishSoft's data no longer lists as a current
 Member of that Family, a DUID two Families' responses list, a Member who
 already has a current request holding that Ministry, as its own or its
-Edit's (use that request's own icons instead; Back to review can return an
+Edit's (use that request's own buttons instead; Back to review can return an
 edited request to its own Ministry), and a Member and Ministry added on
 that response before and withdrawn. An Edit into a Ministry another current
 request of the Member holds is refused the same way. Ministry leaders never Add: a leader who sees

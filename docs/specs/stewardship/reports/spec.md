@@ -3341,7 +3341,7 @@ differences (Administrator decision, 2026-11-08,
   until [#3196](https://github.com/epiphany40223/parishkit/issues/3196)): the
   page lists requests to join or leave the Ministries they lead; a row's
   Accept, Edit or Ignore decides one, and Accept or Ignore can decide
-  several ticked rows at once; a filled icon sends its request back to
+  several ticked rows at once; a filled button sends its request back to
   review, and a greyed one says why it cannot; each Member's email and
   phone numbers are under their name, and Not published means the Member
   hasn't agreed to share it ([#2398](https://github.com/epiphany40223/parishkit/issues/2398));

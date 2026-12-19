@@ -188,7 +188,7 @@ def test_the_email_carries_the_section_charts_first(renderer):
     assert HEADING in result.text
     assert "  Last year on day 3: 30 (↑ 20% more)" in result.text
     assert (
-        "Open the Campaign comparison report (staff login required): "
+        "Open the Campaign comparison report (sign-in required): "
         "https://campaign.example.org/admin/reports/comparison/?day=3"
     ) in result.text
     # Each chart is drawn by the chart engine under the reviewed timeout

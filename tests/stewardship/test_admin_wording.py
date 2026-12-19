@@ -81,6 +81,27 @@ def test_admin_templates_carry_no_sensitive_data_banner():
     assert offending == []
 
 
+# The step bar and its list (setup, Campaign setup and Go live), Go live's
+# re-save list, Campaign images and Campaign comparison's pledge bands.
+COLON_LISTS = (
+    "stepper-steps.html",
+    "stepper-step-list.html",
+    "resave-list.html",
+    "artwork-settings.html",
+    "campaign-comparison-bands.html",
+)
+
+
+@pytest.mark.parametrize("name", COLON_LISTS)
+def test_lists_join_a_name_to_its_state_without_an_em_dash(name):
+    """These lists join a name to its state with a colon or a full stop (#3424)."""
+    text = (TEMPLATES / name).read_text(encoding="utf-8")
+    text = re.sub(
+        r"{%\s*comment\b.*?endcomment\s*%}|{#.*?#}", "", text, flags=re.DOTALL
+    )
+    assert "—" not in text
+
+
 # --- Retired words (#2330) -------------------------------------------------
 #
 # The ui-conventions spec's "Retired words" table lists every word retired
@@ -189,6 +210,12 @@ RETIRED = {
     "digest": re.compile(r"\b[Dd]igests?\b"),
     "timezone": re.compile(r"\b[Tt]imezones?\b"),
     "Family login": re.compile(r"\bFamily login\b"),
+    # Setup's Admin text says sign-in or session (#3424); elsewhere "login"
+    # also names database logins in CLI help, which keep that name.
+    "login (setup)": (re.compile(r"\b[Ll]ogin(?:s|'s)?\b"), re.compile("set-?up")),
+    # Review decisions are labelled buttons (#2767, #3424); the Family hub's
+    # icon buttons open the same dialogs, so those say "button" too.
+    "filled icon": re.compile(r"\bfilled icons?\b|\b(?:its|own) icons?\b"),
     "Family timeline": re.compile(r"\bFamily timeline\b"),
     "the response dashboard": re.compile(
         r"\bthe (?:response dashboard|system logs|campaign comparison)\b"

@@ -144,7 +144,7 @@ CAUTIONS = {
         "/setup",
         None,
         "Cancel permanently ends this attempt and clears its temporary "
-        "settings. A new login is required to restart.",
+        "settings. To start again, sign out and sign in again.",
     ),
     "setup-finishing-cancel": (
         "/setup-installation",

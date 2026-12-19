@@ -324,7 +324,7 @@ def _render_daily_digest(document, *, public_origin, charts=True):
     opening, alt = (
         " ".join(label.split()) for label in (document.opening, chart_alt(document))
     )
-    link_line = f"{DASHBOARD_LABEL} (staff login required): {url}"
+    link_line = f"{DASHBOARD_LABEL} (sign-in required): {url}"
     text = f"{opening}\n{link_line}"
     text += "\n\n" + "\n".join(f"{label}: {value}" for label, value, _b, _n in totals)
     if document.funnel is not None:
@@ -486,6 +486,6 @@ def _render_weekly_digest(document, *, public_origin):
     elif document.mode == "testing":
         text += "\n\n" + TESTING_NOTE
     html += button(url, "Open protected report")
-    text += "\n\nOpen protected report (staff login required): " + url
+    text += "\n\nOpen protected report (sign-in required): " + url
     validate_weekly_body(html, text)
     return WeeklyDigestContent(title, html, text)

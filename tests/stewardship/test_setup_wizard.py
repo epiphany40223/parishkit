@@ -383,12 +383,12 @@ def test_step_bar_links_each_open_step_and_explains_the_others():
     # The tooltip and the accessible name say the same; the current step
     # says so, and Back/Next are untouched (the bar saves nothing).
     current = segments[2]
-    assert 'data-tip="Step 3 of 12: Testing recipient — Current step — ' in current
+    assert 'data-tip="Step 3 of 12: Testing recipient. Current step. ' in current
     assert (
-        '<span class="setup-sr-only">Step 3 of 12: Testing recipient — Current step'
+        '<span class="setup-sr-only">Step 3 of 12: Testing recipient. Current step.'
         in html
     )
-    assert 'data-tip="Step 2 of 12: Outgoing email settings — Completed"' in html
+    assert 'data-tip="Step 2 of 12: Outgoing email settings. Completed"' in html
     assert " title=" not in html.split('<ol class="setup-track"')[1].split("</ol>")[0]
 
 
