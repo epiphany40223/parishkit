@@ -764,33 +764,18 @@ def test_a_blank_household_address_that_is_now_a_part(response_service):
     assert row.answers["family"]["home_address"] is None
 
 
-@pytest.mark.parametrize(
-    ("values", "accepted"),
-    [
-        ({"birthdate": None, "emailAddress": "not an address"}, True),
-        ({"lastName": ""}, False),
-        ({"firstName": None}, False),
-        ({"sex": None}, False),
-    ],
-)
-def test_a_member_new_in_parishsoft(live_response_service, values, accepted):
-    """Listed while the form is open. The response must have their name and gender,
-    which the page could not ask for: without one, the current form does."""
+def test_a_member_new_in_parishsoft(live_response_service):
+    """Listed while the form is open: stored as ParishSoft has them.
+    ``test_nameless_new_member_postgresql`` has the blank names and gender."""
     harness = live_response_service
     device = Device.open(harness)
     data = two_members()
-    data.members[4].update(values)
+    data.members[4].update(birthdate=None, emailAddress="not an address")
     promote(*prepare(data), harness.campaign, harness.rings)
-    reply = device.post()
-    if accepted:
-        assert reply.status_code == 200, reply.content
-        answers = Submission.objects.get().answers["members"]["4"]
-        assert (answers["birth_date"], answers["email"]) == (None, "not an address")
-        assert changes() == []
-        return
-    assert (reply.status_code, reply.json()["error"]) == (409, "review_required")
-    assert len(reply.json()["form"]["members"]) == 2
-    assert not Submission.objects.exists()
+    row, _ = device.submit()
+    answers = row.answers["members"]["4"]
+    assert (answers["birth_date"], answers["email"]) == (None, "not an address")
+    assert changes() == []
 
 
 def test_the_familys_own_error_beside_a_record_nobody_touched(live_response_service):
@@ -944,6 +929,31 @@ def test_a_member_reported_moved_on_the_other_device(response_service, edited):
         "so your changes for this person aren't in your response."
     )
     assert lines(reply) == [said] * edited
+
+
+def test_a_member_whose_report_staff_ignored(live_response_service):
+    """The page says the Member moved. With another device's response since, the
+    current form asks about them again, also for the gender ParishSoft does not
+    have, which nobody gave: nothing is saved and the page shows that form."""
+    harness = live_response_service
+    data = two_members()
+    data.members[4]["sex"] = ""
+    promote(*prepare(data), harness.campaign, harness.rings)
+    moved = {"moved_household": True, "confirmed": True}
+    first = Device.open(harness)
+    first.answers["members"]["4"] = moved
+    first.submit()
+    laptop, phone = Device.open(harness), Device.open(harness)
+    assert laptop.answers["members"]["4"] == moved
+    phone.submit()
+    decide(harness, admin(), [ProposedChange.objects.get()], "ignore")
+    refused = laptop.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    people = {person["id"]: person for person in refused.json()["form"]["members"]}
+    assert people["4"]["request"] is None
+    (gender,) = (one for one in people["4"]["fields"] if one["name"] == "gender")
+    assert gender["required"] and gender["value"] == ""
+    assert Submission.objects.count() == 2
 
 
 def test_a_new_member_the_other_device_added(response_service):

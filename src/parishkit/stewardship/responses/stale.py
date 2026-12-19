@@ -491,11 +491,11 @@ def with_page_values(paths, payload, answers):
     """``answers`` with the page's own value for each record in ``paths``.
 
     ``paths`` are the errors of records the Family left alone, whose newer
-    ParishSoft value no response can hold: a part of an address, or no last name.
-    What the page showed is kept instead, as a change that Staff review, so a
-    record nobody touched does not refuse a Submit. One the page did not have
-    stays as it is, and so does an email address, which a response can hold as
-    ParishSoft has it (``answers.validate_answers``, ``held``).
+    ParishSoft value no response can hold: a part of an address, or no last name
+    for a Member the page had. What the page showed is kept instead, as a change
+    that Staff review, so a record nobody touched does not refuse a Submit. One the
+    page did not have stays as it is, and so does an email address, which a response
+    can hold as ParishSoft has it (``answers.validate_answers``, ``held``).
     """
     answers = deepcopy(answers)
     for path in paths:
