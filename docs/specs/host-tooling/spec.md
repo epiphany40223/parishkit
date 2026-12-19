@@ -2480,11 +2480,14 @@ slices this draft proposes:
    upgrade-parity gate on the real install path and the restore test
    (HT-R-045). (Draft-then-publish is done for both products, #3241,
    so P-23's immutable releases can then be turned on.)
-2. Move `src/parishkit/sync/host/` to a product-neutral package (for
-   example `parishkit.hosttools`) with a product descriptor, the
-   engine's hook interface ([Hooks](#hooks)) and HT-R-039's contract
-   test, coarse hooks included; the product-neutral sections of Sync's
-   host-tooling spec move here with it.
+2. Move `src/parishkit/sync/host/`'s product-neutral modules to a
+   product-neutral package, with a product descriptor, the engine's
+   hook interface ([Hooks](#hooks)) and HT-R-039's contract test,
+   coarse hooks included; the product-neutral sections of Sync's
+   host-tooling spec move here with it. The move itself is done: the
+   shared modules, the build tool and their tests are in
+   `parishkit.hosttools` and `tests/hosttools`
+   ([#3521](https://github.com/epiphany40223/parishkit/issues/3521)).
 3. The distribution layer and the platform checks, with the updater's
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide

@@ -281,16 +281,19 @@ wraps `quality_paths` for the two server products. Each path is
 `tests/*.py`) or `infrastructure` (everything else). Stewardship's groups come
 from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 `tests/sync/`, `deploy/sync/`, `requirements/sync.txt` and
-`requirements/sync-build.*`) and Sync's documentation (`docs/specs/sync/`,
-`docs/plans/sync/` and `docs/guides/sync-*`, #2860), so a change with neither
-gets exactly the groups described above. The one test Stewardship's run
-collects that reads Sync's documentation, `tests/test_prototypes.py`, Sync's
-run collects too. Sync's documentation is still infrastructure to release
-evidence, which reads `product_of` and `affects`. Six more outputs decide the
+`requirements/sync-build.*`), Sync's documentation (`docs/specs/sync/`,
+`docs/plans/sync/` and `docs/guides/sync-*`, #2860) and the shared host
+modules' tests (`tests/hosttools/`, which only Sync's run collects, #3521),
+so a change with none of them gets exactly the groups described above. The
+one test Stewardship's run collects that reads Sync's documentation,
+`tests/test_prototypes.py`, Sync's run collects too. Sync's documentation is
+still infrastructure, and those tests still shared, to release evidence,
+which reads `product_of` and `affects`. Six more outputs decide the
 rest:
 
 - `stewardship` is false only for a change to Sync's or Statements' own
-  paths, Sync's documentation, or Statements' release files (its version
+  paths, Sync's documentation, the shared host modules' tests, or
+  Statements' release files (its version
   file and changelog, with the manifest or not), alone, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group and the pull request
@@ -326,7 +329,9 @@ rest:
   package but its host tooling, `tests/sync/browser` and the conftests
   above it), and any other path `sync` runs for except documentation, the
   non-Python files of Sync's host tooling (`src/parishkit/sync/host/`,
-  `tests/sync/host/`) and the image's own inputs. So templates, static
+  the shared `src/parishkit/hosttools/` its tools are built from, and
+  their tests in `tests/sync/host/` and `tests/hosttools/`) and the
+  image's own inputs. So templates, static
   files, settings, views, URLs, middleware, `src/parishkit/ui/`,
   requirements, `pyproject.toml` and workflows run them, while host
   tooling, docs and Sync tests the browser jobs never load do not. Host
@@ -342,13 +347,15 @@ rest:
   `deploy/sync/Dockerfile.dockerignore` admits it: shared Python outside
   Sync's closure changes the image but not Sync's tests (#2209), and
   `README.md` is the package's long description. Sync's host package
-  (`src/parishkit/sync/host/`) runs it too: the image's build stage runs
-  its `build.py`, which packs `runtime.py` and the package's other modules
-  into the host command's zipapp, and the image ships that zipapp (#2225
-  task 6.1); `tests/sync/test_ci_scope.py` ties the files the zipapp packs
-  to this rule. #2665 narrows #2209's "anything the image ships" in one
-  place: the host tooling's tests (`tests/sync/host/`) are not in the
-  image, so a change to them alone skips the image job. The nightly full
+  (`src/parishkit/sync/host/`) and the shared one
+  (`src/parishkit/hosttools/`, #3521) run it too: the image's build stage
+  runs Sync's `tools.py`, which has the shared `build.py` pack `runtime.py`
+  and the modules of both into the host command's zipapp, and the image
+  ships that zipapp (#2225 task 6.1); `tests/sync/test_ci_scope.py` ties
+  the files the zipapp packs to this rule. #2665 narrows #2209's "anything
+  the image ships" in one place: the host tooling's tests
+  (`tests/sync/host/`, `tests/hosttools/`) are not in the image, so a
+  change to them alone skips the image job. The nightly full
   run on `main` still builds and smoke-tests the image
   (`security-scan.yml` scans it). Stewardship's own paths skip it too.
 - `baseline` is `stewardship`, but false for a

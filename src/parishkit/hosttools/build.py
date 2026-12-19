@@ -49,8 +49,9 @@ TOP = "parishkit"
 TEST_ONLY = frozenset({"testmode", "e2e"})
 NEVER = frozenset({"build", "runtime", "tools"})
 
-# A release, X.Y.Z, each part at most nine digits, as state.VERSION holds
-# it: a longer one's installer would refuse its own state.json.
+# A release, X.Y.Z, each part at most nine digits, as a product's
+# recorded state holds it (Sync's state.VERSION): a longer one's
+# installer would refuse its own record.
 RELEASE = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 DIGITS = re.compile(r"[0-9]+")
 

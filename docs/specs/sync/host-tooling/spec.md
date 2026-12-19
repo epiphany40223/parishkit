@@ -58,7 +58,7 @@ else of ParishKit is on the host; a later change should not "fix" them:
 
 - no console entry points: each tool is a zipapp (see [Delivery](#delivery));
 - no `parishkit.cli`, `parishkit.config`, `parishkit.logging` or
-  `parishkit.retry`: the package imports only the standard library;
+  `parishkit.retry`: the packages import only the standard library;
 - fixed host paths, and no `PARISHKIT_ROOT` or path option: the paths are
   the host's layout, kept in two tables (`layout` for the paths every
   product's tools share, `paths` for Sync's own), and no environment
@@ -96,19 +96,26 @@ else of ParishKit is on the host; a later change should not "fix" them:
 
 ## Delivery
 
-- **Code:** one package, `src/parishkit/sync/host/`, holds everything the
-  tools (and later the updater) share, and the build tool. It imports only
-  the standard library and itself; nothing outside it imports it but its
-  tests. A test under `tests/sync/` enforces both directions, including
-  that `parishkit/__init__.py` and `parishkit/sync/__init__.py`, which the
-  zipapps carry, stay standard-library only.
+- **Code:** two packages. The modules every product's host tools share,
+  and the build tool, are in `src/parishkit/hosttools/`
+  ([#3521](https://github.com/epiphany40223/parishkit/issues/3521)), which
+  imports only the standard library and itself; Sync's own modules, and
+  `tools`, which names Sync's zipapps and builds them with the shared
+  build tool, are in `src/parishkit/sync/host/`, which imports only the
+  standard library, itself and the shared package. Nothing outside them
+  imports them but their tests. Tests under `tests/sync/` enforce every
+  direction, including that the package files the zipapps carry
+  (`parishkit/__init__.py`, `parishkit/sync/__init__.py` and each
+  package's own) stay standard-library only. The shared modules' tests,
+  the fake host and the guard are in `tests/hosttools/`, which only
+  Sync's test run collects for now.
 - **Zipapps:** the build tool composes one zipapp per tool from a named
   list of modules, with its entry point and the release stamped in (the
-  installer refuses to install any release but its own). The package stays
-  nested (`parishkit/sync/host/…`), so no module of it can shadow a
-  standard one. The build is reproducible: stored entries (no
-  compression), sorted, with fixed timestamps (`SOURCE_DATE_EPOCH`) and
-  fixed modes, so the same commit gives the same bytes on any machine and
+  installer refuses to install any release but its own). The packages stay
+  nested (`parishkit/sync/host/…` and `parishkit/hosttools/…`), so no
+  module of them can shadow a standard one. The build is reproducible:
+  stored entries (no compression), sorted, with fixed timestamps
+  (`SOURCE_DATE_EPOCH`) and fixed modes, so the same commit gives the same bytes on any machine and
   CI checks a release asset against a rebuild.
 - **The installer** `parishkit-sync-install-X.Y.Z.pyz` is a release asset,
   listed with its sha256 in the release's `SHA256SUMS`. Both are built in
@@ -217,14 +224,16 @@ structural tests enforce.
 | `preflight` | the installer's checks of the host itself before any change: the system, its own directories, systemd's jobs, the account, ports 80 and 443, and the disk check with its strict reading of the swap in use (see [The installer](#the-installer)) |
 | `installer`, `command` | each tool's flow, built only from the modules above |
 | `testmode`, `e2e` | the test-stamped build only |
-| `build` | the zipapp build tool |
+| `build` | the zipapp build tool, given each product's list of tools |
+| `tools` | Sync's tools (`tools.TOOLS`): each zipapp's modules and entry point, and the command that builds them |
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
 `durable`, `locks`, `host`, `flow` and `download` are the modules every
 product's host tools will share
-([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), and
-they import none of Sync's (`tests/sync/host/test_imports.py`). What is
-Sync's reaches them as arguments: its `Layout`, which a run, the locks
+([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
+`parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
+The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).
+What is Sync's reaches them as arguments: its `Layout`, which a run, the locks
 and each download are given; the log's name ("install log" and its
 path), which `output` is given with the log; the product's name and the
 log's label, which `durable` says when the log or its directory is not
@@ -2246,7 +2255,9 @@ primitives (for `durable`) and plain reads, `/proc` reads, the clock,
 randomness, the process's IDs, user ID and environment, and the terminal.
 The real `Host` is built only by each tool's entry point, rooted at
 `/`, and has no test hook: no environment variable redirects a path or
-skips a check. Tests build a `FakeHost`:
+skips a check. Tests build a `FakeHost`, the shared one
+(`tests/hosttools/fakehost.py`) given the product's check of every call
+and its fake programs (Sync's is `SyncHost`, in `tests/sync/host`):
 
 - **Fake programs** for Podman, systemctl, apt-get, getent, cosign,
   curl and the rest, as Python objects with state (containers, images,
@@ -2395,11 +2406,12 @@ that decision, tests that start a tool run only in a container or Linux CI
 
 ### Structural tests
 
-Each is a short `ast` test over `src/parishkit/sync/host/` and the fake
-host's harness, with a failing example of its own. They check names only:
-each module declares the sensitive names it may use (an allowlist), and a
-name a module did not declare fails, so a call nobody thought of fails
-closed.
+Each is a short `ast` test over both packages (`src/parishkit/sync/host/`
+and `src/parishkit/hosttools/`) and the fake host's harness (in
+`tests/hosttools/` and `tests/sync/host/`), with a failing example of its
+own. They check names only: each module declares the sensitive names it
+may use (an allowlist), and a name a module did not declare fails, so a
+call nobody thought of fails closed.
 
 - `syscalls` alone names spawning, signalling, waiting and reaping
   (`os.posix_spawn*`, `os.fork*`, `os.exec*`, `os.kill`, `os.killpg`,

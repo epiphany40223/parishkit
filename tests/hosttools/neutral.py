@@ -5,8 +5,8 @@ docstring, #3469) are given a product's ``layout.Layout`` rather than
 reading Sync's paths. Their own tests give them ``EXAMPLE``, an updater's
 layout of a product that is not Sync, laid out as the shared updater's
 spec lays out every product's files (HT-R-018): a test that passes only
-on Sync's paths or words would fail here. ``test_imports`` checks that it
-shares none of Sync's.
+on Sync's paths or words would fail here. Sync's ``test_imports``
+(``tests/sync/host``) checks that it shares none of Sync's.
 """
 
 from pathlib import PurePosixPath
