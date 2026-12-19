@@ -38,11 +38,12 @@ CI's decision (``decide``, run by ci.yml's ``decide`` job, #3334) wraps
 ``parishkit.stewardship.quality_paths`` rather than copying it. Stewardship's
 heavy groups (``GROUPS``) come from that module over exactly the paths that
 can affect Stewardship but Sync's own documentation (``stewardship_needs``,
-#2860), which for a change with no Sync paths is every path, so
+#2860) and the shared host modules' tests, which only Sync's run collects
+(#3521), which for a change with no such paths is every path, so
 Stewardship's decisions are those it made before Sync existed. A Sync-only
 change has no such path, and skips Stewardship's groups and its ``validate``
-steps (the ``stewardship`` output). Sync's documentation is narrowed out
-inside ``decide_paths`` only, like Sync's outputs below, so release
+steps (the ``stewardship`` output). Sync's documentation and those tests
+are narrowed out inside ``decide_paths`` only, like Sync's outputs below, so release
 evidence is unchanged. Sync's three outputs narrow further
 than ``affects`` does (#2665), inside ``decide_paths`` only, so release
 evidence, which reads ``product_of`` and ``affects``, is unchanged:
@@ -64,7 +65,8 @@ evidence, which reads ``product_of`` and ``affects``, is unchanged:
   image without changing Sync's tests. Sync's host package runs it too
   (``SYNC_HOST_IMAGE``, #2225 task 6.1): the image's build stage runs its
   build tool and ships the host command's zipapp, which packs the rest of
-  the package. Only the host tooling's tests (tests/sync/host) are left
+  the package and the shared one (``parishkit.hosttools``, #3521). Only
+  the host tooling's tests (tests/sync/host, tests/hosttools) are left
   out (#2665 narrows #2209 there): nothing in the image runs them.
 
 One output narrows validate itself: ``baseline`` is Stewardship's output
@@ -247,22 +249,34 @@ RELEASE_CHANGELOGS = (
     "docs/changelog/statements.md",
 )
 # Sync's host tooling (#2225): run on the host as zipapps under the host's
-# own Python, never by Sync's web application. Its changes run Sync's
+# own Python, never by Sync's web application, and built from Sync's host
+# package and the shared one every product's host tools are built from
+# (parishkit.hosttools, #3521), with their tests. Its changes run Sync's
 # tests. No browser root lies here, so host Python reaches the browser
 # closure only if something the browser jobs load imports it, and then
 # runs the browsers like any other module they load; its non-Python files
 # never do.
-SYNC_HOST = ("src/parishkit/sync/host/*", "tests/sync/host/*")
+SYNC_HOST = (
+    *("src/parishkit/sync/host/*", "src/parishkit/hosttools/*"),
+    *("tests/sync/host/*", "tests/hosttools/*"),
+)
 # What of it Sync's image job reads (#2225 task 6.1): the image's build
-# stage runs build.py, which packs runtime.py and every other module of
-# the package into the host command's zipapp (build.TOOLS), and the image
-# ships that zipapp, which tests/sync/image checks byte for byte. A
-# change to any of them can break the image build or that check, so it
-# runs the image job. The whole package, not a list: a module the zipapp
-# comes to carry needs no change here (tests/sync/test_ci_scope.py ties
-# the zipapp's files to this rule). Its tests stay out: the image runs
-# none of them.
-SYNC_HOST_IMAGE = ("src/parishkit/sync/host/*",)
+# stage runs Sync's tools.py, which has the shared build.py pack runtime.py
+# and the modules of both packages into the host command's zipapp
+# (tools.TOOLS), and the image ships that zipapp, which tests/sync/image
+# checks byte for byte. A change to any of them can break the image build
+# or that check, so it runs the image job. The whole packages, not a list:
+# a module the zipapp comes to carry needs no change here
+# (tests/sync/test_ci_scope.py ties the zipapp's files to this rule). Their
+# tests stay out: the image runs none of them.
+SYNC_HOST_IMAGE = ("src/parishkit/sync/host/*", "src/parishkit/hosttools/*")
+# The shared host modules' tests (#3521): shared code's by the import
+# boundary (product_of), but only Sync's run collects them
+# (tests/conftest.py), so they run none of Stewardship's validate steps or
+# groups (stewardship_needs). Not in OWNED, like SYNC_DOCS: product_of and
+# affects stay as they were, so release evidence is unchanged. A product
+# whose run comes to collect them must narrow this.
+SHARED_HOST_TESTS = ("tests/hosttools/*",)
 # Inputs only Sync's image job reads: deploy/sync (the Dockerfile, its
 # ignore file, Caddy, the smoke test, the host units the image carries),
 # the two locks only the image installs, and the built-image tests, which
@@ -539,9 +553,15 @@ def stewardship_needs(path):
     """Whether one changed path runs Stewardship's validate steps and groups.
 
     What can affect Stewardship (``affects``) but Sync's own documentation
-    (SYNC_DOCS, #2860), which no Stewardship-only test reads.
+    (SYNC_DOCS, #2860), which no Stewardship-only test reads, and the
+    shared host modules' tests, which Stewardship's run never collects
+    (SHARED_HOST_TESTS, #3521).
     """
-    return affects("stewardship", path) and not matches(path, SYNC_DOCS)
+    return (
+        affects("stewardship", path)
+        and not matches(path, SYNC_DOCS)
+        and not matches(path, SHARED_HOST_TESTS)
+    )
 
 
 def sync_needs(path, reachable):
@@ -552,10 +572,15 @@ def sync_needs(path, reachable):
     non-Python files (data, templates) and other infrastructure always do,
     since Sync's run is a short step, so doubt costs little. The commit
     message check's files (COMMIT_CHECK) and Release Please's (RELEASE_FILES)
-    never run them either.
+    never run them either. Every host tooling path (SYNC_HOST) runs them,
+    the shared package's too, reached or not (#3521): their rules (standard
+    library only, the structural tests) read the whole package, so a shared
+    module nothing imports yet is held to them as when it was Sync's own.
     """
     if sync_docs_safe(path) or matches(path, COMMIT_CHECK) or path in RELEASE_FILES:
         return False
+    if matches(path, SYNC_HOST):
+        return True
     kind = product_of(path)
     if kind == "shared" and path.endswith(".py"):
         return reachable is None or path in reachable
