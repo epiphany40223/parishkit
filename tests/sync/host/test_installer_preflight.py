@@ -19,13 +19,14 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.fakecurl import scripted
+from hosttools.test_supervise import START, Fake, Process
 
 from parishkit.hosttools.supervise import Call, Supervisor, Unwatched
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths, preflight
 from parishkit.sync.host.release import url
 
-from .fakecurl import scripted
 from .fakepodman import Outcome
 from .synchost import SyncHost
 from .test_installer import (
@@ -52,7 +53,6 @@ from .test_installer_state import (
     passes,
     refused,
 )
-from .test_supervise import START, Fake, Process
 
 REQUIRED = "This installer installs Sync only on Ubuntu 24.04, on x86_64."
 UNKNOWN = "a system that could not be identified"

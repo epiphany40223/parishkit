@@ -40,7 +40,8 @@ affected = load_affected()
 
 def load_by_path(name, *parts):
     """A host tools' module, loaded by path: nothing outside the host
-    tests may import the host packages (tests/sync/host/test_imports.py)."""
+    tests may import the host packages (tests/sync/host/test_imports.py,
+    tests/hosttools/test_imports.py)."""
     path = ROOT.joinpath("src", "parishkit", *parts)
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
@@ -189,8 +190,9 @@ def test_sync_image_ships_no_documentation():
 
 # The decide output each Sync job follows, read from its `if`.
 OUTPUT = re.compile(r"needs\.decide\.outputs\.(sync\w*) != 'false'")
-# A test directory a job's pytest command runs, under tests/sync.
-TARGET = re.compile(r"pytest (tests/sync[\w/]*)")
+# The test directories a job's pytest command runs, under tests/sync, and
+# the shared host modules' tests, which Sync's host jobs run (#3521).
+TARGET = re.compile(r"pytest((?: tests/(?:sync|hosttools)[\w/]*)+)")
 
 
 def sync_job_targets():
@@ -203,7 +205,8 @@ def sync_job_targets():
         targets = [
             target
             for step in job.get("steps", ())
-            for target in TARGET.findall(step.get("run", ""))
+            for found in TARGET.findall(step.get("run", ""))
+            for target in found.split()
         ]
         if outputs and targets:
             (output,) = outputs
@@ -218,7 +221,7 @@ def test_every_sync_job_runs_for_its_own_tests():
     checked too."""
     found = sync_job_targets()
     assert found == {
-        "sync-process": ("sync", ["tests/sync/host"]),
+        "sync-process": ("sync", ["tests/hosttools", "tests/sync/host"]),
         "sync-podman": ("sync", ["tests/sync/host/podman"]),
         "sync-browser-engine": ("sync_browser", ["tests/sync/browser"]),
         "sync-image": ("sync_image", ["tests/sync/image"]),

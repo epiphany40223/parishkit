@@ -30,14 +30,15 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.fakefs import PowerCut
+from hosttools.fakehost import EPOCH, PID
+from hosttools.test_supervise import Fake
 
 from parishkit.hosttools import durable, output, supervise
 from parishkit.hosttools.supervise import Interrupted, Supervisor
 from parishkit.sync.host import backup, oneoff, paths
 from parishkit.sync.host import command as tool
 
-from .fakefs import PowerCut
-from .fakehost import EPOCH, PID
 from .fakepodman import Outcome
 from .test_command import (
     IMAGE,
@@ -56,7 +57,6 @@ from .test_command import (
     taking_the_name,
     widened,
 )
-from .test_supervise import Fake
 
 DIR = PurePosixPath("/srv/backups")
 STAMP = output.stamp(EPOCH)

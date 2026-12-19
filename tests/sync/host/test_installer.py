@@ -28,6 +28,9 @@ import signal
 from pathlib import Path, PurePosixPath
 
 import pytest
+from hosttools.fakecurl import scripted
+from hosttools.test_locks import HolderFake
+from hosttools.test_supervise import START, Fake, Process
 
 from parishkit.hosttools import build, durable, locks, supervise, syscalls
 from parishkit.hosttools import host as real_host
@@ -45,11 +48,8 @@ from parishkit.sync.host import command as host_command
 from parishkit.sync.host import installer as tool
 
 from . import fakecosign
-from .fakecurl import scripted
 from .test_command import IMAGE, LEFT, holding, installed, widened
 from .test_command import holder_arguments as command_holder_arguments
-from .test_locks import HolderFake
-from .test_supervise import START, Fake, Process
 
 RELEASE = "1.2.3"
 ZIPAPP = PurePosixPath("/root/parishkit-sync-install-1.2.3.pyz")

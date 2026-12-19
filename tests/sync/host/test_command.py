@@ -22,6 +22,11 @@ import signal
 import stat
 
 import pytest
+from hosttools.fakefs import Tokens
+from hosttools.fakehost import PID
+from hosttools.test_locks import HolderFake
+from hosttools.test_locks import holding as holding_on
+from hosttools.test_supervise import ME, Fake, Process
 
 from parishkit.hosttools import durable, flow, locks, supervise, syscalls
 from parishkit.hosttools import host as real_host
@@ -35,13 +40,8 @@ from parishkit.hosttools.supervise import (
 from parishkit.sync.host import command as tool
 from parishkit.sync.host import oneoff, paths, release, state, tools
 
-from .fakefs import Tokens
-from .fakehost import PID
 from .fakepodman import Container, Outcome
 from .synchost import SyncHost
-from .test_locks import HolderFake
-from .test_locks import holding as holding_on
-from .test_supervise import ME, Fake, Process
 
 # Sync's image as a release publishes it (``release.SYNC_REPOSITORY``).
 IMAGE = f"{release.SYNC_REPOSITORY}@sha256:" + "b" * 64

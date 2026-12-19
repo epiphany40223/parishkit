@@ -3,9 +3,10 @@
 Each product's tests run in their own pytest process under their own Django
 settings (#2207), because one process can host only one settings module.
 Under Sync's settings (``--ds parishkit.sync.settings.test``) only
-``tests/sync`` and the shared tests Sync names in ``SYNC_SHARED_TESTS`` are
-collected, and Stewardship's CI plugin is not loaded. Under any other settings
-(the ``pyproject.toml`` default is Stewardship's) ``tests/sync`` is not
+``tests/sync``, the shared host modules' tests (``tests/hosttools``) and the
+shared tests Sync names in ``SYNC_SHARED_TESTS`` are collected, and
+Stewardship's CI plugin is not loaded. Under any other settings (the
+``pyproject.toml`` default is Stewardship's) those two directories are not
 collected and everything else is, exactly as before Sync existed.
 ``tests/statements`` belongs to neither run: Statements' own workflow runs
 it, without this file (``--confcutdir``), since Statements uses no Django
@@ -25,6 +26,9 @@ import pytest
 
 TESTS = Path(__file__).resolve().parent
 SYNC_TESTS = TESTS / "sync"
+# The shared host modules' tests (#3521): run with Sync's, the one
+# product whose host tools are built from them so far.
+HOSTTOOLS_TESTS = TESTS / "hosttools"
 STATEMENTS_TESTS = TESTS / "statements"
 # Top-level shared tests that the Sync run also runs.
 SYNC_SHARED_TESTS = (
@@ -402,7 +406,10 @@ def elsewhere(collection_path):
     path = Path(collection_path).resolve()
     if path.is_relative_to(STATEMENTS_TESTS):
         return True
-    in_sync = path == SYNC_TESTS or path.is_relative_to(SYNC_TESTS)
+    in_sync = any(
+        path == tests or path.is_relative_to(tests)
+        for tests in (SYNC_TESTS, HOSTTOOLS_TESTS)
+    )
     if not sync_run():
         return True if in_sync else None
     if in_sync or path == TESTS or path in SYNC_SHARED_TESTS:

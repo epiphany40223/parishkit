@@ -290,11 +290,14 @@ IGNORE_SEGMENT = re.compile(r"[\w.*-]+")
 
 # Where Sync's import closure starts: everything its test run can load, which
 # is all of the Sync package (Django may import any of it), Sync's tests, the
-# root conftest and the shared tests the Sync run names (SYNC_SHARED_TESTS in
-# tests/conftest.py). pathlib glob patterns; "**" spans directories.
+# shared host modules' tests (tests/hosttools, which only Sync's run collects,
+# #3521), the root conftest and the shared tests the Sync run names
+# (SYNC_SHARED_TESTS in tests/conftest.py). pathlib glob patterns; "**" spans
+# directories.
 SYNC_ROOTS = (
     "src/parishkit/sync/**/*.py",
     "tests/sync/**/*.py",
+    "tests/hosttools/**/*.py",
     "tests/conftest.py",
     "tests/test_import_boundary.py",
     "tests/test_browser_pins.py",

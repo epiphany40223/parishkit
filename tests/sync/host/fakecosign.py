@@ -34,7 +34,7 @@ the structural rules.
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from .fakeprogram import Outcome, ended
+from hosttools.fakeprogram import Outcome, ended
 
 # The fakes' cosign: the bytes a run plants, downloads and pins.
 BINARY = b"\x7fELF the fakes' cosign v3.1.6"

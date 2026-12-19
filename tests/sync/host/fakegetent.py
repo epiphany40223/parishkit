@@ -26,7 +26,7 @@ Part of the fake host's harness, held to the structural rules.
 
 from dataclasses import dataclass, field
 
-from .fakeprogram import Outcome, ended
+from hosttools.fakeprogram import Outcome, ended
 
 # getent's status for a key that is not there.
 NO_ENTRY = 2

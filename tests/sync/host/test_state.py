@@ -13,11 +13,11 @@ import os
 from pathlib import Path, PurePosixPath
 
 import pytest
+from hosttools.fakefs import PowerCut, token
 
 from parishkit.hosttools import durable
 from parishkit.sync.host import paths, state
 
-from .fakefs import PowerCut, token
 from .synchost import SyncHost
 
 DIGEST = "@sha256:" + "a" * 64

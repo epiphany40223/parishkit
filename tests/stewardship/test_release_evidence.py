@@ -336,8 +336,8 @@ def test_fast_tests_are_what_each_products_ci_job_runs(monkeypatch):
     # The same options in the same order; only --ds may sit elsewhere.
     assert fast_options == ci_options
     # CI names `tests`, which tests/conftest.py limits under Sync's settings
-    # to tests/sync and SYNC_SHARED_TESTS; the re-check names exactly those,
-    # so it runs nothing else.
+    # to tests/sync, tests/hosttools and SYNC_SHARED_TESTS; the re-check
+    # names exactly those, so it runs nothing else.
     assert ci_paths == ["tests"]
     conftest_spec = importlib.util.spec_from_file_location(
         "release_evidence_conftest", ROOT / "tests" / "conftest.py"
@@ -346,7 +346,11 @@ def test_fast_tests_are_what_each_products_ci_job_runs(monkeypatch):
     conftest_spec.loader.exec_module(conftest)
     assert fast_paths == [
         path.relative_to(ROOT).as_posix()
-        for path in (conftest.SYNC_TESTS, *conftest.SYNC_SHARED_TESTS)
+        for path in (
+            conftest.SYNC_TESTS,
+            conftest.HOSTTOOLS_TESTS,
+            *conftest.SYNC_SHARED_TESTS,
+        )
     ]
     # And those are the only entries of tests/ that the conftest's collection
     # limit lets into a Sync run, so a widened limit cannot drift either.

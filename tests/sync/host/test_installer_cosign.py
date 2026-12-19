@@ -19,14 +19,15 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.fakecurl import Download, scripted
+from hosttools.fakefs import PowerCut
+from hosttools.test_supervise import Fake
 
 from parishkit.hosttools import download, durable
 from parishkit.hosttools.supervise import Interrupted, Supervisor
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths, preflight, release, state
 
-from .fakecurl import Download, scripted
-from .fakefs import PowerCut
 from .fakepodman import Outcome
 from .synchost import SyncHost
 from .test_installer import (
@@ -39,7 +40,6 @@ from .test_installer import (
     pinned,
 )
 from .test_installer_state import acquired, host_with
-from .test_supervise import Fake
 
 COSIGN, LIB = paths.COSIGN, paths.LIB_DIR
 # cosign's temporary file with a fake host's first token (a run of the

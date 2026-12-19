@@ -1044,7 +1044,7 @@ SYNC_CLASSES = [
     # it runs everything: the browser decision checks imports, not
     # directories (#2665 review S1).
     ("src/parishkit/sync/host/gone.py", True, True, True),
-    ("tests/sync/host/guard.py", True, False, False),
+    ("tests/sync/host/structure.py", True, False, False),
     ("tests/sync/host/test_command.py", True, False, False),
     ("tests/sync/host/fixtures/unit.json", True, False, False),
     # Tests the browser jobs do not load.
@@ -1133,7 +1133,7 @@ def test_a_change_runs_each_sync_job_any_of_its_paths_needs():
     """Outputs combine over a change's paths: host tooling's tests with
     docs stay tests-only, a host module adds the image, and adding a
     template runs the browsers and the image."""
-    tests_only = ["tests/sync/host/guard.py", "docs/specs/sync/spec.md"]
+    tests_only = ["tests/sync/host/structure.py", "docs/specs/sync/spec.md"]
     decision = affected.decide_paths(tests_only, ROOT, no_stewardship_groups)
     assert (decision["sync_browser"], decision["sync_image"]) == (False, False)
     image = [*tests_only, "src/parishkit/sync/host/paths.py"]
@@ -1656,11 +1656,13 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     limit, contents: read only, a pinned image run with --init and a PID
     limit, and its gate, which nothing else in the workflow sets. Its
     image comes through the registry mirror and apt retries a slow mirror
-    (#892, #2053). It runs the whole of tests/sync/host with no skip
-    allowed, bounded inside the step so a hang fails with its log (#2912),
-    its output in a file a leftover process cannot hold open, and the
-    log, results and leftovers kept whatever the end; then it checks the
-    process tests were collected. Only the sync aggregate needs it.
+    (#892, #2053). It runs the whole of tests/sync/host and the shared
+    host modules' tests (tests/hosttools, #3521) with no skip allowed,
+    bounded inside the step so a hang fails with its log (#2912), its
+    output in a file a leftover process cannot hold open, and the log,
+    results and leftovers kept whatever the end; then it checks the
+    process tests and the guard's were collected. Only the sync aggregate
+    needs it.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -1701,7 +1703,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert 0 < limit <= job["timeout-minutes"] * 60 - 180
     assert (
         'timeout --signal=INT --kill-after=60 "$LIMIT" '
-        "python -m pytest tests/sync/host " in run
+        "python -m pytest tests/hosttools tests/sync/host " in run
     )
     assert "--ds=parishkit.sync.settings.test" in run
     assert "--require-no-skips" in run
@@ -1738,6 +1740,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     }
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
+    assert 'classname="tests.hosttools.test_guard"' in check
     assert needed_by(jobs, "sync-process") == ["sync"]
 
 

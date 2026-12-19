@@ -2,7 +2,7 @@
 
 The host-tooling spec's Testing (The host boundary) makes this module the
 boundary between the flows and the machine: ``Host`` is the real one,
-``tests/sync/host/fakehost.py``'s ``FakeHost`` the tests'. ``Host``
+``tests/hosttools/fakehost.py``'s ``FakeHost`` the tests'. ``Host``
 subclasses the adapter (``Disk``) rather than holding one, so ``durable``
 is given the host itself and no delegation names a primitive here. Only
 each tool's entry point imports this module (a structural rule), and only

@@ -33,7 +33,7 @@ and the guard holds every test that uses it to starting nothing.
 import re
 from dataclasses import dataclass, field
 
-from .fakeprogram import Outcome, ended
+from hosttools.fakeprogram import Outcome, ended
 
 # Podman's statuses: a container that is not there (container exists,
 # rm), and Podman's own failure.

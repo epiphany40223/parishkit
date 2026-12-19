@@ -25,6 +25,7 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.test_supervise import Fake
 
 from parishkit.hosttools import durable
 from parishkit.hosttools.supervise import (
@@ -49,7 +50,6 @@ from .test_installer_state import (
     unsummarised,
 )
 from .test_state import failing
-from .test_supervise import Fake
 
 SBIN = paths.HOST_COMMAND.parent
 

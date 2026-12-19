@@ -38,6 +38,13 @@ def tree(tmp_path):
         (tests / product).mkdir(parents=True)
         (tests / product / "__init__.py").write_text("")
         (tests / product / "test_models.py").write_text(GUARD.format(product=product))
+    # The shared host modules' tests run with Sync's (#3521), so they too
+    # fail at import under Stewardship's settings.
+    (tests / "hosttools").mkdir()
+    (tests / "hosttools" / "__init__.py").write_text("")
+    (tests / "hosttools" / "test_host.py").write_text(
+        GUARD.format(product="sync").replace("def test_sync", "def test_host")
+    )
     (tests / "statements").mkdir()
     (tests / "statements" / "__init__.py").write_text("")
     (tests / "statements" / "test_pdf.py").write_text(
@@ -82,8 +89,8 @@ def collect(root, settings):
 
 
 def test_stewardship_collection_never_imports_sync_tests(tree):
-    """Stewardship's run collects everything except tests/sync and
-    tests/statements."""
+    """Stewardship's run collects everything except tests/sync,
+    tests/hosttools and tests/statements."""
     code, ids, output = collect(tree, "parishkit.stewardship.settings.test")
     assert code == 0, output
     assert sorted(ids) == [
@@ -94,10 +101,12 @@ def test_stewardship_collection_never_imports_sync_tests(tree):
 
 
 def test_sync_collection_never_imports_stewardship_tests(tree):
-    """Sync's run collects tests/sync and the shared tests it names only."""
+    """Sync's run collects tests/sync, tests/hosttools and the shared
+    tests it names only."""
     code, ids, output = collect(tree, "parishkit.sync.settings.test")
     assert code == 0, output
     assert sorted(ids) == [
+        "tests/hosttools/test_host.py::test_host",
         "tests/sync/test_models.py::test_sync",
         "tests/test_import_boundary.py::test_boundary",
     ]

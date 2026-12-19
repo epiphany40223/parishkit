@@ -27,7 +27,7 @@ rules.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .fakeprogram import Outcome, ended
+from hosttools.fakeprogram import Outcome, ended
 
 LIST_JOBS = ("list-jobs", "--no-legend", "--no-pager")
 

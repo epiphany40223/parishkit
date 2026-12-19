@@ -1549,7 +1549,8 @@ differ, `release.yml` also runs
 check .`, `ruff format --check .`, `tests/test_import_boundary.py`, and each
 changed product's fast tests (`FAST_TESTS`; for Sync `sync-tests`' options,
 with the paths its `tests` collects under Sync's settings named outright:
-`tests/sync` and `SYNC_SHARED_TESTS` in `tests/conftest.py`, so a re-check
+`tests/sync`, `tests/hosttools` and `SYNC_SHARED_TESTS` in
+`tests/conftest.py`, so a re-check
 runs nothing outside them
 ([#2743](https://github.com/epiphany40223/parishkit/issues/2743)); and the
 two `ruff` commands exactly `validate`'s, which tests pin).

@@ -13,6 +13,8 @@ import io
 import signal
 
 import pytest
+from hosttools.fakecurl import scripted
+from hosttools.test_supervise import START, Fake
 
 from parishkit.hosttools.supervise import (
     BadAnswer,
@@ -25,7 +27,6 @@ from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths
 from parishkit.sync.host.release import url
 
-from .fakecurl import scripted
 from .fakepodman import Outcome
 from .test_command import FIELDS
 from .test_installer import (
@@ -51,7 +52,6 @@ from .test_installer_state import (
     refused,
     release,
 )
-from .test_supervise import START, Fake
 
 NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
 HOST_CHANGES = (

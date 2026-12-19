@@ -21,13 +21,14 @@ This module is part of the fake host's harness, held to the structural
 rules.
 """
 
+from hosttools.fakehost import HARNESS_ONLY as SHARED_HARNESS_ONLY
+from hosttools.fakehost import FakeHost
+
 from parishkit.sync.host import oneoff, paths
 
 from .fakeapt import FakeApt
 from .fakecosign import FakeCosign
 from .fakegetent import FakeGetent
-from .fakehost import HARNESS_ONLY as SHARED_HARNESS_ONLY
-from .fakehost import FakeHost
 from .fakepodman import Container, FakePodman
 from .fakesystemctl import FakeSystemctl
 

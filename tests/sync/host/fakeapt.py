@@ -25,9 +25,9 @@ the fake host's harness, held to the structural rules.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from parishkit.sync.host import packages, paths
+from hosttools.fakeprogram import Outcome, ended
 
-from .fakeprogram import Outcome, ended
+from parishkit.sync.host import packages, paths
 
 # apt's line for a lock another process holds (apt 2.7's words), and
 # for one whose open failed.

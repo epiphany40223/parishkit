@@ -19,7 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from . import guard, nested, tiers
+from . import guard, nested
+from .guarded import conftest_imports, ffi_users, wide_fixtures
 
 HERE = Path(__file__).parent
 EXAMPLES = (HERE / "guard_examples.py").read_text(encoding="utf-8")
@@ -88,7 +89,7 @@ WIRINGS = ["plugin", "conftest"]
 def run_guarded(tmp_path, monkeypatch, files, wiring, **options):
     """Run ``files`` guarded by the plugin, or wired by a conftest.
 
-    The conftest wiring is the one tests/sync/host/conftest.py uses; the
+    The conftest wiring is the one each directory's conftest.py uses; the
     two must refuse and report alike.
     """
     if wiring == "conftest":
@@ -232,36 +233,9 @@ def test_a_wider_fixture_is_guarded(tmp_path, monkeypatch, where, wiring):
     assert "sent a signal: os.kill" in report["teardown"].longreprtext
 
 
-def wide_fixtures(source):
-    """Return the lines of ``source`` that may make a fixture outlive a module.
-
-    A session-scoped fixture's teardown runs after the last test, outside
-    any guarded run. Any call that gives a scope other than a literal
-    function, class or module scope is found, wherever it is (a decorator,
-    a fixture made by calling, a partial), and so is a fixture call that
-    passes ``**`` arguments, whose scope can't be read here.
-    """
-    found = []
-    for node in ast.walk(ast.parse(source)):
-        if not isinstance(node, ast.Call):
-            continue
-        for keyword in node.keywords:
-            hidden = keyword.arg is None and "fixture" in ast.unparse(node.func)
-            wide = keyword.arg == "scope" and not (
-                isinstance(keyword.value, ast.Constant)
-                and keyword.value.value in ("function", "class", "module")
-            )
-            if hidden or wide:
-                found.append(node.lineno)
-    return found
-
-
 def test_no_fixture_here_outlives_a_module():
-    # The process and end-to-end tests' directories are not guarded.
-    gated = [HERE / directory for directory, _, _ in tiers.GATED]
+    # A product's host tests check their own guarded files the same way.
     for path in HERE.rglob("*.py"):
-        if any(path.is_relative_to(directory) for directory in gated):
-            continue
         assert wide_fixtures(path.read_text(encoding="utf-8")) == [], path.name
 
 
@@ -377,18 +351,7 @@ def test_a_recorded_call_never_shows_its_environment():
 def test_only_the_guards_own_files_use_a_foreign_function_interface():
     # A ctypes or cffi function pointer resolved before the guard is armed
     # calls into C with no audit event, so no other file here may use one.
-    interfaces = {"ctypes", "_ctypes", "cffi", "_cffi_backend"}
-    users = set()
-    for path in HERE.rglob("*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            names = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom):
-                names = [node.module or ""]
-            if any(name.split(".")[0] in interfaces for name in names):
-                users.add(path.name)
-    assert users == {"guard.py", "guard_examples.py"}
+    assert ffi_users(HERE.rglob("*.py")) == {"guard.py", "guard_examples.py"}
 
 
 def test_a_wrapped_call_never_reaches_the_real_one_while_armed():
@@ -439,15 +402,7 @@ def test_the_conftest_imports_only_the_guard_and_the_gate():
     # It runs, with all it imports, before anything can be armed; and so
     # does this package's __init__.py, which imports nothing and only
     # defines functions.
-    tree = ast.parse((HERE / "conftest.py").read_text(encoding="utf-8"))
-    imported = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            imported |= {alias.name for alias in node.names}
-        elif isinstance(node, ast.ImportFrom):
-            imported |= {f"{'.' * node.level}{node.module or ''}"}
-            imported |= {alias.name for alias in node.names}
-    assert imported == {".", "guard", "tiers"}
+    assert conftest_imports(HERE / "conftest.py") == {".", "guard", "tiers"}
     package = ast.parse((HERE / "__init__.py").read_text(encoding="utf-8"))
     for node in package.body:
         docstring = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)

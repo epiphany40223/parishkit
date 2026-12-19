@@ -70,13 +70,23 @@ SHARED_NAME = "parishkit.hosttools"
 PACKAGES = {PACKAGE_NAME: PACKAGE, SHARED_NAME: SHARED}
 # The fake host's harness: held to the same rules as the package, so the
 # fake reaches nothing of the real machine. Its modules are named
-# ``harness.NAME`` here.
+# ``harness.NAME`` here: the shared fake host and its fakes, in the shared
+# tests' package (``tests/hosttools``), and Sync's, in this one.
 HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
-HARNESS_MODULES = (
-    *("fakeapt", "fakecosign", "fakecurl", "fakefs", "fakegetent", "fakehost"),
-    *("fakepodman", "fakeprogram", "fakesystemctl", "synchost"),
-)
+SHARED_HARNESS = Path(__file__).parents[2] / "hosttools"
+SHARED_HARNESS_NAME = "hosttools"
+HARNESS_MODULES = {
+    **dict.fromkeys(
+        ("fakecurl", "fakefs", "fakehost", "fakeprogram"),
+        (SHARED_HARNESS, SHARED_HARNESS_NAME),
+    ),
+    **dict.fromkeys(
+        ("fakeapt", "fakecosign", "fakegetent", "fakepodman", "fakesystemctl"),
+        (HARNESS, HARNESS_NAME),
+    ),
+    "synchost": (HARNESS, HARNESS_NAME),
+}
 
 # Standard modules of pure computation: names from them are not
 # sensitive, unless they lead to another module. typing and functools
@@ -312,7 +322,7 @@ ALLOWED = {
     # Sync's fake host: the shared one, with Sync's fake programs.
     "harness.synchost": set(
         words(
-            "relative1:fakehost.FakeHost relative1:fakehost.HARNESS_ONLY "
+            "hosttools.fakehost.FakeHost hosttools.fakehost.HARNESS_ONLY "
             "relative1:fakepodman.Container relative1:fakeapt.FakeApt "
             "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
             "relative1:fakesystemctl.FakeSystemctl relative1:fakecosign.FakeCosign"
@@ -320,24 +330,25 @@ ALLOWED = {
     ),
     # The fake programs: pure logic over their own state.
     "harness.fakeprogram": set(),
-    "harness.fakepodman": set(
-        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
-    ),
     "harness.fakecurl": set(
         words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
     ),
+    # Sync's fake programs, which end their calls as the shared ones do.
+    "harness.fakepodman": set(
+        words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
+    ),
     "harness.fakegetent": set(
-        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
+        words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
     ),
     "harness.fakesystemctl": set(
-        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
+        words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
     ),
     "harness.fakeapt": set(
-        words("relative1:fakeprogram.Outcome relative1:fakeprogram.ended")
+        words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
     ),
     "harness.fakecosign": set(
         words(
-            "relative1:fakeprogram.Outcome relative1:fakeprogram.ended "
+            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended "
             "pathlib.PurePosixPath"
         )
     ),
@@ -905,8 +916,8 @@ def modules():
     for name, full in names().items():
         path = SOURCE.joinpath(*full.split(".")).with_suffix(".py")
         found[name] = path.read_text(encoding="utf-8")
-    for name in HARNESS_MODULES:
-        source = (HARNESS / f"{name}.py").read_text(encoding="utf-8")
+    for name, (directory, _) in HARNESS_MODULES.items():
+        source = (directory / f"{name}.py").read_text(encoding="utf-8")
         found[f"harness.{name}"] = source
     return found
 
@@ -915,7 +926,8 @@ def dotted(module):
     """A name ``modules`` gives, as the module's full dotted name (for its
     relative imports)."""
     if module.startswith("harness."):
-        return f"{HARNESS_NAME}.{module.removeprefix('harness.')}"
+        name = module.removeprefix("harness.")
+        return f"{HARNESS_MODULES[name][1]}.{name}"
     return names()[module]
 
 
