@@ -272,6 +272,12 @@ REQUIRED_JOBS = {
 }
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 TIMEOUT_STATUS = 3
+# A GitHub remote's URL, as https or git@, for github_serves. Any other form
+# settles nothing there.
+GITHUB_URL = re.compile(
+    r"(?:https://(?:[^/@]+@)?github\.com/|git@github\.com:)"
+    r"(?P<repo>[\w.-]+/[\w.-]+?)(?:\.git)?/?"
+)
 # covers' exit status when git cannot compare the two commits at all.
 UNCOMPARED_STATUS = 4
 GIT_SECONDS = 120
@@ -279,6 +285,9 @@ GH_SECONDS = 60
 GH_ATTEMPTS = 3
 PROBE_ATTEMPTS = 2
 PROBE_RETRY_SECONDS = 5
+# The probe's own limit (#3445). It fetches one commit without its trees,
+# which takes about a second; on GitHub's runners it sometimes hangs.
+PROBE_SECONDS = 30
 # Listings of a named run's candidates, and the pause unit between them.
 LIST_ATTEMPTS = 4
 LIST_RETRY_SECONDS = 10
@@ -764,17 +773,83 @@ def handle_signals():
         signal.signal(signum, stop)
 
 
+def github_serves(url, commit):
+    """Whether GitHub's API serves commit from the repository at url.
+
+    remote_serves' second opinion when the probe hangs (#3445). Only a
+    record of exactly this commit counts; another host's URL, a failed call
+    or a missing gh answers False, which settles nothing. Raises TimedOut
+    past the limit.
+    """
+    match = GITHUB_URL.fullmatch(url)
+    if match is None:
+        return False
+    what = f"gh api of commit {commit}"
+    path = f"repos/{match['repo']}/git/commits/{commit}"
+    try:
+        answer = limited(what, GH_SECONDS, ["gh", "api", path, "--jq", ".sha"])
+    except OSError as error:
+        log(f"{what} could not start: {error}")
+        return False
+    if answer.returncode:
+        log(f"{what} failed: {answer.stderr.strip()}")
+        return False
+    return answer.stdout.strip() == commit
+
+
+def remote_serves(url, remote, commit):
+    """Whether the remote at url serves commit, by SHA, to a fresh clone.
+
+    The commit alone (no trees) is fetched into an empty scratch
+    repository, so nothing a checkout holds can answer for the remote. A
+    failed or hung fetch is tried once more: a network blip must not read as
+    a missing commit. False only when every try failed by itself. When one
+    hung and none passed, GitHub's API is asked instead, since a failure
+    beside a hang is likelier the network's than the remote's answer; unless
+    the API has the commit, the hang's TimedOut is raised, so the caller
+    tries again rather than taking the commit for missing.
+    """
+    hung = None
+    for attempt in range(1, PROBE_ATTEMPTS + 1):
+        # A fetch stopped at its limit may still be deleting its files.
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as scratch:
+            limited("git init", GIT_SECONDS, ["git", "-C", scratch, "init", "-q"])
+            fetch = ["fetch", "-q", "--no-tags", "--depth=1", "--filter=tree:0"]
+            try:
+                probe = limited(
+                    f"git fetch of {commit} into a scratch repository",
+                    PROBE_SECONDS,
+                    ["git", "-C", scratch, *fetch, url, commit],
+                )
+            except TimedOut as error:
+                hung = error
+                reason = f"timed out: {error}"
+            else:
+                if probe.returncode == 0:
+                    return True
+                reason = probe.stderr.strip()
+        log(f"cannot fetch {commit} from {remote} (attempt {attempt}): {reason}")
+        if attempt < PROBE_ATTEMPTS:
+            nap(PROBE_RETRY_SECONDS)
+    if hung is None:
+        return False
+    if github_serves(url, commit):
+        log(f"GitHub's API serves {commit}, so {remote} counts as serving it")
+        return True
+    raise hung
+
+
 def differing_paths(checkout, remote, base, target):
     """Every path whose content, mode or type differs between two commits.
 
     Whether base is readable is decided by the remote, never by this
-    checkout: base is fetched from the remote's URL by SHA into an empty
-    scratch repository (commit only, no trees), so a commit that only an
-    operator's checkout still holds (an abandoned train branch) reads as
-    unreadable here exactly as it does in release.yml's fresh clone. The
-    checkout then fetches base too when it lacks it, for the comparison.
+    checkout (remote_serves), so a commit that only an operator's checkout
+    still holds (an abandoned train branch) reads as unreadable here exactly
+    as it does in release.yml's fresh clone. The checkout then fetches base
+    too when it lacks it, for the comparison.
     Returns None, logging why, when base cannot be read; that never
-    qualifies. The comparison itself is tree_differences.
+    qualifies. Raises TimedOut when fetches hang, which says nothing about
+    base. The comparison itself is tree_differences.
     """
 
     def git(what, *args, where=checkout):
@@ -784,31 +859,19 @@ def differing_paths(checkout, remote, base, target):
     if url.returncode:
         log(f"cannot read the URL of remote {remote}: {url.stderr.strip()}")
         return None
-    # One retry, as for gh: a network blip must not read as a missing commit.
-    for attempt in range(1, PROBE_ATTEMPTS + 1):
-        with tempfile.TemporaryDirectory() as scratch:
-            git("git init", "init", "-q", where=scratch)
-            probe = git(
-                f"git fetch of {base} into a scratch repository",
-                "fetch",
-                "-q",
-                "--no-tags",
-                "--depth=1",
-                "--filter=tree:0",
-                url.stdout.strip(),
-                base,
-                where=scratch,
-            )
-        if probe.returncode == 0:
-            break
-        reason = probe.stderr.strip()
-        log(f"cannot fetch {base} from {remote} (attempt {attempt}): {reason}")
-        if attempt < PROBE_ATTEMPTS:
-            nap(PROBE_RETRY_SECONDS)
-    else:
+    if not remote_serves(url.stdout.strip(), remote, base):
         return None
     if git("git cat-file", "cat-file", "-e", f"{base}^{{commit}}").returncode:
-        fetch = git(f"git fetch of {base}", "fetch", "-q", "--no-tags", remote, base)
+        # The remote has just served it, so a hang here is worth another try.
+        for attempt in range(1, PROBE_ATTEMPTS + 1):
+            try:
+                what = f"git fetch of {base}"
+                fetch = git(what, "fetch", "-q", "--no-tags", remote, base)
+                break
+            except TimedOut:
+                if attempt == PROBE_ATTEMPTS:
+                    raise
+                nap(PROBE_RETRY_SECONDS)
         if fetch.returncode:
             log(f"cannot fetch {base} from {remote}: {fetch.stderr.strip()}")
             return None

@@ -405,14 +405,12 @@ def test_release_requires_full_ci_of_the_release_tree_before_build():
     assert again["id"] == "recheck"
     assert again["if"] == docs["if"]
     # Both compare the evidence commit with the tagged one (#3334).
-    assert (
-        again["env"]
-        == docs["env"]
-        == {
-            "EVIDENCE_COMMIT": "${{ steps.evidence.outputs.commit }}",
-            "RELEASE_COMMIT": "${{ needs.check-tag.outputs.commit }}",
-        }
-    )
+    assert docs["env"] == {
+        "EVIDENCE_COMMIT": "${{ steps.evidence.outputs.commit }}",
+        "RELEASE_COMMIT": "${{ needs.check-tag.outputs.commit }}",
+    }
+    # recheck may ask GitHub's API whether it serves the commit (#3445).
+    assert again["env"] == docs["env"] | {"GH_TOKEN": "${{ github.token }}"}
     assert "python tools/stewardship-ops/release_evidence.py recheck" in again["run"]
     assert (
         names.index(docs["name"])

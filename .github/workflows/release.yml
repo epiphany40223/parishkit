@@ -338,12 +338,14 @@ jobs:
         id: recheck
         if: ${{ steps.evidence.outputs.docs != '0' }}
         # Above recheck's own limits (four checks at RECHECK_SECONDS, 40
-        # minutes, plus ten git calls at GIT_SECONDS and a retry pause,
-        # about 20; test_release_evidence.py computes it), so an inner
-        # limit names a hung call first and a slow re-check never ends the
-        # job unnamed.
+        # minutes, plus its git and gh calls at theirs, about 20;
+        # test_release_evidence.py computes it), so an inner limit names a
+        # hung call first and a slow re-check never ends the job unnamed.
         timeout-minutes: 65
         env:
+          # For GitHub's API when the evidence commit's fetch hangs (#3445);
+          # the checks themselves never get it (child_env).
+          GH_TOKEN: ${{ github.token }}
           EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
           RELEASE_COMMIT: ${{ needs.check-tag.outputs.commit }}
         run: |

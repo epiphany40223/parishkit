@@ -201,6 +201,8 @@ jobs:
         # Above recheck's own limits, as in release.yml.
         timeout-minutes: 65
         env:
+          # As in release.yml (#3445).
+          GH_TOKEN: ${{ github.token }}
           EVIDENCE_COMMIT: ${{ steps.evidence.outputs.commit }}
           COMMIT: ${{ steps.what.outputs.commit }}
         run: |
