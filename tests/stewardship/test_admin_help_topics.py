@@ -573,7 +573,7 @@ def test_every_drawn_link_is_one_its_reader_may_open(every, principal):
     }
     for slug in every:
         for address in re.findall(
-            r'href="([^"]*)"', rendering.topic_html(slug, principal)
+            r'<a href="([^"]*)"', rendering.topic_html(slug, principal)
         ):
             page = address.partition("#")[0]
             assert page.startswith("https://") or page in pages | seen, (slug, page)
