@@ -128,9 +128,10 @@
    the rules' order (#2804).
    "inset 1px 0 0" is the left edge: no Admin page is right-to-left. */
 body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); box-shadow: inset 0 1px 0 var(--danger), inset 0 -1px 0 var(--danger), inset 1px 0 0 var(--danger); }
-/* A field's error and refusal lines: the family's .field-error, reserved.
+/* A field's error and refusal lines: the family's .field-error, reserved
+   at one line of its own text, whatever the text's size (UI-R-011).
    It takes its box's width, never widening it (a binary choice's). */
-.field-error-line { width: 0; min-width: 100%; min-height: 1.25rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
+.field-error-line { width: 0; min-width: 100%; min-height: 1lh; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
 .errorlist { margin: 0; padding: 0; list-style: none; color: var(--danger); font-size: var(--text-sm); font-weight: 600; }
 /* A control's reserved status line (UI-R-010): the family's .status-line. */
 .action-status { min-height: 2lh; margin: var(--s2) 0; color: var(--text); font-size: var(--text-sm); font-weight: 600; }

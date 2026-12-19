@@ -165,7 +165,6 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
    share a row (.hint-row-messages) or the hint sits apart from the lines
    (.filter-line-hides-hint), the hint, which says the server's words, is
    held hidden while a line shows them. */
-.field-error-line { min-height: 1lh; width: 0; min-width: 100%; font-size: var(--text-sm); }
 /* stewardship-parts.css sizes the line by its invisible copy, keeps the
    gate's hint's line and holds the shared row's hint hidden; this sheet
    adds the hint that sits apart from its lines. */

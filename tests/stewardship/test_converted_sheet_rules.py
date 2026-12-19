@@ -68,8 +68,6 @@ KNOWN_OVERRIDES = {
         ".export-actions",
         ".export-status",
         ".export-pane",
-        # Part 2: Financial stewardship and the Family directory (#2760).
-        ".field-error-line",
     },
 }
 # The overrides a group's page sheet draws with a narrower selector of its
