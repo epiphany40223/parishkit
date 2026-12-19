@@ -266,3 +266,9 @@ number = 256
 issue = 3472
 branch = "pr/nameless-new-member"
 status = "reserved"
+
+[[reservation]]
+number = 257
+issue = 3490
+branch = "pr/withhold-after-unseen-no"
+status = "reserved"

@@ -192,7 +192,7 @@ class Submission(ImmutableRecord):
     # or None from a form opened before that. Only the Family's next form reads
     # them. Beside them, for the Family's page, ``unseen`` names the Members the
     # Family never saw (#3483), and ``not_asked`` everybody whose Ministry answer
-    # nobody was asked for (#3490).
+    # nobody was asked for (#3490), also for the Ministry leaders' contact rule.
     card_answers = models.JSONField(null=True)
 
     class Meta:
