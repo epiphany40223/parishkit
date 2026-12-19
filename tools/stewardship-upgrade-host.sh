@@ -287,6 +287,10 @@ up_limit=$((stop_limit + wait_timeout))
 # step and manifest. This file is shipped alone and cannot read that
 # constant: keep the two in step.
 backup_limit=$((9075 + 600))
+# The off-site uploader's run: its wait for the copy lock, the four-hour copy
+# budget and a margin.
+copy_wait=1800
+uploader_limit=$((copy_wait + 4 * 3600 + 600))
 limited() {
     # limited SECONDS WHAT COMMAND...: run COMMAND under GNU timeout
     # (TERM at SECONDS, KILL 30 s later) and return its status. It runs as
@@ -2272,15 +2276,14 @@ if [ "$recorded" = true ] && has_command "$running_commands" upload &&
     digest=$(jq -r '.manifest_digest // .reused_backup.manifest_digest // empty' <<<"$backup" 2>/dev/null || true)
     offsite_ok=0
     if [[ $digest =~ ^[0-9a-f]{64}$ ]]; then
-        step "1. Off-site copy by the uploader (waiting up to 1800s for a running copy)"
-        # The lock wait, the four-hour copy budget and a margin. Not inside
-        # $(...): that subshell would hide the one-off's container name and
-        # client from a signal's trap, which would also run only once the
-        # copy ended. The result is the last line of its output (`oneoff`).
+        step "1. Off-site copy by the uploader (waiting up to ${copy_wait}s for a running copy)"
+        # Not inside $(...): that subshell would hide the one-off's container
+        # name and client from a signal's trap, which would also run only once
+        # the copy ended. The result is the last line of its output (`oneoff`).
         uploaded=""
-        if oneoff $((1800 + 4 * 3600 + 600)) "the off-site uploader" uploader \
+        if oneoff "$uploader_limit" "the off-site uploader" uploader \
             backup-uploader upload --config "$services/backup-uploader.yaml" \
-            --wait-lock 1800 --require-digest "$digest" >/dev/null; then
+            --wait-lock "$copy_wait" --require-digest "$digest" >/dev/null; then
             uploaded=$(tail -1 "$work/oneoff.out")
         fi
         echo "    ${uploaded:-the uploader printed no result}"
@@ -2316,7 +2319,7 @@ fi
 step "1. Holding the off-site copy lock for the offline work"
 copy_backups=$(jq -er '.deployment.paths.backups' "$services/web.yaml" 2>/dev/null) ||
     { echo "Could not read the backups directory from $services/web.yaml; abandoning the $mode." >&2; exit 1; }
-if ! copy_lock_take "$copy_backups" 1800; then
+if ! copy_lock_take "$copy_backups" "$copy_wait"; then
     echo "An off-site copy is still running and holds the copy lock; abandoning the $mode." >&2
     echo "Try again later (a whole catch-up can take up to four hours)." >&2
     exit 1
@@ -2653,6 +2656,18 @@ else
     compose_quiet "$up_limit" "starting caddy" up --detach --wait --wait-timeout "$wait_timeout" caddy || true
 fi
 echo "    web was down for $(( $(date -u +%s) - stopped_at ))s (healthy: $web_ok)"
+check_web() {
+    # Ask web for its health, twelve times, 5 s apart (each under
+    # query_limit); sets `healthy`.
+    healthy=0
+    for attempt in $(seq 1 12); do
+        if limited "$query_limit" "the web health check" \
+            "${dc[@]}" exec -T web pk-stewardship health --config "$services/web.yaml" >/dev/null; then
+            healthy=1; break
+        fi
+        [ "$attempt" -eq 12 ] || sleep 5
+    done
+}
 
 step "6. Starting the other online services"
 # Re-read the list from the re-rendered file: the target release may have
@@ -2668,14 +2683,7 @@ rest=($(printf '%s\n' "${online[@]}" | grep -vxE 'web|caddy' || true))
     up --detach --wait --wait-timeout "$wait_timeout" "${rest[@]}" || true
 
 step "6. Checking"
-healthy=0
-for attempt in $(seq 1 12); do
-    if limited "$query_limit" "the web health check" \
-        "${dc[@]}" exec -T web pk-stewardship health --config "$services/web.yaml" >/dev/null; then
-        healthy=1; break
-    fi
-    [ "$attempt" -eq 12 ] || sleep 5
-done
+check_web
 problems=()
 [ "$healthy" -eq 1 ] || problems+=("web health check failing")
 # From here a failure leaves the new release serving, not the maintenance
