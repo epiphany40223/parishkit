@@ -24,7 +24,7 @@ still need a decision. So it can
 ## Decide an answer {#decide}
 
 1. Leave **Stage** on **To review**.
-2. Choose an icon in the row: **Accept** it if the office will act on it, or
+2. Choose a button in the row: **Accept** it if the office will act on it, or
    **Ignore** it if nothing needs doing.
 
 [Using the review lists](help:review-lists) has notes, undoing, deciding
@@ -45,7 +45,8 @@ Set **Show** to **Cannot participate in Ministries** or
 ## Families that cannot contribute {#contribute}
 
 They are listed too, while **Show** is **Everything**. Their rows have no
-icons, because they are decided on [Pledges](help:pledges#cannot). Choose
+decision buttons, because they are decided on
+[Pledges](help:pledges#cannot). Choose
 **Open in Pledges** on the row.
 
 ## When an answer changes {#changed}

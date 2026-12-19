@@ -35,7 +35,7 @@ Every review list works this way, such as
 
 ## Decide one item {#decide}
 
-1. Choose an icon in the row of the list, such as
+1. Choose a button in the row of the list, such as
    [Pledges](page:pledges_to_enter): **Accept**, **Edit** or **Ignore**.
    Additional information and Limitations have no Edit.
 2. Add a note if you like. Choose **Record**, or **Save** after an edit.
@@ -56,17 +56,17 @@ first, nothing is recorded.
 
 ## Undo {#undo}
 
-1. Choose the filled icon in the row again, on a list such as
-   [Pledges](page:pledges_to_enter). If two are filled, choose the mark:
-   Entered by hand or Handled.
+1. Choose the filled button in the row again, such as Accept or Ignore, on a
+   list such as [Pledges](page:pledges_to_enter). If two are filled, choose
+   the mark: Entered (for Entered by hand) or Handled.
 2. Choose **Record**. The item goes back one step.
 
 Undoing never changes ParishSoft: correct it there yourself. Undoing a step
 after the decision, such as a mark, needs a note that says why.
 
 A change being sent to ParishSoft can't be undone while the update runs. A
-greyed icon says why it can't be chosen: point at it, or hear it with a screen
-reader.
+greyed button says why it can't be chosen: point at it, or hear it with a
+screen reader.
 
 ## Read a row {#row}
 

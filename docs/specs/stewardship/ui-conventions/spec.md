@@ -4360,6 +4360,7 @@ Family ID and Member ID are retired ParishKit-wide by
 | timezone | time zone |
 | Family login | Family sign-in |
 | login (setup) | sign-in or session ("a new sign-in", "this setup session"); a database login keeps its name |
+| filled icon | the filled button (also "its own icon", for "its own button"): review decisions are [labelled buttons](../ui/spec.md#labelled-decisions) |
 | Family timeline | Timeline |
 | the response dashboard | the page's own name: the Response dashboard, the System logs, Campaign comparison |
 | member | Member, where it names the record ("Family Members", "any Member's name") |

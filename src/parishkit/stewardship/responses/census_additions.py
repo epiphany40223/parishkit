@@ -293,8 +293,8 @@ def _no_open_change(family, entity_kind, entity_key, field):
     if _open_change(family, entity_kind, entity_key, field):
         raise AddRefusal(
             "add_exists",
-            "This field already has an open change. Use that change's own icons "
-            "instead (Edit corrects the value).",
+            "This field already has an open change. Use that change's own "
+            "buttons instead (Edit corrects the value).",
             field_ids=("value_field",),
         )
 

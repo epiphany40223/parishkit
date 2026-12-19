@@ -774,7 +774,7 @@ def test_additions_are_tied_to_the_familys_changes_of_their_field():
     # The withdrawal is its own paragraph (``warning``), not run on from the
     # body (Administrator, R45 W).
     assert icons["accept"]["body"] == (
-        "Record this decision. Choose its icon again to undo it."
+        "Record this decision. Choose the same button again to undo it."
     )
     assert icons["accept"]["warning"] == icons["edit"]["warning"] == extra
     assert not icons["edit"].get("body")

@@ -26,7 +26,7 @@ Times are in your computer's time zone.
 1. Leave **Stage** on **To review**.
 2. Read what the Family wrote. Choose the start of it in the row to see it
    all.
-3. Choose an icon in the row: **Accept** it if the parish will follow it up,
+3. Choose a button in the row: **Accept** it if the parish will follow it up,
    or **Ignore** it if nothing needs doing.
 
 The note you add becomes the request's Staff notes, which the search and the

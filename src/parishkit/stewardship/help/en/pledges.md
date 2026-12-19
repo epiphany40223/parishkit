@@ -23,7 +23,7 @@ Times are in your computer's time zone.
 ## Decide a pledge {#decide}
 
 1. Leave **Stage** on **To review**.
-2. Choose an icon in the row: **Accept** a pledge that is right, or
+2. Choose a button in the row: **Accept** a pledge that is right, or
    **Ignore** one that should not be entered.
 3. If the Family made a mistake, choose **Edit**. Correct the amount, the
    frequency or the [share methods](help:glossary#share-method).
@@ -34,7 +34,7 @@ The Family's answer stays beside your value.
 
 ## Undo {#undo}
 
-Choose the filled icon in the row again.
+Choose the filled button in the row again.
 
 - Undoing **Accept**, **Edit** or **Ignore** sends the pledge back to
   **To review**.

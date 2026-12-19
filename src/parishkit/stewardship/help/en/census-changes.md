@@ -33,7 +33,7 @@ download are [recorded](help:questions#recorded).
    mailing address. A home address's Baseline is ParishSoft's Home address,
    with no country. It's a mailing address only where one was typed as the
    Home address in ParishSoft.
-3. Choose an icon in the row: **Accept** it, **Edit** it to accept another
+3. Choose a button in the row: **Accept** it, **Edit** it to accept another
    value, or **Ignore** it.
 
 Edit keeps the Family's answer as they gave it, and shows yours beside it as
@@ -179,11 +179,12 @@ Don't type them into ParishSoft. Administrators send them.
 
 ## Undo a mark {#undo}
 
-No mark is final. To undo one, choose the row's filled icon again and say
-why. This works at Entered by hand, Entered incorrectly, Confirmed and Updated
-in ParishSoft. The change goes back to the stage before, with its decision
-kept: To enter by hand or Ready to update, or To review if nobody had decided
-it.
+No mark is final. To undo one, choose the row's filled button again
+(Entered, if two are filled) and say why. This works at Entered by hand,
+Entered incorrectly, Confirmed and Updated in ParishSoft.
+
+The change goes back to the stage before, with its decision kept: To enter by
+hand or Ready to update, or To review if nobody had decided it.
 
 Undoing Updated in ParishSoft changes only this portal's record. Nothing is
 written to ParishSoft.

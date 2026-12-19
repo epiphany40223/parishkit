@@ -231,7 +231,7 @@ KEPT_REASON = "it can no longer be changed here"
 # again undoes it, and a mark or other terminal step after it (spec,
 # "Undoing a terminal stage", #1840; UX conventions, "Decision toggles",
 # #2131): nothing is final.
-DECIDE_BODY = "Record this decision. Choose its icon again to undo it."
+DECIDE_BODY = "Record this decision. Choose the same button again to undo it."
 BODIES = {
     Action.ENTERED_BY_HAND: (
         "Record that you typed this into ParishSoft. Check ParishSoft first; "
@@ -286,7 +286,7 @@ REOPEN = "reopen"
 # the stream's service refuses one (``build``'s ``silent``).
 NO_NOTE = "no_note"
 BULK_BODY = (
-    "Each item is recorded as its own icon would record it. If someone "
+    "Each item is recorded as its own button would record it. If someone "
     "else changed one of them first, nothing is recorded."
 )
 

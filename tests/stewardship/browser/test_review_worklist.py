@@ -244,7 +244,7 @@ def test_bulk_buttons_wait_for_rows_that_all_offer_them(page, component_origin):
     has_text(
         bar.locator("[data-selection-hint]"),
         "Not every ticked row offers that action. Tick changes at the same "
-        "stage, or use each row's own icons.",
+        "stage, or use each row's own buttons.",
     )
     page.get_by_label(f"Select {name(2)}").uncheck()
     available(accept)

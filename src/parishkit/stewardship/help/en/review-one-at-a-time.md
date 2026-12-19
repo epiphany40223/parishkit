@@ -52,7 +52,7 @@ so. Going live deletes them and every decision made on them.
    A long name, or the DUID with very large text, ends in "…". Point at
    it or tab to it to read it whole; on a phone, tap it. A linked name
    opens the Family's page instead, which shows it whole.
-2. Decide it with the icons, or leave it.
+2. Decide it with the buttons in its rows, such as Accept, or leave it.
 3. Choose **Next**, or **Previous** to go back.
 4. Choose **Finish** whenever you like. You return to your
    [start page](help:start-page).
@@ -60,13 +60,13 @@ so. Going live deletes them and every decision made on them.
 Each decision is kept as soon as you make it. Moving to another page or
 finishing never loses one.
 
-## The icons {#icons roles=administrator,staff}
+## The decision buttons {#icons roles=administrator,staff}
 
-They are the same as on each list and on the Family's Timeline.
+They make the same decisions as on each list and on the Family's Timeline.
 [Decide one item](help:review-lists#decide) explains them. To decide many
 items at once, use the lists themselves.
 
-## The icons {#leader-icons roles=ministry_leader}
+## The decision buttons {#leader-icons roles=ministry_leader}
 
 They are the same as on Review in bulk.
 [Decide a request](help:ministry-requests#decide) explains them.

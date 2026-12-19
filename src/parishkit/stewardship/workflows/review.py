@@ -400,7 +400,7 @@ class MinistryDecisions:
                 raise DecisionRefusal(
                     "edit_exists",
                     "This Member already has a request for that Ministry. Use "
-                    "that request's own icons instead.",
+                    "that request's own buttons instead.",
                 )
         write_revision(principal.identity, target, intent, key, system)
         return 1
@@ -531,7 +531,7 @@ class MinistryDecisions:
                 raise DecisionRefusal(
                     "add_exists",
                     "This Member already has a request for that Ministry. Use "
-                    "that request's own icons instead.",
+                    "that request's own buttons instead.",
                 )
             in_place_of = _replaced(response, member, replaced)
             try:

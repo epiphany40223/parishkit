@@ -11678,7 +11678,7 @@ latest response. Add is refused, in plain words in its dialog, for a DUID
 no Family response lists or ParishSoft's data no longer lists as a current
 Member of that Family, a DUID two Families' responses list, a Member who
 already has a current request holding that Ministry, as its own or its
-Edit's (use that request's own icons instead; Back to review can return an
+Edit's (use that request's own buttons instead; Back to review can return an
 edited request to its own Ministry), and a Member and Ministry added on
 that response before and withdrawn. An Edit into a Ministry another current
 request of the Member holds is refused the same way. Ministry leaders never Add: a leader who sees

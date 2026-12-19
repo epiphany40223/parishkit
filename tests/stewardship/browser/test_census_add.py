@@ -293,7 +293,7 @@ def test_the_familys_accept_says_it_withdraws_the_addition(page, component_origi
     # dialog with it.
     body = dialog.locator("[data-confirm-body]")
     warning = dialog.locator("[data-confirm-warning]")
-    has_text(body, "Record this decision. Choose its icon again to undo it.")
+    has_text(body, "Record this decision. Choose the same button again to undo it.")
     has_text(warning, "This also withdraws the parish's added Mobile phone (555-0123).")
     visible(warning)
     assert "notice-error" in warning.get_attribute("class").split()
@@ -305,7 +305,7 @@ def test_the_familys_accept_says_it_withdraws_the_addition(page, component_origi
     hidden(dialog)
     other = page.locator("#census-row-4")
     other.locator('[data-row-action="accept"]').click()
-    has_text(body, "Record this decision. Choose its icon again to undo it.")
+    has_text(body, "Record this decision. Choose the same button again to undo it.")
     hidden(warning)
     dialog.get_by_role("button", name="Cancel").click()
     row.locator("input[data-select-row]").check()
