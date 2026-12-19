@@ -679,10 +679,17 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   | Locks | `/run/parishkit-PRODUCT-install.lock`, `.intent`, `/run/parishkit-PRODUCT-command.lock` |
   | Server-wide update lock (every product) | `/run/parishkit-server.lock` |
   | Logs | `/var/log/parishkit/PRODUCT-install.log`, `/var/log/parishkit/PRODUCT-update.log` |
+  | *(Proposed)* Library: the pinned cosign | `/usr/local/lib/parishkit-PRODUCT/` |
 
-  Sync's existing paths already have this form. Every run that changes
-  a product takes the server-wide lock first, before the product's own
-  locks, so two products' tools never change one server at once (P-14).
+  Sync's tools today have this form for their state, configuration,
+  locks and library, but not for their log (Sync's
+  [install log](../sync/host-tooling/spec.md#durability)), which moves
+  only when the shared tools take over Sync
+  ([Order of work](#order-of-work), slice 11), and they take no
+  server-wide lock until the shared core gains it (slice 3). Every run
+  that changes a product takes the server-wide lock first, before the
+  product's own locks, so two products' tools never change one server
+  at once (P-14).
 - **HT-R-019 One protocol.** The installer and the updater change a
   host under one protocol, the one Sync's
   [Updater](../sync/deployment/spec.md#updater) gives as "the
@@ -2481,7 +2488,10 @@ slices this draft proposes:
 3. The distribution layer and the platform checks, with the updater's
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
-   lock.
+   lock. *(Proposed)* Sync's tools, built from the shared core since
+   slice 2, take that lock from their next build on, as HT-R-018 says
+   of every product's: it is a lock file on `/run` and changes nothing
+   on disk, so it need not wait for slice 11.
 4. The runtime interface and its Docker adapter.
 5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
    manual prerequisites reuse at the terminal and through
@@ -2521,7 +2531,46 @@ slices this draft proposes:
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
     `preflight` (P-11), at any time after slice 6.
-11. Sync on the shared core.
+11. Sync on the shared core. *(Proposed)* Its first step brings Sync's
+    log to [HT-R-018](#host-state-and-locks)'s form; its library
+    directory already has the form and stays, and its tools have taken
+    the server-wide lock since slice 3. Every run of the shared tools
+    for Sync does whichever of the move's steps still apply before it
+    opens its log, and so before it takes any lock (the log is opened
+    first so that a wait for a lock is logged), and says what it did
+    in the log once that is open. The move needs no lock: no step
+    replaces a file, and each is safe to repeat after a crash or to
+    race with another run.
+    - **Move.** If `/var/log/parishkit-sync/install.log` exists and
+      `/var/log/parishkit/sync-install.log` does not, the run checks the
+      old file as Sync's install log is checked when opened (a regular
+      file with one name, no link followed, root's alone) and both
+      directories as that log's directory is (reached through
+      descriptors with no link followed, root's alone; the new one made
+      first if absent, as that one is). It then links the file to the
+      new name between the directories' descriptors (`linkat`, which
+      never replaces a file: a name made there meanwhile fails it),
+      flushes the new directory, unlinks the old name and flushes the
+      old directory. Not a rename: a plain one would replace a new log
+      another run had just made, and Python's standard library has no
+      `renameat2` with `RENAME_NOREPLACE`.
+    - **A move cut short.** A run that finds both names on one file (a
+      run stopped between the link and the unlink) unlinks the old name
+      and flushes its directory. Finding the old name already gone,
+      another run having finished first, is not a failure.
+    - **Kept.** A new log that is another file, a failed check, or a
+      link that fails (one made there meanwhile, say) moves nothing: the
+      run writes the new log as usual and names the old file in it, with
+      why it stayed, in every run until a person moves or removes that
+      file.
+    - **Old directory.** Whenever a run finds `/var/log/parishkit-sync`
+      with nothing in it, it removes it, flushes `/var/log` and logs
+      that the move is done, so the next run finishes one stopped after
+      the unlink. One with anything else left in it is kept and named,
+      as a kept old file is.
+
+    Nothing changes on any host before this slice: until then Sync's
+    tools keep their paths.
 
 **The updater ships first.** Slice 6's release is the first that
 carries the updater; until it, the existing scripted upgrade (and the
@@ -2670,6 +2719,9 @@ on #3216 (with #3230 for 2026-12-15):
   its zipapp replaced on disk, a module it had not yet loaded would be
   read from the new file (Python's zipimport reads the archive by its
   path), mixing two releases' code in one process.
+- **Moving Sync's log to HT-R-018's form now** *(proposed rejection)*:
+  Sync's work is paused, and the move would change installed hosts for
+  no gain until the shared tools manage Sync (slice 11).
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):
