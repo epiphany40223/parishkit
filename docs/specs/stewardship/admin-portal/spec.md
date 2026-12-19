@@ -1490,7 +1490,10 @@ and links the next steps for the campaign's state, as
 [help](../ui-conventions/spec.md#page-help), loading/empty/error states, and responsive layouts.
 
 In Testing mode, every Admin page has a prominent persistent banner naming the
-test recipient and linking to mode configuration. Staff/leader pages show a
+test recipient (on a phone, where the banner, like the
+[background indicators](#background-indicators), takes
+[short words](../ui/spec.md#shells), the mode configuration it links names
+the recipient) and linking to mode configuration. Staff/leader pages show a
 smaller non-dismissible Testing indicator so report interpretation is clear.
 
 In Production mode, while the web process has debug logging in effect
