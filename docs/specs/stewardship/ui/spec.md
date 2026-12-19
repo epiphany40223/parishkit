@@ -556,6 +556,31 @@ audiences under [help](#help).
   [#2663](https://github.com/epiphany40223/parishkit/issues/2663)).
   A page's heading and its Help control share one line, with the page's
   data line beneath.
+  - **On a phone** (below the family notice's 40rem;
+    [#3426](https://github.com/epiphany40223/parishkit/issues/3426), from
+    the #3078 review's A-12) the notices take short words, so the page's
+    heading starts on the first screen: the
+    [background indicators](../admin-portal/spec.md#background-indicators)
+    read "Work 1 · On the form now 0" on one line, with a dash for a count
+    whose read failed ("Work –"); the delivery warning's link for the
+    operating mode reads "Review needed: 2", and each of its links takes
+    its own line; and the Testing banner reads "Testing mode · Operating
+    mode", its link inline after the title, on one line where it fits.
+    The Testing recipient is on Operating mode's section of Parish
+    settings. The banner is never hidden: it always stands above the
+    page's heading, on the first screen.
+  - The full words stay in the page, visually hidden, so every link, the
+    banner and the live warning keep the names and words a screen reader
+    gets on a desktop. A link's short words are a run of its name's words,
+    so a voice control user can say what they see (WCAG 2.5.3, under
+    [UI-A-001](../../ui-conventions/spec.md#accessibility)), and the
+    banner's inline link is a 24 px target
+    ([UI-A-004](../../ui-conventions/spec.md#accessibility)). Each count's
+    number is the one element both forms
+    show, so the page's own updates keep them in step, and a failed read
+    still moves nothing
+    ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). From
+    40rem up, 768 px included, the notices are as before.
 - **Family:** a header with the parish's identity, the step bar, and a
   sticky bar with Back and the filled primary button. It has no sidebar and
   no account.
