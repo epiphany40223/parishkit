@@ -354,9 +354,9 @@ Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
 but the last first checks only the current page and keeps the Family there with
 inline errors and focus on the first unanswered question, scrolled into view
-above the sticky navigation. Each
-problem is reported once: a question with its own visible error line (the red
-outline and message under it) gets no second notice. Only a problem with no
+with its message above the sticky navigation. Each problem is reported once: a
+question with its own visible error line (the red outline and message under it)
+gets no second notice. Only a problem with no
 error line of its own, such as a page not yet gone through, gets a note
 beside the navigation buttons, which also describes the focused control for
 assistive technology.
@@ -759,8 +759,13 @@ answer ("Household: Lives in this household",
 [#3051](https://github.com/epiphany40223/parishkit/issues/3051)), then birth
 date, marital status, language, email and mobile phone, and every other
 field the form marks (Updated, awaiting parish review, or Added by the
-parish), each with its mark. The card asks "Are these details right?",
-answered **All correct** or **Change details**. Change details shows the
+parish), each with its mark. Each value stands beside its name, or under it
+where the card is narrow for the text's size, as on a 320 px phone or with
+larger text ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
+The card asks "Are these details right?",
+answered **All correct** or **Change details**. An answer's words go under
+its radio button where the card is too narrow for them beside it, as with
+larger text on a phone. Change details shows the
 household question and the Name, About and Contact panels directly after
 the card; All correct hides them again, keeps any edit made meanwhile, and
 the card then lists the edited fields as Updated. A field that shows an error
@@ -1390,7 +1395,11 @@ information. Each is a panel with, in this order:
 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
-   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)).
+   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). Where
+   the name's longest word does not fit beside it, as with larger text on a
+   phone, Edit goes under the name, still at the row's end, so a word breaks
+   only where it is wider than the card
+   ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 2. **Any notice** that belongs to it, never inside the box or the details.
 3. **The box,** headed "Your changes" for the household and people, and
    "Your answer" for Mass, the pledge and the note, which have no parish

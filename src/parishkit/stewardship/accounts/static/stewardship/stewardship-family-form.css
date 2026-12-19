@@ -42,7 +42,9 @@
 /* Keyboard focus is never hidden under the sticky row (WCAG 2.4.11). Only
    the form loads this sheet, so the page's scroller takes the padding on
    every screen, with or without the row: no :has(), which Firefox before
-   121 lacks. */
+   121 lacks. This fits a one-line row and an error line; with larger text
+   the row can take two (below), which only its own size query knows, so
+   family-session-v1.js measures the bar and sets more (#3097). */
 :root { scroll-padding-bottom: 6rem; }
 
 /* ---- Context line, step bar and subject -------------------------------- */
@@ -173,23 +175,30 @@
 .household-confirm > * { grid-area: 1 / 1; min-width: 0; }
 .household-confirm-size { visibility: hidden; }
 .household-confirm p { margin: 0; }
-.fam-form .flow .household-confirm .btn { margin: var(--s2) 0 0; white-space: normal; text-align: center; }
+.fam-form .flow .household-confirm .btn { margin: var(--s2) 0 0; }
 .household-confirm + .tip-line { margin-top: var(--s3); }
 /* The form's disclosure: More name fields, at the end of the Name panel, and
    a person's details on Review (#3088). What it opens comes after it, so
    opening it moves nothing above. */
 .more-names, .review-details { margin: var(--s4) 0 0; border-top: 1px solid var(--border); }
-:is(.more-names, .review-details) > summary { display: flex; align-items: flex-start; gap: var(--s2); min-height: var(--control-h); padding-block: var(--s1); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
+:is(.more-names, .review-details) > summary { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--s2); min-height: var(--control-h); padding-block: var(--s1); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
 :is(.more-names, .review-details) > summary::-webkit-details-marker { display: none; }
 :is(.more-names, .review-details) > summary .icon { flex: none; margin-top: .3rem; transition: transform .15s; }
 :is(.more-names, .review-details)[open] > summary .icon { transform: rotate(90deg); }
 .more-names-hint { display: block; font-size: var(--text-sm); font-weight: 400; color: var(--text-muted); }
 .more-names-body > :first-child { margin-top: var(--s2); }
+/* Words that share a row with a button or a chevron (Review's headings, and
+   the disclosure's) ask for the width of their longest word and take all
+   that is left. Where that word does not fit beside the other, as with
+   larger text on a phone, the row wraps and the words have its whole width,
+   so a word breaks only where it is wider than the card (#3097). It needs
+   break-word: the page's own "anywhere" makes the longest word one letter. */
+.review-header > h2, :is(.more-names, .review-details) > summary > span { flex: 1 1 auto; width: min-content; min-width: 0; overflow-wrap: break-word; }
 @media (prefers-reduced-motion: reduce) { :is(.more-names, .review-details) > summary .icon { transition: none; } }
 
 /* The summary cards (#2668; the Ministry card, #2998, is the same one): the
-   facts as a term beside its value at every width (a 320 px phone
-   included), then the card's question with its two answers as boxes
+   facts as a term beside its value, or over it where the card is too narrow
+   for both, then the card's question with its two answers as boxes
    holding their own radio button. The chosen box takes the accent tint by
    a class the script sets (no :has(), which older browsers the form admits
    lack) and an inside edge, so nothing changes size. Its status line keeps
@@ -198,14 +207,25 @@
    keeps only its own space, and its rows are compact: a phone shows the
    answers on the first screen even under that text (#292). The Ministry
    card follows a panel or the parish's Ministry text, whose bottom margin
-   keeps them apart. */
+   keeps them apart.
+
+   The card's own width in rem decides where a term stands, so larger text
+   stacks them as a 320 px phone does (#3097): under 17rem "(17rem - 100%) *
+   999" is huge, so the term takes the whole line and its value the next;
+   from 17rem (a 360 px phone's card) it is negative, so the term keeps its
+   column (6.5rem and the gap) and the value the rest, less a pixel so that
+   rounding wraps nothing. Never a size container: in tests in Chromium, a
+   card that was one showed nothing once the Family changed an answer. */
 .fam-form .panel.member-card { margin-top: 0; }
-.fam-form .member-card dl { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: .125rem var(--s2); margin: 0; }
+.fam-form .member-card dl { display: flex; flex-wrap: wrap; gap: 0; margin: 0; }
 .fam-form .member-card :is(dt, dd) { line-height: 1.4; }
-.fam-form .member-card dd { margin: 0; }
-@media (max-width: 21.99rem) { .fam-form .member-card dl { grid-template-columns: 6rem minmax(0, 1fr); } }
+.fam-form .member-card dt { flex: none; width: min(100%, max(7rem, (17rem - 100%) * 999)); padding-inline-end: var(--s2); }
+.fam-form .member-card dd { flex: 1 1 calc(100% - 7rem - 1px); margin: 0 0 min(var(--s1), max(.125rem, (17rem - 100%) * 999)); }
+.fam-form .member-card dd:last-child { margin: 0; }
 .member-card dd > .badge { margin-inline-start: var(--s2); vertical-align: top; }
 .member-card .nowrap { white-space: nowrap; }
+/* A mark wider than its column (larger text) wraps its words. */
+.fam-form .badge { white-space: normal; }
 .member-card .card-mark { display: block; font-size: var(--text-sm); }
 /* A field's error, listed under its fact when All correct hides the panels. */
 .member-card .card-error { margin-top: .125rem; }
@@ -216,6 +236,11 @@
 .card-options { display: flex; flex-wrap: wrap; clear: both; gap: var(--s2); }
 .fam-form .card-option { flex: 1 1 auto; gap: var(--s2); align-items: center; min-height: 3rem; margin: 0; padding: var(--s1) var(--s3); white-space: nowrap; border: 1px solid var(--border-control); border-radius: var(--radius); background: var(--surface); font-weight: 600; cursor: pointer; }
 .fam-form .card-option input { margin: 0; }
+/* Larger text in a narrow card: an answer that does not fit beside its radio
+   button goes under it and wraps there, with nearly the box's whole width,
+   so its longest word stays whole (#3097). 5% is less than the usual space
+   only in a card narrower than 15rem. */
+.fam-form .member-card .card-option { flex-wrap: wrap; padding-inline: min(var(--s3), 5%); white-space: normal; }
 .card-option:hover { background: var(--surface-hover); }
 .card-option.is-chosen { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent); }
 /* Neither answer chosen at Next (#3319): both boxes take the error's border,
@@ -231,7 +256,9 @@
 .card-status-size { visibility: hidden; }
 .card-status .icon { flex: none; width: 1.25rem; height: 1.25rem; color: var(--success); }
 .fam-form legend { font-size: var(--text-md); }
-.fam-form .flow .btn { margin-block: var(--s2); }
+/* A button wider than the page (Cancel and sign out with text twice the
+   size, #3097) wraps its words. */
+.fam-form .flow .btn { max-width: 100%; margin-block: var(--s2); white-space: normal; }
 /* A status line is a whole number of pixels tall (24 px a line), so the
    fields below it never sit on half pixels that engines round apart. */
 .fam-form p.muted { margin: 0; font-size: var(--text-sm); line-height: 1.5rem; }
@@ -373,9 +400,10 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 @media (forced-colors: active) { .fam-form fieldset.share-group { border-color: Canvas; border-top-color: CanvasText; } }
 
 /* Review: each section's heading row holds its name and, at the end, its
-   Edit button; a long name wraps beside the button. */
-.review-header { display: flex; align-items: center; gap: var(--s3); margin: calc(-1 * var(--s2)) 0 var(--s3); }
-.review-header > h2 { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--text-lg); overflow-wrap: anywhere; }
+   Edit button; a long name wraps beside the button. Where its longest word
+   does not fit there (above), Edit goes under the name, still at the end. */
+.review-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--s3); margin: calc(-1 * var(--s2)) 0 var(--s3); }
+.review-header > h2 { margin: 0; font-size: var(--text-lg); }
 .fam-form .review-header .btn { flex: none; gap: var(--s2); margin: 0 calc(-1 * var(--s3)) 0 0; padding-inline: var(--s3); }
 .fam-form .review-details > h3 { margin: var(--s4) 0 var(--s2); font-size: var(--text-md); }
 /* Every section keeps one column of terms, so they all line up; a longer
@@ -397,7 +425,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 /* The unchanged details' row, close under what it belongs to. */
 .fam-form .review-details { margin-top: var(--s2); border-top: 0; }
 .fam-form .review-panel > .review-details:not([open]) { margin-bottom: calc(-1 * var(--s2)); }
-.fam-form .review-details > summary { align-items: center; }
+.fam-form .review-details > summary { align-content: center; align-items: center; }
 .fam-form .review-details > summary .icon { margin: 0; }
 .review-details:not([open]) .review-hide, .review-details[open] .review-show { display: none; }
 .fam-form .review-details > h3:nth-child(2) { margin-top: var(--s2); }
@@ -447,15 +475,35 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 .family-nav.family-nav-review { grid-template-columns: auto 0 minmax(0, 1fr); }
 .family-nav-review > [data-nav-slot="next"] { white-space: normal; text-align: center; }
 /* A phone keeps one line: each long label shows its short form ("Back ·
-   Sign out · Next", "Back · Submit"); the full label stays its name. */
+   Sign out · Next", "Back · Submit"); the full label stays its name. The bar
+   (.family-dock) is measured in its own text size, so a wide window with
+   large text does the same (#3097). 36.7em is just under 624 px: about a
+   window of 640 px less a scrollbar; a wider one shows the full labels. */
 .family-nav-phone { display: none; }
-@media (max-width: 40rem) {
+@container family-dock (max-width: 36.7em) {
   .family-nav-phone { display: inline; }
   .family-nav { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--s2); }
   .family-nav > [data-nav-slot="next"] { min-width: 0; }
   .family-nav > .btn { padding-inline: var(--s3); white-space: nowrap; }
   .family-nav-long { display: none; }
   .family-nav-error { padding: var(--s2) var(--s3); font-size: var(--text-sm); }
+}
+/* With larger text on a phone the three first lose their chevrons, which
+   only decorate: in a wide font (DejaVu Sans) Back would touch Sign out from
+   18.3em down. A 320 px phone at the usual size is 18.8em wide and keeps
+   them. Without them the three fit down to 15.5em. */
+@container family-dock (max-width: 18.7em) { .family-nav .icon { display: none; } }
+/* Narrower still, the row reflows as the review wizard's does (#3433): Back
+   and Next keep the first line, and Sign out takes a centred line below. Both
+   lines are as tall on every step, so nothing moves from one to the next.
+   Where Back and Submit do not fit one line either, Submit takes the second,
+   which Review leaves empty. .family-dock outranks the rules above. */
+@container family-dock (max-width: 15.9em) {
+  .family-dock .family-nav { grid-template: "note note" auto "back next" 1fr "action action" 1fr / auto minmax(0, 1fr); row-gap: var(--s1); }
+  .family-nav > .btn { padding-inline: var(--s2); }
+}
+@container family-dock (max-width: 10.5em) {
+  .family-dock .family-nav-review { grid-template-areas: "note note" "back back" "next next"; }
 }
 
 /* ---- The bar: the session warning above the button row ---------------- */
@@ -467,7 +515,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
    buttons stay put. Stay signed in sits at the notice's foot (under the
    words on a phone, beside them from 40rem), so the working and error lines
    above it never move it. */
-.family-dock { position: sticky; bottom: 0; z-index: 10; }
+.family-dock { position: sticky; bottom: 0; z-index: 10; container: family-dock / inline-size; }
 .family-warning {
   padding: var(--s2) max(var(--s4), 50% - 21rem + var(--s4));
   border-top: 1px solid var(--border);

@@ -2622,7 +2622,7 @@
   }
   function navButton(short, rest, parent, attributes, chevron = "") {
     // A bar button whose label shortens on a phone (#1933): short, then rest
-    // in a span stewardship-family-form.css hides below 40rem, so the row
+    // in a span stewardship-family-form.css hides in a narrow bar, so the row
     // stays one line. The full label is its name, which holds the visible
     // words (WCAG label in name). Back's chevron points left, Next's right
     // (#2648), decorative.
@@ -2723,12 +2723,15 @@
     return button && !button.hidden ? button : control;
   }
   function focusStop(target) {
-    // Focus what Next or Review stopped on. A card's question (#3319) is
-    // also brought wholly above the sticky button row: its answer may be in
-    // view already, so focus alone scrolls nothing, while the row covers the
-    // message below it.
-    target?.focus();
-    target?.closest(".card-choice")?.scrollIntoView({block: "nearest"});
+    // Focus what Next or Review stopped on, and bring its message, a card's
+    // whole question (#3319) or a field's error line (#3097), above the sticky
+    // button row: the answer may be in view already, so focus alone scrolls
+    // nothing, while the row covers the message below it. Where a small
+    // window holds only one of the two, the answer is what shows.
+    if (!target) return;
+    target.focus();
+    (target.closest(".card-choice") || errorLineOf(target))?.scrollIntoView({block: "nearest"});
+    target.scrollIntoView({block: "nearest"});
   }
   function pageValid(page) {
     // Validate only this page before moving forward; the final Review step
