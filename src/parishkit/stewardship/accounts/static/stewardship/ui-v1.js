@@ -10536,6 +10536,24 @@
   // page, on a phone in Chromium down to the bottom row's sticky spot, so
   // both rows would leave the screen spots they keep on every page.
   document.querySelector("[data-review-focus]")?.focus({preventScroll: true});
+  // The page's bottom scroll padding is the pinned bottom row's height, so
+  // focus never hides under it (stewardship-review.css). With larger text
+  // on a phone the row wraps onto two or three lines (#3433), which only
+  // its own size query knows, so its height is measured here, at once (a
+  // key may be pressed before the observer's first report) and whenever it
+  // changes, and the root's scroll padding is set from it inline (over the
+  // sheet's one-line fallback; a page sheet may not define its own tokens).
+  // A scroll padding moves nothing, so the observer never loops.
+  const bottomRow = document.querySelector('[data-review-nav="bottom"]');
+  if (bottomRow) {
+    const pad = (height) => {
+      document.documentElement.style.scrollPaddingBottom = `calc(${Math.ceil(height)}px + var(--s2))`;
+    };
+    pad(bottomRow.getBoundingClientRect().height);
+    new ResizeObserver(([entry]) => {
+      pad(entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight);
+    }).observe(bottomRow);
+  }
 })();
 
 // A review work table's Show all (components/clamped-value.html, #2124):

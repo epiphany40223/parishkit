@@ -26,6 +26,7 @@ from .review_wizard_components import (
 from .review_work_components import HOME_PATH, PATH
 from .test_charts import assert_clean, watch
 from .test_family_response import expect
+from .test_review_wizard_names import larger_text
 from .test_table_sorting import MARK, MARKED
 from .waits import eventually, focused, has_attribute, has_text, hidden, visible
 
@@ -626,22 +627,78 @@ def test_a_move_puts_focus_on_the_control_used(
     assert page.evaluate(SLOTS) == unfocused
 
 
-def test_phone_rows_never_overlap_with_larger_text(page, component_origin):
-    """With text a quarter larger on a 320 px phone, Previous, Finish and
-    Next stay side by side: the side columns never shrink below their
-    labels, so the buttons never overlap."""
-    page.set_viewport_size({"width": 320, "height": 700})
-    page.goto(component_origin + PAGE_PATHS[1])
-    page.evaluate("document.documentElement.style.fontSize = '125%'")
-    for row in ("top", "bottom"):
-        boxes = [
-            page.locator(
-                f'[data-review-nav="{row}"] [data-review-move="{move}"]'
-            ).bounding_box()
-            for move in ("previous", "finish", "next")
-        ]
-        for left, right in zip(boxes, boxes[1:], strict=False):
-            assert left["x"] + left["width"] <= right["x"], (row, boxes)
+# Each navigation button's row, move and box, and its row's actions' box.
+NAV_BUTTONS = """() => [...document.querySelectorAll(
+    '[data-review-nav] [data-review-move]')].map((button) => {
+  const row = button.closest('[data-review-nav]');
+  const {left, right, top, bottom} = button.getBoundingClientRect();
+  const bar = row.querySelector('.review-wizard-actions').getBoundingClientRect();
+  return {row: row.dataset.reviewNav, move: button.dataset.reviewMove,
+    left, right, top, bottom, barLeft: bar.left, barRight: bar.right};
+})"""
+
+
+def overlap(one, other):
+    """Whether the boxes ``one`` and ``other`` share any area."""
+    across = min(one["right"], other["right"]) - max(one["left"], other["left"])
+    down = min(one["bottom"], other["bottom"]) - max(one["top"], other["top"])
+    return across > 0.5 and down > 0.5
+
+
+def assert_row_fits(where, boxes, screen):
+    """The navigation row's buttons ``boxes`` (NAV_BUTTONS's) never overlap;
+    each lies inside its row and the ``screen``'s width and is a 44 px tap
+    target; Previous starts at the row's left, Next ends at its right and
+    Finish is centred, on whichever lines the row draws them."""
+    assert [box["move"] for box in boxes].count("finish") == 1, (where, boxes)
+    for i, box in enumerate(boxes):
+        what = (where, box)
+        assert box["left"] >= max(0, box["barLeft"]) - 0.5, what
+        assert box["right"] <= min(screen, box["barRight"]) + 0.5, what
+        assert box["right"] - box["left"] >= 44, what
+        assert box["bottom"] - box["top"] >= 44, what
+        assert not any(overlap(box, other) for other in boxes[i + 1 :]), what
+        if box["move"] == "previous":
+            assert abs(box["left"] - box["barLeft"]) <= 1, what
+        elif box["move"] == "next":
+            assert abs(box["right"] - box["barRight"]) <= 1, what
+        else:
+            gap = (box["left"] - box["barLeft"]) - (box["barRight"] - box["right"])
+            assert abs(gap) <= 2, what
+
+
+@pytest.mark.parametrize("scale", ["125%", "150%", "200%"])
+@pytest.mark.parametrize("width", [320, 390])
+def test_larger_text_wraps_the_rows_onto_a_phone(page, component_origin, width, scale):
+    """With larger text on a 320 or 390 px phone, both navigation rows
+    reflow rather than run past the screen's edge (WCAG 1.4.4, 1.4.10;
+    #3433): the page never scrolls sideways, and in each row Previous,
+    Finish and Next never overlap, each lies wholly inside the row and the
+    screen, is a 44 px tap target and takes a tap (nothing covers it once
+    scrolled to), on every run page."""
+    larger_text(page, scale)
+    page.set_viewport_size({"width": width, "height": 700})
+    for path in PAGE_PATHS:
+        page.goto(component_origin + path)
+        where = f"{path} at {width} px, {scale} text"
+        # The New Member page's Accept and Ignore, in its section, are
+        # wider than a phone at twice the text (#3435), so there the rows
+        # alone are held.
+        if not (path == PAGE_PATHS[2] and scale == "200%"):
+            assert page.evaluate(
+                "document.documentElement.scrollWidth <= innerWidth"
+            ), f"the page scrolls sideways: {where}"
+        screen = page.evaluate("document.documentElement.clientWidth")
+        buttons = page.evaluate(NAV_BUTTONS)
+        for row in ("top", "bottom"):
+            assert_row_fits(
+                (where, row), [box for box in buttons if box["row"] == row], screen
+            )
+            moves = page.locator(f'[data-review-nav="{row}"] [data-review-move]')
+            for i in range(moves.count()):
+                # Playwright's own checks: visible, stable, enabled and the
+                # one element a tap at its centre reaches.
+                moves.nth(i).click(trial=True, timeout=5000)
 
 
 PLEDGES = "**/admin/reports/financial/pledges/"
@@ -755,7 +812,16 @@ FOCUSED = """() => {
 }"""
 
 
-@pytest.mark.parametrize("size", [(320, 600), (390, 700), (1366, 600)])
+@pytest.mark.parametrize(
+    "size",
+    [
+        (320, 600, "100%"),
+        (390, 700, "100%"),
+        (1366, 600, "100%"),
+        (320, 600, "200%"),
+        (390, 700, "150%"),
+    ],
+)
 @pytest.mark.parametrize("path", PAGE_PATHS)
 def test_tab_never_leaves_focus_under_the_bottom_row(
     page, component_origin, path, size
@@ -764,10 +830,14 @@ def test_tab_never_leaves_focus_under_the_bottom_row(
     stops every control it focuses clear of the bottom row pinned over the
     screen's foot, and of the phone's sticky top bar: keyboard focus is
     never hidden under the page's own controls (WCAG 2.2 2.4.11, UI-A-001;
-    #2354). A focusable scroll region (a wide table's) need only show
-    enough to see it has focus: Firefox leaves one that is partly on
-    screen where it is, and one taller than the room cannot be whole."""
-    width, height = size
+    #2354). So too with larger text on a phone, where the rows wrap onto
+    two or three lines (#3433) and the page's bottom scroll padding
+    follows the pinned row's height. A focusable scroll region (a wide
+    table's) need only show enough to see it has focus: Firefox leaves one
+    that is partly on screen where it is, and one taller than the room
+    cannot be whole."""
+    width, height, scale = size
+    larger_text(page, scale)
     page.set_viewport_size({"width": width, "height": height})
     page.goto(component_origin + path)
     page.locator('[data-review-nav="top"] button').last.focus()
@@ -778,7 +848,7 @@ def test_tab_never_leaves_focus_under_the_bottom_row(
         if focused["bottomRow"]:
             break
         decisions += focused["decision"]
-        where = f"{focused['name']!r} at {width}x{height}"
+        where = f"{focused['name']!r} at {width}x{height}, {scale} text"
         if not focused["control"]:
             shown = min(focused["bottom"], focused["rowTop"]) - max(
                 focused["top"], focused["barBottom"]

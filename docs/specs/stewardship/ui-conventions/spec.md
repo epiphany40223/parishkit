@@ -674,14 +674,24 @@ never on the step's labels, so every step of the flow looks the same.
 - **The review wizard.** Previous, Finish and Next, short labels in the
   same three slots, both above and below the page's content
   ([wizard navigation](../review-pipeline/spec.md#wizard-navigation)).
-  The row stays one line at every width, unlike the Admin wizards' (a
-  Finish on a line of its own would make the last page's row, whose Next
-  slot is empty and Finish stays in the middle, a line shorter). On a phone the buttons keep
-  their full labels and tap height with a smaller inline padding and gap,
-  so all three fit at 320 px with the side slots sharing the free space
-  equally; a side slot still never gets narrower than its label, so with
-  much larger text the row may sit off center but its buttons never
-  overlap (#2123).
+  At the usual text size the row is one line at every width, 320 px
+  included: on a phone the buttons keep their full labels and tap height
+  with a smaller inline padding and gap, the side slots sharing the free
+  space equally (#2123). With larger text on a phone or in a narrow
+  window the three no longer fit one line, so the row reflows rather than
+  run past the screen's edge (WCAG 1.4.4, 1.4.10;
+  [#3433](https://github.com/epiphany40223/parishkit/issues/3433)), in
+  steps measured in the row's own text size (`em`), so they follow the
+  text size as well as the width: where Finish could no longer stay
+  centered, Previous and Next keep the first line, at its ends, and
+  Finish takes a centered line below them; where even Previous and Next
+  no longer fit one line, each button takes a full-width line, in
+  reading order. Every line is as tall as Finish's, and a line whose slot
+  is empty keeps its height, so, as with the Admin wizards', the step
+  depends only on the width and text size and every page's row has the
+  same layout and height. Once wrapped, the pinned bottom row leaves out
+  its copy of the progress line and bar, which the top row still shows,
+  so that it covers less of a small screen.
 
 **Why.** The Family form's Next sat at the left on its first step and at the
 right from the second on, and its Cancel and sign out sat below the flow
