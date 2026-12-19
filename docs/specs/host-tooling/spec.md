@@ -1719,12 +1719,14 @@ from the timer or by hand with `update --now`
 from P-24's single upgrade path, and is applied under the common
 engine):* the shared engine runs every Stewardship update, and the
 existing host half (`tools/stewardship-upgrade-host.sh`), shipped inside
-the signed image, is the first implementation of its change, not a
-second path. In the first phase it fills one coarse hook, `change`, run
-as one supervised child with its own limit, from the timer and for
-`update --now` alike. It covers the stages `quiesce`, `backup`,
-`change`, `start`, `health` and `resume`, which the module declares as
-covered by its coarse `change` (HT-R-035), so the contract test
+the signed image ([checked there before it is
+signed](../stewardship/operations/spec.md#compose-files-and-images)), is
+the first implementation of its change, not a second path. In the first
+phase it fills one coarse hook, `change`, run as one supervised child
+with its own limit, from the timer and for `update --now` alike. It
+covers the stages `quiesce`, `backup`, `change`, `start`, `health` and
+`resume`, which the module declares as covered by its coarse `change`
+(HT-R-035), so the contract test
 (HT-R-039) accepts the required `backup` and `health` left out; and it
 makes the comparison after the migrations and grants, under
 [HT-R-043](#checks-before-and-after-a-change)'s contract. The core runs

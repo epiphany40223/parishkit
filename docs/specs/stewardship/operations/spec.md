@@ -58,10 +58,13 @@ after that commit's full validation, pushes
 `ghcr.io/<repository>/stewardship:<version>` plus the immutable commit tag, and
 records the pushed digest in the GitHub Release, since the deployment names
 the image by digest. Before the digest is recorded, the workflow pulls the
-pushed digest back and runs it offline (its version, `collect-static` and the
-bundled `pg_dump`), makes and proves its schema fingerprint
-([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint), #3496), then
-signs it and attests its build provenance and SBOM,
+pushed digest back, runs it offline (its version, `collect-static` and the
+bundled `pg_dump`) and compares its host files with the tagged checkout's,
+since a host will run them as root: exactly those three, with the same bytes
+and the owner and modes above, read without running anything in the image
+(#3473). It then makes and proves the digest's schema fingerprint
+([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint), #3496), signs
+the digest and attests its build provenance and SBOM,
 and writes, attests and verifies the release record, as the host-tooling
 spec's [release assets](../../host-tooling/spec.md#release-assets)
 (HT-R-007) require (#3216); a failure of any of them publishes no release

@@ -1,11 +1,10 @@
 """Credential-free Compose contracts; daemon-dependent checks are opt-in."""
 
-import hashlib
 import json
 import os
 import re
+import runpy
 import shutil
-import stat
 import subprocess
 import sys
 import time
@@ -62,6 +61,8 @@ HOST_FILES = {
     "tools/stewardship-prune-images.sh": 0o555,
     "tools/stewardship-ops/predeploy.sql": 0o444,
 }
+# The release's check of those files, which the built-image check runs too.
+HOST_FILE_CHECK = ROOT / "tools/ci/release_host_files.py"
 # Those tests take seconds; this bounds a hung container, not their pace.
 IMAGE_TESTS_TIMEOUT = 300
 
@@ -618,7 +619,7 @@ def test_the_image_takes_exactly_the_upgrades_host_files():
         for copy in copies
         for name in copy[1:-1]
     }
-    assert modes == HOST_FILES
+    assert modes == HOST_FILES == runpy.run_path(str(HOST_FILE_CHECK))["HOST_FILES"]
     first = application.index("\nCOPY --chmod=0555 tools/")
     assert application.index("--no-build-isolation -e .") < first
     after = re.findall(r"^[A-Z]+(?= )", application[first:], re.MULTILINE)
@@ -935,38 +936,24 @@ def test_built_image_ships_stewardship_source_without_sync():
     assert not missing, f"{REBUILD}; missing: {missing}"
 
 
-# Prints everything under the image's host-file directory: owner, group, type
-# and mode, and each regular file's digest. It runs as the image's own user,
-# so a file only root could read would fail here.
-IMAGE_HOST_FILES = """\
-import hashlib, json, pathlib, stat
-root = pathlib.Path("/usr/local/share/parishkit-stewardship")
-found = {}
-for path in [root, *root.rglob("*")]:
-    info = path.lstat()
-    regular = stat.S_ISREG(info.st_mode)
-    digest = hashlib.sha256(path.read_bytes()).hexdigest() if regular else None
-    found[str(path.relative_to(root))] = [
-        info.st_uid, info.st_gid, info.st_mode, digest]
-print(json.dumps(found))
-"""
-
-
 @pytest.mark.skipif(
     os.environ.get("PARISHKIT_RUN_COMPOSE_TESTS") != "1",
     reason="explicit opt-in required for built-image checks",
 )
 def test_built_image_ships_the_host_files():
-    """The image holds exactly the upgrade's host files (#3473), byte for byte
-    the checkout's, root's and writable by nobody, in directories only root
-    can write to."""
-    directory = [0, 0, stat.S_IFDIR | 0o755, None]
-    expected = {".": directory, "host": directory}
-    for name, mode in HOST_FILES.items():
-        digest = hashlib.sha256((ROOT / name).read_bytes()).hexdigest()
-        expected[f"host/{Path(name).name}"] = [0, 0, stat.S_IFREG | mode, digest]
-    shipped = json.loads(run_in_image(IMAGE_HOST_FILES))
-    assert shipped == expected, f"{REBUILD} if a host file changed"
+    """The image holds exactly the upgrade's host files (#3473), by the very
+    check release.yml makes of the pushed image, so what would stop a release
+    (a file, or the check itself on a hosted runner) stops a pull request."""
+    result = subprocess.run(
+        [sys.executable, HOST_FILE_CHECK, APPLICATION_IMAGE],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == 0, (
+        f"{REBUILD} if a host file changed: {result.stdout}{result.stderr}"
+    )
 
 
 @pytest.mark.skipif(

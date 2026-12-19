@@ -81,6 +81,13 @@ needs no secret, database or network service. The runner already holds the
 image it built, so pulling the digest only confirms that GHCR serves it; the
 bytes run are the pushed bytes either way.
 
+`tools/ci/release_host_files.py` then checks the host files in the pushed
+image, as the
+[operations spec](../specs/stewardship/operations/spec.md#compose-files-and-images)
+requires; `compose-core` runs the same script on the image it builds. Its
+error says which it is: a file that differs, or a `docker` command that
+failed, for which re-running the failed jobs is fine.
+
 Since #3216 the image job also asks the pushed image which PostgreSQL,
 Valkey and Caddy images it pins, then stops: it holds `packages: write` and
 nothing that can sign. A `describe-image` job, which can only read the

@@ -2,12 +2,14 @@
 
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -135,6 +137,7 @@ def test_pushed_digest_is_smoke_tested_and_attested_before_it_is_evidence():
     order = [
         names.index("Push the image and record its digest"),
         names.index("Smoke-test the pushed image"),
+        names.index("Compare the image's host files with the checkout's"),
         names.index("Ask the image which service images it pins"),
     ]
     assert order == sorted(order)
@@ -216,6 +219,179 @@ def test_release_publication_carries_the_digest_the_runtime_admits():
     # The reference the workflow prints is the one the production renderer admits.
     example = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
     assert _image(example, DeploymentProfile.PRODUCTION) == example
+
+
+# The host files of the pushed image (#3473). Stands in for docker: logs each
+# call, serves ARCHIVE as docker cp does, and fails the command FAIL names.
+PUSHED = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
+FAKE_DOCKER = """\
+#!/bin/sh
+echo "$*" >>"$CALLS"
+if [ "$1" = "${FAIL-}" ]; then echo "daemon: no $1" >&2; exit 125; fi
+case "$1" in create) echo c0ffee ;; cp) cat "$ARCHIVE" ;; esac
+"""
+TOP = "parishkit-stewardship"
+HOST_HALF = f"{TOP}/host/stewardship-upgrade-host.sh"
+PRUNE = f"{TOP}/host/stewardship-prune-images.sh"
+QUERY = f"{TOP}/host/predeploy.sql"
+READ_AND_REMOVED = [
+    f"create {PUSHED}",
+    f"cp c0ffee:/usr/local/share/{TOP} -",
+    "rm c0ffee",
+]
+
+
+def image_files():
+    """What docker cp gives for the image as the Dockerfile builds it: each
+    path's type, mode, owner, group and content."""
+    tools = ROOT / "tools"
+    return {
+        TOP: [tarfile.DIRTYPE, 0o755, 0, 0, b""],
+        f"{TOP}/host": [tarfile.DIRTYPE, 0o755, 0, 0, b""],
+        QUERY: [
+            tarfile.REGTYPE,
+            0o444,
+            0,
+            0,
+            (tools / "stewardship-ops/predeploy.sql").read_bytes(),
+        ],
+        **{
+            path: [tarfile.REGTYPE, 0o555, 0, 0, (tools / Path(path).name).read_bytes()]
+            for path in (PRUNE, HOST_HALF)
+        },
+    }
+
+
+def check_host_files(tmp_path, files, cut=None, **env):
+    """Run release.yml's step on an image holding files (its archive cut to
+    that many bytes); return the result and docker's calls."""
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path, (kind, mode, uid, gid, content) in files.items():
+            entry = tarfile.TarInfo(path)
+            entry.type, entry.mode, entry.uid, entry.gid = kind, mode, uid, gid
+            entry.size = len(content)
+            if kind == tarfile.SYMTYPE:
+                entry.linkname = "/etc/passwd"
+            tar.addfile(entry, io.BytesIO(content))
+    (tmp_path / "archive").write_bytes(archive.getvalue()[:cut])
+    docker = tmp_path / "docker"
+    docker.write_text(FAKE_DOCKER)
+    docker.chmod(0o755)
+    calls = tmp_path / "calls"
+    step = steps_of(release()["jobs"]["publish-image"])[
+        "Compare the image's host files with the checkout's"
+    ]
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=ROOT,
+        env={
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "CALLS": str(calls),
+            "ARCHIVE": str(tmp_path / "archive"),
+            "REFERENCE": PUSHED,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result, calls.read_text().splitlines()
+
+
+def test_the_pushed_images_host_files_are_compared_before_anything_is_signed(tmp_path):
+    """The step reads the pushed digest, in the job sign-release waits for and
+    by the runner's own tools: the image's container is never started."""
+    jobs = release()["jobs"]
+    job = jobs["publish-image"]
+    step = steps_of(job)["Compare the image's host files with the checkout's"]
+    assert step["env"] == {"REFERENCE": "${{ steps.push.outputs.reference }}"}
+    assert 0 < step["timeout-minutes"] <= 5
+    assert not {"if", "continue-on-error"} & step.keys()
+    assert "continue-on-error" not in job
+    assert "publish-image" in jobs["sign-release"]["needs"]
+    result, calls = check_host_files(tmp_path, image_files())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::" not in result.stdout
+    assert calls == READ_AND_REMOVED
+
+
+def test_the_file_types_bits_in_a_mode_are_no_difference(tmp_path):
+    """Older Docker daemons write them into the archive; newer ones do not."""
+    files = image_files()
+    for entry in files.values():
+        entry[1] |= 0o040000 if entry[0] == tarfile.DIRTYPE else 0o100000
+    result, _ = check_host_files(tmp_path, files)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+# Each case: the path, what it becomes (None: it is missing), and what the
+# check says of it.
+TYPE, MODE, UID, GID, CONTENT = range(5)
+FOURTH = f"{TOP}/host/x\n::set-output::y"
+
+
+@pytest.mark.parametrize(
+    ("path", "change", "said"),
+    [
+        (QUERY, None, "host/predeploy.sql is missing"),
+        (HOST_HALF, {CONTENT: b"#!/bin/sh\n"}, "does not have the checkout's content"),
+        (FOURTH, {TYPE: tarfile.REGTYPE}, "x\\n::set-output::y' does not belong there"),
+        (PRUNE, {UID: 10001}, "is owned by 10001:0, not 0:0"),
+        (PRUNE, {GID: 50}, "is owned by 0:50, not 0:0"),
+        (HOST_HALF, {MODE: 0o755}, "has mode 0755, not 0555"),
+        (HOST_HALF, {MODE: 0o4555}, "has mode 4555, not 0555"),
+        (f"{TOP}/host", {MODE: 0o777}, "host has mode 0777, not 0755"),
+        (QUERY, {TYPE: tarfile.SYMTYPE, CONTENT: b""}, "predeploy.sql is not a file"),
+    ],
+)
+def test_a_host_file_that_differs_stops_the_release(tmp_path, path, change, said):
+    """One error names the one difference, and the container is removed."""
+    files = image_files()
+    if change is None:
+        del files[path]
+    else:
+        entry = files.setdefault(path, [tarfile.REGTYPE, 0o444, 0, 0, b""])
+        for field, value in change.items():
+            entry[field] = value
+    result, calls = check_host_files(tmp_path, files)
+    assert result.returncode == 1
+    (error,) = [line for line in result.stdout.splitlines() if line.startswith("::")]
+    assert error.startswith("::error::The image's host files are not this checkout's:")
+    assert error.endswith(said)
+    assert calls == READ_AND_REMOVED
+
+
+@pytest.mark.parametrize(
+    ("env", "calls_made"),
+    [
+        ({"FAIL": "create"}, READ_AND_REMOVED[:1]),
+        ({"FAIL": "cp"}, READ_AND_REMOVED),
+        ({"cut": 5000}, READ_AND_REMOVED),
+        ({"cut": 0}, READ_AND_REMOVED),
+    ],
+)
+def test_a_docker_failure_is_not_blamed_on_the_image(tmp_path, env, calls_made):
+    """It stops the release too, but says to re-run the job, which does not
+    spend the version, and shows docker's own message."""
+    result, calls = check_host_files(tmp_path, image_files(), **env)
+    assert result.returncode == 1
+    assert (
+        "::error::The image's host files could not be read: docker c" in result.stdout
+    )
+    assert "re-run this run's failed jobs" in result.stdout
+    assert "Traceback" not in result.stderr
+    if "FAIL" in env:
+        assert f"daemon: no {env['FAIL']}" in result.stderr
+    assert calls == calls_made
+
+
+def test_a_container_left_behind_does_not_stop_the_release(tmp_path):
+    """The runner is thrown away, and a failed release costs its version."""
+    result, calls = check_host_files(tmp_path, image_files(), FAIL="rm")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::warning::docker rm failed (exit 125" in result.stdout
+    assert calls == READ_AND_REMOVED
 
 
 # The signed release (#3216; host-tooling spec, HT-R-007, "The release record"
