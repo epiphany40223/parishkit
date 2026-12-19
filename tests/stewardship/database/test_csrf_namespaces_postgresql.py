@@ -6,16 +6,27 @@ import pytest
 from django.core.exceptions import ImproperlyConfigured
 from django.test import Client
 
+from parishkit.stewardship.accounts.authentication import AuthRuntime
+from parishkit.stewardship.accounts.models import PortalSession
 from parishkit.stewardship.accounts.sessions import NamespacedCsrfMiddleware
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.campaigns.credential_models import FamilySession
 
-from .auth_builders import start
+from ..error_page_ways import ways
+from .auth_builders import signed_in, start
 from .response_builders import login
 from .test_family_auth_postgresql import family_service as family_service
 
 pytestmark = pytest.mark.django_db(transaction=True)
 JSON = {"content_type": "application/json", "HTTP_ACCEPT": "application/json"}
+# What a browser sends with a form it posts as a page.
+PAGE = {
+    "HTTP_ACCEPT": "text/html",
+    "HTTP_SEC_FETCH_MODE": "navigate",
+    "HTTP_ORIGIN": "http://testserver",
+}
+OUT_OF_DATE = "<h1>This page is out of date</h1>"
+USERS = "http://testserver/admin/users/"
 
 
 def page_token(client, path):
@@ -177,6 +188,161 @@ def test_a_stale_tabs_sign_out_ends_nothing(family_service):
     assert AuditEvent.objects.filter(
         event_type="family_logout", subject_id=newer.pk
     ).exists()
+
+
+def test_a_stale_family_tabs_sign_out_gets_the_family_card(family_service):
+    """#3456: the same refused sign-out, posted as a page, says what happened
+    on the Family card. It still ends nothing, and the newer tab still works."""
+    client, _ = login(family_service.code)
+    stale = page_token(client, "/family/")
+    assert client.get(f"/access/{family_service.token}").status_code == 302
+    newer = FamilySession.objects.get(revoked_at__isnull=True)
+    current = page_token(client, "/family/")
+    for fields in ({"csrfmiddlewaretoken": stale}, {}):
+        refused = client.post("/family/logout", fields, **PAGE)
+        body = refused.content.decode()
+        assert refused.status_code == 403 and not refused.cookies
+        assert OUT_OF_DATE in body and '<body class="fam fam-card">' in body
+        assert "continue there. If not, go to the sign-in page to start" in body
+    newer.refresh_from_db()
+    assert newer.revoked_at is None
+    assert keepalive(client, current).status_code == 200
+
+
+def test_a_stale_family_code_form_gets_the_family_card(family_service):
+    """The sign-in page left open while another tab signed in: its code is
+    not used, and not shown."""
+    client = Client(enforce_csrf_checks=True)
+    stale = page_token(client, "/")
+    login(family_service.code, client)
+    sessions = FamilySession.objects.count()
+    refused = client.post(
+        "/", {"code": family_service.code, "csrfmiddlewaretoken": stale}, **PAGE
+    )
+    body = refused.content.decode()
+    assert refused.status_code == 403
+    assert OUT_OF_DATE in body and family_service.code not in body
+    assert FamilySession.objects.count() == sessions
+
+
+@pytest.mark.parametrize(
+    "path,cookie,address,label",
+    [
+        ("/admin/login", "pk_admin_csrf", "/admin/", "Go to Home"),
+        ("/", "pk_family_csrf", "/", "Go to the sign-in page"),
+    ],
+)
+def test_a_browser_that_blocks_cookies_is_told_so(
+    auth_service, family_service, path, cookie, address, label
+):
+    """Each sign-in form posted without its cookie names the cause every time,
+    since trying again alone comes back here, and no sign-in starts."""
+    client = Client(enforce_csrf_checks=True)
+    for _attempt in range(2):
+        token = page_token(client, path)
+        del client.cookies[cookie]
+        refused = client.post(
+            path,
+            {"code": family_service.code, "csrfmiddlewaretoken": token},
+            HTTP_REFERER=f"http://testserver{path}",
+            **PAGE,
+        )
+        body = refused.content.decode()
+        assert refused.status_code == 403 and not refused.cookies
+        assert "<h1>This website needs cookies</h1>" in body
+        assert "Make sure your browser settings allow cookies" in body
+        assert re.search(f'<a [^>]*href="{address}"[^>]*>{label}</a>', body)
+    assert not FamilySession.objects.exists()
+
+
+def test_a_stale_admin_tabs_sign_out_says_so_and_ends_nothing(auth_service, google):
+    """#3456, and #3207 for the Admin portal: signing in again leaves the old
+    tab's form out of date. Its page has the signed-in menu, whose own Sign
+    out then works, and the way back; the session and the newer tab's token
+    are untouched."""
+    client, _ = signed_in()
+    stale = page_token(client, "/admin/")
+    signed_in(client)
+    current = page_token(client, "/admin/")
+    cookies = {
+        name: client.cookies[name].value for name in ("pk_admin", "pk_admin_csrf")
+    }
+    live = PortalSession.objects.get(revoked_at__isnull=True)
+    refused = client.post(
+        "/admin/logout", {"csrfmiddlewaretoken": stale}, HTTP_REFERER=USERS, **PAGE
+    )
+    body = refused.content.decode()
+    assert refused.status_code == 403 and not refused.cookies
+    assert OUT_OF_DATE in body and 'id="sidebar"' in body
+    assert ways(body) == [("primary", "/admin/users/", "Return to the previous page")]
+    before = live.last_activity_at
+    live.refresh_from_db()
+    assert live.revoked_at is None and live.last_activity_at == before
+    assert {name: client.cookies[name].value for name in cookies} == cookies
+    menu = re.search(r'name="csrfmiddlewaretoken" value="([^"]+)"', body)[1]
+    for token in (current, menu):
+        renewed = client.post(
+            "/admin/session/renew", {"csrfmiddlewaretoken": token}, **PAGE
+        )
+        assert renewed.status_code < 400
+    out = client.post("/admin/logout", {"csrfmiddlewaretoken": menu}, **PAGE)
+    assert out.status_code == 302
+    live.refresh_from_db()
+    assert live.revoked_at is not None
+
+
+def test_an_ended_session_or_outage_still_draws_the_admin_page(
+    auth_service, google, monkeypatch
+):
+    """With the session gone, or the settings unreadable, the same words
+    stand on the page without the menu, and no cookie changes."""
+    from django.db import DatabaseError
+
+    from parishkit.stewardship.web import error_pages
+
+    client, _ = signed_in()
+    stale = page_token(client, "/admin/")
+    signed_in(client)
+
+    def assert_bare():
+        """The out-of-date page with no menu."""
+        refused = client.post(
+            "/admin/logout", {"csrfmiddlewaretoken": stale}, HTTP_REFERER=USERS, **PAGE
+        )
+        body = refused.content.decode()
+        assert refused.status_code == 403 and not refused.cookies
+        assert OUT_OF_DATE in body and 'id="sidebar"' not in body
+        assert [way[1] for way in ways(body)] == ["/admin/users/", "/admin/"]
+
+    def down():
+        """An outage at the session check's first read."""
+        raise DatabaseError("private outage")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(error_pages, "_restore_review", down)
+        assert_bare()
+    secret = client.cookies["pk_admin_csrf"].value
+    client.post("/admin/logout", {"csrfmiddlewaretoken": secret})
+    client.cookies["pk_admin_csrf"] = secret
+    assert_bare()
+
+
+def test_before_setup_is_finished_the_page_is_still_drawn(
+    auth_service, google, settings
+):
+    """A person setting the portal up gets the same words in both portals."""
+    client, _ = signed_in()
+    stale = page_token(client, "/admin/")
+    signed_in(client)
+    service = settings.STEWARDSHIP_AUTH_RUNTIME
+    settings.STEWARDSHIP_AUTH_RUNTIME = AuthRuntime(
+        service.store, service.limiter, lambda: False
+    )
+    client.cookies["pk_family_csrf"] = "a" * 32
+    for path in ("/admin/setup", "/family/logout"):
+        refused = client.post(path, {"csrfmiddlewaretoken": stale}, **PAGE)
+        assert refused.status_code == 403 and not refused.cookies
+        assert OUT_OF_DATE in refused.content.decode()
 
 
 def test_real_family_session_end_is_not_a_csrf_failure(family_service):
