@@ -5,8 +5,7 @@ review, Content history and its earlier versions, Preview and test email
 and Try this email as real Families stand on admin-page.html in the family look.
 Each state here loads no ui-v1.css or stepper-v1.css, fits 1366 and 320 px
 with no sideways page scroll (UI-R-030), passes axe in light and dark
-(UI-A-002), keeps the heading the base draws with no About panel after it
-(their words are in help topics, #3196), and keeps a family notice's icon
+(UI-A-002), keeps the heading the base draws, and keeps a family notice's icon
 beside its text. An email sample stays in the light scheme in dark, as the
 email is read, and its plain text wraps on a phone. The dialogs (Delete
 email templates, the editor's review, which scrolls in its body with its
@@ -81,10 +80,9 @@ PAGES = {
 # The page's own layout, as test_schedule_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
 # whose right edge passes the page column's (outside a table's own scroll
-# region), the heading, whether the About panel (after any refused form's
-# summary) follows the page header, each family notice whose icon is not
-# beside its text, and, with the stepper, whether its action row's primary
-# sits at the row's end.
+# region), the heading, each family notice whose icon is not beside its
+# text, and, with the stepper, whether its action row's primary sits at the
+# row's end.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -93,7 +91,6 @@ LAYOUT = """() => {
     .filter((el) => el.getBoundingClientRect().right > column.right + 0.5)
     .map((el) => el.tagName + '.' + el.className);
   const header = document.querySelector('main .page-header');
-  const after = header.nextElementSibling;
   const apart = [...document.querySelectorAll('.content-page .notice')]
     .filter((n) => n.checkVisibility() && n.querySelector(':scope > .icon'))
     .filter((n) => {
@@ -110,8 +107,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    next: (after?.matches('[data-error-summary]') ? after.nextElementSibling : after)
-      ?.matches('details[data-about-page]') ?? false,
     apart,
     primaryAtEnd: !next || Math.abs(
       next.getBoundingClientRect().right - row.getBoundingClientRect().right
@@ -123,9 +118,6 @@ EXPECTED = {
     "classic": False,
     "sideways": False,
     "past": [],
-    # No page here draws an About panel: their words are in help topics
-    # (#3196).
-    "next": False,
     "apart": [],
     "primaryAtEnd": True,
 }
@@ -139,9 +131,8 @@ def test_a_content_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and no About panel after it (#3196); a notice's
-    icon stays beside its text at 320 px too, and the stepper's primary
-    keeps the action row's end (UI-R-040)."""
+    with the base's heading; a notice's icon stays beside its text at 320 px
+    too, and the stepper's primary keeps the action row's end (UI-R-040)."""
     # The editor asks for its generated plain text.
     generated_text(page)
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)

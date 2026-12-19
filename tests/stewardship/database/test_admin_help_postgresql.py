@@ -322,13 +322,11 @@ def test_the_panel_read_skips_the_menus_open_counts(auth_service, google, monkey
 
 
 @pytest.mark.parametrize("role", ["administrator", "staff"])
-def test_home_has_a_help_control_and_no_about_panel(auth_service, google, role):
-    """An Administrator's Home has no About panel, and Staff's My review work
-    lost its with batch 1 (#3196), so each has its Help control and the
-    panel, opening its topic."""
+def test_home_has_a_help_control(auth_service, google, role):
+    """An Administrator's Home and Staff's My review work each have their
+    Help control and the panel, opening their topic (#3196)."""
     browser = sign_in(auth_service, google, role)
     body = browser.get("/admin/", **HTML).content.decode()
     assert body.count('data-help-toggle="/admin/help/start-page/"') == 1
     assert body.count("data-help-panel") == 1
     assert body.count("/static/parishkit/help.js") == 1
-    assert "About this page" not in body

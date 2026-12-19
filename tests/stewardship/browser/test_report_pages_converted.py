@@ -6,8 +6,7 @@ look. Each state here loads no ui-v1.css and draws no classic body, fits
 1366 and 320 px with no sideways page scroll and nothing past the page
 column (the UI conventions' "Product facts": every page works at 320 px; a
 wide table scrolls inside its own region, UI-R-030), passes axe in light and
-dark (UI-A-002), and keeps the heading the base draws, with no About panel
-after it (Past campaigns' words are in its help topic, #3196). A refusal
+dark (UI-A-002), and keeps the heading the base draws. A refusal
 page draws one family notice at its status's level, its icon beside its
 words (UI-R-025, UI-R-022). Each page's own layout is read too: Past
 campaigns' column a step between its parts, Add an archive file's heading
@@ -85,8 +84,7 @@ UNDER_REMOVE = ["Imported"]
 # The page's own layout: whether a classic sheet or body is drawn, whether
 # the page scrolls sideways, every element whose right edge passes the page
 # column's (outside a table's own scroll box and a closed dialog), the
-# heading, whether an About panel follows the page header (past an error
-# summary), and each family notice in the page's content, after its header
+# heading, and each family notice in the page's content, after its header
 # and outside a dialog (not the page-wide notices above it, nor the shared
 # error summary): its level, its icon, and whether the icon stands beside
 # the words. Then each page's own parts, where the page has them: the gaps
@@ -103,10 +101,6 @@ LAYOUT = """() => {
     .filter((el) => el.getBoundingClientRect().right > column.right + 0.5)
     .map((el) => el.tagName + '.' + el.className);
   const header = document.querySelector('main .page-header');
-  // The page's first part after its header, past the error summary (a file
-  // too large to review) that the base draws first.
-  let after = header.nextElementSibling;
-  if (after?.matches('[data-error-summary]')) after = after.nextElementSibling;
   const box = (el) => el.getBoundingClientRect();
   const gaps = (el) => {
     if (!el) return null;
@@ -148,7 +142,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: after?.matches('details[data-about-page]') ?? false,
     notices: [...document.querySelectorAll(
       'main .page-header ~ .notice, main .page-header ~ * .notice:not(dialog *)')]
       .filter((n) => n.checkVisibility() && !n.matches('[data-error-summary]'))
@@ -198,10 +191,9 @@ def test_each_page_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet or body, no sideways
-    scroll, nothing past the page column, the base's heading (with no About
-    panel after it, #3196), each notice at its level with
-    its icon beside its words (UI-R-022, UI-R-025), the words only that
-    state says, no axe violation and no script error."""
+    scroll, nothing past the page column, the base's heading, each notice
+    at its level with its icon beside its words (UI-R-022, UI-R-025), the
+    words only that state says, no axe violation and no script error."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     layout = page.evaluate(LAYOUT)
@@ -213,7 +205,6 @@ def test_each_page_fits_and_passes_axe_on_the_family_base(
         "sideways": False,
         "past": [],
         "heading": HEADINGS[path],
-        "about": False,
     }
     found = [(n["level"], n["icon"], n["beside"]) for n in notices]
     assert found == [(level, ICONS[level], True) for level in LEVELS.get(path, [])]

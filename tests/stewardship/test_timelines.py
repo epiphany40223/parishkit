@@ -360,8 +360,6 @@ def test_administrator_page_shows_summary_and_timeline():
     # old page name is gone (#1570).
     assert "<h1>Adams, Ann</h1>" in page
     assert "Family timeline" not in page
-    # No About this page panel: the timeline topic is the page's help (#3196).
-    assert "data-about-page" not in page
     # The header strip's Last portal action: the newest submission. On the
     # converted page (#2761) the strip's two lines are the heading's data
     # line, the campaign's name and Counted at on the second.

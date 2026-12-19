@@ -683,9 +683,7 @@ def test_a_person_sees_only_topics_of_pages_they_may_open(tmp_path):
 
 
 # The pages that had no topic when this list was reviewed (#2606). Never edit
-# it: the digest below pins it. A page's "About this page" panel goes only when
-# a help panel shows its topic (Stewardship's UI spec, "Help"), so the pages
-# that have a topic already keep theirs until then.
+# it: the digest below pins it.
 REVIEWED = {
     "artwork_settings",
     "artwork_upload",

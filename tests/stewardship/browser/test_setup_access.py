@@ -24,7 +24,6 @@ def test_access_step_offers_three_address_lists_and_no_domain(page, component_or
     ]
     # What the step does is the setup help topic's Administrative access
     # section now (#3196; test_admin_help_topics checks it says so); the
-    # page draws no About panel and offers no domain.
-    assert page.locator("details[data-about-page]").count() == 0
+    # page offers no domain.
     text = page.locator("main").text_content()
     assert "Domains may grant" not in text

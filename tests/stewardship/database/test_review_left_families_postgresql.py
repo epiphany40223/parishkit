@@ -5,7 +5,7 @@ campaign included, since those still need a decision; the report pages
 count only the Families in this campaign today by default. So each
 Family-named worklist marks such a Family with the shared "No longer in this
 campaign" badge beside its name, and its help topic says why it can count
-more (its About panel did until #3196).
+more (#3196).
 Additional information stands in for the three Family-named worklists that
 share the component and ``link_families``; Pledges reads its selection's own
 in-campaign flag, so it has its own test.
@@ -34,15 +34,13 @@ PAGE = "/admin/reports/information/"
 BADGE = '<span class="status-badge" data-source-status="left">'
 # The page's help (#3196): its Help control opens its topic, which says the
 # list includes Families that left and so can count more than a report.
-ABOUT = "data-about-page"
 HELP = "/admin/help/{}/"
 WHY = ">count more than a report</a>"
 
 
 def says_why(browser, slug, body):
-    """The page draws its Help control at topic ``slug`` and no About panel,
-    and that topic says why the list can count more than a report."""
-    assert ABOUT not in body
+    """The page draws its Help control at topic ``slug``, and that topic
+    says why the list can count more than a report."""
     assert f'data-help-toggle="{HELP.format(slug)}"' in body
     response, topic = get(browser, HELP.format(slug))
     assert response.status_code == 200

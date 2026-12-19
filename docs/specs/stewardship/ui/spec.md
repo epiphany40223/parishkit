@@ -320,7 +320,7 @@ decides by a page's base template:
   ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)).
 - **Shared partials keep one markup.** A partial that classic and
   converted pages both drew (the Family hub's sections, row dialogs, link
-  cards, the binary choice, the export row, the About panel, the review
+  cards, the binary choice, the export row, the review
   worklist, the table selection bar, sort headings, the time entry's
   reading line, the repeat rule, the schedule preview, the HTML content
   editor, the email sample and the [stage boxes](../ui-conventions/spec.md#stage-boxes))
@@ -475,9 +475,7 @@ decides by a page's base template:
 - **Past campaigns, the latest-data export and the worklists' refusals
   keep what they do.** On the converted base
   ([#3072](https://github.com/epiphany40223/parishkit/issues/3072), slice
-  4 of the Parish data pages) Past campaigns keeps its About panel (its
-  help topic since
-  [#3196](https://github.com/epiphany40223/parishkit/issues/3196)), its
+  4 of the Parish data pages) Past campaigns keeps its
   table of imported years with Remove pinned in view while the table
   scrolls ([UI-R-033](../../ui-conventions/spec.md#tables)) and its long
   headings wrapping between words, as on the classic page, so fewer
@@ -627,19 +625,16 @@ Stewardship's Admin portal chooses help topics
 ([UI-R-006](../../ui-conventions/spec.md#help-topics)). Family and public
 pages need neither help form.
 
-- **No page has both forms.** An Admin page keeps its
-  "About this page" panel, under
-  [page help](../ui-conventions/spec.md#page-help), until its help topic
-  replaces it, in the pull request that gives the page its Help control
+- **One form: the Help control.** An Admin page's longer help is its help
+  topic, which its Help control opens
+  ([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)); the
+  pages' old panels went into their topics
   ([retiring About this page](#retiring-about-this-page)). On a converted
-  page the heading's line holds the Help
-  slot, so the panel is the first thing under the page header (only a
-  refused form's error summary may come between) instead of sitting
-  beside the heading
+  page the heading's line holds the Help slot
   ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)).
   - The Admin bases draw a page's Help control and the shared help panel
-    only while its template draws no panel, so a page without one has its
-    control already, and a page gets its control as its panel goes
+    when a topic names the page for its reader and the page's template
+    draws the control
     ([#3196](https://github.com/epiphany40223/parishkit/issues/3196)). A
     page's control is in its base's Help slot.
 - **Five groups** of topics
@@ -879,49 +874,37 @@ emails at the next mail window", so:
 
 ### Retiring About this page
 
-The Admin portal's "About this page" panels go, page by page, once each
-page's topic says what its panel says (Administrator, 2026-12-14,
+The Admin portal's "About this page" panels went, page by page, once each
+page's topic said what its panel said (Administrator, 2026-12-14,
 [#3196](https://github.com/epiphany40223/parishkit/issues/3196);
-[UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)). The Help
-control and panel on Admin pages come first (part of
+[UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)), after the
+Help control and panel came to Admin pages (part of
 [#2420](https://github.com/epiphany40223/parishkit/issues/2420), on the
 shared panel of
-[#2616](https://github.com/epiphany40223/parishkit/issues/2616)).
+[#2616](https://github.com/epiphany40223/parishkit/issues/2616)). This
+section records how; no page has a panel now.
 
 - **In batches,** each a pull request of related pages with the
   Administrator's look on a local deployment, Staff and Ministry leader
-  pages first. #3196 keeps the batch order.
-- **For each page,** in its batch's pull request:
-  1. Compare the panel with the page's topic, and with the topics that
-     topic links.
-  2. Put into a topic everything in the panel that is still true and that
-     a reader needs: the page's topic, or a question, a guide or the
-     glossary when other pages say it too.
-  3. Leave out what is out of date, such as how the page worked before a
-     change, and what only repeats what the page shows.
-  4. Keep on the page what is data, such as a ParishSoft data date, the
-     campaign's dates or the names a placeholder may use: as the page's
-     data line, a help line or a toggletip
-     ([UI-R-005](../../ui-conventions/spec.md#pages-and-navigation)). A
-     caution stays beside its control, as
-     [page help](../ui-conventions/spec.md#page-help) asks.
-  5. Give the page its Help control and delete its panel.
-  6. Update the page's lines in its feature spec that point at the panel,
-     such as the [Admin portal spec](../admin-portal/spec.md)'s "its About
-     this page explains …" lines, to name the page's topic instead.
-- **A ledger.** The pull request's description lists each point
-  of each panel it removes, and the topic section it moved to or why it
-  was left out. The independent review checks the ledger against the
-  panels.
-- **No new panel.** A test listed the templates that still drew a panel,
-  failed for any other template that drew one, and let the list only
-  shrink. The pull request that added it also reworded the messages in
-  `test_admin_help_guards.py` that told an author to move text into an
-  About panel (`{% aboutpage %}`), so they name the page's help topic or a
-  field tip instead. With #3196's last batch no Admin page draws a panel:
-  the test fails for any template that draws one, and a browser test for
-  any component fixture that does. The panel's code (the tag, its script
-  and its styles) goes in a later pull request.
+  pages first. For each page, its batch moved into a topic everything in
+  the panel that was still true and that a reader needs (the page's topic,
+  or a question, a guide or the glossary when other pages say it too),
+  left out what was out of date or only repeated the page, kept on the
+  page what is data or a caution, as
+  [page help](../ui-conventions/spec.md#page-help) asks, gave the page its
+  Help control, and pointed the page's feature spec lines at its topic.
+  Each pull request's description held a ledger of where each point of
+  each panel went, which its independent review checked.
+- **Then the panel's code went,** in one pull request after the last
+  panel: the `aboutpage` template tag and its tests, the script in
+  `ui-v1.js` that remembered an open panel, the panel's rules in
+  `stewardship-parts.css`, and the checks that a page draws none. The
+  keys that script left in browsers are not cleared: they are small and
+  nothing reads them.
+- **No panel comes back.** `test_admin_help_guards.py` fails for any
+  template that uses the old tag or draws the panel's markup (its
+  `about-page` class). Django would refuse the tag only in a template it
+  loads, and neither a tag brought back nor markup written by hand.
 - **The setup wizard and the restore review** stand outside the page
   registry, so no topic names them in its `pages`; `help/control.py` gives
   their topics instead (Administrator, 2026-12-14). The "Set up
@@ -960,14 +943,6 @@ recommended answer to each question:
   it, not all up front.
 - Every rule once marked proposed in this section and in
   [UI-R-009](../../ui-conventions/spec.md#help-topics) stands.
-- **Then the panel's code goes,** in one pull request after the last
-  panel: the `aboutpage` template tag and its test, the script in
-  `ui-v1.js` that remembers an open panel (the keys it left in browsers are
-  not cleared: they are small and nothing reads them), the panel's rules in
-  `stewardship-parts.css` and `stewardship-review.css` (its classic rules
-  went with #3076), the
-  panel's guards and browser checks, and the panel's rules in this spec
-  and in the [Stewardship UX conventions](../ui-conventions/spec.md#page-help).
 
 ## Size of Family pages
 
@@ -1090,7 +1065,6 @@ code that closes it ships:
 | Field errors with an icon, in the error colour, that name the field | One general message in ordinary text | [#2598](https://github.com/epiphany40223/parishkit/issues/2598) brings the look and the words to today's form first |
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
-| The Help control and panel; no About panel | An About panel on most pages | The panel ships in shared code ([#2616](https://github.com/epiphany40223/parishkit/issues/2616)); [help](#help) moves page by page ([retiring About this page](#retiring-about-this-page)) |
 | The toggletip in the family's look: its info icon and colours | The shared script and markup on every page ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)), with an "i" in an accent ring from family tokens | Every page that draws one links the shared `toggletip.css`, and Stewardship's sheets keep the "i" over it until the family's look comes ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
 | Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
@@ -1162,7 +1136,7 @@ the ParishKit rule.
 |---|---|---|---|
 | [JavaScript requirement](../ui-conventions/spec.md#javascript-requirement) | UI-R-001 | Nothing | All of it, on Admin pages |
 | [Navigation rules](../ui-conventions/spec.md#navigation-rules), [unavailable menu pages](../ui-conventions/spec.md#unavailable-menu-pages), [not-found pages](../ui-conventions/spec.md#not-found-pages) | UI-R-002, UI-R-003, UI-R-013 | Nothing | The numbered navigation rules, and what each refusal page says |
-| [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006, UI-R-009 | About panels and their guards, as [help](#help) topics replace them ([retiring About this page](#retiring-about-this-page)); the toggletip's look (its behaviour and markup are the [shared toggletip](../../ui-conventions/spec.md#family-components)'s on every page, [#2728](https://github.com/epiphany40223/parishkit/issues/2728)) | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail, a floating note that moves nothing |
+| [Page help](../ui-conventions/spec.md#page-help) | UI-R-005, UI-R-006, UI-R-009 | The pages' old panels, which [help](#help) topics replaced ([retiring About this page](#retiring-about-this-page)); the toggletip's look (its behaviour and markup are the [shared toggletip](../../ui-conventions/spec.md#family-components)'s on every page, [#2728](https://github.com/epiphany40223/parishkit/issues/2728)) | Data first, visible cautions, Filters panels, the first-data target, field rows, the one-help-line detail, a floating note that moves nothing |
 | [In-place controls](../ui-conventions/spec.md#in-place-controls), [no layout shift](../ui-conventions/spec.md#no-layout-shift), [pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves) | UI-R-010, UI-R-011, UI-R-012 | Nothing | Their detail, with the [exceptions](#exceptions) |
 | [Prerequisite gates](../ui-conventions/spec.md#prerequisite-gates), [conditional fields](../ui-conventions/spec.md#conditional-fields), [field errors](../ui-conventions/spec.md#field-errors-and-live-checks) | UI-R-013, UI-R-014, UI-R-015 | The error style, for the family's | Their behaviour; [exceptions](#exceptions) |
 | [Review, Apply and Change status](../ui-conventions/spec.md#review-apply-and-change-status), [review dialog](../ui-conventions/spec.md#review-dialog) | UI-R-016 leaves this to the product | Nothing | Both sections |

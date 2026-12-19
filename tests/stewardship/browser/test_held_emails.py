@@ -67,9 +67,6 @@ def test_held_email_pages_are_accessible_at_phone_and_desktop_widths(
         page.evaluate(axe_source)
         assert page.evaluate(AXE) == [], path
         expect(page.get_by_role("heading", name="Held emails", level=1)).to_be_visible()
-        # No About this page panel: the held-emails topic is the page's help
-        # (#3196), behind its Help control (test_page_help.py).
-        expect(page.locator("details.about-page")).to_have_count(0)
 
 
 @pytest.mark.parametrize("width", [320, 1280])

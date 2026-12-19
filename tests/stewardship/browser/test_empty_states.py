@@ -59,9 +59,6 @@ def test_empty_state_says_why_and_stays_put(page, component_origin, path):
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + path)
     page.evaluate("document.fonts.ready.then(() => true)")
-    # No page draws an About this page panel: each went into its help topic,
-    # whose Help control test_page_help.py checks (#3196).
-    expect(page.locator("details[data-about-page]")).to_have_count(0)
     messages = [page.locator("main").get_by_text(text) for text in EMPTY_PAGES[path]]
     for message in messages:
         expect(message).to_have_count(1)

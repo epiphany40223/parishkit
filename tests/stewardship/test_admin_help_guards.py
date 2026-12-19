@@ -48,8 +48,6 @@ FAMILY_PAGES = {
 ADMIN_TEMPLATES = sorted(
     path.name for path in TEMPLATES.glob("*.html") if path.name not in FAMILY_PAGES
 )
-# The template library that defines {% aboutpage %}.
-TAG_LIBRARY = TEMPLATES.parents[1] / "templatetags/stewardship.py"
 # The pane and internal-term guards also read the nested templates
 # (components/, widgets/), where a removed pane once lived; the other guards
 # are written for whole pages. Family pages are skipped as above.
@@ -60,9 +58,8 @@ ALL_ADMIN_TEMPLATES = sorted(
 )
 
 COMMENT = re.compile(r"{% comment %}.*?{% endcomment %}", re.S)
-ABOUT = re.compile(r"{% aboutpage .*?{% endaboutpage %}", re.S)
-# Any disclosure (About panel markup, export panels and similar) is one
-# deliberate click away, so its text is not "always visible".
+# Any disclosure (export panels and similar) is one deliberate click away,
+# so its text is not "always visible".
 DETAILS = re.compile(r"<details\b.*?</details>", re.S)
 PARAGRAPH = re.compile(r"<p\b[^>]*>(.*?)</p>", re.S)
 MESSAGE = re.compile(
@@ -182,7 +179,7 @@ def test_the_scan_finds_the_admin_templates():
 
 def longest_visible_message(name):
     """Word count of the longest message in a paragraph shown without a click."""
-    visible = DETAILS.sub("", ABOUT.sub("", read(name)))
+    visible = DETAILS.sub("", read(name))
     return max(
         (
             len(message.split())
@@ -271,9 +268,7 @@ def intro_words(source):
     heading_end = page_heading_end(source)
     if heading_end is None:
         return 0
-    after = NOTICE_BLOCK.sub(
-        "", DETAILS.sub("", ABOUT.sub("", source.split(heading_end, 1)[1]))
-    )
+    after = NOTICE_BLOCK.sub("", DETAILS.sub("", source.split(heading_end, 1)[1]))
     end = HEADER_END.search(after)
     intro = LINK.sub("", NOTICE.sub("", after[: end.start()] if end else after))
     return sum(
@@ -325,36 +320,42 @@ def visible_intro_words(name):
     return max(intro_words_by_kind(name).values())
 
 
-# Every Admin page's "About this page" panel went into its help topic
-# (Stewardship UI spec, "Retiring About this page"; #3196). The panel is
-# retired as a form (UI-R-005): no template may draw one again. The
-# {% aboutpage %} tag and its script and styles stay until a follow-up
-# removes them.
+# Every Admin page's old "About this page" panel went into its help topic,
+# and its tag, script and styles were then removed (Stewardship UI spec,
+# "Retiring About this page"; #3196). A page's longer help goes in its help
+# topic, never a panel (UI-R-005). Django would refuse the old tag in a
+# template it loads, but not a tag brought back with it, nor the panel's
+# markup written out by hand, which would draw unstyled: this scan catches
+# all three in every template, nested ones and the Family and public pages
+# too.
+RETIRED_PANEL = re.compile(r"{%\s*(?:end)?aboutpage\b|\babout-page\b")
 
 
-def test_no_template_gains_an_about_panel():
-    """No template draws a panel; a page's longer help goes in its help
-    topic, never a panel (UI-R-005). The scan reads every template, nested
-    ones and the Family and public pages too: those have their own help
-    rules, but none may take up the Admin panel."""
-    drawing = {
+def test_no_template_draws_the_retired_about_panel():
+    """No template uses the retired panel's tag or its markup."""
+    drawing = sorted(
         str(path.relative_to(TEMPLATES))
         for path in TEMPLATES.rglob("*.html")
-        if re.search(r"{%\s*aboutpage\b", read(path.relative_to(TEMPLATES)))
-    }
-    assert drawing == set(), (
-        "a template gained an About panel; put its help in the page's help "
-        "topic (help/en/) instead"
+        if RETIRED_PANEL.search(read(path.relative_to(TEMPLATES)))
+    )
+    assert len(ALL_ADMIN_TEMPLATES) > 100
+    assert drawing == [], (
+        "a template draws the retired About this page panel; put its help in "
+        "the page's help topic (help/en/) instead"
     )
 
 
-def test_the_about_scan_looks_for_the_defined_tag():
-    """A renamed tag must not make the no-panel guard pass vacuously: the
-    scan reads every Admin template and looks for the tag the template
-    library still defines. (It counted the panels it found until #3196
-    left none.)"""
-    assert len(ADMIN_TEMPLATES) > 100
-    assert "\ndef aboutpage(parser, token):" in TAG_LIBRARY.read_text()
+@pytest.mark.parametrize(
+    "source",
+    [
+        '{% aboutpage "users" %}',
+        "{%endaboutpage%}",
+        '<details class="about-page" data-about-page="users">',
+    ],
+)
+def test_the_retired_panel_scan_finds_its_forms(source):
+    """The scan finds the tag, its end tag and the panel's markup."""
+    assert RETIRED_PANEL.search(source)
 
 
 def test_the_converted_base_opens_content_under_the_heading():
@@ -495,9 +496,9 @@ def test_internal_term_exceptions_are_still_needed(name, term):
 def test_the_guards_catch_what_they_describe():
     """Each check flags a sample it should, and passes the fixed version."""
     wall = '<p>{% translate "' + "word " * 60 + '" %}</p>'
-    about = '{% aboutpage "x" %}' + wall + "{% endaboutpage %}"
+    disclosure = "<details><summary>More</summary>" + wall + "</details>"
     assert max(len(m.split()) for m in messages(wall)) > LONG_PARAGRAPH_WORDS
-    assert not PARAGRAPH.findall(DETAILS.sub("", ABOUT.sub("", about)))
+    assert not PARAGRAPH.findall(DETAILS.sub("", disclosure))
     internal = '<dt>{% translate "Lease expires" %}</dt>'
     assert "lease expires" in messages(internal)[0].lower()
 
@@ -517,9 +518,9 @@ def test_the_intro_guard_catches_what_it_describes(tmp_path, monkeypatch):
     lead = '<p>{% translate "' + "word " * 20 + 'end." %}</p>'
     pages = {
         "flagged.html": "<h1>T</h1>" + lead + "<form></form>",
-        "in-panel.html": '<h1>T</h1>{% aboutpage "t" %}'
+        "in-disclosure.html": "<h1>T</h1><details><summary>More</summary>"
         + lead
-        + "{% endaboutpage %}<form></form>",
+        + "</details><form></form>",
         "below-data.html": "<h1>T</h1><table></table>" + lead,
         "data-line.html": "<h1>T</h1><p>{% blocktranslate %}Data through "
         + "{{ day }}.{% endblocktranslate %}</p>",
@@ -543,7 +544,7 @@ def test_the_intro_guard_catches_what_it_describes(tmp_path, monkeypatch):
     monkeypatch.setitem(globals(), "TEMPLATES", tmp_path)
     assert visible_intro_words("flagged.html") > INTRO_WORDS
     for page in (
-        "in-panel.html",
+        "in-disclosure.html",
         "below-data.html",
         "notice.html",
         "notice-block.html",

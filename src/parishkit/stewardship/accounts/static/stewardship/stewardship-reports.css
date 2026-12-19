@@ -120,9 +120,9 @@ details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
 
 /* The panel is a family panel whose header is the disclosure's summary,
-   "Filters: 2 applied", with About's chevron; the count takes a line of
-   its own only when the line has no room for it, as with larger text on a
-   phone (#3135). */
+   "Filters: 2 applied", with the disclosures' chevron; the count takes a
+   line of its own only when the line has no room for it, as with larger
+   text on a phone (#3135). */
 .filter-panel { margin: var(--s4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
 details.filter-panel > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: var(--control-h); margin: 0; padding: var(--s2) var(--s4); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 details.filter-panel > summary::-webkit-details-marker { display: none; }
@@ -305,7 +305,7 @@ p.notice { max-width: none; }
 .family-code { white-space: nowrap; }
 .family-code > code { margin-inline-end: var(--s2); }
 .family-code > .open-form { display: inline-block; margin: 0; }
-/* A row's contact details: a quiet disclosure with About's chevron, its
+/* A row's contact details: a quiet disclosure with the disclosures' chevron, its
    facts a labelled list, labels over values. The column keeps the open
    list's width, so opening it never collapses a value or reflows the row's
    other columns much. */

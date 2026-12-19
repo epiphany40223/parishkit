@@ -466,8 +466,8 @@ def test_open_form_is_offered_in_both_modes_and_keeps_the_code_out_of_urls(testi
     assert '<th scope="row">Codeless</th>' in html
     assert html.count("Example, Anna and John") == 3
     # The Open form explanation is page help, not a banner above the table
-    # (#2143): the family-directory topic since the About panel went (#3196).
-    assert "data-open-form-notice" not in html and "data-about-page" not in html
+    # (#2143): the family-directory topic (#3196).
+    assert "data-open-form-notice" not in html
     assert "signed in as that Family, in place of any other" in topic_text()
     assert ("These codes work now, in Testing" in html) is testing
 

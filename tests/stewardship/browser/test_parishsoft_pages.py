@@ -5,8 +5,7 @@ with its refusal page, stand on admin-page.html in the family look. Each
 state here loads no ui-v1.css, fits 1366 and 320 px with no sideways page
 scroll (the UI conventions' "Product facts": every page works at 320 px;
 a wide table scrolls inside its own region, UI-R-030), passes axe in light
-and dark (UI-A-002), and keeps the heading the base draws, with no About
-panel after it (its help is the Help control's topic, #3196; a refusal page
+and dark (UI-A-002), and keeps the heading the base draws (a refusal page
 is drawn bare, as the view renders it). Every family notice has its icon
 beside its text (UI-R-022), and every reserved line keeps its line while
 empty (UI-R-011). Their behaviour (Check ParishSoft in place, the check's
@@ -83,11 +82,10 @@ SAYS = {
 # The page's own layout, as test_schedule_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
 # whose right edge passes the page column's (outside a table's own scroll
-# region), the heading, whether the About panel follows the page header,
-# whether the page is drawn bare (no sidebar or breadcrumbs), how many
-# family notices it draws, each family notice that lacks its icon or body
-# or whose icon is not beside its text, and each reserved line that has no
-# height.
+# region), the heading, whether the page is drawn bare (no sidebar or
+# breadcrumbs), how many family notices it draws, each family notice that
+# lacks its icon or body or whose icon is not beside its text, and each
+# reserved line that has no height.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -117,7 +115,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: header.nextElementSibling?.matches('details[data-about-page]') ?? false,
     bare: document.querySelector('[data-shell]').classList.contains('shell-bare'),
     notices: notices.length,
     apart,
@@ -129,7 +126,6 @@ EXPECTED = {
     "classic": False,
     "sideways": False,
     "past": [],
-    "about": False,
     "apart": [],
     "flat": [],
 }
@@ -143,10 +139,10 @@ def test_a_parishsoft_page_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet, no sideways scroll,
-    nothing past the page column, no axe violation, the base's heading with
-    no About panel after it (a refusal drawn bare), each
-    notice with its icon beside its text (UI-R-022), each reserved line
-    holding its line (UI-R-011), and the words only that state says."""
+    nothing past the page column, no axe violation, the base's heading (a
+    refusal drawn bare), each notice with its icon beside its text
+    (UI-R-022), each reserved line holding its line (UI-R-011), and the words
+    only that state says."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     assert page.evaluate(LAYOUT) == EXPECTED | {

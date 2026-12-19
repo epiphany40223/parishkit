@@ -78,8 +78,6 @@ def test_rows_show_only_the_fields_of_their_mail_type(
     failures = []
     page.on("pageerror", lambda error: failures.append(str(error)))
     page.goto(component_origin + "/schedule-editor-mail")
-    # The page's explanation is in its help topic, not a panel (#3196).
-    assert page.locator("details[data-about-page]").count() == 0
     # The saved initial invitation keeps its fixed type and its own fields.
     open_saved(page)
     assert page.locator('[name="schedules-0-kind"]').is_disabled()

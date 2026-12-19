@@ -1,21 +1,20 @@
 """Go live, Testing responses and Production activation converted (#2775).
 
 A5c part 5 of #2420: Go live's Check, Prepare and Confirm Production steps,
-Testing responses and Production activation stand on admin-page.html in
-the family look. Each state here loads no ui-v1.css or stepper-v1.css, fits
-1366 and 320 px with no sideways page scroll (UI-R-030), passes axe in light
-and dark (UI-A-002) and keeps the heading the base draws with no About
-panel after it (#3196). Go live's step bar is the page's only step indicator
-(no Campaign setup stepper, no flow steps), its state is a family panel and
-the action row keeps its primary at the row's end. The stage boxes take the
-family's status colours, and each review dialog (Start go-live, Stop
-go-live, Confirm Production, Cancel go-live) opens inside the window at the
-review width, its title and buttons in view, its caution in the warning
-tone with the warning icon and its typed field's label on its box.
-Production activation's action row keeps one height in every state, with
-Cancel go-live alone right under its rule. Their behaviour (live updates,
-the in-place commands, the dialogs' gates and Apply, the reserved lines) is
-the existing browser and database tests', unchanged.
+Testing responses and Production activation stand on admin-page.html in the
+family look. Each state here loads no ui-v1.css or stepper-v1.css, fits 1366
+and 320 px with no sideways page scroll (UI-R-030), passes axe in light and
+dark (UI-A-002) and keeps the heading the base draws. Go live's step bar is
+the page's only step indicator (no Campaign setup stepper, no flow steps),
+its state is a family panel and the action row keeps its primary at the
+row's end. The stage boxes take the family's status colours, and each review
+dialog (Start go-live, Stop go-live, Confirm Production, Cancel go-live)
+opens inside the window at the review width, its title and buttons in view,
+its caution in the warning tone with the warning icon and its typed field's
+label on its box. Production activation's action row keeps one height in
+every state, with Cancel go-live alone right under its rule. Their behaviour
+(live updates, the in-place commands, the dialogs' gates and Apply, the
+reserved lines) is the existing browser and database tests', unchanged.
 """
 
 import pytest
@@ -79,10 +78,10 @@ PAGES = {
 
 # The page's own layout, as test_option_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
-# whose right edge passes the page column's, the heading, whether the About
-# panel follows the page header, the step indicators drawn (Go live's step
-# bar, the Campaign setup stepper, the flow steps), whether the state is a
-# family panel, and whether the action row's primary sits at the row's end.
+# whose right edge passes the page column's, the heading, the step
+# indicators drawn (Go live's step bar, the Campaign setup stepper, the flow
+# steps), whether the state is a family panel, and whether the action row's
+# primary sits at the row's end.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -101,7 +100,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    next: header.nextElementSibling?.matches('details[data-about-page]') ?? false,
     bars: document.querySelectorAll('.go-live-page nav.setup-stepper').length,
     others: document.querySelectorAll('#campaign-stepper, #flow-steps').length,
     panel: !step || (step.matches('.panel')
@@ -117,9 +115,6 @@ EXPECTED = {
     "classic": False,
     "sideways": False,
     "past": [],
-    # No About panel after the heading: its words are in the go-live and
-    # production-activation help topics (#3196).
-    "next": False,
     "others": 0,
     "panel": True,
     "primaryAtEnd": True,
@@ -134,7 +129,7 @@ def test_a_go_live_page_fits_and_passes_axe_on_the_family_base(
 ):
     """UI-R-030 and UI-A-002 on the converted base: no classic sheet, no
     sideways scroll, nothing past the page column, and no axe violation,
-    with the base's heading and no About panel after it (#3196); Go live's
+    with the base's heading; Go live's
     step bar is the only step indicator, the state a family panel, and the
     action row's primary keeps the row's end (UI-R-040)."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)

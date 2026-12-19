@@ -245,5 +245,4 @@ def test_a_ministry_leader_never_sees_the_column(deployment, google):
     body, calls = counted_page(leader)
     assert calls == 0
     assert 'id="by-ministry"' not in body and "leader-status" not in body
-    assert "about-page" not in body
     assert viewed().count() == 0

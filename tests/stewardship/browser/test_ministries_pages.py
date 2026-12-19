@@ -5,8 +5,7 @@ Ministry tabs, stands on admin-page.html in the family look. Each state
 here loads no ui-v1.css, fits 1366 and 320 px with no sideways page scroll
 (the UI conventions' "Product facts": every page works at 320 px; a wide
 table scrolls inside its own region, UI-R-030), passes axe in light and
-dark (UI-A-002), and keeps the heading the base draws with no About panel
-after it (its words are in the ministries help topic, #3196). The tab row
+dark (UI-A-002), and keeps the heading the base draws. The tab row
 is the family's: one line that scrolls sideways inside its own box at
 320 px, the chosen tab marked by the accent. A long value cut short shows
 whole in its title (UI-R-030), and the tabs still work by keyboard in
@@ -61,9 +60,9 @@ SAYS = {
 # The page's own layout, as test_parishsoft_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
 # whose right edge passes the page column's (outside a table's or the tab
-# row's own scroll box), the heading, whether the About panel follows the
-# page header, whether the tab row stays on one line, whether the chosen
-# tab is marked in the accent, and each cut-short value with no title.
+# row's own scroll box), the heading, whether the tab row stays on one line,
+# whether the chosen tab is marked in the accent, and each cut-short value
+# with no title.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
   const past = [...document.querySelectorAll('main .page *')]
@@ -84,7 +83,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: header.nextElementSibling?.matches('details[data-about-page]') ?? false,
     oneLine: new Set(tabs.map((tab) => tab.offsetTop)).size === 1,
     marked: getComputedStyle(chosen).borderBottomColor === accent,
     untitled: [...document.querySelectorAll('.ministries-page .cell-ellipsis')]
@@ -98,7 +96,6 @@ EXPECTED = {
     "sideways": False,
     "past": [],
     "heading": "Ministries",
-    "about": False,
     "oneLine": True,
     "marked": True,
     "untitled": [],
@@ -113,10 +110,9 @@ def test_the_ministries_page_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet, no sideways scroll,
-    nothing past the page column, no axe violation, the base's heading with
-    no About panel after it (#3196), the family's tab row on one line with
-    the chosen tab marked, each cut-short value whole in its title, and the
-    words only that state says."""
+    nothing past the page column, no axe violation, the base's heading, the
+    family's tab row on one line with the chosen tab marked, each cut-short
+    value whole in its title, and the words only that state says."""
     problems = open_page(page, component_origin, path, width=width, scheme=scheme)
     styled(page)
     assert page.evaluate(LAYOUT) == EXPECTED

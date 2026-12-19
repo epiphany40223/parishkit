@@ -2,10 +2,10 @@
 
 The control's address comes from the page registry and the topics, by role
 (``help.control``); the bases draw the control and the shared panel only on
-a page whose template draws no "About this page" panel (the ``page_help``
-tag), since no page has both forms; and a topic's address answers the
-panel's read with the topic alone (``help_views.help_topic``). The markup
-and the answer are held to the shared component's contracts
+a page whose template draws the control (the ``page_help`` tag); and a
+topic's address answers the panel's read with the topic alone
+(``help_views.help_topic``). The markup and the answer are held to the
+shared component's contracts
 (``tests/shared_ui/help_panel.py``). ``database/test_admin_help_postgresql``
 reads them through the portal.
 """
@@ -31,10 +31,9 @@ from parishkit.stewardship.accounts import (
 from parishkit.stewardship.accounts import admin_navigation as navigation
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.accounts.role_refusal import signed_out
-from parishkit.stewardship.accounts.templatetags.stewardship import draws_about_panel
 from parishkit.stewardship.help import access, control, rendering, topics
 
-from .test_admin_help_guards import ADMIN_TEMPLATES, ALL_ADMIN_TEMPLATES, TEMPLATES
+from .test_admin_help_guards import ALL_ADMIN_TEMPLATES, TEMPLATES
 
 ADMINISTRATOR = Principal(UUID(int=1), frozenset({"administrator"}))
 STAFF = Principal(UUID(int=2), frozenset({"staff"}), pledges=True)
@@ -330,34 +329,6 @@ def test_held_emails_links_only_itself_during_a_review():
 # --- Which pages draw it ----------------------------------------------------
 
 
-ABOUT_PANEL = re.compile(r"{%\s*aboutpage\b")
-
-
-@pytest.mark.parametrize("name", ADMIN_TEMPLATES)
-def test_the_about_panel_is_found_wherever_a_page_draws_it(name):
-    """``draws_about_panel`` reads a page's compiled nodes, in every branch:
-    it finds each panel the template's text holds, and no other."""
-    page = get_template(f"stewardship/{name}").template
-    text = (TEMPLATES / name).read_text(encoding="utf-8")
-    assert draws_about_panel(page) == bool(ABOUT_PANEL.search(text)), name
-
-
-def test_no_about_panel_is_drawn_from_a_nested_template():
-    """``draws_about_panel`` reads only the page's own template, not what it
-    includes, so a panel in a partial (components/, widgets/, or a top-level
-    one a page includes) would give its page both forms unseen: every panel
-    stays in a page's own template, one that extends an Admin base."""
-    page = re.compile(r"\A{% extends [^%]*'stewardship/admin-page\.html")
-    partial = [
-        name
-        for name in ALL_ADMIN_TEMPLATES
-        if ABOUT_PANEL.search(text := (TEMPLATES / name).read_text(encoding="utf-8"))
-        and ("/" in name or not page.match(text))
-    ]
-    assert any("/" in name for name in ALL_ADMIN_TEMPLATES)
-    assert partial == []
-
-
 def test_only_the_help_panel_carries_data_help_topic():
     """The shared panel's contract asks for one data-help-topic on a page,
     the panel's own (tests/shared_ui/help_panel.py): a page's section hook
@@ -412,22 +383,18 @@ def test_a_page_with_a_topic_draws_the_control_and_the_shared_panel():
     assert html.index('class="shell') < html.index("data-help-panel")
 
 
-@pytest.mark.parametrize("why", ["about-panel", "no-topic", "signed-out"])
-def test_a_page_with_an_about_panel_or_no_topic_draws_neither(why):
-    """No page has both forms (Stewardship UI spec, "Help"): a page that
-    still draws its About panel keeps it alone until its batch retires it.
-    Nor is either drawn without a topic the reader reads, or signed out."""
+@pytest.mark.parametrize("why", ["no-topic", "signed-out"])
+def test_a_page_with_no_topic_draws_neither(why):
+    """Neither the control nor the panel is drawn without a topic the
+    reader reads, or signed out."""
     admin_chrome = chrome(None if why == "no-topic" else "/admin/help/users/")
-    content = "<p>Data.</p>"
-    if why == "about-panel":
-        content += '{% aboutpage "users" %}<p>About.</p>{% endaboutpage %}'
     html = drawn(
-        "admin-page.html", content, None if why == "signed-out" else admin_chrome
+        "admin-page.html",
+        "<p>Data.</p>",
+        None if why == "signed-out" else admin_chrome,
     )
     for marker in ("data-help-toggle", "data-help-panel", "parishkit/help."):
         assert marker not in html
-    if why == "about-panel":
-        assert "About this page" in html
 
 
 def test_a_page_that_draws_no_control_gets_no_panel():

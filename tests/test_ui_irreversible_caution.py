@@ -37,7 +37,6 @@ CAUTION = re.compile(
     re.I,
 )
 COMMENT = re.compile(r"{%\s*comment\s*%}.*?{%\s*endcomment\s*%}|{#.*?#}", re.S)
-ABOUT = re.compile(r"{%\s*aboutpage\b.*?{%\s*endaboutpage\s*%}", re.S)
 # A translated string kept in a variable, the way a caller names a caution.
 KEPT = re.compile(
     r"""{%\s*translate\s+(?:"[^"]*"|'[^']*')\s+as\s+(?P<name>\w+)\s*%}"""
@@ -58,12 +57,8 @@ CAUTION_INCLUDE = re.compile(
     + r""")["']"""
 )
 DIALOG_INCLUDE = re.compile(r"""{%\s*include\s+["']""" + re.escape(DIALOG) + "[\"']")
-# About sentences that describe what a step does, in an About panel, rather
-# than caution before an action (UI-R-005's page help): the template, and
-# words of the sentence that must stay inside its About panel.
-ABOUT_TEXT = set()
-# Other reviewed words that are not a caution before an action, anywhere
-# in their template: the template and the words, and why each is not one.
+# Reviewed words that are not a caution before an action, anywhere in
+# their template: the template and the words, and why each is not one.
 RECORDS = {
     (
         "stewardship/accounts/templates/stewardship/automation-notices.html",
@@ -156,17 +151,12 @@ def literal_cautions(text):
 
 def exempt(relative, text):
     """The spans of ``text`` that are the template ``relative``'s reviewed
-    words: its About sentences, each inside an About panel, and its
-    records."""
-    places = [panel.span() for panel in ABOUT.finditer(text)]
+    words (its records)."""
     spans = []
-    for path, words in ABOUT_TEXT | RECORDS.keys():
-        if path != relative:
-            continue
-        for start, end in places if (path, words) in ABOUT_TEXT else [(0, len(text))]:
-            found = text.find(words, start, end)
-            if found >= 0:
-                spans.append((found, found + len(words)))
+    for path, words in RECORDS:
+        found = text.find(words) if path == relative else -1
+        if found >= 0:
+            spans.append((found, found + len(words)))
     return spans
 
 
@@ -302,11 +292,10 @@ def test_no_script_builds_a_caution_of_its_own():
 
 
 def test_each_reviewed_exemption_is_still_where_it_was():
-    """The exemptions name words that exist, an About sentence still in
-    its About panel, so a reworded or moved one is reviewed again rather
-    than silently exempt."""
+    """The exemptions name words that exist, so a reworded or moved one is
+    reviewed again rather than silently exempt."""
     sources = dict(templates())
-    for relative, words in ABOUT_TEXT | RECORDS.keys():
+    for relative, words in RECORDS:
         text, _ = collapse(COMMENT.sub(blank, sources[relative]))
         assert [text[start:end] for start, end in exempt(relative, text)] == [words]
 
@@ -326,10 +315,10 @@ def test_the_confirmation_dialog_draws_its_caution_with_the_family_partial():
     )
 
 
-def test_the_guard_finds_a_caution_drawn_any_other_way(monkeypatch):
+def test_the_guard_finds_a_caution_drawn_any_other_way():
     """Mutation checks: a plain notice, a variable never given to the
-    caution, a script's string, and an exempt About sentence copied out of
-    its panel are each named; comments are not."""
+    caution, a script's string, and a record's exempt words copied into
+    another template are each named; comments are not."""
     page = "stewardship/accounts/templates/stewardship/hosted-files.html"
     plain = '<p class="notice">{% translate "This cannot be undone." %}</p>'
     assert strays(page, plain) == [(page, 1)]
@@ -356,15 +345,10 @@ def test_the_guard_finds_a_caution_drawn_any_other_way(monkeypatch):
     assert strays(page, block) == []
     noted = "{% comment %}This cannot be undone.{% endcomment %}{# never recalled #}"
     assert strays(page, noted) == []
-    # An About sentence of its own, since the real ones go as their panels
-    # are retired (#3196).
-    about = "stewardship/accounts/templates/stewardship/go-live-confirm.html"
-    words = "Testing data deleted earlier cannot be restored."
-    monkeypatch.setitem(globals(), "ABOUT_TEXT", {(about, words)})
-    inside = f'{{% aboutpage "x" %}}<p>{words}</p>{{% endaboutpage %}}'
-    assert strays(about, inside) == []
-    assert strays(about, f"<p>{words}</p>\n{inside}") == [(about, 1)]
-    assert strays(page, inside) == [(page, 1)]
+    # A record's words are exempt only in their own template.
+    record, words = next(iter(RECORDS))
+    assert strays(record, f"<p>{words}</p>") == []
+    assert strays(page, f"<p>{words}</p>") == [(page, 1)]
     script = "// cannot be undone\nshow('This cannot be undone.');"
     assert script_strays("x.js", script) == [("x.js", 2)]
 

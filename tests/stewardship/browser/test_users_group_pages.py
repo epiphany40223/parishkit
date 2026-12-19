@@ -6,8 +6,7 @@ on admin-page.html in the family look. Each state here loads no ui-v1.css,
 fits 1366 and 320 px with no sideways page scroll (the UI conventions'
 "Product facts": every page works at 320 px; a wide table scrolls inside its
 own region, UI-R-030), passes axe in light and dark (UI-A-002), and keeps
-the heading the base draws with no About panel after it (every page's went
-into its help topic, #3196). Every family notice has its icon beside its
+the heading the base draws. Every family notice has its icon beside its
 text (UI-R-022), and every reserved line keeps its line while empty
 (UI-R-011). Email Ministry leaders' See the email sample is drawn light in
 the dark scheme, as the email is read. The pages' behaviour (deleting in
@@ -111,9 +110,8 @@ SAYS = {
 # The page's own layout, as test_parishsoft_pages.py reads it: whether a
 # classic sheet is loaded, whether the page scrolls sideways, every element
 # whose right edge passes the page column's (outside a table's or the tab
-# row's own scroll region), the heading, whether the About panel (after any
-# refused form's summary) follows the page header, how many family notices it
-# draws, each family notice that lacks its icon or body or whose icon is not
+# row's own scroll region), the heading, how many family notices
+# it draws, each family notice that lacks its icon or body or whose icon is not
 # beside its text, and each reserved line that has no height.
 LAYOUT = """() => {
   const column = document.querySelector('main .page').getBoundingClientRect();
@@ -123,7 +121,6 @@ LAYOUT = """() => {
     .filter((el) => el.getBoundingClientRect().right > column.right + 0.5)
     .map((el) => el.tagName + '.' + el.className);
   const header = document.querySelector('main .page-header');
-  const after = header.nextElementSibling;
   const notices = [...document.querySelectorAll('.users-page :is('
     + '.notice-info, .notice-success, .notice-warning, .notice-danger)'
   )].filter((n) => n.checkVisibility());
@@ -147,8 +144,6 @@ LAYOUT = """() => {
     sideways: document.documentElement.scrollWidth > window.innerWidth,
     past: past.slice(0, 5),
     heading: header.querySelector('h1').textContent.trim(),
-    about: (after?.matches('[data-error-summary]') ? after.nextElementSibling : after)
-      ?.matches('details[data-about-page]') ?? false,
     notices: notices.length,
     apart,
     flat,
@@ -166,10 +161,9 @@ def test_a_users_page_fits_and_passes_axe_on_the_family_base(
 ):
     """The 320 px fit (the UI conventions' "Product facts", UI-R-030) and
     UI-A-002 on the converted base: no classic sheet, no sideways scroll,
-    nothing past the page column, no axe violation, the base's heading with
-    no About panel after it, each notice with its icon beside its
-    text (UI-R-022), each reserved line holding its line (UI-R-011), and
-    the words only that state says."""
+    nothing past the page column, no axe violation, the base's heading,
+    each notice with its icon beside its text (UI-R-022), each reserved line
+    holding its line (UI-R-011), and the words only that state says."""
     # The refused New user looks its address up again as it is shown, and
     # the suggestion would fill the blank Name and clear its refusal; held
     # unanswered, the page stays as the server drew it.
@@ -178,8 +172,6 @@ def test_a_users_page_fits_and_passes_axe_on_the_family_base(
     styled(page)
     assert page.evaluate(LAYOUT) == EXPECTED | {
         "heading": PAGES[path],
-        # No page keeps a panel: each went into its help topic (#3196).
-        "about": False,
         "notices": int(path in NOTICED),
     }
     if path in SAYS:

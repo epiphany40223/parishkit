@@ -261,8 +261,6 @@ def test_the_family_panel_is_the_only_one_drawn():
     # The tabs are named, each Member by name; no Member DUID is an address.
     assert 'aria-controls="family-tabs-panel-member-5"' in page
     assert ">Adams, Requested</a>" in page and "tab=3" not in page
-    # The tabs are explained in the timeline topic, not an About panel (#3196).
-    assert "data-about-page" not in page
     staff = Principal(UUID(int=7), frozenset({"staff"}))
     topic = " ".join(unescape(rendering.topic_html("timeline", staff)).split())
     assert "The Family tab and one tab per Member" in topic

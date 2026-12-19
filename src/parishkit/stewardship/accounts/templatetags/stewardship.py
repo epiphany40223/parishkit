@@ -548,59 +548,6 @@ def progress_integer(value):
     return value
 
 
-ABOUT_PAGE_KEY = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
-
-
-@register.tag
-def aboutpage(parser, token):
-    """Wrap a page's longer explanation in a collapsible "About this page" panel.
-
-    Usage: ``{% aboutpage "setup-credential" %}…{% endaboutpage %}``. The key
-    names the page type. The panel starts closed so the page's data comes
-    first (#227); it is a native disclosure, so it opens with a click or the
-    keyboard with no script of its own. ui-v1.js remembers, per browser,
-    which page types an Admin left open.
-    """
-    bits = token.split_contents()
-    if len(bits) != 2:
-        raise template.TemplateSyntaxError("aboutpage takes exactly one key argument.")
-    nodelist = parser.parse(("endaboutpage",))
-    parser.delete_first_token()
-    return AboutPageNode(parser.compile_filter(bits[1]), nodelist)
-
-
-class AboutPageNode(template.Node):
-    """Render the panel; the key must be a short slug so it is safe in markup."""
-
-    def __init__(self, key, nodelist):
-        self.key = key
-        self.nodelist = nodelist
-
-    def render(self, context):
-        key = str(self.key.resolve(context))
-        if not ABOUT_PAGE_KEY.fullmatch(key):
-            raise template.TemplateSyntaxError(f"Invalid aboutpage key: {key!r}")
-        return format_html(
-            '<details class="about-page" data-about-page="{}">'
-            '<summary>{}</summary><div class="about-page-body">{}</div></details>',
-            key,
-            _("About this page"),
-            # Template output is already escaped and marked safe.
-            self.nodelist.render(context),
-        )
-
-
-def draws_about_panel(page):
-    """Whether the template ``page`` draws an "About this page" panel.
-
-    Read from its compiled nodes, so a panel in any branch counts. Every
-    panel is in a page's own template, never in a partial it includes
-    (test_admin_help_guards.py; test_admin_page_help.py checks the nested
-    and included templates too).
-    """
-    return bool(page.nodelist.get_nodes_by_type(AboutPageNode))
-
-
 HELP_CONTROL = "stewardship/help-control.html"
 
 
@@ -654,18 +601,15 @@ def page_help(context):
     """The address the page's Help control opens, or "" for none (#3196).
 
     The chrome gives it (``help.control.page_help``: the page registry, the
-    topics and the reader's role). A page whose template still draws an
-    "About this page" panel gets neither the control nor the help panel
-    until its panel is retired, since no page has both forms (Stewardship
-    UI spec, "Help"; "Retiring About this page"). Nor does a page that
-    draws no Help control, so the panel is never drawn without one to give
+    topics and the reader's role). A page that draws no Help control gets
+    no address, so the panel is never drawn without a control to give
     focus back to (UI-R-006). The Admin bases set it as ``page_help``
     before the page's blocks, which draw the control
     (``help-control.html``) and the panel (``help-panel.html``) from it.
     """
     address = (context.get("admin_chrome") or {}).get("page_help")
     page = context.template
-    if not address or page is None or draws_about_panel(page):
+    if not address or page is None:
         return ""
     if not draws_help_control(page, context):
         return ""

@@ -147,7 +147,6 @@ def test_before_a_check_the_page_offers_it_with_plain_words(page, component_orig
     visible(page.get_by_role("button", name="Check parish data"))
     # The in-place form names its region, so an ordinary load lands on it.
     assert page.locator("form[data-in-place]").get_attribute("action").endswith(REGION)
-    assert page.locator("details[data-about-page]").count() == 0
     text = main.inner_text()
     assert "Campaigns offer" not in text
     assert "time zone" not in text

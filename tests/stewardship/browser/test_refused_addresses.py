@@ -49,8 +49,7 @@ def test_outgoing_mail_marks_emails_with_refused_addresses(page, component_origi
 def test_link_line_is_on_screen_without_scrolling(page, component_origin):
     """The link line is on a laptop screen as the page opens (#938): it is
     the heading's data line, so nothing above the list can push it below the
-    fold (the long About panel that once could went into the sent-mail help
-    topic, #3196). Visible is not enough; the link must be inside the
+    fold. Visible is not enough; the link must be inside the
     window without scrolling. The line no longer repeats the menu's Mail
     queue and Family email history (navigation rule 11, #2143)."""
     from playwright.sync_api import expect
@@ -59,7 +58,6 @@ def test_link_line_is_on_screen_without_scrolling(page, component_origin):
     page.set_viewport_size(viewport)
     page.goto(component_origin + "/deliveries-names")
     page.evaluate("document.fonts.ready.then(() => true)")
-    expect(page.locator("details[data-about-page]")).to_have_count(0)
     assert page.evaluate("scrollY") == 0
     link = page.get_by_role("link", name="Review refused addresses (3 unresolved)")
     box = link.bounding_box()
