@@ -655,8 +655,10 @@
     }, TIME_PAUSE);
   };
   // The server's own error under a field (Django's ul.errorlist, id
-  // "<field id>_error") is removed on the first edit; the live check then
-  // speaks for the field.
+  // "<field id>_error") goes on the first edit; the live check then speaks
+  // for the field. A list in a reserved error line is only hidden, so the
+  // field's next refusal fills that line again: without the list,
+  // showFieldErrors would put the answer's copy before the box (#3451).
   // A page that reserves a time field's line keeps the list out of it until
   // there is an error (report-email-entry.html): a list here always reads as
   // the server's refusal.
@@ -671,9 +673,10 @@
     if (!error) return;
     // A refusal shared with another field (a one-time send's date and time)
     // clears from both, as any shared server message does (wireValidity),
-    // before its list goes.
+    // before its list is hidden or removed.
     if (field.hasAttribute("data-field-error")) clearFieldError(field);
-    error.remove();
+    if (error.parentElement.matches(".field-error-line")) error.hidden = true;
+    else error.remove();
     const described = (field.getAttribute("aria-describedby") || "").split(/\s+/)
       .filter((id) => id && id !== error.id);
     field.setAttribute("aria-describedby", described.join(" "));
@@ -7359,6 +7362,11 @@
         const ids = twin.getAttribute("aria-describedby").split(/\s+/)
           .filter((id) => id && (!line || form.querySelector(`#${CSS.escape(id)}`)));
         if (line && invalid && !ids.includes(line.id)) ids.push(line.id);
+        // The answer's copy of a time field has no reading line (this script
+        // adds it), so the reading's id is kept: it still describes the
+        // field once the refusal clears (#3451).
+        const reading = timeParts.get(node)?.reading.id;
+        if (reading && !ids.includes(reading)) ids.push(reading);
         node.setAttribute("aria-describedby", ids.join(" "));
       }
       if (invalid) {

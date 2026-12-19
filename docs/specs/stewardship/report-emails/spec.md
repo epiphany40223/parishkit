@@ -1407,7 +1407,9 @@ both fields and are said once, after the time; an edit of either clears
 both ([field errors](../ui-conventions/spec.md#field-errors-and-live-checks)).
 The time field's reserved error line keeps its list hidden until there is
 an error, as every field's does, so a valid time such as "7am" is never
-marked.
+marked. The first edit hides the list again, in its line, so a second
+refusal is said there too and the box never moves
+([#3451](https://github.com/epiphany40223/parishkit/issues/3451)).
 
 ### Next sends table
 
