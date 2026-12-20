@@ -1391,7 +1391,11 @@ upgrade and the local environment's `deploy`. *Decided (2026-12-19, on #3216;
 written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
 it sets a run ID, and only then the host half differs, as
 [HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater) says.
-Everything below describes the run without it.
+Everything below describes the run without it. On a server that has the
+updater's state, which none has before the updater is in use, the scripted
+upgrade refuses, and the scripted rollback and `pk-restore` first take the
+updater's locks
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade

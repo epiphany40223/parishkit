@@ -2470,7 +2470,74 @@ section's database restore plus a retarget to the expand release (backup
 runbook,
 [Rolling back the contract release](stewardship-backup-runbook.md#rolling-back-the-contract-release)).
 
+### On a server with the updater
+
+No server has the updater yet. Look with
+`sudo ls /var/lib/parishkit-stewardship`: if that directory is missing, or
+holds none of `state.json`, `changing` and `handoff`, skip this section. The
+scripts do nothing differently there.
+
+On a server that has one of those files, use the scripts, never the manual
+steps above, which take no lock
+([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). Steps
+marked *later release* cannot be done yet: this release's updater has no
+timer and refuses every update, so it installs nothing by itself.
+
+1. **Keep the updater from starting by itself.** *(Later release: the one
+   that brings its timer gives the command here.)* Otherwise it could update
+   the site between the steps below, or after a tool that failed part-way.
+2. **Run the [scripted rollback](#scripted-rollback) or
+   [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
+   If it refuses, see below. If it fails later, do what its last lines say.
+   If it was killed outright, its Docker call may still work with the locks
+   free: first see what `docker ps` shows
+   ([A one-off container that does not end](#a-one-off-container-that-does-not-end)).
+3. **After a restore,** settle and release the Restore review (backup
+   runbook, step 8).
+4. **After a rollback,** wait for a release with the fix: once step 5 is
+   done, the updater would install the release you left again.
+5. **Record the release that runs:**
+   `sudo parishkit-stewardship-update --record-running`. *(Later release: if
+   `sudo parishkit-stewardship-update --help` does not list the option, stop
+   here and leave the updater as it is.)* After a rollback, go straight on to
+   the release with the fix:
+   `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
+6. **Let the updater start by itself again.** *(Later release, as step 1.)*
+
+When a tool refuses because of the updater, it has changed nothing:
+
+- **"gave up" on a lock:** an update, or another of these tools, is running.
+  See it with `sudo fuser -v` and the lock the message names, let it finish,
+  and repeat. Never delete a lock file.
+- **"is not marked failed":** an update was cut short. Run
+  `sudo parishkit-stewardship-update --now`. It undoes the change or marks it
+  failed, and may then go on and install the update. Then repeat. *(Later
+  release: if it only refuses, as this release's does, it cannot settle the
+  change; go on with the next point.)*
+- **"missing, damaged or not root's alone":** the updater's files cannot say
+  whether an update is unfinished. Set them aside:
+  1. See that no update runs: `sudo fuser -v /run/parishkit-server.lock`
+     names no process.
+  2. Note which release the last update was going to, and how far it got:
+     `sudo tail -n 40 /var/log/parishkit/stewardship-update.log`.
+  3. `sudo mkdir -m 700 /root/updater-state`
+  4. `sudo mv /var/lib/parishkit-stewardship/state.json /root/updater-state/`,
+     and the same for `changing` and `handoff`, each if it is there. Keep
+     them: they hold the install ID and which release failed.
+  5. Repeat the tool. It now takes the server for one without the updater:
+     it takes none of its locks, and its last lines do not name step 5.
+  6. Step 5 then needs the runtime root (`/opt/parishkit`, unless yours
+     differs) and the deployment YAML's path as well:
+     `sudo parishkit-stewardship-update --record-running --root ROOT --yaml YAML`.
+- **The [scripted upgrade](#scripted-upgrade) refuses,** since the updater
+  upgrades the server: `sudo parishkit-stewardship-update --now`. Only if the
+  updater cannot, set `STEWARDSHIP_BESIDE_UPDATER=1` for that one command,
+  and follow steps 1, 2, 5 and 6 for the upgrade too.
+
 ### Scripted rollback
+
+On a server with the updater, start with
+[its steps](#on-a-server-with-the-updater).
 
 `tools/stewardship-upgrade.sh --rollback` performs the application-only
 rollback above, with the same settings, safety structure, logging and checks

@@ -305,8 +305,9 @@ class Update(flow.Run):
             if server is None:
                 raise Ending(
                     REFUSED if self.now else DEFERRED,
-                    "Another install or update is changing this server; one "
-                    f"runs at a time. Find it with: sudo fuser -v {SERVER_LOCK}",
+                    "Another install, update or recovery tool is changing this "
+                    "server; one runs at a time. Find it with: sudo fuser -v "
+                    f"{SERVER_LOCK}",
                 )
             self.held = (server,)
             self.held += self.locks.for_installer()

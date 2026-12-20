@@ -1842,7 +1842,11 @@ else from there. Before anything stops, it refuses unless:
   see step 7 for a field that release does not know) and its
   `restore-check` answers `match`;
 - there is room for the extracted files, the converted dump and the load
-  (about twice the database's size).
+  (about twice the database's size);
+- on a server with the updater, no update runs, and none was cut short
+  without being marked failed (deployment runbook,
+  [On a server with the updater](stewardship-deployment-runbook.md#on-a-server-with-the-updater),
+  whose steps say what to do before and afterwards).
 
 It also collects the image's static files into `cache/static.next` then,
 while the site still serves, and deletes plaintext dump copies an earlier
