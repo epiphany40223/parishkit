@@ -23,6 +23,9 @@ through here (R-DUR-2). What it provides:
   which writes into a file already there in place): the file is then
   checked to be the one made, with its owner and mode, and the caller's
   check reads it (``chunks_of``, bounded) before the flush and rename.
+  ``write_beside`` and ``put_in_place`` are ``write`` in two halves, for
+  content that must be tried under its temporary name before it replaces
+  anything (a new updater, HT-R-049).
 - **A new directory**, made with its mode set explicitly (so a setgid bit
   inherited from its parent is cleared), then flushed with its parent.
 - **Named flushes** (R-DUR-20): only the named paths, never ``syncfs`` or
@@ -156,6 +159,13 @@ OTHERS_WRITE = 0o022
 # filesystem cannot (EOPNOTSUPP) or the kernel predates it (EISDIR: it
 # reads the flag as O_DIRECTORY): only these fall back to a named file.
 NO_TMPFILE = frozenset({errno.EOPNOTSUPP, errno.EISDIR})
+
+# The words for a file that could not be opened (``unopened_file``).
+UNOPENED = {
+    errno.ELOOP: "is a link, which is never followed",
+    NOT_REGULAR: "is not a regular file",
+    errno.ENOENT: "does not exist",
+}
 
 
 class Filesystem:
@@ -561,6 +571,13 @@ class Durable:
         it, the new content, already flushed; the directory is flushed
         last, so once this returns a power cut keeps the new content.
         """
+        self.put_in_place(self.write_beside(path, data, mode, uid, gid), path)
+
+    def write_beside(self, path, data, mode=PRIVATE, uid=ROOT, gid=ROOT):
+        """Write ``data``, flushed, to a new temporary file beside
+        ``path``, ``write``'s first half, and return its name: an atomic
+        write's leftover until ``put_in_place`` renames it, so the sweep
+        removes one a power cut leaves (R-DUR-26). A failure removes it."""
         if not isinstance(data, bytes | bytearray | memoryview):
             raise TypeError(f"{path}: content must be bytes, not {type(data).__name__}")
         # As bytes, here: a view that is not contiguous is refused
@@ -569,6 +586,17 @@ class Durable:
         temp, fd = self._beside(path, mode, uid, gid)
         try:
             self._fill(fd, [data], temp, f"the new content of {path}")
+        except BaseException:
+            self._discard(temp)
+            raise
+        return temp
+
+    def put_in_place(self, temp, path):
+        """Rename ``temp``, which ``write_beside`` made, over ``path``,
+        then flush the directory: ``write``'s second half. A rename that
+        fails removes ``temp``; a flush that fails (``NotFlushed``) comes
+        after the rename, so ``path`` already has the new content."""
+        try:
             self.fs.fs_rename(temp, path)
         except BaseException:
             self._discard(temp)
@@ -1023,7 +1051,14 @@ class Durable:
         (``walk_trusted``), and return its descriptor."""
         return self.walk_trusted(path)[0]
 
-    def walk_trusted(self, path):
+    def open_unowned(self, path):
+        """Open the directory ``path`` by the same walk, still with no link
+        followed, but whoever owns or may write it or a directory on the
+        way: only for a question about its filesystem (``room``), never to
+        read or write what is in it."""
+        return self.walk_trusted(path, owned=False)[0]
+
+    def walk_trusted(self, path, owned=True):
         """Open the directory ``path`` by walking to it from ``/``, and
         return its descriptor and the names walked below ``/``, as a
         tuple (what a caller compares with a directory it refuses, rather
@@ -1038,6 +1073,7 @@ class Durable:
         refused, never followed, and only root can rename or replace
         anything on the way: what the descriptor names, and every name
         under it that only root can change, stays what was checked.
+        Without ``owned`` the owner and the mode are not looked at.
         """
         # The root alone, never "//" (which POSIX leaves to the system).
         if len(path.root) != 1 or ".." in path.parts:
@@ -1060,7 +1096,8 @@ class Durable:
                 if parent is not None:
                     self.fs.fs_close(parent)
                     walked.append(name)
-                self._trusted(fd, path, directory)
+                if owned:
+                    self._trusted(fd, path, directory)
         except BaseException:
             if fd is not None:
                 with contextlib.suppress(OSError):
@@ -1081,6 +1118,46 @@ class Durable:
             raise Untrusted(
                 path, directory, f"is writable by others than root (mode {mode:04o})"
             )
+
+    def open_trusted_file(self, path):
+        """Open for reading the file ``path``, once it is proved one only
+        root can change, and return its descriptor; ``Untrusted`` names
+        what is wrong, the directory on the way or the file itself.
+
+        Its directory is walked to from ``/`` (``walk_trusted``), and the
+        file opened in it with no link followed. It must be root's, with
+        one name (another could be in a directory someone else can
+        change), writable by neither its group nor others: what each
+        tool's own zipapp must be, since Python reads it again by its
+        path while the tool runs.
+        """
+        try:
+            directory = self.open_trusted(path.parent)
+        except Untrusted as refusal:
+            # Said of the file, naming the directory on the way that fails.
+            raise Untrusted(path, refusal.component, refusal.why) from None
+        try:
+            fd = self.open_read_at(directory, path.name)
+        except OSError as error:
+            raise Untrusted(path, path, unopened_file(error)) from None
+        finally:
+            self._close_quietly(directory)
+        try:
+            found = self.fstat(fd)
+            why = None
+            if found.st_uid != ROOT:
+                why = f"belongs to user {found.st_uid}, not root"
+            elif found.st_nlink != 1:
+                why = "has another name too"
+            elif found.st_mode & OTHERS_WRITE:
+                mode = found.st_mode & 0o7777
+                why = f"is writable by others than root (mode {mode:04o})"
+            if why is not None:
+                raise Untrusted(path, path, why)
+        except BaseException:
+            self._close_quietly(fd)
+            raise
+        return fd
 
     def fstat(self, fd):
         """What an open descriptor is (``os.stat_result``)."""
@@ -1459,6 +1536,12 @@ def _unopened(error):
     if error.errno == errno.ENOENT:
         return "does not exist"
     return f"could not be opened ({reason(error)})"
+
+
+def unopened_file(error):
+    """Why a file could not be opened for reading with no link followed,
+    in words: ``UNOPENED``'s, or the system's error."""
+    return UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
 
 
 def leftover_of(name):

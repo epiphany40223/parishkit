@@ -4,7 +4,8 @@ The shared host-tooling spec (docs/specs/host-tooling/spec.md). For now
 it does one thing, ``--check``, which finds the release the updater
 would install, verifies it, and says what it would do, changing nothing
 but the updater's pinned cosign and its log ("What an update would
-install"). The platform checks, ``--check-host``, come with #3527.
+install"). The shared platform checks (``platforms.CheckHost``) are not
+run here yet: ``--check-host`` is to be a mode of Stewardship's own too.
 
 ``main`` gives the shared entry point (``updater.main``) Stewardship's
 parts (``parts``). The arguments, the help, a usage mistake, the real
@@ -99,9 +100,10 @@ def parts(version):
     """Stewardship's parts of the shared entry point, for the updater of
     release ``version``: its module, with no hooks, and no ``releases``,
     until slice 9 of #3216 gives it both (the engine refuses an update
-    run before it would use either); its check of every call; and
-    ``--check``. The identity's sha256 comes with the hand-off (slice 11
-    of #3216)."""
+    run before it would use either); its check of every call;
+    ``--check``; and its cosign, for the self-test an installed updater
+    asks of it (HT-R-049). The identity's sha256 comes with the hand-off
+    (slice 11 of #3216)."""
 
     def run_check(host, supervisor):
         """``--check``, over the real machine the entry point built."""
@@ -116,6 +118,8 @@ def parts(version):
         updater={"release": f"{release.TAG}{version}"},
         check=programs.check,
         modes={"--check": updater.Mode(run_check, CHECK_HELP)},
+        pinned=release.PINNED,
+        pin=release.pin,
     )
 
 

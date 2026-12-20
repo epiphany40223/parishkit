@@ -168,6 +168,17 @@ SHARED_TABLE = {
     # The paths every host has, and a product's Layout (#3469): the
     # shared modules' paths, as paths is Sync's.
     "layout": set(words("path:/ pathlib.PurePosixPath")),
+    # The supported-platform table and the platform checks (#3527): pure
+    # logic over durable and the run's lookups it is given; it reads a
+    # stat result's type, and a release's end date and the host's clock
+    # as dates.
+    "platforms": set(
+        words(
+            "import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG "
+            "import:datetime datetime.UTC datetime.date.fromisoformat "
+            "datetime.datetime.fromtimestamp"
+        )
+    ),
     # What every tool's run shares (its skeleton, holder mode's check):
     # pure logic over the host, supervisor and durable it is given.
     "flow": set(),
@@ -201,6 +212,10 @@ SHARED_TABLE = {
     # The shared updater's entry point: its arguments, and the run built
     # over entry's machine.
     "updater": {"import:parishkit.hosttools.entry"},
+    # The updater replacing itself (#3551): pure logic over the run and
+    # the durable store it is given; it removes its new file whatever
+    # happened.
+    "selfupdate": set(words("import:contextlib contextlib.suppress")),
     # A tool's working directory (#3526): pure logic over the durable
     # store it is given; it reads a stat result's type and mode.
     "workdir": set(words("import:stat stat.S_ISDIR stat.S_IMODE")),
@@ -299,8 +314,9 @@ SHARED_TABLE = {
     "runtime": set(
         words(
             "import:importlib import:os import:sys importlib.import_module "
-            "open os.geteuid path:/ path:/proc sys.executable sys.exit sys.platform "
-            "sys.stderr.write sys.version_info"
+            "open os.geteuid path:/ path:/proc sys.dont_write_bytecode "
+            "sys.executable sys.exit sys.platform sys.stderr.write "
+            "sys.version_info"
         )
     ),
 }
@@ -791,9 +807,10 @@ def used_names(source, module=SHARED_NAME + "._"):
 
 
 # The attributes ``durable_write_targets`` reads: durable's two atomic
-# writes, ``write`` and ``write_by`` (not ``WRITES`` above, the names
-# the "writing files" rule forbids).
-ATOMIC_WRITERS = ("write", "write_by")
+# writes, ``write`` and ``write_by``, and ``write``'s first half,
+# ``write_beside``, which can leave the same leftover (not ``WRITES``
+# above, the names the "writing files" rule forbids).
+ATOMIC_WRITERS = ("write", "write_by", "write_beside")
 
 
 def durable_write_targets(source, exempt=()):
@@ -805,7 +822,8 @@ def durable_write_targets(source, exempt=()):
     ``os.write``, the adapter's, is left out), or reaches ``.write``
     without calling it, which could pass it on. Any use of ``.write_by``
     (``Durable.write_by``, whose content another program writes) counts,
-    called with any arguments or not called at all. Only ``paths.NAME``, as
+    called with any arguments or not called at all; ``.write_beside`` is
+    read as ``.write`` is. Only ``paths.NAME``, as
     the first argument or ``path=``, names the target; anything else is
     None, however harmless, so a new call fails closed until it writes a
     name from ``paths``' table (R-DUR-26). ``exempt`` holds the exact

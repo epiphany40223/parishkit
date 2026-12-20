@@ -1,0 +1,258 @@
+"""A fake Docker, with the programs Stewardship's hooks run beside it.
+
+``DockerHost`` is Stewardship's fake host with the Docker client, bash,
+jq and find of ``docker.CALLS``, each call's argument list read here in
+its own words, not through that table. ``FakeDocker`` holds what the
+server has: the images (``Image``), the registry's, the running
+containers by service, those stopped, what each was started with
+(``env``) and the one-off; ``ends`` scripts how a kind of call ends
+instead (an ``Outcome``), ``done`` lists the kinds called and ``limits``
+each kind's limit and grace.
+It shows what the hooks ask and how they read the answers; that the real
+Docker, bash and psql take these calls is a container's to show.
+
+This module is part of the fake host's harness, held to the structural
+rules.
+"""
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+
+from hosttools.fakeprogram import Outcome, ended
+
+from parishkit.hosttools.layout import ROOT
+from parishkit.stewardship.host import docker, paths
+
+from .stewardshiphost import StewardshipHost
+
+PROJECT = "parish"
+APP = ROOT / "srv" / "app"
+COMPOSE = str(APP / "config" / "services" / "compose.json")
+BACKUPS = str(APP / "backups")
+DATA = ROOT / "var" / "lib" / "docker"
+SERVICES = "postgres\nweb\nscheduler\nworker\nmail-dispatch\n"
+BUSY_SQL = b"SELECT 'predeploy: blocking=...';"
+CHECK_SQL = b"SELECT everything_matches;"
+SCRIPTS = {
+    docker.HOST_HALF: b"progress_contract=1\n",
+    docker.PRUNE: b"# prunes\n",
+    docker.BUSY: BUSY_SQL,
+}
+FAILED = Outcome(1, b"Cannot connect to the Docker daemon\n")
+
+
+@dataclass
+class Image:
+    """An image: its size, the host files it carries, and the names it has
+    by digest."""
+
+    size: int = 1000
+    files: dict = field(default_factory=lambda: dict(SCRIPTS))
+    digests: tuple = ()
+
+
+def identity(service):
+    """The container ID the fake gives ``service``."""
+    return hashlib.sha256(service.encode()).hexdigest()
+
+
+def option(argv, name):
+    """The value after the option ``name``."""
+    return argv[argv.index(name) + 1]
+
+
+class FakeDocker:
+    """The server's Docker (see the module)."""
+
+    def __init__(self, host):
+        self.host = host
+        self.images, self.registry = {}, {}
+        self.running, self.exited, self.env = {}, set(), {}
+        self.driver = "overlay2"
+        self.one_off = None
+        self.pruned = None
+        self.ends, self.done, self.limits = {}, [], {}
+        self.projects = [{"Name": "other", "ConfigFiles": "x"}]
+        self.projects += [{"Name": PROJECT, "ConfigFiles": COMPOSE}]
+        self.settings = f"stewardship\n{BACKUPS}\n"
+        self.backups = (
+            "20261218T031500Z/database.pgdump.sealed 9000\n"
+            "20261218T031500Z/manifest.json 10\n"
+            "20261219T031500Z/database.pgdump.sealed 700\n"
+            "20261219T031500Z/files.tar.sealed 50\n"
+            "20261219T031500Z/manifest.json 10\n"
+            "20261220T031500Z/database.pgdump.sealed 5\n"
+            "a-note.txt 5\n"
+        )
+        self.blocking = "now|then\npredeploy: blocking=0\n"
+        self.checked = "t\n"
+
+    def act(self, kind, said, call):
+        """End a call of ``kind``: as ``ends`` says, else with what
+        ``said()`` returns, its output or an ``Outcome``."""
+        self.done.append(kind)
+        self.limits[kind] = (call.limit, call.grace)
+        found = self.ends[kind] if kind in self.ends else said()
+        if not isinstance(found, Outcome):
+            found = Outcome(0, (found or "").encode())
+        return ended(found, call)
+
+    def jq(self, argv, call):
+        """The web service's settings."""
+        assert argv[-1] == str(APP) + paths.WEB_SETTINGS
+        return self.act("jq", lambda: self.settings, call)
+
+    def find(self, argv, call):
+        """The backup files and their sizes."""
+        assert argv[1] == BACKUPS
+        return self.act("find", lambda: self.backups, call)
+
+    def bash(self, argv, call):
+        """The clean-up script, or a Docker call whose input or output is
+        a file of the working directory."""
+        if argv[1] != "-c":
+            assert self.host.read(argv[1]) == SCRIPTS[docker.PRUNE]
+            return self.act("prune", lambda: self.prune(argv[2:]), call)
+        script, name, path = argv[2:5]
+        assert name == "bash"
+        if script == 'exec "${@:2}" <"$1"':
+            return self.query(argv[5:], self.host.read(path), call)
+        assert script == 'exec "${@:2}" >"$1"'
+        return self.act("render", lambda: self.render(argv[5:], path), call)
+
+    def prune(self, arguments):
+        """Keep the options the clean-up script was given."""
+        self.pruned = arguments
+
+    def render(self, argv, path):
+        """The upgrade check of an image, written to ``path``."""
+        assert argv[1] == "run" and option(argv, "--pull") == "never"
+        assert not set(argv).isdisjoint(self.images)
+        self.one_off = option(argv, "--name")
+        self.host.place(path, CHECK_SQL, truncate=True)
+
+    def query(self, argv, sql, call):
+        """What psql answers the SQL it reads, in the database's
+        container."""
+        assert argv[1] == "exec" and identity("postgres") in argv
+        assert "default_transaction_read_only=on" in option(argv, "--env")
+        assert "ON_ERROR_STOP=1" in argv and "tz=UTC" in argv
+        known = {BUSY_SQL: ("busy", self.blocking), CHECK_SQL: ("check", self.checked)}
+        kind, said = known[sql]
+        return self.act(kind, lambda: said, call)
+
+    def docker(self, argv, call):
+        """A call of the Docker client itself."""
+        words = argv[1:]
+        kind = words[0]
+        if kind == "compose":
+            verbs = ("ls", "config", "stop", "up")
+            kind = "compose " + next(w for w in words if w in verbs)
+        elif kind == "image":
+            kind = "size" if "{{.Size}}" in words else "digests"
+        elif ".Config.Env" in argv[3]:
+            kind = "env"
+        does = {
+            "ps": self.ps,
+            "inspect": self.inspect,
+            "env": self.environment,
+            "compose ls": lambda words: json.dumps(self.projects),
+            "compose config": lambda words: SERVICES,
+            "compose stop": self.stop,
+            "compose up": self.up,
+            "rm": self.remove,
+            "create": self.create,
+            "cp": self.copied,
+            "info": lambda words: f"{self.driver} {DATA}\n",
+            "size": lambda words: f"{self.images[words[-1]].size}\n",
+            "digests": self.digests,
+            "pull": self.pull,
+        }[kind]
+        return self.act(kind, lambda: does(words), call)
+
+    def ps(self, words):
+        """The ID of a service's container, if it runs or all are asked
+        for."""
+        assert f"label=com.docker.compose.project={PROJECT}" in words
+        assert "label=com.docker.compose.oneoff=False" in words
+        (service,) = [w.split("=")[-1] for w in words if ".service=" in w]
+        there = set(self.running) | (self.exited if "--all" in words else set())
+        return f"{identity(service)}\n" if service in there else ""
+
+    def inspect(self, words):
+        """The image a container was created from."""
+        found = [image for s, image in self.running.items() if identity(s) == words[-1]]
+        return f"{found[0]}\n"
+
+    def environment(self, words):
+        """What the format names of a container's environment."""
+        (found,) = [e for s, e in self.env.items() if identity(s) == words[-1]] or [{}]
+        return "".join(f"{k}={v}\n" for k, v in found.items() if f'"{k}"' in words[2])
+
+    def stop(self, words):
+        """Stop the scheduler; its container stays."""
+        self.running.pop("scheduler", None)
+        self.exited.add("scheduler")
+
+    def up(self, words):
+        """Start the scheduler, in a new container unless told to keep the
+        one it has: the new one has nothing of what the old was given."""
+        assert words[-1] == "scheduler" and "--wait" in words
+        assert option(words, "-f") == COMPOSE
+        if "--no-recreate" not in words:
+            self.env.pop("scheduler", None)
+        self.exited.discard("scheduler")
+        self.running["scheduler"] = self.running["web"]
+
+    def remove(self, words):
+        """Remove the one-off; one that is not there is an error."""
+        if self.one_off != words[-1]:
+            return Outcome(1, b"Error response from daemon: No such container\n")
+        self.one_off = None
+        return words[-1]
+
+    def create(self, words):
+        """Make the one-off, never started."""
+        assert self.one_off is None and option(words, "--pull") == "never"
+        self.made_from = self.images[words[-1]]
+        self.one_off = option(words, "--name")
+        return "f" * 64
+
+    def copied(self, words):
+        """Copy one host file out of the one-off."""
+        name, _, path = words[1].partition(":")
+        assert name == self.one_off and self.one_off
+        file = (ROOT / path).name
+        if file not in self.made_from.files:
+            return Outcome(
+                1,
+                f"Error response from daemon: Could not find the file {path}".encode(),
+            )
+        self.host.place(words[2], self.made_from.files[file], fresh=True)
+        return ""
+
+    def digests(self, words):
+        """An image's names by digest."""
+        if words[-1] not in self.images:
+            return Outcome(1, b"Error: No such image\n")
+        return "".join(f"{name}\n" for name in self.images[words[-1]].digests)
+
+    def pull(self, words):
+        """Fetch an image from the registry."""
+        self.images[words[-1]] = self.registry[words[-1]]
+
+
+class DockerHost(StewardshipHost):
+    """Stewardship's fake host with ``FakeDocker`` (``docker``) and the
+    hooks' own check of every call."""
+
+    def __init__(self, uid=0, call_check=docker.check):
+        super().__init__(uid, call_check)
+        self.docker = found = FakeDocker(self)
+        self.programs |= {
+            str(paths.DOCKER): found.docker,
+            str(paths.BASH): found.bash,
+            str(paths.JQ): found.jq,
+            str(paths.FIND): found.find,
+        }

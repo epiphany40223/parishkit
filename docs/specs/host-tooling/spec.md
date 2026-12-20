@@ -121,10 +121,13 @@ real image in the platform-layer PR, which updates this table.
   layout, and the tools are built so that two products can share one.
   - **Another product warns.** The installer's check for another
     ParishKit product on the server warns, naming it and that sharing a
-    server is not advised; it does not refuse. *(Proposed)* Another
-    product is one whose tools' own state or units exist
-    ([HT-R-018](#host-state-and-locks)'s paths, such as
-    `/var/lib/parishkit-sync/` or a `parishkit-sync-*` unit). The older
+    server is not advised; it does not refuse. *(Proposed, changed by
+    #3527)* Another product is one whose tools' own state or
+    configuration directory exists
+    ([HT-R-018](#host-state-and-locks)'s paths,
+    `/var/lib/parishkit-sync/` or `/etc/parishkit-sync/`); its units
+    are not looked for, since its tools keep their state beside them.
+    The older
     ParishKit command-line tools, a ParishKit Python package and
     `/opt/parishkit` do not count, so the existing installation's host
     passes.
@@ -221,23 +224,44 @@ real image in the platform-layer PR, which updates this table.
     release.
 - **HT-R-036 Check only.** `parishkit-PRODUCT-install --check-host`,
   and *(Proposed)* `parishkit-PRODUCT-update --check-host` from the
-  updater's first entry point (the updater ships before the installer,
-  see [Order of work](#order-of-work)), run the platform checks
+  first release that carries the updater (which ships before the
+  installer, see [Order of work](#order-of-work)), run the platform checks
   (HT-R-001 to HT-R-005, the end date as P-2d says for an installed
   host, and the other-product check), print each result with
-  HT-R-002's wording, and stop: they ask nothing, contact no server,
-  pull no image and change nothing (the installer's through the
-  bootstrap too: `| sudo bash -s -- --check-host`), and exit non-zero
-  when a check refuses. They skip the product's own checks, which an
-  installed product's own ports would fail. Both run on an installed
-  host. *(Proposed)* The updater's also prints the update policy it
-  would use (P-9's file, or the defaults and why).
+  HT-R-002's wording, and stop: they ask nothing, pull no image, take
+  no lock, write no log and change nothing (the installer's through
+  the bootstrap too: `| sudo bash -s -- --check-host`), and exit
+  non-zero when a check refuses. Every check runs, whatever the others
+  found, so a person fixes them all at once. The installer's contacts
+  no server. They skip the product's own checks, which an installed
+  product's own ports would fail. Both run on an installed host.
+  *(Proposed)* The updater's also prints the update policy it would
+  use (P-9's file, or the defaults and why).
+  - *(Proposed, #3527)* The updater's also checks what an update relies
+    on beyond the platform, as its product's module names it (its
+    needs, beside its [hooks](#hooks); Stewardship's are in
+    [its module](#stewardship)): the product's programs, each at a
+    version it accepts, the clock kept synchronized (systemd's
+    `NTPSynchronized`, since signatures and certificates are checked
+    against it), and each HTTPS endpoint an update reaches (its release
+    list and downloads, its images and its signatures' services)
+    answering. Those endpoints are the only servers it contacts: one
+    request for headers each, by curl as a download is made, nothing
+    kept. No redirect is followed, so a module names each host an
+    update reaches, the hosts its downloads are redirected to as well.
+    It is a hand-run action, like `--now`, so it contacts them even
+    when checking for new releases is off (P-21 governs scheduled
+    contact). A check that fails unexpectedly is that check's refusal,
+    and the rest still run. The report says the supported set once, at
+    its end, for every refusal it holds (HT-R-002).
   - *Why:* the one-off migration (P-12), which has only the updater,
     and an operator weighing a host need the platform verdict without
     an install.
   - *Test:* on fake hosts that pass and fail each check,
-    `--check-host` reports the same verdicts as an install would and
-    records no host operation.
+    `--check-host` reports the same platform verdicts as an install
+    would (but for the end date, which on an installed host P-2d warns
+    of rather than refuses), the updater's also its product's programs,
+    clock and endpoints, and records no host operation.
 - *(Proposed, #3526)* **What an update would install.**
   `parishkit-PRODUCT-update --check` finds the release an update would
   install ([Resolution](#resolution)), verifies its record and its image
@@ -717,7 +741,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   [install log](../sync/host-tooling/spec.md#durability)), which moves
   only when the shared tools take over Sync
   ([Order of work](#order-of-work), slice 11), and they take no
-  server-wide lock until the shared core gains it (slice 3). Every run
+  server-wide lock, which the shared updater does, until their first
+  build once Sync's work resumes (slice 3). Every run
   that changes a product takes the server-wide lock first, before the
   product's own locks, so two products' tools never change one server
   at once (P-14). *(Proposed)* An updater never waits long for it: a
@@ -932,7 +957,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   refusal with a notice, before anything stops. So the disk peak during
   an update equals the steady state. It never prunes what an unfinished
   change or a held start needs. Sync's sizes and rules are in its
-  [disk budget](../sync/deployment/spec.md#disk-budget).
+  [disk budget](../sync/deployment/spec.md#disk-budget). *(Proposed,
+  #3549)* A directory `disk_needs` names may belong to the product's own
+  account: the core only asks how much room its filesystem has. A link
+  on the way to it is still refused.
 - **HT-R-021 The installer's check.** The installer refuses a host with
   less free space, or less memory, than the product module's minimum;
   with another ParishKit product on the server (P-14), the minimums of
@@ -946,8 +974,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
 - **HT-R-022 Not while busy.** *Decided (2026-12-14):* no update starts
   while the product is doing work an update would interrupt (for
   Stewardship a send, a task run or a message submission). The product's
-  `busy` hook answers "busy" or "idle", with the reasons, from a one-off of
-  the running image; busy defers the run.
+  `busy` hook answers "busy" or "idle", with the reasons, by the running
+  image's own check; busy defers the run. *(Proposed, #3549)* That it
+  need not be a one-off of that image, as this said before: Stewardship
+  asks its database's container, with the image's own query.
 - **HT-R-023 Block, check again, then stop writers.** Once idle, the
   product's `barrier_on` stops new work from starting (Sync's
   maintenance mode; Stewardship's scheduler stop,
@@ -1203,7 +1233,10 @@ hand-run; `--to TAG`, a run to that release (a tag is never an option,
 so `--to --now` is a usage mistake); each of the product's own modes
 (`--check`, and later `--check-host` and `--check-schema`), given
 alone; and `-h` or `--help` alone, the usage on standard output, exit
-0. Anything else is a usage mistake. The options of later slices
+0. *(Proposed, #3551)* `self-test FORM` is for an updater's own use
+([HT-R-049](#updating-itself-first)), so the usage does not show it;
+any `FORM` but the one it answers in, or anything more, gives 64.
+Anything else is a usage mistake. The options of later slices
 (`--resume`, `--record-running`, the hand-off's own form) join the same
 grammar.
 
@@ -1519,6 +1552,13 @@ decision, *Proposed* until the Administrator approves them.
 | `rollback` | the failure, `change`'s report → rolled back, or left for a person | yes | declared | left for a person | yes (left for a person) |
 | `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
 
+*(Proposed, #3527)* Beside its hooks, a module declares its needs, as
+static data: the releases its tools support, its container runtime, the
+programs an update runs (each with the version it accepts, if any) and
+the HTTPS endpoints an update reaches, each redirect target named too.
+The updater's `--check-host` checks them
+([HT-R-036](#checks-and-refusals)).
+
 ### Manual prerequisites
 
 *Decided (2026-12-15, #3230, P-16b).* A release declares its manual
@@ -1824,7 +1864,9 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      nothing: no log line or rotation (HT-R-030), no status file,
      nothing under `/var/lib` or `/run`. It imports every module of the
      zipapp and reads its package data, reads `state.json`, the policy
-     file and any hand-off record without changing them, checks that its
+     file and any hand-off record *(Proposed, #3551: and any `changing`
+     record, which it must read to finish a held run)* without changing
+     them, checks that its
      own cosign pin (version and sha256) is well formed, and runs the
      installed cosign once to show that it starts. It prints one line:
      its release, which must be the target; the hand-off numbers it
@@ -1833,6 +1875,27 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      pin is expected when a release moves the pin, and is no failure:
      the new updater installs its own as it takes over (HT-R-050). Any
      other answer, an overrun or a non-zero status fails it.
+
+     *(Proposed, #3551)* It is run as `self-test FORM`, where `FORM`,
+     now 1, numbers the line's form. The line is a JSON object on a line
+     of its own, with nothing before or after it on standard output or
+     standard error:
+
+     ```json
+     {"self_test": 1, "release": "TAG", "handoffs": [1], "cosign_pinned": true}
+     ```
+
+     `self_test` is the form; `handoffs` the hand-off numbers it
+     accepts; `cosign_pinned` whether the installed cosign is its pin. A
+     reader accepts a field it does not know. The one that asks names
+     the form, so a release that changes the line keeps answering the
+     form the installed updaters ask for, for as long as an update from
+     them is supported. An updater asked for a form it does not have
+     refuses with exit status 64, which fails the self-test. Its
+     environment is the run's but for `PATH` and `LC_ALL`, which the
+     tools fix for every program they start, and any variable whose name
+     is not a plain identifier (a function bash exported), which the
+     tools give no program they start as a child.
 
   A failed step is a failed self-update (HT-R-052).
   - *Why:* the swap is what can leave a host with a broken updater, so
@@ -1865,7 +1928,9 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      beside the installed one: a copy, made by an atomic write and
      flushed, never a hard link, since a zipapp with two names is
      refused at start (Sync's `trusted_zipapp`). Run by hand from the
-     previous copy, it leaves that copy as it is. Then it renames the
+     previous copy, it leaves that copy as it is. *(Proposed, #3551:
+     the copy is named as the installed one with `.previous` after it.)*
+     Then it renames the
      new file over the installed one and flushes the directory. From
      then on, until the previous copy is back (HT-R-052), it starts
      nothing by the installed path, a held call included (a lock
@@ -2263,12 +2328,66 @@ Update hooks, which together run the
 from the timer or by hand with `update --now`
 ([HT-R-033](#host-state-and-locks)):
 
-- **`preflight`:** on Production, P-8's off-site precondition.
+- **Its needs** *(Proposed, #3527)*, which `update --check-host` checks
+  ([HT-R-036](#checks-and-refusals)): Docker Engine at its version
+  floor and Compose, and what its host half runs: `jq`, `flock`,
+  `iptables`, GNU `timeout` and curl; its endpoints are GitHub's
+  release list and downloads, GHCR and Sigstore's services, with the
+  hosts GitHub's downloads and GHCR's blobs are redirected to.
+- **Before the site goes down** *(Proposed, #3549; in the code, though no
+  command reaches it yet)*. `stewardship/host/before.py` has
+  `running_release`, `preflight` (all but P-8's part), `prune`,
+  `disk_needs`, `images`, `busy`, `barrier_on` and `barrier_off`:
+  - **Its calls** are one table (`docker.py`), each with its whole
+    argument list: the hooks run no other, and the updater's lock holder
+    accepts no other.
+  - **The running release's own files.** The clean-up script and the busy
+    query come out of the running release's image
+    ([what it carries](../stewardship/operations/spec.md#compose-files-and-images)),
+    copied to the run's working directory from a container that is never
+    started. A running release too old to carry them is refused before
+    anything stops, and the message says to upgrade once with the scripted
+    upgrade. The target's host half is taken out of its verified image the
+    same way, with the pull, so that a target without one is refused with
+    the site up.
+  - **Where the installation is.** `state.json` records `root` and `yaml`
+    (P-13), `project` (the Compose project) and `install_id` (the
+    deployment UUID). The database's name and the backups directory come
+    from `web`'s rendered settings, and the Compose file from Compose's
+    own list.
+- **`preflight`:** on Production, P-8's off-site precondition. *Proposed
+  (#3549):* also the running release's own upgrade check, which must find
+  the database as that release expects. The target's image is not on the
+  host yet, so the target's check stays in its host half. Two things it
+  refuses first, since the run would otherwise stop the scheduler before
+  it met them: a Compose file that cannot be used, and a runtime fallback
+  (per-message mail transport, one mail consumer) on a container of
+  `worker`, `scheduler` or `mail-dispatch`, running or stopped, as the
+  scripted upgrade does.
 - **`running_release`:** the image `web`'s container was created from.
 - **`images`:** the application image and the PostgreSQL, Valkey and
   Caddy images it pins, each by digest.
-- **`prune`:** P-15's keep list. **`disk_needs`:** the new images and
-  the pre-upgrade backup.
+- **`prune`:** P-15's keep list. *Proposed (#3549):* by the running
+  image's own clean-up script (`stewardship-prune-images.sh --keep 2
+  --keep-build-cache`, with the running and target images protected).
+  - The two others are the release the running one replaced and one more:
+    nothing records the replaced one's image, and a target that was pulled
+    for an update then put off is newer than it. Two such targets would
+    still push it out.
+  - It never clears Docker's build cache, which may be another
+    application's.
+  - A clean-up that fails refuses the run, as the hook's row says. One
+    stopped at its limit may leave its `docker` call running, which ends
+    within that call's own limit of 600 seconds.
+- **`disk_needs`:** *Proposed (#3549):* in the running image's unpacked
+  size, twice that where Docker keeps images and once where it keeps the
+  rest of its data, added up where that is one filesystem; and twice the
+  size of the last whole backup where backups are kept. With Docker's
+  containerd image store, Docker reports a compressed size, which is
+  taken to unpack to four times as much, and images are taken to be in
+  `/var/lib/containerd`, containerd's default, since Docker does not say
+  where. A store the updater does not know, and a host with no whole
+  backup, are refused.
 - **`schema_read`:** `schema_inventory.py`'s `inventory()`, which
   already makes per-object digests for Stewardship's own
   `public.stewardship_*` objects, reused, not copied: the [schema
@@ -2336,13 +2455,18 @@ from the timer or by hand with `update --now`
   within its limit, as today.
 - **`busy`:** *Decided (2026-12-14):* busy while a Family send, a task
   run or a message submission is in flight (what `predeploy-check.sh`
-  checks today).
+  checks today). *Proposed (#3549):* the running image's `predeploy.sql`
+  counts them, run read-only in the database's container; a missing or
+  malformed count is no answer, so it counts as busy.
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
 - **`barrier_on` and `barrier_off`:** stop and start the scheduler
   ([HT-R-023](#maintenance-barrier)). `web` serves until `change`, so a
   task an Administrator queues before the worker's stop can still
-  start; `quiesce`'s stop grace lets it finish.
+  start; `quiesce`'s stop grace lets it finish. *Proposed (#3549):* as
+  in the scripted upgrade, a run that is put off or abandoned starts the
+  scheduler only if it stopped it, and in the container it had, with what
+  that was started with.
 - **`quiesce`:** stops the worker, mail-dispatch and the other
   background services, with their stop grace (up to 30 minutes), and
   logs any task or send the stop ended unfinished (how the worker
@@ -2468,7 +2592,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 | Schema and link checks | the version and the migration ledger; step 1's upgrade check, which proves read-only that the grants, the logins, the writer guard and the operators match the target image; each frozen file's own closing check; no comparison of the whole schema and no link check | the core, before anything stops (HT-R-041, HT-R-042); after the change, the host half, under [HT-R-043](#checks-before-and-after-a-change)'s contract |
 | Health and origin probe | step 6's checks, the origin through DNS | the host half, the origin through `--resolve`; the core does not repeat the HTTPS check and takes the child's result as `health` |
 | Rollback | a separate run of the scripted rollback | `rollback` runs the host half in its rollback mode, only when the child's report shows P-7's conditions hold; otherwise it fails forward |
-| Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with `prune`'s keep list (HT-R-020, P-15); the updater does not run that script |
+| Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with P-15's keep list (HT-R-020); *Proposed (#3549):* by the running image's own prune script |
 | Logging | its own transcript, `/var/log/stewardship-upgrade-TIME.log` | kept; the core logs the run's events (HT-R-030), the child's start, end, outcome and limit among them, and names the transcript without copying it |
 
 Porting splits the coarse hook into the fine ones, in Python, one stage
@@ -2689,12 +2813,22 @@ slices this draft proposes:
 3. The distribution layer and the platform checks, with the updater's
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
-   lock. *(Proposed)* Sync's tools, built from the shared core since
-   slice 2, take that lock from their first build once Sync's work
-   resumes (it is paused, and the builds made meanwhile, which carry
-   the shared entry point, do not take it), as HT-R-018 says of every
-   product's: it is a lock file on `/run` and changes nothing on disk,
-   so it need not wait for slice 11.
+   lock. The platform checks, the other-product check and the
+   `--check-host` run are done, in `parishkit.hosttools.platforms`,
+   with the supported-platform table holding Ubuntu 24.04 alone
+   ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)).
+   So are the updater's entry point, with Stewardship's `--check` as
+   its one mode so far, and the server-wide lock, which the shared
+   engine takes for an update run
+   ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
+   What remains is Stewardship's `--check-host` mode, with its needs,
+   the distribution layer and the other releases' rows. *(Proposed)*
+   Sync's tools, built from the shared core since slice 2, take that
+   lock from their first build once Sync's work resumes (it is paused,
+   and the builds made meanwhile, which carry the shared entry point, do
+   not take it), as HT-R-018 says of every product's: it is a lock file
+   on `/run` and changes nothing on disk, so it need not wait for
+   slice 11.
 4. The runtime interface and its Docker adapter.
 5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
    manual prerequisites reuse at the terminal and through

@@ -8,7 +8,7 @@ set): ``python -m parishkit.sync.host.tools TOOL --release X.Y.Z --out
 FILE``.
 """
 
-from parishkit.hosttools import build
+from parishkit.hosttools import build, platforms
 
 HOST = "parishkit.sync.host"
 SHARED = "parishkit.hosttools"
@@ -19,6 +19,11 @@ FROM_SHARED = frozenset(
     | {"layout", "locks", "output", "records", "supervise", "syscalls"}
     | {"workdir"}
 )
+
+
+# What each tool's runtime checks say of the systems it is for: Sync's
+# tools support Ubuntu 24.04 alone (the installer's preflight.SYSTEM).
+PLATFORM = platforms.runtime_words((platforms.UBUNTU_2404,))
 
 
 def named(*names):
@@ -43,6 +48,7 @@ TOOLS: dict[str, build.Tool] = {
             *("records", "state", "supervise", "syscalls"),
         ),
         f"{HOST}.command",
+        platform=PLATFORM,
     ),
     "parishkit-sync-install": build.Tool(
         "parishkit-sync-install",
@@ -53,6 +59,7 @@ TOOLS: dict[str, build.Tool] = {
             *("release", "state", "supervise", "syscalls", "workdir"),
         ),
         f"{HOST}.installer",
+        platform=PLATFORM,
     ),
 }
 

@@ -313,7 +313,8 @@ class FieldRow:
     ``item_id`` is the change's own id (its stream's worklist item) and
     ``item`` that item's row as its stream's review worklist decorates it
     (``hub_actions``, #2064): the icons and dialogs its stream page draws,
-    or None while the reader has none.
+    or None while the reader has none. ``unnamed`` says that the label is a
+    Member's without a tab, whose name ``item`` has (``hub_actions``, #3497).
     """
 
     label: str
@@ -326,6 +327,7 @@ class FieldRow:
     note: str = ""
     item_id: str = ""
     item: object = None
+    unnamed: bool = False
 
     @property
     def stage_label(self):

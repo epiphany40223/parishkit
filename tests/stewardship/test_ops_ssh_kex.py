@@ -306,7 +306,10 @@ def test_the_scan_accepts_a_routed_call():
 def python_files():
     """Stewardship's Python: the package (Sync's and Statements' aside),
     tools/, its ops directory, and the scripts (Sync's aside), by shebang or
-    suffix. Statements, a desktop app, runs no ssh (#3413)."""
+    suffix. Statements, a desktop app, runs no ssh (#3413). The shared host
+    tools (parishkit.hosttools) are scanned: Stewardship's updater runs them
+    on its host, and only the strings ``HOST_TOOLS_MENTIONS`` lists are
+    exempt."""
     package = ROOT / "src" / "parishkit"
     paths = [
         p
@@ -357,6 +360,7 @@ def test_stewardship_python_starts_no_ssh():
     paths = python_files()
     assert OPS / "release_evidence.py" in paths
     assert ROOT / "tools" / "stewardship-preflight.py" in paths
+    assert ROOT / "src" / "parishkit" / "hosttools" / "platforms.py" in paths
     found = {
         path.relative_to(ROOT).as_posix(): python_mentions(path.read_text())
         for path in paths
@@ -377,7 +381,45 @@ def test_stewardship_python_starts_no_ssh():
         for hit in found["src/parishkit/stewardship/quality_sharding.py"]
         if hit[1] != "test_stewardship_python_starts_no_ssh"
     ]
+    for name, exempt in HOST_TOOLS_MENTIONS.items():
+        # Each exempt string is still there, so the list cannot outlive it.
+        assert exempt <= {text for _, text in found[name]}, name
+        found[name] = [hit for hit in found[name] if hit[1] not in exempt]
     assert {name: lines for name, lines in found.items() if lines} == {}
+
+
+# The shared host tools' platform check (HT-R-004, #3527) asks the host's own
+# OpenSSH which key exchanges it offers (``ssh -Q kex``, ``sshd -T``) and
+# connects nowhere by ssh. Exempt exactly its strings: the two programs'
+# paths, the pinned names and its own words. Any other ssh mention in the
+# shared host tools still fails, so a call that bypasses the option list
+# cannot slip in beside them.
+HOST_TOOLS_MENTIONS = {
+    "src/parishkit/hosttools/layout.py": {
+        "/usr/bin/ssh",
+        "/usr/sbin/sshd",
+        "/run/sshd",
+    },
+    "src/parishkit/hosttools/platforms.py": {
+        NTRU_OLD,
+        "kexalgorithms",
+        "ssh -Q kex",
+        "sshd -T",
+        "Post-quantum SSH",
+        "ssh and sshd offer one",
+        "the openssh-client and openssh-server packages",
+        "sudo systemctl start ssh",
+        ", booted with systemd, with SELinux not enforcing, and with an "
+        "OpenSSH that offers a post-quantum key exchange",
+        " If OpenSSH is installed but the server cannot say (as when ",
+        ", which the SSH service makes when it starts, is missing), start "
+        "the SSH server (",
+        ". ParishKit requires a host whose OpenSSH offers a post-quantum key "
+        "exchange, so sessions recorded today stay private against a future "
+        "quantum computer. Install OpenSSH 8.9 or newer (",
+        "), and keep one of those names in the server's KexAlgorithms.",
+    },
+}
 
 
 @pytest.mark.parametrize(
@@ -414,6 +456,21 @@ def test_the_option_list_offers_only_post_quantum_key_exchanges():
         assert re.fullmatch(
             r"(mlkem768|sntrup761)x25519-sha(256|512)(@openssh\.com)?", name
         )
+
+
+def test_the_host_tools_require_the_same_post_quantum_list():
+    """The shared host tools' platform check (HT-R-004) counts the same names
+    as the operator tools: read from its source, never imported (only the host
+    packages import it)."""
+    source = ROOT / "src" / "parishkit" / "hosttools" / "platforms.py"
+    found = [
+        ast.literal_eval(node.value)
+        for node in ast.parse(source.read_text()).body
+        if isinstance(node, ast.Assign)
+        and [target.id for target in node.targets if isinstance(target, ast.Name)]
+        == ["KEX"]
+    ]
+    assert found == [PQ_NAMES]
 
 
 def test_every_tool_that_calls_ssh_loads_and_sets_up_the_option_list():

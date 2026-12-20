@@ -56,7 +56,7 @@ import re
 
 from . import supervise
 from .durable import NOT_REGULAR, leftover_of
-from .layout import CA_BUNDLE, CURL, NO_CA_DIR, Layout
+from .layout import CA_BUNDLE, CURL, DEV_NULL, NO_CA_DIR, Layout
 from .output import reason, shown
 from .supervise import Call
 
@@ -83,6 +83,9 @@ REDIRECTS = 5
 # the supervisor's limit is the backstop.
 MARGIN = 10
 GRACE = 10.0
+# A request for an endpoint's headers alone (``reach_call``, the platform
+# checks'): the longest it may take in all, in seconds.
+REACH_TIME = 20
 
 # A URL the builder takes: HTTPS, then printable ASCII with no space,
 # and none of curl's globbing characters (``[ ] { }``) or ``\``.
@@ -90,6 +93,10 @@ URL = re.compile(r"https://[!-Z^-z|~]+")
 # curl's output: its words, then the HTTP code, exactly three digits.
 ANSWER = re.compile(rb"(.*?)(?<![0-9])([0-9]{3})", re.DOTALL)
 
+# curl's exit statuses for a secure (TLS) connection that failed, or a
+# certificate this host does not trust (curl(1), EXIT CODES): a class of
+# their own here, and in the platform checks' reach of an endpoint.
+TLS = (35, 51, 53, 54, 58, 59, 60, 77, 83, 90, 91)
 # curl's exit statuses (curl(1), EXIT CODES), by class, and what each
 # class says, after ``_failed``'s "Could not download WHAT from URL: ".
 # Any other is ``OTHER``. ``{http}`` is the HTTP code, ``{limit}`` the
@@ -107,7 +114,7 @@ CLASSES = (
         f"{CONNECT} s to connect); curl gave up after {{elapsed:.1f}} s",
     ),
     (
-        (35, 51, 53, 54, 58, 59, 60, 77, 83, 90, 91),
+        TLS,
         "the secure (TLS) connection failed, or the server's certificate is "
         f"not one this host's certificate authorities ({CA_BUNDLE}) "
         "trust, as when a proxy or firewall intercepts HTTPS",
@@ -157,8 +164,7 @@ def _call(layout, what, url, output, limit, total):
     """``call``'s call, and the directory its output is in (``directory_of``,
     read once), as a tuple."""
     _given(layout)
-    if not (isinstance(url, str) and len(url) <= URL_LIMIT and URL.fullmatch(url)):
-        raise ValueError(f"{what}: not a URL curl may be given: {shown(url)}")
+    _url(what, url)
     where = directory_of(layout, what, output, limit)
     if not (type(total) is int and 1 <= total <= TOTAL_LIMIT):
         raise ValueError(f"{what}: {total!r} is not 1 to {TOTAL_LIMIT} seconds")
@@ -174,6 +180,39 @@ def _call(layout, what, url, output, limit, total):
         *("-w", "%{http_code}", "-o", str(output), url),
     )
     return Call(what, argv, total + MARGIN, GRACE, env=()), where
+
+
+def _url(what, url):
+    """Refuse (``ValueError``) a URL curl may not be given: ``URL``'s
+    form, of at most ``URL_LIMIT`` characters."""
+    if not (isinstance(url, str) and len(url) <= URL_LIMIT and URL.fullmatch(url)):
+        raise ValueError(f"{what}: not a URL curl may be given: {shown(url)}")
+
+
+def reach_call(what, url):
+    """The call that asks ``url`` for its headers alone, for the platform
+    checks' reach of an endpoint (``platforms.reach``): the argument list
+    above, but ``--head``, no redirect followed, no ``--fail`` (any HTTP
+    answer is one) and nothing kept (``-o /dev/null``), within
+    ``REACH_TIME`` seconds. ``url`` is held to ``URL`` (``ValueError``)."""
+    _url(what, url)
+    argv = (
+        *(str(CURL), "-q", "--noproxy", "*", "--proto", "=https"),
+        *("--globoff", "--disallow-username-in-url", "--head"),
+        *("--max-time", str(REACH_TIME), "--connect-timeout", str(CONNECT)),
+        *("--cacert", str(CA_BUNDLE), "--capath", str(NO_CA_DIR)),
+        *("--silent", "--show-error", "-o", str(DEV_NULL)),
+        *("-w", "%{http_code}", url),
+    )
+    return Call(what, argv, REACH_TIME + MARGIN, GRACE, env=())
+
+
+def answer(output):
+    """curl's output read by the one rule: its words and the HTTP code
+    it wrote last (``000`` when no response came), or None if the output
+    has another form."""
+    found = ANSWER.fullmatch(output or b"")
+    return (found[1], found[2].decode()) if found else None
 
 
 def directory_of(layout, what, output, limit):
@@ -299,8 +338,7 @@ def refusal(result, what, url, limit, total, where):
     """
     status = supervise.status(result)
     said = result.output or b""
-    found = ANSWER.fullmatch(said)
-    words, http = (found[1], found[2].decode()) if found else (said, None)
+    words, http = answer(said) or (said, None)
     if status is None:
         why = supervise.said(result, "curl")
     elif status < 0:

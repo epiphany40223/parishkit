@@ -782,7 +782,10 @@ ACTIVE_ROLE_READS = (
 # reports, which 0251's and 0253's reruns bring back older, so it runs again
 # whole, after 0256.
 # 0258 (#3495) creates nothing: it replaces whether a limitation decision holds,
-# which 0238's rerun brings back older, so it runs again whole, last of all.
+# which 0238's rerun brings back older, so it runs again whole, after 0257.
+# 0259 (#3497) creates the rule of which limitation answers count, which the list and
+# the guard it replaces ask: handled the same way, last of all.
+LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -3002,8 +3005,9 @@ def swap_pending():
         )
         # 0233's, 0234's, 0235's, 0238's (#3151), 0239's (#3173), 0242's
         # (#3257), 0244's (#3281), 0245's (#3292), 0246's (#3300), 0248's
-        # (#3317), 0249's (#3293) and 0253's (#3369), which a full migration in the test
-        # creates again too; ``finally`` runs their files again last.
+        # (#3317), 0249's (#3293), 0253's (#3369) and 0259's (#3497), which a full
+        # migration in the test creates again too; ``finally`` runs their files again
+        # last.
         for function in (
             *SCOPED_MINISTRY_READS,
             *SCOPED_PLEDGE_READS,
@@ -3017,6 +3021,7 @@ def swap_pending():
             *SUBMIT_FAILURE_READS,
             *VALUE_KEY_READS,
             *ACTIVE_ROLE_READS,
+            *LIMITATIONS_GIVEN,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
@@ -3254,8 +3259,9 @@ def swap_pending():
             # turns JIT off again on the leader definition 0070's rerun put
             # back, 0255 (#3455), which replaces 0251's alert content, 0256
             # (#3472), which replaces 0240's submission guard, 0257 (#3490),
-            # which replaces 0251's packet and 0253's reports, and 0258
-            # (#3495) last, which replaces 0238's rule of when a decision holds.
+            # which replaces 0251's packet and 0253's reports, 0258 (#3495),
+            # which replaces 0238's rule of when a decision holds, and 0259
+            # (#3497) last, which replaces 0238's Limitations list and guard.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3266,6 +3272,7 @@ def swap_pending():
                 *SUBMIT_FAILURE_READS,
                 *VALUE_KEY_READS,
                 *ACTIVE_ROLE_READS,
+                *LIMITATIONS_GIVEN,
             ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
@@ -3288,6 +3295,7 @@ def swap_pending():
                 ("stewardship_responses", "0047_nameless_new_member"),
                 ("stewardship_reports", "0067_unseen_member_answer"),
                 ("stewardship_responses", "0048_keep_limitation_decision"),
+                ("stewardship_responses", "0049_limitation_answers_kept"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))

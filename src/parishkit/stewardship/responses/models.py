@@ -193,7 +193,8 @@ class Submission(ImmutableRecord):
     # them. Beside them, for the Family's page, ``unseen`` names the Members the
     # Family never saw (#3483), and ``not_asked`` everybody whose Ministry answer
     # nobody was asked for (#3490), also for the Ministry leaders' contact rule and
-    # for whether Staff's decision on the answer holds (#3495).
+    # for which answers Limitations lists (#3497) and whether Staff's decision on one
+    # holds (#3495).
     card_answers = models.JSONField(null=True)
 
     class Meta:
