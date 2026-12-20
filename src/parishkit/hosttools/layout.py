@@ -5,9 +5,9 @@ The modules of this package, which every product's host tools share
 (``runtime``, ``build``, this one, ``output``, ``supervise``,
 ``syscalls``, ``durable``, ``records``, ``statefiles``, ``locks``,
 ``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``entry``,
-``updater``, ``download``, ``cosign``, ``jsondata``, ``releases``,
-``resolve``, ``workdir`` and ``platforms``; #3469, #3216, #3521, #3526,
-#3527, #3528), import none of a product's modules: a test in
+``updater``, ``selfupdate``, ``download``, ``cosign``, ``jsondata``,
+``releases``, ``resolve``, ``workdir`` and ``platforms``; #3469, #3216,
+#3521, #3526, #3527, #3528, #3551), import none of a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
 as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)

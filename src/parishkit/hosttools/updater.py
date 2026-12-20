@@ -15,6 +15,11 @@ says its help and refuses a mistake alike:
   (``engine.Update.holder_keeps``), that its program is one of the
   module's and that the call is one the module holds (``flow.held_call``);
   anything else is refused on standard error with nothing run.
+- ``self-test FORM`` (``selfupdate.SELF_TEST``): the self-test an
+  installed updater runs of a new one before it puts it in place
+  (HT-R-049, ``selfupdate.self_test``), answering in the one form,
+  ``selfupdate.FORM``; another form is a usage mistake. Like ``hold``,
+  it is the updater's own, so the usage does not show it.
 - ``-h`` or ``--help`` alone: the usage on standard output, status 0.
 - A product's mode alone (``Parts.modes``, such as Stewardship's
   ``--check``): that mode, run over the real machine.
@@ -36,7 +41,7 @@ against real locks and an engine killed at each stage.
 
 import dataclasses
 
-from . import engine, entry, flow, locks
+from . import engine, entry, flow, locks, selfupdate
 from .layout import SERVER_LOCK
 from .output import Output, shown
 
@@ -67,14 +72,19 @@ class Parts:
     ``holds``); its ``releases``, which also name the target
     (``resolve(tag, running)``, the eligible release for a tag of None);
     this updater's identity, ``updater``; its ``check`` of every call
-    (``host.Host``'s); and its own ``modes``, by option (``Mode``), each
-    starting ``--`` and none the update run's own."""
+    (``host.Host``'s); its own ``modes``, by option (``Mode``), each
+    starting ``--`` and none the update run's own; and the cosign it
+    pins, ``pinned`` (``cosign.Pinned``) with ``pin(machine)``, that
+    machine's name and sha256 (``cosign.Refused`` for one it has none
+    for), without which its self-test fails."""
 
     module: object
     releases: object
     updater: dict
     check: object
     modes: dict = dataclasses.field(default_factory=dict)
+    pinned: object = None
+    pin: object = None
 
     def __post_init__(self):
         for option in self.modes:
@@ -117,6 +127,8 @@ def main(parts, arguments, launcher):
     if arguments[:1] == [locks.HOLD]:
         return entry.holder(arguments, holder_mode(parts), parts.check)
     out = Output(None)
+    if arguments[:1] == [selfupdate.SELF_TEST]:
+        return self_test(parts, arguments[1:], out)
     if len(arguments) == 1 and arguments[0] in HELP:
         out.say(usage(parts))
         return 0
@@ -141,14 +153,27 @@ def main(parts, arguments, launcher):
     return run.perform(engine.Wanted(tag), None)
 
 
+def self_test(parts, arguments, out):
+    """The self-test mode, over the real machine, for the one form it can
+    answer in; return the exit status."""
+    if arguments != [str(selfupdate.FORM)]:
+        out.error(
+            f"{tool(parts)} {selfupdate.SELF_TEST} is for an updater's own use, "
+            f"and answers only in form {selfupdate.FORM}."
+        )
+        return USAGE_STATUS
+    machine = entry.machine(parts.check, parts.module.layout.held_programs)
+    return selfupdate.self_test(parts, *machine, out)
+
+
 def options(arguments, modes=()):
-    """Read the update tool's arguments (``-h`` and ``hold`` aside):
-    return ``(mode, now, tag)``, a product's mode given alone (one of
-    ``modes``), or None and an update run's ``--now`` and ``--to TAG``
-    (None for the eligible release). Anything else, either option given
-    twice, a mode with anything else, or a missing tag (``--to`` with
-    nothing, or with an option, after it) is a ``ValueError`` saying
-    which."""
+    """Read the update tool's arguments (``-h``, ``hold`` and
+    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode
+    given alone (one of ``modes``), or None and an update run's ``--now``
+    and ``--to TAG`` (None for the eligible release). Anything else,
+    either option given twice, a mode with anything else, or a missing
+    tag (``--to`` with nothing, or with an option, after it) is a
+    ``ValueError`` saying which."""
     if len(arguments) == 1 and arguments[0] in modes:
         return arguments[0], False, None
     now, tag, rest = False, None, list(arguments)

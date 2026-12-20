@@ -1183,7 +1183,10 @@ hand-run; `--to TAG`, a run to that release (a tag is never an option,
 so `--to --now` is a usage mistake); each of the product's own modes
 (`--check`, and later `--check-host` and `--check-schema`), given
 alone; and `-h` or `--help` alone, the usage on standard output, exit
-0. Anything else is a usage mistake. The options of later slices
+0. *(Proposed, #3551)* `self-test FORM` is for an updater's own use
+([HT-R-049](#updating-itself-first)), so the usage does not show it;
+any `FORM` but the one it answers in, or anything more, gives 64.
+Anything else is a usage mistake. The options of later slices
 (`--resume`, `--record-running`, the hand-off's own form) join the same
 grammar.
 
@@ -1811,7 +1814,9 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      nothing: no log line or rotation (HT-R-030), no status file,
      nothing under `/var/lib` or `/run`. It imports every module of the
      zipapp and reads its package data, reads `state.json`, the policy
-     file and any hand-off record without changing them, checks that its
+     file and any hand-off record *(Proposed, #3551: and any `changing`
+     record, which it must read to finish a held run)* without changing
+     them, checks that its
      own cosign pin (version and sha256) is well formed, and runs the
      installed cosign once to show that it starts. It prints one line:
      its release, which must be the target; the hand-off numbers it
@@ -1820,6 +1825,27 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      pin is expected when a release moves the pin, and is no failure:
      the new updater installs its own as it takes over (HT-R-050). Any
      other answer, an overrun or a non-zero status fails it.
+
+     *(Proposed, #3551)* It is run as `self-test FORM`, where `FORM`,
+     now 1, numbers the line's form. The line is a JSON object on a line
+     of its own, with nothing before or after it on standard output or
+     standard error:
+
+     ```json
+     {"self_test": 1, "release": "TAG", "handoffs": [1], "cosign_pinned": true}
+     ```
+
+     `self_test` is the form; `handoffs` the hand-off numbers it
+     accepts; `cosign_pinned` whether the installed cosign is its pin. A
+     reader accepts a field it does not know. The one that asks names
+     the form, so a release that changes the line keeps answering the
+     form the installed updaters ask for, for as long as an update from
+     them is supported. An updater asked for a form it does not have
+     refuses with exit status 64, which fails the self-test. Its
+     environment is the run's but for `PATH` and `LC_ALL`, which the
+     tools fix for every program they start, and any variable whose name
+     is not a plain identifier (a function bash exported), which the
+     tools give no program they start as a child.
 
   A failed step is a failed self-update (HT-R-052).
   - *Why:* the swap is what can leave a host with a broken updater, so
@@ -1852,7 +1878,9 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      beside the installed one: a copy, made by an atomic write and
      flushed, never a hard link, since a zipapp with two names is
      refused at start (Sync's `trusted_zipapp`). Run by hand from the
-     previous copy, it leaves that copy as it is. Then it renames the
+     previous copy, it leaves that copy as it is. *(Proposed, #3551:
+     the copy is named as the installed one with `.previous` after it.)*
+     Then it renames the
      new file over the installed one and flushes the directory. From
      then on, until the previous copy is back (HT-R-052), it starts
      nothing by the installed path, a held call included (a lock
