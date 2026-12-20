@@ -13,6 +13,7 @@ that each of its fake programs answers as the real one does.
 import dataclasses
 
 import pytest
+from hosttools import fakecosign
 from hosttools.fakehost import FakeHost
 
 from parishkit.hosttools import cosign
@@ -20,7 +21,7 @@ from parishkit.hosttools.host import Disk, Host
 from parishkit.hosttools.supervise import Call
 from parishkit.sync.host import oneoff, paths, release
 
-from . import fakecosign, structure
+from . import structure
 from .fakepodman import Container, Outcome
 from .synchost import HARNESS_ONLY, SyncHost
 

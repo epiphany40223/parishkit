@@ -78,11 +78,11 @@ SHARED_HARNESS = Path(__file__).parents[2] / "hosttools"
 SHARED_HARNESS_NAME = "hosttools"
 HARNESS_MODULES = {
     **dict.fromkeys(
-        ("fakecurl", "fakefs", "fakehost", "fakeprogram"),
+        ("fakecosign", "fakecurl", "fakefs", "fakehost", "fakeprogram"),
         (SHARED_HARNESS, SHARED_HARNESS_NAME),
     ),
     **dict.fromkeys(
-        ("fakeapt", "fakecosign", "fakegetent", "fakepodman", "fakesystemctl"),
+        ("fakeapt", "fakegetent", "fakepodman", "fakesystemctl"),
         (HARNESS, HARNESS_NAME),
     ),
     "synchost": (HARNESS, HARNESS_NAME),
@@ -327,7 +327,7 @@ ALLOWED = {
             "hosttools.fakehost.FakeHost hosttools.fakehost.HARNESS_ONLY "
             "relative1:fakepodman.Container relative1:fakeapt.FakeApt "
             "relative1:fakepodman.FakePodman relative1:fakegetent.FakeGetent "
-            "relative1:fakesystemctl.FakeSystemctl relative1:fakecosign.FakeCosign"
+            "relative1:fakesystemctl.FakeSystemctl hosttools.fakecosign.FakeCosign"
         )
     ),
     # The fake programs: pure logic over their own state.
@@ -348,9 +348,11 @@ ALLOWED = {
     "harness.fakeapt": set(
         words("hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended")
     ),
+    # The fake cosign, every product's (#3526): its checks of a
+    # release's image.
     "harness.fakecosign": set(
         words(
-            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended "
+            "relative1:fakeprogram.Outcome relative1:fakeprogram.ended "
             "pathlib.PurePosixPath"
         )
     ),

@@ -1,4 +1,4 @@
-"""The fake cosign: what ``SyncHost.run`` answers a cosign call with.
+"""The fake cosign: what a product's fake host answers a cosign call with.
 
 The host-tooling spec's Testing (The host boundary). It models the three
 checks the installer makes of a release's image, the release workflow's
@@ -34,7 +34,7 @@ the structural rules.
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from hosttools.fakeprogram import Outcome, ended
+from .fakeprogram import Outcome, ended
 
 # The fakes' cosign: the bytes a run plants, downloads and pins.
 BINARY = b"\x7fELF the fakes' cosign v3.1.6"
