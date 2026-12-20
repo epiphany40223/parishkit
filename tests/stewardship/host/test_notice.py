@@ -8,20 +8,22 @@ the log says of each answer. That the real command answers so, and that
 the real Docker takes these calls, is not shown here.
 """
 
+import dataclasses
 import datetime
+import io
 import json
 
 import pytest
 from hosttools.fakeprogram import Outcome
 
 from parishkit.hosttools import output, statefiles
-from parishkit.hosttools.hooks import HOOKS
+from parishkit.hosttools.hooks import HOOKS, Notice
 from parishkit.stewardship import cli, update_notice
 from parishkit.stewardship.host import docker, notice, paths
 from parishkit.stewardship.jobs.update_notice_models import AGAIN_AFTER, AGAIN_WITHIN
 
 from .fakedocker import APP, GOOD, NOTICE_LOG, SERVICES
-from .test_before import NEXT, OWN, RUNNING, TARGET
+from .test_before import NEXT, OWN, RUNNING, TARGET, context
 from .test_change import (
     SIGNAL,
     cut_at_night,
@@ -110,8 +112,6 @@ def test_a_failed_update_that_left_the_site_down_is_told_at_once(down):
 
 def stream(given):
     """Facts as the command reads them."""
-    import io
-
     return io.BytesIO(json.dumps(given).encode())
 
 
@@ -322,7 +322,8 @@ def test_a_credentials_path_of_another_form_mounts_nothing(down, answer):
     started(down, "--now")
     ((_, _, service),) = down.docker.notices
     assert "volumes" not in service
-    assert any(text.startswith(notice.NO_SLACK) for text in said(down, "note"))
+    (why,) = [text for text in said(down, "note") if notice.NO_SLACK in text]
+    assert "the credentials directory is not in a form" in why
 
 
 def test_nothing_of_the_failure_is_in_a_calls_arguments(down):
@@ -444,6 +445,30 @@ def test_record_running_sends_no_notice_and_ends_what_was_owed(down):
     assert started(down, "--record-running")[0] == 0
     fire(down, 8)
     assert tries(down) == tried and down.read(paths.FILES.notice) is None
+
+
+def test_another_change_cut_off_before_the_memory_went_is_told_too(down):
+    started(down, "--now")
+    rolled_back(down)
+    assert started(down, "--record-running")[0] == 0
+    # A person tries the same release again, and the run is stopped.
+    down.docker.reports, down.docker.half = GOOD[:6], SIGNAL
+    started(down, "--now", "--to", TARGET.tag)
+    run = read(down, paths.FILES.changing)["run"]
+    fire(down, 8)
+    first, second = facts(down)
+    assert second["run"] == run != first["run"]
+
+
+def test_a_good_update_whose_record_stays_tells_nobody(host):
+    """HT-R-019: the record of a done run that could not be removed goes
+    with the next run."""
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    statefiles.write_changing(host.durable(), paths.FILES, record)
+    given = Notice("done", "Updated.", "finish", RUNNING.tag, TARGET.tag, False)
+    # No call may be made: the context has no ``run``.
+    notice.tell(dataclasses.replace(context(host, record), run=None), given)
+    assert host.read(paths.FILES.notice) is None
 
 
 @pytest.mark.parametrize(
