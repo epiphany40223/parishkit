@@ -183,6 +183,10 @@ SHARED_TABLE = {
     # Which release to install, and its record (#3526): pure logic; it
     # reads GitHub's publication time of each release.
     "releases": set(words("datetime.UTC datetime.datetime datetime.datetime.strptime")),
+    # The release an update would install, found and verified (#3526):
+    # pure logic over the run it is given; it removes a download it made
+    # in its working directory whatever happened.
+    "resolve": set(words("import:contextlib contextlib.suppress")),
     # Pure logic over the injected filesystem: the only module that calls
     # its primitives (R-DUR-2).
     "durable": set(

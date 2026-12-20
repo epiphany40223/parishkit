@@ -64,6 +64,10 @@ RECORD = "release.json"
 BUNDLE = "release.json.sigstore.json"
 RECORD_LIMIT = 64 * 1024
 BUNDLE_LIMIT = 256 * 1024
+# A page of 100 releases: each lists about six assets of about 2 KB
+# each (with their uploader) and its notes, a few KB, so about 1 to 3 MB
+# a page; 8 MiB leaves about three times that, below the working
+# directory's 16 MiB a file (download).
 PAGE_LIMIT = 8 * 1024 * 1024
 # A version, X.Y.Z, as the release tools write it (no leading zero),
 # each part at most nine ASCII digits, more than any release will reach.
@@ -219,6 +223,11 @@ def list_url(page):
 def asset_url(tag, name):
     """Where release ``tag``'s asset ``name`` is downloaded from."""
     return ASSET_URL.format(tag=tag, name=name)
+
+
+def page_url(tag):
+    """Where release ``tag``'s page is, for a person to look at."""
+    return PAGE.format(tag=tag)
 
 
 def published(value):

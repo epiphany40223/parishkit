@@ -212,6 +212,9 @@ def test_the_lists_and_an_assets_addresses():
         "https://github.com/epiphany40223/parishkit/releases/download/"
         "example-v1.4.0/release.json"
     )
+    assert releases.page_url("example-v1.4.0") == (
+        "https://github.com/epiphany40223/parishkit/releases/tag/example-v1.4.0"
+    )
 
 
 def test_the_products_prefix_and_image_are_its_signers():

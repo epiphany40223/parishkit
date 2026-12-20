@@ -466,6 +466,20 @@ def test_the_shared_host_tests_run_both_products_tests():
     assert stewardship_part(decision) == {**pinned.NONE, "compose": True}
 
 
+def test_stewardships_host_tooling_runs_only_validate_and_compose_for_src():
+    """Stewardship's host package and its tests (#3526) are Stewardship's
+    alone, and no database or browser test loads them: validate, and
+    compose-core for the source the image is built from."""
+    for path, compose in (
+        ("tests/stewardship/host/test_update.py", False),
+        ("src/parishkit/stewardship/host/update.py", True),
+    ):
+        decision = affected.decide_paths([path], ROOT)
+        assert decision["stewardship"] and decision["baseline"], path
+        assert not any(decision[name] for name in SYNC_OUTPUTS), path
+        assert stewardship_part(decision) == {**pinned.NONE, "compose": compose}
+
+
 def test_a_shared_host_module_nothing_imports_still_runs_syncs_tests(tmp_path):
     """Sync's run holds the whole shared host package to its rules
     (standard library only, the structural tests), reading the directory
