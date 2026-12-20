@@ -718,14 +718,29 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   server-wide lock until the shared core gains it (slice 3). Every run
   that changes a product takes the server-wide lock first, before the
   product's own locks, so two products' tools never change one server
-  at once (P-14).
+  at once (P-14). *(Proposed)* An updater never waits long for it: a
+  timer run that finds it held ends deferred (HT-R-035), tried again at
+  the next firing inside the window, and `--now` waits about five
+  seconds, then refuses, naming `fuser`. A killed updater's lock holder
+  keeps the server-wide lock with the deployment lock (Sync's
+  [R-LCK-8](../sync/host-tooling/spec.md#locking)), so no other
+  product's run starts while a held call may still act.
 - **HT-R-019 One protocol.** The installer and the updater change a
   host under one protocol, the one Sync's
   [Updater](../sync/deployment/spec.md#updater) gives as "the
   installer's protocol", over Sync's
   [state files](../sync/host-tooling/spec.md#state-files) and
   [locks](../sync/host-tooling/spec.md#locks), with the product's image
-  fields in place of Sync's.
+  fields in place of Sync's. *(Proposed)* The shared tools keep Sync's
+  field names. On success the core writes `state.json`'s `release`,
+  `version` and the product's image fields from the target's verified
+  record (its own image under the field its module names, Sync's
+  `sync_image`, and each image the record pins under the record's
+  field), and keeps every other field. The `changing` record is Sync's
+  change record (the release, version and image it goes from and to)
+  with HT-R-046's fields beside them: the run ID, the time, the stage,
+  `migrations`, `writers_stopped`, `background` and `failed`. Their
+  names are an interface between releases (HT-R-031, HT-R-051).
 - **The start hold** is the product's: Sync's unit condition
   ([installer](../sync/deployment/spec.md#installer)); for Stewardship,
   services stopped by the change stay stopped across a reboot (its
@@ -985,7 +1000,17 @@ needs at each standard step.
     covers the stages of others (Stewardship's `change`, P-11). A
     covered hook may then be left out, unless the installer needs it;
     in an update the core runs none of the covered stages and takes
-    their outcomes from the coarse hook's report.
+    their outcomes from the coarse hook's report. *(Proposed)* One that
+    covers a stage before the point of no return (`quiesce`, `backup`)
+    may so end the run abandoned, when nothing past that stage changed
+    (HT-R-047's `outcome=abandoned`).
+  - **Answers.** *(Proposed)* A hook that answers with reasons (`busy`,
+    `preflight`, `health`) returns a list of them, empty for idle, go or
+    healthy; anything else counts as no answer, which is a reason.
+    `backup`'s copy is given to `change`, and `change`'s report to
+    `rollback`, which returns once it rolled back and fails, with its
+    reason, to leave the site for a person. A hook's view of
+    `state.json` and the `changing` record is a copy.
   - *Test:* for each hook, a fake that refuses, fails, overruns its
     limit or is left out gives the outcome its row names.
 - **HT-R-039 A missing hook fails the product's CI.** *Decided
@@ -999,6 +1024,13 @@ needs at each standard step.
   backstop, the engine makes the same check when it starts, before it
   takes a lock or reads anything else: a module that fails it is a
   refusal with nothing changed, logged as a defect of the release.
+  *(Proposed)* A coarse hook covers only stages it can run in their
+  place (P-11's `change`: `quiesce`, `backup`, `start`, `health` and
+  `resume`), never itself, the barrier's, `notify` or a check of the
+  core's; the same test fails a hook or a limit of a name that is no
+  hook (a misspelt optional hook would pass as left out), a stage both
+  given and covered, a limit on a hook that changes nothing (it has the
+  short one) and a limit that is not a number of seconds.
   - *Why:* a new product gets every check by filling in its hooks
     (HT-R-040); a hook it forgot must show in its pull request, not on
     a site in the maintenance window.
@@ -1081,8 +1113,25 @@ steps:
 8. **Finish or fail:** the core records the new release under
    [HT-R-019's protocol](#host-state-and-locks); or `rollback`, and the
    release is marked failed (HT-R-032) and, if left for a person, the
-   `changing` record too (HT-R-046).
+   `changing` record too (HT-R-046). *(Proposed)* Past a healthy
+   `resume` nothing rolls back: a `state.json` that cannot be written
+   leaves the record, marked failed, and the site held for a person,
+   and a record that cannot be removed is logged, the run done. Any
+   failure while undoing (a record that cannot be written or removed, a
+   call that could not be stopped) leaves the site for a person too,
+   with no other hook that changes the host.
 9. **Report:** the outcome to the log and the status file, and `notify`.
+   *(Proposed)* Every way out but a kill reaches this stage, a failure
+   in it included; a signal writes the end event and the status file,
+   then ends the run.
+
+*(Proposed)* **Exit status.** 0 for done or nothing to do; 75
+(`EX_TEMPFAIL`) for deferred, which the timer's unit counts as success
+(`SuccessExitStatus=75`), so a deferral never marks it failed while a
+caller of `--now` sees it; 1 for refused or abandoned; 2 for failed (the
+site may be held or down). A usage mistake gives 2 as well today (the
+tools' shared usage status); the update log's end event tells them
+apart.
 
 *Decided (2026-12-14):* the fail-forward policy, the pre-upgrade backup
 and the busy check apply to every release, a major one included.
@@ -1994,7 +2043,15 @@ notices.
   ID, event, step, outcome, releases from and to, and a plain message.
   Every time limit that ends a step logs what, the limit and the time
   taken. No secret is ever logged. The tool rotates its own log (a size
-  cap, a few kept files).
+  cap, a few kept files). *(Proposed)* The journal, which is the
+  updater's standard output, gets each event's plain message rather
+  than its JSON line, so `journalctl` and a `--now` at a terminal read
+  as prose. Every line of the log has each of those keys, in that
+  order, null when unknown, then any of the event's own (a limit's
+  what, limit and time taken), the message last; `product` is the
+  machine name (`PRODUCT`, [HT-R-018](#host-state-and-locks)). Each
+  hook and each check of the core is an event when it runs, so a run
+  killed in a step shows which.
 - **HT-R-031 The status file.** The updater keeps
   `/var/lib/parishkit-PRODUCT/update-status.json`, readable by the
   product's account: the running release, the updater's own release
@@ -2011,6 +2068,19 @@ notices.
   Home that the status comes from a newer updater, naming its release.
   The policy file (P-9), written by an older portal and read by a newer
   updater, follows the same rule.
+  - **Written whole.** *(Proposed)* The status file is a snapshot, not
+    a record: each run writes it whole, carrying over from a file of
+    the same `format` only the last update (when the run made none) and
+    the last refusal notified (sent once while its cause repeats), and
+    reading nothing from one of a newer `format`, so no field outlives
+    the updater that meant it.
+  - **Who reads it.** *(Proposed)* It is root's, mode 0640, with the
+    product's account's group, which the module names (0644 while a
+    module names none); nothing secret is in it, its messages scrubbed
+    as the log's are. The portal mounts its directory read-only, as a
+    directory, never the file alone, since a file mount keeps the old
+    file across the atomic rename that replaces it. The slice that
+    wires the portal settles which directory.
 - **P-10, how the portals show it.** *Decided (2026-12-15, #3230):* the
   portal reads the status file and the update
   log's new lines into its logs (Stewardship: a new "Updates" category
@@ -2022,7 +2092,13 @@ notices.
   [Stewardship's](#stewardship) the migration login); entries reach the
   portal when its worker runs, and a notice for a site left down goes
   from the host (HT-R-026). Before P-12 (no status file), Home says
-  automatic updates are not set up.
+  automatic updates are not set up. *(Proposed)* The update log stays
+  root's alone, as the install log is (0600, in a directory of root's
+  alone), so the portal does not read it, and no container follows a
+  rotating root log. Instead the updater also writes, atomically, a
+  short, bounded copy of the latest run's events (its last 200, say)
+  beside the status file, readable as that is, which the portal takes
+  into its logs. Not built yet: it comes with the portal's slice.
 - **The install log** keeps the same JSON-line form, at the path above.
 
 ## Product modules

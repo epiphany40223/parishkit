@@ -118,12 +118,18 @@ def test_every_zipapps_main_uses_only_old_syntax(tool):
 
 
 # Reviewed calls, by module, as ``ast.unparse`` prints each call: of a
-# two-argument ``.write`` that is not durable's, and the shared cosign
-# module's one atomic write (#3526), of its layout's cosign, which names
-# nothing of Sync's ``paths`` (no shared module may), so the test after
-# the next holds Sync's layout's cosign to Sync's table instead (``mode=493``
-# is ``0o755`` as ``ast.unparse`` prints it).
-WRITE_EXEMPT = {f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"}}
+# two-argument ``.write`` that is not durable's, or is durable's but
+# writes no file of Sync's; and the shared cosign module's one atomic
+# write (#3526), of its layout's cosign, which names nothing of Sync's
+# ``paths`` (no shared module may), so the test after the next holds
+# Sync's layout's cosign to Sync's table instead (``mode=493`` is
+# ``0o755`` as ``ast.unparse`` prints it). The shared updater's own files
+# (#3528) are not in Sync's table: they are ``layout.StateFiles``, which
+# its own sweep will use.
+WRITE_EXEMPT = {
+    f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"},
+    f"{SHARED}.statefiles": {"store.write(path, data, mode=mode, gid=gid)"},
+}
 
 
 def atomic_writes_missing_from_the_table(source, exempt=()):

@@ -20,12 +20,16 @@ others to that). The rules it keeps:
   line saying the log is incomplete (PS-R-014); a log that cannot be
   closed is said there too (``unclosed``).
 
+The shared updater's log takes the same messages as JSON lines, one per
+event (``Events``, HT-R-030).
+
 ``runtime`` writes its own refusal, since it runs before this module may
 be imported; it is the one exception.
 """
 
 import datetime
 import errno
+import json
 import re
 import sys
 
@@ -261,3 +265,40 @@ class Output:
         if self._terminal is sys.stdout:
             sys.stdout = None
         self._terminal = None
+
+
+# The keys every event of the update log has, in this order, each null
+# when unknown (HT-R-030); an event's own details follow, the message last,
+# so a person reading the file sees it at the end of the line.
+EVENT_KEYS = ("time", "product", "run", "event", "step", "outcome", "from", "to")
+
+
+class Events(Output):
+    """An output whose log takes one JSON line per event (HT-R-030): the
+    ``EVENT_KEYS`` (the UTC time, ``fields``: the product's machine name,
+    the run ID and, once known, the releases from and to; the event, its
+    step and outcome), any details of its own, and the plain message,
+    scrubbed as every log line is.
+
+    ``say`` writes the message to the terminal (the journal, under the
+    updater's unit) as it is, and the event to the log; ``record`` the
+    event to the log alone. A plain message is the event ``message``.
+    """
+
+    def __init__(self, clock, log, fields, terminal=None, errors=None, log_name=None):
+        super().__init__(clock, log, terminal, errors, log_name)
+        self.fields = dict(fields)
+
+    def say(self, text, event="message", **details):
+        """Write a message to the terminal and its event to the log."""
+        if self._terminal is not None:
+            self._write(text + "\n")
+        self.record(text, event, **details)
+
+    def record(self, text, event="message", **details):
+        """Write an event, with its message, to the log alone."""
+        if self._log is not None:
+            line = dict.fromkeys(EVENT_KEYS)
+            line |= {"time": timestamp(self._clock()), **self.fields, **details}
+            line |= {"event": event, "message": self.scrub(text)}
+            self._log(json.dumps(line, ensure_ascii=True) + "\n")

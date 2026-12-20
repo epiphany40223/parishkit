@@ -206,15 +206,21 @@ structural tests enforce.
 | `runtime` | the checks of [Runtime](#runtime) |
 | `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, and cosign) to the shared modules |
 | `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`) |
-| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
+| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing; the shared updater's log as JSON events |
 | `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
 | `durable` | atomic writes, barriers, publishing, and the space left on a filesystem: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
+| `records` | the strict reading and writing of the tools' JSON files, which `state` and the shared updater's `statefiles` use |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
+| `resolve` | the updater's: the release an update would install, found from GitHub's list and verified, with its image (HT-R-015); Sync's installer does not use it |
+| `statefiles` | the shared updater's own `state.json`, `changing` and `handoff` records and status file, in Sync's field names |
+| `hooks` | the shared updater's hook contract: the hooks' table, a product's module and the check that refuses a defective one |
+| `handoff` | a hand-off's receiving side: the locks it passed on, checked, and its record compared with the run |
+| `engine` | the shared updater's run of the stages and its product's hooks (the [host-tooling spec](../../host-tooling/spec.md)'s "A run") |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
@@ -232,8 +238,9 @@ structural tests enforce.
 | `tools` | Sync's tools (`tools.TOOLS`): each zipapp's modules and entry point, and the command that builds them |
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
-`durable`, `locks`, `host`, `flow`, `download`, `cosign`, `jsondata`,
-`releases` and `workdir` are the modules every product's host tools will share
+`durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
+`handoff`, `engine`, `download`, `cosign`, `jsondata`, `releases`,
+`resolve` and `workdir` are the modules every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

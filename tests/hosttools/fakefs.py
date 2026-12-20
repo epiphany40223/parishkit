@@ -700,6 +700,15 @@ class FakeFilesystem(durable.Filesystem):
                 found.setdefault(rebooted.snapshot(), rebooted)
         return list(found.values())
 
+    def killed(self):
+        """What the next run finds once this one is killed: everything the
+        kernel holds, flushed or not, with no descriptor or lock carried
+        over; a fake of this one's kind, as a reboot that kept it all."""
+        nodes = self._nodes()
+        kept = {node: len(node.pending) for node in nodes if node.kind == "dir"}
+        chosen = {node: node.content for node in nodes if node.kind == "file"}
+        return self._rebuilt(kept, chosen, {node: node.meta() for node in nodes})
+
     def _outcomes(self, node):
         """What an unflushed file may come back as: its old content, its
         new content, cut short, or a prefix and then zeros to the new size

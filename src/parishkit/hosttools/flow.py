@@ -111,16 +111,21 @@ class Run:
             )
         except OSError as error:
             self.log = Unopened(error)
-        self.out = output.Output(
+        self.out = self.output()
+        self.supervisor.report = self.out.say
+        self.locks = locks.Locks(
+            self.store, self.supervisor, self.say, self.layout.locks
+        )
+
+    def output(self):
+        """The run's output, over its log once that is open: plain lines,
+        unless a tool says otherwise (the updater's are JSON events)."""
+        return output.Output(
             self.host.now,
             self.log,
             terminal=self.terminal,
             errors=self.errors,
             log_name=self.layout.log_name,
-        )
-        self.supervisor.report = self.out.say
-        self.locks = locks.Locks(
-            self.store, self.supervisor, self.say, self.layout.locks
         )
 
     def perform(self, *arguments):

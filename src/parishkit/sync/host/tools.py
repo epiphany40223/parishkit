@@ -16,7 +16,7 @@ SHARED = "parishkit.hosttools"
 # tool's list is this package's.
 FROM_SHARED = frozenset(
     {"cosign", "download", "durable", "flow", "host", "jsondata", "layout"}
-    | {"locks", "output", "supervise", "syscalls", "workdir"}
+    | {"locks", "output", "records", "supervise", "syscalls", "workdir"}
 )
 
 
@@ -38,8 +38,8 @@ TOOLS: dict[str, build.Tool] = {
         "parishkit-sync",
         named(
             *("backup", "command", "durable", "flow", "host", "jsondata"),
-            *("layout", "locks", "oneoff", "output", "paths", "state"),
-            *("supervise", "syscalls"),
+            *("layout", "locks", "oneoff", "output", "paths", "records"),
+            *("state", "supervise", "syscalls"),
         ),
         f"{HOST}.command",
     ),
@@ -48,8 +48,8 @@ TOOLS: dict[str, build.Tool] = {
         named(
             *("backup", "cosign", "download", "durable", "flow", "host"),
             *("installer", "jsondata", "layout", "locks", "oneoff", "output"),
-            *("packages", "paths", "preflight", "release", "state", "supervise"),
-            *("syscalls", "workdir"),
+            *("packages", "paths", "preflight", "records", "release"),
+            *("state", "supervise", "syscalls", "workdir"),
         ),
         f"{HOST}.installer",
     ),
