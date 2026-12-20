@@ -35,7 +35,9 @@ through here (R-DUR-2). What it provides:
 - **The install log**, opened for appending, root's 0600, no link
   followed, never a file with another name, in a directory of root's
   alone that ``/var/log`` holds, reached through descriptors
-  (``open_log``); ``output.Output`` writes its lines through it.
+  (``open_log``); ``output.Output`` writes its lines through it. The
+  updater's is rotated by renames in that directory (``rotate_log``,
+  HT-R-030).
 - **Bounded copies and comparisons** (R-DUR-20): in chunks, checking the
   clock against a limit after every read (``TimedOut`` says what, the
   limit and the time taken). A flush of a local file has no time limit: none can
@@ -380,6 +382,13 @@ class Filesystem:
         anything in it ``ENOTEMPTY``."""
         raise NotImplementedError
 
+    def fs_rename_at(self, at, old, new):
+        """Rename the name ``old`` to ``new``, both in the directory open
+        at ``at``, replacing a file already at ``new`` (``renameat``; no
+        link is followed, a link at ``old`` renamed as itself). Nothing
+        at ``old`` raises ``FileNotFoundError``."""
+        raise NotImplementedError
+
     def fs_list_dir(self, fd):
         """Return the names in the directory open at ``fd``, in no
         particular order."""
@@ -482,6 +491,19 @@ class Replaced(NotRemoved):
     not, by device and inode, the one it looked at (or expected)."""
 
 
+class NotReopened(Exception):
+    """A log's rotation left the caller on its earlier file: ``rotated``
+    says whether this rotation moved the log to ``NAME.1`` (otherwise
+    another run had rotated it already), and ``error`` why no log could
+    then be opened at ``NAME``. The caller writes on through the
+    descriptor it has, which is no longer at ``NAME``."""
+
+    def __init__(self, error, rotated):
+        super().__init__(str(error))
+        self.error = error
+        self.rotated = rotated
+
+
 class Log:
     """The install log, open for appending: ``output.Output``'s ``log``.
 
@@ -501,6 +523,14 @@ class Log:
 
     def __call__(self, line):
         self._fs.fs_write(self._fd, line.encode("utf-8", "backslashreplace"))
+
+    def stat(self):
+        """The log's file, through its descriptor (``fstat``)."""
+        return self._fs.fs_fstat(self._fd)
+
+    def size(self):
+        """How many bytes the log's file holds, through its descriptor."""
+        return self.stat().st_size
 
     def close(self):
         """Close the log."""
@@ -700,6 +730,74 @@ class Durable:
         only root can make, remove or link a name, so the log's
         link-count check is not raced either.
         """
+        directory = self._open_log_directory(path, product, label)
+        return self._append_log(directory, path, product, label)
+
+    def rotate_log(self, log, path, product, label, cap, kept):
+        """Rotate the log ``path``, open at ``log`` (its ``Log``), once it
+        holds ``cap`` bytes or more, keeping ``kept`` earlier files.
+        Return ``(new log's Log, True)`` once rotated; below ``cap``,
+        None, with nothing changed; and ``(Log, False)`` when the file
+        ``log`` is open on is no longer the one at ``path``, so another
+        run rotated it since this one opened it: then nothing is renamed
+        (rotating again would move that run's new, nearly empty log up a
+        number and drop the oldest kept file early), and the caller
+        switches to the log at ``path`` now. ``product`` and ``label``
+        are ``open_log``'s.
+
+        The log's directory is reached as ``open_log`` reaches it, and
+        each earlier file moves up one number (``NAME.1`` to ``NAME.2``,
+        a gap passed over), the oldest, ``NAME.KEPT``, replaced, never
+        removed first; then ``NAME`` becomes ``NAME.1`` and a new log is
+        opened at ``NAME`` as ``open_log`` opens one. Each step is one
+        rename in a directory of root's alone, so a file is whole under
+        one name or another, and nothing is flushed, as no line of the
+        log is. ``log`` is left open: what is written through it lands
+        in ``NAME.1``, so nothing written before the rotation, or by
+        another run that has the old file open, is lost. A failure
+        before the log's own rename raises as it is, the log still at
+        ``NAME``; once that rename is done (or when switching), a new
+        log that cannot be opened raises ``NotReopened``, and the caller
+        writes on through ``log``. The caller rotates only while it
+        holds the locks that keep other runs from rotating at the same
+        time.
+        """
+        if kept < 1:
+            raise ValueError(f"a rotated log keeps at least one file, not {kept}")
+        opened = log.stat()
+        if opened.st_size < cap:
+            # A log below its cap was never rotated by another run either,
+            # which rotates only a log at or past it: nothing to do.
+            return None
+        name = _component(path.name)
+        directory = self._open_log_directory(path, product, label)
+        try:
+            try:
+                there = self.fs.fs_stat_at(directory, name)
+            except FileNotFoundError:
+                there = None
+            same = there is not None and (there.st_dev, there.st_ino) == (
+                opened.st_dev,
+                opened.st_ino,
+            )
+            if same:
+                for number in range(kept - 1, 0, -1):
+                    with contextlib.suppress(FileNotFoundError):
+                        self.fs.fs_rename_at(
+                            directory, f"{name}.{number}", f"{name}.{number + 1}"
+                        )
+                self.fs.fs_rename_at(directory, name, f"{name}.1")
+        except BaseException:
+            self._close_quietly(directory)
+            raise
+        try:
+            return self._append_log(directory, path, product, label), same
+        except Exception as error:
+            raise NotReopened(error, same) from error
+
+    def _open_log_directory(self, path, product, label):
+        """The log's directory, reached as ``open_log`` says and proved
+        root's alone; a descriptor of the caller's to close."""
         if not (isinstance(product, str) and isinstance(label, str)):
             raise TypeError("a log is opened with its product's name and label")
         logs = path.parent.parent
@@ -713,9 +811,14 @@ class Durable:
         finally:
             self._close_quietly(above)
         try:
-            directory = self._log_directory(at, path.parent, product, label)
+            return self._log_directory(at, path.parent, product, label)
         finally:
             self._close_quietly(at)
+
+    def _append_log(self, directory, path, product, label):
+        """Open the log ``path`` for appending in its directory, open at
+        ``directory`` (closed here, once the log is open), and return its
+        ``Log`` once it is proved root's alone (``_roots_alone``)."""
         try:
             fd = self.fs.fs_append_at(
                 directory, _component(path.name), PRIVATE, ROOT, ROOT

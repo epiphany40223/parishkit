@@ -2051,7 +2051,23 @@ notices.
   what, limit and time taken), the message last; `product` is the
   machine name (`PRODUCT`, [HT-R-018](#host-state-and-locks)). Each
   hook and each check of the core is an event when it runs, so a run
-  killed in a step shows which.
+  killed in a step shows which. *(Proposed)* Each run of the updater
+  that writes its update log (an update run, and each of its modes
+  that writes the log) rotates it at the start, once it holds the
+  product's intent and deployment locks, so two runs never rotate it
+  at once: a log of 4 MiB or more becomes `NAME.1`, each earlier file
+  moves up one number and four are kept, the oldest replaced. Each
+  step is a rename in the log's directory, so no line is lost: what the
+  run wrote before, and what a run refused at the locks writes to the
+  file it opened, lands in `NAME.1`. A run whose log was rotated by
+  another run since it opened it does not rotate it again; it writes
+  on to the new log at `NAME`. A rotation that fails is logged, and
+  the run writes on to its file, saying which: `NAME.1` once the log
+  was renamed but no new one could be opened. A timer run, every 15
+  minutes, with nothing to do logs under 2 KiB, so each file holds
+  about three weeks and the five some three to four months, in about
+  20 MiB plus one run's events (the cap is checked only at a run's
+  start).
 - **HT-R-031 The status file.** The updater keeps
   `/var/lib/parishkit-PRODUCT/update-status.json`, readable by the
   product's account: the running release, the updater's own release

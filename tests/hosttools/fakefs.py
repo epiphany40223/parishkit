@@ -634,6 +634,25 @@ class FakeFilesystem(durable.Filesystem):
         del parent.entries[name]
         parent.pending.append((f"rmdir {name}", (("drop", name),)))
 
+    def fs_rename_at(self, at, old, new):
+        """Rename a name in an open directory to another there, replacing
+        a file (not a directory) at ``new``; one operation there."""
+        self._operation("fs_rename_at", at, old, new)
+        parent = self._dir(at)
+        node = parent.entries.get(old)
+        if node is None:
+            raise error(errno.ENOENT, old)
+        there = parent.entries.get(new)
+        if there is node:
+            return
+        if node.kind == "dir" or (there is not None and there.kind == "dir"):
+            # The tools rename only files so; the fake models no more.
+            raise NotImplementedError(f"{old}: the fake renames files only here")
+        del parent.entries[old]
+        parent.entries[new] = node
+        effects = (("drop", old), ("set", new, node))
+        parent.pending.append((f"rename {old} {new}", effects))
+
     def fs_list_dir(self, fd):
         """The names in an open directory."""
         self._operation("fs_list_dir", fd)

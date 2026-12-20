@@ -12,7 +12,8 @@ run refuses exactly when a record is there; a failure while finishing,
 undoing or reporting still reports, never rolls back a healthy release,
 and holds the site when it must; a hand-off's locks and record are
 checked before the run goes on (HT-R-050, HT-R-051); the update log is
-JSON lines, one per step (HT-R-030), and the status file is written
+JSON lines, one per step, rotated under the locks with no line lost
+(HT-R-030), and the status file is written
 whole with its ``format`` (HT-R-031). The real locks, and a real engine
 killed, are in the container tier (#3528 lists what is left there).
 """
@@ -25,7 +26,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import engine, handoff, hooks, statefiles
+from parishkit.hosttools import engine, flow, handoff, hooks, statefiles
 from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
 
@@ -191,6 +192,150 @@ def test_every_log_line_is_one_json_event_naming_the_run_and_each_step():
     assert (ended(machine.host)["from"], ended(machine.host)["to"]) == (
         RUNNING.tag,
         TARGET.tag,
+    )
+
+
+def earlier(number):
+    """The update log's ``number``th earlier file."""
+    return EXAMPLE.log.with_name(f"{EXAMPLE.log.name}.{number}")
+
+
+def full_log(machine, monkeypatch):
+    """A host whose update log is past a small cap, with the oldest file
+    the engine keeps beside it."""
+    monkeypatch.setattr(flow, "LOG_CAP", 11)
+    machine.host.plant_dir(EXAMPLE.log.parent, mode=0o700)
+    machine.host.plant(EXAMPLE.log, b'{"old": 1}\n')
+    machine.host.plant(earlier(flow.LOG_KEPT - 1), b"next oldest\n")
+    machine.host.plant(earlier(flow.LOG_KEPT), b"oldest\n")
+
+
+def test_a_full_update_log_is_rotated_under_the_locks_losing_no_line(monkeypatch):
+    # HT-R-030: once the run holds the locks, a log past its cap becomes
+    # NAME.1, the oldest kept file replaced; this run's lines before the
+    # rotation stay with the earlier file, the rest go to the new one.
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    _, code = machine.update()
+    assert code == 0
+    first = machine.host.read(earlier(1)).splitlines()
+    assert first[0] == b'{"old": 1}'
+    assert [json.loads(line)["event"] for line in first[1:]] == ["start"]
+    after = events(machine.host)
+    assert after[0]["event"] == "rotate"
+    assert ended(machine.host)["outcome"] == "done"
+    assert machine.host.read(earlier(flow.LOG_KEPT)) == b"next oldest\n"
+    names = machine.host.operation_names()
+    assert names.index("fs_flock") < names.index("fs_rename_at")
+    assert machine.host.stat(EXAMPLE.log) == ("file", 0o600, 0, 0)
+
+
+def test_a_rotation_that_fails_is_logged_and_the_run_goes_on(monkeypatch):
+    machine = Machine()
+    full_log(machine, monkeypatch)
+
+    def rename(at, old, new):
+        raise OSError(errno.EIO, "Input/output error")
+
+    machine.host.fs_rename_at = rename
+    _, code = machine.update()
+    assert code == 0
+    found = events(machine.host)
+    (said,) = [event for event in found if event.get("event") == "rotate"]
+    assert said["message"] == "The update log was not rotated: Input/output error."
+    (end,) = [event for event in found if event.get("event") == "end"]
+    assert end["outcome"] == "done"
+
+
+def test_a_run_refused_at_the_server_lock_never_rotates(monkeypatch):
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    seconds = []
+    machine.product.during["backup"] = lambda context: seconds.append(
+        Machine(machine.host).update()
+    )
+    machine.update()
+    (_, second_code), *_ = seconds
+    assert second_code == 75
+    # One rotation alone, the first run's.
+    assert machine.host.operation_names().count("fs_rename_at") == flow.LOG_KEPT
+
+
+def test_a_log_another_run_rotated_since_this_one_opened_it_is_not_rotated_again(
+    monkeypatch,
+):
+    # Review A1: another run rotates the log after this one opened it and
+    # before this one holds the locks. This run switches to the new log,
+    # renaming nothing, so the oldest kept file stays.
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    real = engine.Update.take_locks
+
+    def take_locks(run, given):
+        store = machine.host.durable()
+        other = store.open_log(EXAMPLE.log, EXAMPLE.product, EXAMPLE.log_label)
+        fresh, _ = store.rotate_log(
+            other, EXAMPLE.log, EXAMPLE.product, EXAMPLE.log_label, 11, flow.LOG_KEPT
+        )
+        fresh('{"other": 1}\n')
+        other.close()
+        fresh.close()
+        real(run, given)
+
+    monkeypatch.setattr(engine.Update, "take_locks", take_locks)
+    _, code = machine.update()
+    assert code == 0
+    assert machine.host.operation_names().count("fs_rename_at") == flow.LOG_KEPT
+    assert machine.host.read(earlier(flow.LOG_KEPT)) == b"next oldest\n"
+    first = machine.host.read(earlier(1)).splitlines()
+    assert first[0] == b'{"old": 1}'
+    assert [json.loads(line)["event"] for line in first[1:]] == ["start"]
+    after = events(machine.host)
+    assert after[0] == {"other": 1}
+    assert after[1]["event"] == "rotate"
+    assert after[1]["message"] == (
+        "The update log was rotated by another run since this one opened it: "
+        "this run's earlier lines are in an earlier file, and it writes on to "
+        f"{EXAMPLE.log}."
+    )
+    assert after[-1]["event"] == "step" and after[-1]["step"] == "notify"
+    (end,) = [event for event in after[1:] if event["event"] == "end"]
+    assert end["outcome"] == "done"
+
+
+def test_a_rotation_whose_new_log_cannot_be_opened_says_where_the_run_writes(
+    monkeypatch,
+):
+    # Review A2: the log moved to NAME.1, but no new log could be opened:
+    # the run says so, and writes on to NAME.1, where its end event is.
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    real_append, real_rename = machine.host.fs_append_at, machine.host.fs_rename_at
+    renamed = []
+
+    def rename(at, old, new):
+        renamed.append(old)
+        real_rename(at, old, new)
+
+    def append_at(at, name, mode, uid, gid):
+        if renamed:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_append(at, name, mode, uid, gid)
+
+    machine.host.fs_rename_at = rename
+    machine.host.fs_append_at = append_at
+    _, code = machine.update()
+    assert code == 0
+    assert machine.host.read(EXAMPLE.log) is None
+    lines = machine.host.read(earlier(1)).splitlines()[1:]
+    found = [json.loads(line) for line in lines]
+    (end,) = [event for event in found if event["event"] == "end"]
+    assert end["outcome"] == "done"
+    (said,) = [event for event in found if event["event"] == "rotate"]
+    assert said["message"] == (
+        f"The update log was rotated to {EXAMPLE.log}.1, but a new one could not "
+        f"be opened at {EXAMPLE.log} (No space left on device): this run writes "
+        f"on to {EXAMPLE.log}.1."
     )
 
 

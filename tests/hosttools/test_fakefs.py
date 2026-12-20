@@ -833,6 +833,25 @@ def test_a_name_is_looked_at_through_a_descriptor_as_itself():
         fs.fs_stat_at(at, "gone")
 
 
+def test_a_rename_through_a_descriptor_is_one_operation_in_it():
+    fs = fresh()
+    fs.plant(D / "log", b"new")
+    fs.plant(D / "log.1", b"old")
+    fs.plant_link(D / "link", "/etc/shadow")
+    at = opened(fs, D)
+    with pytest.raises(FileNotFoundError):
+        fs.fs_rename_at(at, "gone", "log.2")
+    fs.fs_rename_at(at, "log", "log.1")
+    # A link is renamed as itself, never followed.
+    fs.fs_rename_at(at, "link", "moved")
+    assert (fs.read(D / "log.1"), fs.read(D / "log")) == (b"new", None)
+    assert fs.stat(D / "moved")[0] == "link"
+    assert {(r.read(D / "log"), r.read(D / "log.1")) for r in fs.reboots()} == {
+        (b"new", b"old"),
+        (None, b"new"),
+    }
+
+
 def test_removals_through_a_descriptor_are_operations_in_it():
     fs = fresh()
     fs.plant(D / "f")

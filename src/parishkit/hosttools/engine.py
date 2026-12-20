@@ -45,8 +45,12 @@ release from its digest, fetches the target's images and compares
 schema fingerprints), the policy and window, the extra locks, the link
 and HTTPS checks (HT-R-041, HT-R-027), the next run's handling of a
 ``changing`` or ``handoff`` record (here each is a refusal that changes
-nothing), the hand-off's sending side and cosign, notices retried, and
-the log's rotation.
+nothing), the hand-off's sending side and cosign, and notices retried.
+
+The update log is rotated under the locks, once it holds
+``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
+(``flow.Run.rotate``, HT-R-030): the lines this run wrote before go with
+the earlier file, never lost.
 """
 
 import dataclasses
@@ -217,6 +221,7 @@ class Update(flow.Run):
             if found := defects(self.module):
                 raise Ending(REFUSED, "Defect of this release: " + "; ".join(found))
             self.take_locks(given)
+            self.rotate()
             self.records(given)
             if self.running.tag == self.target.tag:
                 said = f"{shown(self.target.tag)} already runs; nothing to do."
@@ -274,6 +279,11 @@ class Update(flow.Run):
             self.held += self.locks.for_installer()
         except locks.LockRefused as error:
             raise Ending(REFUSED, str(error)) from None
+
+    def said_of_log(self, text):
+        """What the log's rotation did (``flow.Run.rotate``), as its own
+        event."""
+        self.event(text, "rotate")
 
     def load(self, reader, path, cause=None):
         """A state file as ``reader`` reads it; a damaged one is refused."""
