@@ -111,8 +111,10 @@ import posixpath
 import re
 import stat
 
-from . import oneoff, output, paths
-from .durable import ROOT, Mislinked, NotFlushed, TimedOut, Untrusted
+from parishkit.hosttools import output
+from parishkit.hosttools.durable import ROOT, Mislinked, NotFlushed, TimedOut, Untrusted
+
+from . import oneoff, paths
 
 # The image's user and group (deploy/sync/Dockerfile's USER), who writes a
 # backup's copy and reads a restore's.

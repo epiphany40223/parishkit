@@ -17,6 +17,7 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/system-health-loaded-tip.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-giving.html
   - src/parishkit/stewardship/accounts/templates/stewardship/parishsoft-unlisted-owner.html
+  - src/parishkit/stewardship/jobs/update_health.py
 ---
 
 The line at the top says whether everything is working. Each area below is a
@@ -177,6 +178,27 @@ The warning ends when a later alert arrives in Slack, or when you change the
 channel or the bot token. A change doesn't prove that alerts arrive: the next
 alert does. After a repair in Slack alone the warning stays until that alert,
 which may be a while.
+
+## Alerts about updates {#update-alerts}
+
+Where automatic updates are set up, two alerts can come by email, and in Slack
+if you use it:
+
+- “The server could not update Stewardship”: an update failed, or the server
+  could not install updates for a day. See whether the site opens. If it
+  doesn't, call your IT person at once. If it does, read the line about
+  updates on [Home](page:index), which says what to do.
+- “The server may have stopped looking for updates”: no check for updates has
+  worked for three days or more, or its report can't be used. The site keeps
+  working, but newer versions, security fixes among them, may not be
+  installed. Ask your IT person to look at the updater on the server.
+
+An alert comes again once a day while somebody must act on it. A version that
+failed is told once, since the server then waits for a newer one. If it then
+can't install any update, the alert comes again.
+
+When the server no longer reports the problem, one more alert says RESOLVED.
+An update put off because the site was busy sends nothing.
 
 ## Related {#related}
 

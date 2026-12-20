@@ -627,10 +627,9 @@ reject the Family's submit: the form's
 item's version as shown ([shown items](#shown-items)), so an item the
 Family did not touch keeps the newer decision, and an item the Family did
 change follows rule 2. Review decisions are not part of the form's
-dependency projection, so they never cause a stale-form refusal (but for
+dependency projection, so they never make a form out of date (but for
 [one case without the census](#reviewed-form-concurrency)); a refresh,
-another session's submission or a form-definition change still does, as
-today.
+another session's submission or a form-definition change does.
 
 **One open change for each field.** An open census change of the Family, or of a
 Member ParishSoft lists, is the item for its field whichever response it is on,
@@ -768,7 +767,8 @@ steps a person's requests can take, to a depth, and every combination of a few
 requests, with that same function. It judges each submit by the promises above,
 from what the form showed and the Family sent. CI runs its quick search and replays
 the issues' cases and random sequences over the real form in PostgreSQL, where the
-rows must be the model's after every step. Run the full search by hand after any
+rows must be the model's after every step, submits of an out-of-date form
+([last Submit wins](../data/spec.md#last-submit-wins)) included. Run the full search by hand after any
 change to the rule; the file says how.
 
 ### Requests of an ignored New Member
@@ -885,7 +885,7 @@ ParishSoft's value is then the Family's choice, and takes it back.
 | Staff Ignore it | Ignored: the entered value stands, and the form shows ParishSoft's value |
 | The Family submits the same answer again | No change (rule 1) |
 | The Family answers with the entered value again | An ordinary change To review, which replaces it. Taking that back makes another |
-| A refresh reads the entered value before the Family submits | The form is stale, and on the fresh form the old value is an ordinary change |
+| A refresh reads the entered value before the Family submits | The Submit is put onto the current form, where the old value is an ordinary change |
 
 A change the parish added and entered is turned down in the same way
 ([What the reviewed form shows](#what-the-reviewed-form-shows)). Both rows then
@@ -1212,9 +1212,9 @@ stream, as the table above says. Notes on the table:
     census list, whose open addition says the Family has an open change of
     this field too ([census Add](../reports/spec.md#census-add)).
   - **While the form is open.** An addition withdrawn after the form was
-    drawn makes the submit a stale-form review
-    ([Reviewed form concurrency](#reviewed-form-concurrency)); one Entered
-    by hand meanwhile is still left as shown.
+    drawn makes the form out of date, and its submit is put onto the current
+    form ([Reviewed form concurrency](#reviewed-form-concurrency)); one
+    Entered by hand meanwhile is still left as shown.
   - A Testing form shows the additions made in its own rehearsal.
 
 #### Shown items
@@ -1279,40 +1279,51 @@ each item:
 
 - **A decision while the form is open** is kept for an item the Family did
   not change (rule 1) and replaced for one it did (rule 2). The submit
-  never refuses for it, nor for a decision undone while the form is open,
-  with one exception: the next one.
-- **A mark that changes whom a form without the census has** is a stale-form
-  review ([#3336](https://github.com/epiphany40223/parishkit/issues/3336)). A
-  Member reported moved or deceased is left out of such a form while the report
-  is open, and is on it again once Staff mark the report Entered by hand. So when
-  Staff mark it, or undo the mark, while the form is open, nothing is saved: the
-  tab takes a fresh form, keeps its unsaved edits and asks the Family to submit
-  again. A live campaign cannot turn the census off, so only Testing can meet
-  this. A form with the census says itself who moved or died, and is accepted.
+  never refuses for it, nor for a decision undone while the form is open.
+
+A form that is out of date when it is submitted is put onto the current form
+and accepted: the last page submitted wins
+([last Submit wins](../data/spec.md#last-submit-wins), #3371, which says what
+comes from the page and what keeps its newer value). The server draws the old
+form again as it was drawn and issues a fresh baseline, and the response is
+judged against the fresh baseline's shown items by rules 1 and 2. For a Ministry
+request those record what the submitted page itself showed, whatever Staff
+decided since (`reviewed.page_entry`); one the Family made on another device
+since the page was drawn counts as shown with the Family's own choice.
+Nobody sees that baseline, so it has the creation time of the form it replaces
+and the Timeline shows one opening.
+
+- **A mark that changes whom a form without the census has**
+  ([#3336](https://github.com/epiphany40223/parishkit/issues/3336)) makes the
+  form out of date. A Member reported moved or deceased is left out of such a
+  form while the report is open, and is on it again once Staff mark the report
+  Entered by hand. So when Staff mark it, or undo the mark, while the form is
+  open, the submit is put onto the current form, and the Family is told when it
+  had changed the answers of a person that form leaves out. A live
+  campaign cannot turn the census off, so only Testing can meet this. A form
+  with the census says itself who moved or died, and is accepted.
 - **A refresh while the form is open** that changes a relevant ParishSoft
-  value (including one that Confirms an item or finds a Conflict) is
-  today's stale-form review: the tab fetches a fresh form, keeps its
-  unsaved edits, and asks about competing values
-  ([submission concurrency](../data/spec.md#submission-concurrency)). The
-  tab tracks its edits against the shown values it was drawn with. The
-  fresh baseline carries over the
-  old shown item of every item whose relevant ParishSoft inputs did not
-  change, so an untouched field keeps the value the Family saw, even if a
-  decision was recorded meanwhile (rule 1 then keeps the newer decision).
-  Only the affected fields take fresh shown values, and they are listed in
-  the review as today.
+  value (including one that Confirms an item or finds a Conflict) makes the
+  form out of date. The fresh baseline carries over the old shown item of
+  every census item and pledge whose relevant ParishSoft inputs did not change,
+  so an untouched field keeps the value the Family saw, even if a decision was
+  recorded meanwhile (rule 1 then keeps the newer decision). Only the affected
+  fields take fresh shown values. A field the Family left as shown takes ParishSoft's
+  new value, so it never becomes a change that would undo it.
 - **A change the parish added, withdrawn while the form is open**
-  (Withdraw, or Accept of the Family's own change of the field, #2041), is
-  a stale-form review too, so the Family never sends a value
-  Staff took back as if it were still the parish's: the fresh form draws
-  the field without it, and the tab keeps an edit the Family made to the
-  field. One Entered by hand meanwhile changes nothing.
+  (Withdraw, or Accept of the Family's own change of the field, #2041), makes
+  the form out of date too, so the Family never sends a value Staff took back
+  as if it were still the parish's: the fresh form draws the field without it,
+  and a field the Family left as shown takes that value. An edit the Family
+  made to the field counts. One Entered by hand meanwhile changes nothing.
 - **Another session's submission** advances the Family's effective version
-  and is refused for review, as today.
-- **A form drawn before the reviewed form** (`reviewed_view` false) is a
-  stale-form review too: the tab takes a fresh form and keeps its unsaved edits
-  ([#3307](https://github.com/epiphany40223/parishkit/issues/3307)). Until then
-  it was judged by
+  and makes the form out of date: the later Submit is accepted and becomes the
+  Family's current response. Its answers are its own, whole; the records it
+  left alone keep the earlier response's changes, with their rows and
+  decisions.
+- **A form drawn before the reviewed form** (`reviewed_view` false) is out of
+  date too ([#3307](https://github.com/epiphany40223/parishkit/issues/3307)).
+  Until then it was judged by
   [the rule before the reviewed form](#resubmission-before-the-reviewed-form),
   which its stored responses still follow.
 - **A form open across the deploy of one rule for Ministry requests** (#3307) has
@@ -1476,8 +1487,8 @@ problem found after that deploy is fixed in a new release.
    checklist for the Administrator, who approves this release's deploy as
    for any other. Needs slices 3 to 5. Tests also cover a form drawn before
    the release (`reviewed_view` false) submitted after it, judged by the
-   earlier rule without a stale-form refusal, and one refreshed after the
-   release (a stale-form review) still showing the Family's own answers and
+   earlier rule without a refusal, and one put onto the current form after
+   the release (it was out of date) still showing the Family's own answers and
    judged by the earlier rule; a Testing form showing its
    own Testing answers; and that no credential is touched.
 
@@ -2361,16 +2372,19 @@ decision (`stewardship_limitation_review`,
 cannot participate and Families who cannot attend. Baseline is empty,
 nothing goes to ParishSoft. An item is one current answer (one Member's
 cannot-participate answer, one Family's cannot-attend answer), read from
-the Family's effective live response as the report always read it, so the
-Family submit path stores nothing new. Its decision is the latest review row
-for that answer while every later live response still gives the answer:
+the Family's live responses, so the Family submit path stores nothing new. A
+Member's is the one in the latest response that answers for them, until the Family
+reports them moved or deceased
+([which answer counts](../reports/spec.md#limitations)). Its decision is the
+latest review row for that answer while every later live response still gives the answer:
 none, or Back to review → To review; Accepted → To handle; Ignored →
 Ignored; Handled → Handled. Back to review of Handled records Accepted
 again, with its required note, so the answer is To handle
 ([undoing a terminal stage](#undoing-a-terminal-stage)). A response that
 answers the other way withdraws the item, and giving it again later is a new item, To review; one
-that leaves the answer out changes nothing
-([rule 1 to 5](#resubmission-before-the-reviewed-form)).
+that leaves a Member's answer out, without such a report, changes nothing
+([rule 1 to 5](#resubmission-before-the-reviewed-form)), and neither does a No
+[that nobody gave](../reports/spec.md#limitations): the item stays listed.
 
 ### Additional information stream
 

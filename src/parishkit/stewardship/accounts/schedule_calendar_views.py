@@ -57,14 +57,13 @@ from parishkit.stewardship.web.tables import Sorting, whole_table
 
 from .admin_editing import error_response, principal
 from .authentication import runtime
-from .content_views import _records
+from .email_order import campaign_email_names
 from .schedule_calendar_events import calendar_events
 from .schedule_entry_views import ERRORS, _recheck, added_on, year_month
 from .schedule_forms import schedule_order
 from .schedule_preview import work_summary
 from .schedule_reads import campaign_schedules, schedule_state
 from .schedule_table import ScheduleRow, schedule_rows
-from .schedule_views import campaign_email_names
 
 # The address parameter naming the month shown (``2054-11``, #1656).
 MONTH = "month"
@@ -335,7 +334,7 @@ def schedule_calendar(request, campaign_id):
                 values,
                 work_summary(campaign.pk),
                 now,
-                campaign_email_names(_records(configuration, campaign.pk)),
+                campaign_email_names(configuration.active_configuration, campaign.pk),
             )
             # Report emails' sends, named by each report (#1786).
             sends = sorted(

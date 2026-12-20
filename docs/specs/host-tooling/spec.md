@@ -18,11 +18,19 @@ installer) and
 updater).
 
 **Status: draft under review.** *Decided* marks an Administrator's
-decision (2026-12-14 to 2026-12-17, on #3214, #3215, #3216 and
+decision (2026-12-14 to 2026-12-19, on #3214, #3215, #3216 and
 [#3230](https://github.com/epiphany40223/parishkit/pull/3230); each gives
 its date and source) or an existing Stewardship policy they reaffirmed,
 and covers only what the decision says. *Proposed* marks a detail
-awaiting the Administrator. Everything else is the draft's design.
+awaiting the Administrator. Everything else is the draft's design. On
+2026-12-19 the Administrator accepted the Proposed items then in this
+draft, as the updater plan's corrections change them (#3216); each
+marker becomes *Decided* in the pull request that writes its
+correction in, and so far only HT-R-047 (with its exception in
+Stewardship's operations spec), P-7's start order and HT-R-033's
+recovery tools have.
+[Updating itself first](#updating-itself-first), written after that,
+is not among them.
 [Decisions](#decisions) lists every decision, and
 [Rejected approaches](#rejected-approaches) the alternatives not taken.
 
@@ -113,10 +121,13 @@ real image in the platform-layer PR, which updates this table.
   layout, and the tools are built so that two products can share one.
   - **Another product warns.** The installer's check for another
     ParishKit product on the server warns, naming it and that sharing a
-    server is not advised; it does not refuse. *(Proposed)* Another
-    product is one whose tools' own state or units exist
-    ([HT-R-018](#host-state-and-locks)'s paths, such as
-    `/var/lib/parishkit-sync/` or a `parishkit-sync-*` unit). The older
+    server is not advised; it does not refuse. *(Proposed, changed by
+    #3527)* Another product is one whose tools' own state or
+    configuration directory exists
+    ([HT-R-018](#host-state-and-locks)'s paths,
+    `/var/lib/parishkit-sync/` or `/etc/parishkit-sync/`); its units
+    are not looked for, since its tools keep their state beside them.
+    The older
     ParishKit command-line tools, a ParishKit Python package and
     `/opt/parishkit` do not count, so the existing installation's host
     passes.
@@ -213,23 +224,78 @@ real image in the platform-layer PR, which updates this table.
     release.
 - **HT-R-036 Check only.** `parishkit-PRODUCT-install --check-host`,
   and *(Proposed)* `parishkit-PRODUCT-update --check-host` from the
-  updater's first entry point (the updater ships before the installer,
-  see [Order of work](#order-of-work)), run the platform checks
+  first release that carries the updater (which ships before the
+  installer, see [Order of work](#order-of-work)), run the platform checks
   (HT-R-001 to HT-R-005, the end date as P-2d says for an installed
   host, and the other-product check), print each result with
-  HT-R-002's wording, and stop: they ask nothing, contact no server,
-  pull no image and change nothing (the installer's through the
-  bootstrap too: `| sudo bash -s -- --check-host`), and exit non-zero
-  when a check refuses. They skip the product's own checks, which an
-  installed product's own ports would fail. Both run on an installed
-  host. *(Proposed)* The updater's also prints the update policy it
-  would use (P-9's file, or the defaults and why).
+  HT-R-002's wording, and stop: they ask nothing, pull no image, take
+  no lock, write no log and change nothing (the installer's through
+  the bootstrap too: `| sudo bash -s -- --check-host`), and exit
+  non-zero when a check refuses. Every check runs, whatever the others
+  found, so a person fixes them all at once. The installer's contacts
+  no server. They skip the product's own checks, which an installed
+  product's own ports would fail. Both run on an installed host.
+  *(Proposed)* The updater's also prints the update policy it would
+  use (P-9's file, or the defaults and why); not built yet, it comes
+  with slice 6, which makes the file and its reader.
+  - *(Proposed, #3527)* The updater's also checks what an update relies
+    on beyond the platform, as its product's module names it (its
+    needs, beside its [hooks](#hooks); Stewardship's are in
+    [its module](#stewardship)): the product's programs, each at a
+    version it accepts, the clock kept synchronized (systemd's
+    `NTPSynchronized`, since signatures and certificates are checked
+    against it), and each HTTPS endpoint an update reaches (its release
+    list and downloads, its images and its signatures' services)
+    answering. Those endpoints are the only servers it contacts: one
+    request for headers each, by curl as a download is made, nothing
+    kept. No redirect is followed, so a module names each host an
+    update reaches, the hosts its downloads are redirected to as well.
+    It is a hand-run action, like `--now`, so it contacts them even
+    when checking for new releases is off (P-21 governs scheduled
+    contact). A check that fails unexpectedly is that check's refusal,
+    and the rest still run. The report says the supported set once, at
+    its end, for every refusal it holds (HT-R-002). It runs no program
+    but to ask these questions: every call it makes is checked, whole,
+    against the list its module's needs give, a narrower check than the
+    updater's other runs have. A question can itself start a service
+    that is stopped, as any `docker` command can start Docker through
+    its socket, and the site with it. So a program that answers through
+    a service names it, and is asked only once systemd says the service
+    runs; otherwise the check refuses, and says how to start it. It
+    reads nothing of the product's own, so it works on a server where
+    the updater was never set up, and where the site is stopped. It
+    exits 0 when no check refuses (a warning does not), 1 when one does
+    or an error stops it, 128 plus the signal when a signal ends it, and
+    64 for a usage mistake ([A run](#a-run), Exit status).
   - *Why:* the one-off migration (P-12), which has only the updater,
     and an operator weighing a host need the platform verdict without
     an install.
   - *Test:* on fake hosts that pass and fail each check,
-    `--check-host` reports the same verdicts as an install would and
-    records no host operation.
+    `--check-host` reports the same platform verdicts as an install
+    would (but for the end date, which on an installed host P-2d warns
+    of rather than refuses), the updater's also its product's programs,
+    clock and endpoints, and records no host operation.
+- *(Proposed, #3526)* **What an update would install.**
+  `parishkit-PRODUCT-update --check` finds the release an update would
+  install ([Resolution](#resolution)), verifies its record and its image
+  ([Verification](#verification), steps 3 and 4), and says what it would
+  install, or why nothing. It never replaces the updater and takes no
+  server-wide lock. Unlike `--check-host`, it needs the product's
+  layout: it takes the product's intent and deployment locks, since it
+  uses the updater's working directory (HT-R-018) and keeps the pinned
+  cosign, which it may download, the one change it makes; and it writes
+  the update log, rotating it when full (HT-R-030). It exits 0 when it
+  would install a release or none newer is published, 1 when it would
+  not or anything else stops it, and 64 for a usage mistake, as every
+  run of the update tool does ([A run](#a-run), Exit status). Until
+  Stewardship's update hooks exist (slice 6), it takes the running
+  release to be the updater's own and applies neither the deferral nor
+  the failed marks (HT-R-015, HT-R-032), and says so.
+  - *Why:* an operator, and a release's own tests, can see what the
+    timer would install, verified as it would be, without installing it.
+  - *Test:* with fakes, the walk's choices and every refusal, a valid
+    signature of another tag, another workflow and another repository
+    among them; in CI, real cosign against a recorded release, offline.
 
 ### Distribution layer
 
@@ -524,6 +590,27 @@ Caddy images it pins, each by digest) and every product adds:
     object), the live digest (`null` for a missing object), and the
     issue that explains it and records the Administrator's approval.
     Only HT-R-042's comparison reads it.
+- `updater`: the updater zipapp the release's image carries, by its
+  path in the image and its sha256, which the self-update checks
+  ([HT-R-049](#updating-itself-first)). CI computes the sha256 from the
+  zipapp copied out of the pushed image by its digest, as a host does.
+
+*(Proposed)* The fields an updater reads to choose a release and update
+itself keep their names and meanings in every later release, since an
+older updater, or a newer one, reads them
+([HT-R-048](#updating-itself-first)): `product`, `version`,
+`upgrade.min_from_version`, whether `upgrade.manual_prerequisites` is
+empty (P-16's "later releases wait behind it"), the product's own image
+digest and `updater`. An updater about to hand over reads no other
+field, and pulls only the product's image; the new updater reads the
+rest, the paired images among them. The signatures and attestations
+likewise stay verifiable by the cosign pinned in every updater from the
+floor ([#3517](https://github.com/epiphany40223/parishkit/issues/3517))
+on, since an older updater verifies a newer release before it hands
+over. The release workflow verifies each release with each of those
+pinned cosign versions (a short list: the pin moves rarely), and a
+format that needs a newer cosign waits until the floor has moved past
+every updater that pins an older one.
 
 ### Resolution
 
@@ -553,15 +640,20 @@ Caddy images it pins, each by digest) and every product adds:
   logged, only when that release itself runs: a person's explicit retry
   of it succeeds (`update --now --to` it, P-21, or `--resume`, HT-R-046)
   or `--record-running` records it. Nothing else clears it; a restore to
-  an older release keeps it (HT-R-033). Meanwhile the portal's Home says
-  "The update to X failed on DATE at STEP; automatic updates wait for a
-  newer release or for an operator" (while a failed `changing` record
-  exists, HT-R-031's "held for a person" instead), the update log says
-  the same at each check, and the failure's own notice (HT-R-026) is not
-  repeated each window. A refusal before the barrier (busy, disk, a
-  manual prerequisite) is not a failure, nor is a run abandoned with the
-  release unchanged ([HT-R-035](#the-engine-and-its-hooks)); either is
-  tried again as usual.
+  an older release keeps it (HT-R-033). Meanwhile the portal's Home tells
+  which release failed, when and at which step, and that only a newer one
+  is tried by itself (Stewardship's words:
+  [Home](../stewardship/admin-portal/spec.md#home-page)), the update log
+  says the same at each check, and the failure's own notice (HT-R-026) is
+  not repeated each window. *(Proposed)* Home says nothing of it once that
+  release or a newer one runs, though the mark stays, and says first what
+  needs a person more: a site held for one (HT-R-031), checks that stopped,
+  or a server that could not install updates when it last looked. So a
+  check that finds no eligible release only because one is marked failed
+  ends as one with nothing to install, never as a refusal. A refusal
+  before the barrier (busy, disk, a manual prerequisite) is not a failure,
+  nor is a run abandoned with the release unchanged
+  ([HT-R-035](#the-engine-and-its-hooks)); either is tried again as usual.
   - *Why:* without it a release that fails is still the newest eligible
     one, and every window would take the site down, take a pre-upgrade
     backup and fail again.
@@ -615,12 +707,22 @@ that do it, in the order a host meets them:
    provenance bundle with the pinned cosign against the exact release
    identity, before any field of it is used; the images it names are
    still verified on their own (step 4).
+   *(Proposed, #3526: in place of the first clause, `release.json` is
+   checked by its provenance bundle alone, with the pinned cosign
+   against the exact release identity. The bundle binds the file's own
+   sha256 to that identity, and `SHA256SUMS` would add nothing unless
+   its own bundle were verified too, so the host does not read it;
+   `SHA256SUMS` stays a release asset for people and other tools. See
+   [Rejected approaches](#rejected-approaches).)*
 4. **The images** are verified with cosign, then pulled and run by
    digest only (HT-R-017, below).
 5. **The updater and Stewardship's host half** come out of that
-   verified image ([HT-R-028](#timer-and-policy), P-11).
+   verified image ([HT-R-028](#timer-and-policy), P-11); a new updater
+   is also checked against `release.json`'s sha256 and tried before it
+   replaces the running one ([HT-R-049](#updating-itself-first)).
 6. **The schema fingerprint** is checked as `release.json` is (step 3)
-   ([HT-R-045](#the-schema-fingerprint)).
+   ([HT-R-045](#the-schema-fingerprint)). *(Proposed, #3526, with step
+   3: by its provenance bundle alone, not against `SHA256SUMS`.)*
 
 A failed check stops the run with nothing installed or run. The same
 chain applies to the timer's runs and to a hand-run `update --now`.
@@ -644,22 +746,51 @@ chain applies to the timer's runs and to a hand-run `update --now`.
 
   | What | Path |
   |---|---|
-  | State, records, hold, status | `/var/lib/parishkit-PRODUCT/` |
+  | State, records, hold | `/var/lib/parishkit-PRODUCT/` |
+  | *(Proposed)* Status, which the portal mounts (HT-R-031) | `/var/lib/parishkit-PRODUCT/status/` |
   | Host configuration and the update policy | `/etc/parishkit-PRODUCT/` |
   | Locks | `/run/parishkit-PRODUCT-install.lock`, `.intent`, `/run/parishkit-PRODUCT-command.lock` |
   | Server-wide update lock (every product) | `/run/parishkit-server.lock` |
   | Logs | `/var/log/parishkit/PRODUCT-install.log`, `/var/log/parishkit/PRODUCT-update.log` |
+  | *(Proposed)* Library: the pinned cosign | `/usr/local/lib/parishkit-PRODUCT/` |
+  | *(Proposed)* The tools' working directories: downloads, cosign's `HOME` | `/run/parishkit-PRODUCT-install/` (installer), `/run/parishkit-PRODUCT-update/` (updater), each made fresh by each run and removed at its end |
 
-  Sync's existing paths already have this form. Every run that changes
-  a product takes the server-wide lock first, before the product's own
-  locks, so two products' tools never change one server at once (P-14).
+  Sync's tools today have this form for their state, configuration,
+  locks and library, but not for their log (Sync's
+  [install log](../sync/host-tooling/spec.md#durability)), which moves
+  only when the shared tools take over Sync
+  ([Order of work](#order-of-work), slice 11), and they take no
+  server-wide lock, which the shared updater does, until their first
+  build once Sync's work resumes (slice 3). Every run
+  that changes a product takes the server-wide lock first, before the
+  product's own locks, so two products' tools never change one server
+  at once (P-14). *(Proposed)* An updater never waits long for it: a
+  timer run that finds it held ends deferred (HT-R-035), tried again at
+  the next firing inside the window, and `--now` waits about five
+  seconds, then refuses, naming `fuser`. A killed updater's lock holder
+  keeps the server-wide lock with the deployment lock (Sync's
+  [R-LCK-8](../sync/host-tooling/spec.md#locking)), so no other
+  product's run starts while a held call may still act: the deployment
+  lock at the holder's first descriptor and the server-wide lock at the
+  next, where a host command's holder has its own lock, and never the
+  intent lock. The updater's holder mode, as Sync's, proves it holds
+  both, exclusively, before it starts anything.
 - **HT-R-019 One protocol.** The installer and the updater change a
   host under one protocol, the one Sync's
   [Updater](../sync/deployment/spec.md#updater) gives as "the
   installer's protocol", over Sync's
   [state files](../sync/host-tooling/spec.md#state-files) and
   [locks](../sync/host-tooling/spec.md#locks), with the product's image
-  fields in place of Sync's.
+  fields in place of Sync's. *(Proposed)* The shared tools keep Sync's
+  field names. On success the core writes `state.json`'s `release`,
+  `version` and the product's image fields from the target's verified
+  record (its own image under the field its module names, Sync's
+  `sync_image`, and each image the record pins under the record's
+  field), and keeps every other field. The `changing` record is Sync's
+  change record (the release, version and image it goes from and to)
+  with HT-R-046's fields beside them: the run ID, the time, the stage,
+  `migrations`, `writers_stopped`, `background` and `failed`. Their
+  names are an interface between releases (HT-R-031, HT-R-051).
 - **The start hold** is the product's: Sync's unit condition
   ([installer](../sync/deployment/spec.md#installer)); for Stewardship,
   services stopped by the change stay stopped across a reboot (its
@@ -669,7 +800,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   *Decided (2026-12-15, #3216, P-24).* On a host with the tools'
   `state.json`, no tool may change the product while the installer or
   updater does, or leave `state.json` naming a release that does not
-  run. A host without `state.json` (the local environment) is unchanged.
+  run, except (since 2026-12-19) a recovery tool, which names
+  `--record-running` instead (below). A host without `state.json` (the
+  local environment) is unchanged.
   - **P-24, one upgrade path.** *Decided (2026-12-15, #3216):* there is
     a single upgrade path, the updater's engine. It runs from the timer,
     or by hand as `parishkit-PRODUCT-update --now`, which installs the
@@ -685,16 +818,85 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     reference); its manual-prerequisite sections (such as the users
     upgrade) stay, as P-16's guide sections.
   - **Recovery tools.** Stewardship's scripted rollback and
-    `pk-restore` are recovery tools, not upgrades: they take the same
-    locks and update `state.json`. *(Proposed)* Each takes the
-    server-wide lock and the intent and deployment locks of
-    [HT-R-018](#host-state-and-locks) exclusively for its whole run
-    (waiting bounded, then refusing with what holds them), takes over a
-    `changing` record only once it is marked failed (HT-R-046: the
-    catastrophic path), and on finishing writes `state.json` naming the
-    release that now runs and removes that record, logged, keeping
-    HT-R-032's mark. The deployment runbook's rollback and restore
-    sections gain these steps.
+    `pk-restore` are recovery tools, not upgrades. *Decided (2026-12-19,
+    on #3216; written in
+    [#3550](https://github.com/epiphany40223/parishkit/issues/3550),
+    replacing P-24's update of `state.json`):* a recovery tool takes the
+    locks and, when it ends, names `--record-running` (below) as the next
+    command; it does not write `state.json`, nor any other file of the
+    tools, so each keeps one writer. It takes the server-wide lock, then
+    the intent and the deployment locks of
+    [HT-R-018](#host-state-and-locks), exclusively and for its whole run,
+    and refuses, before anything changes, when:
+    - another run holds one of them, naming it, after a short wait
+      (*Proposed:* five seconds for each);
+    - the `changing` record is not marked failed (HT-R-046). It goes on
+      from a failed one, the catastrophic path, and leaves it for
+      `--record-running` to remove;
+    - *(Proposed)* `state.json` is missing, or it or the `changing`
+      record is damaged or open to change by a user other than root.
+
+    *(Proposed)* A host counts as having the tools' state once its state
+    directory holds `state.json`, a `changing` or a `handoff` record, or
+    cannot be looked into; the directory alone, which
+    [P-12](#re-runs)'s step 2 makes earlier, does not count. On any other
+    host the tools behave, and print, as they always did. A `handoff`
+    record is no reason to refuse: its run stopped nothing (HT-R-051).
+
+    *(Proposed, [#3555](https://github.com/epiphany40223/parishkit/issues/3555))*
+    A recovery tool killed outright keeps the locks until the call it was
+    waiting for has ended (in a subshell of it that makes several, the last
+    of them), as the updater does through its holder
+    ([R-LCK-8](../sync/host-tooling/spec.md#locking)). Here the call's own
+    `timeout` is the holder: it has the locks beside the tool, waits for
+    the call, and ends it at its limit and grace. The command it starts,
+    the Docker client, gets none (R-LCK-11). *Known and accepted:* a KILL
+    to that `timeout` as well lets them go at once, as one to the updater's
+    holder does; and once a client was ended at the limit, its one-off
+    container, or a statement PostgreSQL was still running, may work on. No
+    tool is left to remove that container, so a person looks with
+    `docker ps` before a repeat.
+  - **After a recovery run: two rules that no guard meets yet.**
+    *(Proposed; for the slice that brings `--record-running`.)*
+    - The updater refuses every update from the start of a recovery run
+      until `--record-running` has run. The backstop (below) does so only
+      while another release runs than the one recorded: it does not see a
+      restore of the same release (its Restore review still open, say),
+      nor a recovery run that failed or was killed part-way.
+    - A release that a person rolled back from is not installed again by
+      itself. HT-R-032 marks only an update that failed, so once
+      `--record-running` has recorded the older release, the one just
+      left is the newest eligible one again.
+  - **The scripted upgrade** refuses a host with the tools' state, naming
+    `update --now`, before anything stops. *(Proposed, #3550)*
+    `STEWARDSHIP_BESIDE_UPDATER=1` overrides that, as the way back while
+    the updater is new. It lifts this refusal alone: the upgrade then
+    keeps the recovery tools' rules above. Only the host half can see the
+    state, so the laptop half passes the variable on and ends with the
+    host half's refusal. The updater's own run of the host half (its run
+    ID, [HT-R-047](#the-host-half-under-the-updater)) is none of these:
+    the core holds the locks and wrote the record, so the script asks for
+    neither.
+  - **The development deploy and the image clean-up.** *(Proposed,
+    [#3556](https://github.com/epiphany40223/parishkit/issues/3556))* On
+    a host with the tools' state, `tools/stewardship-dev-deploy.sh` and
+    `tools/stewardship-prune-images.sh`, which a person or the scripted
+    upgrade runs, take the same locks as a recovery tool for their whole
+    run, and refuse when it refuses. Looking alone would not do: an update
+    could start just afterwards, and the clean-up remove the image it has
+    pulled. A dry run of the clean-up, which removes nothing, takes no
+    lock and reads no state. They name no next command. Killed outright,
+    both keep the locks as a recovery tool does, and the call gets none.
+    What keeps them is the subshell that waits for the call: the `$(...)`
+    around each call of the clean-up, and one of the deploy's own. The
+    deploy's calls have no time limit, so one that hangs keeps the locks
+    until a person ends it. That is enough for a tool for use before
+    launch.
+    *Open:* after a deploy of a checkout, what `state.json` should say,
+    since no release runs that `--record-running` could record; and
+    whether the deploy should refuse every host with the tools' state
+    instead. The Administrator decides; until then the backstop refuses
+    the next update. A released image that it deployed can be recorded.
   - **Backstop.** Every updater run first compares the release
     `state.json` names with the image the product's running containers
     were created from; a difference with no `changing` record is a
@@ -706,19 +908,32 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     one marked failed (HT-R-046), it reads `running_release`, verifies
     that release's image as HT-R-017 does (so only a genuine release is
     recorded), writes `state.json` naming it (on a host without one,
-    with `--root` and `--yaml`, P-13, and the product's install ID),
-    removes a failed record only once HT-R-027's HTTPS check passes,
+    with `--root` and `--yaml`, P-13, and the product's install ID) and
+    the installed updater as `updater`
+    ([HT-R-051](#updating-itself-first)), removes a failed record only
+    once HT-R-027's HTTPS check passes,
     and logs each change; it changes nothing else. Once the installer
     ships, its repair re-run (HT-R-013) does the same.
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
-    failed and takes over a failed one, and leaves `state.json` naming
-    what runs, after which a timer run does not pick the failed release;
-    the updater refuses a `state.json` that names another release than
-    the running one, and `--record-running` records a verified running
-    release, refuses an unverified one and keeps a failed record while
-    the HTTPS check fails; an installer re-run with a newer release is
-    refused, naming `update --now`.
+    failed and state it cannot read, goes on from a failed record, leaves
+    every file of the tools as it was and names `--record-running`; killed
+    outright during a call, it keeps the locks until that call ends, fails
+    or reaches its limit, and no longer, and no call gets one; on a host
+    without the tools' state it takes no lock and prints nothing new; the
+    scripted upgrade refuses a host with that state unless the variable is
+    set, and the updater's own run of the host half goes on; the
+    development deploy and the clean-up hold the locks at every Docker
+    call, and until it ends if they are killed, and refuse as a recovery
+    tool does, and a dry run of the clean-up goes on; once its two
+    rules are met, after a restore of the same release, and after a
+    recovery run cut short, a timer run refuses until
+    `--record-running` has run, and then does not pick the release rolled
+    back from; the updater refuses a `state.json` that names another
+    release than the running one, and `--record-running` records a
+    verified running release, refuses an unverified one and keeps a failed
+    record while the HTTPS check fails; an installer re-run with a newer
+    release is refused, naming `update --now`.
 - **HT-R-046 An unfinished change.** *(Proposed, applying P-7 and the
   fail-forward policy: a person decides.)*
   - **The record.** The core writes the `changing` record before
@@ -734,11 +949,15 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   - **The next run** reads it in stage 1 and again under the locks. A
     record whose change never started (a run cut short in the barrier
     or the backup) is undone as an abandonment, logged and notified, and
-    the run goes on. A record at `change` that is not marked failed (a
-    run killed mid-change) is marked failed now. A failed record is a
+    the run goes on. Undoing it starts every service the cut-short run
+    had stopped, not the scheduler alone. Under P-11's coarse hook the
+    progress file says whether the change had started, and HT-R-047 how
+    to undo it. A record at `change` that is not marked failed (a run
+    killed mid-change) is marked failed now. A failed record is a
     refusal that changes nothing and leaves the site as it is: it names
     the target, the stage, the time and the commands below, the log
-    says so at each check, and the notice is not repeated (HT-R-032).
+    says so at each check, and the portal's alert is repeated at most
+    once a day ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)).
     No timer run, and no newer release, goes past it.
   - **Going forward.** `update --now --resume` continues the recorded
     change to its target; `--resume --to X.Y.Z` continues it to a newer
@@ -752,19 +971,23 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     comparison after (HT-R-043) decides; `finished`, with the record's
     target's, accepting the new target's entries that name it
     (HT-R-042). A resume sets the record's target to the release it
-    tried, and `migrations` from its own report. Under
-    P-11's coarse hook the host half is run again whole, which is safe
-    to repeat. Success removes the record (HT-R-032 says when the mark
-    clears); any other outcome (refused, busy, abandoned or failed)
-    keeps it failed, never calls `barrier_off` and leaves the site as
-    it was, logged as such.
+    tried, and `migrations` from its own report, but never back to
+    `none`: a resume that found nothing left to migrate, or did not get
+    that far, keeps what the record says. Under P-11's coarse hook the
+    host half is run again whole, which is safe to repeat. Success
+    removes the record (HT-R-032 says when the mark clears); any other
+    outcome (refused, busy, abandoned or failed) keeps it failed, never
+    calls `barrier_off` and leaves the site as it was, logged as such.
   - **Finishing by hand,** a person then runs `update --record-running`
     (above). **Going back** (the catastrophic path) is the scripted
-    rollback or `pk-restore`, which take over a failed record.
+    rollback or `pk-restore`, which go on from a failed record and leave
+    it, so `--record-running` follows them too (HT-R-033).
   - *Why:* otherwise fail forward and the catastrophic restore start
     only by deleting the record by hand, and a run cut short after
     `barrier_on` leaves the scheduler stopped unseen.
-  - *Test:* a record at `barrier` is undone and the run goes on; one at
+  - *Test:* a record at `barrier` is undone and the run goes on; one cut
+    short in the backup has every service running again before that; a
+    resume that migrates nothing keeps a recorded `partial`; one at
     `change` is marked failed; a failed one refuses every timer run, a
     newer release included; `--resume` runs the busy checks and the
     barrier unless the writers were recorded stopped, compares as each
@@ -788,7 +1011,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   refusal with a notice, before anything stops. So the disk peak during
   an update equals the steady state. It never prunes what an unfinished
   change or a held start needs. Sync's sizes and rules are in its
-  [disk budget](../sync/deployment/spec.md#disk-budget).
+  [disk budget](../sync/deployment/spec.md#disk-budget). *(Proposed,
+  #3549)* A directory `disk_needs` names may belong to the product's own
+  account: the core only asks how much room its filesystem has. A link
+  on the way to it is still refused.
 - **HT-R-021 The installer's check.** The installer refuses a host with
   less free space, or less memory, than the product module's minimum;
   with another ParishKit product on the server (P-14), the minimums of
@@ -802,8 +1028,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
 - **HT-R-022 Not while busy.** *Decided (2026-12-14):* no update starts
   while the product is doing work an update would interrupt (for
   Stewardship a send, a task run or a message submission). The product's
-  `busy` hook answers "busy" or "idle", with the reasons, from a one-off of
-  the running image; busy defers the run.
+  `busy` hook answers "busy" or "idle", with the reasons, by the running
+  image's own check; busy defers the run. *(Proposed, #3549)* That it
+  need not be a one-off of that image, as this said before: Stewardship
+  asks its database's container, with the image's own query.
 - **HT-R-023 Block, check again, then stop writers.** Once idle, the
   product's `barrier_on` stops new work from starting (Sync's
   maintenance mode; Stewardship's scheduler stop,
@@ -861,8 +1089,10 @@ needs at each standard step.
 - **HT-R-034 One engine.** The shared core owns the whole install and
   the whole update run: policy and timing, release resolution, the
   verification chain, locks, `state.json` and the `changing` record,
-  the disk check, image pulls by digest, time limits, retries and
-  failure marking, manual prerequisites, the checks before and after a
+  the updater's update of itself and its hand-off
+  ([HT-R-048](#updating-itself-first)), the disk check, image pulls by
+  digest, time limits, retries and failure marking, manual
+  prerequisites, the checks before and after a
   change ([HT-R-040](#checks-before-and-after-a-change)), logging and
   status, and the order of the steps. A product's module is only its
   hook implementations and some static data (its packages, its host
@@ -909,7 +1139,17 @@ needs at each standard step.
     covers the stages of others (Stewardship's `change`, P-11). A
     covered hook may then be left out, unless the installer needs it;
     in an update the core runs none of the covered stages and takes
-    their outcomes from the coarse hook's report.
+    their outcomes from the coarse hook's report. *(Proposed)* One that
+    covers a stage before the point of no return (`quiesce`, `backup`)
+    may so end the run abandoned, when nothing past that stage changed
+    (HT-R-047's `outcome=abandoned`).
+  - **Answers.** *(Proposed)* A hook that answers with reasons (`busy`,
+    `preflight`, `health`) returns a list of them, empty for idle, go or
+    healthy; anything else counts as no answer, which is a reason.
+    `backup`'s copy is given to `change`, and `change`'s report to
+    `rollback`, which returns once it rolled back and fails, with its
+    reason, to leave the site for a person. A hook's view of
+    `state.json` and the `changing` record is a copy.
   - *Test:* for each hook, a fake that refuses, fails, overruns its
     limit or is left out gives the outcome its row names.
 - **HT-R-039 A missing hook fails the product's CI.** *Decided
@@ -923,6 +1163,13 @@ needs at each standard step.
   backstop, the engine makes the same check when it starts, before it
   takes a lock or reads anything else: a module that fails it is a
   refusal with nothing changed, logged as a defect of the release.
+  *(Proposed)* A coarse hook covers only stages it can run in their
+  place (P-11's `change`: `quiesce`, `backup`, `start`, `health` and
+  `resume`), never itself, the barrier's, `notify` or a check of the
+  core's; the same test fails a hook or a limit of a name that is no
+  hook (a misspelt optional hook would pass as left out), a stage both
+  given and covered, a limit on a hook that changes nothing (it has the
+  short one) and a limit that is not a number of seconds.
   - *Why:* a new product gets every check by filling in its hooks
     (HT-R-040); a hook it forgot must show in its pull request, not on
     a site in the maintenance window.
@@ -952,13 +1199,15 @@ needs at each standard step.
    the install before `state.json`, naming the differences, with the
    release before its first-use setup (it has served no one and sent
    nothing); a re-run repeats the install and compares again.
-8. **Finish:** the core writes `state.json` and prints `handoff`'s
-   lines.
+8. **Finish:** the core writes `state.json`, with its `updater`
+   ([HT-R-051](#updating-itself-first)), and prints `handoff`'s lines.
 
 ### A run
 
 Each update run is one pass through these stages, each logged (see
-[Logging and status](#logging-and-status)):
+[Logging and status](#logging-and-status)); a run handed over to a new
+updater in stage 3 is that updater's pass, after the old one's first
+steps:
 
 1. **Check:** the core reads the policy and any failed `changing`
    record (which ends every run but `--resume` there, logged as held
@@ -967,15 +1216,29 @@ Each update run is one pass through these stages, each logged (see
    ([Resolution](#resolution)), verifying each `release.json`
    ([Verification](#verification) step 3) before any of its fields is
    used; later stages and `--check-schema` use only that verified copy.
+   *(Proposed)* An update run resolves once it holds the locks and has
+   read the records and the running release (stage 3's first reads,
+   made first), within the short limit of a step that changes nothing,
+   so a run put off at the server-wide lock, or refused for an
+   unfinished change, has fetched nothing; a target that cannot be
+   named refuses the run, logged.
 2. **Decide:** nothing to do, refused (a manual prerequisite not yet
    supplied, P-16, or `preflight`), deferred (outside the window,
    held, or a first, cheap `busy` that spares a busy site stage 3's
-   work) or go.
-3. **Prepare, with the site up:** the core takes the locks, reads any
+   work) or go. An updater that will hand the run over (stage 3) makes
+   only the timing decisions and the cheap `busy` here; the rest are the
+   new updater's ([HT-R-048](#updating-itself-first)).
+3. **Prepare, with the site up:** the core takes the locks (a run
+   handed over already holds them), reads any
    unfinished change ([HT-R-046](#host-state-and-locks)), compares
    `state.json` with `running_release` (HT-R-033), tests the extra
    locks (an extra lock held defers), runs `prune` and checks the disk
-   against `disk_needs` (HT-R-020), verifies and pulls the `images`,
+   against `disk_needs` (HT-R-020), verifies and pulls the `images`
+   (only the product's image, in an updater that will hand over),
+   and, when the target's updater is newer than the one running,
+   updates itself and hands the run over to it, the locks still held
+   ([HT-R-048](#updating-itself-first)): the new updater starts the run
+   again at stage 1, and does the rest of it. Then the core
    verifies the running and target releases' schema fingerprints,
    compares the database with the running release's
    ([HT-R-042](#checks-before-and-after-a-change)), checks the internet
@@ -995,8 +1258,41 @@ Each update run is one pass through these stages, each logged (see
 8. **Finish or fail:** the core records the new release under
    [HT-R-019's protocol](#host-state-and-locks); or `rollback`, and the
    release is marked failed (HT-R-032) and, if left for a person, the
-   `changing` record too (HT-R-046).
+   `changing` record too (HT-R-046). *(Proposed)* Past a healthy
+   `resume` nothing rolls back: a `state.json` that cannot be written
+   leaves the record, marked failed, and the site held for a person,
+   and a record that cannot be removed is logged, the run done. Any
+   failure while undoing (a record that cannot be written or removed, a
+   call that could not be stopped) leaves the site for a person too,
+   with no other hook that changes the host.
 9. **Report:** the outcome to the log and the status file, and `notify`.
+   *(Proposed)* Every way out but a kill reaches this stage, a failure
+   in it included; a signal writes the end event and the status file,
+   then ends the run.
+
+*(Proposed)* **Exit status.** 0 for done or nothing to do; 75
+(`EX_TEMPFAIL`) for deferred, which the timer's unit counts as success
+(`SuccessExitStatus=75`), so a deferral never marks it failed while a
+caller of `--now` sees it; 1 for refused or abandoned; 2 for failed (the
+site may be held or down). A usage mistake gives 64 (`EX_USAGE`), which
+no outcome gives, so no caller takes a misspelt option for a failed
+run: it is said on standard error with the usage, and nothing is
+written to the update log or the status file. A lock holder (`hold`,
+for the tool's own use) that refuses gives 64 too.
+
+*(Proposed)* **Arguments.** Every product's update tool reads its
+arguments through one shared grammar: with no option, a timer run (put
+off at once if another install or update holds the server); `--now`, a
+hand-run; `--to TAG`, a run to that release (a tag is never an option,
+so `--to --now` is a usage mistake); each of the product's own modes
+(`--check` and `--check-host`, and later `--check-schema`), given
+alone; and `-h` or `--help` alone, the usage on standard output, exit
+0. *(Proposed, #3551)* `self-test FORM` is for an updater's own use
+([HT-R-049](#updating-itself-first)), so the usage does not show it;
+any `FORM` but the one it answers in, or anything more, gives 64.
+Anything else is a usage mistake. The options of later slices
+(`--resume`, `--record-running`, the hand-off's own form) join the same
+grammar.
 
 *Decided (2026-12-14):* the fail-forward policy, the pre-upgrade backup
 and the busy check apply to every release, a major one included.
@@ -1068,13 +1364,15 @@ common engine (HT-R-034) to the checks.
   and refuses, naming the differences. *Proposed (the details):*
   - **Who reads.** `schema_read` runs from a one-off of the running
     release's image, so the code that made that fingerprint in CI
-    reads the live database.
+    reads the live database. The comparison runs in the same command,
+    given the fingerprint file, so one version of the code makes and
+    compares both.
   - **The refusal** names each object that differs: its kind and name,
     whether it is missing, extra or changed, and the expected and live
     digests (the first 50 in the message, with the total, and all of
     them in the log). It is not a failed release (HT-R-032); each later
-    check refuses again, and Home says so until the comparison passes,
-    with the notice sent once.
+    check refuses again, and Home says that updates cannot be installed
+    until the comparison passes, with the notice sent once.
   - **Accepted differences.** No option skips the comparison,
     `update --now` included (P-21). The target release's verified
     `release.json` may list exact differences it accepts
@@ -1134,8 +1432,9 @@ common engine (HT-R-034) to the checks.
     - **Run by the engine.** The core sets `PARISHKIT_UPDATE_RUN_ID`
       (its run ID) for the host half, its one signal for every
       first-phase difference, its fixed argument list unchanged: it
-      skips its pulls, leaves the scheduler to the core (stopped
-      before, never restarted on an abandonment), and compares.
+      skips its pulls, leaves the scheduler to the core, reports its
+      progress ([HT-R-047](#the-host-half-under-the-updater)), and
+      compares.
       Without it (the scripted upgrade, the local environment's
       `deploy`) it behaves as today and reports `schema=skipped`,
       logged as "not run by the engine".
@@ -1143,13 +1442,15 @@ common engine (HT-R-034) to the checks.
       fingerprint into the run's directory under the state directory
       (HT-R-018) and names it in `PARISHKIT_SCHEMA_FINGERPRINT`; run by
       the engine without it, the host half abandons before it stops
-      anything.
+      anything. An updater that does not set it could then never update,
+      so asking for it takes a new contract number (HT-R-047).
     - **The comparison.** After the migrations and grants, before any
       background service starts, the host half runs the core's
       comparison as a one-off of the new image, the file mounted
       read-only. A difference is a failure, named in its transcript.
-      Its last line reports `schema=equal`, `schema=different` or
-      `schema=skipped`, with how far it got (P-11).
+      Its progress file reports `schema=equal`, `schema=different` or
+      `schema=skipped`, with how far it got (HT-R-047; the slice that
+      adds the comparison adds that line).
     - **A missing result.** Run by the engine, a report that reached
       the migrations without `schema=equal` is a failure, a missing
       result included, so an older or misconfigured host half cannot
@@ -1182,14 +1483,17 @@ decision, *Proposed* until the Administrator approves them.
     only: never data, credentials, or identifiers that differ between
     installs of the same release (such as PostgreSQL OIDs).
   - **`format_version`** is raised whenever the container or a
-    reader's rendering changes. A guard test holds a digest of the
-    container code and of each reader's queries, and fails when either
-    changes without `format_version` being raised in the same change.
+    reader's rendering changes. Guard tests hold the container's exact
+    bytes and, for the current version, a digest of the reader's queries
+    and of what it renders from fixed rows, and fail when either changes
+    without `format_version` being raised in the same change. Until a
+    release has published a fingerprint, version 1 may still change.
   - **What it covers:** tables and views; columns (type, nullability,
     default, collation, order); checks, keys and foreign keys; indexes,
     and whether each is valid; function bodies and settings
     (`SECURITY DEFINER`, `SET search_path` and the other clauses);
-    triggers, and whether each is enabled; row policies; sequences;
+    triggers, and whether each is enabled, with those the engine keeps
+    to enforce a foreign key; rewrite rules; row policies; sequences;
     owners and rights, column rights included; and the applied
     migrations, by name only. A kind the engine lacks (SQLite has no
     owners, rights, functions or policies) is empty.
@@ -1199,9 +1503,13 @@ decision, *Proposed* until the Administrator approves them.
     (a table's, a column's, a sequence's, a function's) is the sorted
     set of its `aclexplode` entries `(grantee, grantor, privilege,
     grantable)`, never the stored list, whose order records which
-    grantee came first; so is any other list whose order means nothing.
+    grantee came first; a policy's roles, a table's or view's options
+    and a function's settings are sorted too.
     An upgraded database and a fresh install with the same rights give
-    equal fingerprints (HT-R-045's gate).
+    equal fingerprints (HT-R-045's gate). Likewise a definition the
+    engine prints in two ways, before and after a dump and reload, is
+    rendered one way, and the reader fixes the session settings that
+    change how definitions are printed.
   - **The readers** are the products' `schema_read` hooks, the only
     code that renders a definition: PostgreSQL's catalog for Stewardship
     ([Stewardship](#stewardship)); for Sync, SQLite's column, index and
@@ -1209,12 +1517,15 @@ decision, *Proposed* until the Administrator approves them.
     checks, triggers and views, which no pragma reports (that text
     keeps each object as the Django version that made it wrote it).
     Each reader renders and hashes each object; the container and the
-    comparison are the core's.
-  - **The comparison:** two fingerprints are equal when their
-    `format_version`, `engine` and `objects` are; the engine's version
-    is recorded for diagnosis only, as each release pins its database
-    image. A different `format_version` or `engine` cannot be compared
-    and counts as a difference, named as such.
+    comparison are the core's (`parishkit.schema_fingerprint`).
+  - **The comparison:** two fingerprints are equal when their `objects`
+    are; the release and the engine's version are recorded for diagnosis
+    only, as each release pins its database image. A file of another
+    `format_version`, `product` or `engine` cannot be compared: the
+    comparison refuses it, with the reason, and never reports "equal".
+    The report gives each object that is missing, extra or changed a
+    line of its own, with both digests: migrations first, then
+    relations, columns and the rest, each kind by name.
   - *Test:* a reader gives byte-identical fingerprints for two fresh
     installs of one release; changing one column default, function
     setting, grant, trigger state or index changes that object's digest
@@ -1235,8 +1546,19 @@ decision, *Proposed* until the Administrator approves them.
     `database-grants` included), and reads it with the new release's
     `schema_read`. Its fingerprint must equal the one about to be
     published, or no release is published and the step names the
-    objects that differ. (Today's upgrade-parity test runs only the
-    migrations, as the test superuser.)
+    objects that differ. "Previous" is the published, not withdrawn
+    release that `min_from_version` names; its image is the one its own
+    verified `release.json` names. It needs no fingerprint of its own, so
+    the first release with one is held to this too.
+    - *Built for Stewardship (#3496):* `release.yml`'s `schema-fingerprint`
+      job, before anything is signed. Its one script also runs on every
+      pull request that runs the container tests, on the image built
+      there, so a difference shows before a release. Both installs lack a
+      site's configuration and data, so it does not see a migration that
+      acts on those. (The upgrade-parity test stays: it runs only the
+      migrations, as the test superuser, and shows both definitions.)
+      An accepted difference's run (HT-R-042) comes with the first slice
+      that can accept one.
   - **A restored database is another history.** A CI test restores a
     backup of a fresh install by the product's own restore path
     (Stewardship: `pk-restore`'s reload, the dump's grants and then
@@ -1283,6 +1605,14 @@ decision, *Proposed* until the Administrator approves them.
 | `resume` | → the barrier lifted on the new release | yes | declared | failed | yes |
 | `rollback` | the failure, `change`'s report → rolled back, or left for a person | yes | declared | left for a person | yes (left for a person) |
 | `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
+
+*(Proposed, #3527)* Beside its hooks, a module declares its needs, as
+static data: the releases its tools support, its container runtime, the
+programs an update runs (each with the version it accepts, if any, and
+the service it answers through, if any) and the HTTPS endpoints an
+update reaches, each redirect target named too unless the module says
+why not. The updater's `--check-host` checks them
+([HT-R-036](#checks-and-refusals)).
 
 ### Manual prerequisites
 
@@ -1335,7 +1665,14 @@ the engine collects them, and each product only declares its own.
 
 - **HT-R-028 A host timer, not the portal.** The updater runs from a
   systemd timer as root, from a zipapp each release installs out of its
-  verified image (as Sync's host command is). The web application never
+  verified image (as Sync's host command is). The installer (or P-12's
+  migration) installs it. From then on it is replaced only by a newer
+  release's updater: by its own update of itself, early in a run that
+  goes on to install that release
+  ([HT-R-048](#updating-itself-first)), or by a person's
+  `--install-self` from a verified image (HT-R-052); and, once the
+  installer ships, rewritten by its repair of the same release
+  (HT-R-013). The web application never
   gets the container socket or any way to start a change.
 - **HT-R-029 The policy.** *Decided (2026-12-14):* updates are on by
   default and daily for a new install; the Administrator chooses the
@@ -1424,6 +1761,471 @@ the engine collects them, and each product only declares its own.
     release with a `during` prerequisite
     ([Manual prerequisites](#manual-prerequisites), P-16b).
 
+### Updating itself first
+
+*Decided (2026-12-19, #3216):* the updater updates itself first, then
+upgrades. Seeing a newer contract, the running updater installs the
+verified new release's own updater, and that updater, which knows the
+contract, runs the whole upgrade. An updater never runs only the steps
+it recognizes. The refusal stays only as a backstop: if the self-update
+fails, nothing has stopped, the site stays on its release, and the
+failure is reported.
+
+That is all the decision says. HT-R-048 to HT-R-052, apart from the one
+sentence of HT-R-052 marked decided, are this draft's design of it
+([#3523](https://github.com/epiphany40223/parishkit/issues/3523)), and
+stay *Proposed* until the Administrator approves them. The draft
+recommends a self-update for every newer release, not only for one with
+a newer contract (HT-R-048's **When**), which the Administrator decides.
+
+- **HT-R-048 Update itself first, once.** *(Proposed)*
+  - **When.** A run updates itself when it will install a release and
+    the target's updater is newer than the running updater: the process
+    that runs, whichever file it was started from, never the file at
+    the installed path. A run will install when it is a timer run whose
+    policy lets it install now, an `update --now`, or a `--resume`
+    (P-21, HT-R-046).
+  - **Every newer release.** Each release carries its own updater, so a
+    self-update comes with nearly every update, not only with a newer
+    contract. The hand-off then runs, and is tested, on every release,
+    and the updater that runs a release's host half is that release's
+    own (HT-R-047). The cost: every update goes through the copy, the
+    swap and the exec, so a defect in an updater's sending side stops
+    the updates of every host that runs it, until a person uses HT-R-052's
+    way out. Updating only when a contract number changes is in
+    [Rejected approaches](#rejected-approaches), as proposed.
+  - **No self-update.** A run that only checks or reports (checking on
+    and installing off, `--check-host`, `--check-schema`, *(Proposed)*
+    `--check`), a run
+    deferred by timing (the window, the cadence, the deferral, the
+    hold) or by stage 2's first, cheap `busy`, and a run with nothing to
+    install never replace the updater. A run the new updater then
+    refuses (a manual prerequisite not supplied, `preflight`, a target
+    withdrawn meanwhile) or defers (busy at the barrier, an extra lock)
+    has replaced it already. That is intended: the new updater is newer
+    and genuine, and the next run needs it anyway.
+  - **The first release that carries the updater** meets no older one:
+    the scripted upgrade delivers it and a person installs its updater
+    ([P-12](#re-runs)). Its first self-update is to the release after
+    it.
+  - **The order.** The running updater does only what choosing the
+    target and taking its updater out of the image need. All of it reads
+    the running release and only the target's fixed fields
+    ([The release record](#the-release-record)):
+    - stage 1 of [A run](#a-run): a failed `changing` record, which ends
+      every run but `--resume`; the resolution; `release.json`
+      verified;
+    - stage 2's timing decisions and its first, cheap `busy`, which
+      reads only the running release;
+    - stage 3 up to the pull: the locks, the unfinished change, a
+      hand-off record (HT-R-051), HT-R-033's backstop, the extra locks,
+      `prune` and the disk check, then the target's product image
+      verified and pulled by digest, the one image it needs.
+
+    Then it installs the new updater (HT-R-049) and hands the run over
+    to it in the same process, the locks still held (HT-R-050). The new
+    updater starts the run again at stage 1 and runs all of it, each
+    check included: stage 2's prerequisites and `preflight`, stage 3's
+    other images, both busy checks, the barrier, the change and
+    everything after. An image already on the host is not pulled again.
+  - **In a resume.** `--resume` and `--resume --to X.Y.Z` hand over too,
+    with the site as the failed change left it: perhaps behind the
+    maintenance page, with the writers stopped, and the `changing`
+    record marked failed (HT-R-046). This is where the decision matters
+    most, since the fix release is the one the old updater does not
+    know. The self-update changes none of it: this run has stopped
+    nothing and writes no `changing` record of its own, the failed
+    record stays as it was for the new updater's resume, and Home keeps
+    HT-R-031's "held for a person" line. Wherever this section says
+    that nothing was stopped, it means by this run.
+  - **Pinned.** The new updater installs only the target it was handed,
+    verified again with its own pinned cosign (HT-R-050). If that
+    release is not eligible under the new updater's own rules (withdrawn
+    meanwhile, or behind a release whose manual prerequisites wait,
+    P-16), the run ends refused, with nothing stopped; a newer release
+    waits for the next run.
+  - **Once per run.** An updater that took over a run never updates
+    itself again in it: a target that names an updater other than
+    itself (by sha256) is refused as a defect, so hand-offs cannot
+    loop. Every run, handed over or not, likewise refuses a target of
+    the running updater's own release whose `updater.sha256` is not the
+    running updater's (a release published twice, before P-23).
+  - **Never older.** No tool replaces the updater with an older
+    release's, except HT-R-052's putting back of the previous copy after
+    a failed self-update. An updater newer than its target runs that
+    target itself, with HT-R-047's number check as the guard. That
+    happens with a person's `--now --to` a release older than the
+    updater, after a newer one failed or was withdrawn. An installer
+    repair (HT-R-013) keeps an installed updater newer than its
+    release. When Sync adopts the core, its rollback, which puts the
+    previous release's own host files back
+    ([Sync's updater](../sync/deployment/spec.md#updater), step 6),
+    leaves the updater's zipapp and units alone.
+  - **The units.** The updater's systemd units (its service and its
+    timer) are carried in its zipapp, so a run always has its own.
+    Nothing replaces the updater at the end of a run. The end of every
+    run, whatever its outcome, only makes the units the running
+    updater's own when they differ, with a `daemon-reload`. The zipapp
+    alone is swapped before the hand-off, since a unit changed under
+    the running service could change its limits partway through.
+  - **The old unit's limits.** A timer run handed over still lives
+    under the unit the old updater started in: its stop timeout,
+    `KillMode`, sandbox and environment. So before stage 4, before
+    anything stops, the new updater compares the limits its own service
+    unit declares with those of the unit it runs in (`systemctl show`).
+    When the running unit gives less (a shorter stop timeout, a path it
+    may not write), the new updater installs its own units with a
+    `daemon-reload` and ends the run deferred (HT-R-035), with nothing
+    stopped, and the next firing starts under the new units. A hand-run
+    `--now`, which no updater unit starts, skips this check. The
+    release's CI runs each new updater under the previous release's
+    unit.
+  - *Why:* an updater replaced only after an upgrade would run every
+    newer release's host half itself. Meeting a contract it does not
+    know, it could only refuse, which strands the host behind that
+    release, or run the steps it knows, which half-upgrades it.
+  - *Test:* with a fake release whose updater is newer, the old updater
+    makes only the steps above, pulls only the product's image, installs
+    the new one and hands over, and the new one completes the update; a
+    `--resume --to` hands over with the failed record unchanged and
+    finishes it; a run that only checks, is held, is deferred or is busy
+    at the cheap check replaces nothing; a handed-over run whose target
+    names another updater is refused, and so is a target of the
+    updater's own release with another sha256; an older target never
+    replaces a newer updater; after each outcome the units are the
+    running updater's; a timer run under a previous unit with a shorter
+    stop timeout installs its units and defers with nothing stopped.
+- **HT-R-049 The new updater proves itself.** *(Proposed)* Before it
+  replaces anything, the running updater:
+  1. copies the zipapp out of the target's image, verified and pulled by
+     digest (HT-R-017), from the path `release.json`'s `updater` names,
+     into a new file beside the installed one, flushed to disk. It is in
+     the same directory, so the swap is one rename, and named as an
+     atomic write's temporary of the installed name, so the sweep of
+     such leftovers removes it after a power cut (Sync's
+     [R-DUR-26](../sync/host-tooling/spec.md#durability-and-power-cuts)).
+     It must pass the checks the installed updater passes (Sync's
+     `trusted_zipapp`): root's, one name, not writable by group or
+     others, in its trusted directory;
+  2. checks its sha256 against `updater.sha256` in the verified
+     `release.json` ([Verification](#verification) step 3), so the
+     image's signature and the record's attestation vouch for the same
+     bytes;
+  3. tries it: runs it once as an ordinary supervised child, with no
+     lock (Sync's
+     [R-LCK-11](../sync/host-tooling/spec.md#locking)), a 60-second
+     limit, and the interpreter, options and environment the exec will
+     use (HT-R-050 step 6), in its self-test mode. The self-test writes
+     nothing: no log line or rotation (HT-R-030), no status file,
+     nothing under `/var/lib` or `/run`. It imports every module of the
+     zipapp and reads its package data, reads `state.json`, the policy
+     file and any hand-off record *(Proposed, #3551: and any `changing`
+     record, which it must read to finish a held run)* without changing
+     them, checks that its
+     own cosign pin (version and sha256) is well formed, and runs the
+     installed cosign once to show that it starts. It prints one line:
+     its release, which must be the target; the hand-off numbers it
+     accepts (HT-R-050), which must include the running updater's; and
+     whether the installed cosign is its pin. A cosign that is not its
+     pin is expected when a release moves the pin, and is no failure:
+     the new updater installs its own as it takes over (HT-R-050). Any
+     other answer, an overrun or a non-zero status fails it.
+
+     *(Proposed, #3551)* It is run as `self-test FORM`, where `FORM`,
+     now 1, numbers the line's form. The line is a JSON object on a line
+     of its own, with nothing before or after it on standard output or
+     standard error:
+
+     ```json
+     {"self_test": 1, "release": "TAG", "handoffs": [1], "cosign_pinned": true}
+     ```
+
+     `self_test` is the form; `handoffs` the hand-off numbers it
+     accepts; `cosign_pinned` whether the installed cosign is its pin. A
+     reader accepts a field it does not know. The one that asks names
+     the form, so a release that changes the line keeps answering the
+     form the installed updaters ask for, for as long as an update from
+     them is supported. An updater asked for a form it does not have
+     refuses with exit status 64, which fails the self-test. Its
+     environment is the run's but for `PATH` and `LC_ALL`, which the
+     tools fix for every program they start, and any variable whose name
+     is not a plain identifier (a function bash exported), which the
+     tools give no program they start as a child.
+
+  A failed step is a failed self-update (HT-R-052).
+  - *Why:* the swap is what can leave a host with a broken updater, so
+    the bytes are proven genuine, and shown to start as a run starts,
+    before it.
+  - *Test:* a zipapp with one byte changed, one that fails an import,
+    one of another release, one that does not accept the running
+    hand-off number, and one that hangs each fail with nothing
+    replaced; so does an image whose digest is not signed; a target
+    whose updater pins another cosign passes the self-test, which writes
+    nothing.
+- **HT-R-050 The hand-off keeps the locks.** *(Proposed)* The running
+  updater hands over by replacing itself in its own process (`execve`),
+  so the locks are never released between the two updaters:
+  1. It has no child left (every call ended and reaped, a lock holder's
+     included, Sync's
+     [R-LCK-8](../sync/host-tooling/spec.md#locking)), and this run has
+     stopped nothing of the product (in a resume, the failed change may
+     have, HT-R-048).
+  2. It imports every module, and reads every piece of package data,
+     that the rest of the hand-off and HT-R-052's failure path can
+     reach: in practice the whole package, eagerly, as the hand-off
+     begins. From step 4 on, the installed path holds the new release's
+     zipapp, and Python reads a zipapp's modules by its path, so a
+     module loaded later would come from the new file, or fail to load.
+     For the same reason, a traceback logged after step 4 is formatted
+     without source lines.
+  3. It writes the hand-off record (HT-R-051), flushed to disk.
+  4. It keeps the running updater's own zipapp as the previous copy
+     beside the installed one: a copy, made by an atomic write and
+     flushed, never a hard link, since a zipapp with two names is
+     refused at start (Sync's `trusted_zipapp`). Run by hand from the
+     previous copy, it leaves that copy as it is. *(Proposed, #3551:
+     the copy is named as the installed one with `.previous` after it.)*
+     Then it renames the
+     new file over the installed one and flushes the directory. From
+     then on, until the previous copy is back (HT-R-052), it starts
+     nothing by the installed path, a held call included (a lock
+     holder's launcher starts the zipapp by that path).
+  5. It flushes standard output, standard error and every log handler,
+     since an exec drops what is buffered, so its last lines ("handing
+     over to X") are kept. It clears close-on-exec on the three lock
+     descriptors, the server-wide, intent and deployment locks
+     (HT-R-018), where they already are, on purpose. Every other
+     descriptor stays close-on-exec; it ran Sync's
+     `mark_inherited_non_inheritable` at start, so nothing its launcher
+     left open is passed on either. So the new updater inherits nothing
+     else but standard input, output and error (a `--now`'s terminal,
+     or the unit's journal).
+  6. It blocks HUP, INT and TERM, then reads its signal count. A signal
+     counted by then ends the run as an interrupt instead of the exec
+     (below). Otherwise it resets the handlers to their defaults, closes
+     its signal wakeup descriptor and execs the installed path, the
+     signals still blocked. It uses the interpreter and options it was
+     started with (`sys.executable` and the options in
+     `sys.orig_argv`, which include `-I`, as Sync's lock holder's
+     launcher requires), the arguments `handoff RUN_ID --locks S,I,D`
+     (the three lock descriptors' numbers, in that order), and its
+     run's environment, unchanged. A blocked signal stays pending
+     across the exec, and the new updater unblocks the three only once
+     its own handlers are in, so none is lost and none kills it half
+     started.
+
+  - **No fixed numbers.** The lock descriptors are not moved to fixed
+    numbers before the exec; their numbers travel in the arguments and
+    the record instead. The old updater's lowest descriptors already
+    hold its signal wakeup pipe and selector (Sync's `Syscalls.prepare`
+    opens them first). A `dup2` onto a fixed number closes whatever is
+    there, which would leave a failed exec's clean-up with neither, and
+    releases a lock whose only descriptor sat on that number. The
+    check below proves each descriptor's identity and mode, so a fixed
+    number would add no safety.
+  - **An interrupt in the hand-off.** One counted before the rename
+    ends the run as HT-R-052's undo does (the new file and the record
+    removed), logged as an interrupt, with nothing stopped. One counted
+    after the rename leaves the swap and the record as they are and
+    ends the run: the next run finds HT-R-051's second case and goes on
+    with the new updater.
+  - **An exec that fails** (it returns an error) undoes step 6 and the
+    inheritable flags of step 5: the three descriptors close-on-exec
+    again, the handlers and the wakeup descriptor back, the signals
+    unblocked. Then it follows HT-R-052, every lock held until the
+    process ends.
+  - **Why the locks hold.** A `flock` lock belongs to its open file
+    description, which an exec keeps open in the same process, so at no
+    moment can another run take one. The process keeps its PID, so the
+    systemd unit's main process, its stop timeout and its journal stream
+    stay the run's, and a `--now` keeps its terminal for the questions
+    still to come. The updater's units pass no descriptors of their own
+    (no `Sockets=`, `OpenFile=` or descriptor store), so the new updater
+    meets only those the old one passed.
+  - **The new updater's first acts,** before it reads anything else:
+    1. It proves that each descriptor `--locks` names is exactly its
+       lock file and holds it exclusively through that descriptor, with
+       the check the lock holder's mode makes (Sync's `check_inherited`,
+       [Locks](../sync/host-tooling/spec.md#locks)), and makes them
+       close-on-exec again, so no child inherits them (R-LCK-11).
+    2. It reads the hand-off record and checks that it names this run
+       (`RUN_ID`), this process (its PID and its start time, which an
+       exec keeps and nothing else matches, so a stale record never
+       matches), the same descriptor numbers, and its own zipapp's
+       sha256 and release as the updater taking over.
+    3. When the installed cosign is not its pin, it installs its own
+       before it verifies anything again: downloaded, checked against
+       its stamped sha256 and renamed into place, as Sync's
+       `install_cosign` does. Every run that verifies does the same, so
+       a run after a cut-short hand-off (HT-R-051) has its cosign too.
+    4. It writes `state.json`'s `updater` naming itself, removes the
+       record, logs that it took over the run and from which updater,
+       and goes on at stage 1.
+
+    A failure in these is logged and ends the run refused, with nothing
+    stopped and the record left for the next run (HT-R-051); the locks
+    go as the process ends.
+  - **Nobody can fake a hand-off.** The lock files are root's, mode
+    0600 ([R-LCK-6](../sync/host-tooling/spec.md#locking)), so only root
+    can hold an open file description on one, and only the process that
+    wrote the record matches its PID and start time. `sudo` also closes
+    every descriptor from 3 up before it runs a command. A recovery tool
+    that takes the locks with bash's `flock` leaves its descriptors open
+    to its own subshells and to each call's `timeout` (HT-R-033), but each
+    of those is another process, which the record does not name.
+  - **A numbered form.** The arguments, the descriptors and the record's
+    fields are the one interface between two releases' updaters, so it
+    is numbered as HT-R-047's is: the hand-off number is 1, and a
+    changed form takes a new one. An updater accepts the number of every
+    older updater it may replace, from the first release that carries the
+    updater on, until the floor
+    ([#3517](https://github.com/epiphany40223/parishkit/issues/3517))
+    leaves no host that could run it.
+    The release's CI hands over from the previous release's updater to
+    the new one, with a fake product. For the first release that
+    carries the updater, which has no previous one, it hands over
+    between two builds of the same tree stamped with different
+    versions.
+  - *Test:* in a container or CI, with real locks: at every step of the
+    hand-off a second updater, a recovery tool and a host command find
+    the locks held; the new updater inherits exactly the three lock
+    descriptors besides 0 to 2, at the numbers the old one held them;
+    a hand-off started by hand without the locks, or whose `--locks`
+    names a shared lock, another file's, a closed descriptor, or a
+    record of another PID or start time, is refused with nothing run;
+    an exec that fails (a fake that returns an error) still logs,
+    restores, writes the status and notifies, with every lock held
+    until the process ends; after the rename, HT-R-052's path runs
+    with the installed path holding a zipapp of another layout,
+    finishes, and loads no module from it; a signal at each step is
+    acted on or stays pending across the exec, never lost; the last
+    log line before the exec is written; a `--now` keeps its terminal.
+- **HT-R-051 The hand-off record and a run cut short in it.**
+  *(Proposed)*
+  - **The record** is a file of its own, `handoff`, beside the
+    `changing` record in `/var/lib/parishkit-PRODUCT/`, written and
+    removed as Sync's
+    [state files](../sync/host-tooling/spec.md#state-files) are. It
+    holds the run ID; the run's options (the timer, or `--now` with its
+    `--to`, `--resume` or answers file); the target (its release and the
+    sha256 of its verified `release.json`); the updater handing over and
+    the one taking over (each its release and sha256); the handing-over
+    process's PID and start time (field 22 of `/proc/self/stat`); the
+    three lock descriptors' numbers; the hand-off number; and the time.
+    It is kept out of `state.json`, which names the release and which
+    `--record-running` and the installer write too, so that no writer of
+    `state.json` can drop it.
+    No `changing` record is written: this run stops nothing.
+  - **`state.json`'s `updater`** names the installed updater, by its
+    release and sha256. Its first writer is `--record-running`
+    ([HT-R-033](#host-state-and-locks), P-12's step 5), and later the
+    installer's step 8 or `--install-self` (HT-R-052); then each new
+    updater as it takes over, before it removes the record. As in Sync's
+    `state.json`, a reader accepts a field it does not know, and a field
+    keeps its name and meaning in later releases, so the previous copy
+    reads what a newer updater wrote.
+  - **Cut short.** A kill or a power cut between the record and the
+    take-over leaves the record. The next run, from the timer or by
+    hand, reports it as soon as it reads it, and acts on it only under
+    the locks, before any other step; a run that only checks reports it
+    and never removes it. It compares the installed zipapp's sha256 with
+    the record:
+    - the one handing over: the swap never happened, and a leftover new
+      file is removed;
+    - the one taking over: the swap happened, but the new updater never
+      took over (it did not start, or its run was cut short as it
+      started);
+    - neither: something else put an updater there since (an installer
+      repair, `--install-self`, a person). When the running updater is
+      the installed one and its sha256 is `updater.sha256` in its own
+      release's verified `release.json`, the record is stale. Otherwise
+      it is a refusal that names all three and changes nothing, as
+      HT-R-033's backstop does; its remedy is `--install-self`
+      (HT-R-052), which removes the record once it has verified what it
+      installs.
+
+    In the first two cases, and for a stale record, the record is
+    removed, `state.json`'s `updater` names the installed updater, the
+    event is logged and notified once (HT-R-026), and the run goes on
+    like any other, updating itself if its target is newer than the
+    installed updater. This run stopped nothing, so it is not an
+    unfinished change and needs no `--resume`. A failed `changing`
+    record of an earlier run stays as it was (HT-R-046), and `--resume`
+    stays the way on from it. An installer repair removes a stale record
+    too.
+  - **An updater that cannot start.** Should an installed updater fail to
+    start at all after a swap (the self-test exists to prevent it), no
+    run can say so: its unit's failures are in the journal, and the
+    status file's last check stops moving, which the portal shows
+    (P-10). The remedy is a release with a fixed updater, installed by
+    `--install-self` from its verified image (HT-R-052), or the previous
+    copy, run by hand with `--now`, which updates itself to it.
+  - *Why:* a run cut short in the gap must leave the host on one updater
+    or the other, never with a hand-off half made and nothing saying so.
+  - *Test:* a kill after each step of HT-R-050, then a run: each finds
+    the record, removes it, reports once and goes on; a check-only run
+    reports it and leaves it; a stale record under a verified installed
+    updater is removed; one under an unverified updater refuses until
+    `--install-self` runs; a cut during the swap leaves one whole zipapp
+    at the installed path; a newer updater's `state.json` is read by the
+    previous copy.
+- **HT-R-052 A failed self-update.** *Decided (2026-12-19, #3216):* it
+  is the backstop, and the old updater does not run the change. *The
+  rest is proposed.*
+  - **A refusal.** A failure before the exec (HT-R-049's steps, the
+    record, the swap, or an exec that returns an error) is a refusal
+    (HT-R-035), never a failed release. In this order, under the
+    locks, the running updater:
+    1. removes the new file, puts the previous copy back if it had
+       swapped (the one time an older updater replaces a newer,
+       HT-R-048), and removes the hand-off record;
+    2. reports it in the update log (the step that failed, both
+       releases and the reason), the status file, Home, and the notice
+       from the host (HT-R-026), sent once while the same failure
+       repeats, as HT-R-042's refusal is;
+    3. only then releases its locks and ends.
+  - **What it leaves.** This run stopped nothing. Outside a resume, the
+    site stays on its release, untouched, and Home says "The updater
+    could not update itself to X on DATE at STEP; the site runs Y,
+    unchanged". In a resume, the site stays as the failed change left
+    it, the failed `changing` record is unchanged and no `barrier_off`
+    is called, and Home keeps HT-R-031's "held for a person" line,
+    adding that the updater could not update itself to X. It is not a
+    failed release (HT-R-032): the next check tries again, and a newer
+    release replaces the attempt.
+  - **The way out by hand.** When the sending side itself is broken
+    (the installed updater's own copy, check, record or exec), every
+    self-update fails the same way, and the old updater may not run the
+    change. A person then verifies the target's image (HT-R-017), copies
+    its updater out, and runs that copy's
+    `parishkit-PRODUCT-update --install-self`, as P-12's step 1 runs
+    `--check-host`. It runs none of the installed updater's code. It
+    installs its own pinned cosign first, as a take-over does, and
+    refuses unless its own sha256 is `updater.sha256` in its release's
+    verified `release.json`, and its release is no older than the
+    installed updater's. Then, under the locks, with no `changing`
+    record or one marked failed, it:
+    - keeps the installed zipapp as the previous copy and installs
+      itself at the installed path, as HT-R-050 step 4 does, and its
+      units;
+    - writes `state.json`'s `updater` and removes any hand-off record;
+    - logs each change, and changes nothing else.
+
+    The next run, or a `--now`, then runs the upgrade with it. Once the
+    same self-update has failed twice, the status file, Home and the
+    notice name this command.
+  - *Why:* the old updater may not know the new release's contracts;
+    going on without its updater is what the decision rules out.
+  - *Test:* a failure at each step leaves the old updater installed and
+    the product untouched, with the log line, the status and one notice,
+    each written before the locks are released; the next check tries
+    again; in a resume, the failed record stays, `barrier_off` is not
+    called and the status says held for a person, with the self-update
+    failure; `--install-self` from a verified image's copy installs
+    itself and removes a stale record, and refuses a copy whose sha256
+    its record does not name, an older release, and a `changing` record
+    not marked failed.
+
 ### Logging and status
 
 *Decided (2026-12-14, #3216):* every check and its result (a new update,
@@ -1436,23 +2238,97 @@ notices.
   ID, event, step, outcome, releases from and to, and a plain message.
   Every time limit that ends a step logs what, the limit and the time
   taken. No secret is ever logged. The tool rotates its own log (a size
-  cap, a few kept files).
+  cap, a few kept files). *(Proposed)* The journal, which is the
+  updater's standard output, gets each event's plain message rather
+  than its JSON line, so `journalctl` and a `--now` at a terminal read
+  as prose. Every line of the log has each of those keys, in that
+  order, null when unknown, then any of the event's own (a limit's
+  what, limit and time taken), the message last; `product` is the
+  machine name (`PRODUCT`, [HT-R-018](#host-state-and-locks)). Each
+  hook and each check of the core is an event when it runs, so a run
+  killed in a step shows which. *(Proposed)* Each run of the updater
+  that writes its update log (an update run, and each of its modes
+  that writes the log) rotates it at the start, once it holds the
+  product's intent and deployment locks, so two runs never rotate it
+  at once: a log of 4 MiB or more becomes `NAME.1`, each earlier file
+  moves up one number and four are kept, the oldest replaced. Each
+  step is a rename in the log's directory, so no line is lost: what the
+  run wrote before, and what a run refused at the locks writes to the
+  file it opened, lands in `NAME.1`. A run whose log was rotated by
+  another run since it opened it does not rotate it again; it writes
+  on to the new log at `NAME`. A rotation that fails is logged, and
+  the run writes on to its file, saying which: `NAME.1` once the log
+  was renamed but no new one could be opened. A timer run, every 15
+  minutes, with nothing to do logs under 2 KiB, so each file holds
+  about three weeks and the five some three to four months, in about
+  20 MiB plus one run's events (the cap is checked only at a run's
+  start).
 - **HT-R-031 The status file.** The updater keeps
-  `/var/lib/parishkit-PRODUCT/update-status.json`, readable by the
-  product's account: the running release, the last check and its
+  `/var/lib/parishkit-PRODUCT/status/update-status.json`, readable by the
+  product's account: the running release, the updater's own release
+  and any failed self-update (HT-R-052), the last check and its
   result, the last update and its outcome, the release waiting (and
   why), the next window, and whether the site is held for a person.
+  *(Proposed)* Since the updater updates itself first, the status file
+  and the update log are often written by an updater newer than the
+  portal that reads them, for days when the target is refused or
+  failed, which are when Home must speak. So both keep their fields'
+  names and meanings from release to release, and a reader passes over
+  a field it does not know. A changed meaning takes a new `format`
+  number in the status file; a portal that does not know it says on
+  Home that the status comes from a newer updater, naming its release.
+  The policy file (P-9), written by an older portal and read by a newer
+  updater, follows the same rule.
+  - **Written whole.** *(Proposed)* The status file is a snapshot, not
+    a record: each run writes it whole, carrying over from a file of
+    the same `format` only the last update (when the run made none) and
+    the last refusal notified (sent once while its cause repeats), and
+    reading nothing from one of a newer `format`, so no field outlives
+    the updater that meant it. A run refused, deferred or abandoned
+    ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
+    stayed as it was, and the date of the last real one must not be lost.
+  - **Who reads it.** *(Proposed)* It is root's, mode 0640, with the
+    product's account's group, which the module names (0644 while a
+    module names none); nothing secret is in it, its messages scrubbed
+    as the log's are. The portal mounts its directory read-only, as a
+    directory, never the file alone, since a file mount keeps the old
+    file across the atomic rename that replaces it. That directory,
+    `status`, holds only what the portal may read, so a mount shows
+    neither the state, the records nor a lock. It is root's, mode 0750
+    with the same group (0755 while a module names none). The updater
+    makes it when it is absent and never replaces it, since a running
+    container keeps the directory it started with.
+  - **What the portal trusts.** *(Proposed)* Nothing: a file that is
+    missing, not a plain file, over 64 KiB, not JSON, or with a field of
+    the wrong type is an answer in words, never an error, and no text of
+    the file's own is shown, only a checked version number, step or time
+    (Stewardship's is `update_status`;
+    [Home](../stewardship/admin-portal/spec.md#home-page) says what each
+    looks like). A last check more than ten minutes ahead of the server's
+    clock makes the file one that cannot be used, since it would hide that
+    the checks have stopped. More than three days with no check is a
+    warning, and an alert
+    ([Stewardship's two](../stewardship/background-processing/spec.md#the-servers-updates));
+    once the policy (P-9) can turn checks off or make them weekly, that
+    must follow it.
 - **P-10, how the portals show it.** *Decided (2026-12-15, #3230):* the
   portal reads the status file and the update
   log's new lines into its logs (Stewardship: a new "Updates" category
   in System logs; Sync: its logs), a Home line (last check, last update,
   installed version) and its alerts, CRITICAL when a failure leaves the
   site down. The updater holds no database login, so it logs even with
-  the database down (*Proposed:* `schema_read`'s one-off uses the
-  product's read-only login, Stewardship's inspect login, for one
-  connection); entries reach the portal when its worker runs, and a
-  notice for a site left down goes from the host (HT-R-026). Before
-  P-12 (no status file), Home says automatic updates are not set up.
+  the database down (*Proposed:* `schema_read`'s one-off uses one of the
+  product's own logins for one read-only transaction,
+  [Stewardship's](#stewardship) the migration login); entries reach the
+  portal when its worker runs, and a notice for a site left down goes
+  from the host (HT-R-026). Before P-12 (no status file), Home says
+  automatic updates are not set up. *(Proposed)* The update log stays
+  root's alone, as the install log is (0600, in a directory of root's
+  alone), so the portal does not read it, and no container follows a
+  rotating root log. Instead the updater also writes, atomically, a
+  short, bounded copy of the latest run's events (its last 200, say)
+  beside the status file, readable as that is, which the portal takes
+  into its logs. Not built yet: it comes with the portal's slice.
 - **The install log** keeps the same JSON-line form, at the path above.
 
 ## Product modules
@@ -1526,12 +2402,86 @@ Update hooks, which together run the
 from the timer or by hand with `update --now`
 ([HT-R-033](#host-state-and-locks)):
 
-- **`preflight`:** on Production, P-8's off-site precondition.
+- **Its needs** *(Proposed, #3527)*, which `update --check-host` checks
+  ([HT-R-036](#checks-and-refusals)), one list in
+  `parishkit.stewardship.host.needs`, which tests hold to what uses
+  each, where the repository names it (nothing else names the redirect
+  targets or Docker Hub's hosts):
+  - Docker Engine, running, 26.0.0 or later or 25.0.5 or a later 25: the
+    host half's floor
+    ([Contract release](../../guides/stewardship-backup-runbook.md#upgrading-to-the-contract-release)),
+    for the fix it names and because the services' health checks need 25
+    ([#3560](https://github.com/epiphany40223/parishkit/issues/3560));
+    and its Compose plugin, 2.24.0 or later, the first that sends their
+    `start_interval` to Docker.
+  - What its host half runs that a supported release may lack: `jq`,
+    `flock`, `iptables`, GNU `timeout`, curl, and `ss` and `ip`
+    (iproute2).
+  - Its endpoints: GitHub's release list and downloads, and GHCR, with
+    the hosts GitHub's downloads and GHCR's blobs are redirected to;
+    Docker Hub's registry and its tokens, for the PostgreSQL, Valkey
+    and Caddy images; Sigstore's trust root, the one Sigstore
+    service a verification asks (a signature's certificate and log
+    entry are kept beside it); and Google Drive and its tokens, since
+    a Production update stops without its off-site copy (P-8).
+    *(Proposed)* The hosts Docker Hub redirects blobs to are left out,
+    an exception to HT-R-036's rule: Docker chooses and changes them, so
+    naming one could refuse a server that can pull. The mode's help says
+    so.
+- **Before the site goes down** *(Proposed, #3549; in the code, though no
+  command reaches it yet)*. `stewardship/host/before.py` has
+  `running_release`, `preflight` (all but P-8's part), `prune`,
+  `disk_needs`, `images`, `busy`, `barrier_on` and `barrier_off`:
+  - **Its calls** are one table (`docker.py`), each with its whole
+    argument list: the hooks run no other, and the updater's lock holder
+    accepts no other.
+  - **The running release's own files.** The clean-up script and the busy
+    query come out of the running release's image
+    ([what it carries](../stewardship/operations/spec.md#compose-files-and-images)),
+    copied to the run's working directory from a container that is never
+    started. A running release too old to carry them is refused before
+    anything stops, and the message says to upgrade once with the scripted
+    upgrade. The target's host half is taken out of its verified image the
+    same way, with the pull, so that a target without one is refused with
+    the site up.
+  - **Where the installation is.** `state.json` records `root` and `yaml`
+    (P-13), `project` (the Compose project) and `install_id` (the
+    deployment UUID). The database's name and the backups directory come
+    from `web`'s rendered settings, and the Compose file from Compose's
+    own list.
+- **`preflight`:** on Production, P-8's off-site precondition. *Proposed
+  (#3549):* also the running release's own upgrade check, which must find
+  the database as that release expects. The target's image is not on the
+  host yet, so the target's check stays in its host half. Two things it
+  refuses first, since the run would otherwise stop the scheduler before
+  it met them: a Compose file that cannot be used, and a runtime fallback
+  (per-message mail transport, one mail consumer) on a container of
+  `worker`, `scheduler` or `mail-dispatch`, running or stopped, as the
+  scripted upgrade does.
 - **`running_release`:** the image `web`'s container was created from.
 - **`images`:** the application image and the PostgreSQL, Valkey and
   Caddy images it pins, each by digest.
-- **`prune`:** P-15's keep list. **`disk_needs`:** the new images and
-  the pre-upgrade backup.
+- **`prune`:** P-15's keep list. *Proposed (#3549):* by the running
+  image's own clean-up script (`stewardship-prune-images.sh --keep 2
+  --keep-build-cache`, with the running and target images protected).
+  - The two others are the release the running one replaced and one more:
+    nothing records the replaced one's image, and a target that was pulled
+    for an update then put off is newer than it. Two such targets would
+    still push it out.
+  - It never clears Docker's build cache, which may be another
+    application's.
+  - A clean-up that fails refuses the run, as the hook's row says. One
+    stopped at its limit may leave its `docker` call running, which ends
+    within that call's own limit of 600 seconds.
+- **`disk_needs`:** *Proposed (#3549):* in the running image's unpacked
+  size, twice that where Docker keeps images and once where it keeps the
+  rest of its data, added up where that is one filesystem; and twice the
+  size of the last whole backup where backups are kept. With Docker's
+  containerd image store, Docker reports a compressed size, which is
+  taken to unpack to four times as much, and images are taken to be in
+  `/var/lib/containerd`, containerd's default, since Docker does not say
+  where. A store the updater does not know, and a host with no whole
+  backup, are refused.
 - **`schema_read`:** `schema_inventory.py`'s `inventory()`, which
   already makes per-object digests for Stewardship's own
   `public.stewardship_*` objects, reused, not copied: the [schema
@@ -1539,27 +2489,54 @@ from the timer or by hand with `update --now`
   test and the upgrade-parity test of the [post-launch schema
   policy](../stewardship/operations/spec.md#post-launch-schema-policy)
   keep using it, so CI, those tests and the host read a schema with one
-  piece of code. The hook's wrapper, not `inventory()`, adds the applied
-  migrations (`django_migrations`, by name), so `schema-baseline.json`
-  (a count and a digest per kind, those tests' fixture, not the release
-  fingerprint) does not change with every migration.
-  - **Rights in a canonical order** (HT-R-044). Today `inventory()`
-    renders rights as the stored lists (`relacl::text`, `attacl::text`,
-    `proacl::text`), whose order differs between an upgraded site and
-    a fresh install. Slice 1 changes those three columns to the sorted
-    `aclexplode` set, so the `relations`, `columns` and `functions`
-    digests of `schema-baseline.json` change once, in that PR,
-    re-captured as the
-    [schema guide](../../guides/stewardship-schema.md#equivalence-and-regression-evidence)
-    says, the rights themselves unchanged.
-  - **What it leaves out:** what the inventory does not read today:
-    types, extensions, comments and objects outside
-    `public.stewardship_*` (as the upgrade-parity test lists), the
-    `public` schema's owner and rights, database-level and default
-    privileges (`pg_default_acl`), and the roles' attributes and
-    memberships. The upgrade check already covers much of that: the
-    logins' attributes, memberships and isolation, excess grants,
-    `CREATE` rights, the writer guard and stray operators.
+  piece of code. The hook is `pk-stewardship schema-fingerprint`
+  ([how to run it](../../guides/stewardship-schema.md#the-fingerprint-of-a-live-database)).
+  The hook's wrapper, not `inventory()`, adds the applied migrations
+  (`django_migrations`, by name), so `schema-baseline.json` (a count and
+  a digest per kind, those tests' fixture, not the release fingerprint)
+  does not change with every migration.
+  - **The login.** The updater's one-offs (HT-R-042 and HT-R-043) use the
+    `migration` profile: its login is accepted from its own network,
+    whether `web` runs or not, and the command's transaction is read-only
+    ([logins and their sources](../stewardship/operations/spec.md#logins-and-their-sources)).
+    The web login works only inside the running `web` container, whose
+    fixed address is its one source, so it is for a run by hand. The
+    inspection login cannot be used: it has no password and no source but
+    the socket in the PostgreSQL container.
+  - **Rights in a canonical order** (HT-R-044). `inventory()` renders
+    rights as the sorted `aclexplode` set. Where a relation's or a
+    function's stored list is NULL, that is the engine's default rights;
+    a column has none.
+  - **What a reload prints otherwise** (HT-R-044). PostgreSQL prints a
+    `varchar` column's `IN` list, and an unnamed literal in a later arm
+    of a subquery's `UNION`, one way when a migration first ran it and
+    another once a dump was reloaded. `inventory()` renders one form
+    for both; nothing else in the schema differs after a restore.
+  - **What it leaves out:** data, statistics, a sequence's position,
+    object numbers, the database's name and the role comments that name
+    the deployment, which all differ between equal installs; and what
+    the inventory does not read:
+    - objects outside `public.stewardship_*`: Django's own tables, their
+      rights and Stewardship's one trigger on them
+      (`production_cleanup_protect` on `django_session`);
+    - types, casts, extensions, event triggers, extended statistics
+      objects, publications and comments;
+    - partition keys and bounds, and inheritance (the schema uses none);
+    - column storage, compression and statistics settings, TOAST options,
+      a sequence's owning column, replica identity, the clustering mark,
+      and an index's `indislive` and `indimmediate` flags (the options
+      inside an index's definition count in the order they were set);
+    - the `public` schema's owner and rights, database-level and default
+      privileges (`pg_default_acl`), the roles' attributes and
+      memberships, and the settings stored for a database or a login.
+
+    The upgrade check already covers much of that: the logins'
+    attributes, memberships and isolation, excess grants, `CREATE`
+    rights, the writer guard and stray operators. Of the stored
+    settings, the command itself refuses a `session_replication_role`
+    other than `origin`, which would switch triggers and foreign keys
+    off. The slice that adds HT-R-042's comparison decides whether any
+    other, or an event trigger, needs a check.
 - **`link_needs`:** on Production, the pre-upgrade backup's off-host
   copy: about the size of the last nightly backup, the off-site
   provider's endpoints, the rate the uploader's recent copies achieved,
@@ -1572,13 +2549,18 @@ from the timer or by hand with `update --now`
   within its limit, as today.
 - **`busy`:** *Decided (2026-12-14):* busy while a Family send, a task
   run or a message submission is in flight (what `predeploy-check.sh`
-  checks today).
+  checks today). *Proposed (#3549):* the running image's `predeploy.sql`
+  counts them, run read-only in the database's container; a missing or
+  malformed count is no answer, so it counts as busy.
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
 - **`barrier_on` and `barrier_off`:** stop and start the scheduler
   ([HT-R-023](#maintenance-barrier)). `web` serves until `change`, so a
   task an Administrator queues before the worker's stop can still
-  start; `quiesce`'s stop grace lets it finish.
+  start; `quiesce`'s stop grace lets it finish. *Proposed (#3549):* as
+  in the scripted upgrade, a run that is put off or abandoned starts the
+  scheduler only if it stopped it, and in the container it had, with what
+  that was started with.
 - **`quiesce`:** stops the worker, mail-dispatch and the other
   background services, with their stop grace (up to 30 minutes), and
   logs any task or send the stop ended unfinished (how the worker
@@ -1603,7 +2585,10 @@ from the timer or by hand with `update --now`
   alert sent or undelivered before it ends, so mail-dispatch's recovery
   never resends it. A held mail halt or an open delivery circuit counts
   as undelivered. The module PR adds the command, its operational event
-  and any grant it needs (a forward migration).
+  and any grant it needs (a forward migration). Not built yet: until it
+  is, the portal's
+  [own alert](../stewardship/background-processing/spec.md#the-servers-updates)
+  is the only one, and a site left down sends it once it runs again.
 - **The policy directory.** *(Proposed)* The release that adds its
   Compose mount (slice 6) also has the host half, as root, make
   `/etc/parishkit-stewardship/policy/` with P-9's owner and mode
@@ -1611,6 +2596,19 @@ from the timer or by hand with `update --now`
   (the scripted upgrade, the engine and the local `deploy`), since the
   mount does not create it
   (`runtime_topology.bind`'s `create_host_path: False`).
+- **The status directory.** *(Proposed,
+  [#3553](https://github.com/epiphany40223/parishkit/issues/3553))* Its
+  Compose file mounts `/var/lib/parishkit-stewardship/status/` (HT-R-031)
+  read-only into `web`, which draws Home, and `worker`, which raises
+  [the alerts](../stewardship/background-processing/spec.md#the-servers-updates),
+  and nothing else. The host half makes it on every host and in every
+  mode, before anything stops; the directory alone is not the updater's
+  state (HT-R-033). This one mount may also be made by Docker
+  (`create_host_path: True`): no operator names its path,
+  so it cannot be misspelled, and both must start on a server that never
+  had it, by whatever way it was upgraded, restored or installed. A
+  rollback to a release without the mount leaves the directory there,
+  unused.
 - **P-8, off-site copies.** *Decided (2026-12-15, #3216):* `setup`
   adds the backup and uploader cron lines
   ([nightly backup](../../guides/stewardship-backup-runbook.md#the-nightly-backup),
@@ -1643,9 +2641,12 @@ from the timer or by hand with `update --now`
   ([HT-R-046](#host-state-and-locks) says what that person can run).
   To keep that first case as wide as it safely can, `start` brings up only
   `web` and Caddy, and `resume` starts the background services after
-  the HTTPS check. Today's host half starts them all before its final
-  checks, so while it runs as P-11's coarse hook, every failure in
-  those checks fails forward.
+  the HTTPS check. *Decided (2026-12-19, #3216; written in #3468):*
+  under the updater
+  the host half starts no background service until `web` is healthy, and
+  makes its HTTPS check after that. Until the automatic rollback is built
+  and the scripted rollback has been rehearsed on a host, every failure
+  from the retarget on is left for a person.
 - **Codes and links unchanged.** No install re-run, repair or update
   regenerates a keyring, the Family-code key or a handoff key, or
   changes a Family code or link already emailed (Stewardship's
@@ -1657,23 +2658,25 @@ from the timer or by hand with `update --now`
 from P-24's single upgrade path, and is applied under the common
 engine):* the shared engine runs every Stewardship update, and the
 existing host half (`tools/stewardship-upgrade-host.sh`), shipped inside
-the signed image, is the first implementation of its change, not a
-second path. In the first phase it fills one coarse hook, `change`, run
-as one supervised child with its own limit, from the timer and for
-`update --now` alike. It covers the stages `quiesce`, `backup`,
-`change`, `start`, `health` and `resume`, which the module declares as
-covered by its coarse `change` (HT-R-035), so the contract test
+the signed image ([checked there before it is
+signed](../stewardship/operations/spec.md#compose-files-and-images)), is
+the first implementation of its change, not a second path. In the first
+phase it fills one coarse hook, `change`, run as one supervised child
+with its own limit, from the timer and for `update --now` alike. It
+covers the stages `quiesce`, `backup`, `change`, `start`, `health` and
+`resume`, which the module declares as covered by its coarse `change`
+(HT-R-035), so the contract test
 (HT-R-039) accepts the required `backup` and `health` left out; and it
 makes the comparison after the migrations and grants, under
 [HT-R-043](#checks-before-and-after-a-change)'s contract. The core runs
 every stage around it with the hooks written in Python from the start
 (`preflight`, `running_release`, `images`, `prune`, `disk_needs`,
 `schema_read`, `link_needs`, `busy`, `barrier_on`, `barrier_off`,
-`rollback`, `notify`). Its last line reports how far it got (its phase,
-whether a migration started, whether a background service started, and
-the comparison's result): a failure it undid before `web` stopped is
-*abandoned*, anything later *failed*. Before it runs unattended, its
-public-origin probe gains HT-R-027's `--resolve` to the local Caddy.
+`rollback`, `notify`). Its progress file reports how far it got (its
+phase, whether a migration started, whether a background service started,
+and the comparison's result) and how it ended, which
+[HT-R-047](#the-host-half-under-the-updater) specifies. Its public-origin
+probe has HT-R-027's `--resolve` to the local Caddy.
 
 Its own refusals before anything stops run later in the first phase.
 Today they run in its step 1, with the site up; inside the coarse
@@ -1690,22 +2693,211 @@ so none is dropped. Each duty the core owns is done once, by one side:
 
 | Duty | Today (host half, or the scripted upgrade) | First phase |
 |---|---|---|
-| Locks and host state | the backup and off-site copy locks (#235) only | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
+| Locks and host state | the backup and off-site copy locks (#235); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
 | Busy check | the operator runs `predeploy-check.sh` by hand | the core, twice, through `busy` |
-| Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped |
+| Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
 | Maintenance page | Caddy serves it once step 2 stops `web` | unchanged, in the host half |
-| Pre-upgrade backup and off-site copy | step 1, abandoning without them | unchanged, in the host half; the core's `preflight` checks only that the uploader is configured (P-8) |
+| Pre-upgrade backup and off-site copy | step 1, abandoning without them | in the host half, under one limit (HT-R-047); the core's `preflight` checks only that the uploader is configured (P-8) |
 | Schema and link checks | the version and the migration ledger; step 1's upgrade check, which proves read-only that the grants, the logins, the writer guard and the operators match the target image; each frozen file's own closing check; no comparison of the whole schema and no link check | the core, before anything stops (HT-R-041, HT-R-042); after the change, the host half, under [HT-R-043](#checks-before-and-after-a-change)'s contract |
 | Health and origin probe | step 6's checks, the origin through DNS | the host half, the origin through `--resolve`; the core does not repeat the HTTPS check and takes the child's result as `health` |
 | Rollback | a separate run of the scripted rollback | `rollback` runs the host half in its rollback mode, only when the child's report shows P-7's conditions hold; otherwise it fails forward |
-| Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with `prune`'s keep list (HT-R-020, P-15); the updater does not run that script |
+| Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with P-15's keep list (HT-R-020); *Proposed (#3549):* by the running image's own prune script |
 | Logging | its own transcript, `/var/log/stewardship-upgrade-TIME.log` | kept; the core logs the run's events (HT-R-030), the child's start, end, outcome and limit among them, and names the transcript without copying it |
 
 Porting splits the coarse hook into the fine ones, in Python, one stage
 at a time, each moving its row out of the host half; it is not a second
 engine. The host half retires once the coarse hook is empty and parity
 is shown.
+
+#### The host half under the updater
+
+- **HT-R-047 Progress that survives a kill.** *Decided (2026-12-19,
+  on #3216; written in
+  [#3468](https://github.com/epiphany40223/parishkit/issues/3468),
+  applying P-11):* the host half comes from the target's image and runs
+  under the target's own updater, since the updater updates itself
+  first ([HT-R-048](#updating-itself-first)), or, rarely, under a newer
+  one. What passes between them is a numbered contract all the same, so
+  that a mismatch is refused, never misread. This is its one
+  description; **the number is 1.**
+  - **The number.** The script carries it on a line of its own,
+    `progress_contract=1`. The core reads that line from the copy it took
+    out of the verified image. It refuses a number it does not know, or a
+    script without the line, before it runs the script, so before anything
+    stops. With the self-update first this refusal is a backstop: it
+    meets only a defect, or a target below the floor
+    ([#3517](https://github.com/epiphany40223/parishkit/issues/3517)),
+    whose number the updater need no longer know.
+  - **Changing it.**
+    - A line with a new name keeps the number, since a reader passes over
+      a name it does not know.
+    - A changed meaning or order, a new value of a known name, or a
+      variable the script asks for takes a new number.
+    - A new number ships in the same release as the updater that knows
+      it, which runs that release's script after the self-update; no
+      earlier release need carry it first. An updater keeps knowing each
+      earlier number while a release that uses it may still be a target.
+  - **What the core sets,** beside the script's fixed arguments (the
+    production profile only):
+    - `PARISHKIT_UPDATE_RUN_ID`: the run's ID. It alone makes the run the
+      updater's. Set but empty is refused. Without it the script behaves,
+      and prints, as it always did, but on a host with the tools' state
+      ([HT-R-033](#host-state-and-locks)).
+    - `PARISHKIT_UPDATE_PROGRESS_FILE`: the absolute path of this run's
+      progress file, in a directory that only root can write. The script
+      makes the file, 0600, and refuses one that exists, with nothing read
+      or stopped.
+  - **What the core does itself:**
+    - It puts every image on the host by digest first.
+    - It stops the scheduler first, and starts it (with Compose's `up`,
+      since a full stop removes its container) once the script has ended
+      with `outcome=done` or `outcome=abandoned`, except in a resume, where
+      only `outcome=done` starts it (HT-R-046). The script refuses a
+      scheduler that runs, and neither starts nor checks it. So the core
+      checks it once started: its health, its image, its debug setting and
+      its database sources.
+    - It keeps the deployment lock held for as long as any of the script
+      runs, also when the core itself is killed (Sync's
+      [R-LCK-8](../sync/host-tooling/spec.md#requirements)), and never
+      starts the script while an earlier one runs.
+    - It stops the script with TERM to its process group, since the script
+      answers a TERM sent to it alone only after a wait for the copy lock.
+      Its grace before a KILL is at least 3,600 seconds: the script's
+      clean-up starts services again, which may take nearly that long.
+      *(Proposed, [#3561](https://github.com/epiphany40223/parishkit/issues/3561))*
+      The stop timeout of the updater's unit is longer than that grace.
+    - *(Proposed, [#3561](https://github.com/epiphany40223/parishkit/issues/3561))*
+      It gives the script no output file, since the script keeps a
+      transcript of its own: a call that writes too much to one gets KILL
+      without any grace (Sync's
+      [R-PROC-22](../sync/host-tooling/spec.md#process-and-signal-safety)).
+    - It sees that the uploader's cron line is in root's crontab or the
+      system's: a run that nobody started with `sudo` reads no other
+      user's, and would refuse every release that checks that line.
+  - **The file** is text, one `name=value` a line, only ever appended to.
+    Each line is flushed to disk before the script goes on, and the file's
+    directory before the first. A line marked *before* below is on disk
+    before the act it announces begins; one marked *after* states what has
+    happened.
+
+    | Line | When | Meaning |
+    |---|---|---|
+    | `contract=1` | first | the number above |
+    | `phase=prepare` | before | the checks, with nothing stopped |
+    | `resumed=yes` | after | `web` did not run when the script began, so a failure starts nothing. Absent otherwise |
+    | `phase=background` | before | the background services are stopped, then the backup and its off-site copy are made; `web` serves, without `resumed=yes` |
+    | `phase=stopped` | before | `web` is stopped; everything can still be started again. With `resumed=yes` it comes twice: first after `resumed=yes`, for what a repeat finishes before its backup |
+    | `phase=offline` | before | the retarget, **the point of no return**; then PostgreSQL and Valkey where they move, the migrations, the static files and the start of `web` |
+    | `migrations=started` | before | the first change to the database. Absent when nothing has to migrate, and in a rollback |
+    | `migrations=finished` | after | every migration and grant is done |
+    | `phase=online` | after | `web` answers as healthy |
+    | `background=started` | before | the first background service is started |
+    | `undone=yes` | after | everything the script had stopped runs again, on the release it ran before |
+    | `outcome=done` | last | the target runs and every check passed |
+    | `outcome=abandoned` | last | the host is as the script found it: a failure in `phase=prepare` without `resumed=yes`, or `undone=yes` |
+    | `outcome=failed` | last | anything else: left for a person |
+
+    The report email conversion, which runs on every upgrade and changes
+    nothing once no digest is left to convert, has no line.
+  - **When to read it.** Only once the script has ended: a script that
+    still runs has written no `outcome=` either, and the file cannot tell
+    the two apart. The core knows it because it waited for its child, or
+    because it now holds the deployment lock. A killed script's one-off
+    container (the backup, the retarget or a migration) may still be
+    working. The core judges the run only when none of the project's
+    one-off containers is left.
+  - **How to read it.** The core reads this file alone, never the
+    transcript's last line, and the exit status only to log it.
+    - *No file, or none with a complete `contract=` line:* the script did
+      nothing. With no `phase=` line after it, nothing was stopped.
+    - *A last line without its newline is torn:* ignore it. Up to
+      `phase=stopped`, what it would have announced never began; from
+      `phase=offline` on, the rule for a missing `outcome=` holds.
+    - *An unknown name* is logged and passed over. *An unknown value of a
+      known name,* or a line that is no `name=value`, is a damaged file:
+      read it as one without an outcome that reached `phase=offline`.
+    - *With an `outcome=`,* believe it over the last `phase=` and over
+      `undone=yes`: a signal between a line and its act leaves them one
+      step apart. No line is missing, so an absent `migrations=started` or
+      `background=started` proves that none was.
+    - *No `outcome=`:* the script was cut short (a kill, a power cut or a
+      full disk), in the phase last named, whatever its exit status. From
+      `phase=offline` on, a line may be missing: take a migration and a
+      background service as possibly started, even without their lines.
+    - `migrations=started` without `migrations=finished` is a migration
+      that may be partly done (HT-R-046's `partial`).
+    - *The site,* after `outcome=failed` or without an outcome: with
+      `phase=background` last, `web` serves and the background services
+      may be stopped; with `phase=stopped` or `phase=offline` last, or
+      `resumed=yes` before `phase=online`, take the site as down; with
+      `phase=online` last, `web` serves the new release.
+    - The file tells only of its own run. What an earlier, unfinished run
+      did is in the core's `changing` record.
+  - **Undoing a run cut short.** Without `outcome=` and `resumed=yes`, and
+    with `phase=background` or `phase=stopped` last, nothing was
+    retargeted, but what the script stopped is still stopped, and a later
+    run that fails starts only what it stopped itself. So the core starts
+    every online service of the Compose file (`up`), the scheduler among
+    them, before it calls the change undone (HT-R-046). With
+    `resumed=yes` it starts nothing: the change stays failed.
+  - **A line that cannot be written.** Up to `phase=offline` the script
+    stops before the act and starts again what it had stopped. From the
+    retarget on it goes on, since stopping would only leave the site down.
+    Either way it writes nothing more, so the file has no gap, no line
+    follows a torn one, and there is no `outcome=`.
+  - **Docker does not answer.** A question about what runs that gets no
+    answer, asked before anything stops, is a refusal, never "nothing
+    runs". This holds for every run, also without the run ID
+    ([#3492](https://github.com/epiphany40223/parishkit/issues/3492)).
+    Asked by a check after the start, it fails the run, with the site left
+    up ([#3494](https://github.com/epiphany40223/parishkit/issues/3494)).
+  - **Web first.** The script asks `web` itself for its health before it
+    starts a background service. Whenever it fails after the retarget and
+    before `phase=online`, it stops `web`, so that Caddy shows the
+    maintenance page and not a site that does not work.
+  - **One limit for the copy.** The backup, its off-site copy and the waits
+    for the copy lock share 45 minutes, counted from the backup's start,
+    because the background services are stopped meanwhile and the window
+    is three hours. Reaching it is an abandonment. It is below the
+    backup's own limits, which Stewardship's operations spec
+    [records as an exception](../stewardship/operations/spec.md#observability-and-health).
+    The longer limits, which add up to more than seven hours, stay for the
+    scripted upgrade.
+  - **Its clean-up is not cut short.** A signal during it, a first one
+    included, is caught and only noted in the log (PS-R-016), so
+    `undone=yes` and the outcome are still written. This too holds for
+    every run, whose last line then says what still does not run.
+  - **A call that outlives the script.** *(Proposed,
+    [#3561](https://github.com/epiphany40223/parishkit/issues/3561))* The
+    lock holder waits for its own process group (R-LCK-8), but the
+    `timeout` of each of the script's calls leads another group. So under
+    the updater the script first starts a shell that stays in the holder's
+    group and does nothing but wait, through any signal but KILL, until the
+    script and the last process it started have ended. Each of them
+    inherits the other end of a pipe that this shell reads. A script killed
+    alone, or together with the core, so leaves the locks held until the
+    call it was waiting for has ended, by itself or at its limit (in a
+    subshell that makes several, the last of them). The calls themselves
+    get no lock (R-LCK-11) and run as without the updater.
+    - The core's own KILL ends the holder and the waiting shell too. No
+      call is left by then: the grace above is longer than the limit of any
+      one call and than the whole clean-up.
+    - *Known and accepted:* a KILL to the waiting shell as well, as one to
+      the holder, lets the locks go while a call may go on. Once a client
+      has ended, its one-off container may still work, which is why the
+      core waits for those too (*When to read it*).
+  - *Why:* a killed script or a power cut writes no last line, which is
+    when the report matters most.
+  - *Test:* the exact lines of good runs; each flushed before the call it
+    announces; a KILL and an interrupt in every phase; a run repeated after
+    a KILL; a signal during the clean-up, and one to the whole group; a
+    script killed during a call and during its clean-up, also after a TERM
+    to the group, which leaves something in the group until the call ends;
+    the clean-up's limits, which add up to less than the grace; a
+    line that cannot be written, in every phase; a file that exists
+    refused; the refusals and the clean-up, with the run ID and without;
+    and the existing tests of the script without it.
 
 ### Sync
 
@@ -1749,15 +2941,33 @@ slices this draft proposes:
    upgrade-parity gate on the real install path and the restore test
    (HT-R-045). (Draft-then-publish is done for both products, #3241,
    so P-23's immutable releases can then be turned on.)
-2. Move `src/parishkit/sync/host/` to a product-neutral package (for
-   example `parishkit.hosttools`) with a product descriptor, the
-   engine's hook interface ([Hooks](#hooks)) and HT-R-039's contract
-   test, coarse hooks included; the product-neutral sections of Sync's
-   host-tooling spec move here with it.
+2. Move `src/parishkit/sync/host/`'s product-neutral modules to a
+   product-neutral package, with a product descriptor, the engine's
+   hook interface ([Hooks](#hooks)) and HT-R-039's contract test,
+   coarse hooks included; the product-neutral sections of Sync's
+   host-tooling spec move here with it. The move itself is done: the
+   shared modules, the build tool and their tests are in
+   `parishkit.hosttools` and `tests/hosttools`
+   ([#3521](https://github.com/epiphany40223/parishkit/issues/3521)).
 3. The distribution layer and the platform checks, with the updater's
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
-   lock.
+   lock. The platform checks, the other-product check and the
+   `--check-host` run are done, in `parishkit.hosttools.platforms`,
+   with the supported-platform table holding Ubuntu 24.04 alone
+   ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)).
+   So are the updater's entry point, with Stewardship's `--check` and
+   `--check-host` modes and its needs, and the server-wide lock, which
+   the shared engine takes for an update run
+   ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
+   What remains is the distribution layer and the other releases' rows,
+   which the installer needs. *(Proposed)*
+   Sync's tools, built from the shared core since slice 2, take that
+   lock from their first build once Sync's work resumes (it is paused,
+   and the builds made meanwhile, which carry the shared entry point, do
+   not take it), as HT-R-018 says of every product's: it is a lock file
+   on `/run` and changes nothing on disk, so it need not wait for
+   slice 11.
 4. The runtime interface and its Docker adapter.
 5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
    manual prerequisites reuse at the terminal and through
@@ -1770,10 +2980,17 @@ slices this draft proposes:
    `schema_read`, `link_needs`, `notify`, and the host half as the
    coarse `change` hook, with its origin probe through the local Caddy
    and HT-R-043's contract, P-11); the policy directory, made by the
-   host half, with its Compose mount; and its portal pages. With it,
-   the scripted rollback and `pk-restore` gain HT-R-033's locks and
-   `state.json` update, and the scripted upgrade refuses a host that
-   has the tools' `state.json`, naming `update --now`. The scripted
+   host half, with its Compose mount; its portal pages; and the
+   updater's update of itself with its hand-off and `--install-self`
+   (HT-R-048 to HT-R-052) and the `updater` field of `release.json`,
+   since the first release
+   that carries the updater must already be able to hand over to the
+   next one's. With it,
+   the scripted rollback and `pk-restore` gain HT-R-033's locks, and the
+   scripted upgrade refuses a host that has the tools' state, naming
+   `update --now` (both done,
+   [#3550](https://github.com/epiphany40223/parishkit/issues/3550)).
+   The scripted
    upgrade otherwise stays, unchanged, as the existing installation's
    upgrade path until P-12's migration.
 7. Retiring the scripted upgrade, once P-12's one-off migration
@@ -1792,7 +3009,46 @@ slices this draft proposes:
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
     `preflight` (P-11), at any time after slice 6.
-11. Sync on the shared core.
+11. Sync on the shared core. *(Proposed)* Its first step brings Sync's
+    log to [HT-R-018](#host-state-and-locks)'s form; its library
+    directory already has the form and stays, and its tools have taken
+    the server-wide lock since slice 3. Every run of the shared tools
+    for Sync does whichever of the move's steps still apply before it
+    opens its log, and so before it takes any lock (the log is opened
+    first so that a wait for a lock is logged), and says what it did
+    in the log once that is open. The move needs no lock: no step
+    replaces a file, and each is safe to repeat after a crash or to
+    race with another run.
+    - **Move.** If `/var/log/parishkit-sync/install.log` exists and
+      `/var/log/parishkit/sync-install.log` does not, the run checks the
+      old file as Sync's install log is checked when opened (a regular
+      file with one name, no link followed, root's alone) and both
+      directories as that log's directory is (reached through
+      descriptors with no link followed, root's alone; the new one made
+      first if absent, as that one is). It then links the file to the
+      new name between the directories' descriptors (`linkat`, which
+      never replaces a file: a name made there meanwhile fails it),
+      flushes the new directory, unlinks the old name and flushes the
+      old directory. Not a rename: a plain one would replace a new log
+      another run had just made, and Python's standard library has no
+      `renameat2` with `RENAME_NOREPLACE`.
+    - **A move cut short.** A run that finds both names on one file (a
+      run stopped between the link and the unlink) unlinks the old name
+      and flushes its directory. Finding the old name already gone,
+      another run having finished first, is not a failure.
+    - **Kept.** A new log that is another file, a failed check, or a
+      link that fails (one made there meanwhile, say) moves nothing: the
+      run writes the new log as usual and names the old file in it, with
+      why it stayed, in every run until a person moves or removes that
+      file.
+    - **Old directory.** Whenever a run finds `/var/log/parishkit-sync`
+      with nothing in it, it removes it, flushes `/var/log` and logs
+      that the move is done, so the next run finishes one stopped after
+      the unlink. One with anything else left in it is kept and named,
+      as a kept old file is.
+
+    Nothing changes on any host before this slice: until then Sync's
+    tools keep their paths.
 
 **The updater ships first.** Slice 6's release is the first that
 carries the updater; until it, the existing scripted upgrade (and the
@@ -1829,7 +3085,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-8 | Decided | Off-site uploader required for automatic updates on Production (a new install waits for it) | [Stewardship](#stewardship) |
 | P-9 | Decided | Policy in portal settings, as a non-secret file | [Timer and policy](#timer-and-policy) |
 | P-10 | Decided | JSON-line log and status file, read by the portal | [Logging and status](#logging-and-status) |
-| P-11 | Decided | The existing bash host half is the common engine's first coarse `change` hook for Stewardship, split into fine hooks in Python later (follows from P-24) | [Stewardship](#stewardship) |
+| P-11 | Decided (its progress report, HT-R-047, on 2026-12-19) | The existing bash host half is the common engine's first coarse `change` hook for Stewardship, split into fine hooks in Python later (follows from P-24) | [Stewardship](#stewardship) |
 | P-12 | Decided, changed | No mode for installs made by hand; the one existing install gets a one-off, uncommitted migration | [Re-runs](#re-runs) |
 | P-13 | Decided | Fixed paths for the tools; Stewardship's root in `state.json` | [Host state and locks](#host-state-and-locks) |
 | P-14 | Decided, changed | One product per server advised; another product warns; sharing only with both on Podman, behind one front door (#3232); groundwork built in | [Supported set](#supported-set) |
@@ -1843,7 +3099,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-21 | Decided, changed | Two settings, "Check for new releases" and "Install updates automatically"; `update --now` checks even when checks are off and skips the window, deferral, cadence and hold, never a safety check | [Timer and policy](#timer-and-policy) |
 | P-22 | Decided | Recently active Families do not defer an update | [Stewardship](#stewardship) |
 | P-23 | Decided | Turn on GitHub's immutable releases once both workflows publish from drafts (joint with Sync) | [The one command](#the-one-command) |
-| P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and update `state.json` | [Host state and locks](#host-state-and-locks) |
+| P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and (2026-12-19, replacing their update of `state.json`) name `--record-running` at their end | [Host state and locks](#host-state-and-locks) |
 
 The Administrator's directions and decisions beyond the P-items, all
 on #3216 (with #3230 for 2026-12-15):
@@ -1855,11 +3111,18 @@ on #3216 (with #3230 for 2026-12-15):
 | 2026-12-16 | The updater makes, before and after a change, the checks the scripted upgrade makes today, and goes back where it can; the database is compared with the running release's schema fingerprint before anything stops (gap 1) and with the new release's after the change, before any background service starts (gap 2); an internet link check that defers | [Checks before and after a change](#checks-before-and-after-a-change), [The schema fingerprint](#the-schema-fingerprint) |
 | 2026-12-16 | The checks are common code in the shared core, for every product; a product supplies a hook only for what is its own; a missing required hook fails the product's own CI, never an update; `preflight` stays for a product's extra conditions | [Checks before and after a change](#checks-before-and-after-a-change), [HT-R-039](#the-engine-and-its-hooks) |
 | 2026-12-17 | The updater before the installer: the spec; signed releases with `release.json`; the shared updater, Stewardship first; the shared installer; Sync adopts both; #3334's CI changes before all of it | [Order of work](#order-of-work) |
+| 2026-12-19 | The updater updates itself first, then upgrades: the new release's verified updater runs the whole upgrade; an updater never runs only the steps it recognizes; a refusal stays only as the backstop when the self-update fails (nothing stopped, the site on its release, the failure reported) | [Updating itself first](#updating-itself-first) |
+| 2026-12-19 | The draft's Proposed items of that date accepted, as the updater plan's corrections change them; each becomes Decided in the pull request that writes its correction in (HT-R-047 and P-7's start order first) | The status note at the top, [HT-R-047](#the-host-half-under-the-updater) |
 
 ## Rejected approaches
 
 - **Two installers or two updaters,** one per product: rejected by the
   Administrator (2026-12-14, #3216).
+- **Checking `release.json` against `SHA256SUMS` on the host**
+  *(proposed rejection, #3526)*: its provenance bundle already binds the
+  file's sha256 to the release's exact identity, and a `SHA256SUMS`
+  check adds nothing unless `SHA256SUMS`'s own bundle is verified too,
+  a second cosign call per release for the same assurance.
 - **A shared core of helpers under each product's own run,** each
   product ordering and re-implementing the stages: replaced by one
   engine with product hooks (the Administrator's direction,
@@ -1896,6 +3159,64 @@ on #3216 (with #3230 for 2026-12-15):
   replaced on 2026-12-17, since no new install is expected before
   February 2027 and the existing installation can use the updater at
   once.
+- **An updater that meets a newer contract,** decided on 2026-12-19
+  (#3216; HT-R-048):
+  - *refusing the release* (HT-R-047 before that date, with the updater
+    replaced only after an upgrade): a host would be stuck behind it, so
+    the refusal stays only as the backstop of a failed self-update;
+  - *skipping it* for a later release: a host could still be stuck
+    behind it, and the later one may need it;
+  - *running only the steps it recognizes:* a half-upgraded site.
+- **Other ways to keep the locks while a killed host half's call goes on**
+  *(proposed rejections, #3561; HT-R-047)*:
+  - *`timeout --foreground`,* which stays in the holder's group: it
+    signals the `docker` command alone, not the Compose plugin under it,
+    so a time limit could leave the plugin working; and the core's TERM to
+    the group would stop the services' start in the script's clean-up;
+  - *handing the script the locks,* for each `timeout` to keep: every
+    command would have them unless it closed them, which R-LCK-8 and
+    R-LCK-11 rule out;
+  - *a holder that adopts and waits for every orphan,* or that watches the
+    systemd control group: new code in the holder, and a hand-run `--now`
+    shares its control group with the person's session.
+- **Updating itself only when a contract number changes** *(proposed
+  rejection; the Administrator decides it with HT-R-048)*: the hand-off
+  would run on the rare release that changes one, so the path least
+  tried would be the one that must work, and the engine and the host
+  half would come from different releases the rest of the time.
+- **The lock descriptors moved to fixed numbers before the exec**
+  *(proposed rejection)*: a `dup2` onto a fixed number closes what is
+  there, the old updater's signal wakeup pipe or selector, or another
+  lock's only descriptor, which releases that lock (HT-R-050).
+- **The hand-off record in `state.json`** *(proposed rejection)*:
+  `--record-running` and the installer write that file too, and the
+  previous copy would meet a form it does not know there (HT-R-051).
+- **Fetching the updater as a release asset of its own:** a second
+  download and verification path beside the image, which the run
+  verifies and pulls anyway (HT-R-028's one source).
+- **Releasing the locks between the two updaters with no hand-off:**
+  another run could start in the gap.
+- **Releasing and re-taking the locks under the server-wide lock, with a
+  hand-off marker** (HT-R-050's alternative): the product's locks would
+  be free for a moment, and a tool that takes them without the
+  server-wide lock could start in it (Sync's host command takes its own
+  host-command lock, probes the intent lock and takes the deployment
+  lock shared, as [Sync's locks](../sync/host-tooling/spec.md#locks)
+  say, and never touches the server-wide lock); every tool would have
+  to learn to read the marker, which would need its own expiry and
+  clean-up after a crash; and the
+  new updater would be a process the old one started and left, which
+  systemd stops with the rest of the service once its main process
+  ends.
+- **A child that inherits the locks while the old updater waits** (the
+  lock holder's pattern): the old updater's code would stay in charge
+  of the whole run (its limits, its signals, its supervision), and with
+  its zipapp replaced on disk, a module it had not yet loaded would be
+  read from the new file (Python's zipimport reads the archive by its
+  path), mixing two releases' code in one process.
+- **Moving Sync's log to HT-R-018's form now** *(proposed rejection)*:
+  Sync's work is paused, and the move would change installed hosts for
+  no gain until the shared tools manage Sync (slice 11).
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):

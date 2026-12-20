@@ -69,6 +69,7 @@ sections:
     "Export admission order": [DAT-09, BG-08]
     "Effective-value merge": [DAT-08]
     "Submission concurrency": [DAT-06, DAT-08]
+    "Last Submit wins": [DAT-06, DAT-08, FAM-06]
     "ParishSoft refresh reconciliation": [DAT-03, DAT-08]
     "Review and publication": [DAT-09]
     "Retention and deletion": [DAT-09, OPS-07]
@@ -287,6 +288,7 @@ sections:
     "Unresponsive web server": [BG-10]
     "A Family's submit that failed": [BG-10]
     "A response kept without its Ministry changes": [BG-10, FAM-06]
+    "The server's updates": [BG-10]
     "What went wrong, and recovery": [BG-10]
     "Shutdown and upgrade behavior": [BG-10]
   reports/spec.md:
@@ -338,6 +340,7 @@ sections:
     "Values in force on Financial stewardship": [RPT-08]
     "Pledges": [RPT-08]
     "Limitations": [RPT-04]
+    "Memberships to renew": [RPT-06]
     "System logs": [RPT-09]
     "Daily email report parity": [RPT-09]
   operations/spec.md:

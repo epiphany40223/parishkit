@@ -232,7 +232,8 @@ def test_a_decision_while_the_form_is_open_is_kept(response_service, step):
 
 
 def test_a_refresh_while_the_form_is_open_keeps_it(response_service):
-    """A stale form is reviewed and sent again; the mailing change stays."""
+    """A stale form's Submit is put onto the current form (#3371); the mailing
+    change stays."""
     harness, staff, change, _ = gave(response_service, EARLIER["separate"])
     with web_login():
         form = revisit(harness)
@@ -244,9 +245,7 @@ def test_a_refresh_while_the_form_is_open_keeps_it(response_service):
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers_for(form)},
         )
-        assert stale.json()["error"] == "review_required"
-        renewed = stale.json()["form"]
-        respond(harness, renewed, answers_for(renewed))
+        assert stale.status_code == 200, stale.content
     assert snapshot(change) == before
     again(harness)
     assert snapshot(change) == before and len(changes("mailing_address")) == 1

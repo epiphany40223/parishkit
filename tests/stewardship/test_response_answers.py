@@ -146,6 +146,36 @@ def test_invalid_values_return_only_static_field_errors(answers, field, value):
     assert set(caught.value.fields) == {f"members.1.{field}"}
 
 
+def test_only_a_member_the_page_did_not_have_may_lack_a_name_or_gender(answers):
+    """``unasked`` (#3472): ParishSoft has none here, for anyone. A New Member the
+    Family adds is always asked."""
+    blank = {"first_name": "", "last_name": "", "gender": ""}
+    answers["members"]["1"].update(blank)
+    stored = validate(answers, unasked=frozenset({"1"}))["members"]["1"]
+    assert {stored[name] for name in blank} == {None}
+    for options in (
+        {},
+        {"unasked": frozenset({"2"})},
+        {"held": {"members.1.email"}},
+    ):
+        with pytest.raises(InvalidAnswers) as caught:
+            validate(answers, **options)
+        assert set(caught.value.fields) == {f"members.1.{name}" for name in blank}
+    # Its other values are validated as ever.
+    answers["members"]["1"]["birth_date"] = "soon"
+    with pytest.raises(InvalidAnswers) as caught:
+        validate(answers, unasked=frozenset({"1"}))
+    assert set(caught.value.fields) == {"members.1.birth_date"}
+    key = "01890000-0000-7000-8000-000000000001"
+    answers["members"]["1"] = member()
+    answers["proposed_members"][key] = member(**blank)
+    with pytest.raises(InvalidAnswers) as caught:
+        validate(answers, unasked=frozenset({"1", key}))
+    assert set(caught.value.fields) == {
+        f"proposed_members.{key}.{name}" for name in blank
+    }
+
+
 def test_retired_testing_ack_key_is_an_unknown_field(answers):
     """#243 removed the Testing checkbox; a stale tab's extra key asks to reload."""
     answers["testing_acknowledged"] = True

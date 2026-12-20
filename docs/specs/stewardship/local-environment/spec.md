@@ -133,6 +133,7 @@ Line numbers are as of `main` on 2026-10-03 and are for orientation only.
 | `runtime_ingress.production_hostname` (`runtime_ingress.py:15`) | refuses non-PRODUCTION | unchanged; LOCAL uses a separate local Caddyfile renderer that never calls it |
 | `/app/src` mount exemption (`service_boundaries.py:250`) | DEVELOPMENT only | not admitted |
 | enumerated mounts (`service_boundaries.validate_mounts`) | each role's mounts only; anything else refused | unchanged for every existing role; LOCAL adds rules only for the two local services (`fake-parishsoft`: its one configuration file, read-write for [publication writes](#fake-parishsoft-writes); `mailpit`: its store directory, read-write) |
+| the updater's status directory in `web` and `worker` (`runtime_topology._update_status`, #3553) | mounted read-only for PRODUCTION; development and test mount none | mounted as in Production (`behind_proxy`); empty, since the VM has no updater, so Home says automatic updates are not set up and no alert about them opens |
 | development reload (`runtime_process.py:45`, `:174`) | DEVELOPMENT only | off |
 | existing `!= DEVELOPMENT` refusals (`services.py:25`, `cli.py:295`) | refuse outside DEVELOPMENT | unchanged (they refuse, the safe direction) |
 
@@ -1871,11 +1872,14 @@ fake service, no such file and no marker, so none of this can reach it.
 
 **Snapshots and fast reset.** Snapshots are uncompressed copies of the runtime
 root inside the VM, under `/opt/parishkit-snapshots/<name>` together with the
-deployment YAML and record, so a restore is self-contained. `reset --seeded`
-stops the services and removes their containers and networks (never a
-volume; a snapshot from before #2111 renders other database networks,
-which Compose cannot attach existing containers to, as the operations
-specification's
+deployment YAML and record, so a restore is self-contained except for its
+Docker images: the application image and, for a fake-clock snapshot, the
+[derived images](#fake-clock). Before anything stops, every `reset` to a
+snapshot refuses when Docker says that the application image is no longer in
+the VM (#3482), and builds missing derived ones (#3484). `reset --seeded` stops
+the services and removes their containers and networks (never a volume; a
+snapshot from before #2111 renders other database networks, which Compose
+cannot attach existing containers to, as the operations specification's
 [Rollout](../operations/spec.md#checks-rollout-and-rollback) explains),
 restores the seeded
 snapshot with `rsync --delete` preserving numeric ownership, modes and hard
@@ -1943,9 +1947,15 @@ migrated copy. Before anything stops it refuses:
   restores one whole);
 - one whose recorded migrations include any the running database lacks,
   naming the commit the snapshot was taken on;
-- one taken on another image with no migrations record (taken before
-  #1395), since newer code cannot be ruled out: `reset NAME` restores it
-  whole, and `snapshot save NAME --replace` then records it;
+- one taken on another image with no migrations record (taken before #1395),
+  since newer code cannot be ruled out; it is also from before the openssl
+  backup key, so it is made again;
+- one whose recorded migrations lack the openssl backup key's (#2548) when
+  the running database has it: the upgrade's required backup runs on the
+  snapshot's own image, which can't use the key the running code needs. It
+  is judged by that record alone, so no key file is read (#3145). When that
+  image is gone from the VM, the switch says so instead, since `reset NAME`
+  could not start the snapshot either;
 - any snapshot when the running database's migrations cannot be read.
 
 Otherwise:
@@ -2023,10 +2033,10 @@ the upload and that invocation. Local mode differs in exactly these ways:
   beside a mail redirect on the normal clock) alongside `uploaded`;
 - it runs the off-site uploader's contract checks (the backup profile's
   [route out](../../../guides/stewardship-backup-runbook.md#no-route-out-for-the-backup-profile),
-  the Docker Engine version, the host `INPUT` drop, the uploader's cron line
-  and a running release with `upload`) but only reports them: pk-local has
-  no off-site folder by default and no host firewall rule, so a refusal
-  there would only block local deploys;
+  the Docker Engine and Compose versions, the host `INPUT` drop, the
+  uploader's cron line and a running release with `upload`) but only reports
+  them: pk-local has no off-site folder by default and no host firewall
+  rule, so a refusal there would only block local deploys;
 - it keeps the services in the mode recorded by the
   [clock-mode marker](#fake-clock): the fake-clock override is applied when
   the marker says `fake`, and the derived fake-clock image of the new
@@ -2075,8 +2085,8 @@ developer guide's
 says how to give such a VM an openssl pair. A VM that ran the unreleased RSA build is
 `reset` to a snapshot from before it first, since the ML-KEM build
 admits no RSA key or RSA-format set. A `deploy` refuses unless a snapshot exists
-to return to (it names the `reset` that restores each one, oldest first,
-before anything starts), records the new image and the one it replaced in the deployment
+to return to, with its application image still in the VM (it names the `reset`
+that restores each one, oldest first, before anything starts), records the new image and the one it replaced in the deployment
 record, and ends by naming both ways back: `deploy --rollback`, the
 upgrade's image-only rollback to the replaced image (refused, as in
 Production, when the schema or a grant changed in between), and
@@ -2248,14 +2258,16 @@ The local environment adds:
   validation and `--replace`, the `--seeded` and `post-setup` aliases, the
   `meta` and `migrations` records, the cap and both disk refusals
   (replacements included), the refusals before any service stops (newer
-  code, another install, no record, unreadable migrations, a missing image,
-  no fake-clock override), what a data switch keeps, the other-image path
-  through the host half with the schema change and the running image and
-  rendering, failed saves and switches, the sign-in lines, and
-  `seed --testing`'s checks and clock move; and for `fake-parishsoft`: the
-  marker, fake-file and real-ParishSoft refusals before any Docker call, a
-  refused edit leaving the file and the running fake alone, and the refresh
-  step under `web`.
+  code, another install, no record, an older backup key, unreadable
+  migrations, a missing image, no fake-clock override), what a data switch
+  keeps, the other-image path through the host half with the schema change
+  and the running image and rendering, failed saves and switches, a `reset`
+  refused for a missing image, a `deploy` that counts no such snapshot as a
+  return point, the sign-in lines, and `seed --testing`'s
+  checks and clock move; and for `fake-parishsoft`: the marker, fake-file
+  and real-ParishSoft refusals before any Docker call, a refused edit
+  leaving the file and the running fake alone, and the refresh step under
+  `web`.
 
 No Docker end-to-end run of the local environment belongs in CI, and neither
 do the [seed tests](#seeder-tests). A developer runs them and verifies the full

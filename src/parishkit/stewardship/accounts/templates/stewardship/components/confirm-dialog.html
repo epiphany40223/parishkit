@@ -8,6 +8,9 @@
   - title_one / title_many and done_one / done_many are the title and the
     announcement after success, with {name} (the row's data-confirm-name) or
     {count} filled in by the script.
+  - done_moved (optional) is a short sentence added to that announcement
+    when the redraw names a remaining row (its data-row-name) differently:
+    Pages and emails' later copies close up after a deletion (#3421).
   - body says what the action does.
   - caution is only for what the action cannot undo: the family's
     irreversible caution (parishkit/irreversible-caution.html, UI-R-024),
@@ -170,7 +173,7 @@
 <p id="{{ dialog_id }}-status" class="dialog-status" role="status" data-confirm-status></p>
 <p class="visually-hidden" role="status" data-confirm-said></p>
 <div class="notice notice-danger" role="alert" data-confirm-error hidden></div>
-</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
+</dialog>{% else %}<dialog id="{{ dialog_id }}" class="confirm-dialog" aria-labelledby="{{ dialog_id }}-title" aria-describedby="{{ dialog_id }}-body{% if warning %} {{ dialog_id }}-warning{% endif %}" data-confirm-dialog data-confirm-form="{{ form_id }}"{% if form_id and not plain_accept %} data-pk-confirm="destructive"{% endif %} data-confirm-fallback="{{ fallback }}" data-title-one="{{ title_one }}" data-title-many="{{ title_many }}" data-done-one="{{ done_one }}" data-done-many="{{ done_many }}"{% if done_moved %} data-done-moved="{{ done_moved }}"{% endif %}{% if answer_page or no_follow %} data-confirm-answer-page{% endif %}{% if no_follow %} data-confirm-no-follow{% endif %} data-working="{% translate 'Working…' %}">
 <h2 id="{{ dialog_id }}-title" data-confirm-title>{{ title_many }}</h2>
 <p id="{{ dialog_id }}-body" data-confirm-body>{{ body }}</p>
 {% if warning %}<p id="{{ dialog_id }}-warning" class="notice notice-error" data-confirm-warning hidden></p>{% endif %}

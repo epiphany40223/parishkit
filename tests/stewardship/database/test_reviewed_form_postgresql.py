@@ -280,9 +280,9 @@ def test_an_ignored_move_is_shown_as_parishsoft_has_the_member(
 def test_a_refresh_while_open_keeps_an_untouched_items_shown_value(
     response_service,
 ):
-    """A refresh while the form is open asks the Family to review; the fresh
-    form keeps the value an untouched item showed, though Staff edited it
-    meanwhile, and sending it keeps the newer decision."""
+    """A refresh while the form is open: the submit is put onto a fresh form
+    (#3371), which keeps the value an untouched item showed, though Staff
+    edited it meanwhile, so the submit keeps the newer decision."""
     from .response_builders import ministry_source
     from .source_builders import prepare, promote
 
@@ -301,10 +301,10 @@ def test_a_refresh_while_open_keeps_an_untouched_items_shown_value(
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers_for(form)},
         )
-        assert result.status_code == 409
-        fresh_form = result.json()["form"]
-        assert member_field(fresh_form, "first_name")["value"] == "Requested"
-        respond(harness, fresh_form, answers_for(fresh_form))
+        assert result.status_code == 200, result.content
+    response = Submission.objects.latest("family_version")
+    assert str(response.baseline_id) != form["baseline"]
+    assert response.answers["members"]["3"]["last_name"] == "Renamed"
     kept = fresh(rows["first_name"])
     assert (kept.decision, kept.admin_value) == ("approved", "Edited meanwhile")
     assert len(rows_for("first_name")) == 1
@@ -312,8 +312,9 @@ def test_a_refresh_while_open_keeps_an_untouched_items_shown_value(
 
 def test_a_form_drawn_before_the_reviewed_form_gets_a_fresh_one(response_service):
     """Such a form did not record what it showed, so nothing can be judged by it
-    (#3307). Its submit answers with a fresh form to review, as a refresh's does,
-    which shows the reviewer's value and records it."""
+    (#3307). Its submit is put onto a fresh form (#3371), as a refresh's is,
+    which shows the reviewer's value and records it; the untouched field takes
+    that value, so the decision stands."""
     harness, _, staff, rows = prepared(response_service)
     decide(harness, staff, [rows["first_name"]], "edit", value="Edited")
     with web_login():
@@ -322,10 +323,9 @@ def test_a_form_drawn_before_the_reviewed_form_gets_a_fresh_one(response_service
         assert member_field(form, "first_name")["value"] == "Requested"
         stale = {"baseline": form["baseline"], "answers": answers_for(form)}
         result = post(harness.client, "/family/submit", stale)
-        assert (result.status_code, result.json()["error"]) == (409, "review_required")
-        form = result.json()["form"]
-        assert member_field(form, "first_name")["value"] == "Edited"
-        response = respond(harness, form, answers_for(form))
+        assert result.status_code == 200, result.content
+    response = Submission.objects.latest("family_version")
+    assert response.answers["members"]["3"]["first_name"] == "Edited"
     assert response.reviewed_view
     (kept,) = rows_for("first_name")
     assert (kept.decision, kept.admin_value) == ("approved", "Edited")

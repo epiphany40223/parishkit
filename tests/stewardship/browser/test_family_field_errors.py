@@ -1,7 +1,6 @@
 """Family form field errors look like errors and move nothing (#2598)."""
 
 import re
-from copy import deepcopy
 
 import pytest
 
@@ -507,48 +506,6 @@ def test_a_share_details_error_moves_nothing(page, component_origin, axe_source,
     assert_axe(page, axe_source)
     details.fill("By mail")
     assert_unmoved(page, before)
-
-
-@WIDTHS
-@pytest.mark.parametrize("kind", ["removed", "discard"])
-def test_a_required_check_error_moves_nothing(
-    page, component_origin, axe_source, width, kind
-):
-    """A confirmation box's line has the same look and reserved room."""
-    page.set_viewport_size({"width": width, "height": 900})
-    form = financial_form()
-    form["financial"]["answers"] = {
-        "annual_pledge": "12.00",
-        "frequency": "annual",
-        "shares": {},
-    }
-    fresh = deepcopy(form)
-    if kind == "removed":
-        fresh["financial"]["options"] = fresh["financial"]["options"][:1]
-        text = "Check this box to remove the unavailable method."
-    else:
-        fresh["financial"]["options"][1]["free_text"] = False
-        text = "Check this box to discard the note, or choose a different method."
-    begin(
-        page,
-        component_origin,
-        form,
-        lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    show(page, page.locator(f"#financial-option-{OTHER}")).check()
-    page.locator(f"#financial-shares-{OTHER}").fill("Keep this note")
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    box = show(page, page.locator(f"#financial-{kind}-{OTHER}"))
-    expect(page.locator(f"#financial-{kind}-{OTHER}-error")).to_be_hidden()
-    before = page.evaluate(PLACES)
-    next_page(page)
-    assert_line(page.locator(f"#financial-{kind}-{OTHER}-error"), text)
-    expect(box).to_have_attribute("aria-invalid", "true")
-    assert_unmoved(page, before)
-    assert_axe(page, axe_source)
 
 
 @WIDTHS

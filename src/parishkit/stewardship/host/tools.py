@@ -1,0 +1,63 @@
+"""Stewardship's host tools, as the shared build tool builds them.
+
+Each tool's zipapp carries modules of this package and of the shared one
+(``parishkit.hosttools``); ``parishkit.hosttools.build`` composes it.
+Like that module, this one runs on a developer's machine or in CI, never
+on a host, and is never put in a zipapp. Usage (with ``SOURCE_DATE_EPOCH``
+set): ``python -m parishkit.stewardship.host.tools TOOL --release X.Y.Z
+--out FILE``.
+
+The updater is built here only: it is not in Stewardship's image or a
+release asset yet. The release that first ships it adds it to both
+(HT-R-049: the image carries it, and the release record names it).
+"""
+
+from parishkit.hosttools import build, platforms
+
+from . import needs
+
+HOST = "parishkit.stewardship.host"
+SHARED = "parishkit.hosttools"
+# The shared package's modules Stewardship's tools carry; every other
+# name in a tool's list is this package's.
+FROM_SHARED = frozenset(
+    {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
+    | {"hooks", "host", "jsondata", "layout", "locks", "output", "platforms"}
+    | {"records", "releases", "resolve", "selfupdate", "statefiles"}
+    | {"supervise", "syscalls", "updater", "workdir"}
+)
+# What each tool's runtime checks say of the systems it is for: the
+# releases ``--check-host`` accepts, Ubuntu 24.04 alone today (#3527).
+PLATFORM = platforms.runtime_words(needs.NEEDS.releases)
+
+
+def named(*names):
+    """Return full module names for short ones, in the same order: the
+    shared package's for ``FROM_SHARED``, this package's for the rest."""
+    return tuple(f"{SHARED if name in FROM_SHARED else HOST}.{name}" for name in names)
+
+
+# Its downloads are curl's (R-OTH-8), so it needs no ``ssl``.
+TOOLS: dict[str, build.Tool] = {
+    "parishkit-stewardship-update": build.Tool(
+        "parishkit-stewardship-update",
+        named(
+            *("cosign", "download", "durable", "engine", "entry", "flow"),
+            *("handoff", "hooks", "host", "jsondata", "layout", "locks"),
+            *("needs", "output", "paths", "platforms", "programs", "records"),
+            *("release", "releases", "resolve", "selfupdate", "statefiles"),
+            *("supervise", "syscalls", "update", "updater", "workdir"),
+        ),
+        f"{HOST}.update",
+        platform=PLATFORM,
+    ),
+}
+
+
+def main(argv=None):
+    """Build one of Stewardship's tools (``build.main``)."""
+    return build.main(argv, TOOLS, "python -m parishkit.stewardship.host.tools")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

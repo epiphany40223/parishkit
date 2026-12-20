@@ -200,10 +200,11 @@ for name in sorted(os.listdir({HOST_FILES!r})):
     out[name] = [info.st_uid, info.st_mode & 0o777, digest]
 print(json.dumps(out))
 """
-# The host package's build tool, named in parts: this directory's tests
-# may not import the host package, and a dotted name here reads as an
-# import to the CI scope's analysis.
-HOST_BUILD = ".".join(("parishkit", "sync", "host", "build"))
+# Sync's host tools module, which builds them as the image's build stage
+# does, named in parts: this directory's tests may not import the host
+# package, and a dotted name here reads as an import to the CI scope's
+# analysis.
+HOST_BUILD = ".".join(("parishkit", "sync", "host", "tools"))
 
 
 def sha256(data):

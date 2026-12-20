@@ -219,26 +219,29 @@ dependencies_up() {
 }
 
 build_faketime_images() {
-    # The libfaketime-derived local images (specification, "Fake clock"):
-    # one FROM the application image just built and one each FROM the pinned
+    # build_faketime_images [SERVICES]: build what is missing of the
+    # libfaketime-derived local images (specification, "Fake clock"):
+    # one FROM the application image and one each FROM the pinned
     # PostgreSQL and Valkey images, tagged as the rendered override names
-    # them. Built here, after provisioning rendered the override, so the tags
-    # come from the code's rule and are never copied into this script.
-    local override="$services/compose.faketime.json" service base derived
+    # them. The tags are read from the override, in the running root's service
+    # files or a snapshot's (SERVICES), so they come from the code's rule and
+    # are never copied into this script.
+    local services=${1:-$services} service base derived
+    local override="$services/compose.faketime.json"
     if [ ! -f "$override" ]; then
         echo "    this image renders no fake-clock override; the clock stays real"
         return 0
     fi
-    [ -f "$build/deploy/stewardship/Dockerfile.faketime" ] ||
-        refuse "No packed Dockerfile.faketime at $build; refusing."
     step "Building the fake-clock images"
     for service in web postgres valkey; do
         base=$(jq -r --arg s "$service" '.services[$s].image' "$services/compose.json")
         derived=$(jq -r --arg s "$service" '.services[$s].image' "$override")
-        if docker image inspect "$derived" >/dev/null 2>&1; then
-            echo "    $derived (already built)"
+        if ! image_gone "$derived"; then
+            echo "    $derived (not rebuilt)"
             continue
         fi
+        [ -f "$build/deploy/stewardship/Dockerfile.faketime" ] ||
+            refuse "No packed Dockerfile.faketime at $build; refusing."
         timed 900 "building $derived" docker build --quiet \
             --file "$build/deploy/stewardship/Dockerfile.faketime" \
             --build-arg "BASE=$base" --tag "$derived" "$build/deploy/stewardship" >/dev/null
@@ -306,8 +309,13 @@ answers() {
     # is a 503 "not configured yet" page, and Caddy's maintenance page is a
     # 503 too, so the status code cannot tell them apart: the Server header
     # does (gunicorn answered, not Caddy alone).
-    curl -ksSI --max-time 20 --resolve localhost:8443:127.0.0.1 https://localhost:8443/ 2>/dev/null |
-        grep -qi '^server: gunicorn'
+    #
+    # The headers are read into a variable first: under pipefail, a grep -q
+    # that ends early would kill curl with SIGPIPE and turn a match into a
+    # failure (shellcheck SC2337). A failing curl leaves the variable empty.
+    local headers
+    headers=$(curl -ksSI --max-time 20 --resolve localhost:8443:127.0.0.1 https://localhost:8443/ 2>/dev/null) || headers=
+    grep -qi '^server: gunicorn' <<<"$headers"
 }
 
 service_states() {
@@ -764,12 +772,28 @@ compare_migrations() {
     fi
 }
 
+image_gone() {
+    # image_gone IMAGE: the VM does not have the image. When Docker itself
+    # fails or does not answer in time, nothing is known, so the image does
+    # not count as gone; the TIMEOUT or FAILED line says what happened.
+    local said
+    said=$(timed 30 "asking Docker for the image $1" docker image inspect "$1" 2>&1 >/dev/null) && return 1
+    if [[ $said == *TIMEOUT:* ]]; then
+        echo "$said" >&2
+        return 1
+    fi
+    timed 30 "asking Docker whether it answers" docker version >/dev/null
+}
+
 running_migrations=""
 # The report email conversion and the digest retirement that needs it
 # (#1834); stewardship-upgrade-host.sh's step-1 guard names the same
 # conversion migration.
 conversion_migration=0041_report_conversion
 retirement_migration=0046_retire_digests
+# The openssl backup key's migration (#2548): code from before it can't make
+# the upgrade's required backup with the key that code from after it needs.
+backup_key_migration=0009_backup_key_openssl
 plan_switch() {
     # plan_switch NAME: what `snapshot-restore NAME` would do, as one word.
     # data: the snapshot was taken on the running image, so its schema,
@@ -779,13 +803,16 @@ plan_switch() {
     # steps (which also check the grants and logins). Refusals: foreign
     # (another install's UUID), newer (a migration the running code does
     # not know), unrecorded (another image and no migrations record, so
-    # newer code cannot be ruled out), unconverted (the running code has
-    # retired the digests, #1834, but the snapshot predates the report
-    # email conversion that the retirement needs first, so the host half
-    # would refuse only after the data was replaced), missing-image (the
-    # upgrade needs the snapshot's image, which is gone) and unknown (the
-    # running database's migrations could not be read). Needs load_env and
-    # $running_migrations.
+    # newer code cannot be ruled out), missing-image (the upgrade needs the
+    # snapshot's image, which is gone; told before the next two, whose
+    # advice to `reset` needs that image), old-key (the snapshot's code is
+    # from before the openssl backup key and the running code is not, #3145;
+    # its migrations record tells, so no key file is read), unconverted (the
+    # running code has retired the digests, #1834, but the snapshot predates
+    # the report email conversion that the retirement needs first, so the
+    # host half would refuse only after the data was replaced) and unknown
+    # (the running database's migrations could not be read). Needs load_env
+    # and $running_migrations.
     local dir="$snapshots/$1" snap_image
     [ "$(record_value "$dir/deployment.env" UUID)" = "$UUID" ] || { echo foreign; return 0; }
     snap_image=$(record_value "$dir/deployment.env" IMAGE)
@@ -797,13 +824,16 @@ plan_switch() {
     [ -s "${running_migrations:-/nonexistent}" ] || { echo unknown; return 0; }
     if [ "$(compare_migrations "$dir/migrations" "$running_migrations")" = newer ]; then
         echo newer
+    elif image_gone "$snap_image"; then
+        echo missing-image
+    elif grep -qxF "stewardship_audit $backup_key_migration" "$running_migrations" &&
+        ! grep -qxF "stewardship_audit $backup_key_migration" "$dir/migrations"; then
+        echo old-key
     elif grep -qxF "stewardship_reports $retirement_migration" "$running_migrations" &&
         ! grep -qxF "stewardship_reports $conversion_migration" "$dir/migrations"; then
         echo unconverted
-    elif docker image inspect "$snap_image" >/dev/null 2>&1; then
-        echo upgrade
     else
-        echo missing-image
+        echo upgrade
     fi
 }
 
@@ -817,7 +847,7 @@ cmd_snapshot_list() {
         running_migrations=$(mktemp)
         applied_migrations >"$running_migrations"
     fi
-    printf '    %-24s %-21s %-18s %-7s %-12s %-22s %s\n' NAME TAKEN MODE/CAMPAIGN CLOCK COMMIT SWITCH SIZE
+    printf '    %-24s %-21s %-18s %-7s %-12s %-25s %s\n' NAME TAKEN MODE/CAMPAIGN CLOCK COMMIT SWITCH SIZE
     while read -r taken name; do
         dir="$snapshots/$name"
         mode=$(record_value "$dir/meta" mode)
@@ -833,12 +863,13 @@ cmd_snapshot_list() {
                 foreign) plan="refused: other install" ;;
                 unrecorded) plan="refused: no record" ;;
                 missing-image) plan="refused: image gone" ;;
+                old-key) plan="refused: older backup key" ;;
                 unconverted) plan="refused: unconverted" ;;
                 unknown) plan="unknown: no migrations" ;;
             esac
         fi
         size=$(gib "$(snapshot_kb "$name")")
-        printf '    %-24s %-21s %-18s %-7s %-12s %-22s %s\n' "$name" "$taken" \
+        printf '    %-24s %-21s %-18s %-7s %-12s %-25s %s\n' "$name" "$taken" \
             "${mode:-?}/${campaign:-?}" "$clock" "${commit:0:7}${commit:40}" "$plan" "$size"
     done < <(snapshot_rows)
     [ -z "$running_migrations" ] || rm -f "$running_migrations"
@@ -1079,8 +1110,9 @@ switch_to() {
     case "$plan" in
         foreign) refuse "The $name snapshot belongs to another install (deployment $(record_value "$dir/deployment.env" UUID), not $UUID). A switch keeps this install's configuration, so it refuses; 'reset $name' restores it whole." ;;
         newer) refuse "The $name snapshot has migrations the running code does not know: it was taken on commit $(image_commit "$snap_image"). Deploy that commit (or a later one) first, or 'reset $name' to restore it whole." ;;
-        unrecorded) refuse "The $name snapshot was taken on another image ($snap_image) before snapshots recorded their migrations, so newer code cannot be ruled out; refusing. Record it with 'reset $name' then 'snapshot save $name --replace', or use 'reset $name' alone." ;;
+        unrecorded) refuse "The $name snapshot was taken on another image ($snap_image) before snapshots recorded their migrations, so newer code cannot be ruled out; refusing (nothing stopped). Make it again on current code (the local environment guide, 'An old backup key on pk-local')." ;;
         unknown) refuse "Could not read the running database's migrations, so the $name snapshot cannot be checked against the running code; refusing (nothing stopped)." ;;
+        old-key) refuse "The $name snapshot was taken on code from before the openssl backup key (#2548), so the current tools can't bring it to the running code; refusing (nothing stopped). Make it again on current code (the local environment guide, 'An old backup key on pk-local'); 'reset $name' still restores it whole, on its own image, in place of the running deployment." ;;
         unconverted) refuse "The $name snapshot was taken before the report email conversion, which the running code needs before it retires the digests; refusing (nothing stopped). Use 'reset $name', deploy a commit that converts the digests but does not retire them (it has frozen file 0161 but not 0171), then deploy this code again; 'snapshot save $name --replace' after the conversion keeps the snapshot usable." ;;
         missing-image) refuse "The $name snapshot's data is migrated forward on its own image $snap_image, which is no longer in the VM; refusing." ;;
     esac
@@ -1159,11 +1191,29 @@ cmd_restore() {
 }
 
 cmd_reset() {
-    local name=$1
+    local name=$1 snap_image again
     check_name "$name"
     require_marker
     cmd_has_snapshot "$name" || refuse "No $name snapshot at $snapshots/$name."
+    # The snapshot starts on its own image. Without it the restore would only
+    # take the running deployment away (#3482).
+    snap_image=$(record_value "$snapshots/$name/deployment.env" IMAGE)
+    if image_gone "$snap_image"; then
+        case "$name" in
+            post-setup) again="'reset --reinstall' (it replaces the running deployment), 'wizard', then 'snapshot'" ;;
+            seeded) again="'reseed' (it replaces the running deployment), then 'snapshot --seeded'" ;;
+            *) again="'snapshot save $name --replace', once the deployment holds the data you want in it" ;;
+        esac
+        refuse "The $name snapshot can't start: its image (${snap_image:-not recorded}) is not in the VM; refusing (nothing stopped). To make it again: $again."
+    fi
     load_env
+    # A fake-clock snapshot also starts on derived images. Those can be built
+    # again, so do it while a failure still costs nothing (#3484).
+    if [ "$(cat "$snapshots/$name/root/run/local/clock/mode" 2>/dev/null)" = fake ]; then
+        trap 'failure_note "The snapshot needs its fake-clock images; nothing was stopped or changed. Building them needs the network and the packed checkout in the VM. Check the network; if the checkout is missing, run '\''deploy'\'', which sends it again before it upgrades the running deployment. Then run this command again."' EXIT
+        build_faketime_images "$snapshots/$name/root/config/services"
+        trap - EXIT
+    fi
     step "Stopping the services to restore the $name snapshot"
     stop_services
     remove_containers
@@ -1220,8 +1270,10 @@ return_points() {
     # Name the snapshots `reset` can restore after a deploy. A deploy
     # changes the root (documents, static tree) and may migrate the
     # database, so without any snapshot there is no return point: refuse.
+    # `reset` refuses a snapshot whose image is gone, so that is none either.
     local taken name option found=0
     while read -r taken name; do
+        ! image_gone "$(record_value "$snapshots/$name/deployment.env" IMAGE)" || continue
         case "$name" in
             post-setup) option="" ;;
             seeded) option=" --seeded" ;;
@@ -1230,7 +1282,7 @@ return_points() {
         echo "    return point: 'reset$option' restores the $name snapshot (taken $taken)"
         found=1
     done < <(snapshot_rows)
-    [ "$found" = 1 ] || refuse "No snapshot to return to after a deploy; take one first: 'snapshot' (or 'snapshot --seeded' on a seeded deployment)."
+    [ "$found" = 1 ] || refuse "No snapshot to return to after a deploy (one whose image is gone doesn't count); take one first: 'snapshot' (or 'snapshot --seeded' on a seeded deployment)."
 }
 
 cmd_deploy() {

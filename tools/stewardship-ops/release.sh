@@ -265,7 +265,7 @@ require_ready "Before anything else"
 # deployed); a release carrying both could never be deployed. The table and
 # its reasons are in release_evidence.py; it logs each refusal.
 order=0 began=$SECONDS
-ops_job "the release-order check" "$python" "$here/release_evidence.py" release-order \
+ops_lookup "the release-order check" "$python" "$here/release_evidence.py" release-order \
     --commit "$pull_head" --checkout "$checkout" --remote "$remote" || order=$?
 if [ "$order" = "$OPS_TIMEOUT_STATUS" ]; then
     ops_timeout "a git call in the release-order check (named above)" "its own limit" "$began"
@@ -320,20 +320,20 @@ watch() {
 # commit, which has the same tree (all empty when none qualifies). A failed
 # lookup ends the script.
 # The script limits each git and gh call itself (logging what, limit and
-# elapsed on stderr) and exits 3 past a limit, recorded here too. Once a run
-# is named, the script also reads it directly (#730) and re-reads a run
-# listing that omits it, shows it in a stale state or lets another run
-# decide, a bounded number of times, min(STEWARDSHIP_POLL_SECONDS, 10)
-# seconds apart, scaled per retry. The listing decides, as for release.yml,
-# and only when it agrees with the direct read: a persistent disagreement
-# decides no run, so neither a stale listed success nor a run release.yml
-# could not see is ever released on.
+# elapsed on stderr; ops_lookup records each) and exits 3 when it gives up
+# at one, recorded here too. Once a run is named, the script also reads it
+# directly (#730) and re-reads a run listing that omits it, shows it in a
+# stale state or lets another run decide, a bounded number of times,
+# min(STEWARDSHIP_POLL_SECONDS, 10) seconds apart, scaled per retry. The
+# listing decides, as for release.yml, and only when it agrees with the
+# direct read: a persistent disagreement decides no run, so neither a stale
+# listed success nor a run release.yml could not see is ever released on.
 evidence() {
     local line found=0 start=$SECONDS given=()
     if [ -n "$run" ]; then
         given=(--run "$run" --retry-seconds "$((poll < 10 ? poll : 10))")
     fi
-    ops_capture line ops_job "the release evidence lookup" "$python" \
+    ops_capture line ops_lookup "the release evidence lookup" "$python" \
         "$here/release_evidence.py" select --repo "$repo" --commit "$pull_head" \
         --checkout "$checkout" --remote "$remote" ${given[@]+"${given[@]}"} || found=$?
     if [ "$found" = "$OPS_TIMEOUT_STATUS" ]; then

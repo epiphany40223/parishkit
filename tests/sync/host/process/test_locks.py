@@ -27,14 +27,15 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import durable, locks, paths, syscalls  # noqa: E402
-from parishkit.sync.host.host import Disk  # noqa: E402
-from parishkit.sync.host.supervise import (  # noqa: E402
+from parishkit.hosttools import durable, locks, syscalls  # noqa: E402
+from parishkit.hosttools.host import Disk  # noqa: E402
+from parishkit.hosttools.supervise import (  # noqa: E402
     OUTPUT_LIMIT,
     Call,
     Child,
     Interrupted,
 )
+from parishkit.sync.host import paths  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 from .test_syscalls import (  # noqa: E402
@@ -310,7 +311,7 @@ HOLDER = (
     HARNESS
     + """
 import os, sys
-from parishkit.sync.host import locks, syscalls
+from parishkit.hosttools import locks, syscalls
 
 def report(text):
     os.write(syscalls.REPORT, (text + "\\n").encode())
@@ -546,7 +547,7 @@ GATED_HOLDER = (
     HARNESS
     + """
 import os, sys
-from parishkit.sync.host import locks, syscalls
+from parishkit.hosttools import locks, syscalls
 
 class Gated(syscalls.Syscalls):
     def __init__(self, gate, limit):
@@ -584,10 +585,10 @@ sys.exit(holder.run(call))
 TOOL_RUNS_A_HELD_CALL = """
 import json, os, sys, time
 from pathlib import PurePosixPath
-from parishkit.sync.host import durable, locks, supervise, syscalls
-from parishkit.sync.host.host import Disk
+from parishkit.hosttools import durable, locks, supervise, syscalls
+from parishkit.hosttools.host import Disk
 spec = json.loads(sys.argv[1])
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 disk = durable.Durable(Disk(), lambda: "0" * 16, time.monotonic)
 files = locks.Files(*(PurePosixPath(path) for path in spec["files"]))
@@ -819,15 +820,15 @@ def test_an_inherited_lock_is_read_for_its_own_open_file_description(files):
 TOOL_LOCKS_AT_THREE = """
 import json, sys, tempfile, time
 from pathlib import PurePosixPath
-from parishkit.sync.host import durable, supervise, syscalls
-from parishkit.sync.host.host import Disk
+from parishkit.hosttools import durable, supervise, syscalls
+from parishkit.hosttools.host import Disk
 disk = durable.Durable(Disk(), lambda: "0" * 16, time.monotonic)
 first = disk.open_lock(PurePosixPath(sys.argv[1]))
 second = disk.open_lock(PurePosixPath(sys.argv[2]))
 assert (first, second) == (syscalls.HELD, syscalls.HELD + 1), (first, second)
 disk.lock(first, True)
 disk.lock(second, True)
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 LIST = (
     sys.executable,

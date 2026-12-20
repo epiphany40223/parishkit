@@ -943,6 +943,7 @@ def test_the_content_review_is_a_full_review_fragment_for_the_dialog():
                     label="Reminder 2",
                     kind="reminder",
                     subject="Please reply",
+                    email="Please reply (copy 2)",
                     status="upcoming",
                     due=datetime(2054, 10, 15, 13, 0, tzinfo=UTC),
                 )
@@ -971,6 +972,8 @@ def test_the_content_review_is_a_full_review_fragment_for_the_dialog():
     )
     upcoming, sent = text.split('<h4 id="content-review-sent">Already sent</h4>')
     assert "<li>Reminder 2 — " in upcoming and "Reminder 1" not in upcoming
+    # The email's one name, copy number and all (#3421).
+    assert "— Please reply (copy 2)</li>" in upcoming
     assert "switches these schedules" in upcoming
     assert "<li>Reminder 1 — " in sent and "not sent them again" in sent
     assert re.search(r'name="preview" value="signed" data-review-preview', text)
@@ -996,6 +999,7 @@ def test_the_content_review_lists_a_stopped_send_as_staying_stopped():
             label=label,
             kind=kind,
             subject="Please reply",
+            email="Please reply",
             status="sent",
             due=datetime(2054, 10, 8, 13, 0, tzinfo=UTC),
         )

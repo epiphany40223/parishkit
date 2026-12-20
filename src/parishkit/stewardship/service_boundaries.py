@@ -9,6 +9,7 @@ from parishkit.config import ConfigError
 
 from .deployment import DeploymentConfiguration, DeploymentProfile, ServiceRole
 from .local.clock import CLOCK_MOUNT_TARGET
+from .update_status import DIRECTORY as UPDATE_STATUS_DIRECTORY
 
 ALLOWED_SECRETS = {
     ServiceRole.WEB: frozenset(
@@ -273,6 +274,16 @@ def _check_extra(
     ):
         return
     if path == configuration.paths["config"] / "deployment.yaml" and mount.read_only:
+        return
+    if (
+        configuration.profile.behind_proxy
+        and role in {ServiceRole.WEB, ServiceRole.WORKER}
+        and path == UPDATE_STATUS_DIRECTORY
+        and mount.read_only
+    ):
+        # What the server's updater last did, for Admin Home and the worker's
+        # alerts (#3553), mounted behind the site's proxy alone
+        # (runtime_topology._update_status).
         return
     if (
         configuration.profile is DeploymentProfile.LOCAL

@@ -24,12 +24,14 @@ gate.
 
 ## Before you start
 
-The host is one Linux virtual machine with a supported Docker Engine and the
-Compose plugin, reachable from the Internet on TCP 80 and 443 only. Everything
-else (SSH, the Docker socket, PostgreSQL, Valkey, the application's port 8000)
-stays closed at the host firewall; the rendered topology publishes no other
-port. Create the DNS `A` record for the public hostname before the proxy
-starts, because Caddy obtains its certificate from Let's Encrypt on first
+The host is one Linux virtual machine with a supported Docker Engine and
+Compose plugin (step 3 of the backup runbook's
+[list](stewardship-backup-runbook.md#upgrading-to-the-contract-release) names
+the oldest of each), reachable from the Internet on TCP 80 and 443 only.
+Everything else (SSH, the Docker socket, PostgreSQL, Valkey, the application's
+port 8000) stays closed at the host firewall; the rendered topology publishes
+no other port. Create the DNS `A` record for the public hostname before the
+proxy starts, because Caddy obtains its certificate from Let's Encrypt on first
 start and needs the name to resolve to this host. Publish no `AAAA` record:
 the rendered ingress network has no IPv6, so Docker would forward every IPv6
 visitor from one bridge address, and the per-address sign-in limits would
@@ -558,7 +560,9 @@ once the deployment's campaign has been activated to Production (a
 `stewardship_production_request` row has `activated_at` set), and it also
 refuses when it cannot read that answer. From then on, deploy only a
 release digest through [upgrade](#upgrade), normally with the
-[scripted upgrade](#scripted-upgrade), which the refusal names.
+[scripted upgrade](#scripted-upgrade), which the refusal names. It also
+refuses beside an update ([On a server with the
+updater](#on-a-server-with-the-updater)).
 
 By default it also starts the services with debug logging
 (`PARISHKIT_DEBUG_LOGGING=1`, which the generated Compose files pass to every
@@ -895,22 +899,24 @@ ssh HOST 'sudo -n env true && echo ok'   # must print ok
 
 Before anything stops it refuses: an image reference that is not
 `REPOSITORY@sha256:` with 64 lowercase hex digits (locally, before ssh); a
-host without the Compose project; a `worker`, `scheduler` or
-`mail-dispatch` running under a runtime fallback (per-message transport or
-one mail consumer), which a recreate would silently undo; a pulled image
-that does not carry the named digest; and, unless
-`STEWARDSHIP_SCHEMA_CHANGE=1`, an advisory upgrade check that answers
-anything but `t`, which is step 1's cue to read the release notes. The
-1.33.0 bulk send quick-stop (`PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND` set in
-a container) is no longer such a fallback: the upgrade recreates the
-services anyway, the new Compose file passes no such variable, and no
-release since #2520 has the switch. The script only notes that it was set
-and continues on the bulk send. To clear the note first, recreate the
-services without the prefix.
+host without the Compose project; a Docker that does not answer which
+services run or how (repeat the run once `docker ps` answers); a `worker`,
+`scheduler` or `mail-dispatch` container, running or stopped, with a runtime
+fallback (per-message transport or one mail consumer), which a recreate would
+silently undo (recreate the service without the variable, or upgrade by hand
+with it, [step 6](#upgrade)); a pulled image that does not carry the named
+digest; and, unless `STEWARDSHIP_SCHEMA_CHANGE=1`, an advisory upgrade check
+that answers anything but `t`, which is step 1's cue to read the release
+notes. The 1.33.0 bulk send quick-stop
+(`PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND` set in a container) is no longer
+such a fallback: the upgrade recreates the services anyway, the new Compose
+file passes no such variable, and no release since #2520 has the switch. The
+script only notes that it was set and continues on the bulk send. To clear
+the note first, recreate the services without the prefix.
 From the off-site uploader's contract release on it also refuses a backup
 profile with a route out, and on Production a host without the uploader's
-cron line, a fixed Docker Engine or the one-shot networks' `INPUT` drop
-(backup runbook,
+cron line, a new enough Docker Engine and Compose or the one-shot networks'
+`INPUT` drop (backup runbook,
 [Upgrading to the contract release](stewardship-backup-runbook.md#upgrading-to-the-contract-release)).
 It then stops the background services and takes the required backup; a
 backup without a recorded off-host copy abandons the upgrade and restarts
@@ -935,6 +941,8 @@ mail-dispatch documents rendering the carried bulk send batch, the application
 version, the public origin answering, and the worker and mail-dispatch
 process counts; step 6 reads the service list from the re-rendered
 Compose file, so a service the new release adds is started and checked. A
+check that gets no answer from Docker fails the run too
+([what to do](#a-check-that-could-not-look)). A
 failure before `web` stops brings only the background services back; a
 failure after `web` stops but before the retarget starts every online
 service of the current file again; a failure from the retarget on leaves
@@ -1059,7 +1067,9 @@ ssh -o KexAlgorithms=sntrup761x25519-sha512@openssh.com -o ControlPath=none \
 ```
 
 Its two ssh options require a post-quantum key exchange, as the tools' own
-calls do ([Before you start](#before-you-start)).
+calls do ([Before you start](#before-you-start)). It refuses beside an update
+([On a server with the updater](#on-a-server-with-the-updater)), which after
+an upgrade is a warning like any other pruning failure.
 
 It does not do everything an upgrade may need. Connection limits are no
 longer a one-time step: since #2333 step 4 sets them with
@@ -1324,6 +1334,58 @@ until that container ends and the run is repeated. Most end within minutes.
 
    Then repeat the run, and look into why it hung before the next upgrade.
 
+#### A check that could not look
+
+After the services have started, the host half asks Docker what its checks
+need to know. It asks twice, for a minute at most each time, for the online
+services, their states, the containers with their settings, and the running
+services. With no answer, the run ends as failed, with a line `could not
+check ...` that names what was not checked and the command to look with
+([#3494](https://github.com/epiphany40223/parishkit/issues/3494)). Nothing
+was found wrong there, so it is no reason to roll back. Wait until
+`docker ps` answers on the host, then run the line's command there:
+
+- *The services, and everything after them.* Every service must run, and be
+  healthy where it has a health check. The other checks were not made either:
+  go on with the commands below and the [images](#service-images-3126), and
+  open the site in a browser.
+
+  ```sh
+  docker compose -f COMPOSE_FILE -p PROJECT ps --all
+  ```
+
+- *Debug logging.* Each container's name, then its setting, which must be `0`
+  or missing:
+
+  ```sh
+  docker inspect --format '{{println .Name}}{{range .Config.Env}}{{println .}}{{end}}' \
+    $(docker ps --quiet --filter label=com.docker.compose.project=PROJECT) |
+    grep -E '^(/|PARISHKIT_DEBUG_LOGGING=)'
+  ```
+
+- *The database sources from each service named.* The answer must say
+  `database sources match the rendered rules`; what another answer means is
+  under [Database connection sources](#database-connection-sources-2111). The
+  second command is for a one-shot service, such as `migration`, which does
+  not keep running; any other has to run first.
+
+  ```sh
+  docker compose -f COMPOSE_FILE -p PROJECT exec -T SERVICE \
+    pk-stewardship database-sources --config ROOT/config/services/SERVICE.yaml
+  docker compose -f COMPOSE_FILE -p PROJECT run --rm -T SERVICE \
+    database-sources --config ROOT/config/services/SERVICE.yaml
+  ```
+
+If all of it is as it should be, the upgrade is good. Otherwise repeat the
+run with the same digest. Repeat it too when it said `now lists no online
+services, or Compose could not read it`: `web` serves, but the background
+services were not started. `names no service to ask` is a fault of the
+release's Compose file: report it; a repeat does not help.
+
+The service images, each source check and the public origin are asked only
+once. A line `could not compare the image ...` or `the source check did not
+finish ...` then means the same: look by hand, or repeat the run.
+
 ### Service images (#3126)
 
 A release pins the images of `postgres`, `valkey` and `caddy`. The
@@ -1338,7 +1400,7 @@ image an earlier release already pinned.
 **What you see.** Every run ends with one line that names what really runs:
 
 ```text
-    service images: postgres postgres:18.7-trixie (768da55bc594), valkey valkey/valkey:9.2.2 (1789cb9924bd), caddy caddy:2.11.9-alpine (003a97808e78)
+    service images: postgres postgres:18.7-trixie (5bf055c7e002), valkey valkey/valkey:9.2.2 (1789cb9924bd), caddy caddy:2.11.9-alpine (003a97808e78)
 ```
 
 A run that moves nothing prints nothing else about images. One that moves
@@ -1349,7 +1411,7 @@ only Valkey also shows, in steps 1 and 3:
     valkey runs valkey/valkey:9.2.1@sha256:..., not the release's valkey/valkey:9.2.2@sha256:...
 ==> HH:MM:SS (+Ns) 3. Recreating valkey on its new image (postgres keeps running)
     valkey runs valkey/valkey:9.2.1@sha256:..., not the release's valkey/valkey:9.2.2@sha256:...
-    valkey restarted: expect one "Login rate limiter state was lost" alert (limiter_state_lost), which clears by itself about five minutes after web starts
+    valkey restarted: expect one "Sign-in rate limiter state was lost" alert (limiter_state_lost), which clears by itself about five minutes after web starts
 ```
 
 The fetch happens while the site is up. The recreate adds about ten seconds to
@@ -1362,7 +1424,7 @@ wrong. When PostgreSQL's image moves, step 3 says
 two, and at most five more while cron's one-off containers run.
 
 **The alert.** Recreating Valkey, alone or in a full stop, opens the alert
-"Login rate limiter state was lost" (`limiter_state_lost`): the sign-in limiter
+"Sign-in rate limiter state was lost" (`limiter_state_lost`): the sign-in limiter
 sees a new Valkey. It needs no
 action and clears by itself after five healthy minutes. Look into it only if
 it stays open longer.
@@ -1579,19 +1641,27 @@ backup, the off-site copy or a start or stop (a one-minute question to
 Docker or PostgreSQL, the source rules' check or a step of the database
 layout's full stop, at most 10 minutes, ends first), with an
 `INTERRUPTED:` line in the log, and it ends with 128 plus the signal's
-number. The host half refuses to start (exit 2) when one
-of HUP, INT, TERM or CHLD was ignored when it started (under `nohup`, for
-example), since an interrupt could then not stop it cleanly. A dropped ssh
-session delivers no signal: the running command finishes or reaches its
-limit, and the run ends at its next output, writing the rest of its log
-straight to the file. Before repeating a run that ended any
-other way, check that no one-off container is left (`docker ps`). A step-4
-command that fails has all of its output printed and logged after a
-`FAILED:` line, not only its last line, less what may carry database
-values: a PostgreSQL `DETAIL` line is withheld, and a Python traceback is
-reduced to its exception's class. The operator commands themselves print
-only the exception's class and SQLSTATE (or a configuration refusal's own
-sentence), never its message.
+number. A run that fails or is interrupted before the retarget first starts
+again what it had stopped, which may take up to 50 minutes; a further signal
+does not end that. Its last line then says what started again or, if some
+did not, what is still stopped and the command that starts it. Never use
+`kill -9`: it ends the run at once, with the services still stopped and no
+last line. The host half refuses to start (exit 2) when one of HUP, INT,
+TERM or CHLD was ignored when it started (under `nohup`, for example), since
+an interrupt could then not stop it cleanly. A dropped ssh session, or a
+Ctrl-C where the script was started from, ends only the view and delivers no
+signal: the running command finishes or reaches its limit, the run ends at
+its next output and starts services again as above, and its last lines are
+in the log on the host. Nothing refuses a second run beside it. So before
+you repeat a run that did not end in front of you, look on the host: at the
+last lines of the newest `/var/log/stewardship-upgrade-*.log`, that it no
+longer runs (`ps -eo pid,etime,args | grep '[s]ha256:'` shows nothing), and
+that no one-off container is left (`docker ps`). A step-4 command that fails
+has all of its output printed and logged after a `FAILED:` line, not only
+its last line, less what may carry database values: a PostgreSQL `DETAIL`
+line is withheld, and a Python traceback is reduced to its exception's
+class. The operator commands themselves print only the exception's class and
+SQLSTATE (or a configuration refusal's own sentence), never its message.
 
 If the conversion refuses (a list that differs from the preview's, or SQL's
 last-Administrator guard), the configuration keeps its sign-in rules, the
@@ -2404,7 +2474,107 @@ section's database restore plus a retarget to the expand release (backup
 runbook,
 [Rolling back the contract release](stewardship-backup-runbook.md#rolling-back-the-contract-release)).
 
+### On a server with the updater
+
+No server has the updater yet. Look with
+`sudo ls /var/lib/parishkit-stewardship`: if that directory is missing, or
+holds none of `state.json`, `changing` and `handoff`, skip this section. The
+scripts do nothing differently there. An upgrade makes the directory with one
+empty directory in it, `status`, where an updater would report to Admin Home;
+without one, Home says that automatic updates are not set up.
+
+On a server that has one of those files, use the scripts, never the manual
+steps above, which take no lock
+([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). Steps
+marked *later release* cannot be done yet: this release's updater has no
+timer and refuses every update, so it installs nothing by itself.
+
+1. **Keep the updater from starting by itself.** *(Later release: the one
+   that brings its timer gives the command here.)* Otherwise it could update
+   the site between the steps below, or after a tool that failed part-way.
+2. **Run the [scripted rollback](#scripted-rollback) or
+   [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
+   If it refuses, see below. If it fails later, do what its last lines say.
+   If it was killed outright, the Docker call it was waiting for goes on, up
+   to its time limit, and keeps the locks: until it has ended, a repeat and
+   an update refuse. Let it finish; do not kill it too. Then repeat, once
+   `docker ps` shows no one-off container of it, since one can outlast that
+   limit
+   ([A one-off container that does not end](#a-one-off-container-that-does-not-end)).
+3. **After a restore,** settle and release the Restore review (backup
+   runbook, step 8).
+4. **After a rollback,** wait for a release with the fix: once step 5 is
+   done, the updater would install the release you left again.
+5. **Record the release that runs:**
+   `sudo parishkit-stewardship-update --record-running`. *(Later release: if
+   `sudo parishkit-stewardship-update --help` does not list the option, stop
+   here and leave the updater as it is.)* After a rollback, go straight on to
+   the release with the fix:
+   `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
+6. **Let the updater start by itself again.** *(Later release, as step 1.)*
+
+When a tool refuses because of the updater, it has changed nothing:
+
+- **"gave up" on a lock:** an update, or another of these tools, is running,
+  or the last call of one that was killed. See it with `sudo fuser -v` and
+  the lock the message names (a killed tool's call shows as `timeout`,
+  sometimes with the tool itself beside it), let it finish, and repeat.
+  Never delete a lock file.
+- **"is not marked failed":** an update was cut short. Run
+  `sudo parishkit-stewardship-update --now`. It undoes the change or marks it
+  failed, and may then go on and install the update. Then repeat. *(Later
+  release: if it only refuses, as this release's does, it cannot settle the
+  change; go on with the next point.)*
+- **"missing, damaged or not root's alone":** the updater's files cannot say
+  whether an update is unfinished. Set them aside:
+  1. See that no update runs: `sudo fuser -v /run/parishkit-server.lock`
+     names no process.
+  2. Note which release the last update was going to, and how far it got:
+     `sudo tail -n 40 /var/log/parishkit/stewardship-update.log`.
+  3. `sudo mkdir -m 700 /root/updater-state`
+  4. `sudo mv /var/lib/parishkit-stewardship/state.json /root/updater-state/`,
+     and the same for `changing` and `handoff`, each if it is there. Keep
+     them: they hold the install ID and which release failed.
+  5. Repeat the tool. It now takes the server for one without the updater:
+     it takes none of its locks, and its last lines do not name step 5.
+  6. Step 5 then needs the runtime root (`/opt/parishkit`, unless yours
+     differs) and the deployment YAML's path as well:
+     `sudo parishkit-stewardship-update --record-running --root ROOT --yaml YAML`.
+- **The [scripted upgrade](#scripted-upgrade) refuses,** since the updater
+  upgrades the server: `sudo parishkit-stewardship-update --now`. Only if the
+  updater cannot, set `STEWARDSHIP_BESIDE_UPDATER=1` for that one command,
+  and follow steps 1, 2, 5 and 6 for the upgrade too.
+
+The image clean-up (`tools/stewardship-prune-images.sh`) and the
+[development deploy](#pre-launch-fast-deploys) take the same locks and refuse
+for the same reasons, with nothing removed, built or stopped.
+
+- **The clean-up** must run as root there. If it refuses, leave it until the
+  update has ended or is settled; never set the updater's files aside for it.
+  Its `--dry-run` takes no lock.
+- **If one was killed outright,** the call it was waiting for goes on and
+  keeps the locks, as with the tools above. A deploy's call has no time
+  limit, so one that hangs keeps them until you end it:
+  1. `sudo fuser -v` and the lock shows the deploy as `bash`, with its
+     process ID; with a `timeout` beside it, it is another tool, so let that
+     finish. `ps -o pid,etime,args --ppid ID` shows the `docker` command it
+     waits for, and since when. Try each `bash` if there are several.
+  2. A `run` has a container of its own, perhaps at work on the database, and
+     ends with it: see
+     [its section](#a-one-off-container-that-does-not-end).
+  3. Any other, such as a `build`, `pull`, `push` or `up`, is safe to end,
+     since the next deploy does it again: `sudo kill` with the ID of that
+     `docker` command. The locks then go. Never end the `bash`: the locks
+     would go, and the command go on.
+- **After a development deploy of a checkout,** what runs is no release, so
+  the updater refuses every update. What it should record then, and whether
+  the deploy should refuse a server with the updater, is not decided yet.
+  After one of a released image, go on with step 5 above.
+
 ### Scripted rollback
+
+On a server with the updater, start with
+[its steps](#on-a-server-with-the-updater).
 
 `tools/stewardship-upgrade.sh --rollback` performs the application-only
 rollback above, with the same settings, safety structure, logging and checks

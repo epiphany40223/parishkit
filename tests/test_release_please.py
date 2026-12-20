@@ -214,6 +214,96 @@ def test_no_other_release_starts_on_a_statements_tag():
     assert tool.tag_prefixes("statements") == (tags.STATEMENTS_TAG_PREFIX,)
 
 
+# The one way to write a ``uses:`` line: another repository's action by commit,
+# with the release that commit is; or an action or workflow under this
+# repository's .github, where the test below reads it too.
+PINNED_USE = re.compile(
+    r"\s*(?:- )?uses: (?:\./\.github/(?!\S*\.\.)\S+"
+    r"|[\w.-]+/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+)"
+)
+
+
+def unpinned_uses(folder):
+    """The lines with a ``uses`` not written that way, by file, in the
+    workflows and composite actions under a folder. The YAML scanner finds
+    them, so a comment or a script's text is none, and an unusual layout is
+    refused, not missed."""
+    unpinned = {}
+    for path in sorted(folder.rglob("*.y*ml")):
+        text = path.read_text()
+        lines = text.splitlines()
+        uses = [
+            lines[token.start_mark.line].strip()
+            for token in yaml.scan(text)
+            if getattr(token, "value", None) == "uses"
+        ]
+        bad = [line for line in uses if not PINNED_USE.fullmatch(line)]
+        if bad:
+            unpinned[str(path.relative_to(folder))] = bad
+    return unpinned
+
+
+SHA = "0123456789abcdef0123456789abcdef01234567"
+PIN = f"uses: actions/cache@{SHA} # v6.1.0"
+
+
+@pytest.mark.parametrize(
+    ("line", "pinned"),
+    [
+        (PIN, True),
+        (f"uses: actions/cache/restore@{SHA} # v6.1.0", True),
+        ("uses: ./.github/actions/setup", True),
+        ("uses: ./.github/workflows/shared.yml", True),
+        ("# uses: actions/cache@v6", True),
+        ("uses: actions/cache@v6", False),
+        ("uses: actions/cache@v6.1.0 # v6.1.0", False),
+        ("uses: actions/cache@main", False),
+        (f"uses: actions/cache@{SHA[:12]} # v6.1.0", False),
+        (f"uses: actions/cache@{SHA}", False),
+        (f"uses: actions/cache@{SHA} # v6", False),
+        (f"uses: actions/cache@{SHA} # the newest", False),
+        # Quotes are refused even around a pin: one way to write it.
+        ('uses: "actions/cache@v6"', False),
+        (f'uses: "actions/cache@{SHA}" # v6.1.0', False),
+        ('"uses": actions/cache@v6', False),
+        ("uses: docker://alpine:3 # v3.0.0", False),
+        ("uses: someone/else/.github/workflows/shared.yml@main", False),
+        # This repository's, but where nothing reads the action's own uses.
+        ("uses: ./tools/act", False),
+        ("uses: ./.github/../tools/act", False),
+        # Layouts a search for "uses:" would miss.
+        ("? uses\n        : actions/cache@v6", False),
+        ('"\\x75ses": actions/cache@v6', False),
+    ],
+)
+def test_unpinned_uses(tmp_path, line, pinned):
+    """In a step, in a workflow with either ending."""
+    for name in ("a.yml", "b.yaml"):
+        (tmp_path / name).write_text(
+            f"jobs:\n  a:\n    steps:\n      - name: A\n        {line}\n"
+        )
+    bad = [line.splitlines()[0]]
+    assert unpinned_uses(tmp_path) == ({} if pinned else {"a.yml": bad, "b.yaml": bad})
+
+
+def test_unpinned_uses_tells_composite_actions_apart(tmp_path):
+    """Each one's file is called action.yml."""
+    for name, line in (("a", "uses: actions/cache@v6"), ("b", PIN)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "action.yml").write_text(f"runs:\n  steps:\n    - {line}\n")
+    assert unpinned_uses(tmp_path) == {"a/action.yml": ["- uses: actions/cache@v6"]}
+
+
+def test_every_action_is_pinned_by_commit():
+    """Every workflow and composite action, the other products' too (#3438):
+    a tag can be moved to other code, and a floating major hides which
+    release ran. In this file because its tests run whichever workflow a
+    pull request changes, statements.yml alone included."""
+    assert not unpinned_uses(ROOT / ".github"), (
+        "write each as: uses: OWNER/NAME@<40-character commit> # vX.Y.Z"
+    )
+
+
 def test_a_release_pull_request_changes_only_what_evidence_ignores():
     """Each product's pull request changes its version file, its changelog
     under docs/ and the manifest; release_evidence.py ignores exactly the
@@ -1083,8 +1173,10 @@ gh() {
 # Stewardship's release record (#3216), as the publish job downloads it.
 RECORD = (
     "release.json",
+    "schema-fingerprint.json",
     "SHA256SUMS",
     "release.json.sigstore.json",
+    "schema-fingerprint.json.sigstore.json",
     "SHA256SUMS.sigstore.json",
 )
 
@@ -1232,9 +1324,9 @@ def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
     uploaded again; anything else leaves the draft unpublished (HT-R-007)."""
     earlier = tmp_path / "earlier-assets"
     earlier.mkdir()
-    for asset in RECORD[:2]:
+    for asset in RECORD[:3]:
         (earlier / asset).write_text(record_file(asset))
-    on_draft = "\n".join(RECORD[:2])
+    on_draft = "\n".join(RECORD[:3])
     result, calls = publish(
         tmp_path / "same", "stewardship", ASSETS=on_draft, EARLIER=str(earlier)
     )
@@ -1249,7 +1341,7 @@ def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
         call for call in calls if call.startswith(("release upload", "release edit"))
     ]
     assert writes == [
-        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[2:]),
+        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[3:]),
         f"release edit {tag} --title {tag} --notes-file notes.md "
         "--draft=false --latest",
     ]

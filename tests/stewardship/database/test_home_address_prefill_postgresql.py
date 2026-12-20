@@ -311,9 +311,10 @@ def test_a_family_without_an_address_types_one(live_response_service, record):
 # --- Refreshes ---------------------------------------------------------------
 
 
-def test_an_address_changed_while_the_form_is_open_is_reviewed(live_response_service):
-    """A refresh that changes the address returns the fresh form, as for any
-    other field; one that only respells it does not."""
+def test_an_address_changed_while_the_form_is_open_is_accepted(live_response_service):
+    """A refresh that changes the address while the form is open: the Submit
+    is put onto the current form and accepted (#3371), as for any other
+    field, and the Family's own change is judged against the new address."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)
@@ -330,13 +331,10 @@ def test_an_address_changed_while_the_form_is_open_is_reviewed(live_response_ser
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-        assert stale.status_code == 409
-        assert stale.json()["error"] == "review_required"
-        fresh = stale.json()["form"]
-        assert home(fresh)["value"]["line1"] == "4 Oak Avenue"
-        send(harness, fresh, answers)
+        assert stale.status_code == 200, stale.content
     change = ProposedChange.objects.get()
     assert change.baseline_value["line1"] == "4 Oak Avenue"
+    assert change.submitted_value["line1"] == "9 Elm Street"
 
 
 def test_a_refresh_reconciles_an_open_address_change(live_response_service):
@@ -639,8 +637,7 @@ def test_a_form_open_across_the_upgrade_is_reloaded_and_submits(
     live_response_service, before_the_change
 ):
     """Its Submit is refused with ``reload_required``, never an error page;
-    the fresh form takes the same edits (the page keeps them, as
-    ``test_family_response.py`` shows)."""
+    the fresh form takes the same edits, made again (#3371)."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)

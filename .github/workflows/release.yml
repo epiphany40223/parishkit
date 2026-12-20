@@ -39,7 +39,7 @@ jobs:
       previous: ${{ steps.previous.outputs.previous }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -170,13 +170,13 @@ jobs:
       notes-sha256: ${{ steps.notes.outputs.sha256 }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -189,9 +189,12 @@ jobs:
       - name: Require a successful full CI run of the release tree
         id: evidence
         # A full run takes 45 to 75 minutes once it has runners. 160 polls a
-        # minute apart, each with its own bounded gh and git calls (about 170
-        # to 200 minutes at worst), allow as long again for a busy queue, and
-        # a stuck wait ends as this named step rather than at the job's limit.
+        # minute apart, each a few seconds of gh and git calls (about 170
+        # minutes, or 200 on a slow GitHub), allow as long again for a busy
+        # queue, and a stuck wait ends as this named step rather than at the
+        # job's limit. A poll whose fetches hang takes longer (BATCH_SECONDS
+        # in release_evidence.py states its worst case), so the loop also
+        # ends by itself after 200 minutes, to print its advice.
         timeout-minutes: 210
         env:
           GH_TOKEN: ${{ github.token }}
@@ -253,6 +256,7 @@ jobs:
               *)
                 echo "Full CI run ${run} on ${head}: ${status}; waiting." ;;
             esac
+            test "${SECONDS}" -lt 12000 || break
             sleep 60
           done
           echo "::error::Timed out waiting for full CI evidence for ${RELEASE_COMMIT}. The full CI run may still be going: when it has passed, re-run this release's failed jobs (gh run rerun ${GITHUB_RUN_ID} --failed). The version is not spent."
@@ -402,7 +406,7 @@ jobs:
           echo "sha256=$(sha256sum release-notes.md | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       - name: Upload release notes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-notes
           path: release-notes.md
@@ -412,13 +416,15 @@ jobs:
   # by digest, and this is the only job that publishes that image. It runs
   # after the tagged commit passed the full validation above, with the
   # package scope alone, so no image leaves the workflow unvalidated. After
-  # the push it runs the pushed digest (#392 L4) and asks it which service
-  # images it pins. describe-image then makes its SBOM and sign-release signs
-  # it, attests its build provenance (#392 M2) and SBOM in the registry,
-  # writes the release record and attests it, and verifies all of it as a
-  # host will, before the digest becomes release evidence (host-tooling
-  # spec, HT-R-007, #3216). Every action in these three jobs is pinned by
-  # commit.
+  # the push it runs the pushed digest (#392 L4), compares its host files with
+  # the checkout's (#3473) and asks it which service images it pins.
+  # describe-image then makes its SBOM and, at the same time,
+  # schema-fingerprint makes its schema's fingerprint and proves its upgrade
+  # (#3496). sign-release signs the image, attests its build provenance
+  # (#392 M2) and SBOM in the registry, writes the release record and attests
+  # it, and verifies all of it as a host will, before the digest becomes
+  # release evidence (host-tooling spec, HT-R-007, #3216). Every action in
+  # these four jobs is pinned by commit.
   publish-image:
     needs: validate
     runs-on: ubuntu-latest
@@ -530,6 +536,17 @@ jobs:
             *) echo "::error::The image's pg_dump is not PostgreSQL 18: ${client}"; exit 1 ;;
           esac
 
+      # The host files a host will run as root (#3473), compared with the
+      # tagged checkout's by the runner's own tools: the build above is not
+      # the one CI checked, and nothing in the image may vouch for itself.
+      # Here, so that a difference ends the job before its outputs exist and
+      # anything is signed. The smoke test has just pulled this digest.
+      - name: Compare the image's host files with the checkout's
+        timeout-minutes: 5
+        env:
+          REFERENCE: ${{ steps.push.outputs.reference }}
+        run: python3 tools/ci/release_host_files.py "${REFERENCE}"
+
       # The PostgreSQL, Valkey and Caddy images this release pins (#3126),
       # for its record, asked of the pushed digest the way the upgrade's host
       # half asks it (tools/stewardship-upgrade-host.sh), and run as above.
@@ -587,13 +604,77 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The schema that this release leaves behind, and the proof that an upgrade
+  # reaches it (host-tooling spec, HT-R-045, #3496). The pushed digest makes
+  # the fingerprint of a fresh install; then the previous release is
+  # installed by its own signed image, upgraded as a server upgrades it, and
+  # compared. tools/ci/release_fingerprint.py does all of it and says what a
+  # failure means; compose-core runs it on every pull request that runs the
+  # container tests, so a release isn't where a difference first shows. Beside
+  # describe-image, before anything is signed, and with no more than read
+  # access: the packages and the release's assets are public, and the
+  # databases' passwords are made in their throw-away volumes.
+  schema-fingerprint:
+    # check-tag names the release this one upgrades from, published and not
+    # withdrawn.
+    needs: [check-tag, publish-image]
+    runs-on: ubuntu-latest
+    # About 4 minutes, two of them migrations. The script stops a command that
+    # hangs at that command's own limit and names it: after 10 minutes for the
+    # migrations, after 15 for three tries of a pull. This limit has room for
+    # one such hang, so it isn't what ends the job.
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      # sign-release refuses a file that isn't these bytes, as describe-image's
+      # third-party code could replace any artifact.
+      sha256: ${{ steps.prove.outputs.sha256 }}
+    env:
+      # sign-release's own, for the previous release's tag; see there.
+      SIGNER: https://github.com/epiphany40223/parishkit/.github/workflows/release.yml
+      OIDC_ISSUER: https://token.actions.githubusercontent.com
+      COSIGN_VERSION: v3.1.6
+    steps:
+      - name: Check out the tagged commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Pull Docker Hub images through a mirror
+        run: tools/ci-docker-mirror.sh
+
+      - name: Install cosign
+        timeout-minutes: 5
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+
+      - name: Make the schema fingerprint and prove the upgrade
+        id: prove
+        env:
+          REFERENCE: ${{ needs.publish-image.outputs.reference }}
+          PREVIOUS: ${{ needs.check-tag.outputs.previous }}
+        run: |
+          python3 tools/ci/release_fingerprint.py --image "${REFERENCE}" \
+            --previous-tag "${PREVIOUS}" --out schema-fingerprint.json
+          echo "sha256=$(sha256sum schema-fingerprint.json | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the schema fingerprint
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: schema-fingerprint
+          path: schema-fingerprint.json
+          if-no-files-found: error
+          overwrite: true
+
   # The only job that signs: the OIDC token proves which workflow, ref and
   # commit made each signature and attestation. Nothing runs here but this
   # repository's code, GitHub's own actions and cosign (#3216 review: the
   # SBOM tool runs in describe-image).
   sign-release:
     # check-tag names the release this one upgrades from.
-    needs: [check-tag, publish-image, describe-image]
+    needs: [check-tag, publish-image, describe-image, schema-fingerprint]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -628,6 +709,24 @@ jobs:
         with:
           name: image-sbom
           path: ${{ runner.temp }}/sbom
+
+      - name: Download the schema fingerprint
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: schema-fingerprint
+          path: ${{ runner.temp }}/fingerprint
+
+      # Before anything is signed: another job's artifact could be replaced,
+      # a job's output can't.
+      - name: Check that the schema fingerprint is the one that was proved
+        env:
+          FINGERPRINT_SHA256: ${{ needs.schema-fingerprint.outputs.sha256 }}
+        run: |
+          found="$(sha256sum "${RUNNER_TEMP}/fingerprint/schema-fingerprint.json" | cut -d ' ' -f 1)"
+          if test "${found}" != "${FINGERPRINT_SHA256}"; then
+            echo "::error::The schema fingerprint (sha256 ${found}) is not the one the schema-fingerprint job made (${FINGERPRINT_SHA256}). Nothing was signed and ${GITHUB_REF_NAME} stays unpublished; re-run all of this run's jobs."
+            exit 1
+          fi
 
       # cosign and the attestations push to GHCR with this login.
       - name: Log in to GHCR
@@ -687,9 +786,10 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
-      # release.json and SHA256SUMS (host-tooling spec, "The release
-      # record"; tools/ci/release_record.py says what it holds), new files in
-      # a new directory, so nothing earlier is ever replaced.
+      # release.json, the schema fingerprint and SHA256SUMS (host-tooling
+      # spec, "Release assets"; tools/ci/release_record.py says what they
+      # hold), new files in a new directory, so nothing earlier is ever
+      # replaced.
       - name: Write the release record
         env:
           REFERENCE: ${{ needs.publish-image.outputs.reference }}
@@ -700,7 +800,8 @@ jobs:
           mkdir "${RUNNER_TEMP}/release-record"
           python3 tools/ci/release_record.py write --tag "${GITHUB_REF_NAME}" \
             --image "${REFERENCE}" --services "${RUNNER_TEMP}/service-images.json" \
-            --previous "${PREVIOUS}" --out "${RUNNER_TEMP}/release-record"
+            --previous "${PREVIOUS}" --out "${RUNNER_TEMP}/release-record" \
+            --fingerprint "${RUNNER_TEMP}/fingerprint/schema-fingerprint.json"
           cat "${RUNNER_TEMP}/release-record/release.json" "${RUNNER_TEMP}/release-record/SHA256SUMS"
 
       # Each with its own build provenance, kept as a Sigstore bundle that
@@ -712,6 +813,13 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/release-record/release.json
 
+      - name: Attest the schema fingerprint's build provenance
+        id: fingerprint-provenance
+        timeout-minutes: 10
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-record/schema-fingerprint.json
+
       - name: Attest the checksums' build provenance
         id: sums-provenance
         timeout-minutes: 10
@@ -722,14 +830,17 @@ jobs:
       - name: Keep each bundle beside what it attests
         env:
           RECORD_BUNDLE: ${{ steps.record-provenance.outputs.bundle-path }}
+          FINGERPRINT_BUNDLE: ${{ steps.fingerprint-provenance.outputs.bundle-path }}
           SUMS_BUNDLE: ${{ steps.sums-provenance.outputs.bundle-path }}
         run: |
           cp "${RECORD_BUNDLE}" "${RUNNER_TEMP}/release-record/release.json.sigstore.json"
+          cp "${FINGERPRINT_BUNDLE}" "${RUNNER_TEMP}/release-record/schema-fingerprint.json.sigstore.json"
           cp "${SUMS_BUNDLE}" "${RUNNER_TEMP}/release-record/SHA256SUMS.sigstore.json"
 
       # What a host does with these assets (host-tooling spec,
-      # "Verification", steps 3 and 4): the bundles of SHA256SUMS and
-      # release.json, the record against both, then the image it names, its
+      # "Verification", steps 3, 4 and 6): the bundles of SHA256SUMS,
+      # release.json and the schema fingerprint, the two files against the
+      # checksums and this release, then the image the record names, its
       # signature and both attestations from the registry, each for this
       # workflow at this exact tag. Then another release's identity, which
       # must be refused. A failure fails this job, so the publish job never
@@ -743,7 +854,7 @@ jobs:
           identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"
           wrong="${SIGNER}@refs/tags/stewardship-v0.0.0"
           provenance=https://slsa.dev/provenance/v1
-          for asset in SHA256SUMS release.json; do
+          for asset in SHA256SUMS release.json schema-fingerprint.json; do
             cosign verify-blob-attestation --bundle "${asset}.sigstore.json" \
               --type "${provenance}" --certificate-identity "${identity}" \
               --certificate-oidc-issuer "${OIDC_ISSUER}" "${asset}"
@@ -840,18 +951,20 @@ jobs:
           cat release-notes.md >> notes.md
           # shellcheck disable=SC2016 # Markdown backticks, not an expansion.
           printf '\nApplication image: `%s`\n' "${REFERENCE}" >> notes.md
-          # The record, its checksums and each one's provenance bundle
-          # (HT-R-007), never replaced (no --clobber): one this job's earlier
-          # attempt left on the draft must be the very same file. Only a
-          # finished upload counts; a broken one, or any failed transfer,
-          # gets the same way out as a different file.
+          # The record, the schema fingerprint, their checksums and each
+          # one's provenance bundle (HT-R-007), never replaced (no
+          # --clobber): one this job's earlier attempt left on the draft
+          # must be the very same file. Only a finished upload counts; a
+          # broken one, or any failed transfer, gets the same way out as a
+          # different file.
           stop() {
-            echo "::error::$1 The draft of ${GITHUB_REF_NAME} stays unpublished. Delete the draft's release.json, SHA256SUMS and their .sigstore.json bundles, those it has (gh release delete-asset ${GITHUB_REF_NAME} NAME), then re-run this job."
+            echo "::error::$1 The draft of ${GITHUB_REF_NAME} stays unpublished. Delete the draft's release.json, schema-fingerprint.json, SHA256SUMS and their .sigstore.json bundles, those it has (gh release delete-asset ${GITHUB_REF_NAME} NAME), then re-run this job."
             exit 1
           }
           uploaded="$(gh release view "${GITHUB_REF_NAME}" --json assets \
             --jq '.assets[] | select(.state == "uploaded") | .name')"
-          for asset in release.json SHA256SUMS release.json.sigstore.json SHA256SUMS.sigstore.json; do
+          for asset in release.json schema-fingerprint.json SHA256SUMS \
+            release.json.sigstore.json schema-fingerprint.json.sigstore.json SHA256SUMS.sigstore.json; do
             if ! grep -qxF "${asset}" <<<"${uploaded}"; then
               gh release upload "${GITHUB_REF_NAME}" "release-record/${asset}" ||
                 stop "Uploading ${asset} failed."
@@ -874,7 +987,7 @@ jobs:
   # (a published release re-run, or an error after the publication), so it
   # asks, and without an answer it advises deleting nothing.
   recovery:
-    needs: [check-tag, validate, publish-image, describe-image, sign-release, publish]
+    needs: [check-tag, validate, publish-image, describe-image, schema-fingerprint, sign-release, publish]
     if: ${{ failure() || cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -884,7 +997,7 @@ jobs:
       - name: Check out repository
         # Only for the script below; without it the release counts as unknown.
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 

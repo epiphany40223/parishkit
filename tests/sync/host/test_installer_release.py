@@ -14,12 +14,13 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.fakecurl import Download, scripted
+from hosttools.test_supervise import Fake
 
+from parishkit.hosttools.supervise import Interrupted, Supervisor
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths, release, state
-from parishkit.sync.host.supervise import Interrupted, Supervisor
 
-from .fakecurl import Download, scripted
 from .fakepodman import Outcome
 from .test_command import FIELDS, IMAGE
 from .test_installer import CADDY, RELEASE, REPO, installer_run, log_of, published
@@ -32,7 +33,6 @@ from .test_installer_state import (
     host_with,
 )
 from .test_installer_state import release as installed
-from .test_supervise import Fake
 
 WORK = paths.WORK_DIR
 OTHER = f"{release.SYNC_REPOSITORY}@sha256:" + "e" * 64
@@ -159,7 +159,7 @@ def test_the_image_is_compared_by_release_never_replaced(
 
 def test_an_interrupt_during_curl_ends_the_run_and_cleanup_removes_its_work():
     host = host_with()
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
 
     def interrupted(argv, call):
         supervisor.interrupts.handle(signal.SIGTERM)

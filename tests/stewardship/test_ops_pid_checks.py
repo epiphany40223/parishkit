@@ -83,7 +83,19 @@ SH = [
 ]
 BASH = shutil.which("bash")
 # All the functions need, and what would signal or start a program instead.
-TOOLS = ["basename", "cat", "cp", "date", "dirname", "grep", "mkdir", "rm", "sed", "tr"]
+TOOLS = [
+    "basename",
+    "cat",
+    "cp",
+    "date",
+    "dirname",
+    "grep",
+    "mkdir",
+    "rm",
+    "sed",
+    "tr",
+    "wc",
+]
 NEVER = [
     # What signals, or starts a program that would:
     *("kill", "pkill", "killall", "skill", "xargs", "timeout", "nohup", "setsid"),
@@ -304,9 +316,16 @@ HOST_KILLS = {
 }
 # $! variables: tee_pid only gets `kill -0`; job is what stop_job signals.
 HOST_DIRECT = {"stewardship-upgrade-host.sh": ["tee_pid", "job"]}
+# A line printed for a person who meets a lock of the updater's that is held
+# (#3550): the script itself never runs fuser.
+FUSER_HINT = 'echo "Find it with: sudo fuser -v $path" >&2'
 # The one `jobs -…` line: job_running's list, only compared with a $!.
 HOST_JOB_LISTS = {
-    "stewardship-upgrade-host.sh": ["case $NEWLINE$(jobs -rp)$NEWLINE in"]
+    "stewardship-upgrade-host.sh": [
+        "case $NEWLINE$(jobs -rp)$NEWLINE in",
+        FUSER_HINT,
+    ],
+    "stewardship-prune-images.sh": [FUSER_HINT],
 }
 OTHER_WAYS = re.compile(
     r"\b(pkill|killall|pidof|fuser|xargs|eval)\b|(?<![\w,])jobs\s+-"
@@ -335,6 +354,7 @@ def check_kills(name, text, known=KILLS, pgrep=PGREPS, job_lists=None):
     others = [x for x in lines if OTHER_WAYS.search(x)]
     if job_lists is None:
         job_lists = {n: JOB_LISTS for n in JOBS} | {"lib.sh": LIB_JOB_LISTS}
+        job_lists["pk-restore"] = [*JOB_LISTS, FUSER_HINT]
     assert others == job_lists.get(name, []), name
 
 
@@ -2286,7 +2306,7 @@ kill() {
 wait() { printf 'wait %s\\n' "$*" >>"$CALLS"; }
 sleep() { printf 'sleep %s\\n' "$*" >>"$CALLS"; SECONDS=$((SECONDS + 1)); }
 OPS_TIMEOUT_STATUS=3 OPS_GRACE_SECONDS=5 OPS_NESTED_GRACE_SECONDS=15
-OPS_JOB="" OPS_WHAT="" OPS_CAPTURE=""
+OPS_JOB="" OPS_WHAT="" OPS_CAPTURE="" OPS_STOPPED="" OPS_LOOKUP=""
 """
 LIB_FUNCTIONS = (
     "is_pid",
@@ -2305,6 +2325,8 @@ LIB_FUNCTIONS = (
     "ops_start",
     "ops_limited",
     "ops_job",
+    "ops_lookup",
+    "ops_keep_stopped",
 )
 
 
@@ -2445,6 +2467,86 @@ def test_a_job_call_gets_the_longer_grace(tmp_path):
     assert "a test tool did not end within 15s of TERM; sent KILL" in (
         outcome.result.stderr
     )
+
+
+# Stand-ins for ops_lookup's file and for its job: a lookup that writes to
+# its standard error and names the calls in $STOPPED, one per word, as the
+# ones it stopped, then ends as $ENDS says.
+LOOKUP_STUBS = """
+mktemp() { : >"$CHILDREN/stopped"; echo "$CHILDREN/stopped"; }
+ops_job() {
+    echo "the lookup's own line" >&2
+    for call in $STOPPED; do
+        echo "git $call (limit 30 s, elapsed 30 s)" >>"$RELEASE_EVIDENCE_STOPPED"
+    done
+    $ENDS
+}
+"""
+
+
+def lookup(tmp_path, stopped, ends, stubs="", **env):
+    """ops_lookup's run under LOOKUP_STUBS: (exit status, stderr's lines
+    after the lookup's own, the log's lines)."""
+    body = LOOKUP_STUBS + stubs + 'ops_lookup "the lookup" a-call\n'
+    outcome = library_jobs(tmp_path, body, STOPPED=stopped, ENDS=ends, **env)
+    own, *said = outcome.result.stderr.splitlines()
+    assert own == "the lookup's own line"
+    assert not (tmp_path / "children" / "stopped").exists()
+    log = tmp_path / "log" / "ops.log"
+    kept = log.read_text().splitlines() if log.exists() else []
+    return outcome.result.returncode, said, kept
+
+
+@pytest.mark.parametrize(
+    ("status", "last"),
+    [
+        (0, "which went on"),
+        (1, "which went on"),
+        (3, "which gave up"),
+        (137, "which was itself stopped (status 137)"),
+    ],
+)
+def test_each_call_a_lookup_stopped_is_recorded(tmp_path, status, last):
+    """One line per stopped call, on stderr and in the log, with whether the
+    lookup went on; its exit status is unchanged, also under set -e
+    (PS-R-014, #3478)."""
+    code, said, kept = lookup(tmp_path, "one two", f"return {status}")
+    assert code == status
+    assert said == kept
+    for record, name, outcome in zip(
+        kept, ("one", "two"), ("which went on", last), strict=True
+    ):
+        text = f"timed out in the lookup, {outcome}: git {name} (limit 30 s, elapsed "
+        assert re.fullmatch(STAMP + re.escape(f"{text}30 s)"), record)
+
+
+@pytest.mark.parametrize("status", [0, 1, 3])
+def test_a_lookup_that_stopped_nothing_records_nothing(tmp_path, status):
+    """Its status is its own, and nothing is added to its output."""
+    assert lookup(tmp_path, "", f"return {status}") == (status, [], [])
+
+
+@pytest.mark.parametrize("status", [0, 3])
+def test_a_lookup_record_that_cannot_be_kept_changes_nothing(tmp_path, status):
+    """An unwritable log leaves the line on stderr; without a file to name
+    the calls in, the lookup's own output has them (PS-R-014)."""
+    ends = f"return {status}"
+    log = str(tmp_path)
+    code, said, _ = lookup(tmp_path, "one", ends, STEWARDSHIP_OPS_LOG=log)
+    assert (code, len(said)) == (status, 1)
+    stubs = "mktemp() { return 1; }\n"
+    assert lookup(tmp_path, "", ends, stubs) == (status, [], [])
+
+
+def test_a_signal_during_a_lookup_still_records_what_it_stopped(tmp_path):
+    """The trap ends the script from inside the wait (PS-R-016); the calls
+    stopped before that are recorded first."""
+    code, said, kept = lookup(tmp_path, "one", "ops_interrupted TERM 15")
+    assert code == 143
+    assert said[0].endswith("SIGTERM received")
+    (record,) = kept
+    assert said[1:] == kept
+    assert "the lookup, which was itself stopped (status 143): git one (" in record
 
 
 def test_a_signal_stops_the_job_and_exits_128_plus_its_number(tmp_path):

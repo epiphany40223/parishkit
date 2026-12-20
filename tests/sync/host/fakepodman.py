@@ -1,4 +1,4 @@
-"""The fake Podman: what ``FakeHost.run`` answers a Podman call with.
+"""The fake Podman: what ``SyncHost.run`` answers a Podman call with.
 
 The host-tooling spec's Testing (The host boundary): a fake program is a
 Python object with state, answering as the real program does, its
@@ -34,7 +34,23 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from parishkit.sync.host.supervise import Ended, Result
+from hosttools.fakeprogram import Outcome as Ending
+from hosttools.fakeprogram import ended
+
+
+@dataclass
+class Outcome(Ending):
+    """How a Podman call ends: the shared fake programs' ``Outcome``, and
+    for ``run`` two parts of Podman's own. ``leaves`` keeps the container
+    after its client ends (the client was killed, and conmon keeps the
+    container running), and ``acts``, given the container's options and
+    command, does what the container does to the host before it ends
+    (writes a backup into a mounted directory), through the fake host's
+    harness, as another program would."""
+
+    leaves: bool = False
+    acts: Callable[[dict, tuple], None] | None = None
+
 
 # Podman's statuses: a container that is not there (container exists,
 # rm), and Podman's own failure.
@@ -56,27 +72,6 @@ class Container:
 
     image: str
     running: bool = True
-
-
-@dataclass
-class Outcome:
-    """How a call ends: its status and output, or ``timed_out`` (stopped
-    at its limit) or ``overflowed`` (stopped for writing more than
-    ``supervise.OUTPUT_LIMIT``), or ``raises`` (what its call raises instead of ending:
-    an interrupt, a call that could not be watched). For ``run``,
-    ``leaves`` keeps the container after its client ends (the client was
-    killed, and conmon keeps the container running), and ``acts``, given
-    the container's options and command, does what the container does to
-    the host before it ends (writes a backup into a mounted directory),
-    through the fake host's harness, as another program would."""
-
-    status: int = 0
-    output: bytes = b""
-    timed_out: bool = False
-    overflowed: bool = False
-    raises: BaseException | None = None
-    leaves: bool = False
-    acts: Callable[[dict, tuple], None] | None = None
 
 
 @dataclass
@@ -178,13 +173,3 @@ class FakePodman:
             else:
                 self.containers[name].running = False
         return ended(outcome, call)
-
-
-def ended(outcome, call):
-    """The ``Result`` of a call that ends as ``outcome`` says, or what it
-    raises. A terminal call's output went to the terminal: it has none."""
-    if outcome.raises is not None:
-        raise outcome.raises
-    status = outcome.status
-    end = Ended(status, 0.0, timed_out=outcome.timed_out, overflowed=outcome.overflowed)
-    return Result(end, None if call.terminal else outcome.output)

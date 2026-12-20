@@ -53,6 +53,11 @@
 .home-catalog .panel-body > * + * { margin-top: var(--s3); }
 .home-catalog ul { margin-bottom: 0; }
 
+/* The installed version and updates (#3553): one quiet row of facts at
+   Home's end, each with its words on one line, wrapping on a phone. */
+.home-updates { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+.home-updates :is(dt, dd) { display: inline; margin: 0; font-weight: 400; }
+
 /* Getting started (compact since #3028): one heading row, so every Next
    steps card fits above a laptop's fold. The row holds the heading, Hide,
    the current part ("You are here" and its icon in the accent) with All
@@ -129,9 +134,11 @@
 .link-card-attention { border-inline-start-color: var(--warning-border); }
 .link-card-clear { border-inline-start-color: var(--accent); }
 /* A card with the other mode's count: its small second link at the end,
-   below the card's own on a narrow card, inside the card either way. */
+   below the card's own on a narrow card, inside the card either way: on a
+   line of its own it may shrink, so enlarged text wraps between its words
+   rather than run past the card's edge (#3568). */
 .link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
-.link-card > a.link-card-other { display: flex; align-items: center; flex: 0 0 auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
+.link-card > a.link-card-other { display: flex; align-items: center; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
 /* A label breaks only between words, never inside one (UI-R-021): a card
    too narrow for its name's longest word beside a four-digit count stacks
    its parts in reading order, the name at the top and its stages, count
@@ -145,6 +152,7 @@
   .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
   .link-card > a:first-child > * { grid-area: auto; }
   .link-card > a:first-child > .link-card-label { align-self: start; }
+  .link-card > a.link-card-other { padding-inline: var(--s2); }
 }
 
 /* ---- The Review work split (review-work-split.html, nested on Home) ----- */

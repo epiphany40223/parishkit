@@ -33,10 +33,11 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import build, locks, oneoff, paths, state  # noqa: E402
+from parishkit.hosttools import build, locks  # noqa: E402
+from parishkit.hosttools.host import Host  # noqa: E402
+from parishkit.hosttools.supervise import OUTPUT_LIMIT, Call  # noqa: E402
 from parishkit.sync.host import command as host_command  # noqa: E402
-from parishkit.sync.host.host import Host  # noqa: E402
-from parishkit.sync.host.supervise import OUTPUT_LIMIT, Call  # noqa: E402
+from parishkit.sync.host import oneoff, paths, state, tools  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 from .test_locks import conflicts, lockset  # noqa: E402
@@ -69,7 +70,7 @@ def lock_files():
     will do. The tier P job's container is its own, run as root."""
     assert os.geteuid() == 0, "tier P runs as root, as its CI job's container does"
     assert Path(paths.OUTPUT_DIR).is_dir()
-    return locks.Files()
+    return paths.LAYOUT.locks
 
 
 # The stand-in for Podman a held call runs: holder mode runs nothing but
@@ -114,7 +115,7 @@ def installed():
     directory.mkdir(mode=0o755, exist_ok=True)
     path = Path(str(paths.STATE))
     assert not path.exists(), "tier P's container must have no Sync installed"
-    state.write_state(Host().durable(), FIELDS)
+    state.write_state(Host(oneoff.check).durable(), FIELDS)
     try:
         yield path
     finally:
@@ -127,7 +128,7 @@ def installed():
 def zipapp(tmp_path):
     """The host command's zipapp, built as the image's build stage does."""
     path = tmp_path / "parishkit-sync"
-    tool = build.TOOLS["parishkit-sync"]
+    tool = tools.TOOLS["parishkit-sync"]
     path.write_bytes(build.zipapp(tool, "1.2.3", Path(SOURCE), build.ZIP_EPOCH))
     return path
 
@@ -253,7 +254,7 @@ def test_holder_mode_given_the_lock_files_but_not_their_locks_refuses(
 
 def test_the_host_reads_a_calls_output_back_from_its_unlinked_file(machine):
     supervisor, reports = machine
-    result = Host(supervisor).run(sh("echo out; echo error >&2; exit 3"))
+    result = Host(oneoff.check, supervisor).run(sh("echo out; echo error >&2; exit 3"))
     assert (result.ended.status, result.output, reports) == (3, b"out\nerror\n", [])
 
 
@@ -267,7 +268,7 @@ def test_a_call_that_writes_past_the_output_limit_is_stopped_and_its_output_cut(
     # writes past the limit within a poll stays small in the job's /run.
     supervisor, reports = machine
     writer = "while :; do head -c 65536 /dev/zero; sleep 0.01; done"
-    result = Host(supervisor).run(sh(writer, limit=TOOL_LIMIT))
+    result = Host(oneoff.check, supervisor).run(sh(writer, limit=TOOL_LIMIT))
     assert result.ended.overflowed and not result.ended.timed_out
     assert result.output[:OUTPUT_LIMIT] == bytes(OUTPUT_LIMIT)
     assert result.output[OUTPUT_LIMIT:].startswith(b"\n[")
@@ -286,6 +287,6 @@ def test_the_host_refuses_a_podman_call_without_its_flags_before_it_starts(
     supervisor, _ = machine
     unsafe = Call("podman run", (str(podman), "run", "--rm", "image"), 5, 1)
     with pytest.raises(oneoff.Unsafe):
-        Host(supervisor).run(unsafe)
+        Host(oneoff.check, supervisor).run(unsafe)
     assert supervisor.children == []
     assert not podman.exists()

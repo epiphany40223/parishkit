@@ -19,15 +19,17 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.fakecurl import Download, scripted
+from hosttools.fakefs import PowerCut
+from hosttools.test_supervise import Fake
 
-from parishkit.sync.host import download, durable, paths, preflight, release, state
+from parishkit.hosttools import cosign, download, durable
+from parishkit.hosttools.supervise import Interrupted, Supervisor
 from parishkit.sync.host import installer as tool
-from parishkit.sync.host.supervise import Interrupted, Supervisor
+from parishkit.sync.host import paths, preflight, release, state
 
-from .fakecurl import Download, scripted
-from .fakefs import PowerCut
-from .fakehost import FakeHost
 from .fakepodman import Outcome
+from .synchost import SyncHost
 from .test_installer import (
     COSIGN_URL,
     FAKE_COSIGN,
@@ -38,7 +40,6 @@ from .test_installer import (
     pinned,
 )
 from .test_installer_state import acquired, host_with
-from .test_supervise import Fake
 
 COSIGN, LIB = paths.COSIGN, paths.LIB_DIR
 # cosign's temporary file with a fake host's first token (a run of the
@@ -151,7 +152,7 @@ def replace_with(how):
         elif how == "another name":
             host._lookup(LIB).entries["other"] = node
         elif how == "too large":
-            node.size = release.COSIGN_LIMIT + 1
+            node.size = cosign.LIMIT + 1
         elif how == "another hash":
             node.content = node.synced = OLD
         else:
@@ -201,7 +202,7 @@ def test_a_cosign_that_is_not_kept_is_replaced_saying_why(how, why):
 def test_a_0700_cosign_at_its_bound_with_its_pins_hash_is_kept():
     host = host_with()
     host._lookup(COSIGN).mode = 0o700
-    host._lookup(COSIGN).size = release.COSIGN_LIMIT  # as lstat says
+    host._lookup(COSIGN).size = cosign.LIMIT  # as lstat says
     assert ended(host) == f"{tool.NOT_YET}\n" and cosign_calls(host) == []
 
 
@@ -262,7 +263,8 @@ def test_a_directory_put_there_by_the_open_refuses_before_any_download():
     # look at the tree would count.
     host.answers = ["yes"]
     status, out, _ = installer_run(host)
-    assert status == 1 and out.endswith(f"\n{release.IS_DIRECTORY} {tool.PORTAL}\n")
+    is_directory = release.PINNED.is_directory
+    assert status == 1 and out.endswith(f"\n{is_directory} {tool.PORTAL}\n")
     assert DOWNLOADING not in out and not host._handles
     assert cosign_calls(host) == [] and host.read(COSIGN / "theirs") == b"kept"
 
@@ -362,7 +364,7 @@ def test_an_interrupt_leaves_cosign_as_it_was_and_names_what_was_done(when):
         replace_with("another hash")(host)
     else:
         unplant(host, LIB)
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     interrupting(host, supervisor, when)
     out = ended(host, supervisor=supervisor, status=143)
     stopped = "Stopped by signal 15; cleaning up. "
@@ -472,7 +474,7 @@ def cosigned(host, stop=None):
 
 def bare():
     """A fake host with cosign's directory and its download, no cosign."""
-    host = FakeHost()
+    host = SyncHost()
     host.plant_dir(LIB)
     host.curl.defaults[COSIGN_URL] = scripted(body=FAKE_COSIGN)
     return host
@@ -549,7 +551,8 @@ def close_fails_after_flush(host):
             f"{TEMP} could not be closed or renamed to {COSIGN} ({INVALID})",
         ),
         (
-            lambda h, m: m.setattr(release, "COSIGN_LIMIT", len(FAKE_COSIGN) - 1),
+            # The bound is the shared module's (``cosign.LIMIT``).
+            lambda h, m: m.setattr(cosign, "LIMIT", len(FAKE_COSIGN) - 1),
             f"the cosign v3.1.6 downloaded is larger than {len(FAKE_COSIGN) - 1} "
             "bytes, which curl's limit should have stopped",
         ),
@@ -590,7 +593,7 @@ def test_a_cosign_that_grows_past_its_bound_as_it_is_hashed_refuses(monkeypatch)
     # never kept nor replaced (only root could be writing it).
     host = bare()
     host.plant(COSIGN, FAKE_COSIGN, mode=0o755)
-    monkeypatch.setattr(release, "COSIGN_LIMIT", 10)
+    monkeypatch.setattr(cosign, "LIMIT", 10)
     host._lookup(COSIGN).size = 10
     assert cosigned(host)[3] == (
         f"{COSIGN} is larger than 10 bytes, so it cannot be checked against "
@@ -713,9 +716,9 @@ def test_the_pin_is_the_workflows_release_for_every_supported_machine():
         "https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64"
     )
     # 900 s (N-2), its bound download's own, and a minute for each hash.
-    assert release.COSIGN_TOTAL == download.TOTAL_LIMIT == 900
-    assert release.COSIGN_LIMIT == download.COSIGN_LIMIT == 256 << 20
-    assert release.HASH_LIMIT == 60
+    assert cosign.TOTAL == download.TOTAL_LIMIT == 900
+    assert cosign.LIMIT == download.COSIGN_LIMIT == 256 << 20
+    assert cosign.HASH_LIMIT == 60
     assert durable.leftover_of(TEMP.name) == "cosign"
     assert PurePosixPath(COSIGN) == PurePosixPath(
         "/usr/local/lib/parishkit-sync/cosign"
@@ -747,7 +750,7 @@ def test_the_three_checks_are_the_workflows_own_commands_quiet_and_held():
     named = {
         "cosign": str(COSIGN),
         "${IDENTITY}": WHO,
-        "${OIDC_ISSUER}": release.OIDC_ISSUER,
+        "${OIDC_ISSUER}": cosign.OIDC_ISSUER,
         "${REFERENCE}": IMAGE,
     }
     calls = release.verify_calls(IMAGE, WHO, 7)
@@ -773,7 +776,7 @@ def test_the_three_checks_are_the_workflows_own_commands_quiet_and_held():
 def test_the_identity_is_the_workflows_run_of_the_releases_tag():
     workflow = (REPO / ".github/workflows/sync-release.yml").read_text()
     assert re.search(r"\n  SIGNER: (\S+)\n", workflow)[1] == release.SIGNER
-    assert re.search(r"\n  OIDC_ISSUER: (\S+)\n", workflow)[1] == release.OIDC_ISSUER
+    assert re.search(r"\n  OIDC_ISSUER: (\S+)\n", workflow)[1] == cosign.OIDC_ISSUER
     # The push's identity, in "Name the image and its signer".
     pushed = 'identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"'
     assert f"\n            {pushed}\n" in workflow
@@ -782,7 +785,7 @@ def test_the_identity_is_the_workflows_run_of_the_releases_tag():
         "sync-release.yml@refs/tags/sync-v1.2.3"
     )
     assert release.identity("10.0.7").endswith("@refs/tags/sync-v10.0.7")
-    assert release.OIDC_ISSUER == "https://token.actions.githubusercontent.com"
+    assert cosign.OIDC_ISSUER == "https://token.actions.githubusercontent.com"
 
 
 @pytest.mark.parametrize(

@@ -271,18 +271,21 @@ bar. A single error notice gives the reason, as far as the tab knows it:
   activity.";
 - the four-hour limit passed: "Your session reached its four-hour limit, so
   you were signed out.";
-- the server ended it first: "You are no longer signed in. You may have
-  signed out, or signed in again, in another tab or window. On a shared
-  computer, another household may still be signed in." (Signing in again,
-  even for another household, takes the place of the session open in that
-  browser, so the tab's own sign-out ends nothing.)
+- the server ended it first: "You are no longer signed in. A response may
+  have been submitted, or you may have signed out or signed in again, in
+  another tab or window. Sign in again to see what was saved and change it.
+  On a shared computer, another household may still be signed in." (Tabs of
+  one browser share one sign-in, so an accepted Submit in another tab ends
+  this one's too, as the [data spec](../data/spec.md#last-submit-wins) says.
+  Signing in again, even for another household, takes the place of the
+  session open in that browser, so the tab's own sign-out ends nothing.)
 
-The notice then says "Answers you had not submitted were not sent to the
-parish.", or, after an uncertain submission, "If you just submitted, sign in
-again to check your last submission time." A line says how ("To continue, use
-the personal link in your invitation email, or your Family code.") above a
-full-width **Sign in again** button to the sign-in page, the Family code
-page ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
+The notice then says "Your answers on this page were not saved.", or, after
+an uncertain submission, "If you just submitted, sign in again to check your
+last submission time." A line says how ("To continue, use the personal link in
+your invitation email, or your Family code.") above a full-width
+**Sign in again** button to the sign-in page, the Family code page
+([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
 
 In a session [Open form](../reports/spec.md#open-form) started, the reader is
 Staff, whose way back is the Admin portal, not a Family code
@@ -290,9 +293,10 @@ Staff, whose way back is the Admin portal, not a Family code
 is the same but for these words:
 
 - the server ended it first: "You are no longer signed in to this form. You
-  may have opened this or another Family's form, or signed out, in another
-  tab or window, or you may no longer have access to Open form." (Opening a
-  Family's form again takes the place of the one open in that browser.);
+  may have submitted it, opened this or another Family's form, or signed out,
+  in another tab or window, or you may no longer have access to Open form."
+  (Opening a Family's form again takes the place of the one open in that
+  browser.);
 - after an uncertain submission: "If you just submitted, choose Open form
   again to check the last submission time.";
 - how to go on: "To continue, choose Open form again in the Admin portal.",
@@ -353,10 +357,9 @@ inline errors and focus on the first unanswered question, scrolled into view
 above the sticky navigation. Each
 problem is reported once: a question with its own visible error line (the red
 outline and message under it) gets no second notice. Only a problem with no
-error line of its own, such as an unresolved changed-record choice, gets a note
-beside the navigation buttons ("Make a choice above first.", which fits a
-choice between two versions and a lone Discard button alike), which also
-describes the focused control for assistive technology.
+error line of its own, such as a page not yet gone through, gets a note
+beside the navigation buttons, which also describes the focused control for
+assistive technology.
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
@@ -554,19 +557,21 @@ its mark (Updated, awaiting parish review, added by the parish), and asks
 "Are these details right?". The answer is
 [required](#answering-each-card). **Change details** shows the fields below,
 after the card; **All correct** hides them and keeps every edit, which the
-card then lists. The card opens on Change details when the home address or
-the opt-out holds an earlier answer, awaits parish review, was added by the
-parish or must be completed, and when the server refused one of them. It
-opens quietly: an address part to complete shows its error by the usual
-rules, after Next or a refusal, and clears as it is filled. Under All
-correct, a field with an error is listed with it on the card, shown in the
-field yet or not, and Next opens Change details on that field; while Change
-details shows the fields, they say it and the card does not.
+card then lists. The card opens on the answer an earlier visit gave it, when
+that [carries over](#answering-each-card). Without one it asks, as a Member's
+does, also when the home address or the opt-out holds an earlier answer,
+awaits parish review or was added by the parish: the card lists that value
+with its mark. It always opens on Change details when the address must be
+completed or the server refused either one. It opens quietly: an address part
+to complete shows its error by the usual rules, after Next or a refusal, and
+clears as it is filled. Under All correct, a field with an error is listed
+with it on the card, shown in the field yet or not, and Next opens Change
+details on that field; while Change details shows the fields, they say it and
+the card does not.
 
-How the household's card was answered is not sent or stored, unlike a
-Member's: what the Family submits is the same either way. So a later visit
-asks it again, unless an earlier change opens it on Change details. Within a
-visit, All correct is cleared when a refresh changes a fact the card lists.
+How the household's card was answered is sent and stored like a Member's
+([#3376](https://github.com/epiphany40223/parishkit/issues/3376);
+Administrator, 2026-12-17), and changes nothing else that the Family submits.
 
 The registration date
 is ParishSoft's, read in each refresh
@@ -611,7 +616,7 @@ parish's software. The rules for what remains:
   its earlier mailing change, at the old address, for Staff to decide beside
   the new home address.
 - **A form open across the upgrade** is refused with `reload_required` as for
-  any other change of the form, and keeps its other edits; a mailing address
+  any other change of the form, and shows the current form; a mailing address
   typed in it is not an answer. Its tab still runs the script of the release
   before, which cannot draw a form without the field, so the form's data
   still carries it, blank, marked `retired` and headed "Mailing address (no
@@ -767,15 +772,13 @@ All correct says "Marked correct. Ministry participation is next, below."
 Change details says "Change details below. Ministry participation is
 next.", which mirrors it. These are always true, so the
 page never guesses whether the Ministry card was answered. A Member whose
-only Ministries are closed still has the card, and so these wordings; so
-does a Member a refresh took off the campaign's Ministry list, who has no
-card, while that Member's "no longer available" question stands in its
-place. A page without either says "Marked correct. Choose Next to
-continue." and "Change what is different below, then choose Next." The
-fix wording above outranks all four. The line is the card's one polite
+only Ministries are closed still has the card, and so these wordings. A
+page without the card says "Marked correct. Choose Next to continue." and
+"Change what is different below, then choose Next." The fix wording above
+outranks all four. The line is the card's one polite
 live region, so what is announced is what is shown, and it keeps room for
 the wordings that page can show, decided once by whether the Ministry card
-or question is there, so changing the answer moves nothing
+is there, so changing the answer moves nothing
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). One of the
 two answers is [required](#answering-each-card). Neither changes an answer:
 every field sends its value either way, so a Member answered All correct
@@ -789,18 +792,17 @@ it only when it is one of the usual facts; submitting it unchanged leaves it
 as shown, so nothing is lost
 ([What the reviewed form shows](../review-pipeline/spec.md#what-the-reviewed-form-shows)). The panels start shown, with
 Change details chosen, when one of their fields needs the Family: a
-competing-value choice, or a required value the parish record lacks.
+required value the parish record lacks.
 Whatever moves focus to a field inside the hidden panels (Next, Review, a
 refusal's link) chooses Change details first, and a refusal shows every
-refused field. After a refresh that changed a Member's parish values,
-that Member's All correct is cleared. A proposed Member, or one with a
-household request, has no card.
+refused field. A form shown again after a refused Submit starts from the
+card answers of the Family's last accepted response, like any fresh form. A
+proposed Member, or one with a household request, has no card.
 
 "More name fields" starts closed on a page with a card, which lists any of
 its fields that carries a mark; on a proposed Member's page it starts open
 whenever one of its fields has a value, differs from parish records or
-carries a mark, and closed only when all four are empty. Either way it
-starts open while one of its fields awaits a competing-value choice, and
+carries a mark, and closed only when all four are empty. Either way
 whatever moves focus to a field inside it (Next, Review, a refusal) opens
 it first. The Family's own opening or closing, and an opening to show a
 field, are kept when the form is redrawn; an opening by default lasts only
@@ -876,7 +878,11 @@ because a field needs the Family is answered. Each question ends in
 "(required)", as a required field's label does; messages that name the
 question leave it out. The same form, and so the same rule, serves staff
 who enter a Family's answers ([Open form](../reports/spec.md#open-form)). A
-page without a card asks nothing more.
+page without a card asks nothing more. The one exception is a Ministry card
+whose ["cannot participate" box](#cannot-participate-in-ministries) is
+checked: its question is hidden, so no answer is required or sent
+([UI-R-014](../../ui-conventions/spec.md#controls-and-saving),
+[#3459](https://github.com/epiphany40223/parishkit/issues/3459)).
 
 - **Next** marks every unanswered card on the page, as it marks every field
   that needs the Family, and moves focus to the first one's question. The
@@ -893,7 +899,7 @@ page without a card asks nothing more.
   move, repeats it for screen readers only. Either answer clears it.
 - Stopping on a card never opens its details.
 
-The Members' answers are sent beside the form's answers and stored with the
+The cards' answers are sent beside the form's answers and stored with the
 response, apart from them ([Response records](../data/spec.md#submission)).
 The server refuses a malformed entry, or one for a card the form did not
 draw, as other malformed input. It accepts a missing one: the browser asks,
@@ -914,12 +920,19 @@ decides this:
   it. Nor does a ParishSoft change to a field the Family also changed while
   the form still shows the Family's value, as it does until the parish has
   decided.
+- **Family information.** The same, for the home address and the parish emails
+  answer. The address is compared as one
+  [entered in ParishSoft](../review-pipeline/spec.md#refresh-checks) is,
+  ignoring the country and a ZIP+4 suffix. The envelope number and the
+  registration date, which a Family cannot change, are not compared.
 - **Ministries.** The Ministries the Member ends up in must be the same: the
   current ones, less the stops, plus the joins. So the Family's own join or
   stop, made in ParishSoft, does not ask again, nor does a Ministry's new
-  name. For a Member who cannot participate the form stops every current
-  Ministry itself, so only a Ministry the earlier card did not list asks
-  again.
+  name. A response for a Member who cannot participate has no Ministry
+  answer, so the question is unanswered once the box is unchecked. One sent
+  before [#3459](https://github.com/epiphany40223/parishkit/issues/3459) may
+  have one; the form stopped every current Ministry itself, so only a
+  Ministry that card did not list asks again.
 - When the earlier records cannot tell, the question is unanswered.
 
 ### Household question
@@ -1043,8 +1056,9 @@ inactive state, #1267), in deterministic case-insensitive name order with
 DUID as final tie breaker. Any other Ministry is hidden from current
 memberships as well as join/leave choices. Hiding an existing membership or
 earlier request does not delete it or turn omission into a new
-leave/withdrawal action. Recheck the same rule at submission, including the
-linked stale-form reconfirmation requirement.
+leave/withdrawal action. Recheck the same rule at submission: a choice of a
+Ministry no longer offered is left out, and the Thank You page says so
+([last Submit wins](../data/spec.md#last-submit-wins)).
 
 An existing Member's Ministry participation is a summary card, built from
 the same component as the census card
@@ -1054,16 +1068,14 @@ the same component as the census card
 "Ministry participation", it lists "Ministries": the Member's
 current Ministries in this campaign, or "Not in any ministry yet" (so also
 for a Member whose only Ministries are closed, which the form never learns
-of), except for a Member in none who cannot participate, who reads only the
-next line ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)).
-Then it lists "Limitations:
-Cannot participate in any ministries", in the checkbox's words, while the
-"cannot participate" box is checked (unmarked: parish records hold no such
-flag), and, each marked Updated, "Stopping:" and "Joining:" with the
-Ministries being stopped and joined. It asks "Are these ministries
-right?", answered **All correct** or **Change details**, the census card's
-labels word for word. Change details shows the Ministry choices, headed
-"Ministry choices", directly after the card; until then they are hidden.
+of). Then it lists, each marked Updated, "Stopping:" and "Joining:" with the
+Ministries being stopped and joined. The
+["cannot participate" box](#cannot-participate-in-ministries) sits between
+the heading and these facts, and while it is checked the rest of the card is
+hidden. The card asks "Are these ministries right?", answered **All
+correct** or **Change details**, the census card's labels word for word.
+Change details shows the Ministry choices, headed "Ministry choices",
+directly after the card; until then they are hidden.
 All correct hides them again and keeps every choice made, and the card
 then lists those choices. As on the census card, one of the two answers is
 [required](#answering-each-card), and choosing moves nothing: the
@@ -1081,33 +1093,20 @@ is required like any other, and is stored as All correct or Change details.
 Join a ministry opens the list of Ministries to join at once, under the
 card. Not now takes back any join ticked there, so that the form never sends
 one the card denies; choosing Join a ministry again brings them back, unless
-updated parish records refreshed the form in between. A Member who asked
+a refused Submit showed the current form in between. A Member who asked
 to join in an earlier response opens on Join a ministry, whatever the
-earlier answer. The "cannot participate" box shows under either answer
-(Administrator, 2026-12-17): under Not now it shows alone, without the
-"Ministry choices" heading or the list, so a Family that answers Not now
-can still tell the parish; under Join a ministry it sits above the list as
-usual. Checking it leaves the question and its answer as they are; while it
-is checked, Join a ministry leaves the list closed. The joins it sets aside
-include any Not now took back, and while it is checked neither answer brings
-them back, so no join is ever sent beside it. Unchecking it returns them by
-the card's answer: under Join a ministry they are ticked again; under Not
-now they stay aside until Join a ministry is chosen. The "no longer
-available" notice (below) shows only under Join a ministry, with the
-choices it points to. The
-status line reads "Not joining one for now. Choose Next to continue." or
-"Choose ministries below, then choose Next."
+earlier answer. Not now opens nothing. Joins it set aside stay aside while
+"cannot participate" is checked and after it is unchecked, until Join a
+ministry is chosen. The status line reads "Not joining one for now. Choose
+Next to continue." or "Choose ministries below, then choose Next."
 
-The card starts on Change details while a "no longer available" choice
-(below) stands inside it, even over an earlier All correct. Whatever moves
-focus to a control inside the hidden choices (Next, Review) chooses Change
-details first, and so does a refusal of the Member's Ministry or "cannot
-participate" answer. The "cannot participate" box redraws the page; both
-cards keep their answers. After a refresh that changed the Member's
-current Ministries, stored stops or joins, or "cannot participate", that
-card's All correct is cleared. A Member a refresh took off the campaign's
-Ministry list has no card: the "no longer available" question stands in
-its place. A proposed Member has no parish record to summarize, so no
+Whatever moves focus to a control inside the hidden choices (Next, Review)
+chooses Change details first, and so does a refusal of the Member's Ministry
+answers. A refusal of the "cannot participate" answer does not, since its
+box is in the card. That box redraws the page; both cards keep their
+answers. A form shown again after a refused Submit starts from the
+[answers of the last accepted response](#answering-each-card), like any
+fresh form. A proposed Member has no parish record to summarize, so no
 card: the Ministry choices stay open under a "Ministry participation"
 heading. A ministry-only campaign shows only the Ministry card. Families
 are not shown a notice that the Ministry's leaders will see the Member's
@@ -1166,27 +1165,54 @@ height, but never squashed).
   (amber) colour and edge. Every row keeps the room for that edge, so a
   choice changes only colours, and focus stays on the radio button
   ([UI-R-010 and UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
-- **Unavailable** while "cannot participate" (below) is checked: both
-  answers take the unavailable look, in the same room.
 
 ### Cannot participate in ministries
 
-Inside the Ministry choices, under their heading and above the continue,
-stop and join choices (for a Member in no Ministry, also alone under
-[Not now](#ministry-stewardship)), each Member may check "Because of
-physical limitations, *first name* cannot participate in any ministries at
-this time."; Review says "Cannot participate in any ministries" under the
-person's name. The sentence is about that one person ("this person" until a name is typed, the whole name in a ministry-only
-campaign, whose form has no other), and follows the first name as it is
-typed; the household's "cannot attend" and "cannot contribute" keep "I/we"
+Straight after the heading of the Ministry participation card, above the
+facts, each Member may check "Because of physical limitations, *first name*
+cannot participate in any ministries at this time."; Review says "Cannot
+participate in any ministries" under the person's name. The sentence is
+about that one person ("this person" until a name is typed, the whole name
+in a ministry-only campaign, whose form has no other), and follows the first
+name as it is typed; the household's "cannot attend" and "cannot
+contribute" keep "I/we"
 ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Only the
-yes or no is stored, never the sentence. While checked, every current
-Ministry is set to Stop, every join choice is cleared, and the Ministry
-choices and the join-more-ministries disclosure are disabled for pointer, keyboard and
-assistive technology alike. Unchecking restores the Family's own earlier
-choices. The server rejects a response in which such a Member continues or
-joins any Ministry. This answer is recorded with the response and is never
-written to ParishSoft.
+yes or no is stored, never the sentence.
+
+The box asks whether the Ministry card applies to this person at all, so it
+belongs to that card and works as Financial's
+["cannot contribute"](#financial-stewardship) does (Administrator,
+2026-12-18, on
+[#3459](https://github.com/epiphany40223/parishkit/issues/3459), reversing
+the place decided on
+[#3090](https://github.com/epiphany40223/parishkit/issues/3090)). A thin
+rule under it sets it off from the facts. It sits above them, not between
+them and the question, because only there does everything a tick hides lie
+below it: neither the box nor anything above it moves, whether it is checked
+or unchecked, also at the end of the page, and focus stays on it
+([UI-R-010 and UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+
+- **Checked,** every current Ministry is set to Stop and every join is
+  cleared. The card shows only its heading, the box and, for a Member in
+  Ministries, one line in the attention (amber) colour that names what stops:
+  "Choir will stop." or "Choir and Ushers will stop." A Member in none sees
+  only the heading and the box. The line is the box's description, so a
+  screen reader reads it after "checked". The facts, the question with its
+  answers and status line, and the Ministry choices are hidden, from the
+  keyboard and screen readers too. The hidden question
+  [needs no answer](#answering-each-card), so Next goes straight on.
+- **Unchecked** again, the card comes back as the Family left it: its facts,
+  the answer given before, or none, and the Family's own stops and joins.
+  Joins that Not now set aside [stay aside](#ministry-stewardship).
+- **Saved checked,** the box is checked at the next visit and the rest is
+  hidden. Unchecking it then stops and joins nothing, since that form never
+  held other choices.
+- **A proposed Member** has no card. The box opens the "Ministry
+  participation" panel in the same way, and checking it hides the choices.
+
+The server rejects a response in which such a Member continues or joins any
+Ministry. This answer is recorded with the response and is never written to
+ParishSoft.
 
 The form no longer asks for talents
 ([#970](https://github.com/epiphany40223/parishkit/issues/970)). It sends
@@ -1307,13 +1333,11 @@ giving history and its notices, the period sentence and the pledge,
 frequency and share-method fields are hidden, from screen readers too, and
 no field is required
 ([#3276](https://github.com/epiphany40223/parishkit/issues/3276)). The
-parish's text above the panel stays. A choice of which value to keep, when
-another device checked it, also stays until it is settled. The response
-records a zero pledge marked as "cannot contribute"; unchecking brings
-everything back with the Family's earlier entries. The checkbox sits above
-everything it hides or shows, and checking or unchecking it leaves it where
-it is on screen, with focus, however far the page is scrolled; so does
-choosing which value to keep when another device checked it
+parish's text above the panel stays. The response records a zero pledge
+marked as "cannot contribute"; unchecking brings everything back with the
+Family's earlier entries. The checkbox sits above everything it hides or
+shows, and checking or unchecking it leaves it where it is on screen, with
+focus, however far the page is scrolled
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
 [#3251](https://github.com/epiphany40223/parishkit/issues/3251)). The server
 rejects a pledge, frequency or share method submitted with this answer.
@@ -1433,24 +1457,31 @@ quieter than a given one.
 The request includes effective submission/source version IDs and its bound form-
 baseline reference. An unrelated source promotion does not invalidate the form;
 the server compares relevant form inputs under
-[submission concurrency](../data/spec.md#submission-concurrency). A changed
-effective Family response or relevant source input requires review using a
-refreshed baseline while unsaved edits remain only in tab memory. Clearly
-distinguish updated parish records from proposed answers, preserve unaffected
-edits, and require resolution of invalid/competing choices and a new Submit;
-never silently overwrite refreshed records with unchanged old form values. A
-competing choice for answers the form currently hides and does not send (the
-pledge while "cannot contribute" is checked, or the frequency and share method
-of a zero pledge) does not block Review when this tab's own answer hides them;
-it stays open, across further refreshes, and is asked when those answers are
-shown again. When the refreshed records hide answers this tab changed
-(another device checked "cannot contribute" or entered a zero pledge), the
-choice is asked on that control instead. A pledge kept aside by "cannot
-contribute" meets the refreshed records the same way, so unchecking it never
-restores an older pledge over another device's change without a choice.
-A baseline replaced by the form opening in another tab, or invalidated by a
-deploy, is handled the same way: the tab loads a fresh form and keeps its edits
-(see [submission concurrency](../data/spec.md#submission-concurrency)).
+[submission concurrency](../data/spec.md#submission-concurrency). A Submit
+from a form that changed while open (another device or Staff submitted, or
+ParishSoft changed a value it shows) is accepted, and the last page submitted
+wins: its answers count as a whole, and the parish's records keep a newer value
+where the page left them alone
+([last Submit wins](../data/spec.md#last-submit-wins), #3371). The Family is
+never asked to choose between its answer and a changed record. A form opened
+again in another tab of the same browser is no reason to refuse it either, but
+the tabs share one sign-in, so an accepted Submit in one signs the other out;
+the data spec says [what two tabs do](../data/spec.md#last-submit-wins).
+
+A Submit is refused, saving nothing, only in the cases the
+[data spec](../data/spec.md#last-submit-wins) lists. The page then shows the
+current form from its first step, with the current values and a warning at the
+top; the Family's unsent changes are lost (the rule is that a page load, refresh
+included, shows the server's current values). When the page cannot be put
+onto the current form (`reload_required`: mostly a website update that changed
+the form, but also a form already ended or gone, such as one sent again after
+a lost reply) the warning is "Your response was not submitted. This form is
+out of date, so it now shows the current information and your changes were not
+kept. Please check your answers and submit again." When the current form needs
+an answer this page did not ask for (`review_required`) it is "Your response
+was not submitted. The parish's records changed while this form was open, so
+it now shows the current information and your changes were not kept. Please
+check your answers and submit again."
 A definite refusal, such as a temporary server outage, says the answers were
 not submitted and remain in the tab; only a lost reply is reported as
 uncertain.
@@ -1472,7 +1503,8 @@ The recap
 ([#3092](https://github.com/epiphany40223/parishkit/issues/3092)) is drawn
 by the page itself, not by the parish's editable Thank You content, so every
 site shows it whatever its saved text. It holds only what this submission
-sent, and leaves out any part with nothing in it
+sent or, when the form had changed while open, what was stored, which the
+server then returns. It leaves out any part with nothing in it
 ([conditional fields](../ui-conventions/spec.md#conditional-fields)):
 
 - a line naming who the confirmation email comes from (the configured From
@@ -1487,6 +1519,12 @@ sent, and leaves out any part with nothing in it
   email address on file, from …. If it doesn't arrive, check the spam
   folder." A mail sender's halt is not known to the submission, so it does
   not change the words;
+- a warning notice with a line for each answer that could not be kept, only when
+  the form had changed while open
+  ([last Submit wins](../data/spec.md#last-submit-wins)), such as "Food pantry is
+  no longer offered, so it isn't in your response." or "*Name* is no longer
+  listed in this household, so your changes for this person aren't in your
+  response.";
 - a "Your response" panel, shown only when it has at least one of:
   - the pledge and its schedule, in Review's words and money format ("Your
     *year* pledge: $1,200 ($100 per month)"), for a pledge above zero; a

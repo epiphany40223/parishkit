@@ -198,6 +198,9 @@ check that:
 - Django's system checks pass, warnings included, and
   `makemigrations --check` finds the shipped migrations complete;
 - every source file the ignore policy admits is present, and Sync is absent;
+- the upgrade's
+  [host files](../specs/stewardship/operations/spec.md#compose-files-and-images) are the
+  checkout's, byte for byte, root's and read-only;
 - `pg_dump` and `pg_restore` are the PostgreSQL server's major version.
 
 The lifecycle check runs `test_compose.IMAGE_TESTS` in the image's `tests`
@@ -293,21 +296,23 @@ The runtime container tests (each test file that skips unless
 `PARISHKIT_RUN_RUNTIME_TESTS=1`) start real PostgreSQL, Valkey and Caddy
 containers and Compose projects. The operational scenarios and the egress
 probe run in the `stewardship-operational` job; compose-core's "Validate
-operational runtime and provisioning" step runs the other five in two lanes
+operational runtime and provisioning" step runs the other six in two lanes
 at once
 ([#3334](https://github.com/epiphany40223/parishkit/issues/3334)): the
 database provisioning tests in one, the database layout, runtime
-provisioning, ingress and broker tests in the other. Each lane is its own
+provisioning, ingress and broker tests and the release's upgrade proof
+([#3496](https://github.com/epiphany40223/parishkit/issues/3496)) in the
+other. Each lane is its own
 pytest with its own temporary directory and time limit, its output lines
 start with the lane's name, and the step fails if either lane fails. The
 tests name their containers, volumes and Compose projects by UUID and
 publish only ephemeral host ports, so two lanes on one Docker daemon do not
 collide. Docker networks are the exception: all are created in the second
-lane. The ingress test's subnet is fixed, and the layout tests pick free
-subnets at run time by checking the networks that exist then, so a network
+lane. The ingress and upgrade tests' subnets are fixed, and the layout tests
+pick free subnets at run time by checking the networks that exist then, so a network
 created in the other lane at the same moment (Compose and a plain
 `docker network create` draw from Docker's default pools, which hold the
-fixed subnet) could take either. Keep any test that creates a Docker
+ingress test's) could take either. Keep any test that creates a Docker
 network, itself or through Compose, in that lane. `test_database_gate.py`
 checks that the lanes run every such file exactly once and that the
 network-creating files share a lane. Locally, run them one

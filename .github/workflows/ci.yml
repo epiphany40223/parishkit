@@ -194,13 +194,13 @@ jobs:
       statements: ${{ steps.paths.outputs.statements }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The pull request test merge commit and its base-branch parent.
           fetch-depth: 2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -324,7 +324,7 @@ jobs:
       # (#2844).
       - name: Retain the database test selection
         if: ${{ steps.select.outputs.database_selection == 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection.json
@@ -340,7 +340,7 @@ jobs:
         if: ${{ steps.select.outputs.database_shadow != '' }}
         # A report nothing applies must never stop the run.
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow/
@@ -378,13 +378,13 @@ jobs:
           fi
 
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The pull request test merge commit and its base-branch parent.
           fetch-depth: 2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -470,7 +470,7 @@ jobs:
       # #3334).
       - name: Retain this job's baseline split
         if: ${{ needs.decide.outputs.postgresql != 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-baseline-split-validate
           path: ${{ runner.temp }}/baseline-split.json
@@ -582,13 +582,13 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The pull request test merge commit and its base-branch parent.
           fetch-depth: 2
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -644,7 +644,7 @@ jobs:
       pull-requests: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Every commit, so the range is complete, but no file contents
           # beyond the checkout's: commitlint reads only messages.
@@ -652,7 +652,7 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -761,10 +761,10 @@ jobs:
     timeout-minutes: 15
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -781,11 +781,17 @@ jobs:
   # syscalls and supervise against real children and real signals, so they
   # run only here, in a container (a PID namespace of its own, so a wrong
   # target can only be a process in it), with Ubuntu 24.04's own python3
-  # (3.12.3, the hosts'). The whole of tests/sync/host runs, so the guard's
+  # (3.12.3, the hosts'). The whole of tests/sync/host runs, and the
+  # shared host modules' tests (tests/hosttools, #3521), so the guard's
   # tier L tests prove on that Python the audit events the guard relies
   # on. tests/sync/host/tiers.py collects tier P only where
   # PARISHKIT_RUN_SYNC_PROCESS_TESTS=1, which no other job sets; the last
   # step checks they were collected. Only the sync aggregate needs it.
+  # The shared host modules' own tier P (tests/hosttools/process, #3526),
+  # real cosign verifying a recorded release offline, runs here too:
+  # tests/hosttools/tiers.py collects it only where
+  # PARISHKIT_RUN_HOST_PROCESS_TESTS=1, which no other job sets either,
+  # and the job installs the cosign the hosts pin, checked by its sha256.
   sync-process:
     needs: decide
     if: ${{ github.event_name != 'push' && needs.decide.outputs.sync != 'false' }}
@@ -798,6 +804,7 @@ jobs:
       options: --init --pids-limit 512
     env:
       PARISHKIT_RUN_SYNC_PROCESS_TESTS: "1"
+      PARISHKIT_RUN_HOST_PROCESS_TESTS: "1"
     defaults:
       run:
         shell: bash
@@ -813,12 +820,26 @@ jobs:
           echo /opt/venv/bin >> "$GITHUB_PATH"
 
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install dependencies
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
+
+      - name: Install the pinned cosign
+        # For the shared tier P (tests/hosttools/process, #3526): the
+        # release and amd64 sha256 the hosts pin (each product's
+        # host/release.py; tests/test_ci_affected.py holds these to them),
+        # checked before it is kept.
+        env:
+          COSIGN_VERSION: v3.1.6
+          COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+        run: |
+          curl -q -fsSL --proto =https --proto-redir =https --max-time 300 -o /tmp/cosign "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  /tmp/cosign" | sha256sum -c -
+          install -m 0755 /tmp/cosign /usr/local/bin/cosign
+          rm -f /tmp/cosign
 
       - name: Sync host tests, process tests included
         # bash, said here as well as in the job's defaults: $SECONDS is
@@ -847,7 +868,7 @@ jobs:
           mkdir -p test-results
           status=0
           start=$SECONDS
-          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml >test-results/sync-process.log 2>&1 || status=$?
+          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/hosttools tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml >test-results/sync-process.log 2>&1 || status=$?
           elapsed=$((SECONDS - start))
           for p in /proc/[0-9]*; do
             pid=${p#/proc/}
@@ -874,7 +895,7 @@ jobs:
       # outside the container.
       - name: Retain the host tests' log and results
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sync-process
           path: |
@@ -884,8 +905,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # The guard's own tests too: they prove on the hosts' Python the
+      # audit events the guard relies on (tests/hosttools, #3521).
       - name: Check the process tests were collected
-        run: grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
+        run: |
+          grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
+          grep -q 'classname="tests.hosttools.test_guard"' test-results/sync-process.xml
+          grep -q 'classname="tests.hosttools.process.test_recorded_release"' test-results/sync-process.xml
 
   # The Podman fact (#2225; host-tooling spec, Tiers): conmon and
   # aardvark-dns leave the Podman client's process group, on the runner's
@@ -916,10 +942,10 @@ jobs:
       PARISHKIT_RUN_SYNC_PODMAN_TESTS: "1"
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -991,7 +1017,7 @@ jobs:
     env:
       HOME: /root
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The image's own Python 3.12 in a virtualenv, for the reasons
       # stewardship-browser-engine gives (no setup-python, PEP 668).
       - name: Use the image's Python 3.12 in a virtualenv
@@ -1002,12 +1028,12 @@ jobs:
           esac
           python3 -m virtualenv "$RUNNER_TEMP/venv"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
           key: pip-playwright-container-${{ hashFiles('requirements.txt', 'requirements/*.txt') }}
           restore-keys: pip-playwright-container-
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -1062,7 +1088,7 @@ jobs:
       # the same inside and outside the container.
       - name: Retain the shard's results
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           # The job's index: a shard's "/" is not allowed in a name.
           name: sync-browser-${{ matrix.run.engine }}-${{ strategy.job-index }}
@@ -1138,10 +1164,10 @@ jobs:
         shell: bash
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -1302,10 +1328,10 @@ jobs:
     timeout-minutes: 35
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -1348,16 +1374,20 @@ jobs:
           LANE_LIMIT: "1500"
         # Two lanes at once (#3334), by file, balanced by measured call times
         # (December 2026, run one after another: 766-1004 s in all): lane 1
-        # is the database provisioning tests (about 440-630 s), lane 2 the
-        # other four files (about 330-370 s, nearly all test_database_layout).
+        # is the database provisioning tests (about 390-630 s), lane 2 the
+        # other five files: four of about 330-370 s, nearly all
+        # test_database_layout, and the release's upgrade proof (#3496), which
+        # installs the last release and upgrades it (expected 150-200 s). That
+        # makes lane 2 the longer one on most runs: the next test goes into
+        # lane 1 unless it creates a network.
         # A third lane would have to split the provisioning file by test and
         # would end no run sooner: the operational and browser jobs take
         # longer. Every test owns UUID-named containers, volumes and Compose
         # projects and ephemeral host ports, and each lane its own pytest
         # temporary directory. Only lane 2 creates Docker networks: the
-        # ingress test's subnet is fixed and the layout tests pick free ones
-        # at run time, so a network the other lane created at the same time
-        # could take either. The lanes share only the images.
+        # ingress and upgrade tests' subnets are fixed and the layout tests
+        # pick free ones at run time, so a network the other lane created at
+        # the same time could take either. The lanes share only the images.
         # test_database_gate.py checks both, and that the lanes run every
         # runtime container file once.
         run: |
@@ -1399,7 +1429,8 @@ jobs:
           lane lane-2 tests/stewardship/test_database_layout.py \
             tests/stewardship/test_runtime_provisioning_container.py \
             tests/stewardship/test_runtime_ingress_container.py \
-            tests/stewardship/test_broker_valkey_container.py &
+            tests/stewardship/test_broker_valkey_container.py \
+            tests/stewardship/test_release_fingerprint_container.py &
           second=$!
           # Wait for both, so one lane's failure never orphans the other.
           status=0
@@ -1421,8 +1452,8 @@ jobs:
     # and a half hours for a slot.
     timeout-minutes: 35
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -1625,7 +1656,7 @@ jobs:
       # CI_BROWSER_BUDGET_KILLED instead of being cancelled silently.
       - name: Record the job start
         run: echo "BROWSER_JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # actions/setup-python cannot run in this image: it calls lsb_release
       # (absent here) to pick its toolcache build. Use the image's own Python
       # 3.12 in a virtualenv, because Ubuntu noble refuses a system-wide pip
@@ -1640,12 +1671,12 @@ jobs:
           esac
           python3 -m virtualenv "$RUNNER_TEMP/venv"
           echo "$RUNNER_TEMP/venv/bin" >> "$GITHUB_PATH"
-      - uses: actions/cache@v4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
           key: pip-playwright-container-${{ hashFiles('requirements.txt', 'requirements/*.txt') }}
           restore-keys: pip-playwright-container-
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -1686,7 +1717,7 @@ jobs:
       # without a rerun (#2355).
       - name: Retain the browser progress log
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: browser-progress-${{ env.BROWSER_ARTIFACT }}
           path: ${{ runner.temp }}/browser-progress/
@@ -1835,13 +1866,13 @@ jobs:
     env:
       DJANGO_SETTINGS_MODULE: parishkit.stewardship.settings.database_test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The upgrade-parity test exports the previous release tag's tree
           # (test_upgrade_parity_postgresql.py), so the tags and the history
           # back to one must be present; a shallow checkout has neither.
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
           cache: pip
@@ -1851,7 +1882,7 @@ jobs:
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
       - name: Download the database test selection
         if: ${{ needs.decide.outputs.database_selection == 'subset' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: stewardship-database-selection
           path: ${{ runner.temp }}/database-selection
@@ -1882,7 +1913,7 @@ jobs:
       # new gate; overwrite lets a carrier that runs again replace its own.
       - name: Retain this carrier's baseline split
         if: ${{ matrix.job <= 2 }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-baseline-split-${{ matrix.job }}
           path: ${{ runner.temp }}/stewardship-partitions/partition-${{ matrix.job }}/baseline-split.json
@@ -1900,7 +1931,7 @@ jobs:
       - name: Download the shadow database selection
         if: ${{ failure() && (needs.decide.outputs.database_shadow == 'subset' || needs.decide.outputs.database_shadow_own == 'subset' || needs.decide.outputs.database_shadow_template == 'subset' || needs.decide.outputs.database_shadow_own_template == 'subset' || needs.decide.outputs.database_shadow_own_module == 'subset') }}
         continue-on-error: true
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: stewardship-database-shadow
           path: ${{ runner.temp }}/database-shadow
@@ -1914,7 +1945,7 @@ jobs:
       # Selected partitions carry no coverage, so they are not kept.
       - name: Retain successful partition evidence
         if: ${{ inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-coverage-${{ matrix.job }}
           path: ${{ runner.temp }}/stewardship-partitions/
@@ -2040,7 +2071,7 @@ jobs:
       # validate's split comes along, for combine.
       - name: Download the carriers' baseline splits
         if: ${{ steps.gate.outputs.intentional != 'true' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: stewardship-baseline-split-*
           path: ${{ runner.temp }}/baseline-splits
@@ -2073,9 +2104,9 @@ jobs:
       # Coverage, its combined report and the test map come only from runs
       # that measured every test; an "affected" dispatch, or any run that
       # applied a database test selection, stops at the shards.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
         with:
           python-version: "3.12"
@@ -2087,7 +2118,7 @@ jobs:
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
       - name: Download this run's coverage evidence
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: stewardship-coverage-*
           path: ${{ runner.temp }}/stewardship-shards
@@ -2099,7 +2130,7 @@ jobs:
         run: python -m parishkit.stewardship.quality_ci combine --count 35 --input "$RUNNER_TEMP/stewardship-shards" --baseline-split "$RUNNER_TEMP/baseline-splits/stewardship-baseline-split-validate/baseline-split.json" --report "$RUNNER_TEMP/stewardship-coverage.json" --map "$RUNNER_TEMP/stewardship-test-map.json"
       - name: Retain combined coverage
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-coverage-combined
           path: ${{ runner.temp }}/stewardship-coverage.json
@@ -2108,7 +2139,7 @@ jobs:
       # Later "affected" dispatches select database tests from this map.
       - name: Retain the database test map
         if: ${{ steps.gate.outputs.intentional != 'true' && inputs.jobs != 'affected' && needs.decide.outputs.database_selection != 'subset' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stewardship-test-map
           path: ${{ runner.temp }}/stewardship-test-map.json
@@ -2132,10 +2163,11 @@ jobs:
   main-tree-evidence:
     if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
-    # About a minute normally. Two selects run (one per product); each call
-    # inside one has release_evidence.py's own gh and git limits, but a
-    # select has no overall bound, so this is a heuristic allowance for a
-    # slow GitHub, not a derived bound (#2208).
+    # About a minute normally. Two selects run (one per product). Each call
+    # inside one has release_evidence.py's own gh and git limits, and one
+    # hung fetch costs about a minute, but a select has no overall bound
+    # (BATCH_SECONDS there states its worst case). So this is a heuristic
+    # allowance for a slow GitHub, not a derived bound (#2208).
     timeout-minutes: 15
     permissions:
       contents: read
@@ -2143,7 +2175,7 @@ jobs:
       actions: read
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Candidate commits are diffed against main's head.
           fetch-depth: 0

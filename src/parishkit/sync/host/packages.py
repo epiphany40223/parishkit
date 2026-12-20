@@ -16,10 +16,11 @@ spec's installer section records them.
 
 import re
 
+from parishkit.hosttools.output import shown
+from parishkit.hosttools.supervise import Call, program_answer, status
+
 from . import paths
 from .oneoff import CALL_LIMIT, GRACE
-from .output import shown
-from .supervise import Call, program_answer, status
 
 # What Sync needs, in this order everywhere: Podman and its network stack
 # (netavark, and aardvark-dns, a named network's DNS), the CA

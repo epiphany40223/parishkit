@@ -6,6 +6,7 @@ from the shared review dialog: the irreversible Testing cleanup and attempt
 slice 3).
 """
 
+from collections import Counter
 from uuid import UUID, uuid4
 
 from django.core import signing
@@ -44,8 +45,8 @@ from .admin_caller import AdminCaller
 from .admin_editing import editable_configuration, principal
 from .authentication import runtime
 from .campaign_wizard import mail_test_words
-from .content_forms import sample_render
-from .content_models import ContentVersion
+from .content_forms import EMAIL_LABELS, sample_render
+from .email_order import creation_order
 from .go_live_check import remember_check
 from .go_live_commands import SALT as COMMAND_SALT
 from .go_live_commands import (
@@ -56,6 +57,8 @@ from .go_live_commands import (
 )
 from .go_live_inputs import collect_inputs
 from .integration_views import ERRORS, _checked
+from .runtime_models import SystemConfiguration
+from .schedule_forms import email_names
 from .setup_views import _closed, error_response
 
 PROBLEMS = {
@@ -379,54 +382,87 @@ def _problems(preview):
 
 
 def _family_emails(preview):
-    """The selected Family emails as ``(record id, subject)``, by subject.
+    """The selected Family emails as ``(record id, name)``, by name.
 
-    The subject names the email the Administrator wrote, as Pages and
-    emails lists it, but rendered with the campaign's own values as the
-    Preview and test email page shows it (#1846), never the raw template
-    with its ``{{ placeholders }}``. A revision without a usable subject
-    falls back to "Family email". Only ``preview.configuration`` is read,
-    so a caller without a campaign (the confirm step) can use it too.
+    The name is the email's subject as the Preview and test email page shows
+    it, the campaign's own values filled in (#1846), never the raw template
+    with its ``{{ placeholders }}``. An email without a usable subject reads
+    "Family email". No two links read the same (#3421): the campaign's emails
+    of one type are numbered in writing order, as on Pages and emails, but by
+    the subject as shown here, since two templates may fill in alike; and an
+    invitation and a reminder that still read alike say their type too.
+
+    The emails come from the applied configuration, as on Pages and emails,
+    never from one prepared but not applied. Only ``preview.configuration``
+    is read besides, so a caller without a campaign (the confirm step) can
+    use it too.
     """
-    templates = preview.configuration.family_templates
-    # A revision ID repeats in every applied configuration's projection, so
-    # take each one's newest row: the configuration Check is reading.
-    subjects = {}
-    for row in (
-        ContentVersion.objects.filter(record_id__in=templates)
-        .select_related("configuration")
-        .order_by("-configuration__created_at")
-    ):
-        subjects.setdefault(row.record_id, _rendered_subject(row))
+    version = _applied_version()
+    records = version.canonical_document["sections"].get("content", [])
+    chosen = set(map(str, preview.configuration.family_templates))
+    owner = next(
+        (row["values"]["campaign_id"] for row in records if row["id"] in chosen), None
+    )
+    shown = {
+        row["id"]: {
+            "id": row["id"],
+            "values": row["values"]
+            | {"subject": _rendered_subject(version, row) or str(_("Family email"))},
+        }
+        for row in creation_order(version, owner, records)
+        if row["values"]["campaign_id"] == owner and row["values"]["kind"] == "email"
+    }
+    names = email_names(list(shown.values()))
+    # An email replaced since Check read its inputs has no page to link.
+    templates = [template for template in chosen if template in names]
+    alike = Counter(names[template] for template in templates)
     return sorted(
         (
-            (template, subjects.get(UUID(str(template))) or _("Family email"))
+            (
+                template,
+                names[template]
+                if alike[names[template]] == 1
+                else _("%(name)s — %(type)s")
+                % {
+                    "name": names[template],
+                    "type": EMAIL_LABELS[shown[template]["values"]["slot"]],
+                },
+            )
             for template in templates
         ),
         key=lambda item: str(item[1]),
     )
 
 
-def _rendered_subject(row):
-    """One email revision's subject with the campaign's values filled in.
+def _applied_version():
+    """The applied configuration version, which Check reads."""
+    return (
+        SystemConfiguration.objects.select_related("active_configuration")
+        .get()
+        .active_configuration
+    )
+
+
+def _rendered_subject(version, row):
+    """One saved email's subject with its campaign's values filled in.
 
     Uses the same render as the Preview and test email page, from the
-    parish and campaign in the revision's own configuration. A render
+    parish and campaign in ``version``, which holds the email. A render
     failure (a malformed template) yields None rather than breaking the
     whole Check page, which is where such a problem is found.
     """
-    document = row.configuration.canonical_document
+    document = version.canonical_document
     campaign = next(
         (
             record["values"]
             for record in document["sections"]["campaigns"]
-            if record["id"] == str(row.campaign_id)
+            if record["id"] == row["values"]["campaign_id"]
         ),
         None,
     )
     try:
         return sample_render(
-            {"subject": row.subject, "html": "", "text": ""},
+            {"subject": row["values"]["subject"], "html": "", "text": ""},
             parish=document_parish(document),
             campaign=campaign,
         )["subject"]

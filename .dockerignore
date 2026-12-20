@@ -9,6 +9,9 @@
 !.dockerignore
 !deploy/stewardship/Dockerfile
 !deploy/stewardship/Dockerfile.dockerignore
+!tools/stewardship-upgrade-host.sh
+!tools/stewardship-prune-images.sh
+!tools/stewardship-ops/predeploy.sql
 !src/**/*.py
 !src/**/*.html
 !src/**/*.css
@@ -281,6 +284,12 @@
 !src/parishkit/stewardship/schema/migrations/0252_removed_value_conflict.sql
 !src/parishkit/stewardship/schema/migrations/0253_active_ministry_roles.sql
 !src/parishkit/stewardship/schema/migrations/0254_leaders_no_jit.sql
+!src/parishkit/stewardship/schema/migrations/0255_signin_alert_titles.sql
+!src/parishkit/stewardship/schema/migrations/0256_nameless_new_member.sql
+!src/parishkit/stewardship/schema/migrations/0257_unseen_member_answer.sql
+!src/parishkit/stewardship/schema/migrations/0258_keep_limitation_decision.sql
+!src/parishkit/stewardship/schema/migrations/0259_limitation_answers_kept.sql
+!src/parishkit/stewardship/schema/migrations/0260_update_alerts.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

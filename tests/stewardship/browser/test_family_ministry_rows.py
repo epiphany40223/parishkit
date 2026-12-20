@@ -11,7 +11,7 @@ panel's other parts do is in test_family_ministry_card.py (#2998).
 
 import pytest
 
-from .test_family_ministry import SERVE, ministry_form
+from .test_family_ministry import ministry_form
 from .test_family_ministry_card import (
     card,
     choices,
@@ -243,36 +243,6 @@ def test_the_rows_draw_the_cards_own_control(page, component_origin):
     # Its edge (doubled by the inner line), its tint and its words.
     assert differs == [8, 9, 10, 11]
     assert stopping[8] == stopping[10] == amber
-    assert errors == []
-
-
-def test_locked_rows_look_unavailable_and_keep_their_size(
-    page, component_origin, axe_source
-):
-    """ "Cannot participate" stops every Ministry without moving a row."""
-    form = rows_form()
-    form["service"] = {
-        "talent_options": [],
-        "members": {"3": {"cannot_serve": False}},
-        "proposed_members": {},
-    }
-    errors = open_form(page, component_origin, form)
-    option(page, "edit").check()
-    sizes = [drawn["height"] for drawn in page.evaluate(ROWS)]
-    open_look = row(page, SHORT).locator(".card-option").first.evaluate(LOOK)
-    page.get_by_role("checkbox", name=SERVE).check()
-    for name in NAMES:
-        expect(answer(page, name, "Stop")).to_be_checked()
-        expect(answer(page, name, "Stop")).to_be_disabled()
-        expect(answer(page, name, "Continue")).to_be_disabled()
-        expect(row(page, name).locator(".is-chosen")).to_have_text("Stop")
-    assert [drawn["height"] for drawn in page.evaluate(ROWS)] == pytest.approx(
-        sizes, abs=0.5
-    )
-    # One sunken fill for both answers, unlike an available one's.
-    fills = [box.evaluate(LOOK)[9] for box in row(page, SHORT).locator("label").all()]
-    assert fills[0] == fills[1] != open_look[9]
-    clean(page, axe_source)
     assert errors == []
 
 

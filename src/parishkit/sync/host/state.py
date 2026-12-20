@@ -27,9 +27,12 @@ through ``durable`` as a plain, root's, whole file:
   pending (R-DUR-3).
 
 An empty or cut-short file is damaged, never "none" (R-DUR-3): every file
-is written with a final newline, which a cut-short one lacks. Every
-refusal is a ``Refused`` whose words are built here, so the installer and
-the host command say the same; none repeats what is in the file.
+is written with a final newline, which a cut-short one lacks. The strict
+reading and writing of the JSON files is every product's
+(``parishkit.hosttools.records``, #3528); their fields and refusals are
+Sync's. Every refusal is a ``Refused`` whose words are built here, so the
+installer and the host command say the same; none repeats what is in the
+file.
 
 The forms are the host-tooling spec's (Durability, State files), which
 this module follows; the code is not their only definition. The spec
@@ -39,17 +42,14 @@ shipped its files, so none of its forms is read here, and a host
 installed from it needs a fresh install.
 """
 
-import json
-import math
 import re
 import stat
 
-from . import paths
-from .durable import leftover_of
-from .output import reason
+from parishkit.hosttools.durable import leftover_of
+from parishkit.hosttools.output import reason
+from parishkit.hosttools.records import dumped, load, present, whole
 
-# The most any of these files holds; a larger one is not the tools'.
-LIMIT = 64 * 1024
+from . import paths
 
 # What a release of Sync is named by, before its version: its git tag's
 # prefix, as the release tools have it (tools/release_tags.py's
@@ -139,10 +139,6 @@ class Unswept(Exception):
     def __init__(self, directory):
         super().__init__(str(directory))
         self.directory = directory
-
-
-class _Damaged(ValueError):
-    """What the strict JSON parse finds wrong, in words built here."""
 
 
 def _matches(pattern):
@@ -265,140 +261,6 @@ def record_problem(fields):
     return None
 
 
-def _once(pairs):
-    """A JSON object's fields, each name at most once."""
-    fields = dict(pairs)
-    if len(fields) != len(pairs):
-        raise _Damaged("a field appears more than once")
-    return fields
-
-
-def _no_constant(name):
-    """Refuse NaN and the infinities, which JSON does not have."""
-    raise _Damaged("it holds a value JSON does not allow")
-
-
-def _finite(text):
-    """A JSON number with a fraction or exponent, refused unless finite:
-    ``1e999`` would otherwise be read as infinity."""
-    value = float(text)
-    if not math.isfinite(value):
-        _no_constant(text)
-    return value
-
-
-def _whole(store, path):
-    """The content of a plain, root's, whole file at ``path``.
-
-    Raises ``FileNotFoundError`` if nothing is there, and ``ValueError``
-    saying why if what is there is not such a file: not a regular file,
-    one with another name, not root's or writable by others, empty, cut
-    short (no final newline), too large, or one that cannot be looked at
-    or read.
-    """
-    try:
-        found = store.lstat(path)
-    except FileNotFoundError:
-        raise
-    except OSError as error:
-        # EACCES, EIO, ENOTDIR (the directory replaced by a file): there may
-        # be something, so it is damaged, never "none".
-        raise ValueError(f"it cannot be looked at ({reason(error)})") from None
-    if not stat.S_ISREG(found.st_mode):
-        raise ValueError("it is not a plain file")
-    if found.st_nlink != 1:
-        raise ValueError("it has another name too")
-    if found.st_uid != 0:
-        raise ValueError("it is not root's")
-    if found.st_mode & 0o022:
-        raise ValueError("users other than root may change it")
-    try:
-        data = store.read(path, LIMIT)
-    except ValueError:
-        raise ValueError("it is larger than any file the tools write") from None
-    except OSError as error:
-        raise ValueError(f"it cannot be read ({reason(error)})") from None
-    if not data:
-        raise ValueError("it is empty")
-    if not data.endswith(b"\n"):
-        raise ValueError("it is cut short")
-    return data
-
-
-def parsed(data, checked):
-    """A JSON file's fields from its content, parsed strictly and checked
-    by ``checked`` (None, or what is wrong); ``ValueError`` says, in
-    words built here, what is wrong. Strictly: UTF-8, each name of an
-    object once, no NaN or infinity (nor a number too large to be
-    finite), nesting and numbers bounded. Any
-    module reading JSON it did not write (``release``) reads it so."""
-    try:
-        fields = json.loads(
-            data.decode("utf-8"),
-            object_pairs_hook=_once,
-            parse_constant=_no_constant,
-            parse_float=_finite,
-        )
-    except UnicodeDecodeError:
-        raise ValueError("it is not UTF-8 text") from None
-    except json.JSONDecodeError as error:
-        raise ValueError(
-            f"it is not whole JSON (line {error.lineno}, column {error.colno})"
-        ) from None
-    except _Damaged:
-        raise
-    except RecursionError:
-        raise ValueError("it is nested too deeply") from None
-    except ValueError:
-        # Python's limit on an integer's digits: its own words would name it.
-        raise ValueError("it holds a number too long") from None
-    found = checked(fields)
-    if found is not None:
-        raise ValueError(found)
-    return fields
-
-
-def _load(store, path, checked):
-    """A JSON file's fields, as ``_whole`` reads it and ``parsed`` checks
-    it; ``ValueError`` says what is wrong."""
-    return parsed(_whole(store, path), checked)
-
-
-def _dumped(fields, checked):
-    """A JSON file's content, as the tools write it: ASCII, a newline last.
-
-    It is read back as the readers read it (size and ``checked`` too), so
-    nothing is written that a later run would refuse: a NaN or an
-    infinity in a field no table checks, a value too large or nested too
-    deeply. ``ValueError`` says why, also for what JSON cannot hold (a
-    set, bytes, keys that are not all text), which ``json`` itself raises
-    as ``TypeError``, and for nesting too deep for it (``RecursionError``).
-    """
-    try:
-        text = json.dumps(fields, indent=2, sort_keys=True, ensure_ascii=True)
-    except RecursionError:
-        raise ValueError("it is nested too deeply") from None
-    except TypeError:
-        raise ValueError("it holds a value JSON cannot hold") from None
-    data = (text + "\n").encode("ascii")
-    if len(data) > LIMIT:
-        raise ValueError("it is larger than any file the tools write")
-    parsed(data, checked)
-    return data
-
-
-def present(store, path):
-    """Whether anything, a link included, is at ``path``. What cannot be
-    looked at counts as there."""
-    try:
-        store.lstat(path)
-    except FileNotFoundError:
-        return False
-    except OSError:
-        return True
-    return True
-
-
 def read_state(store):
     """``state.json``'s fields, checked (R-REF-1).
 
@@ -406,7 +268,7 @@ def read_state(store):
     decides what that means) and ``Refused`` if it is damaged.
     """
     try:
-        return _load(store, paths.STATE, state_problem)
+        return load(store, paths.STATE, state_problem)
     except ValueError as error:
         raise OwnWays(
             f"{paths.STATE} cannot be used: {error}. It says which release "
@@ -562,7 +424,7 @@ def write_state(store, fields):
     """Write ``state.json`` atomically; fields that would be refused when
     read raise ``ValueError`` before anything is written."""
     try:
-        data = _dumped(fields, state_problem)
+        data = dumped(fields, state_problem)
     except ValueError as error:
         raise ValueError(f"state.json would be refused: {error}") from None
     store.write(paths.STATE, data)
@@ -599,7 +461,7 @@ def _load_record(store):
     """The record's fields, or None if there is none; ``ValueError`` says
     what is wrong with a damaged one."""
     try:
-        return _load(store, paths.CHANGING, record_problem)
+        return load(store, paths.CHANGING, record_problem)
     except FileNotFoundError:
         return None
 
@@ -608,7 +470,7 @@ def write_record(store, record):
     """Record a change before it first touches the database (R-DUR-14);
     a record that would be refused raises ``ValueError`` first."""
     try:
-        data = _dumped(record, record_problem)
+        data = dumped(record, record_problem)
     except ValueError as error:
         raise ValueError(f"the change's record would be refused: {error}") from None
     store.write(paths.CHANGING, data)
@@ -691,7 +553,7 @@ def read_pending(store):
     would leave a unit running the old release.
     """
     try:
-        data = _whole(store, paths.PENDING)
+        data = whole(store, paths.PENDING)
     except FileNotFoundError:
         return ()
     except (OSError, ValueError):

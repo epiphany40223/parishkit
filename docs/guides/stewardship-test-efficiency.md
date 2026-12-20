@@ -67,6 +67,7 @@ output per group:
 | Database tests (`tests/stewardship/database/`) | `postgresql`, `operational` |
 | `tests/test_*.py` the database or browser tests can load (see below) | `operational` and that group |
 | `tools/`, `scripts/`, other `tests/test_*.py` | `operational` |
+| Host tooling: `src/parishkit/hosttools/`, `src/parishkit/stewardship/host/` and their tests (see below) | none, `validate` only; `compose` for `src/` |
 | Shared UI component checks (`tests/shared_ui/`) no database test reaches (see below) | all but `postgresql` |
 | `ci.yml` changed only in Sync's jobs (see below) | all but `postgresql` |
 | CI, deployment and test infrastructure (see below) | all |
@@ -281,13 +282,18 @@ wraps `quality_paths` for the two server products. Each path is
 `tests/*.py`) or `infrastructure` (everything else). Stewardship's groups come
 from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 `tests/sync/`, `deploy/sync/`, `requirements/sync.txt` and
-`requirements/sync-build.*`) and Sync's documentation (`docs/specs/sync/`,
-`docs/plans/sync/` and `docs/guides/sync-*`, #2860), so a change with neither
-gets exactly the groups described above. The one test Stewardship's run
-collects that reads Sync's documentation, `tests/test_prototypes.py`, Sync's
-run collects too. Sync's documentation is still infrastructure to release
-evidence, which reads `product_of` and `affects`. Six more outputs decide the
-rest:
+`requirements/sync-build.*`), Sync's documentation (`docs/specs/sync/`,
+`docs/plans/sync/` and `docs/guides/sync-*`, #2860), so a change with
+none of them gets exactly the groups described above. The shared host
+modules' tests (`tests/hosttools/`, #3521) are not left out: both runs
+collect them (#3526). No database or browser test loads the host tooling
+(the shared host modules, Stewardship's host package and their tests,
+which `test_quality_paths.py` checks), so a change to it runs `validate`'s
+non-database suite and, for its source, compose-core, which builds the
+image from `src/`. The one test Stewardship's run collects that reads
+Sync's documentation, `tests/test_prototypes.py`, Sync's run collects too.
+Sync's documentation is still infrastructure to release evidence, which
+reads `product_of` and `affects`. Six more outputs decide the rest:
 
 - `stewardship` is false only for a change to Sync's or Statements' own
   paths, Sync's documentation, or Statements' release files (its version
@@ -326,7 +332,9 @@ rest:
   package but its host tooling, `tests/sync/browser` and the conftests
   above it), and any other path `sync` runs for except documentation, the
   non-Python files of Sync's host tooling (`src/parishkit/sync/host/`,
-  `tests/sync/host/`) and the image's own inputs. So templates, static
+  the shared `src/parishkit/hosttools/` its tools are built from, and
+  their tests in `tests/sync/host/` and `tests/hosttools/`) and the
+  image's own inputs. So templates, static
   files, settings, views, URLs, middleware, `src/parishkit/ui/`,
   requirements, `pyproject.toml` and workflows run them, while host
   tooling, docs and Sync tests the browser jobs never load do not. Host
@@ -342,13 +350,15 @@ rest:
   `deploy/sync/Dockerfile.dockerignore` admits it: shared Python outside
   Sync's closure changes the image but not Sync's tests (#2209), and
   `README.md` is the package's long description. Sync's host package
-  (`src/parishkit/sync/host/`) runs it too: the image's build stage runs
-  its `build.py`, which packs `runtime.py` and the package's other modules
-  into the host command's zipapp, and the image ships that zipapp (#2225
-  task 6.1); `tests/sync/test_ci_scope.py` ties the files the zipapp packs
-  to this rule. #2665 narrows #2209's "anything the image ships" in one
-  place: the host tooling's tests (`tests/sync/host/`) are not in the
-  image, so a change to them alone skips the image job. The nightly full
+  (`src/parishkit/sync/host/`) and the shared one
+  (`src/parishkit/hosttools/`, #3521) run it too: the image's build stage
+  runs Sync's `tools.py`, which has the shared `build.py` pack `runtime.py`
+  and the modules of both into the host command's zipapp, and the image
+  ships that zipapp (#2225 task 6.1); `tests/sync/test_ci_scope.py` ties
+  the files the zipapp packs to this rule. #2665 narrows #2209's "anything
+  the image ships" in one place: the host tooling's tests
+  (`tests/sync/host/`, `tests/hosttools/`) are not in the image, so a
+  change to them alone skips the image job. The nightly full
   run on `main` still builds and smoke-tests the image
   (`security-scan.yml` scans it). Stewardship's own paths skip it too.
 - `baseline` is `stewardship`, but false for a
@@ -1436,7 +1446,8 @@ run on each commit counts, so a later failed or cancelled run withdraws an
 earlier success, and the newest run whose commit qualifies decides: it must
 have passed (a pending run is waited for). Whether a run's commit can be read
 is decided by the remote (the commit is fetched by SHA into an empty
-repository), never by a local checkout, so `release.sh` and `release.yml`'s
+repository, all candidates in one fetch first, and each alone when that
+fails), never by a local checkout, so `release.sh` and `release.yml`'s
 fresh clone choose the same run. A newer full run whose commit cannot be
 fetched is refused rather than skipped, since it might be a newer failure.
 `release.yml` applies the rule on every tag push, independently of
@@ -1548,7 +1559,8 @@ differ, `release.yml` also runs
 check .`, `ruff format --check .`, `tests/test_import_boundary.py`, and each
 changed product's fast tests (`FAST_TESTS`; for Sync `sync-tests`' options,
 with the paths its `tests` collects under Sync's settings named outright:
-`tests/sync` and `SYNC_SHARED_TESTS` in `tests/conftest.py`, so a re-check
+`tests/sync`, `tests/hosttools` and `SYNC_SHARED_TESTS` in
+`tests/conftest.py`, so a re-check
 runs nothing outside them
 ([#2743](https://github.com/epiphany40223/parishkit/issues/2743)); and the
 two `ruff` commands exactly `validate`'s, which tests pin).
