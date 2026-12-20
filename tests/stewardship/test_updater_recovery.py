@@ -25,7 +25,9 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
 
 import fcntl
 import shutil
+import signal
 import subprocess
+import time
 
 import pytest
 
@@ -90,6 +92,20 @@ def locks_made(tmp_path):
     return sorted(path.name for path in (tmp_path / "run").iterdir())
 
 
+def locks_free(tmp_path):
+    """Whether each of the three locks could be taken now."""
+    free = []
+    for name in LOCKS:
+        with (tmp_path / "run" / f"parishkit-{name}").open("rb") as file:
+            try:
+                fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                free.append(False)
+            else:
+                free.append(True)
+    return free
+
+
 # ---------------------------------------------------------------------------
 # The shared block alone, with the real flock and jq.
 
@@ -102,8 +118,8 @@ TAKE = (
 )
 
 
-def command(tmp_path):
-    """The command that runs the shared block, then ``TAKE``."""
+def command(tmp_path, then=TAKE):
+    """The command that runs the shared block, then ``then``."""
     if shutil.which("jq") is None or shutil.which("flock") is None:
         # As run_host: only a run off CI (the image has no jq) may skip.
         if os.environ.get("GITHUB_ACTIONS") == "true":
@@ -111,7 +127,7 @@ def command(tmp_path):
         pytest.skip("the block needs jq and flock")
     script = tmp_path / "block.sh"
     text = redirected(tmp_path, updater_state.block(HOST))
-    script.write_text(f"set -euo pipefail\n{text}{TAKE}")
+    script.write_text(f"set -euo pipefail\n{text}{then}")
     return [shutil.which("bash"), str(script)]
 
 
@@ -158,6 +174,49 @@ def test_the_block_holds_each_lock_until_the_shell_ends(tmp_path):
     for path in paths:
         with path.open("rb") as file:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+# A call as the scripts start one, which waits half a minute at most for a line
+# from the pipe named by $CALL, then says that it ended. The shell kills that
+# call's `timeout`, its own job, and says how it ended; each of its steps waits
+# as long for a line of input, and without one the shell ends (`set -e`).
+KILL_TIMEOUT = (
+    "updater_hold || exit 1\n"
+    'timeout 60 "${without_locks[@]}" '
+    "bash -c 'echo started; read -r -t 30 _ <\"$CALL\"; echo ended' &\n"
+    "read -r -t 30 _\n"
+    'kill -s KILL "$!"\n'
+    'wait "$!" || echo "$?"\n'
+    "read -r -t 30 _\n"
+)
+
+
+def test_a_call_whose_timeout_is_killed_has_no_lock(tmp_path):
+    """The script still holds them, and its call has failed. They go when it
+    ends, though the call may go on: known and accepted, as with the updater's
+    own holder. Whether it does is up to the `timeout`: GNU's from 9.10 on and
+    uutils' have the kernel end it."""
+    updater(tmp_path)
+    call = tmp_path / "call"
+    os.mkfifo(call)
+    # Open at both ends, so that neither the call nor a write to it waits.
+    line = os.open(call, os.O_RDWR)
+    pipes = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.PIPE)
+    env = {**os.environ, "CALL": str(call)}
+    with subprocess.Popen(
+        command(tmp_path, KILL_TIMEOUT), text=True, env=env, **pipes
+    ) as process:
+        for said in ("started\n", "137\n"):
+            assert process.stdout.readline() == said
+            assert locks_free(tmp_path) == [False] * 3
+            process.stdin.write("\n")
+            process.stdin.flush()
+        assert process.wait(timeout=30) == 0
+        assert locks_free(tmp_path) == [True] * 3
+        # The call may still wait for its line; this reads until it is gone.
+        os.write(line, b"\n")
+        assert process.stdout.read() in ("", "ended\n")
+    os.close(line)
 
 
 @pytest.mark.parametrize("name", LOCKS)
@@ -255,12 +314,23 @@ def test_a_directory_that_cannot_be_looked_into_refuses(tmp_path):
 # ---------------------------------------------------------------------------
 # The host half: the scripted rollback and the scripted upgrade.
 
-# A stand-in docker notes each call that inherited one of the three locks.
+# A stand-in docker notes each call that was given one of the three locks, under
+# any descriptor. A call containing FAKE_WAIT waits until the test makes `go`,
+# for at most half a minute or so, and ends with FAKE_WAIT_STATUS.
 RECORD = 'echo "$*" >>"$FAKE_LOG"\n'
 HELD = RECORD + (
-    "for fd in 4 5 6; do\n"
-    '    [ ! -e "/dev/fd/$fd" ] || echo "$fd $*" >>"$FAKE_STATE/updater-fds"\n'
+    "for fd in /dev/fd/*; do\n"
+    '    for lock in "$FAKE_STATE"/../run/parishkit-*; do\n'
+    '        [ ! "$fd" -ef "$lock" ] || echo "$fd $*" >>"$FAKE_STATE/updater-fds"\n'
+    "    done\n"
     "done\n"
+    'if [ -n "${FAKE_WAIT-}" ] && [[ "$*" == *"$FAKE_WAIT"* ]]; then\n'
+    "    for _ in {1..600}; do\n"
+    '        [ ! -e "$FAKE_STATE/go" ] || exit "${FAKE_WAIT_STATUS:-0}"\n'
+    "        /bin/sleep 0.05\n"
+    "    done\n"
+    "    exit 99\n"
+    "fi\n"
 )
 # Why a run beside the updater refuses: another run holds a lock (the status
 # the stand-in flock answers), or a change is not marked failed.
@@ -283,6 +353,42 @@ def server(tmp_path, monkeypatch):
     assert fake.count(RECORD) == 1
     monkeypatch.setattr(host_half, "FAKE_DOCKER", fake.replace(RECORD, HELD))
     return tmp_path
+
+
+@pytest.fixture
+def real_flock(monkeypatch):
+    """Let the host half's stand-in flock take the locks as well.
+
+    The tests run the host's own `timeout` too, GNU's or another's (uutils' on
+    Ubuntu 26.04): each supported server's keeps what it inherits, leads a
+    group of its own and waits for its command, which is all they need."""
+    real = shutil.which("flock")
+    if real is None or shutil.which("timeout") is None:
+        if os.environ.get("GITHUB_ACTIONS") == "true":
+            pytest.fail("the CI runner lacks flock or timeout")
+        pytest.skip("needs the real flock and timeout")
+    write = host_half.executable_stub
+
+    def written(bin_dir, name, body, **options):
+        """Write a stand-in; flock's goes on to the real one."""
+        body += f'; exec {real} "$@"' if name == "flock" else ""
+        write(bin_dir, name, body, **options)
+
+    monkeypatch.setattr(host_half, "executable_stub", written)
+
+
+def assert_let_go_at_the_end(tmp_path, *, limited=False):
+    """The script is dead and its call goes on: the locks are held, and only
+    until that call ends, by itself or (``limited``) at its time limit. A
+    limited call is not looked at first: it may have ended already."""
+    if not limited:
+        assert locks_free(tmp_path) == [False] * 3
+        (tmp_path / "state" / "go").touch()
+    deadline = time.monotonic() + 15
+    while not all(locks_free(tmp_path)):
+        assert time.monotonic() < deadline, "the locks were kept"
+        time.sleep(0.05)
+    assert not (tmp_path / "state" / "updater-fds").exists()
 
 
 def assert_held(tmp_path, waits, calls):
@@ -375,6 +481,53 @@ def test_a_failed_upgrade_beside_the_updater_names_the_variable_again(server, fa
     assert again in output.splitlines()[-1]
 
 
+RETARGET = " retarget-image "
+# Calls of the two functions that start one in the background.
+KILLED = {
+    "finishes": ("rollback", RETARGET, {}),
+    "fails": ("rollback", RETARGET, {"wait_status": 1}),
+    "reaches its limit": ("rollback", RETARGET, {"shorten": RETARGET}),
+    "is a one-off": ("upgrade", "-T migration", {"noop": "f", "schema_change": "1"}),
+}
+
+
+@pytest.mark.parametrize("how", KILLED)
+def test_a_killed_run_keeps_the_locks_until_its_call_ends(server, real_flock, how):
+    """Nothing may start beside a call that goes on (#3555, R-LCK-8)."""
+    mode, call, fake = KILLED[how]
+    updater(server)
+    run_host(
+        server,
+        mode,
+        status=-signal.SIGKILL,
+        interrupt=(call, signal.SIGKILL),
+        drop_output=True,
+        real_timeout=True,
+        env={**BESIDE, "TMPDIR": str(server)},
+        wait=call,
+        **fake,
+    )
+    assert_let_go_at_the_end(server, limited="shorten" in fake)
+
+
+def test_a_signal_still_stops_the_call_and_lets_the_locks_go(server, real_flock):
+    """The job is still `timeout`, which leads the call's group: a client that
+    ignores TERM gets KILL, and nothing is left to hold a lock."""
+    updater(server)
+    _, log = host_half.interrupted_run(
+        server,
+        signal.SIGTERM,
+        "TERM",
+        RETARGET,
+        "offline",
+        env=BESIDE,
+        hang_deaf=1,
+        real_timeout=True,
+    )
+    assert "did not end within 5s of TERM; sent KILL" in log
+    assert locks_free(server) == [True] * 3
+
+
 def test_the_laptop_half_passes_the_variable_only_when_it_is_1(tmp_path):
     """Through `env`, after `sudo`; unset and 0 leave the command as it was."""
     _, unset, _ = run_local(tmp_path / "unset")
@@ -396,12 +549,17 @@ def test_the_laptop_half_passes_the_variable_only_when_it_is_1(tmp_path):
 # The restore.
 
 
-def restore(deployed, **fake):
-    """Run the restore; return its status, its output and the Docker calls."""
+def watch(deployed):
+    """Have the restore's stand-in docker note a lock it was given."""
     docker = deployed["tmp"] / "bin" / "docker"
     text = docker.read_text()
     assert text.count(RECORD) == 1
     docker.write_text(text.replace(RECORD, HELD))
+
+
+def restore(deployed, **fake):
+    """Run the restore; return its status, its output and the Docker calls."""
+    watch(deployed)
     result, calls = pk_restore.restore(deployed, **fake)
     return result.returncode, pk_restore.output(result), calls
 
@@ -444,3 +602,37 @@ def test_a_restore_that_fails_once_web_serves_names_the_next_command(deployed, s
     status, output, _ = restore(deployed, **fake)
     assert status == 1 and "do not release the Restore review" in output
     assert NEXT in output
+
+
+@pytest.mark.parametrize("call", ["--single-transaction", RETARGET])
+def test_a_killed_restore_keeps_the_locks_until_its_call_ends(
+    deployed, server, real_flock, call
+):
+    """In the load, which a subshell of it waits for, and in a call that the
+    script itself waits for (#3555, R-LCK-8)."""
+    updater(server)
+    watch(deployed)
+    for name in ("flock", "timeout"):
+        real = f'#!/usr/bin/env bash\nexec {shutil.which(name)} "$@"\n'
+        (server / "bin" / name).write_text(real)
+    typed = server / "typed"
+    typed.write_text(pk_restore.UUID + "\n")
+    log = server / "docker.log"
+    with typed.open() as typed_in:
+        process = subprocess.Popen(
+            ["bash", str(pk_restore.SCRIPT), "run", *pk_restore.arguments(deployed)],
+            stdin=typed_in,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            env={**deployed["env"], "FAKE_WAIT": call},
+        )
+    try:
+        deadline = time.monotonic() + 30
+        while not (log.exists() and call in log.read_text()):
+            assert process.poll() is None, "the run ended before the call"
+            assert time.monotonic() < deadline, "the call never came"
+            time.sleep(0.05)
+    finally:
+        process.kill()
+        process.wait(timeout=10)
+    assert_let_go_at_the_end(server)

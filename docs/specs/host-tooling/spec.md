@@ -799,10 +799,19 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     host the tools behave, and print, as they always did. A `handoff`
     record is no reason to refuse: its run stopped nothing (HT-R-051).
 
-    *(Proposed)* No Docker call it starts inherits a lock. So, unlike the
-    updater, whose holder keeps the locks (HT-R-018), a recovery tool
-    killed outright lets them go, at once or when a subshell of it that
-    waits for a call ends, while its Docker call may still work.
+    *(Proposed, [#3555](https://github.com/epiphany40223/parishkit/issues/3555))*
+    A recovery tool killed outright keeps the locks until the call it was
+    waiting for has ended (in a subshell of it that makes several, the last
+    of them), as the updater does through its holder
+    ([R-LCK-8](../sync/host-tooling/spec.md#locking)). Here the call's own
+    `timeout` is the holder: it has the locks beside the tool, waits for
+    the call, and ends it at its limit and grace. The command it starts,
+    the Docker client, gets none (R-LCK-11). *Known and accepted:* a KILL
+    to that `timeout` as well lets them go at once, as one to the updater's
+    holder does; and once a client was ended at the limit, its one-off
+    container, or a statement PostgreSQL was still running, may work on. No
+    tool is left to remove that container, so a person looks with
+    `docker ps` before a repeat.
   - **After a recovery run: two rules that no guard meets yet.**
     *(Proposed; for the slice that brings `--record-running`.)*
     - The updater refuses every update from the start of a recovery run
@@ -844,12 +853,14 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
     failed and state it cannot read, goes on from a failed record, leaves
-    every file of the tools as it was and names `--record-running`; on a
-    host without the tools' state it takes no lock and prints nothing
-    new; the scripted upgrade refuses a host with that state unless the
-    variable is set, and the updater's own run of the host half goes on;
-    once its two rules are met, after a restore of the same release, and
-    after a recovery run cut short, a timer run refuses until
+    every file of the tools as it was and names `--record-running`; killed
+    outright during a call, it keeps the locks until that call ends, fails
+    or reaches its limit, and no longer, and no call gets one; on a host
+    without the tools' state it takes no lock and prints nothing new; the
+    scripted upgrade refuses a host with that state unless the variable is
+    set, and the updater's own run of the host half goes on; once its two
+    rules are met, after a restore of the same release, and after a
+    recovery run cut short, a timer run refuses until
     `--record-running` has run, and then does not pick the release rolled
     back from; the updater refuses a `state.json` that names another
     release than the running one, and `--record-running` records a
@@ -1951,8 +1962,8 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
     wrote the record matches its PID and start time. `sudo` also closes
     every descriptor from 3 up before it runs a command. A recovery tool
     that takes the locks with bash's `flock` leaves its descriptors open
-    to its own subshells (HT-R-033), but a subshell is another process,
-    which the record does not name.
+    to its own subshells and to each call's `timeout` (HT-R-033), but each
+    of those is another process, which the record does not name.
   - **A numbered form.** The arguments, the descriptors and the record's
     fields are the one interface between two releases' updaters, so it
     is numbered as HT-R-047's is: the hand-off number is 1, and a
