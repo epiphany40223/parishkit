@@ -10,14 +10,17 @@ them all, with stand-ins for the hooks that are not written yet
 again.
 """
 
+import dataclasses
+import hashlib
 import io
 import json
+from pathlib import PurePosixPath
 
 import pytest
-from hosttools.fakeprogram import Outcome
+from hosttools.fakeprogram import Outcome, ended
 from hosttools.test_supervise import Fake
 
-from parishkit.hosttools import engine, hooks, statefiles
+from parishkit.hosttools import engine, hooks, releases, selfupdate, statefiles
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Supervisor
 from parishkit.stewardship.host import before, docker, paths, release, update
@@ -389,6 +392,149 @@ def test_the_targets_host_half_comes_out_of_its_image(host):
     with pytest.raises(HookFailed, match="does not carry .*host.sh$"):
         before.fetch(context(host).run, TARGET, [NEXT])
     assert host.docker.one_off is None
+
+
+# The target's updater (#3582): the zipapp its image carries, and the
+# Release its verified record makes, naming it.
+ZIPAPP = b"PK the target's updater"
+INSTALLED = PurePosixPath("/usr/local/sbin/parishkit-stewardship-update")
+
+
+def offering(data=ZIPAPP, path=str(paths.IMAGE_UPDATER), **record):
+    """The target, as the reader makes it of a verified record that names
+    the updater at ``path`` with the sha256 of ``data``, ``record``'s
+    fields replacing the record's own (an ``updater`` of None leaves it
+    out, as a record from before it does)."""
+    updater = {
+        "path": path,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "release": TARGET.tag,
+        "handoffs": list(selfupdate.HANDOFFS),
+    }
+    fields = {
+        "product": "stewardship",
+        "version": TARGET.version,
+        "stewardship_image": NEXT,
+        **PAIRED,
+        "upgrade": {"min_from_version": RUNNING.version, "manual_prerequisites": []},
+        "updater": updater,
+    } | record
+    fields = {name: value for name, value in fields.items() if value is not None}
+    read = releases.record(json.dumps(fields).encode(), release.PRODUCT, TARGET.version)
+    return dataclasses.replace(TARGET, record=read)
+
+
+def carrying(host, data=ZIPAPP):
+    """The target's image in the registry, carrying ``data`` as its
+    updater."""
+    host.docker.registry[NEXT].files = SCRIPTS | {str(paths.IMAGE_UPDATER): data}
+
+
+def test_the_targets_updater_comes_out_of_its_image_with_its_host_half(host):
+    carrying(host)
+    before.fetch(context(host).run, offering(), [NEXT])
+    assert host.read(docker.UPDATER) == ZIPAPP
+    assert host.read(paths.WORK_DIR / f"target-{docker.HOST_HALF}") is not None
+    # From the one container the host files come out of, gone at the end.
+    assert host.docker.done.count("create") == 1
+    assert host.docker.done.count("cp") == len(docker.HOST_FILES) + 1
+    assert host.docker.one_off is None
+
+
+@pytest.mark.parametrize("target", [TARGET, "no updater"])
+def test_a_target_whose_record_names_no_updater_gives_none(host, target):
+    # A release without its record, or with one from before the first
+    # release whose image carries the updater: no newer updater.
+    target = offering(updater=None) if target == "no updater" else target
+    assert selfupdate.offered(target) is None
+    carrying(host)
+    before.fetch(context(host).run, target, [NEXT])
+    assert host.read(docker.UPDATER) is None
+    assert host.docker.done.count("cp") == len(docker.HOST_FILES)
+
+
+def test_a_target_whose_image_does_not_carry_its_updater_is_refused(host):
+    path = f"{paths.IMAGE_SHARE}/elsewhere/parishkit-stewardship-update"
+    carrying(host)
+    with pytest.raises(HookFailed) as refused:
+        before.fetch(context(host).run, offering(path=path), [NEXT])
+    assert str(refused.value) == (
+        f"the target release's image does not carry its updater at {path}"
+    )
+    assert host.read(docker.UPDATER) is None and host.docker.one_off is None
+    # Docker failing on the updater's copy alone, after the host files.
+    copied = host.docker.copied
+    host.docker.copied = lambda words: (
+        FAILED if words[1].endswith(f":{paths.IMAGE_UPDATER}") else copied(words)
+    )
+    with pytest.raises(HookFailed) as refused:
+        before.fetch(context(host).run, offering(), [NEXT])
+    assert str(refused.value).startswith(
+        "copying the updater from the target release's image failed: "
+    )
+    assert "Cannot connect" in str(refused.value)
+    assert host.docker.one_off is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # Outside the product's share directory, or leaving it.
+        "/etc/shadow",
+        str(paths.IMAGE_SHARE),
+        f"{paths.IMAGE_SHARE}/../../../etc/shadow",
+        f"{paths.IMAGE_SHARE}/host/./x",
+        f"{paths.IMAGE_SHARE}-other/x",
+        f"{paths.IMAGE_SHARE}/host/",
+    ],
+)
+def test_an_updater_path_outside_the_products_share_is_refused_first(host, path):
+    carrying(host)
+    with pytest.raises(HookFailed, match="is not in a form the updater can use"):
+        before.fetch(context(host).run, offering(path=path), [NEXT])
+    # Before Docker is asked anything: no pull, no container.
+    assert host.docker.done == []
+
+
+def proved(host, target, answer=None):
+    """``selfupdate.prove`` of the copy taken out of the target's image,
+    against what its record says (``selfupdate.offered``), its self-test
+    answering as the target's updater would."""
+    line = {"self_test": 1, "release": TARGET.tag, "handoffs": [1]}
+    output = (json.dumps(answer or line | {"cosign_pinned": True}) + "\n").encode()
+    return selfupdate.prove(
+        host.durable(),
+        lambda call: ended(Outcome(output=output), call),
+        INSTALLED,
+        docker.UPDATER,
+        selfupdate.offered(target),
+        ("/usr/bin/python3", "-IS"),
+        {},
+    )
+
+
+def test_the_updater_taken_out_is_the_one_the_self_update_proves(host):
+    host.plant(INSTALLED, b"PK the running updater", mode=0o755)
+    carrying(host)
+    target = offering()
+    before.fetch(context(host).run, target, [NEXT])
+    new, pinned = proved(host, target)
+    assert host.read(new) == ZIPAPP and pinned is True
+
+
+def test_an_image_whose_updater_is_not_the_records_is_refused_before_any_swap(host):
+    # The record vouches for other bytes than the image carries.
+    host.plant(INSTALLED, b"PK the running updater", mode=0o755)
+    carrying(host, b"PK another updater")
+    target = offering()
+    before.fetch(context(host).run, target, [NEXT])
+    with pytest.raises(selfupdate.Failed) as failed:
+        proved(host, target)
+    said = str(failed.value)
+    assert said.startswith("The new updater is not the one its release names")
+    assert said.endswith("Nothing was replaced.") and not failed.value.swapped
+    assert host.read(INSTALLED) == b"PK the running updater"
+    assert host.names(INSTALLED.parent) == [INSTALLED.name]
 
 
 @pytest.mark.parametrize("image", NAMED)

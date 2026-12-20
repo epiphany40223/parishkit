@@ -35,6 +35,9 @@ BUSY = "predeploy.sql"
 HOST_FILES = (HOST_HALF, PRUNE, BUSY)
 RUNNING, TARGET = "running", "target"
 UPGRADE_CHECK = "upgrade-check.sql"
+# The target's updater, taken out of its image from where its record names
+# it, for the self-update to prove (``selfupdate.prove``'s source, #3582).
+UPDATER = paths.WORK_DIR / f"{TARGET}-{paths.IMAGE_UPDATER.name}"
 
 # The variables that put a service on a runtime fallback, and the services
 # the host half looks for one on.
@@ -85,6 +88,9 @@ FIELDS = {
     **dict.fromkeys(("root", "yaml", "compose", "backups"), paths.PLAIN),
     "whose": f"{RUNNING}|{TARGET}",
     "file": "|".join(map(re.escape, HOST_FILES)),
+    # The updater's path in the image: a plain one under the product's
+    # share directory (Proposed, #3582).
+    "zipapp": re.escape(str(paths.IMAGE_SHARE)) + paths.PLAIN,
     "sql": "|".join(map(re.escape, (f"{RUNNING}-{BUSY}", UPGRADE_CHECK))),
 }
 
@@ -134,6 +140,7 @@ CALLS = {
         *(_DOCKER, "cp", f"{ONE_OFF}:{paths.IMAGE_FILES / '<file>'}"),
         str(_WORK / "<whose>-<file>"),
     ),
+    "copy updater": (_DOCKER, "cp", f"{ONE_OFF}:<zipapp>", str(UPDATER)),
     "render": (
         *(str(paths.BASH), "-c", WRITE, "bash", str(_WORK / UPGRADE_CHECK)),
         *(_DOCKER, "run", "--init", "--pull", "never", "--network", "none"),

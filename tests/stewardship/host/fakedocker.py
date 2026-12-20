@@ -44,8 +44,9 @@ FAILED = Outcome(1, b"Cannot connect to the Docker daemon\n")
 
 @dataclass
 class Image:
-    """An image: its size, the host files it carries, and the names it has
-    by digest."""
+    """An image: its size, the files it carries (a host file by its name,
+    any other by its path in the image, such as the updater's), and the
+    names it has by digest."""
 
     size: int = 1000
     files: dict = field(default_factory=lambda: dict(SCRIPTS))
@@ -220,10 +221,10 @@ class FakeDocker:
         return "f" * 64
 
     def copied(self, words):
-        """Copy one host file out of the one-off."""
+        """Copy one file out of the one-off."""
         name, _, path = words[1].partition(":")
         assert name == self.one_off and self.one_off
-        file = (ROOT / path).name
+        file = path if path in self.made_from.files else (ROOT / path).name
         if file not in self.made_from.files:
             return Outcome(
                 1,

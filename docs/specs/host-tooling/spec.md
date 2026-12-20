@@ -1840,7 +1840,11 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      [R-DUR-26](../sync/host-tooling/spec.md#durability-and-power-cuts)).
      It must pass the checks the installed updater passes (Sync's
      `trusted_zipapp`): root's, one name, not writable by group or
-     others, in its trusted directory;
+     others, in its trusted directory. *(Proposed, #3582)* The product
+     takes it out, with the target's host files, and holds the path to
+     the directory its images may carry it in
+     ([Stewardship's](#stewardship)); what a record without `updater`
+     means is in [the release record](#the-release-record);
   2. checks its sha256 against `updater.sha256` in the verified
      `release.json` ([Verification](#verification) step 3), so the
      image's signature and the record's attestation vouch for the same
@@ -2358,6 +2362,18 @@ from the timer or by hand with `update --now`
     upgrade. The target's host half is taken out of its verified image the
     same way, with the pull, so that a target without one is refused with
     the site up.
+  - **The target's updater** *(Proposed, #3582)*. When the target's
+    verified record names its updater, the zipapp comes out of the same
+    container, after the host files, to one fixed name in the run's
+    working directory, where HT-R-049's proof reads it. The record's
+    path must be a plain path under `/usr/local/share/parishkit-stewardship/`,
+    where the image carries it today in `host/` beside the host files, so
+    a later release may move it within that directory but a record can
+    name nothing else in the image; any other path is refused before
+    anything is pulled or made. An image that does not carry it at that
+    path refuses the run with the site up. Nothing proves or installs it
+    yet: the self-update's run comes with the hand-off
+    ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
   - **Where the installation is.** `state.json` records `root` and `yaml`
     (P-13), `project` (the Compose project) and `install_id` (the
     deployment UUID). The database's name and the backups directory come
