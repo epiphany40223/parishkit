@@ -104,7 +104,13 @@ def test_ci_explicitly_requires_postgresql_verification():
     # covered by a full run's evidence instead (main-tree-evidence, #158).
     assert shards["needs"] == "decide"
     assert workflow["jobs"]["decide"]["if"] == "${{ github.event_name != 'push' }}"
-    assert gate["needs"] == ["decide", "validate", "stewardship-postgresql-shard"]
+    assert gate["needs"] == [
+        "decide",
+        "validate",
+        # Half of the non-database suite when the shards skip (#3573).
+        "stewardship-baseline",
+        "stewardship-postgresql-shard",
+    ]
     assert gate["if"] == "${{ always() && github.event_name != 'push' }}"
     assert gate["steps"][0]["env"] == {
         "SHARD_RESULT": "${{ needs.stewardship-postgresql-shard.result }}",
@@ -169,9 +175,9 @@ def fast_contracts_step():
 def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
     """Preflight runs explicit fast modules, never a third complete baseline.
 
-    validate's only complete non-database run replaces the carriers'
-    baseline when path classification skips the shards (#2860), so it never
-    runs alongside that baseline. It runs beside the fast modules (#3334);
+    validate's half of the complete non-database run (#3573) replaces a
+    carrier's when path classification skips the shards (#2860), so it never
+    runs alongside theirs. It runs beside the fast modules (#3334);
     when the shards run, only the baseline's collection, to split it into
     its parts (#2789), runs there instead. A release pull request alone runs
     neither, but the few tests that read its files, which
@@ -202,7 +208,7 @@ def test_ci_does_not_duplicate_the_coverage_baseline_in_lint_job():
     assert (
         'if test "$POSTGRESQL" = false; then\n'
         "  nice -n 10 python -m parishkit.stewardship.quality_ci baseline "
-        '--output "$RUNNER_TEMP/baseline" &\n'
+        '--index 2 --output "$RUNNER_TEMP/baseline" &\n'
         "else\n"
         "  python -m parishkit.stewardship.quality_ci baseline-split "
     ) in script
@@ -276,7 +282,7 @@ def test_the_fast_contracts_fail_the_step_and_stop_the_suite(
     tmp_path, postgresql, contracts, beside, order
 ):
     """The fast contracts and whatever runs beside them must both pass
-    (#3334). When the shards skip, the complete non-database suite runs
+    (#3334). When the shards skip, half the non-database suite runs
     beside them at a lower priority, and their failure stops it (TERM to
     the PID $! gave), saying so; the split beside them is only ever waited
     for. The step waits for what runs beside the contracts in every case,
@@ -318,7 +324,8 @@ def test_the_fast_contracts_fail_the_step_and_stop_the_suite(
     killed = [call for call in calls if call.startswith("kill ")]
     module = "beside: -m parishkit.stewardship.quality_ci"
     if postgresql == "false":
-        expected = {"nice -n 10", f"{module} baseline --output {tmp_path}/baseline"}
+        half = f"{module} baseline --index 2 --output {tmp_path}/baseline"
+        expected = {"nice -n 10", half}
     else:
         split = f"{tmp_path}/baseline-split.json"
         expected = {f"{module} baseline-split --output {split}"}
@@ -329,7 +336,7 @@ def test_the_fast_contracts_fail_the_step_and_stop_the_suite(
     if stopped:
         assert (
             f"::notice::The fast contracts failed (status {contracts}), so the "
-            "complete non-database suite beside them is being stopped after "
+            "non-database suite's parts beside them are being stopped after "
         ) in text
     else:
         assert "::notice::" not in text

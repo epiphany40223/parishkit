@@ -1032,8 +1032,10 @@ def test_workflow_selects_only_on_affected_dispatches():
         "needs.decide.outputs.database_selection != 'subset' }}"
     )
     gate = jobs["stewardship-postgresql"]["steps"]
-    # After the gate itself and its comparison of the carriers' splits.
-    for later in gate[3:]:
+    # After the gate itself, the suite's halves when no shard ran (#3573) and
+    # its comparison of the carriers' splits, which ends its checks.
+    names = [step.get("name") for step in gate]
+    for later in gate[names.index("Require one baseline split") + 1 :]:
         assert "inputs.jobs != 'affected'" in later["if"], later
         assert "database_selection != 'subset'" in later["if"], later
     combine = next(step for step in gate if "quality_ci combine" in step.get("run", ""))

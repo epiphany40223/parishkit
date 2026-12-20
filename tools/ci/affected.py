@@ -76,7 +76,8 @@ decide classifies the same way. Such a change sets version numbers and
 adds changelog text, which neither compose-core nor the complete
 non-database suite reads, so it runs no Stewardship group, and validate
 runs only the tests that read those files instead of its fast contracts
-and that suite. Release evidence never reads it, and refuses a
+and its half of that suite, and stewardship-baseline, the other half, is
+skipped (#3573). Release evidence never reads it, and refuses a
 jobs=affected run as evidence anyway: only a jobs=all dispatch counts.
 
 Every ``sync_browser`` path is also a ``sync`` path. As in quality_paths,
@@ -729,9 +730,10 @@ def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
     decision["stewardship"] = not ours and (
         bool(stewardship) or any(path in RELEASE_FILES for path in paths)
     )
-    # validate's fast contracts and complete non-database suite, which a
-    # release pull request's change alone replaces with the tests that read
-    # its files (ci.yml's "Tests that read the release files").
+    # validate's fast contracts and the complete non-database suite, which
+    # it and stewardship-baseline share when the shards skip (#3573); a
+    # release pull request's change alone replaces them with the tests that
+    # read its files (ci.yml's "Tests that read the release files").
     decision["baseline"] = decision["stewardship"] and not release
     # Parsing modules takes a moment; only shared Python needs the closure.
     reachable = frozenset()

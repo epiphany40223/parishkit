@@ -806,8 +806,9 @@ def test_release_files_beside_another_change_run_what_they_did_before(
 ):
     """A release pull request's files beside any other path are no release
     pull request: the decision is the one made before #3334, compose-core
-    for Stewardship's version file included, and validate runs its whole
-    baseline."""
+    for Stewardship's version file included, and validate runs its fast
+    contracts and the baseline (half of it, with stewardship-baseline, when
+    the shards skip, #3573)."""
     changed = [
         ".release-please-manifest.json",
         f"src/parishkit/{product}/version.py",

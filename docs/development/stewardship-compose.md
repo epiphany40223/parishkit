@@ -181,7 +181,8 @@ the images and locks for published vulnerabilities (#2427; see
 ## Validation
 
 Normal `python -m pytest` tests topology contracts without Docker or providers.
-The host suite (`validate` and the database shards in CI) is the unit suite's
+The host suite (the database shards in CI, or `validate` and
+`stewardship-baseline` when the shards skip) is the unit suite's
 only full run. The built image gets a smoke instead
 ([#2790](https://github.com/epiphany40223/parishkit/issues/2790)) of what only
 the image can show; the opt-in checks below run it. They run the application

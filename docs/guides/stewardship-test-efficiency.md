@@ -54,7 +54,7 @@ output per group:
 
 | Changed path | Groups that run |
 | --- | --- |
-| Documentation (see below) | none, `validate` only |
+| Documentation (see below) | none, `validate` and `stewardship-baseline` only |
 | Templates under `src/` | `postgresql`, `browser`, `compose` |
 | Static assets under `src/` | `browser`, `compose` |
 | Help topics (`src/parishkit/stewardship/help/*.md`) | `postgresql`, `browser`, `compose` |
@@ -199,26 +199,61 @@ read files outside `src/` and `tests/`.
 
 Several non-database tests read documentation, workflows and deployment files,
 and shards one and two normally run that complete non-database suite, as six
-parts beside their database tests. When the `postgresql` group is skipped,
-`validate` runs it instead, so the host always runs it: all six parts at once,
-each with its own logged deadline (`quality_ci baseline`,
-`quality_ci.ALONE_TIMEOUT`). In one process the suite took over 30 minutes by
-December 2026, past `validate`'s 35-minute limit (#2860). The suite cannot use
+parts beside their database tests. When the `postgresql` group is skipped, two
+jobs run it instead, three parts each at once, each part with its own logged
+deadline (`quality_ci baseline --index`, `quality_ci.ALONE_TIMEOUT`):
+`stewardship-baseline` runs the first shard's parts (1, 3 and 5) and `validate`
+the second's (2, 4 and 6). `validate` takes the second shard's because they
+were the lighter half in all four measured runs (below), and it also runs the
+contracts. The suite cannot use
 `--require-no-skips`: on the host, the browser, container and other
 environment-gated tests skip by design.
 
-The suite starts beside `validate`'s fast contracts, in the same step ("Fast
+`validate` starts its three beside its fast contracts, in the same step ("Fast
 contracts beside the non-database suite or its split"), not after them
-([#3334](https://github.com/epiphany40223/parishkit/issues/3334)): it ended
-last in most runs without the database group, and the contracts it waited
-for, 6 to 10 minutes, are among its own files. They still run on their own
-too, for their `--require-no-skips` check and so that they fail early: the
-suite runs at a lower priority (`nice`), leaving them one of the runner's four
-CPUs, and is stopped when they fail, so their failure fails `validate`, and
-stops a pull request's run, about as soon as before. Their output lines start
-`[contracts]`, the suite's `[baseline N/6]`. A release pull request's change
-alone skips the whole step (`baseline`, below) and runs only the tests that
-read its files.
+([#3334](https://github.com/epiphany40223/parishkit/issues/3334)). The
+contracts are among the suite's own files, but still run on their own too, for
+their `--require-no-skips` check and so that they fail early: the parts run at
+a lower priority (`nice`) and are stopped when the contracts fail, which fails
+`validate` and stops a pull request's run. The contracts' output lines start
+`[contracts]`, a part's `[baseline N/6]`. A release pull request's change
+alone skips the whole step, and `stewardship-baseline` (`baseline`, below), and
+runs only the tests that read its files.
+
+`validate` once ran all six parts, seven processes with the contracts on four
+CPUs ([#3573](https://github.com/epiphany40223/parishkit/issues/3573)). In
+four pull request runs of 2026-12-20, the tests' own time was:
+
+| Run | Slowest of parts 1, 3, 5 | Slowest of parts 2, 4, 6 | Contracts |
+| --- | --- | --- | --- |
+| first | 969 s | 871 s | 742 s |
+| second | 1,152 s | 1,022 s | 812 s |
+| third | 1,482 s | 1,334 s | 1,108 s |
+| fourth | 1,505 s | 1,271 s | 1,116 s |
+
+With its start-up, the slowest part took 1,509 s, 97% of its 1,560 s limit,
+and `validate` up to 29 minutes. On the carriers of four full runs of
+2026-12-18 and 19, also three parts beside one other process but with
+coverage, the parts took 501 to 1,329 s.
+
+Three parts a job are projected at about half of the limit, not measured:
+`validate` then has four busy processes on four CPUs and `stewardship-baseline`
+three, where `validate` had seven, so the slowest parts above, scaled by 4/7,
+come to about 550 to 860 s. The first pull requests without the database group
+show the real times. The new job costs a second setup and split, about 5 to 8
+more runner minutes for each such run, and holds one more runner for about a
+quarter of an hour. Both jobs split the suite themselves, as the carriers do.
+The `stewardship-postgresql` gate requires `stewardship-baseline` to pass in
+exactly these runs and to be skipped in every other, and compares the two
+splits and the six receipts: every part must have completed its whole share,
+in one of the two jobs, once.
+
+If a part nears its limit again, add a carrier
+(`quality_sharding.BASELINE_CARRIERS`) and a job for its parts, and name that
+job in the gate's check of the halves ("Require every part of the
+non-database suite once"), so that no runner holds more than three parts. More
+parts (`BASELINE_PARTS`) alone would put more processes on each of the two
+jobs.
 
 ### Deciding first
 
@@ -231,7 +266,8 @@ pull request runs of 2026-12-15 and 16). So the decision is a job of its own:
 | --- | --- | --- |
 | `decide` | nothing | classifies the changed paths, plans both products' browser jobs, selects the database tests and keeps the selection's artifacts |
 | heavy jobs and `help-check` | `decide` | as its outputs say |
-| `validate` | `decide` | lint, contracts and, when the shards skip, the non-database suite |
+| `validate` | `decide` | lint, contracts and, when the shards skip, half of the non-database suite |
+| `stewardship-baseline` | `decide` | when the shards skip, its other half |
 | `stop-heavy-jobs` | `decide`, `validate` | in a pull request whose `validate` did not pass, cancels the run |
 | aggregate gates | `decide`, `validate` and their own jobs | fail unless all of them passed or were skipped on purpose |
 
@@ -260,7 +296,9 @@ pull request runs of 2026-12-15 and 16). So the decision is a job of its own:
   cancelled, and the gates fail again.
 - **Runners.** `validate` is now queued with the heavy jobs, where it was
   alone. It is listed first, but GitHub promises no order: with the 20
-  runners busy it can wait for one like any other job.
+  runners busy it can wait for one like any other job. So can
+  `stewardship-baseline`, in a run without the database group, and the
+  `stewardship-postgresql` gate then waits for it.
 - **The carriers make the baseline split themselves**, because `validate`'s
   comes too late; see [PostgreSQL partition
   packing](#postgresql-partition-packing). Whenever the shards ran, the
@@ -295,8 +333,9 @@ rest:
   paths, Sync's documentation, the shared host modules' tests, or
   Statements' release files (its version
   file and changelog, with the manifest or not), alone, which then skips
-  `validate`'s fast contracts, complete non-database suite and migration
-  drift check as well as every heavy group and the pull request
+  `validate`'s fast contracts, the complete non-database suite (with
+  `stewardship-baseline`) and the migration drift check as well as every
+  heavy group and the pull request
   [help check](../specs/stewardship/ui/spec.md#keeping-help-accurate)
   (`help-check`, a small job that nothing needs).
 - `statements` runs one `validate` step, the shared tests that read
@@ -365,8 +404,9 @@ rest:
   (`release_only` in `tools/ci/affected.py`). Such a change sets version
   numbers and adds changelog text. It runs no Stewardship group, not even
   `compose-core`, which `quality_paths` would run for the version file under
-  `src/` but which reads no version, and `validate` skips its fast contracts
-  and complete non-database suite for "Tests that read the release files":
+  `src/` but which reads no version, and `stewardship-baseline` is skipped.
+  `validate` runs, instead of its fast contracts and its half of the
+  non-database suite, "Tests that read the release files":
   `tests/test_release_please.py`, which reads the files themselves, and the
   tests that import a version and compare it with what the code prints,
   records or links. `tests/test_ci_affected.py` finds those tests by what
@@ -1787,7 +1827,12 @@ other ref (even with `jobs=affected`), failures and cancellations still
 fail. A skip in a `product=sync` run logs that the run is no Stewardship
 evidence. The PostgreSQL gate combines coverage, and keeps the database
 test map, only when the shards ran and measured every test, never on an
-`affected` dispatch or a run that applied a selection.
+`affected` dispatch or a run that applied a selection. It also requires
+`stewardship-baseline` to have passed exactly when the shards were skipped
+and `validate` ran its half of the non-database suite, and to have been
+skipped in every other run, and then checks both halves' splits and receipts
+([Path-based job skipping](#path-based-job-skipping),
+[#3573](https://github.com/epiphany40223/parishkit/issues/3573)).
 
 Sync's gate, `sync` (#2814), applies the same rule to `sync-tests`,
 `sync-process`, `sync-browser` and `sync-image`, each judged by its own
@@ -2228,8 +2273,8 @@ files:
 - `quality_ci baseline-split` collects the baseline once and writes each
   part's files and the count and digest of the tests they hold, bound to the
   tree digest. CI's validate job runs it beside its contract tests, for
-  `combine`, when the shards run; when they skip, `quality_ci baseline`
-  makes its own split there before its parts start. The carriers
+  `combine`, when the shards run; when they skip, each `quality_ci baseline`
+  makes its own split before its parts start. The carriers
   start beside validate since
   [#3334](https://github.com/epiphany40223/parishkit/issues/3334), so each
   makes its own split before its tests start: 73 to 112 s in validate's logs
