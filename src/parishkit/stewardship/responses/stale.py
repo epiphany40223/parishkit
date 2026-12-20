@@ -502,12 +502,15 @@ def _at(keys, value):
     return value
 
 
-def as_sent(path, payload, answers):
+def as_sent(path, payload, answers, shown):
     """Whether the value an error's ``path`` names is the one the page sent.
 
     If so the page can show the error at its own field. If not, the value came
-    from the current form, which the page does not have.
+    from the current form, which the page does not have. Nor can the page
+    (``shown``) have sent a way to give when it offered none (#3503).
     """
+    if path == "financial.shares" and not (shown["financial"] or {}).get("options"):
+        return False
     return _at(_record(path), payload) == _at(_record(path), answers)
 
 
