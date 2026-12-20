@@ -177,6 +177,37 @@ def test_the_card_answer_is_the_last_pages(live_response_service):
     assert Device.open(harness).form["card_answers"]["members"] == {MEMBER: EDIT}
 
 
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_hidden_ministry_card_needs_no_answer(response_service, stale):
+    """A checked "cannot participate" hides the Ministry card's question, so the
+    page sends no answer for it (#3459). The Submit is accepted, also from a form
+    that changed while open, and the next form opens checked and unanswered."""
+    home = Home(response_service)
+    device = Device.open(home.harness)
+    if stale:
+        other = Device.open(home.harness)
+        joins(MEMBER, PANTRY)(other.answers)
+        other.submit(card_answers={"members": {}, "ministries": {MEMBER: EDIT}})
+    current = device.form["ministries"]["members"][MEMBER]["current"]
+    assert current
+    device.answers["ministries"]["members"][MEMBER] = {"join": [], "leave": current}
+    device.answers["service"] = {
+        "members": {MEMBER: {"cannot_serve": True}},
+        "proposed_members": {},
+    }
+    cards = {"members": {MEMBER: OK}, "ministries": {}}
+    row, _ = device.submit(card_answers=cards)
+    assert row.card_answers == cards
+    assert row.answers["service"]["members"][MEMBER]["cannot_serve"] is True
+    assert row.answers["ministries"]["members"][MEMBER] == {
+        "join": [],
+        "leave": current,
+    }
+    form = Device.open(home.harness).form
+    assert form["service"]["members"][MEMBER] == {"cannot_serve": True}
+    assert form["card_answers"] == cards
+
+
 def test_a_record_is_kept_beside_the_last_pages_pledge(pledging):
     """The phone changes the address; then the laptop changes only the pledge: the
     phone's address and the laptop's pledge, with one change row for the address."""

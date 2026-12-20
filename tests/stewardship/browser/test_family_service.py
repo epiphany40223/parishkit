@@ -1,6 +1,7 @@
 """New Family/Member answers in real browsers (issues #247 and #970).
 
-Welcome "cannot attend", "cannot participate" (locks every Ministry) and
+Welcome "cannot attend", "cannot participate" (stops every Ministry; its place
+in the Ministry card is in test_family_cannot_participate.py, #3459) and
 financial "cannot contribute" (hides the pledge fields). The form no longer
 asks for talents (#970): no Talents question or review line appears, and
 each Member's answer is sent as ``cannot_serve`` alone.
@@ -63,8 +64,8 @@ def recorder(submissions):
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, width):
-    """Checking the lock stops every Ministry; unchecking restores the choices.
+def test_ministry_box_restore_and_submit(page, component_origin, axe_source, width):
+    """Checking the box stops every Ministry; unchecking restores the choices.
 
     No Talents question appears anywhere (#970), and each Member's answer is
     sent as ``cannot_serve`` alone; the server stores the empty talents map.
@@ -74,33 +75,17 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
     page.on("pageerror", lambda error: errors.append(str(error)))
     begin(page, component_origin, service_form(), recorder(submissions))
     show(page, page.get_by_label(ATTEND)).check()
-    # The Family's own choice before the lock: join Food pantry.
+    # The Family's own choice before the box: join Food pantry.
     show(page, page.get_by_text("Join more ministries", exact=True))
     no_talents_anywhere(page)
     page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_label("Search ministries").fill("pantry")
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     page.get_by_label(SERVE).check()
-    choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Stop")).to_be_checked()
-    expect(choir.get_by_label("Stop")).to_be_disabled()
-    # Readable, not inert: rows are disabled fieldsets and the join
-    # disclosure is marked disabled, out of the tab order and cannot open.
-    assert page.locator(".ministry-choices[inert]").count() == 0
-    summary = page.get_by_text("Join more ministries", exact=True)
-    expect(summary).to_have_attribute("aria-disabled", "true")
-    expect(summary).to_have_attribute("tabindex", "-1")
-    summary.click()
-    expect(page.locator(".ministry-join")).not_to_have_attribute("open", "")
-    # The rebuilt checkbox (focus returns to it) is described by the note.
-    note = page.get_by_text("Every current ministry will stop", exact=False)
-    expect(page.get_by_label(SERVE)).to_have_attribute(
-        "aria-describedby", note.get_attribute("id")
-    )
-    expect(page.get_by_label(SERVE)).to_have_accessible_description(note.inner_text())
-    expect(
-        page.locator(".ministry-joining li", has_text="Food pantry").first
-    ).to_be_hidden()
+    # The choices go, and one line, the box's description, says what stops.
+    expect(page.locator(".ministry-choices")).to_have_count(0)
+    expect(page.get_by_label(SERVE)).to_have_accessible_description("Choir will stop.")
+    expect(page.get_by_text("Choir will stop.", exact=True)).to_be_visible()
     no_talents_anywhere(page)
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
@@ -136,11 +121,11 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
 
 
 def test_keyboard_reaches_every_new_control(page, component_origin):
-    """The lock is an ordinary, labeled, keyboard-operable checkbox."""
+    """The box is an ordinary, labeled, keyboard-operable checkbox."""
     page.set_viewport_size({"width": 390, "height": 900})
     begin(page, component_origin, service_form(), recorder([]))
-    lock = show(page, page.get_by_label(SERVE))
-    lock.focus()
+    box = show(page, page.get_by_label(SERVE))
+    box.focus()
     page.keyboard.press("Space")
     expect(page.get_by_label(SERVE)).to_be_checked()
     expect(page.get_by_label(SERVE)).to_be_focused()
@@ -191,7 +176,8 @@ def test_loaded_limitation_unchecks_and_checks_again(page, component_origin):
     expect(show(page, page.get_by_label(SERVE))).to_be_checked()
     page.get_by_label(SERVE).uncheck()
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Continue")).to_be_enabled()
+    show(page, choir)
+    expect(choir.get_by_label("Continue")).to_be_checked()
     no_talents_anywhere(page)
     page.get_by_label(SERVE).check()
     review(page)

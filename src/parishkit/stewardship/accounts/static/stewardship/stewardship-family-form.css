@@ -226,6 +226,12 @@
 label.limitation { margin-block: var(--s4); font-weight: 600; }
 /* "Cannot participate" names the person (#3090): a long name breaks. */
 label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
+/* That box opens its card or panel (#3459). A thin rule sets it off, as the
+   card's question is: the rule is on what follows, so it goes when a tick
+   hides that, and the box itself never moves. The line naming what stops
+   takes its place. */
+.fam-form .limitation + :is(dl, .ministry-choices) { margin-inline: calc(-1 * var(--s4)); padding: var(--s2) var(--s4) 0; border-top: 1px solid var(--border); }
+.limitation + .stopping { margin: var(--s2) 0; }
 
 /* A choice group (checkboxes or radios) is a bordered box, so an unanswered
    required choice only colours its border: nothing moves (UI-R-011). */
@@ -319,12 +325,6 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 /* Stop, when chosen, is the chosen box in the row's attention colour. */
 .ministry-row.stopping .card-option.is-chosen { border-color: var(--warning); background: var(--warning-soft); color: var(--warning); box-shadow: inset 0 0 0 1px var(--warning); }
 .ministry-row.stopping .card-option input { accent-color: var(--warning); }
-.ministry-choices.is-locked { color: var(--text-muted); }
-/* Locked by "cannot participate": the family's unavailable look; the
-   chosen answer keeps its doubled edge and its radio button's dot. */
-.ministry-choices.is-locked .ministry-row .card-option { border-color: var(--border-unavailable); background: var(--surface-sunken); color: var(--text-subtle); box-shadow: none; }
-.ministry-choices.is-locked .ministry-row .card-option.is-chosen { box-shadow: inset 0 0 0 1px var(--border-unavailable); }
-.ministry-choices.is-locked :is(label, .ministry-join > summary) { cursor: not-allowed; }
 .ministry-join { margin-block: var(--s3); }
 .ministry-join > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: var(--control-h); color: var(--accent-text); font-weight: 600; cursor: pointer; list-style: none; }
 .ministry-join > summary::-webkit-details-marker { display: none; }
