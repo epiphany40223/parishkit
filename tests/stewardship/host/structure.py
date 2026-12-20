@@ -46,6 +46,8 @@ TABLE = {
     "docker": set(),
     "change": set(),
     "published": set(),
+    # The notice of a failed update (#3590): logic over the run it is given.
+    "notice": set(),
     "before": set(
         words("import:contextlib contextlib.contextmanager contextlib.suppress")
     ),

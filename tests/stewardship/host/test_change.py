@@ -125,7 +125,8 @@ def test_an_update_by_hand_from_the_list_of_releases_to_the_new_scheduler(host):
     assert (
         sum("not compared, since this updater cannot" in each for each in checks) == 2
     )
-    assert "this updater cannot send one yet" in said(host, "notify")[0]
+    # A good update tells nobody (#3590).
+    assert host.docker.notices == [] and said(host, "notify") == []
 
 
 def test_the_host_half_is_run_as_its_contract_says(host):
@@ -523,7 +524,13 @@ def test_a_run_stopped_once_the_host_half_changed_the_site_is_marked_failed(
     host.docker.done = []
     assert started(host, "--now")[0] == 1
     assert "and is marked failed: the site is held" in ended(host)["message"]
-    assert host.docker.done == []
+    # Refused, with nothing asked but what its notice needs: the stopped run
+    # could tell nobody itself (#3590).
+    (notice,) = host.docker.notices
+    assert notice[0]["run"] == kept["run"]
+    assert notice[0]["site_down"] is ("web" not in host.docker.running)
+    asked = {"is-active", "ps", "compose ls", "credentials", "tell", "tell inside"}
+    assert set(host.docker.done) <= asked
 
 
 @pytest.mark.parametrize(
@@ -978,7 +985,8 @@ def test_the_timer_never_starts_a_docker_a_person_stopped(host, unit):
     cut_at_night(host)
     host.docker.unit = unit
     assert started(host, "--timer")[0] == 1
-    assert host.docker.done == ["is-active"]
+    # Asked again before a notice, which would start it too (#3590).
+    assert set(host.docker.done) == {"is-active"}
     assert f"docker.service is {unit}" in ended(host)["message"]
     assert read(host, paths.FILES.changing)["failed"] is False
     host.docker.unit = "active"

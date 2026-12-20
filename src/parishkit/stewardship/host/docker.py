@@ -1,5 +1,5 @@
-"""Every call Stewardship's hooks make (``before``, ``change``), in one
-table, and the one way to make them.
+"""Every call Stewardship's hooks make (``before``, ``change``,
+``notice``), in one table, and the one way to make them.
 
 ``CALLS`` gives each call's whole argument list, ``<field>`` standing for
 a value of the form ``FIELDS`` gives it. ``argv`` fills one in, and
@@ -12,8 +12,8 @@ timer's three questions of systemd (``ASKED``), each whole.
 The steps are those of the scripted upgrade's host half
 (``tools/stewardship-upgrade-host.sh``). A call has no input and its
 output is bounded, so bash, which then becomes the Docker client
-(``exec``), opens the SQL file a query reads (``READ``) or the file a
-rendered query is written to (``WRITE``).
+(``exec``), opens the file a query or a notice reads (``READ``) or the
+file a rendered query is written to (``WRITE``).
 """
 
 import re
@@ -106,7 +106,7 @@ ZONE = "UTC"
 
 FIELDS = {
     "project": "[a-z0-9][a-z0-9_-]*",
-    "service": "|".join(("web", "postgres", *FALLBACK_SERVICES)),
+    "service": "|".join(("web", "caddy", "postgres", *FALLBACK_SERVICES)),
     "container": "[0-9a-f]{64}",
     "image": release.IMAGE.pattern,
     "other": release.IMAGE.pattern,
@@ -161,7 +161,14 @@ UPLOADER = (
     'eval "$(sed -n "\\%^# BEGIN host crontab collection%,'
     '\\%^# END host crontab collection%p" "$1")" && uploader_cron_lines'
 )
+# The command that tells Administrators of a failed update (#3590), its
+# facts on standard input.
+_TELL = ("update-notice", "--config", "<root>" + paths.MAIL_SETTINGS)
+_SYSTEMCTL, _UNIT = needs.DOCKER.service
 CALLS = {
+    # Whether Docker runs, asked of systemd: a question of Docker's own
+    # would start one that a person stopped.
+    "awake": (str(_SYSTEMCTL), platforms.SERVICE_ASKED, _UNIT),
     # The running containers of one service, never a one-off, and all it
     # has.
     "find": (_DOCKER, "ps", "--quiet", "--no-trunc", *_OF_SERVICE),
@@ -288,16 +295,36 @@ CALLS = {
         *(str(paths.BASH), _HOST_HALF_COPY, "-", "<image>", "<root>", "<project>"),
         *("<yaml>", "<uuid>", "<schema>", "upgrade"),
     ),
+    # Where mail-dispatch's settings keep credentials: Slack's is in a
+    # directory of its own there, which that service never mounts.
+    "credentials": (
+        *(str(paths.JQ), "-er", ".deployment.paths.credentials"),
+        "<root>" + paths.MAIL_SETTINGS,
+    ),
+    # A notice (HT-R-026), in a one-off of mail-dispatch's service: its
+    # login, address, mounts and key, and what ``NOTICE_SERVICE`` adds (the
+    # image, and Slack's credential).
+    "tell": (
+        *(str(paths.BASH), "-c", READ, "bash", str(paths.NOTICE_FACTS)),
+        *(*_COMPOSE[:4], "-f", str(paths.NOTICE_SERVICE), *_COMPOSE[4:]),
+        *("run", "--rm", "--no-deps", "-T", "mail-dispatch", *_TELL),
+    ),
+    # The same inside mail-dispatch's own container while it runs: it has
+    # the address that the one-off would take.
+    "tell inside": (
+        *(str(paths.BASH), "-c", READ, "bash", str(paths.NOTICE_FACTS)),
+        *(_DOCKER, "exec", "--interactive", "<container>", "pk-stewardship"),
+        *_TELL,
+    ),
 }
 # The variables the host half is given (HT-R-047): the run's ID, and the
 # file it reports its progress in.
 HOST_HALF_ENV = ("PARISHKIT_UPDATE_RUN_ID", "PARISHKIT_UPDATE_PROGRESS_FILE")
 # The programs of the calls held (``hooks.Module.programs``).
-PROGRAMS = (paths.DOCKER, paths.BASH, paths.JQ, paths.FIND)
+PROGRAMS = (paths.DOCKER, paths.BASH, paths.JQ, paths.FIND, paths.SYSTEMCTL)
 # The calls of systemd's programs a run with an update policy makes: the
 # policy's two questions, and whether Docker runs (``timer.Timing.asleep``).
-_SYSTEMCTL, _UNIT = needs.DOCKER.service
-ASKED = timer.CALLS | {(str(_SYSTEMCTL), platforms.SERVICE_ASKED, _UNIT)}
+ASKED = timer.CALLS | {CALLS["awake"]}
 FIELD = re.compile("<([a-z]+)>")
 
 
@@ -365,11 +392,12 @@ def argv(name, **fields):
     )
 
 
-def result(run, name, what, **fields):
+def result(run, name, what, limit=None, grace=GRACE, **fields):
     """Make the call ``name`` through ``run`` (``hooks.Context.run``),
-    within its limit, called ``what`` in messages; return how it ended."""
-    limit = LIMITS.get(name, QUERY)
-    return run(supervise.Call(what, argv(name, **fields), limit, GRACE))
+    within its limit (the table's, or ``limit``), called ``what`` in
+    messages; return how it ended."""
+    limit = limit or LIMITS.get(name, QUERY)
+    return run(supervise.Call(what, argv(name, **fields), limit, grace))
 
 
 def output(ended):

@@ -7,7 +7,8 @@ and the holder mode are all its, as every product's are. What it does:
 
 - ``--now`` (#3549), run by a person on the server, updates Stewardship:
   the shared engine (``engine.Update``) with Stewardship's hooks
-  (``before``, then ``change``) and its releases (``published``). With
+  (``before``, then ``change``, and ``notice`` for a run that left the
+  site in trouble) and its releases (``published``). With
   ``--to`` it is to that release, else to the newest that fits. Only a
   server with the updater's ``state.json`` gets one. It skips the update
   policy, and logs what it skips.
@@ -87,6 +88,7 @@ from . import (
     change,
     docker,
     needs,
+    notice,
     paths,
     programs,
     published,
@@ -148,7 +150,7 @@ def module(source):
         product.name,
         paths.LAYOUT,
         paths.FILES,
-        before.Before().hooks() | change.Change(source).hooks(),
+        before.Before().hooks() | change.Change(source).hooks() | notice.HOOKS,
         product.image_field,
         limits=before.LIMITS | change.LIMITS,
         covers={"change": change.COVERS},
