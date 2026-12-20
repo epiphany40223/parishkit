@@ -5,20 +5,26 @@ rewriting parts; each must be refused with its fixed reason before openpyxl
 opens anything. None of these files is ever kept.
 """
 
+import inspect
+import re
 import shutil
 import struct
 import subprocess
 import zipfile
 from io import BytesIO
+from pathlib import Path
 
 import pytest
+import yaml
 
 from parishkit.stewardship.archive import package
 from parishkit.stewardship.archive.package import PackageRefused, check_package
 from parishkit.stewardship.archive.workbook import ArchiveRefused, read_archive
+from parishkit.stewardship.web.hosted_file_types import ooxml_kind
 
 from .archive_factory import workbook_bytes
 
+ROOT = Path(__file__).resolve().parents[2]
 SHEET = "xl/worksheets/sheet2.xml"
 DOCTYPE = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaa">]><x>&a;</x>'
 
@@ -290,7 +296,10 @@ def test_the_reader_reports_a_package_refusal_as_one_problem(plain):
     assert problem.code == "part_not_allowed" and problem.sheet is None
 
 
-@pytest.mark.skipif(shutil.which("soffice") is None, reason="LibreOffice not installed")
+@pytest.mark.skipif(
+    shutil.which("soffice") is None,
+    reason="LibreOffice not installed (archive-libreoffice.yml runs this in CI)",
+)
 def test_a_workbook_saved_again_by_libreoffice_passes_the_allowlist(plain, tmp_path):
     """A hand-corrected file saved by LibreOffice stays within the allowlist."""
     source = tmp_path / "in" / "archive.xlsx"
@@ -307,8 +316,36 @@ def test_a_workbook_saved_again_by_libreoffice_passes_the_allowlist(plain, tmp_p
             str(tmp_path / "out"),
             str(source),
         ],
-        check=True,
-        capture_output=True,
+        check=True,  # its own message is left for the log: CI's only evidence
         timeout=120,
     )
     assert check_package((tmp_path / "out" / "archive.xlsx").read_bytes()) is None
+
+
+def test_ci_runs_the_libreoffice_check_for_everything_it_depends_on():
+    """archive-libreoffice.yml starts for the archive's folder, for the files
+    that now hold the functions the test above uses, and for openpyxl's pin;
+    every path it names exists; and a skip there fails (#3564)."""
+    path = ".github/workflows/archive-libreoffice.yml"
+    workflow = yaml.safe_load((ROOT / path).read_text())
+    paths = workflow[True]["pull_request"]["paths"]
+    folders = {p.removesuffix("**") for p in paths if p.endswith("/**")}
+    files = {p for p in paths if not p.endswith("/**")}
+    assert all((ROOT / folder).is_dir() for folder in folders), folders
+    assert all((ROOT / file).is_file() for file in files), files
+
+    used = (check_package, read_archive, workbook_bytes, ooxml_kind)
+    loaded = [Path(inspect.getfile(function)) for function in used]
+    loaded += [*Path(package.__file__).parent.glob("*.py"), Path(__file__)]
+    needed = {file.resolve().relative_to(ROOT).as_posix() for file in loaded}
+    lock = "requirements/stewardship.txt"
+    assert re.search(r"^openpyxl==", (ROOT / lock).read_text(), re.M)
+    for name in {*needed, lock, path}:
+        assert name in files or name.startswith(tuple(folders)), name
+
+    [job] = workflow["jobs"].values()
+    run = " ".join(step.get("run", "") for step in job["steps"])
+    test = test_a_workbook_saved_again_by_libreoffice_passes_the_allowlist.__name__
+    assert f"test_archive_package.py::{test} " in run
+    assert "--require-no-skips" in run and f"-r {lock} " in run
+    assert "continue-on-error" not in str(job)
