@@ -771,8 +771,7 @@ def zipapp(tmp_path, release="1.1.0", tool=TOOL):
     """A real zipapp of the shared updater for the example product, with
     ``tool`` as its entry module's source."""
     source = tmp_path / "tree"
-    # No tool carries platforms yet: it imports runtime, which none may.
-    left_out = {"__init__", "platforms", *build.NEVER}
+    left_out = {"__init__", *build.NEVER}
     names = [p.stem for p in sorted(SHARED.glob("*.py")) if p.stem not in left_out]
     files = {
         "parishkit/__init__.py": "",

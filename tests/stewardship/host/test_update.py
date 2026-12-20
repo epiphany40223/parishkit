@@ -151,15 +151,16 @@ def pinned(pin=PIN):
         release.COSIGN_PINS = real
 
 
-def started(host, *arguments, running=RUNNING):
+def started(host, *arguments, running=RUNNING, check=programs.check):
     """Run the tool of release ``running`` with ``arguments`` from its own
     ``main``, the shared entry point's real machine replaced by ``host``
     and a supervisor over a fake ``Syscalls``; return its status, output
-    and errors."""
+    and errors. ``check`` is the check of every call the tool must give
+    it, the updater's unless a mode has its own."""
 
-    def machine(check, held):
+    def machine(given, held):
         """``entry.machine``, given Stewardship's check and cosign."""
-        assert check is programs.check and held == (str(paths.COSIGN),)
+        assert given is check and held == (str(paths.COSIGN),)
         return host, Supervisor(Fake(), None, held=held)
 
     out, errors = io.StringIO(), io.StringIO()
@@ -707,7 +708,9 @@ def test_help_names_the_check_and_the_release_and_changes_nothing():
     status, out, errors = started(host, "--help")
     assert (status, errors) == (0, "")
     assert "       parishkit-stewardship-update --check\n" in out
-    assert "  --check     say what an update would install" in out
+    assert "  --check       say what an update would install" in out
+    assert "       parishkit-stewardship-update --check-host\n" in out
+    assert "  --check-host  check that this server has what" in out
     assert out.endswith("(parishkit-stewardship-update stewardship-v1.50.0)\n")
     assert host.calls == [] and host.stat(paths.UPDATE_LOG) is None
 

@@ -236,7 +236,8 @@ real image in the platform-layer PR, which updates this table.
   no server. They skip the product's own checks, which an installed
   product's own ports would fail. Both run on an installed host.
   *(Proposed)* The updater's also prints the update policy it would
-  use (P-9's file, or the defaults and why).
+  use (P-9's file, or the defaults and why); not built yet, it comes
+  with slice 6, which makes the file and its reader.
   - *(Proposed, #3527)* The updater's also checks what an update relies
     on beyond the platform, as its product's module names it (its
     needs, beside its [hooks](#hooks); Stewardship's are in
@@ -253,7 +254,19 @@ real image in the platform-layer PR, which updates this table.
     when checking for new releases is off (P-21 governs scheduled
     contact). A check that fails unexpectedly is that check's refusal,
     and the rest still run. The report says the supported set once, at
-    its end, for every refusal it holds (HT-R-002).
+    its end, for every refusal it holds (HT-R-002). It runs no program
+    but to ask these questions: every call it makes is checked, whole,
+    against the list its module's needs give, a narrower check than the
+    updater's other runs have. A question can itself start a service
+    that is stopped, as any `docker` command can start Docker through
+    its socket, and the site with it. So a program that answers through
+    a service names it, and is asked only once systemd says the service
+    runs; otherwise the check refuses, and says how to start it. It
+    reads nothing of the product's own, so it works on a server where
+    the updater was never set up, and where the site is stopped. It
+    exits 0 when no check refuses (a warning does not), 1 when one does
+    or an error stops it, 128 plus the signal when a signal ends it, and
+    64 for a usage mistake ([A run](#a-run), Exit status).
   - *Why:* the one-off migration (P-12), which has only the updater,
     and an operator weighing a host need the platform verdict without
     an install.
@@ -1231,7 +1244,7 @@ arguments through one shared grammar: with no option, a timer run (put
 off at once if another install or update holds the server); `--now`, a
 hand-run; `--to TAG`, a run to that release (a tag is never an option,
 so `--to --now` is a usage mistake); each of the product's own modes
-(`--check`, and later `--check-host` and `--check-schema`), given
+(`--check` and `--check-host`, and later `--check-schema`), given
 alone; and `-h` or `--help` alone, the usage on standard output, exit
 0. *(Proposed, #3551)* `self-test FORM` is for an updater's own use
 ([HT-R-049](#updating-itself-first)), so the usage does not show it;
@@ -1554,9 +1567,10 @@ decision, *Proposed* until the Administrator approves them.
 
 *(Proposed, #3527)* Beside its hooks, a module declares its needs, as
 static data: the releases its tools support, its container runtime, the
-programs an update runs (each with the version it accepts, if any) and
-the HTTPS endpoints an update reaches, each redirect target named too.
-The updater's `--check-host` checks them
+programs an update runs (each with the version it accepts, if any, and
+the service it answers through, if any) and the HTTPS endpoints an
+update reaches, each redirect target named too unless the module says
+why not. The updater's `--check-host` checks them
 ([HT-R-036](#checks-and-refusals)).
 
 ### Manual prerequisites
@@ -2329,11 +2343,31 @@ from the timer or by hand with `update --now`
 ([HT-R-033](#host-state-and-locks)):
 
 - **Its needs** *(Proposed, #3527)*, which `update --check-host` checks
-  ([HT-R-036](#checks-and-refusals)): Docker Engine at its version
-  floor and Compose, and what its host half runs: `jq`, `flock`,
-  `iptables`, GNU `timeout` and curl; its endpoints are GitHub's
-  release list and downloads, GHCR and Sigstore's services, with the
-  hosts GitHub's downloads and GHCR's blobs are redirected to.
+  ([HT-R-036](#checks-and-refusals)), one list in
+  `parishkit.stewardship.host.needs`, which tests hold to what uses
+  each, where the repository names it (nothing else names the redirect
+  targets or Docker Hub's hosts):
+  - Docker Engine, running, 26.0.0 or later or 25.0.5 or a later 25: the
+    host half's floor
+    ([Contract release](../../guides/stewardship-backup-runbook.md#upgrading-to-the-contract-release)),
+    for the fix it names and because the services' health checks need 25
+    ([#3560](https://github.com/epiphany40223/parishkit/issues/3560));
+    and its Compose plugin, 2.24.0 or later, the first that sends their
+    `start_interval` to Docker.
+  - What its host half runs that a supported release may lack: `jq`,
+    `flock`, `iptables`, GNU `timeout`, curl, and `ss` and `ip`
+    (iproute2).
+  - Its endpoints: GitHub's release list and downloads, and GHCR, with
+    the hosts GitHub's downloads and GHCR's blobs are redirected to;
+    Docker Hub's registry and its tokens, for the PostgreSQL, Valkey
+    and Caddy images; Sigstore's trust root, the one Sigstore
+    service a verification asks (a signature's certificate and log
+    entry are kept beside it); and Google Drive and its tokens, since
+    a Production update stops without its off-site copy (P-8).
+    *(Proposed)* The hosts Docker Hub redirects blobs to are left out,
+    an exception to HT-R-036's rule: Docker chooses and changes them, so
+    naming one could refuse a server that can pull. The mode's help says
+    so.
 - **Before the site goes down** *(Proposed, #3549; in the code, though no
   command reaches it yet)*. `stewardship/host/before.py` has
   `running_release`, `preflight` (all but P-8's part), `prune`,
@@ -2817,12 +2851,12 @@ slices this draft proposes:
    `--check-host` run are done, in `parishkit.hosttools.platforms`,
    with the supported-platform table holding Ubuntu 24.04 alone
    ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)).
-   So are the updater's entry point, with Stewardship's `--check` as
-   its one mode so far, and the server-wide lock, which the shared
-   engine takes for an update run
+   So are the updater's entry point, with Stewardship's `--check` and
+   `--check-host` modes and its needs, and the server-wide lock, which
+   the shared engine takes for an update run
    ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
-   What remains is Stewardship's `--check-host` mode, with its needs,
-   the distribution layer and the other releases' rows. *(Proposed)*
+   What remains is the distribution layer and the other releases' rows,
+   which the installer needs. *(Proposed)*
    Sync's tools, built from the shared core since slice 2, take that
    lock from their first build once Sync's work resumes (it is paused,
    and the builds made meanwhile, which carry the shared entry point, do

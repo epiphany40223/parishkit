@@ -51,12 +51,23 @@ COSIGN = LIB_DIR / "cosign"
 # root) goes with it, and no file of the host's is read for it.
 COSIGN_HOME = WORK_DIR / "home"
 
-# The programs the hooks before the site goes down run (``docker``): the
-# Docker client, bash (the image's own clean-up script, and a call's input
-# or output file), jq and find.
+# The programs an update's host half runs that a host may lack, or have in
+# a version that will not do (``needs``): the updater itself only asks
+# them, in ``--check-host``.
 DOCKER = PurePosixPath("/usr/bin/docker")
-BASH = PurePosixPath("/usr/bin/bash")
 JQ = PurePosixPath("/usr/bin/jq")
+FLOCK = PurePosixPath("/usr/bin/flock")
+IPTABLES = PurePosixPath("/usr/sbin/iptables")
+TIMEOUT = PurePosixPath("/usr/bin/timeout")
+SS = PurePosixPath("/usr/bin/ss")
+IP = PurePosixPath("/usr/bin/ip")
+# systemd's, asked whether Docker runs before Docker is asked anything.
+SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+
+# What else the hooks before the site goes down run (``docker``): bash
+# (the image's own clean-up script, and a call's input or output file)
+# and find.
+BASH = PurePosixPath("/usr/bin/bash")
 FIND = PurePosixPath("/usr/bin/find")
 # Where containerd keeps its data, if not set up otherwise.
 CONTAINERD = "/var/lib/containerd"

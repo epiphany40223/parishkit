@@ -52,9 +52,10 @@ SERVER = (
 # Docker Engine's floors for CVE-2024-29018: fixed in 26.0.0, and
 # backported to 25.0.5 and 23.0.11 (24 never had the fix).
 DOCKER_FLOORS = ((26, 0, 0), (25, 0, 5), (23, 0, 11))
-# The product's programs: one whose version is asked, with backported
-# floors, and one that need only be there. A distribution's suffix
+# The product's programs: one whose version is asked of its service, with
+# backported floors, and one that need only be there. A distribution's suffix
 # (Ubuntu's "+ds1-0ubuntu1~24.04.1") is outside the version's group.
+SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
 TOOL = Program(
     PurePosixPath("/usr/bin/exampled"),
     "exampled-ce",
@@ -64,7 +65,11 @@ TOOL = Program(
     floors=DOCKER_FLOORS,
     wanted="exampled 26.0.0 or newer (or 25.0.5 or a later 25, or 23.0.11 or "
     "a later 23)",
+    service=(SYSTEMCTL, "exampled.service"),
+    silent="Read its log.",
+    note="This restarts it.",
 )
+RUNS = ("is-active", "exampled.service")
 PLAIN = Program(
     PurePosixPath("/usr/bin/examplejq"),
     "examplejq",
@@ -105,31 +110,41 @@ def answer(text, status=0):
 
 
 def healthy():
-    """A host every check passes: Ubuntu 24.04 (its os-release a link to
-    the fallback, as there), started by systemd, no SELinux, OpenSSH with
-    a post-quantum key exchange both ways, a synchronized clock, the
+    """A host every check passes: the platform (``supported``), the
     product's programs, and its endpoint answering."""
-    host = FakeHost()
-    host.wall = Clock(NOW)
-    host.plant_dir(SYSTEMD_BOOTED)
-    host.plant(OS_RELEASE_FALLBACK, UBUNTU, mode=0o644)
-    host.plant_link(OS_RELEASE, "../usr/lib/os-release")
     programs = {
-        SSH: {("-Q", "kex"): answer(CLIENT_KEX)},
-        SSHD: {("-T",): answer(SERVER)},
-        TIMEDATECTL: {
-            ("show", "--property=NTPSynchronized", "--value"): answer("yes\n")
-        },
         TOOL.path: {TOOL.version: answer("27.4.1\n")},
+        SYSTEMCTL: {RUNS: answer("active\n")},
         PLAIN.path: {},
         WORDED.path: {
             WORDED.version: answer("exampletimeout (GNU coreutils) 9.4\nmore\n")
         },
     }
-    for path, answers in programs.items():
+    return supported(FakeHost(), programs, (URL,))
+
+
+def supported(host, programs, urls):
+    """``host`` as one every platform check passes: Ubuntu 24.04 (its
+    os-release a link to the fallback, as there), started by systemd, no
+    SELinux, OpenSSH with a post-quantum key exchange both ways, a
+    synchronized clock; with ``programs`` (each path to its answers) and
+    each of ``urls`` answering. A product's tests use it too."""
+    host.wall = Clock(NOW)
+    host.plant_dir(SYSTEMD_BOOTED)
+    host.plant(OS_RELEASE_FALLBACK, UBUNTU, mode=0o644)
+    host.plant_link(OS_RELEASE, "../usr/lib/os-release")
+    own = {
+        SSH: {("-Q", "kex"): answer(CLIENT_KEX)},
+        SSHD: {("-T",): answer(SERVER)},
+        TIMEDATECTL: {
+            ("show", "--property=NTPSynchronized", "--value"): answer("yes\n")
+        },
+    }
+    for path, answers in (own | programs).items():
         host.plant(path, b"\x7fELF", mode=0o755)
         host.programs[str(path)] = Answers(answers)
-    host.curl.defaults[URL] = scripted(code=b"200")
+    for url in urls:
+        host.curl.defaults[url] = scripted(code=b"200")
     return host
 
 
@@ -184,6 +199,13 @@ def test_a_healthy_host_passes_every_check_in_order_and_changes_nothing():
     ((*_, url),) = host.curl.calls
     assert url == URL and "--head" in host.curl.calls[0]
     assert host.curl.calls[0][host.curl.calls[0].index("-o") + 1] == "/dev/null"
+
+
+def test_calls_names_every_call_the_checks_make_and_no_other():
+    host = healthy()
+    findings(host)
+    assert {call.argv for call in host.calls} == platforms.calls(NEEDS)
+    assert len(host.calls) == len(platforms.calls(NEEDS))
 
 
 def change(host, path, content=None, mode=0o644):
@@ -316,7 +338,10 @@ CASES = {
         lambda host: version(host, "25.0.4\n"),
         "exampled",
         REFUSE,
-        ["exampled is 25.0.4; exampled 26.0.0 or newer", "Upgrade the exampled-ce"],
+        [
+            "exampled is 25.0.4, but exampled 26.0.0 or newer",
+            "Upgrade the exampled-ce package. This restarts it.",
+        ],
     ),
     "a series the fix never reached": (
         lambda host: version(host, "24.9.9\n"),
@@ -328,19 +353,37 @@ CASES = {
         lambda host: version(host, "exampled version 27\n"),
         "exampled",
         REFUSE,
-        ["exampled's version could not be read (it answered exampled version 27)"],
+        [
+            "exampled answered exampled version 27, but exampled 26.0.0",
+            "Install a released version of the exampled-ce package. This restarts it.",
+        ],
     ),
     "its version not given": (
         lambda host: version(host, "Cannot connect to the daemon\n", 1),
         "exampled",
         REFUSE,
-        ["could not be read (exampled exited with status 1: Cannot connect"],
+        [
+            "exampled did not answer when asked for its version (exampled exited "
+            "with status 1: Cannot connect to the daemon)",
+            "Read its log.",
+        ],
     ),
     "a version said by a program that failed": (
         lambda host: version(host, "27.4.1\n", 1),
         "exampled",
         REFUSE,
-        ["could not be read (exampled exited with status 1: 27.4.1)"],
+        ["did not answer", "(exampled exited with status 1: 27.4.1)"],
+    ),
+    "a program that cannot be started": (
+        lambda host: host.programs[str(WORDED.path)].answers.update(
+            {WORDED.version: Outcome(raises=PermissionError(13, "denied"))}
+        ),
+        "exampletimeout",
+        REFUSE,
+        [
+            f"({WORDED.path} could not be run: ",
+            "Install the coreutils package, or reinstall it if it is there.",
+        ],
     ),
     "a series the fix never reached, at its newest": (
         lambda host: version(host, "24.0.9\n"),
@@ -392,7 +435,7 @@ CASES = {
         ),
         URL,
         REFUSE,
-        ["could not resolve its name", "DNS"],
+        ["could not resolve its name", "DNS", "ask whoever runs the network"],
     ),
     "the endpoint unconnected": (
         lambda host: host.curl.scripted.append(scripted(7, b"", b"000")),
@@ -440,6 +483,33 @@ def test_each_check_fails_alone_and_every_other_still_runs(case):
         assert word in found[check].text
 
 
+@pytest.mark.parametrize(
+    ("end", "words"),
+    [
+        (answer("inactive\n", 3), "exampled is not running (exampled.service is inac"),
+        (answer("inactive\n", 4), "exampled is not running (exampled.service is inac"),
+        (answer("no bus\n", 1), "Whether exampled runs could not be told (systemctl"),
+        (Outcome(timed_out=True), "(it did not finish within its limit)"),
+    ],
+)
+def test_a_program_whose_service_is_not_known_to_run_is_never_asked(end, words):
+    # Asking could start it: Docker's socket does, and the site with it.
+    host = healthy()
+    host.programs[str(SYSTEMCTL)].answers[RUNS] = end
+    found = findings(host)
+    assert verdicts(found) == dict.fromkeys(CHECKS, PASS) | {"exampled": REFUSE}
+    assert words in found["exampled"].text
+    assert "Start it (sudo systemctl start exampled.service)" in found["exampled"].text
+    assert str(TOOL.path) not in {call.argv[0] for call in host.calls}
+
+
+def test_a_warning_before_the_version_is_not_taken_for_it():
+    # A call's standard error comes in the same answer.
+    host = healthy()
+    version(host, "WARNING: Error loading config file\n27.4.1\n")
+    assert findings(host)["exampled"].text == "exampled 27.4.1"
+
+
 def test_any_http_answer_counts_as_reached():
     host = healthy()
     host.curl.scripted.append(scripted(code=b"401"))
@@ -461,7 +531,7 @@ def test_a_backported_fix_is_accepted_and_a_suffix_is_no_version(said, seen):
     version(host, said)
     found = findings(host)["exampled"]
     if seen is None:
-        assert found.verdict == REFUSE and "exampled is 24.0.7;" in found.text
+        assert found.verdict == REFUSE and "exampled is 24.0.7," in found.text
     else:
         assert (found.verdict, found.text) == (PASS, seen)
 
@@ -484,10 +554,10 @@ WIDE = Program(
     [
         # Two parts at a three-part floor: 1.7 is 1.7.0.
         ("examplewide-1.7", PASS, "examplewide 1.7"),
-        ("examplewide-1.6.9", REFUSE, "examplewide is 1.6.9;"),
+        ("examplewide-1.6.9", REFUSE, "examplewide is 1.6.9,"),
         # What the group caught is no version: refused, never an error.
-        ("examplewide-1.7.1+ds1", REFUSE, "could not be read (it answered"),
-        ("examplewide-1.2.", REFUSE, "could not be read (it answered"),
+        ("examplewide-1.7.1+ds1", REFUSE, "answered examplewide-1.7.1+ds1, but"),
+        ("examplewide-1.2.", REFUSE, "answered examplewide-1.2., but"),
     ],
 )
 def test_a_version_of_another_form_is_compared_or_refused(said, verdict, words):
@@ -655,10 +725,7 @@ def test_the_report_names_each_check_and_the_supported_set():
     host.architecture = "aarch64"
     lines, status = platforms.report(findings(host).values(), platforms.SUPPORTED)
     assert status == 1
-    assert lines[0] == (
-        "ok: Linux, Python, root: checked before this tool started "
-        "(Python 3.12 or newer)"
-    )
+    assert lines[0] == ("ok: Linux, Python, root: checked before this tool started")
     assert lines[1].startswith("refused: Machine: This host is aarch64.")
     # HT-R-002: the refusal's last line names the supported set.
     assert lines[-1] == (

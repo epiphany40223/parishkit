@@ -59,10 +59,13 @@ class Mode:
     """A product's own mode of its update tool, given alone (``--check``):
     ``run(host, supervisor)``, given the real machine (``entry.machine``,
     the supervisor not yet prepared), returns the exit status; ``help``
-    is its line in the usage."""
+    is its line in the usage; ``check`` is its own check of every call,
+    when it makes others than the rest of the tool does (None: the
+    tool's, ``Parts.check``), so no other mode gains its programs."""
 
     run: object
     help: str
+    check: object = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -101,19 +104,21 @@ def usage(parts):
     """The update tool's usage: its forms, the update run's options, the
     product's modes and the release this updater is."""
     name = tool(parts)
+    by_hand = "a run by hand: wait briefly for another install or update, then refuse"
+    rows = [
+        ("--now", by_hand),
+        ("--to TAG", "update to the release TAG, not the eligible one"),
+        *((option, mode.help) for option, mode in parts.modes.items()),
+        ("-h, --help", "show this help"),
+    ]
+    width = max(len(option) for option, _ in rows)
     lines = [f"usage: {name} [--now] [--to TAG]"]
     lines += [f"       {name} {option}" for option in parts.modes]
     lines += [
         f"       {name} -h | --help",
         "With no option, a timer run: an update to the eligible release, put "
         "off at once if another install or update is changing this server.",
-        "  --now       a run by hand: wait briefly for another install or "
-        "update, then refuse",
-        "  --to TAG    update to the release TAG, not the eligible one",
-    ]
-    lines += [f"  {option:<10}  {mode.help}" for option, mode in parts.modes.items()]
-    lines += [
-        "  -h, --help  show this help",
+        *(f"  {option:<{width}}  {words}" for option, words in rows),
         f"({name} {parts.updater.get('release')})",
     ]
     return "\n".join(lines)
@@ -137,9 +142,11 @@ def main(parts, arguments, launcher):
     except ValueError as error:
         out.error(f"{tool(parts)}: {error}.\n{usage(parts)}")
         return USAGE_STATUS
-    host, supervisor = entry.machine(parts.check, parts.module.layout.held_programs)
-    if mode is not None:
-        return parts.modes[mode].run(host, supervisor)
+    chosen = parts.modes.get(mode)
+    check = chosen.check if chosen and chosen.check else parts.check
+    host, supervisor = entry.machine(check, parts.module.layout.held_programs)
+    if chosen is not None:
+        return chosen.run(host, supervisor)
     run = engine.Update(
         parts.module,
         host,
