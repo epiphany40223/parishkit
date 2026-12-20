@@ -19,6 +19,10 @@ nobody and remembers when it was first seen. An alert somebody can act on is
 repeated once a day while it lasts; a failed release, which only a newer one
 settles, is told once, unless later checks are refused too. A server without
 the updater has no file, and gets neither.
+
+An update that leaves the site down is told by the server itself, with the
+one-off ``update_notice`` (#3590). One told so is not told again here until it
+would be repeated; one the server could not tell is told here as any other.
 """
 
 from datetime import timedelta
@@ -31,6 +35,8 @@ from .operational_models import OperationalIncident
 from .operational_policy import IncidentPolicy
 from .operational_storage import record_observation, record_recovery
 from .ownership import database_now
+from .update_facts import SENDING, SENT
+from .update_notice_models import LEASE, UpdateNotice
 
 KINDS = (IncidentKind.UPDATE_FAILED, IncidentKind.UPDATE_CHECKS_STOPPED)
 # How long a trouble that may pass by itself must last before it alerts.
@@ -87,18 +93,33 @@ def _observe_failure(kind, found, now, row):
     """``update_failed``. A report that cannot be used is no evidence that a
     failure is over, and an update only put off ("deferred") is no failure."""
     told = row is not None and row.level == IncidentLevel.CRITICAL
+    last = row.last_notice_at if told else None
     troubles = {trouble.kind: trouble for trouble in found.troubles}
-    if "held" in troubles:
-        record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
-    elif failure := troubles.get("failed"):
+    held, failure = "held" in troubles, troubles.get("failed")
+    by_server = None
+    if held or failure:
+        # The run that left this trouble wrote its mark and its update into
+        # the file just before it told of itself, so its notice is the first
+        # since. A later run's says nothing of whether this one was told.
+        ends = [end for end in (failure and failure.at, found.updated) if end]
+        state, at = _first_notice(max(ends, default=None))
+        # Measured both ways: a time still to come is from a clock put right.
+        if state == SENDING and abs(now - at) < LEASE:
+            return
+        if state == SENT:
+            by_server, last = at, max(last or at, at)
+    if held:
+        if by_server is None or now - by_server >= PATIENCE:
+            record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
+    elif failure:
         # Told once for each failure (HT-R-032): its mark can stay for weeks,
         # until a newer release, and nobody can do anything about it. A later
         # day's refusal is told beside it, since somebody can act on that.
         if (
-            not told
-            or failure.at > row.last_notice_at
+            last is None
+            or failure.at > last
             or "stopped" in troubles
-            and found.checked - row.last_notice_at >= NEXT_DAY
+            and found.checked - last >= NEXT_DAY
         ):
             record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
     elif "stopped" in troubles:
@@ -125,6 +146,15 @@ def _observe_checks(kind, found, now, row):
         record_recovery(kind)
     if late:
         record_observation(kind, IncidentLevel.WARNING, policy=POLICY)
+
+
+def _first_notice(since):
+    """The state, and its time, of the first notice the server itself sent of
+    a run (``update_notice``) since ``since``, or ever; two Nones without one."""
+    notices = UpdateNotice.objects.order_by("created_at")
+    if since is not None:
+        notices = notices.filter(created_at__gte=since)
+    return notices.values_list("state", "state_at").first() or (None, None)
 
 
 def _open(kind):
