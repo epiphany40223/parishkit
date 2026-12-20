@@ -316,9 +316,16 @@ HOST_KILLS = {
 }
 # $! variables: tee_pid only gets `kill -0`; job is what stop_job signals.
 HOST_DIRECT = {"stewardship-upgrade-host.sh": ["tee_pid", "job"]}
+# A line printed for a person who meets a lock of the updater's that is held
+# (#3550): the script itself never runs fuser.
+FUSER_HINT = 'echo "Find it with: sudo fuser -v $path" >&2'
 # The one `jobs -…` line: job_running's list, only compared with a $!.
 HOST_JOB_LISTS = {
-    "stewardship-upgrade-host.sh": ["case $NEWLINE$(jobs -rp)$NEWLINE in"]
+    "stewardship-upgrade-host.sh": [
+        "case $NEWLINE$(jobs -rp)$NEWLINE in",
+        FUSER_HINT,
+    ],
+    "stewardship-prune-images.sh": [FUSER_HINT],
 }
 OTHER_WAYS = re.compile(
     r"\b(pkill|killall|pidof|fuser|xargs|eval)\b|(?<![\w,])jobs\s+-"
@@ -347,6 +354,7 @@ def check_kills(name, text, known=KILLS, pgrep=PGREPS, job_lists=None):
     others = [x for x in lines if OTHER_WAYS.search(x)]
     if job_lists is None:
         job_lists = {n: JOB_LISTS for n in JOBS} | {"lib.sh": LIB_JOB_LISTS}
+        job_lists["pk-restore"] = [*JOB_LISTS, FUSER_HINT]
     assert others == job_lists.get(name, []), name
 
 

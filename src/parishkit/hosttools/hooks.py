@@ -29,27 +29,54 @@ Each hook is called with a ``Context`` and the inputs its row names:
   which ``rollback(failure, report)`` is given with the ``Failure``;
 - ``rollback`` returns when it rolled back and raises ``HookFailed`` when
   it leaves the site for a person;
-- ``notify(notice)`` is given a ``Notice``; its failure is logged only.
+- ``notify(notice)`` is given a ``Notice``; its failure is logged only, at
+  the journal's ``crit`` (HT-R-026);
+- ``renotify(notice)`` (*Proposed, #3590*) is given the ``Notice`` of a run
+  for which ``notify`` is not called, while a ``changing`` record is there
+  or the product keeps a notice (``StateFiles.notice``), so that it can try
+  again to tell one that nobody was told, whatever the run itself did. It
+  asks its container runtime nothing when nothing is owed;
+- ``undo()`` (*Proposed, #3577*), given the next run's context with an
+  unfinished ``changing`` record at ``change`` that is not marked failed
+  (the record's running and target releases as the context's), starts
+  again what that change, cut short, had stopped, and returns when
+  nothing past the point of no return had changed; it raises
+  ``HookFailed`` with ``outcome=FAILED`` when the change had begun, having
+  reported how far it got (HT-R-046), and with no outcome when it got no
+  answer, which a timer's run asks again at its next firing (#3574);
+- ``serving(release)`` (*Proposed, #3577*) returns a list of reasons the
+  site does not serve as ``release``, empty when it does:
+  ``--record-running`` asks it before it records anything, with the
+  failed ``changing`` record it would remove, if any, as the context's.
+
+``running_release`` is asked in a resume too, whose failure there means
+only that nothing answers as running (the failed change left the site
+down); ``busy`` is asked in a resume whatever the failed change stopped,
+so it answers at once when nothing that could be busy runs.
 
 Any hook may raise ``HookFailed`` with its plain reason, which gives its
 row's outcome; a coarse hook that covers a stage before the point of no
-return may say ``outcome=ABANDONED`` (HT-R-047's ``outcome=abandoned``).
+return may say ``outcome=ABANDONED`` (HT-R-047's ``outcome=abandoned``),
+and, interrupted, that nothing changed (``Unchanged``).
 """
 
 import dataclasses
 import math
 
 from .layout import ROOT
+from .supervise import Interrupted
 
 REFUSED, DEFERRED, ABANDONED = "refused", "deferred", "abandoned"
 FAILED, DONE, NOTHING = "failed", "done", "none"
 # A notice that cannot be sent is logged, never the run's outcome
-# (HT-R-026's retries come later).
+# (HT-R-026).
 LOGGED = "logged"
 # The short limit, in seconds, of a hook that does not change the host.
 SHORT = 300.0
-# The fields of the ``changing`` record a hook may report (HT-R-046).
-REPORTED = frozenset({"writers_stopped", "migrations", "background"})
+# The fields of the ``changing`` record a hook may report (HT-R-046);
+# ``barrier`` is false once ``barrier_on`` found nothing to stop, so that
+# the next run's ``barrier_off`` starts nothing (*Proposed, #3574*).
+REPORTED = frozenset({"writers_stopped", "migrations", "background", "barrier"})
 
 
 @dataclasses.dataclass(frozen=True)
@@ -86,6 +113,12 @@ HOOKS = {
         Hook("resume", True, FAILED, True),
         Hook("rollback", True, FAILED, True),
         Hook("notify", False, LOGGED, False),
+        Hook("renotify", False, LOGGED, True),
+        # The next run's (#3577): a run cut short at ``change`` undone (else
+        # its record is marked failed), and the check before
+        # ``--record-running`` records the release that runs.
+        Hook("undo", True, REFUSED, True),
+        Hook("serving", False, REFUSED, True),
     )
 }
 # The stages each coarse hook may cover (HT-R-035, P-11): Stewardship's
@@ -252,6 +285,15 @@ class HookFailed(Exception):
         self.outcome = outcome
 
 
+class Unchanged(Interrupted):
+    """A signal that came while a coarse hook covering a stage before the
+    point of no return ran, which found that nothing past it changed
+    (HT-R-047's abandonment, cut short; *Proposed, #3549*). The run ends
+    as any interrupted run does, but its change counts as not begun, so
+    its ``changing`` record is left unmarked, for the next run to undo
+    (HT-R-046)."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Failure:
     """What ``rollback`` is told of the failure: the step, its outcome and
@@ -281,8 +323,11 @@ class Context:
     """What a hook is given (HT-R-035): the run, the running and target
     ``Release``, copies of ``state.json`` and the ``changing`` record,
     ``run`` (a call held under the deployment lock within the hook's
-    limit) and ``report`` (the ``REPORTED`` fields of the record, set by
-    keyword)."""
+    limit), ``report`` (the ``REPORTED`` fields of the record, set by
+    keyword) and ``note`` (say a message of the hook's own words, which
+    the engine logs as an event of this step); and, for a hook that keeps
+    something of its own (*Proposed, #3590*), the run's ``store`` and
+    ``clock`` (the seconds since the epoch)."""
 
     run_id: str
     running: object
@@ -291,3 +336,6 @@ class Context:
     record: object
     run: object
     report: object
+    note: object = None
+    store: object = None
+    clock: object = None

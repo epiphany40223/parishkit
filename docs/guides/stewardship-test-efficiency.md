@@ -1897,8 +1897,10 @@ items 2 to 6, 9 and part of 10; the rest stay manual.
 
 1. The PR head is the reviewed SHA; merge with
    `gh pr merge --match-head-commit SHA`.
-2. Every check on that head is `success` or an explained skip. Pending,
-   cancelled, failure, `timed_out` and `neutral` are not ready.
+2. Every check on that head is `success` or an explained skip. `pr-ready`
+   reads only `ci.yml`'s run, so look at any other workflow's check
+   yourself. Pending, cancelled, failure, `timed_out` and `neutral` are not
+   ready.
 3. A skip must come from the affected filter, not from a failed or cancelled
    needed job. The aggregates prove this themselves: Stewardship's three for
    theirs, `sync` (#2814) for Sync's.
@@ -2621,6 +2623,16 @@ IncompleteRead". Every CI pip install therefore goes through
 retries the whole install up to three times, 20 seconds apart. A genuine
 resolution conflict fails every attempt and still fails the job. Changing the
 wrapper runs every job group, like changing `ci.yml` outside Sync's jobs.
+
+One check installs LibreOffice from Ubuntu's mirror, to save a campaign
+archive again with it, and so has a workflow of its own,
+`archive-libreoffice.yml`
+([#3564](https://github.com/epiphany40223/parishkit/issues/3564)). It runs
+when a pull request changes the archive's code, its test or the lock that pins
+openpyxl, or on demand, so a slow mirror holds up no other pull request and no
+release. It is no required check, and `pr-ready`, which reads only `ci.yml`'s
+run, does not see it: before merging such a pull request, look at the check
+itself. When only the mirror failed, use "Re-run failed jobs".
 
 Browser assertions that follow a navigation, a disclosure or a script render
 use the auto-waiting `visible()` helper in `tests/stewardship/browser/waits.py`

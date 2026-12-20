@@ -23,25 +23,35 @@ says its help and refuses a mistake alike:
 - ``-h`` or ``--help`` alone: the usage on standard output, status 0.
 - A product's mode alone (``Parts.modes``, such as Stewardship's
   ``--check``): that mode, run over the real machine.
-- Nothing, or ``[--now] [--to TAG]``: an update run (``engine.Update``)
-  under a fresh run ID, to the release ``releases.resolve`` names for
-  ``TAG`` (the eligible one when no tag is given), resolved inside the
-  run once it holds the locks. With no option it is a timer run, which
-  defers at once if another product's install or update holds the
-  server-wide lock; ``--now`` is a hand-run, which waits briefly for it
-  and then refuses.
+- ``--now [--to TAG]``: a hand-run update (``engine.Update``) under a
+  fresh run ID, to the release ``releases.resolve`` names for ``TAG``
+  (the eligible one when no tag is given), resolved inside the run once
+  it holds the locks. It waits briefly for another product's install or
+  update to let the server-wide lock go, and then refuses.
+- ``--timer`` alone (``timer.OPTION``): the timer's run, which the
+  timer's unit starts every 15 minutes: an update run to the eligible
+  release when the update policy lets it (``timer.Timing``), deferred
+  at once if another install or update holds the server-wide lock.
+  *(Proposed, #3574)* Nothing at all is a usage mistake, not a timer
+  run, so that a person who runs the bare command is shown the usage
+  rather than a run started outside the unit's limits.
+- ``--resume [--now] [--to TAG]`` and ``--record-running`` alone
+  (``RUNS``, #3577): the engine's two runs after a change that did not
+  finish (``engine.RESUME``, ``engine.RECORD``), each a hand-run.
+  ``--resume`` skips the update policy as ``--now`` does;
+  ``--record-running``, which installs nothing, reads none.
 
 Any other arguments are a usage mistake: said on standard error with the
 usage, nothing touched, and status ``USAGE_STATUS`` (64, ``EX_USAGE``),
 which no outcome of a run gives (``engine.STATUS``). The hand-off's
-``handoff`` form, ``--record-running`` and ``--resume`` come with their
-slices, into this grammar. Tier P runs this with a fake product, two engines
-against real locks and an engine killed at each stage.
+``handoff`` form comes with its slice, into this grammar. Tier P runs this
+with a fake product, two engines against real locks and an engine killed
+at each stage.
 """
 
 import dataclasses
 
-from . import engine, entry, flow, locks, selfupdate
+from . import engine, entry, flow, locks, selfupdate, timer
 from .layout import SERVER_LOCK
 from .output import Output, shown
 
@@ -50,8 +60,12 @@ from .output import Output, shown
 # (2 is a failed run's, which may have left the site down).
 USAGE_STATUS = 64
 HELP = ("-h", "--help")
+# The runs besides an update that a person asks for by name (#3577), by
+# option, as the engine knows them; each is a hand-run. ``--record-running``
+# is given alone; ``--resume`` takes ``--to`` and ``--now``.
+RUNS = {"--resume": engine.RESUME, "--record-running": engine.RECORD}
 # The update run's own options, which no product's mode may take.
-OPTIONS = ("--now", "--to", locks.HOLD, *HELP)
+OPTIONS = ("--now", "--to", timer.OPTION, *RUNS, locks.HOLD, *HELP)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -72,14 +86,18 @@ class Mode:
 class Parts:
     """A product's update tool's parts: its ``module`` (with the programs
     and calls its hooks run held, ``hooks.Module.programs`` and
-    ``holds``); its ``releases``, which also name the target
-    (``resolve(tag, running)``, the eligible release for a tag of None);
+    ``holds``); its ``releases``, as ``engine.Update`` takes them, which
+    also name the target (``resolve(tag, running)``, the eligible release
+    for a tag of None);
     this updater's identity, ``updater``; its ``check`` of every call
     (``host.Host``'s); its own ``modes``, by option (``Mode``), each
     starting ``--`` and none the update run's own; and the cosign it
     pins, ``pinned`` (``cosign.Pinned``) with ``pin(machine)``, that
     machine's name and sha256 (``cosign.Refused`` for one it has none
-    for), without which its self-test fails."""
+    for), without which its self-test fails; and its update policy's
+    file, ``policy`` (``policy.Place``), without which it has no timer
+    run, and ``runtime`` (``timer.Timing``'s), the container runtime
+    that run never starts."""
 
     module: object
     releases: object
@@ -88,6 +106,8 @@ class Parts:
     modes: dict = dataclasses.field(default_factory=dict)
     pinned: object = None
     pin: object = None
+    policy: object = None
+    runtime: object = None
 
     def __post_init__(self):
         for option in self.modes:
@@ -108,16 +128,29 @@ def usage(parts):
     rows = [
         ("--now", by_hand),
         ("--to TAG", "update to the release TAG, not the eligible one"),
+        (
+            "--resume",
+            "by hand, go on with a change marked failed, to its target or with "
+            "--to to a newer release, running its change again",
+        ),
+        (
+            "--record-running",
+            "by hand, record the release that runs, and remove a failed "
+            "change's record once the site serves as it",
+        ),
         *((option, mode.help) for option, mode in parts.modes.items()),
         ("-h, --help", "show this help"),
     ]
     width = max(len(option) for option, _ in rows)
-    lines = [f"usage: {name} [--now] [--to TAG]"]
-    lines += [f"       {name} {option}" for option in parts.modes]
+    lines = [f"usage: {name} --now [--to TAG]"]
+    lines += [f"       {name} --resume [--to TAG]"]
+    alone = ("--record-running", *parts.modes)
+    lines += [f"       {name} {option}" for option in alone]
     lines += [
         f"       {name} -h | --help",
-        "With no option, a timer run: an update to the eligible release, put "
-        "off at once if another install or update is changing this server.",
+        f"The timer runs {name} {timer.OPTION}: an update when the update "
+        "policy says, put off at once if another install or update is "
+        "changing this server.",
         *(f"  {option:<{width}}  {words}" for option, words in rows),
         f"({name} {parts.updater.get('release')})",
     ]
@@ -139,14 +172,22 @@ def main(parts, arguments, launcher):
         return 0
     try:
         mode, now, tag = options(arguments, parts.modes)
+        if not (mode or now or parts.policy):
+            raise ValueError(f"{parts.module.name} has no update policy, so no timer")
     except ValueError as error:
         out.error(f"{tool(parts)}: {error}.\n{usage(parts)}")
         return USAGE_STATUS
-    chosen = parts.modes.get(mode)
+    chosen, kind = parts.modes.get(mode), RUNS.get(mode)
     check = chosen.check if chosen and chosen.check else parts.check
     host, supervisor = entry.machine(check, parts.module.layout.held_programs)
     if chosen is not None:
         return chosen.run(host, supervisor)
+    timing = None
+    if parts.policy is not None and kind != engine.RECORD:
+        # A resume is a person's run, with ``--now`` or without it.
+        by_timer = not now and kind is None
+        by_hand = mode or "--now"
+        timing = timer.Timing(parts.policy, by_timer, by_hand, parts.runtime)
     run = engine.Update(
         parts.module,
         host,
@@ -155,7 +196,9 @@ def main(parts, arguments, launcher):
         parts.releases,
         host.token(),
         parts.updater,
-        now=now,
+        now=now or kind is not None,
+        kind=kind,
+        timing=timing,
     )
     return run.perform(engine.Wanted(tag), None)
 
@@ -175,20 +218,31 @@ def self_test(parts, arguments, out):
 
 def options(arguments, modes=()):
     """Read the update tool's arguments (``-h``, ``hold`` and
-    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode
-    given alone (one of ``modes``), or None and an update run's ``--now``
-    and ``--to TAG`` (None for the eligible release). Anything else,
-    either option given twice, a mode with anything else, or a missing
-    tag (``--to`` with nothing, or with an option, after it) is a
-    ``ValueError`` saying which."""
-    if len(arguments) == 1 and arguments[0] in modes:
+    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode or
+    ``--record-running`` given alone (one of ``modes``), or ``--resume``
+    or None, and the run's ``--now`` and ``--to TAG`` (None for the
+    eligible release, or a resume's own target); ``--timer`` alone is
+    ``(None, False, None)``. Anything else, nothing at all, an option
+    given twice, ``--to`` with neither ``--now`` nor ``--resume``, a mode
+    or ``--timer`` with anything else, or a missing tag (``--to`` with
+    nothing, or with an option, after it) is a ``ValueError`` saying
+    which."""
+    alone = (*modes, "--record-running")
+    if len(arguments) == 1 and arguments[0] in alone:
         return arguments[0], False, None
-    now, tag, rest = False, None, list(arguments)
+    if arguments == [timer.OPTION]:
+        return None, False, None
+    if not arguments:
+        said = f"it needs --now, --resume, {timer.OPTION} or one of its modes"
+        raise ValueError(said)
+    now, tag, resume, rest = False, None, None, list(arguments)
     while rest:
         argument = rest.pop(0)
-        if argument in modes:
+        if argument in (*alone, timer.OPTION):
             raise ValueError(f"{shown(argument)} takes no other argument")
-        if argument == "--now" and not now:
+        if argument == "--resume" and resume is None:
+            resume = argument
+        elif argument == "--now" and not now:
             now = True
         elif argument == "--to" and tag is None:
             if not rest or not rest[0] or rest[0].startswith("-"):
@@ -196,7 +250,10 @@ def options(arguments, modes=()):
             tag = rest.pop(0)
         else:
             raise ValueError(f"{shown(argument)} is not an argument it takes here")
-    return None, now, tag
+    if not (now or resume):
+        # The timer's run is to the eligible release alone.
+        raise ValueError("--to is for a run by hand, with --now or --resume")
+    return resume, now, tag
 
 
 def holder_mode(parts):

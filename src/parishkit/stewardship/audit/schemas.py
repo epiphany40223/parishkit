@@ -139,6 +139,9 @@ class Action(StrEnum):
     FINANCIAL_REPORT_VIEWED = "financial_report_viewed"
     TALENTS_REPORT_VIEWED = "talents_report_viewed"
     TALENTS_REPORT_EXPORTED = "talents_report_exported"
+    # Memberships to renew (#3361): its count is the memberships listed.
+    MEMBERSHIPS_TO_RENEW_VIEWED = "memberships_to_renew_viewed"
+    MEMBERSHIPS_TO_RENEW_EXPORTED = "memberships_to_renew_exported"
     CENSUS_CHANGES_VIEWED = "census_changes_viewed"
     CENSUS_CHANGES_EXPORTED = "census_changes_exported"
     CENSUS_CHANGE_UPDATED = "census_change_updated"
@@ -948,6 +951,9 @@ FAILURES = frozenset(
         # The collector's check that ends a failed submit's incident (#3317;
         # jobs.submit_health).
         "submit_health_check",
+        # The collector's check on the server's updater (#3553;
+        # jobs.update_health).
+        "update_health_check",
     }
 )
 # Closed provider results a ``reason`` may hold; mirrored in

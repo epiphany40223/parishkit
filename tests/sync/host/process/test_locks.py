@@ -28,7 +28,7 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 import pytest  # noqa: E402
 
 from parishkit.hosttools import durable, locks, syscalls  # noqa: E402
-from parishkit.hosttools.host import Disk  # noqa: E402
+from parishkit.hosttools.host import Disk, Host  # noqa: E402
 from parishkit.hosttools.supervise import (  # noqa: E402
     OUTPUT_LIMIT,
     Call,
@@ -779,6 +779,45 @@ def test_a_killed_tools_holder_stops_a_call_past_the_output_limit(
     assert OUTPUT_LIMIT < written <= OUTPUT_LIMIT + (2 << 20)
     # Said on the tool's standard error (REPORT), never in the output.
     assert "program wrote more than 4 MiB of output" in read(output)
+
+
+# A program that writes ``sys.argv[2]`` MiB to its standard output, then
+# writes where that output went to the file ``sys.argv[1]``, and ends 0.
+SILENT = """
+import os, sys
+for _ in range(int(sys.argv[2])):
+    os.write(1, bytes(1 << 20))
+with open(sys.argv[1], "w") as file:
+    file.write(os.readlink("/proc/self/fd/1"))
+"""
+
+
+def test_a_silent_held_call_writes_past_the_output_limit_to_nothing(
+    machine, files, tmp_path
+):
+    # #3549: a program that keeps its own transcript (Stewardship's upgrade
+    # host half, under its updater) is a silent call. Through the real
+    # Host.run and the real holder its output goes to /dev/null, whose size
+    # never passes OUTPUT_LIMIT, so nothing it writes ends it (R-PROC-22),
+    # and the call gives back no output.
+    supervisor, _ = machine
+    mine = lockset(machine, files)
+    held = mine.for_installer()
+    went = tmp_path / "output-went-to"
+    most = str(OUTPUT_LIMIT // (1 << 20) + 2)
+    argv = (sys.executable, "-c", SILENT, str(went), most)
+    call = Call("program", argv, 30, 2, TOOL_ENV, silent=True)
+    launcher = (sys.executable, "-c", HOLDER)
+    try:
+        found = Host(lambda call: None, supervisor).run(
+            mine.held(call, launcher, held[1])
+        )
+    finally:
+        mine.release(*held)
+    ended = found.ended
+    assert (ended.status, ended.timed_out, ended.overflowed) == (0, False, False)
+    assert found.output is None
+    assert went.read_text() == "/dev/null"
 
 
 def test_an_inherited_lock_is_read_for_its_own_open_file_description(files):

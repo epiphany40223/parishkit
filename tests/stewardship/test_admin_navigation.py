@@ -626,6 +626,7 @@ REPORTS = [
     "campaign_comparison",
     "financial_report",
     "family_directory",
+    "memberships_to_renew",
 ]
 # The Administrator's menu in the spec's order (admin-portal spec, "Menu
 # groups"), written out so that reordering MENU fails here. Entries for pages
@@ -660,6 +661,7 @@ SPEC_ORDER = [
     "campaign_comparison",
     "financial_report",
     "family_directory",
+    "memberships_to_renew",
     # Parish data
     "parish_settings",
     "branding_settings",
@@ -751,6 +753,7 @@ def test_every_campaign_entry_is_greyed_out_without_a_current_campaign():
         "information_queue",
         "ministry_report",
         "family_directory",
+        "memberships_to_renew",
         "review_wizard",
     }
     for item in items:

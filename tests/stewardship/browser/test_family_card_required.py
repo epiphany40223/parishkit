@@ -324,16 +324,18 @@ def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
 
 def test_a_redrawn_page_keeps_no_old_message(page, component_origin):
     """The "cannot participate" box redraws the page: the message goes, the
-    card is still unanswered, and Next stops on it again."""
+    census card is still unanswered, and Next stops on it again. The Ministry
+    card, which the box hides, asks nothing."""
     errors = open_member(page, component_origin, service_form())
     choose_next(page)
     stopped(page, "3")
-    option(page, "edit").check()
     page.get_by_label(SERVE).check()
     cleared(page, "3")
-    expect(option(page, "edit")).to_be_checked()
     choose_next(page)
     stopped(page, "3")
+    option(page, "ok", "3").check()
+    choose_next(page)
+    expect(page.locator('[data-page="additional"]')).to_be_visible()
     assert errors == []
 
 

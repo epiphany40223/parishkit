@@ -596,14 +596,48 @@ def test_mail_dispatch_reads_tokens_only_through_the_claimed_token_definer():
 def test_mail_dispatch_reads_only_which_sender_is_halted():
     """Clear the halt (ADM-13 PR 4a, #530): mail dispatch reads the status
     records' service, sender state and report time to see a halt the second
-    consumer holds with no marker, and nothing else of them."""
+    consumer holds with no marker. The notice of a failed update (#3590) also
+    reads which start reported it and until when, and neither reads more."""
     _, columns = runtime_grants(ServiceRole.MAIL_DISPATCH)
     assert columns["stewardship_service_status"]["SELECT"] == {
         "id",
         "service",
         "sender_state",
         "reported_at",
+        "started_at",
+        "sender_until",
     }
+
+
+def test_mail_dispatch_records_update_notices_and_the_worker_reads_when():
+    """(#3590) No login may delete one or change more than its state, only the
+    worker's check on updates reads them beside, and no other login holds any
+    grant. Nothing lets mail dispatch queue, plan or address a message."""
+    table = "stewardship_update_notice"
+    for _, _, role, target in database_identities():
+        if role is ServiceRole.MIGRATION:
+            continue
+        tables, columns = runtime_grants(role, target=target)
+        mail, worker = role is ServiceRole.MAIL_DISPATCH, role is ServiceRole.WORKER
+        assert tables.get(table, set()) == ({"SELECT", "INSERT"} if mail else set())
+        assert {key: set(value) for key, value in columns.get(table, {}).items()} == (
+            {"UPDATE": {"state"}}
+            if mail
+            else {"SELECT": {"created_at", "state", "state_at"}}
+            if worker
+            else {}
+        )
+    tables, columns = runtime_grants(ServiceRole.MAIL_DISPATCH)
+    for other in (
+        "stewardship_ops_incident",
+        "stewardship_ops_notice",
+        "stewardship_ops_cohort",
+        "stewardship_ops_recipient",
+        "stewardship_outbox_message",
+        "stewardship_task_run",
+    ):
+        assert "INSERT" not in tables.get(other, set())
+        assert "INSERT" not in columns.get(other, {})
 
 
 def test_web_records_and_the_worker_reads_large_change_acceptances():

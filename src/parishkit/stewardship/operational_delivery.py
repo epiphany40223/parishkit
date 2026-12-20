@@ -108,6 +108,9 @@ class OperationalSlack:
             self.alert, OperationalAlert
         ):
             raise ValueError("Invalid operational Slack identity or facts.")
+        if self.alert.update is not None and self.alert.update.cause is not None:
+            # No free text goes to Slack, checked or not (#3590).
+            raise ValueError("An update's cause never goes to Slack.")
         validated_context("slack", {"channel_id": self.channel_id})
 
     def payload(self):

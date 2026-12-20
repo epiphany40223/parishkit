@@ -947,6 +947,10 @@ HELD = (str(EXAMPLE.cosign), "verify")
         {"argv": HELD, "program_fd": 5, "terminal": True},
         {"quiet": True, "locks": (4,)},
         {"argv": HELD, "program_fd": 5, "locks": (4,)},
+        {"silent": 1},
+        {"silent": True, "output": 7},
+        {"silent": True, "terminal": True},
+        {"silent": True, "quiet": True},
     ],
 )
 def test_a_call_with_bad_fields_is_refused(fields):

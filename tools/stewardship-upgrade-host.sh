@@ -26,8 +26,9 @@
 #   - the backup is still required, but LOCAL has no off-host target, so
 #     an off-site state of not_configured is accepted alongside uploaded;
 #   - the off-site uploader's contract checks (#235: the backup profile's
-#     route out, the Engine version, the INPUT drop, the uploader's cron
-#     line, a running release with `upload`) only report, never refuse;
+#     route out, the Engine and Compose versions, the INPUT drop, the
+#     uploader's cron line, a running release with `upload`) only report,
+#     never refuse;
 #   - the services keep the deployment's clock mode (the faketime override
 #     is added when the marker says fake, and the derived fake-clock image
 #     of the new application image is built after the retarget);
@@ -98,7 +99,13 @@
 #   - neither stops nor starts the scheduler, which the updater stopped;
 #   - starts no background service before web is healthy, and stops a web
 #     that is not, so that the maintenance page shows;
-#   - gives the backup and its off-site copy one limit of 45 minutes.
+#   - gives the backup and its off-site copy one limit of 45 minutes;
+#   - keeps a shell waiting beside it until its last call has ended;
+#   - leaves the updater's state and locks to the updater (next).
+#
+# On a server with the updater's state, and only there, a run the updater did
+# not start refuses an upgrade unless STEWARDSHIP_BESIDE_UPDATER=1, and
+# otherwise takes the updater's locks first (#3550; HT-R-033; `updater_hold`).
 
 set -euo pipefail
 # shellcheck disable=SC2034 # REPO is validated by the laptop half; kept for the fixed argument order
@@ -141,6 +148,21 @@ work=$(mktemp -d)
 # run, which would pull.
 under_update=0
 [ -z "${PARISHKIT_UPDATE_RUN_ID+set}" ] || under_update=1
+if [ "$under_update" = 1 ]; then
+    # The updater's lock holder keeps the locks until nothing in its process
+    # group runs (R-LCK-8), but each call's `timeout` leads a group of its own,
+    # so it would not see a call that goes on once this script is killed
+    # (#3561). This shell, in the holder's group, waits for them all: every
+    # command started from here on inherits descriptor 7, and the `read` ends
+    # with the last one that has it. So never close 7 for a command. It waits
+    # through a signal to the group, as the clean-up's calls do, and keeps
+    # nothing of the log's, whose tee would otherwise wait for it.
+    exec 7> >(
+        trap : HUP INT TERM
+        exec >/dev/null 2>&1 3>&-
+        while read -r _ || [ "$?" -gt 128 ]; do :; done
+    )
+fi
 # The contract of the progress file (HT-R-047). The updater reads this line
 # from its copy of the script before it runs it: a number, alone on its line.
 progress_contract=1
@@ -233,7 +255,8 @@ finish() {
     # Nothing cuts this clean-up short, which would leave services stopped: a
     # first signal during it is caught and only noted (PS-R-016), and a line
     # that cannot be printed, its reader gone with that signal, does not end
-    # it.
+    # it. Each limit of a call here counts towards the updater's grace: add a
+    # new one to test_no_call_of_the_host_half_outlasts_the_updaters_grace.
     trap 'echo "    a signal came during the clean-up, which goes on" >>"$log"' HUP INT TERM
     trap : PIPE
     set +e
@@ -262,7 +285,7 @@ finish() {
                 tell "==> Failed before the retarget, with web already stopped when this run began:"
                 tell "    nothing is started; caddy serves the maintenance page. Re-run with the same"
                 tell "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
-                tell "    the users upgrade), or roll back ($roll_back)."
+                tell "    the users upgrade)$beside_again, or roll back ($roll_back)."
             elif [ "$phase" = background ]; then
                 tell "==> Failed before web stopped; restarting the background services."
                 restart_background
@@ -279,7 +302,8 @@ finish() {
                     tell "    Fix forward with a corrected release (runbook, Rollback)."
                 else
                     tell "    Fix forward or roll back (runbook, Rollback)."
-                fi ;;
+                fi
+                [ -z "$updater_next" ] || tell "$updater_next" ;;
             offline)
                 stop_unseen_web
                 tell "==> Failed with web stopped: caddy serves the maintenance page."
@@ -287,7 +311,7 @@ finish() {
                     tell "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
                     tell "    refused, see the runbook's Rollback section (a field the newer release added)."
                 else
-                    tell "    Re-run with the same digest, or roll back ($roll_back)."
+                    tell "    Re-run with the same digest$beside_again, or roll back ($roll_back)."
                 fi ;;
         esac
     fi
@@ -299,8 +323,9 @@ finish() {
     # holds the copy of the pipe it keeps to restore when that call returns,
     # so the tee ends only once this shell has. It is given at most 5 s, and
     # waited for only once it has ended (a wait would never return). Its
-    # number came straight from $!, and kill -0 sends no signal.
-    exec >&- 2>&- 3>&-
+    # number came straight from $!, and kill -0 sends no signal. Closing 7 lets
+    # the shell that waits for the calls end meanwhile (under the updater).
+    exec >&- 2>&- 3>&- 7>&-
     tries=0
     while kill -0 "$tee_pid" 2>/dev/null; do
         [ "$tries" -lt 50 ] || exit "$rc"
@@ -452,6 +477,7 @@ limited() {
     # limit and the elapsed time (PS-R-014), and the one-off container a
     # caller named in `oneoff_name` is killed and removed by that name,
     # since killing its client leaves it running.
+    # `without_locks`, here and in every timed call, is `updater_hold`'s.
     #
     # The call becomes `job` only when the run is waiting for no other: a
     # signal's trap calls this through stop_oneoff while `job` still holds
@@ -467,7 +493,7 @@ limited() {
     shift 2
     [ -z "${job-}" ] || nested=1
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" "$@" <&0 8<&- 9<&- &
+    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" <&0 8<&- 9<&- &
     [ "$nested" = 1 ] || job=$!
     wait "$!" || rc=$?
     while job_running "$!"; do
@@ -687,7 +713,8 @@ oneoff() {
     started=$(date -u +%s)
     # The copy lock's descriptors stay with this shell: a client left
     # behind by a killed shell would otherwise hold the lock until it exits.
-    timeout --kill-after=30 "$limit" "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
+    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+        "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
         </dev/null >"$work/oneoff.out" 2>&1 8<&- 9<&- &
     job=$!
     wait "$job" || rc=$?
@@ -726,7 +753,7 @@ layout_limited() {
     local limit=$1 what=$2 started rc=0
     shift 2
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" "$@" 2>"$work/layout.err" || rc=$?
+    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
     elif [ "$rc" -ne 0 ]; then
@@ -915,7 +942,8 @@ hba_sql() {
     [ "$3" != read-only ] || options=(-e PGOPTIONS='-c default_transaction_read_only=on')
     shift 3
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 "$limit" "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
+    out=$(timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+        "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
         psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 "$@" 2>&1) || rc=$?
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
@@ -929,7 +957,7 @@ hba_render() {
     # A time limit like every other step; an expiry is logged.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 300 "${isolated[@]}" \
+    timeout --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
         --mount "type=bind,source=$root,target=$root,readonly" \
         --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
         "$image" hba-check --config /run/operator.yaml >"$work/hba-check.sql" || rc=$?
@@ -1129,6 +1157,111 @@ copy_lock_take() {
     fi
 }
 # END off-site copy lock (#235).
+# BEGIN updater state and locks (#3550). This block is kept identical in
+# tools/stewardship-upgrade-host.sh, tools/stewardship-ops/pk-restore and
+# tools/stewardship-prune-images.sh
+# (tests/stewardship/host/test_recovery_tools.py compares the copies).
+# On a server with the updater, a recovery tool takes the updater's locks and
+# never writes its files (HT-R-033 of the ParishKit host-tooling
+# specification). These are the files and locks, in the updater's order, of
+# src/parishkit/stewardship/host/paths.py and src/parishkit/hosttools.
+updater_dir=/var/lib/parishkit-stewardship
+updater_locks=(/run/parishkit-server.lock /run/parishkit-stewardship-install.intent
+    /run/parishkit-stewardship-install.lock)
+# How long to wait for each lock, in seconds.
+updater_wait=5
+updater_runbook=docs/guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater
+# What a run that held the locks says at its end; empty on any other server.
+updater_next=""
+# What each call's `timeout` starts its command through, once updater_hold has
+# the locks (#3555). Empty on any other server, whose calls it leaves alone.
+without_locks=()
+updater_here() {
+    # Whether this server has the updater's state. Its directory alone, which
+    # is made before the updater is in use, is not state; one that cannot be
+    # looked into may hold some, which updater_hold then refuses.
+    local name
+    [ -e "$updater_dir" ] || [ -L "$updater_dir" ] || return 1
+    [ -d "$updater_dir" ] && [ -x "$updater_dir" ] || return 0
+    for name in state.json changing handoff; do
+        if [ -e "$updater_dir/$name" ] || [ -L "$updater_dir/$name" ]; then return 0; fi
+    done
+    return 1
+}
+updater_json() {
+    # updater_json NAME PROGRAM: print what the jq PROGRAM makes of the JSON
+    # object in the updater's file NAME. Returns 1, having said so, unless the
+    # file is whole and only this script's user (root) can change it, as the
+    # updater itself asks of it, and PROGRAM finds what it needs there.
+    local file=$updater_dir/$1 sound
+    sound=$(find "$updater_dir" "$file" -maxdepth 0 -uid "$EUID" ! -perm /022 \
+        \( -type d -o -type f -links 1 -size -65537c \) 2>/dev/null | wc -l) || sound=0
+    if [ "$sound" -eq 2 ] &&
+        jq -ers "select(length == 1) | .[0] | select(type == \"object\") | $2" "$file" 2>/dev/null; then
+        return 0
+    fi
+    echo "The updater's $file is missing, damaged or not root's alone, so it cannot be known" >&2
+    echo "whether an update is unfinished. See $updater_runbook" >&2
+    return 1
+}
+updater_hold() {
+    # Take the updater's three locks, which this shell keeps until it exits
+    # (descriptors 4, 5 and 6), then read its records. Returns 1, having said
+    # why it refuses. A hand-off record is no reason to: that run stopped
+    # nothing (HT-R-051).
+    #
+    # A script killed outright leaves the call it waits for working, so the
+    # locks must outlast it. The call's own `timeout` sees to that: it has
+    # them too, waits for the call, and ends it at its limit. Its command gets
+    # none, or a client left in the background would keep them for good; the
+    # `sh` closes them and becomes the command, so the process that gets a
+    # signal, and the status, are the same as without it. It closes them
+    # first: where `sh` is bash, `exec "$@" 4<&-` may hand on a copy.
+    without_locks=(sh -c 'exec 4<&- 5<&- 6<&-; exec "$@"' sh)
+    local path fd=4 rc mask change
+    mask=$(umask)
+    umask 077
+    for path in "${updater_locks[@]}"; do
+        rc=1
+        # Opened for writing, which makes a missing file and empties none.
+        if case $fd in
+            4) exec 4<>"$path" ;;
+            5) exec 5<>"$path" ;;
+            6) exec 6<>"$path" ;;
+        esac 2>/dev/null &&
+            [ -n "$(find "$path" -maxdepth 0 -type f -links 1 -uid "$EUID" ! -perm /077 2>/dev/null)" ]; then
+            rc=0
+            flock -E 75 -w "$updater_wait" "$fd" || rc=$?
+        fi
+        if [ "$rc" -eq 75 ]; then
+            echo "TIMEOUT: waiting for the updater's lock $path gave up after ${updater_wait}s (limit ${updater_wait}s)." >&2
+            echo "An install, update, recovery tool, image clean-up or development deploy is running, or" >&2
+            echo "the last Docker call of one that was killed. Only one runs at a time: let it finish." >&2
+            echo "Find it with: sudo fuser -v $path" >&2
+            return 1
+        elif [ "$rc" -ne 0 ]; then
+            echo "The updater's lock $path could not be taken. It must be root's own plain file," >&2
+            echo "mode 0600. Never remove a lock file: another run may hold it." >&2
+            return 1
+        fi
+        fd=$((fd + 1))
+    done
+    umask "$mask"
+    updater_json state.json '.release | select(type == "string" and . != "")' >/dev/null || return 1
+    if [ -e "$updater_dir/changing" ] || [ -L "$updater_dir/changing" ]; then
+        change=$(updater_json changing 'select((.failed | type) == "boolean" and
+            ([.to_release, .stage] | map(type) == ["string", "string"])) |
+            "\(.failed) \(.to_release | tojson) (at \(.stage | tojson))"') || return 1
+        if [ "${change%% *}" != true ]; then
+            echo "The updater's change to ${change#* } did not finish and is not marked failed: the" >&2
+            echo "updater must undo it or mark it failed first. See $updater_runbook" >&2
+            return 1
+        fi
+        echo "    the updater's change to ${change#* } is marked failed; this run goes on from there"
+    fi
+    updater_next="    Next: the updater still has the release it recorded before this run, and refuses every update while another one runs. When $updater_runbook says so, record the one that runs with: sudo parishkit-stewardship-update --record-running (if its --help does not list that option yet, leave the updater as it is)."
+}
+# END updater state and locks (#3550).
 
 # The images of postgres, valkey and caddy (#3126; operations specification,
 # "Production upgrades", *Service images*). Nothing else in an upgrade
@@ -1409,6 +1542,23 @@ limiter_note() {
 # util-linux flock; refuse now, before step 1's backup and copy, as
 # pk-restore does, rather than find it missing hours later.
 command -v flock >/dev/null || { echo "flock is not installed (util-linux); refusing." >&2; exit 1; }
+
+# On a server with the updater (header). Run by the updater, this script asks
+# nothing: the updater holds these locks, and the unfinished change is its own.
+beside_again=""  # what a failed run beside the updater adds to "Re-run"
+if [ "$under_update" = 0 ] && updater_here; then
+    if [ "$mode" = upgrade ]; then
+        if [ "${STEWARDSHIP_BESIDE_UPDATER:-0}" != 1 ]; then
+            echo "The updater upgrades this server (its state is in $updater_dir); refusing." >&2
+            echo "Use it: sudo parishkit-stewardship-update --now. Only if that updater cannot, run" >&2
+            echo "this again with STEWARDSHIP_BESIDE_UPDATER=1." >&2
+            exit 1
+        fi
+        echo "    STEWARDSHIP_BESIDE_UPDATER=1: upgrading although the updater upgrades this server"
+        beside_again=", with STEWARDSHIP_BESIDE_UPDATER=1 again"
+    fi
+    updater_hold || exit 1
+fi
 
 # The project keeps whichever Compose file it already runs under; an upgrade
 # or a rollback changes images and the documents rendered for them (once,
@@ -1778,6 +1928,15 @@ else
     static_src="$root/cache/static.next"
 fi
 
+# The updater's status directory, which the Compose file of #3553 and later
+# mounts read-only into web and worker (HT-R-031 of the host-tooling
+# specification): made here, while the site is up, with the owner, group and
+# modes the updater gives it (src/parishkit/stewardship/host/paths.py), so that
+# the application's group alone reads it. Most servers have no updater yet, and it then stays empty. A rollback to
+# a release that does not mount it leaves it there, unused.
+[ -d "$updater_dir" ] || install -d -o 0 -g 0 -m 0700 "$updater_dir"
+install -d -o 0 -g 10001 -m 0750 "$updater_dir/status"
+
 step "1. Rendering the upgrade check"
 # Named like a one-off, so a kill at the limit or a signal's trap removes
 # the container (stop_oneoff).
@@ -1889,7 +2048,8 @@ image_has_file() {
     # not, anything else when it could not be asked (124 or 137 at the limit).
     local rc=0 started elapsed
     started=$(date -u +%s)
-    timeout --kill-after=10 60 "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
+    timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge 60 ]; }; then
         echo "TIMEOUT: looking for ${1##*/} in $image killed after ${elapsed}s (limit 60s)" >&3
@@ -2012,7 +2172,8 @@ command_list() {
     # Prints $1's command list; fails when it does not answer with one.
     local out rc=0 started
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 60 "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
+    out=$(timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: listing the commands of $1 killed after $(( $(date -u +%s) - started ))s (limit 60s)" >&3
     fi
@@ -2068,7 +2229,10 @@ fi
 #   or copies would stop with this release. The lines are logged as
 #   evidence;
 # - Docker Engine has the embedded-DNS fix for internal networks
-#   (CVE-2024-29018: 26.0.0, 25.0.5 or 23.0.11 and later; any 24.x refused);
+#   (CVE-2024-29018) and the start_interval the services' health checks
+#   use, new in 25 (#3560): 26.0.0 or later, or 25.0.5 or a later 25;
+# - Docker Compose sends that start_interval to the Engine: 2.24.0 or later
+#   (#3572);
 # - the host INPUT drop for runtime_network.offline is in place AHEAD of
 #   every rule that could admit that block (iptables -S INPUT), and its
 #   systemd unit (the backup runbook's one persistence procedure) is
@@ -2083,21 +2247,35 @@ fi
 # Every failure to ask refuses too. LOCAL (pk-local) has no off-site target
 # and no host firewall rule, so there the same checks only report.
 engine_fixed() {
-    # Whether Docker Engine version $1 has the CVE-2024-29018 fix: 26.0.0
-    # or later, 25.0.5 or a later 25, 23.0.11 or a later 23. Only a `+`
-    # suffix (build metadata, such as a distribution's `+dfsg1`) may follow
-    # the three numbers: a `-` suffix is a pre-release in semantic
-    # versioning (-rc1, -RC1, -beta.1, -dev) and `~` is how Debian packages
-    # spell one (~rc1, ~beta), so either refuses, whatever its case.
+    # Whether Docker Engine version $1 has the CVE-2024-29018 fix and the
+    # health checks' start_interval: 26.0.0 or later, or 25.0.5 or a later
+    # 25. 23.0.11 has the fix too, but not start_interval, so Compose
+    # refuses to start the services there (#3560). The updater's check of a
+    # host has the same floors (host/needs.py).
+    # Only a `+` suffix (build metadata, such as a distribution's `+dfsg1`)
+    # may follow the three numbers: a `-` suffix is a pre-release in
+    # semantic versioning (-rc1, -RC1, -beta.1, -dev) and `~` is how Debian
+    # packages spell one (~rc1, ~beta), so either refuses, whatever its
+    # case.
     local major minor patch
     [[ $1 =~ ^([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})(\+[0-9A-Za-z.+]*)?$ ]] || return 1
     major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]})) patch=$((10#${BASH_REMATCH[3]}))
     if [ "$major" -ge 26 ]; then return 0; fi
     case "$major" in
         25) [ "$minor" -gt 0 ] || [ "$patch" -ge 5 ] ;;
-        23) [ "$minor" -gt 0 ] || [ "$patch" -ge 11 ] ;;
         *) return 1 ;;
     esac
+}
+compose_new_enough() {
+    # Whether Docker Compose version $1 is 2.24.0 or later, the first that
+    # sends start_interval to the Engine (#3560). The floor and the form of
+    # a version are those of the updater's check of a host (host/needs.py).
+    # Any suffix may follow the three numbers, so a pre-release counts as
+    # its release: distributions' own suffixes start with the same signs
+    # (+ds1, -0ubuntu1), and no security fix depends on this one.
+    [[ $1 =~ ^v?([0-9]+)\.([0-9]+)\.[0-9]+([+~-].*)?$ ]] || return 1
+    [ "${BASH_REMATCH[1]}" -gt 2 ] ||
+        { [ "${BASH_REMATCH[1]}" -eq 2 ] && [ "${BASH_REMATCH[2]}" -ge 24 ]; }
 }
 input_drop_unit=stewardship-offline-input-drop.service
 input_drop_first() {
@@ -2195,7 +2373,14 @@ if has_command "$new_commands" egress-probe; then
     if engine_fixed "$engine"; then
         echo "    Docker Engine ${engine} has the embedded-DNS fix for internal networks"
     else
-        contract_problems+=("Docker Engine '${engine:-unknown}' lacks the embedded-DNS fix for internal networks (CVE-2024-29018): upgrade it to 26.0.0 or later (or 25.0.5 / 23.0.11), with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
+        contract_problems+=("Docker Engine '${engine:-unknown}' will not do: 26.0.0 or later is needed (or 25.0.5 or a later 25), not a pre-release. An older one cannot start the site, or lets a container that should have no internet access send data out (CVE-2024-29018). Upgrade it, with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
+    fi
+    compose_version=$(layout_limited 30 "asking Docker Compose for its version" \
+        docker compose version --short) || compose_version=""
+    if compose_new_enough "$compose_version"; then
+        echo "    Docker Compose ${compose_version} is new enough for the services' health checks"
+    else
+        contract_problems+=("Docker Compose '${compose_version:-unknown}' will not do: 2.24.0 or later is needed. With an older one each service takes a minute to count as healthy, so the upgrade's downtime is much longer. Upgrade it, with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
     fi
     offline=$(jq -r '.deployment.runtime_network.offline // "172.29.242.0/24"' "$services/web.yaml")
     [[ $offline =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/(24|25)$ ]] ||
@@ -2732,7 +2917,8 @@ if [ "$mode" = upgrade ]; then
         step "4. Text search extension (pg_trgm)"
         started=$(date -u +%s)
         rc=0
-        extension=$(timeout --kill-after=10 60 "${dc[@]}" exec -T postgres psql \
+        extension=$(timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+            "${dc[@]}" exec -T postgres psql \
             -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 \
             -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public" 2>&1) || rc=$?
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
@@ -3045,7 +3231,8 @@ if [ -n "$hba_rules" ]; then
                 database-sources --config "$config" || rc=$?
         elif [ "$hung" -lt 2 ] && grep -qxF "$service" <<<"$answer"; then
             # </dev/null: `compose exec` would otherwise read this loop's list.
-            timeout --kill-after=10 "$limit" "${dc[@]}" exec -T "$service" \
+            timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+                "${dc[@]}" exec -T "$service" \
                 pk-stewardship database-sources --config "$config" </dev/null >"$work/sources.out" 2>&1 || rc=$?
             elapsed=$(( $(date -u +%s) - started ))
             if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
@@ -3115,4 +3302,6 @@ if [ "${#problems[@]}" -gt 0 ]; then
     exit 1
 fi
 step "$done_word to $image in $(( $(date -u +%s) - began ))s; all ${#online[@]} online services healthy"
+# Before the last line, which the laptop half reads.
+[ -z "$updater_next" ] || echo "$updater_next"
 echo "    Record in the operators' notes. Replaced release: $previous"

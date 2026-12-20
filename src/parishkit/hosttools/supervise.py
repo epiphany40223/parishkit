@@ -215,6 +215,10 @@ class Call:
     with ``terminal`` or ``locks``: a terminal call's output is the
     terminal, and a holder keeps its descriptors from 3 up, its program
     sharing its output.
+
+    A ``silent`` call's output goes to ``/dev/null``, held or not: its
+    program keeps a log of its own, and nothing it writes may end it, as a
+    call that passes ``OUTPUT_LIMIT`` is (R-PROC-22).
     """
 
     what: str
@@ -227,6 +231,7 @@ class Call:
     locks: tuple = ()
     quiet: bool = False
     program_fd: int | None = None
+    silent: bool = False
 
     def __post_init__(self):
         if not self.what:
@@ -273,6 +278,10 @@ class Call:
             raise ValueError(f"{self.what}: a terminal call's output is the terminal")
         if not isinstance(self.quiet, bool):
             raise ValueError(f"{self.what}: quiet must be True or False")
+        if not isinstance(self.silent, bool):
+            raise ValueError(f"{self.what}: silent must be True or False")
+        if self.silent and (self.quiet or self.terminal or self.output is not None):
+            raise ValueError(f"{self.what}: a silent call's output goes nowhere")
         if self.program_fd is not None and not (
             _descriptor(self.program_fd) and self.program_fd != self.output
         ):
@@ -342,7 +351,7 @@ class Ended:
 class Result:
     """What a host's ``run`` gives back: how the call ended, and what it
     wrote to its output file (None for a terminal call, whose output went
-    to the terminal)."""
+    to the terminal, and for a silent one)."""
 
     ended: Ended
     output: bytes | None

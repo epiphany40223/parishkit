@@ -297,6 +297,8 @@ def test_the_kept_height_ends_with_the_page_and_never_reaches_review(
     lock = page.get_by_label(SERVE)
     assert lock.is_visible(), "the Member page is this form's last page"
     lock.uncheck()
+    # The question the tick hid is back, and Next waits for its answer (#3459).
+    page.locator("#member-3-ministry-card-ok").check()
     assert page.evaluate(KEPT_HEIGHT).endswith("px")
     page.get_by_role("button", name="Next", exact=True).click()
     expect(page.get_by_role("button", name="Submit to Sample Parish")).to_be_visible()
