@@ -769,6 +769,8 @@ def test_a_timer_run_defers_while_another_run_changes_the_server():
     second_end = [e for e in events(machine.host) if e["event"] == "end"][0]
     assert second_end["outcome"] == "deferred"
     assert str(SERVER_LOCK) in second_end["message"]
+    # HT-R-033: a scripted rollback or a restore holds this lock too.
+    assert "update or recovery tool is changing" in second_end["message"]
 
 
 def test_a_hand_run_waits_briefly_for_the_server_then_refuses():
