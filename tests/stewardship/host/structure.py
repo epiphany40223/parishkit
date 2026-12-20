@@ -35,6 +35,8 @@ TABLE = {
     "paths": set(words("path:/ pathlib.PurePosixPath")),
     # Its releases: pure logic over the shared modules' values.
     "release": set(),
+    # What its updates need of a host: values.
+    "needs": set(),
     # The check of every call: pure logic over the call it is given.
     "programs": set(),
     # The updater's entry point: it reads its arguments, and the shared

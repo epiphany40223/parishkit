@@ -549,6 +549,7 @@ DOCS_ROOT_NAMERS = {
     "src/parishkit/stewardship/quality_sharding.py": "tree_digest",
     # Each builds a path to a Stewardship guide or spec from pieces.
     "tests/stewardship/database/test_mail_send_report_postgresql.py": "guide",
+    "tests/stewardship/host/test_check_host.py": "guide",
     "tests/stewardship/test_local_branch_inventory.py": "spec",
     "tests/stewardship/test_local_script.py": "guide and spec",
     "tests/stewardship/test_ops_scripts.py": "guides; temporary trees",

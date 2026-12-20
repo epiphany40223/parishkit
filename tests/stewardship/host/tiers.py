@@ -19,7 +19,10 @@ HERE = Path(__file__).parent
 # Paths relative to this directory. Each later pull request adds its
 # test files to the tier they are in.
 LOGIC = frozenset(
-    words("test_release.py test_stewardshiphost.py test_tools.py test_update.py")
+    words(
+        "test_check_host.py test_release.py test_stewardshiphost.py test_tools.py "
+        "test_update.py"
+    )
 )
 STRUCTURAL = frozenset(words("test_imports.py test_structure.py test_tiers.py"))
 # Python files here that are not test modules.

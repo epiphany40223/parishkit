@@ -51,6 +51,19 @@ COSIGN = LIB_DIR / "cosign"
 # root) goes with it, and no file of the host's is read for it.
 COSIGN_HOME = WORK_DIR / "home"
 
+# The programs an update's host half runs that a host may lack, or have in
+# a version that will not do (``needs``): the updater itself only asks
+# them, in ``--check-host``.
+DOCKER = PurePosixPath("/usr/bin/docker")
+JQ = PurePosixPath("/usr/bin/jq")
+FLOCK = PurePosixPath("/usr/bin/flock")
+IPTABLES = PurePosixPath("/usr/sbin/iptables")
+TIMEOUT = PurePosixPath("/usr/bin/timeout")
+SS = PurePosixPath("/usr/bin/ss")
+IP = PurePosixPath("/usr/bin/ip")
+# systemd's, asked whether Docker runs before Docker is asked anything.
+SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+
 # Every file the updater writes atomically (``durable``'s ``write`` and
 # ``write_by``): a power cut mid-write can leave ``.NAME.TOKEN.tmp``
 # beside one, which a later run is to remove by exactly those names

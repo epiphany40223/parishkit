@@ -90,7 +90,7 @@ def test_the_updater_starts_its_entry_point_with_its_release_stamped():
         "parishkit/stewardship/__init__.py",
         *(
             f"parishkit/stewardship/host/{n}.py"
-            for n in ("__init__", "paths", "programs")
+            for n in ("__init__", "needs", "paths", "programs")
         ),
         *(f"parishkit/stewardship/host/{n}.py" for n in ("release", "update")),
     }
