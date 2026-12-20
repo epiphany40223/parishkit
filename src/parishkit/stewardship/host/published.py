@@ -118,6 +118,25 @@ class Releases:
             return hooks.Release(f"another image ({image})", "", image)
         return found(tag, version, record)
 
+    def named(self, image):
+        """The release that runs, for ``--record-running`` (HT-R-033,
+        *Proposed, #3577*), named by what its image says it is, since
+        ``state.json`` may name another (after the scripted rollback, say):
+        that release's own verified record must name the image, and the
+        image's signature and attestations must verify (HT-R-017), so only
+        a genuine release is recorded."""
+        version = before.version_of(self.run.held_call, image)
+        tag = f"{release.TAG}{version}"
+        resolver = self.downloads.resolver(self.run, version)
+        record = resolver.verified(tag, version)
+        if record.image != image:
+            raise Refused(
+                f"the running image says it is {tag}, whose verified record names "
+                f"another image ({shown(record.image)})"
+            )
+        resolver.check_image(tag, version, record)
+        return found(tag, version, record)
+
     def resolve(self, tag, running):
         """The release to install over ``running``: ``tag``, or for None
         the newest that fits; ``running`` itself when nothing is newer.
@@ -180,9 +199,13 @@ class Releases:
         said = [number.decode("ascii", "replace") for number in numbers]
         if len(said) != 1 or said[0] not in KNOWN:
             named = f"contract {shown(', '.join(said))}" if said else "no contract"
+            # Until the hand-off (#3551) a newer updater cannot take over,
+            # so the runbook's section gives the scripted way (HT-R-033).
+            # The engine shows at most 200 characters of it.
             raise Refused(
                 f"{target.tag}'s host half speaks {named}, which this updater does "
-                "not know: it needs a newer updater"
+                "not know: it needs a newer updater (the deployment runbook, On a "
+                "server with the updater)"
             )
 
     def check_schema(self, release_of, fingerprint):

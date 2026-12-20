@@ -11,6 +11,13 @@ and the holder mode are all its, as every product's are. What it does:
   ``--to`` it is to that release, else to the newest that fits. Only a
   server with the updater's ``state.json`` gets one. Without ``--now``
   it installs nothing yet: there is no update policy to say when.
+- ``--resume [--to TAG]`` (#3577), run by a person, goes on with a change
+  marked failed, to its target or the newer ``TAG``, running the host
+  half again whole; ``--record-running`` records the release that runs
+  (``published.Releases.named``) and, once ``before.Before.serving``
+  finds the site serving as it, removes a failed change's record. Either
+  first settles a change cut short that is not marked failed, as every
+  run does (``change.Change.undo``).
 - ``--check`` finds the release the updater would install, verifies it,
   and says what it would do, changing nothing but the updater's pinned
   cosign and its log ("What an update would install").

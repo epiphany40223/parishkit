@@ -44,14 +44,30 @@ The target is resolved inside the run, once it holds the locks and has
 read the records (``resolve``): a run put off at the server-wide lock
 fetches nothing.
 
+A run cut short (HT-R-046, *Proposed, #3577*): the next run settles a
+``changing`` record that is not marked failed (``settle``). One whose
+change had not begun (at the barrier or the backup, or at ``change`` when
+the product's ``undo`` says so) is undone as an abandonment and the run
+goes on; any other is marked failed. A failed record holds the site:
+every run refuses, but two a person asks for by name (``kind``):
+
+- ``--resume`` (``RESUME``) goes on with it to its target, or ``--to`` a
+  newer release, through every stage again but the record (the failed
+  one is kept, never ``barrier_off``) and the backup, once what runs is
+  the release the change went from or to; any end but done keeps the
+  record failed and the site as it was;
+- ``--record-running`` (``RECORD``) names the release that runs from its
+  own image (``releases.named``), verified, and once ``serving`` says
+  the site serves as it, writes it to ``state.json`` and removes the
+  failed record, marking a newer release it went back from.
+
 Left to later slices of #3216: resolving and verifying the target (the
 engine is given a ``releases`` object that makes itself ready, names the
-target, names the running release from its digest, fetches the target's
-images and compares schema fingerprints), the policy and window, the
-extra locks, the link and HTTPS checks (HT-R-041, HT-R-027), the next
-run's handling of a ``changing`` or ``handoff`` record (here each is a
-refusal that changes nothing), the hand-off's sending side and cosign,
-and notices retried.
+target, names the running release from its digest or its image, fetches
+the target's images and compares schema fingerprints), the policy and
+window, the extra locks, the link and HTTPS checks (HT-R-041, HT-R-027),
+the next run's handling of a ``handoff`` record (a refusal that changes
+nothing), the hand-off's sending side and cosign, and notices retried.
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
@@ -86,6 +102,7 @@ from .hooks import (
 )
 from .layout import SERVER_LOCK
 from .output import Events, reason, shown, timestamp
+from .releases import tag_parts
 from .supervise import Interrupted, Unfinished
 
 # Exit statuses (Proposed, "A run"): 75 is EX_TEMPFAIL, which the timer's
@@ -101,6 +118,24 @@ SERVER_WAIT = 5.0
 # What ``hook`` returns for a hook left out or covered, when the caller
 # must tell that from a hook that returned nothing.
 NONE = object()
+# The runs besides an update that a person asks for by name (*Proposed,
+# #3577*): a resume of a failed change, and the release that runs
+# recorded.
+RESUME, RECORD = "resume", "record-running"
+# What a person can run once the site is held for one (HT-R-046), the
+# engine's own options only: the product's ways back are its hooks' words.
+HELD_NEXT = (
+    "Go on with --resume (to a newer release: --resume --to TAG), or, once a "
+    "person has put the site right by other means, record the release that "
+    "runs with --record-running."
+)
+
+
+def _release(record, side):
+    """The release a ``changing`` record goes ``from`` or ``to``, as far as
+    it names it (its tag, version and own image)."""
+    names = ("release", "version", "image")
+    return Release(*(record[f"{side}_{name}"] for name in names))
 
 
 def _copied(value):
@@ -164,8 +199,9 @@ class Update(flow.Run):
     not make). ``updater`` is this updater's
     identity (its release and sha256); ``now`` says the run is a hand-run
     ``--now``, which waits briefly for the server-wide lock instead of
-    deferring; ``options`` are ``flow.Run``'s ``terminal`` and
-    ``errors``."""
+    deferring; ``kind`` is ``RESUME`` or ``RECORD`` for those runs (each
+    a hand-run), None for an update; ``options`` are ``flow.Run``'s
+    ``terminal`` and ``errors``."""
 
     def __init__(
         self,
@@ -177,11 +213,19 @@ class Update(flow.Run):
         run_id,
         updater,
         now=False,
+        kind=None,
         **options,
     ):
         super().__init__(module.layout, host, supervisor, launcher, **options)
         self.module, self.files, self.releases = module, module.files, releases
         self.run_id, self.updater, self.now = run_id, updater, now
+        self.kind = kind
+        # A failed ``changing`` record this run goes on from (a resume, or
+        # ``--record-running``), and whether it is a resume's, whose record
+        # it then keeps writing.
+        self.found, self.resuming = None, False
+        # The target of a change cut short that this run undid.
+        self.undone_to = None
         # ``changing`` is the record's fields once written; ``saved`` is
         # backup's output and ``made`` change's report.
         self.target = self.running = self.state = self.changing = None
@@ -240,11 +284,12 @@ class Update(flow.Run):
         if isinstance(target, Release):
             self.target = target
         self.wanted = target.tag
+        run = f"Update run {self.run_id}" + (f" (--{self.kind})" if self.kind else "")
         if self.wanted is None:
-            self.event(f"Update run {self.run_id} begins.", "start")
+            self.event(f"{run} begins.", "start")
         else:
             self.out.fields["to"] = self.wanted
-            self.event(f"Update run {self.run_id} to {self.wanted} begins.", "start")
+            self.event(f"{run} to {self.wanted} begins.", "start")
         try:
             ending = self.attempt(given)
         except Interrupted as interrupt:
@@ -265,9 +310,18 @@ class Update(flow.Run):
             # As a coarse hook's abandonment: the change counts as not
             # begun only where that hook may say so.
             self.outcome_of(stage, ABANDONED)
-        self.held_for_person = self.recorded and self.record_there()
+        # Any record there holds the site, this run's or one it found (an
+        # interrupt while settling one, or in --record-running).
+        self.held_for_person = self.record_there()
         if not (self.changed and self.held_for_person):
             said = f"Interrupted at {stage}; the records are left as they are."
+            if self.held_for_person and self.recorded and not self.resuming:
+                # Its record is not marked failed: the next run undoes it
+                # (HT-R-046), so a person need not work it out (#3577).
+                said += (
+                    " The change had not begun: the next run, or --record-running, "
+                    "starts again what it stopped."
+                )
             return Ending(INTERRUPTED, said, stage)
         said = f"Interrupted at {stage}, past the point of no return: the site is "
         said += "held for a person."
@@ -283,8 +337,12 @@ class Update(flow.Run):
             self.take_locks(given)
             self.rotate()
             self.records(given)
+            if self.kind == RECORD:
+                return self.record_running()
             if self.target is None:
                 self.resolve()
+            if self.resuming:
+                self.resumed_to()
             if self.running.tag == self.target.tag:
                 said = f"{shown(self.target.tag)} already runs; nothing to do."
                 raise Ending(NOTHING, said)
@@ -310,7 +368,7 @@ class Update(flow.Run):
             ending = Ending(outcome, said, self.stage)
         else:
             return self.finish()
-        return self.undone(ending)
+        return self.unwound(ending)
 
     def take_locks(self, given):
         """Take the server-wide lock, then the product's, or check the
@@ -360,8 +418,9 @@ class Update(flow.Run):
         """Stage 3's records, under the locks: a hand-off's record checked
         first (HT-R-050's first acts), then ``state.json`` (missing:
         refused, naming ``--record-running``), any other hand-off record
-        and any unfinished change refused (the site held for a person),
-        and ``running_release`` compared with ``state.json`` (HT-R-033)."""
+        refused, any unfinished change settled or refused (``unfinished``),
+        and ``running_release`` compared with ``state.json`` (HT-R-033); in
+        a resume, the failed change's running release instead."""
         files = self.files
         try:
             self.store.close(self.store.open_trusted(files.directory))
@@ -372,33 +431,33 @@ class Update(flow.Run):
         try:
             self.state = self.load(statefiles.read_state, files.state)
         except FileNotFoundError:
-            raise Ending(
-                REFUSED,
-                f"{files.state} is missing. Record the running release with "
-                "update --record-running.",
-            ) from None
+            how = "Record the running release with update --record-running."
+            if self.kind == RECORD:
+                # *Proposed (#3577):* the first state.json is P-12's, by hand.
+                how = "--record-running records the running release only in one."
+            raise Ending(REFUSED, f"{files.state} is missing. {how}") from None
         if found is not None:
             self.take_over(found)
         elif records.present(self.store, files.handoff):
             raise Ending(REFUSED, f"{files.handoff} records an unfinished hand-off.")
-        if records.present(self.store, files.changing):
-            # A record there, readable or not, holds the site (HT-R-046).
-            self.held_for_person = True
-            record = self.load(statefiles.read_changing, files.changing, "held")
-            # In the recovery tools' words (#3550), which the runbook's
-            # refusals are listed by.
-            marked = "is marked" if record["failed"] else "is not marked"
-            raise Ending(
-                REFUSED,
-                f"{files.changing} records a change to "
-                f"{shown(record['to_release'])} that did not finish (at "
-                f"{record['stage']}) and {marked} failed: the site is held for "
-                "a person.",
-                cause="held",
-            )
+        record = self.unfinished()
+        if record is None and self.kind == RESUME:
+            said = "No change is unfinished, so there is nothing to resume."
+            raise Ending(REFUSED, said)
         # Only now: a run refused above has fetched nothing.
         self.stage, self.begun = "records", True
         self.checked("The updater's own tools", self.releases.begin, self)
+        if record is not None and not record["failed"]:
+            record = self.settle(record)
+        self.found = record
+        if record is None and self.kind == RESUME:
+            # Undone, so nothing had begun: the resume is an update to the
+            # change's target (HT-R-046's "the run goes on").
+            self.kind, self.wanted = None, self.wanted or self.undone_to
+        if self.kind == RECORD:
+            return
+        if record is not None:
+            return self.resumed_from(record)
         digest = self.hook("running_release")
         self.running = self.checked(
             "The running release", self.releases.identify, digest
@@ -413,6 +472,153 @@ class Update(flow.Run):
                 "backstop",
             )
         self.out.fields["from"] = self.serving = self.running.tag
+
+    def unfinished(self):
+        """The ``changing`` record, if there is one (HT-R-046): a record
+        there, readable or not, holds the site; a damaged one is refused,
+        and so is one marked failed, but in the two runs a person asks for
+        by name (``kind``). Return it, or None."""
+        if not records.present(self.store, self.files.changing):
+            return None
+        self.held_for_person = True
+        record = self.load(statefiles.read_changing, self.files.changing, "held")
+        if record["failed"] and self.kind is None:
+            raise self.held_refusal(record)
+        return record
+
+    def held_refusal(self, record, why=""):
+        """The refusal of a run that the record holds for a person, in the
+        recovery tools' words (#3550), which the runbook's refusals are
+        listed by, with what a person can run (*Proposed, #3577*)."""
+        marked = "is marked" if record["failed"] else "is not marked"
+        said = (
+            f"{self.files.changing} records a change to "
+            f"{shown(record['to_release'])} that did not finish (at "
+            f"{record['stage']}) and {marked} failed: the site is held for a "
+            f"person.{why}"
+        )
+        return Ending(REFUSED, f"{said} {HELD_NEXT}", cause="held")
+
+    def settle(self, record):
+        """HT-R-046's next run, for a record not marked failed (*Proposed,
+        #3577*), with the record's running and target releases as the
+        hooks' context. A record whose target ``state.json`` already names
+        was left by a run done but for its removal: it goes, logged; return
+        None. A change cut short before it began (at the barrier
+        or the backup, or at ``change`` when ``undo`` says nothing past the
+        point of no return changed) is undone as an abandonment:
+        ``barrier_off`` starts what it stopped, and the record goes, logged;
+        return None. Any other (``undo`` left out, or failing, or
+        ``barrier_off`` failing) is marked failed (``marked``), and return
+        it so."""
+        if self.state["release"] == record["to_release"]:
+            # The change finished and was recorded (HT-R-019); only its
+            # record's removal was cut short.
+            self.stage = "record"
+            self.store.remove(self.files.changing)
+            self.held_for_person = False
+            said = f"The change to {shown(record['to_release'])} finished and was "
+            self.event(f"{said}recorded: its record is removed.", "undo")
+            return None
+        # The hooks' context is the record's, for these calls only: however
+        # they end (an interrupt too), the run's own is put back.
+        given, self.changing = self.target, record
+        self.running, self.target = _release(record, "from"), _release(record, "to")
+        try:
+            if record["stage"] == "change" and self.hook("undo", default=NONE) is NONE:
+                raise Ending(REFUSED, "Nothing says whether it had begun.", "undo")
+            self.hook("barrier_off")
+        except Ending as begun:
+            return self.marked(begun)  # before ``finally``: the record's context
+        finally:
+            self.changing, self.running, self.target = None, None, given
+        self.stage = "record"
+        self.store.remove(self.files.changing)
+        self.held_for_person, self.undone_to = False, record["to_release"]
+        said = f"The change to {shown(record['to_release'])} cut short at "
+        self.event(f"{said}{record['stage']} had not begun: undone.", "undo")
+        return None
+
+    def marked(self, begun):
+        """Mark the unfinished record failed now (HT-R-046), saying why, and
+        refuse, holding the site, unless this is a resume or
+        ``--record-running``, which go on from it; return the record."""
+        self.held_for_person = True
+        failed = self.keep_failed()
+        record = {**self.changing, "failed": True}
+        why = f" This run marked it so: {begun.message}{failed}"
+        if failed or self.kind is None:
+            # Nothing of this run's own is left for the report to name.
+            self.changing = None
+            raise self.held_refusal(record, why)
+        self.event(why.strip(), "mark", step="undo")
+        return record
+
+    def resumed_from(self, record):
+        """A resume of the failed change ``record`` (HT-R-046), once what
+        runs now is what the change left (``runs_now``). It goes on from
+        the release the record went from, as ``state.json`` names it and
+        its verified record names the image: the base its checks and the
+        change need, whether the site is down or serves the target. Its
+        target is the record's, unless ``--to`` names a newer one. The
+        record is the run's own from here."""
+        self.resuming, self.changing, self.recorded = True, record, True
+        self.runs_now(record)
+        self.stage = "running_release"
+        self.running = self.checked(
+            "The running release", self.releases.identify, record["from_image"]
+        )
+        if self.running.tag != record["from_release"]:
+            raise Ending(
+                REFUSED,
+                f"The failed change went from {shown(record['from_release'])}, but "
+                f"{self.files.state} names {shown(self.state['release'])}, and "
+                f"that release's verified record does not name the image the "
+                "change went from.",
+                "running_release",
+            )
+        self.out.fields["from"] = self.running.tag
+        if self.target is None and self.wanted is None:
+            self.wanted = record["to_release"]
+
+    def runs_now(self, record):
+        """Refuse a resume unless the site itself (``running_release``)
+        runs the image the failed change went from or the one it went to,
+        never trusting the record alone (HT-R-046, *Proposed, #3577*). A
+        recovery tool, or a person, may have put another release there
+        since; going on would then change it back, maybe to an older
+        release (HT-R-016). A site that answers nothing (the change left
+        it down) is taken as the record says, logged."""
+        try:
+            digest = self.hook("running_release")
+        except Ending as unanswered:
+            said = f"What runs cannot be read ({unanswered.message}), so the "
+            said += f"failed change's record names it: {record['from_release']}."
+            self.event(said, "check", step="running_release")
+            return
+        if digest in (record["from_image"], record["to_image"]):
+            return
+        raise Ending(
+            REFUSED,
+            f"{shown(str(digest))} runs, which the failed change neither went from "
+            "nor to: the site was changed since. Once it serves, record the "
+            "release that runs with --record-running.",
+            "running_release",
+        )
+
+    def resumed_to(self):
+        """A resume goes to the failed change's target or a newer release,
+        never back behind what it began to install (HT-R-046)."""
+        failed = self.changing
+        there, began = tag_parts(self.target.tag), tag_parts(failed["to_release"])
+        if there is None or began is None or there < began:
+            raise Ending(
+                REFUSED,
+                f"A resume goes to {shown(failed['to_release'])}, which the failed "
+                f"change began to install, or to a newer release, never to "
+                f"{shown(self.target.tag)}.",
+                "resolve",
+            )
 
     def resolve(self):
         """Stage 1's resolution (Proposed, "A run"), once the run holds the
@@ -501,8 +707,19 @@ class Update(flow.Run):
     def checks(self):
         """The rest of stage 3: the database compared with the running
         release's fingerprint (HT-R-042), then ``link_needs`` (its link
-        check comes with HT-R-041)."""
-        self.schema(self.running)
+        check comes with HT-R-041). A resume compares as the failed
+        change's ``migrations`` say (HT-R-046): none, with the running
+        release's; finished, with its target's; partly done, not at all,
+        so the comparison after the change decides."""
+        migrations = self.changing["migrations"] if self.resuming else "none"
+        if migrations == "none":
+            self.schema(self.running)
+        elif migrations == "finished":
+            self.schema(_release(self.changing, "to"))
+        else:
+            said = "The database against a fingerprint: not compared, since the "
+            said += "failed change's migrations may be partly done."
+            self.event(said, "check", step=self.stage)
         self.hook("link_needs", self.target)
 
     def schema(self, release):
@@ -573,28 +790,43 @@ class Update(flow.Run):
     def gate(self):
         """Stages 4 and 5: ``busy``, the record, ``barrier_on``, ``busy``
         again, ``quiesce`` (the writers recorded stopped once it returns)
-        and ``backup``."""
+        and ``backup``. A resume makes the same checks of the site as it
+        is now, whatever the failed change's record says of the writers
+        (a recovery tool or a person may have started them again since),
+        but writes no new record, the failed one kept, and takes no
+        backup, the failed change's pre-change copy kept (HT-R-046)."""
         self.answered("busy", self.hook("busy"), DEFERRED, "The site is busy")
-        self.stage = "record"
-        record = statefiles.changing_record(
-            self.run_id, self.running, self.target, timestamp(self.host.now())
-        )
-        # From here a record may be on disk, even if the write fails.
-        self.recorded = True
-        statefiles.write_changing(self.store, self.files, record)
-        self.changing = record
+        if not self.resuming:
+            self.stage = "record"
+            record = statefiles.changing_record(
+                self.run_id, self.running, self.target, timestamp(self.host.now())
+            )
+            # From here a record may be on disk, even if the write fails.
+            self.recorded = True
+            statefiles.write_changing(self.store, self.files, record)
+            self.changing = record
         self.barrier = True
         self.hook("barrier_on")
         self.answered("busy", self.hook("busy"), DEFERRED, "The site is busy")
         stopped = self.hook("quiesce", default=NONE) is not NONE
+        if self.resuming:
+            if stopped:
+                self.progress(writers_stopped=True)
+            return
         self.progress(stage="backup", **({"writers_stopped": True} if stopped else {}))
         self.saved = self.hook("backup")
 
     def change(self):
         """Stages 6 and 7: past the point of no return, ``change`` (given
         the target and the copy), the schema compared with the target's,
-        ``start``, ``health`` and ``resume``."""
-        self.progress(stage="change", migrations="partial")
+        ``start``, ``health`` and ``resume``. A resume's record names the
+        release it tries now (HT-R-046)."""
+        fields = {"stage": "change", "migrations": "partial"}
+        if self.resuming:
+            target = self.target
+            fields |= {"to_release": target.tag, "to_version": target.version}
+            fields["to_image"] = target.image
+        self.progress(**fields)
         # What serves is not known again until the run ends knowing it
         # (``finish``, a rollback): the old release, the new one or the
         # maintenance page (HT-R-047, "The site").
@@ -643,15 +875,79 @@ class Update(flow.Run):
             self.held_for_person = self.record_there()
             said += f" {self.files.changing} could not be removed ({_why(error)})"
             said += (
-                ": each run is refused, holding the site for a person, until a "
-                "person removes it."
+                ": the next run removes it, since state.json names the release."
                 if self.held_for_person
                 else "; it is gone, but its removal may not survive a power cut."
             )
             self.event(said, "warning", step="finish")
             return Ending(DONE, said, "finish")
-        self.recorded = False
+        # A resume's failed record held the site until now.
+        self.recorded = self.held_for_person = False
         return Ending(DONE, said)
+
+    def record_running(self):
+        """``--record-running`` (HT-R-033's backstop, *Proposed, #3577*),
+        once ``records`` settled any change cut short: the release that
+        runs, named by its own image and verified (``releases.named``),
+        written to ``state.json`` (every other field kept, its failed mark
+        cleared, a release rolled back from marked, ``rolled_back``) once
+        ``serving`` finds the site serving as it. A failed record is then
+        removed; without ``serving`` nothing is recorded while one is
+        there. Nothing else changes. Return how the run ended."""
+        digest = self.hook("running_release")
+        found = self.checked("The release that runs", self.releases.named, digest)
+        changing = self.files.changing
+        kept = "so nothing is recorded"
+        if self.found is not None:
+            kept += f" and {changing} is kept"
+        reasons = self.hook("serving", found, default=NONE)
+        if reasons is NONE and self.found is not None:
+            said = f"Nothing checks that the site serves as {found.tag}, {kept}."
+            raise Ending(REFUSED, said, "serving")
+        if reasons is not NONE:
+            self.answered("serving", reasons, REFUSED, f"It does not serve, {kept}")
+        self.stage = "record"
+        state, cleared = statefiles.succeeded(
+            self.state, found, self.module.image_field
+        )
+        marked = self.rolled_back(state, found)
+        statefiles.write_state(self.store, self.files, marked)
+        said = f"Recorded {found.tag} as the release that runs."
+        if cleared:
+            said += " Its failed mark is cleared."
+        if marked is not state:
+            said += f" {marked['failed']['release']} is marked as rolled back from."
+        self.state, self.running, self.serving = marked, found, found.tag
+        if self.found is not None:
+            self.store.remove(changing)
+            self.held_for_person = False
+            said += f" The failed change's record, {changing}, is removed."
+        return Ending(DONE, said)
+
+    def rolled_back(self, state, found):
+        """``state`` with a release newer than ``found``, the one that
+        runs, marked failed: a person went back from it, so nothing
+        installs it again by itself (HT-R-033's second rule after a
+        recovery run, HT-R-032). It is the newest of the release
+        ``state.json`` named before and the failed change's target, which
+        never ran but was gone back from all the same; none is marked when
+        neither is newer, or a mark names it or a newer release already."""
+        left = [self.state["release"]]
+        if self.found is not None:
+            left.append(self.found["to_release"])
+        now = tag_parts(found.tag)
+        newer = [(was, tag) for tag in left if (was := tag_parts(tag)) and now]
+        newer = [each for each in newer if each[0] > now]
+        if not newer:
+            return state
+        was, release = max(newer)
+        mark = state.get("failed")
+        marked = tag_parts(mark["release"]) if mark else None
+        if marked is not None and marked >= was:
+            return state
+        mark = {"release": release, "time": timestamp(self.host.now())}
+        mark |= {"step": "record-running", "outcome": "rolled back from"}
+        return {**state, "failed": mark}
 
     def progress(self, **fields):
         """Write the ``changing`` record with ``fields`` changed, as the
@@ -670,6 +966,10 @@ class Update(flow.Run):
         fields only, and only while there is a record)."""
         if self.changing is None or not set(fields) <= REPORTED:
             raise ValueError(f"a hook may report only {', '.join(sorted(REPORTED))}")
+        if self.resuming and fields.get("migrations") == "none":
+            # A resume that found nothing left to migrate keeps what the
+            # record says (HT-R-046): never back to none.
+            fields = {name: fields[name] for name in fields if name != "migrations"}
         self.write_record(fields)
 
     def record_there(self):
@@ -692,12 +992,15 @@ class Update(flow.Run):
         self.event(f"{name} begins.", "step", step=name)
         begun = self.supervisor.syscalls.now()
         self.deadline = begun + limit
+        # The record the hook is given: the run's own, or the failed one
+        # ``--record-running`` goes on from (what ``serving`` judges by).
+        record = self.found if self.changing is None else self.changing
         context = Context(
             self.run_id,
             self.running,
             self.target,
             _copied(self.state or {}),
-            _copied(self.changing),
+            _copied(record),
             self.hook_call,
             self.reported,
             self.noted,
@@ -762,12 +1065,13 @@ class Update(flow.Run):
         ending = [self.releases.end] if self.begun else []
         return [*ending, *super().cleanup_steps()]
 
-    def undone(self, ending):
-        """Undo what the run did (``undo``); any failure while undoing
+    def unwound(self, ending):
+        """Unwind what the run did (``unwind``); any failure while doing so
         leaves the site for a person, so the run always reaches its
-        report."""
+        report. (The ``undo`` hook is another thing: the next run's
+        judgement of a change cut short, ``settle``.)"""
         try:
-            return self.undo(ending)
+            return self.unwind(ending)
         except Interrupted:
             raise
         except Stuck as stuck:
@@ -776,24 +1080,44 @@ class Update(flow.Run):
             why = f"{self.stage} failed ({_why(error)})."
             return self.left(ending, why, mark=self.changed)
 
-    def undo(self, ending):
-        """Undo what the run did, as its outcome says, and return how it
+    def unwind(self, ending):
+        """Unwind what the run did, as its outcome says, and return how it
         ended: a failed change rolled back or left for a person; after a
-        deferral or abandonment the barrier undone (if ``barrier_on`` was
-        called) and the record removed."""
+        deferral or abandonment the barrier taken down (if ``barrier_on``
+        was called) and the record removed."""
         if ending.outcome in (DONE, NOTHING) or not self.recorded:
             return ending
+        if self.resuming:
+            return self.kept_failed(ending)
         if self.changed:
             return self.roll_back(ending)
         if self.barrier:
             try:
                 self.hook("barrier_off")
             except Ending as off:
-                return self.left(ending, off.message, mark=True)
+                # Held for a person, but no release failed: the change never
+                # began (HT-R-032; *Proposed, #3577*).
+                return self.left(ending, off.message, mark=False)
         self.stage = "record"
         self.store.remove(self.files.changing)
         self.recorded = self.barrier = False
         return ending
+
+    def kept_failed(self, ending):
+        """A resume that did not finish (HT-R-046): its outcome stands, the
+        record stays marked failed, and nothing of the run is undone (no
+        ``rollback``, no ``barrier_off``), so what its barrier stopped may
+        still be stopped; a failure past the point of no return marks the
+        release it tried failed (HT-R-032)."""
+        self.held_for_person = True
+        said = f"{ending.message} The change's record stays marked failed, and "
+        said += "nothing of this run is undone"
+        if self.barrier:
+            said += ": what its barrier_on stopped may still be stopped"
+        said += "."
+        if self.changed and ending.outcome == FAILED:
+            said += self.try_mark(ending, "left for a person")
+        return Ending(ending.outcome, f"{said} {HELD_NEXT}", ending.step, ending.cause)
 
     def roll_back(self, ending):
         """A failure past the point of no return: ``rollback`` (given the
@@ -914,7 +1238,8 @@ class Update(flow.Run):
         scrub, now = self.out.scrub, timestamp(self.host.now())
         state = self.state or {}
         running = self.serving or state.get("release")
-        if self.changed and self.serving is None:
+        if (self.changed or self.resuming) and self.serving is None:
+            # A resume begins with a failed change's site: not known either.
             running = None
         status = {"product": self.module.name, "updater": self.updater}
         status |= {"running": running, "held_for_person": self.held_for_person}
@@ -926,8 +1251,12 @@ class Update(flow.Run):
                 "release": self.wanted_tag(),
                 "why": scrub(ending.message),
             }
+        # The run reached the barrier, or resumes.
         if self.changing is not None and not unchanged:
-            update = {"time": now, "from": self.running.tag, "to": self.target.tag}
+            # A resume refused early has not named both releases yet.
+            was = self.running.tag if self.running else self.changing["from_release"]
+            to = self.wanted_tag() or self.changing["to_release"]
+            update = {"time": now, "from": was, "to": to}
             update |= {"step": ending.step, "outcome": ending.outcome}
             status["last_update"] = update | {"message": scrub(ending.message)}
         elif "last_update" in last:

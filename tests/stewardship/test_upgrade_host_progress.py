@@ -12,7 +12,9 @@ the script does alike when it fails, with the variable and without (#3492), is
 tested here for both (BOTH). In the last section, the updater's own runs
 (#3549) read the progress file the script writes here, in place of their
 fake host half's; their Docker is still host/test_change.py's fake, and the
-script is run by this file's harness, not through the updater's call.
+script is run by this file's harness, not through the updater's call. Among
+them, a `--resume` runs the real script again after a failed change, and the
+next run starts again what a killed script only stopped (#3577).
 """
 
 # PS-R-018: this file may run only in a test container; outside one,
@@ -1663,22 +1665,29 @@ def test_without_a_run_id_nothing_of_this_happens(tmp_path, mode):
 site = updater_run.host
 
 
-def run_by_the_updater(site, tmp_path, **options):
-    """Run `parishkit-stewardship-update --now` with the real host half in
-    place of its fake; return its status. The report is copied to where the
-    updater reads it, and the fake services then run as it says."""
+def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
+    """Run `parishkit-stewardship-update --now` (or with `arguments`) with
+    the real host half in place of its fake; return its status. The script
+    reports in `file` (a repeat needs a new one: it refuses one that is
+    there), which is copied to where the updater reads it, and the fake
+    services then run as it says."""
     pretend = site.docker.host_half
+    report = file or progress_file(tmp_path)
 
     def real(argv, call):
         run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
-        given = {"schema_change": argv[-2], "env": {"PARISHKIT_UPDATE_RUN_ID": run}}
-        update(tmp_path, argv[-1], **given, **options)
-        site.docker.reports = progress_file(tmp_path).read_text()
+        env = {"PARISHKIT_UPDATE_RUN_ID": run}
+        env["PARISHKIT_UPDATE_PROGRESS_FILE"] = str(report)
+        update(tmp_path, argv[-1], schema_change=argv[-2], env=env, **options)
+        site.docker.reports = report.read_text()
         site.docker.half = Outcome(options.get("status", 0))
         return pretend(argv, call)
 
     site.docker.host_half = real
-    return updater_run.started(site, "--now")[0]
+    try:
+        return updater_run.started(site, *(arguments or ("--now",)))[0]
+    finally:
+        site.docker.host_half = pretend
 
 
 @pytest.mark.parametrize(
@@ -1702,3 +1711,56 @@ def test_the_updater_ends_as_the_real_script_reports(
     left = updater_run.read(site, updater_run.paths.FILES.changing)
     kept = left and (left["migrations"], left["background"])
     assert kept == record
+
+
+@pytest.mark.parametrize(
+    ("first", "migrations"),
+    [
+        ({"web_fail": 1, "status": 1}, "none"),
+        ({"noop": "f", "web_fail": 1, "status": 1}, "finished"),
+        ({"noop": "f", "origin_fail": 1, "status": 1}, "finished"),
+    ],
+    ids=["web did not start", "migrated, web did not start", "migrated, no answer"],
+)
+def test_a_resume_runs_the_real_script_again_whole(site, tmp_path, first, migrations):
+    """#3577: after a change that failed, `--resume` runs the host half again
+    whole, as the spec says is safe; the script finds what the first left and
+    this time finishes, and the record goes."""
+    assert run_by_the_updater(site, tmp_path, **first) == 2
+    kept = updater_run.read(site, updater_run.paths.FILES.changing)
+    assert (kept["failed"], kept["migrations"]) == (True, migrations)
+    second = tmp_path / "updater" / "second"
+    again = {"noop": "f"} if "noop" in first else {}
+    status = run_by_the_updater(
+        site, tmp_path, "--resume", file=second, again=True, **again
+    )
+    assert status == 0
+    assert updater_run.ended(site)["outcome"] == "done"
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
+    assert progress(tmp_path, second)[-1] == "outcome=done"
+
+
+@pytest.mark.parametrize("case", ["backup", "stopping web"])
+def test_the_updater_starts_again_what_a_killed_script_only_stopped(
+    site, tmp_path, case
+):
+    """#3577, HT-R-047: a script killed with services stopped and nothing
+    retargeted reports no outcome; the next run starts them all again
+    (`start all`) and goes on, and its own repeat of the script finishes."""
+    killed_run(tmp_path, case)
+    # The updater's run that called it is cut short as the script was: its
+    # fake host half reports what the real one flushed, and is stopped.
+    site.docker.reports = progress_file(tmp_path).read_text()
+    site.docker.half = updater_run.SIGNAL
+    updater_run.started(site, "--now")
+    assert updater_run.ended(site)["outcome"] == "interrupted"
+    assert updater_run.read(site, updater_run.paths.FILES.changing)["failed"] is False
+    # The next run starts them all, then runs the real script again.
+    site.docker.done = []
+    (tmp_path / "state" / "stopped").write_text("")
+    second = tmp_path / "updater" / "second"
+    assert run_by_the_updater(site, tmp_path, file=second, again=True) == 0
+    done = site.docker.done
+    assert done.index("compose up all") < done.index("host half")
+    assert updater_run.said(site, "undo")
+    assert progress(tmp_path, second)[-1] == "outcome=done"

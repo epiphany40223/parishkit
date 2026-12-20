@@ -80,6 +80,12 @@ CHECK = {"--check": updater.Mode(lambda host, supervisor: 0, "say what it would 
         (["--to", "example-v1.1.0"], (None, False, "example-v1.1.0")),
         (["--to", "example-v1.1.0", "--now"], (None, True, "example-v1.1.0")),
         (["--check"], ("--check", False, None)),
+        # #3577's runs: a resume takes --to and --now; --record-running
+        # is given alone.
+        (["--resume"], ("--resume", False, None)),
+        (["--now", "--resume"], ("--resume", True, None)),
+        (["--resume", "--to", "example-v1.2.0"], ("--resume", False, "example-v1.2.0")),
+        (["--record-running"], ("--record-running", False, None)),
     ],
 )
 def test_an_update_runs_arguments_are_its_options(arguments, found):
@@ -101,6 +107,12 @@ def test_an_update_runs_arguments_are_its_options(arguments, found):
         ["--check", "--now"],
         ["--now", "--check"],
         ["--check", "--check"],
+        ["--resume", "--resume"],
+        ["--resume", "--check"],
+        ["--record-running", "--now"],
+        ["--resume", "--record-running"],
+        ["--record-running", "--to", "example-v1.2.0"],
+        ["--record-running", "--record-running"],
     ],
 )
 def test_any_other_arguments_are_refused(arguments):
@@ -108,7 +120,10 @@ def test_any_other_arguments_are_refused(arguments):
         updater.options(arguments, CHECK)
 
 
-@pytest.mark.parametrize("option", ["--now", "--to", "--help", "-h", "hold", "check"])
+@pytest.mark.parametrize(
+    "option",
+    ["--now", "--to", "--help", "-h", "hold", "check", "--resume", "--record-running"],
+)
 def test_a_mode_cannot_take_the_update_runs_own_options(machine, option):
     mode = updater.Mode(lambda host, supervisor: 0, "x")
     with pytest.raises(ValueError):
@@ -138,15 +153,21 @@ def test_help_is_said_on_standard_output_and_touches_nothing(machine, capsys, op
     assert said.err == ""
     assert said.out == (
         "usage: parishkit-example-update [--now] [--to TAG]\n"
+        "       parishkit-example-update --resume [--to TAG]\n"
+        "       parishkit-example-update --record-running\n"
         "       parishkit-example-update --check\n"
         "       parishkit-example-update -h | --help\n"
         "With no option, a timer run: an update to the eligible release, put "
         "off at once if another install or update is changing this server.\n"
-        "  --now       a run by hand: wait briefly for another install or "
+        "  --now             a run by hand: wait briefly for another install or "
         "update, then refuse\n"
-        "  --to TAG    update to the release TAG, not the eligible one\n"
-        "  --check     say what it would do\n"
-        "  -h, --help  show this help\n"
+        "  --to TAG          update to the release TAG, not the eligible one\n"
+        "  --resume          by hand, go on with a change marked failed, to its "
+        "target or with --to to a newer release, running its change again\n"
+        "  --record-running  by hand, record the release that runs, and remove a "
+        "failed change's record once the site serves as it\n"
+        "  --check           say what it would do\n"
+        "  -h, --help        show this help\n"
         f"(parishkit-example-update {UPDATER['release']})\n"
     )
     assert machine.built == ["start"]
@@ -185,10 +206,10 @@ def test_a_modes_own_check_of_every_call_is_its_alone(machine):
 
 
 def test_the_usages_options_line_up_under_the_longest(machine):
-    modes = {"--much-longer": updater.Mode(None, "a mode")}
+    modes = {"--much-much-longer": updater.Mode(None, "a mode")}
     lines = updater.usage(parts(machine, modes)).splitlines()
-    assert "  --much-longer  a mode" in lines
-    assert "  -h, --help     show this help" in lines
+    assert "  --much-much-longer  a mode" in lines
+    assert "  -h, --help          show this help" in lines
 
 
 def test_the_target_is_resolved_inside_the_run_and_its_refusal_logged(machine):

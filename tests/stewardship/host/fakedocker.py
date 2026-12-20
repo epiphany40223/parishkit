@@ -5,12 +5,15 @@ jq and find of ``docker.CALLS``, each call's argument list read here in
 its own words, not through that table. ``FakeDocker`` holds what the
 server has: the images (``Image``), the registry's, the running
 containers by service, those stopped, what each was started with
-(``env``) and the one-off; ``ends`` scripts how a kind of call ends
-instead (an ``Outcome``), ``done`` lists the kinds called and ``limits``
-each kind's limit and grace. The upgrade's host half is a fake too: it
-writes ``reports`` in its progress file (none for None), the services
-then run as its last phase and outcome say, and it ends as ``half`` says,
-or by its outcome.
+(``env``), each one's health (``health``, healthy if not named), the
+one-off, the project's one-off containers (``one_offs``, until a wait
+ends them) and what each image says it is (``versions``); ``ends``
+scripts how a kind of call ends instead (an ``Outcome``), ``done`` lists
+the kinds called and ``limits`` each kind's limit and grace. The
+upgrade's host half is a fake too: it writes ``reports`` in its progress
+file (none for None), the services then run as its last phase and
+outcome say (``web`` stopped is kept in ``down``, which ``start all``
+starts again), and it ends as ``half`` says, or by its outcome.
 It shows what the hooks ask and how they read the answers; that the real
 Docker, bash and psql take these calls is a container's to show.
 
@@ -78,8 +81,10 @@ class FakeDocker:
         self.host = host
         self.images, self.registry = {}, {}
         self.running, self.exited, self.env = {}, set(), {}
+        self.down, self.health, self.versions = {}, {}, {}
         self.driver = "overlay2"
         self.one_off = None
+        self.one_offs = []
         self.pruned = None
         self.ends, self.done, self.limits = {}, [], {}
         self.projects = [{"Name": "other", "ConfigFiles": "x"}]
@@ -129,6 +134,11 @@ class FakeDocker:
             return self.act("prune", lambda: self.prune(argv[2:]), call)
         script, name, path = argv[2:5]
         assert name == "bash"
+        if script in (docker.ONE_OFFS, docker.WAIT):
+            assert path == str(paths.DOCKER) and tuple(argv[5:]) == (PROJECT,)
+            if script == docker.WAIT:
+                return self.act("wait", self.wait, call)
+            return self.act("one-offs", self.listed, call)
         if script == 'exec "${@:2}" <"$1"':
             return self.query(argv[5:], self.host.read(path), call)
         assert script == 'exec "${@:2}" >"$1"'
@@ -147,13 +157,21 @@ class FakeDocker:
         written = said if isinstance(said, str) else "".join(f"{x}\n" for x in said)
         self.host.place(path, written.encode(), fresh=True)
         if "outcome=done" in said:
+            # Run again whole (a resume), it starts what an earlier left down.
+            self.running |= self.down
+            self.down = {}
             self.running = {
                 name: argv[3] if name != "postgres" else image
                 for name, image in self.running.items()
             }
         elif "outcome=abandoned" not in said and "phase=stopped" in said:
-            self.running.pop("web", None)
+            if "web" in self.running:
+                self.down["web"] = self.running.pop("web")
         return self.half or Outcome(0 if "outcome=done" in said else 1)
+
+    def wait(self):
+        """Wait until the project's one-off containers end: they do."""
+        self.one_offs = []
 
     def prune(self, arguments):
         """Keep the options the clean-up script was given."""
@@ -183,14 +201,21 @@ class FakeDocker:
         if kind == "compose":
             verbs = ("ls", "config", "stop", "up")
             kind = "compose " + next(w for w in words if w in verbs)
+            if kind == "compose up" and words[-1] != "scheduler":
+                kind = "compose up all"
         elif kind == "image":
             kind = "size" if "{{.Size}}" in words else "digests"
         elif kind == "exec":
             kind = "offsite" if "psql" in words else "sources"
         elif ".Config.Env" in argv[3]:
             kind = "debug" if "DEBUG_LOGGING" in argv[3] else "env"
+        elif ".State.Health" in argv[3]:
+            kind = "health"
         does = {
             "ps": self.ps,
+            "health": self.healthy,
+            "run": self.version,
+            "compose up all": self.up_all,
             "inspect": self.inspect,
             "env": self.environment,
             "debug": self.environment,
@@ -218,6 +243,32 @@ class FakeDocker:
         (service,) = [w.split("=")[-1] for w in words if ".service=" in w]
         there = set(self.running) | (self.exited if "--all" in words else set())
         return f"{identity(service)}\n" if service in there else ""
+
+    def listed(self):
+        """The project's one-off containers, Compose's and those the host
+        half names itself alike."""
+        return "".join(f"{found}\n" for found in self.one_offs)
+
+    def healthy(self, words):
+        """A running container's health."""
+        (found,) = [s for s in self.running if identity(s) == words[-1]]
+        return f"{self.health.get(found, 'healthy')}\n"
+
+    def version(self, words):
+        """What an image says it is, run in the one-off."""
+        assert words[-1] == "--version" and option(words, "--network") == "none"
+        assert self.one_off is None and words[-2] in self.images
+        self.one_off = option(words, "--name")
+        return f"pk-stewardship {self.versions[words[-2]]}\n"
+
+    def up_all(self, words):
+        """Start every stopped service in the container it had."""
+        assert "--no-recreate" in words and option(words, "-f") == COMPOSE
+        self.running |= self.down
+        self.down = {}
+        if "scheduler" in self.exited:
+            self.exited.discard("scheduler")
+            self.running["scheduler"] = self.running["web"]
 
     def inspect(self, words):
         """The image a container was created from."""
@@ -248,7 +299,8 @@ class FakeDocker:
         if "--no-recreate" not in words:
             self.env.pop("scheduler", None)
         self.exited.discard("scheduler")
-        self.running["scheduler"] = self.running["web"]
+        # Of web's image; one that runs keeps its own without web.
+        self.running["scheduler"] = self.running.get("web") or self.running["scheduler"]
 
     def remove(self, words):
         """Remove the one-off; one that is not there is an error."""
