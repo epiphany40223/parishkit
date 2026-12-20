@@ -177,6 +177,9 @@ SHARED_TABLE = {
     "cosign": set(words("import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG")),
     # JSON the tools did not write, read strictly (#3526): pure logic.
     "jsondata": set(),
+    # A tool's working directory (#3526): pure logic over the durable
+    # store it is given; it reads a stat result's type and mode.
+    "workdir": set(words("import:stat stat.S_ISDIR stat.S_IMODE")),
     # Which release to install, and its record (#3526): pure logic; it
     # reads GitHub's publication time of each release.
     "releases": set(words("datetime.UTC datetime.datetime datetime.datetime.strptime")),

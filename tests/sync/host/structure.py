@@ -66,7 +66,7 @@ TABLE = {
             "import:os import:parishkit.hosttools.host "
             "import:parishkit.hosttools.syscalls import:posixpath import:sys "
             "os.environ posixpath.abspath sys.argv import:shlex shlex.quote "
-            "posixpath.normpath import:stat stat.S_ISDIR stat.S_IMODE"
+            "posixpath.normpath"
         )
     ),
     # The packages Sync needs: pure logic over the run's calls it is given.
