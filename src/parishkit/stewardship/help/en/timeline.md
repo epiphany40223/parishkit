@@ -73,7 +73,8 @@ and its stage. Unchanged fields are under Show unchanged.
 
 A mark at the top of a Member's tab says what is unusual about the Member,
 such as New Member, No longer in this household, Deceased, Not in
-ParishSoft or No submission yet.
+ParishSoft or No submission yet. Joined in ParishSoft after the Family opened
+the form means that the submitted form did not ask about the Member.
 
 A Member tab also lists the Ministries the Family asked the Member to join or
 leave, with the Member's place on the roster when the Family answered (its

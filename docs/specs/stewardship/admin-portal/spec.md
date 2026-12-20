@@ -12380,13 +12380,17 @@ the Family answered before census joined the campaign, saying they appear
 once the Family answers again. Once a response gives Member tabs, the tabs
 follow that response, plus a tab for each current Member it does not name,
 labelled with the ParishSoft name and marked **Joined in ParishSoft after
-the Family answered**, saying the Family did not answer for the Member and
-that the answers appear once the Family answers again. Such a tab, like a
-No submission yet one, shows no census part and reads no Ministry requests
-(the Family has none for the Member). A Member only kept requests keep whom
-ParishSoft lists again takes the same mark, but says that only the Family's
-earlier requests are shown, and shows those requests and its Ministry
-requests as a Not in ParishSoft tab would (#2321).
+the Family opened the form**, saying that the submitted form did not ask about
+the Member and that their answers appear once the Family answers again. Such a
+tab shows no census part, and its Ministry part only with a request to show. A
+Member only kept requests keep whom ParishSoft lists again takes the same mark,
+but says that only the Family's earlier requests are shown, and shows those
+requests and its Ministry requests as a Not in ParishSoft tab would (#2321). All
+this holds too for a Member the response names although the submitted page did not
+show them, because ParishSoft listed them while it was open
+([Last Submit wins](../data/spec.md#last-submit-wins),
+[#3483](https://github.com/epiphany40223/parishkit/issues/3483)), until the Family
+submits from a page that does.
 
 **Marks.** Each panel opens with its subject's name as a heading, so a
 panel fetched after the Family answered again (which can renumber the
@@ -12403,11 +12407,13 @@ Tab labels stay names only. A Member tab then shows the Member's
 mark, as a badge, when it has one: **New Member** (the Family added the
 Member; not in ParishSoft yet), **No longer in this household**,
 **Deceased**, **No submission yet**, **No census answers yet** or **Joined
-in ParishSoft after the Family answered** (above), or
+in ParishSoft after the Family opened the form** (above), or
 **Not in ParishSoft** (ParishSoft no longer lists the
 Member in this Family; the shared
 [no longer in ParishSoft](../ui-conventions/spec.md#members-and-families-no-longer-in-parishsoft)
-mark). A moved or deceased Member's other fields were not
+mark). A mark too long for its line, as the Joined one is on a phone,
+wraps inside its badge, so the tab fits a 320 px window (#3483). A moved or
+deceased Member's other fields were not
 asked on the form, so the tab shows only the request's own fields and says
 so.
 
@@ -12466,9 +12472,10 @@ cancelled is kept only for history and is not shown. A Member the Family
 added is matched by its local identity, as its requests are. A Member with
 no tab of its own (ParishSoft no longer lists the Member in the Family and no
 census request keeps it) has no hub row. A No submission yet tab (the
-Family has no response) and a Joined in ParishSoft after the Family answered
-tab (the response does not name the Member) show only their mark, with no
-Ministry part and no read; a No census answers yet tab (a response from before census joined)
+Family has no response) shows only its mark, with no Ministry part and no read.
+A Joined in ParishSoft after the Family opened the form tab (the submitted form
+did not show the Member) is read, and has the Ministry part only with a request
+to show. A No census answers yet tab (a response from before census joined)
 still shows its Ministry joins and leaves after the mark. Ministry
 requests leaves out, by default, a request whose Member ParishSoft no longer
 lists as current in the Family (#1217) and lists it only with Status set to Members no longer in
@@ -12582,6 +12589,10 @@ read:
   `pipeline.cannot_participate_placement` (To review until decisions are
   stored, [#1685](https://github.com/epiphany40223/parishkit/issues/1685));
   a No is unchanged. The Baseline is "(not read)": ParishSoft holds none.
+  A No stored for somebody whose Ministries the submitted page did not ask about
+  (`not_asked` in the response's
+  [card answers](../data/spec.md#last-submit-wins)) is nobody's answer and is left
+  out ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)).
 - In a campaign with Additional information, the Family's current item (its
   newest current, actionable one), with its text as the Family's answer,
   staged by `pipeline.information_placement` from its follow-up needed and

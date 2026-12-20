@@ -1850,7 +1850,17 @@ Every final click creates an immutable `Submission` version containing:
   or null from a form that did not send it (added by frozen migration 0247,
   which checks only that it is null or an object). It is kept apart from the
   normalized answers because it changes none of them: only the Family's next
-  form reads it, and no report, export or worklist does.
+  form reads the cards' answers, and no report, export or worklist does. The
+  server adds two more keys, which it refuses from a browser
+  ([Last Submit wins](#last-submit-wins)): `"unseen": [DUID, ...]`, the Members
+  the response names whom the Family never saw
+  ([#3483](https://github.com/epiphany40223/parishkit/issues/3483)), and
+  `"not_asked": [DUID or local id, ...]`, everybody it has a Ministry answer for
+  that nobody was asked for
+  ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). Each is left
+  out when there are none, so an older response has neither, and they stand alone
+  when the form sent no card answers. Only the
+  [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them.
 
 The current effective live response points to the latest accepted live version.
 Test versions are isolated from live calculations, response prefilling,
@@ -2889,6 +2899,22 @@ nothing it typed or chose for the parish is dropped silently:
   one off the page after Staff entered them is a change To review, as on a form
   that is not out of date. Once a refresh lists the person there is no change
   left to make, so a line asks the Family to call the parish office.
+- **A Member ParishSoft listed while the page was open** is stored as ParishSoft
+  has them, since a response covers the whole household, and is named in
+  `card_answers` under `unseen`, so Staff see that the Family did not answer for
+  them ([#3483](https://github.com/epiphany40223/parishkit/issues/3483)). One whose
+  details the Family's earlier response gives, perhaps from another device, is not:
+  the values stored are that answer's. Nor is one whom the Family reported moved or
+  deceased, while that report stands: it is what is stored. Once it does not, for
+  example because Staff ignored it, the values are ParishSoft's and the Member is
+  named. A Submit from a page that shows the Member names them no more.
+- **Ministries the page did not ask about.** The response holds an answer for
+  everybody who has a Ministry page now. A person who had none on the submitted
+  page, because it did not have them or had them as moved or deceased, takes
+  what the current form shows, so "Cannot participate" is No unless the Family's
+  earlier response says Yes. Where that response does not itself answer for the
+  person, nobody gave the No, and `card_answers` names them under `not_asked`
+  ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)).
 - **All correct** over facts that are not the ones stored (the Member's details,
   the household's or the Ministries changed meanwhile) confirmed something
   else, so it is not stored and the next form asks again. Change details is

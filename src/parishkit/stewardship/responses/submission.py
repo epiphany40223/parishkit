@@ -28,7 +28,7 @@ from .baselines import (
     end_baseline,
     issue_baseline,
 )
-from .card_answers import validate_card_answers
+from .card_answers import ministry_people, validate_card_answers, with_unseen
 from .effective import effective_household
 from .followup import derive_additional_information
 from .inputs import FORM_SCHEMA
@@ -197,6 +197,12 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 # Not expected: the fresh form is current. Refuse, not loop.
                 return _refused(request, service, refreshed)
         census = "census" in validated.current.modules
+        # The Members that page did not have, and everybody whose Ministries it did
+        # not ask about: also a Member it had as moved or deceased (#3490).
+        unasked = not_asked = frozenset()
+        if onto:
+            unasked = frozenset(payload["members"]) - set(sent["members"])
+            not_asked = ministry_people(payload) - ministry_people(sent)
 
         def complete(payload, held=frozenset()):
             """The whole answers, validated (``answers.validate_answers``)."""
@@ -305,7 +311,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             # baseline so the response keeps it after the baseline is gone.
             reviewed_view=validated.baseline.reviewed_view,
             shown_items=validated.baseline.shown_items,
-            card_answers=cards,
+            card_answers=with_unseen(cards, answers, unasked, not_asked, prior),
         )
         submission.refresh_from_db(fields=["submitted_at", "submitted_on"])
         for source_id in sorted(

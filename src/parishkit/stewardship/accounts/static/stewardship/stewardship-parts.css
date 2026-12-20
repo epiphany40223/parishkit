@@ -488,6 +488,13 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 .level-icon-error, .level-icon-critical { color: var(--danger); }
 .level-icon-unknown { color: var(--text-muted); }
 :is(.stage-chip, .status-badge) .level-icon { width: .8rem; height: .8rem; color: currentColor; }
+/* A Member tab's mark on the Family hub (hub-census-panel.html), such as
+   "Joined in ParishSoft after the Family opened the form": a whole phrase,
+   longer still once translated, so it wraps inside its badge rather than
+   widening the page past a phone (every page works at 320 px, #3483), as a
+   ParishSoft status badge in a name cell does. Short of the line's width it
+   stays on one line. */
+.hub-mark > .status-badge { max-width: 100%; white-space: normal; }
 /* The tag a redrawn row shows when someone else changed it (#2174). In a
    cell it goes under the stage as a block that fills the cell and wraps
    its words; contain: inline-size keeps its width out of the column's
