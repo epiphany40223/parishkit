@@ -77,7 +77,6 @@
   // Ministry and pledge choices set aside while "cannot participate" or
   // "cannot contribute" is checked, restored when it is unchecked again.
   const setAside = new Map();
-  const conflicts = new Map();
   // Per existing Member (#2668): each summary card's answer ("ok" for All
   // correct, "edit" for Change details), by the Member's id for the census
   // card and by id + "-ministry" for the Ministry card (#2998), and whether
@@ -165,18 +164,23 @@
     node("p", text, node("div", null, box, {class: "notice-body"}));
     return box;
   }
-  // Said on the Financial page and on Review after a refresh changed the
-  // Family's financial records or choices.
-  const REFRESHED_FINANCIAL = "Financial records or choices changed. " +
-    "Review the updated information before submitting again.";
+  // Why a Submit was not saved and the page shows the current form (#3371):
+  // it needs an answer this page did not ask for, or the page cannot be put
+  // onto the current form. That is mostly a website update, but also a form
+  // already ended (sent again after a lost reply), so RELOADED names no
+  // cause. A form opened again in another tab is no reason (2026-12-19).
+  const CHANGED = "Your response was not submitted. The parish's records changed while this " +
+    "form was open, so it now shows the current information and your changes were not kept. " +
+    "Please check your answers and submit again.";
+  const RELOADED = "Your response was not submitted. This form is out of date, so it now " +
+    "shows the current information and your changes were not kept. " +
+    "Please check your answers and submit again.";
   // A proposed Member's page and Review panel (#3089).
   const NEW_MEMBER = "New household member — the parish office will add this person after checking.";
   // The one word for a value nobody has given (#3090), and what stands in its
   // place where the parish's records have no such value to read.
   const MISSING = "Not provided", NOT_AVAILABLE = "Not available in parish records";
   const NO_MINISTRY = "Not in any ministry yet", JOIN = "Join a ministry";
-  // Any unanswered conflict, beside the buttons (#3089).
-  const KEEP = "Make a choice above first.";
   function say(text, kind = null) {
     // The flow's one message, as a family notice: its icon, then the words
     // (and, for refused fields, the list fieldErrors adds). Its text is
@@ -383,7 +387,6 @@
   }
   function dirty() {
     if (!answers || !initial) return false;
-    if ([...conflicts.entries()].some(([path, conflict]) => conflictApplies(path) && conflict.choice === undefined)) return true;
     return canonical(answers.family, "family") !== canonical(initial.family, "family") ||
       canonical(answers.additional_information, "additional") !==
       canonical(initial.additional_information, "additional") ||
@@ -405,7 +408,6 @@
     form = answers = initial = null;
     addressDrafts = {};
     requests = initialRequests = {};
-    conflicts.clear();
     cardChoices.clear();
     earlierChoices.clear();
     moreOpen.clear();
@@ -492,29 +494,19 @@
     }
     return await response.json();
   }
-  function accept(next, preserve) {
-    const previous = answers, before = initial, previousForm = form;
-    const previousFinancial = form?.financial;
-    const previousRequests = requests, beforeRequests = initialRequests;
+  function accept(next) {
+    // Draw ``next``, a fresh form: its own current values, nothing kept from
+    // a form drawn before (#3371). Unsent changes are lost; Submit is where
+    // a form that changed while open is put onto the current one.
     // A field the form no longer asks for, sent only for a tab loaded before
     // it was retired (#3274; responses/presentation.py), is never drawn or sent.
     if (next.household) next.household.fields = next.household.fields.filter((field) => !field.retired);
     form = next;
-    // Financial choices still open survive a refresh (carryFinancial): this
-    // tab's value is unchanged while one is open, but the refreshed records
-    // now equal the previous form's, so the ordinary merge below would see
-    // no competing change and keep this tab's value silently.
-    const openFinancial = preserve ? [...conflicts].filter(([path, conflict]) => path.startsWith("financial.") &&
-      path !== "financial.removed" && conflict.choice === undefined) : [];
-    conflicts.clear();
     answers = {family: Object.fromEntries((next.household?.fields || []).map(
       (field) => [field.name, structuredClone(field.value)])),
       members: {}, proposed_members: {}, additional_information: next.additional_enabled ? next.additional_information : "",
       ministries: next.ministries ? {members: {}, proposed_members: {}} : {},
       cannot_attend: Boolean(next.cannot_attend), service: next.service ? {members: {}, proposed_members: {}} : {}};
-    // Choices set aside by a limitation survive a refresh (for Members that
-    // still exist); a fresh form starts with none.
-    const keptAside = preserve ? new Map(setAside) : new Map();
     setAside.clear();
     if (next.financial) answers.financial = structuredClone(next.financial.answers);
     if (next.ministries) ["members", "proposed_members"].forEach((group) => {
@@ -537,127 +529,25 @@
       answers.proposed_members[member.id] = Object.fromEntries(member.fields.map(
         (field) => [field.name, field.value]));
     });
-    // A fresh form's limitations are part of its baseline, not an edit.
-    if (!preserve) enforceLimitations(keptAside, false);
+    // A form's limitations are part of what it starts from, not an edit.
+    enforceLimitations();
     initial = structuredClone(answers);
     initialRequests = structuredClone(requests);
-    if (!preserve) {
-      currentPage = "intro";
-      // Drop any #fragment so a reload or restore never jumps down the page.
-      history.replaceState({familyPage: "intro"}, "", location.pathname + location.search);
-    }
-    if (preserve && previous && before) {
-      (next.household?.fields || []).forEach(({name}) => {
-        if (canonical(previous.family[name], name) !== canonical(before.family[name], name)) {
-          answers.family[name] = structuredClone(previous.family[name]);
-          if (canonical(before.family[name], name) !== canonical(initial.family[name], name) &&
-              canonical(previous.family[name], name) !== canonical(initial.family[name], name)) {
-            conflicts.set("family." + name, {edited: previous.family[name], refreshed: initial.family[name]});
-          }
-        }
+    currentPage = "intro";
+    // Drop any #fragment so a reload or restore never jumps down the page.
+    history.replaceState({familyPage: "intro"}, "", location.pathname + location.search);
+    // The form starts with the card answers of the Family's earlier response
+    // (#3319; the server leaves out an All correct whose facts changed
+    // since) and More name fields at its default.
+    cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); languageTyping.clear();
+    earlierChoices.clear();
+    [["members", ""], ["ministries", "-ministry"]].forEach(([group, suffix]) => {
+      Object.entries(next.card_answers?.[group] || {}).forEach(([id, choice]) => {
+        cardChoices.set(id + suffix, choice);
+        earlierChoices.add(id + suffix);
       });
-      // Only actual edits survive. A removed person/field is never rendered or
-      // resent; untouched fields adopt the newly admitted effective values.
-      Object.entries(answers.members).forEach(([id, fields]) => {
-        const ordinaryEdited = previous.members[id] && before.members[id] && Object.keys(fields).some(
-          (name) => canonical(previous.members[id][name], name) !== canonical(before.members[id][name], name));
-        if (next.household && id in previousRequests && (canonical(previousRequests[id], "request") !== canonical(beforeRequests[id], "request") ||
-            (!previousRequests[id] && ordinaryEdited && canonical(beforeRequests[id], "request") !== canonical(initialRequests[id], "request")))) {
-          requests[id] = structuredClone(previousRequests[id]);
-          if (canonical(beforeRequests[id], "request") !== canonical(initialRequests[id], "request") &&
-              canonical(requests[id], "request") !== canonical(initialRequests[id], "request")) {
-            conflicts.set("members." + id + ".request", {edited: requests[id], refreshed: initialRequests[id]});
-          }
-        }
-        Object.keys(fields).forEach((name) => {
-          if (previous.members[id] && before.members[id] &&
-              canonical(previous.members[id][name], name) !==
-              canonical(before.members[id][name], name)) {
-            fields[name] = previous.members[id][name];
-            if (canonical(before.members[id][name], name) !== canonical(initial.members[id][name], name) &&
-                canonical(fields[name], name) !== canonical(initial.members[id][name], name)) {
-              conflicts.set("members." + id + "." + name,
-                {edited: fields[name], refreshed: initial.members[id][name]});
-            }
-          }
-        });
-      });
-      // A proposed Member is one manual structure request. Merge additions,
-      // edits and removals as a unit without reviving a concurrent withdrawal.
-      if (next.household) new Set([...Object.keys(previous.proposed_members), ...Object.keys(before.proposed_members)]).forEach((id) => {
-        const edited = previous.proposed_members[id], old = before.proposed_members[id];
-        const refreshed = initial.proposed_members[id];
-        if (canonical(edited, "member") === canonical(old, "member")) return;
-        if (edited === undefined) delete answers.proposed_members[id];
-        else answers.proposed_members[id] = structuredClone(edited);
-        if (canonical(old, "member") !== canonical(refreshed, "member") &&
-            canonical(edited, "member") !== canonical(refreshed, "member")) {
-          conflicts.set("proposed_members." + id, {edited, refreshed});
-        }
-      });
-      preserveMinistries(previous, before);
-      preserveService(previous, before);
-      preserveFinancial(previous, before, previousFinancial);
-      if (previous.cannot_attend !== before.cannot_attend) answers.cannot_attend = previous.cannot_attend;
-      if (next.additional_enabled && canonical(previous.additional_information, "additional") !==
-          canonical(before.additional_information, "additional")) {
-        answers.additional_information = previous.additional_information;
-        if (canonical(before.additional_information, "additional") !== canonical(next.additional_information, "additional") &&
-            canonical(previous.additional_information, "additional") !== canonical(next.additional_information, "additional")) {
-          conflicts.set("additional", {edited: previous.additional_information, refreshed: next.additional_information});
-        }
-      }
-    }
-    if (preserve) enforceLimitations(keptAside, true, before, previousFinancial);
-    if (preserve) carryFinancial(openFinancial);
-    // A fresh form starts with the card answers of the Family's earlier
-    // response (#3319; the server leaves out an All correct whose facts
-    // changed since) and More name fields at its default. After a refresh,
-    // All correct stands only for a card whose facts did not change
-    // meanwhile: it confirmed other ones. For the census card those are the
-    // Member's parish values; for the Ministry card (#2998), the Member's
-    // Ministries (cardRecord).
-    if (!preserve) {
-      cardChoices.clear(); moreOpen.clear(); householdPending.clear(); deathDates.clear(); languageTyping.clear();
-      earlierChoices.clear();
-      [["members", ""], ["ministries", "-ministry"]].forEach(([group, suffix]) => {
-        Object.entries(next.card_answers?.[group] || {}).forEach(([id, choice]) => {
-          cardChoices.set(id + suffix, choice);
-          earlierChoices.add(id + suffix);
-        });
-      });
-    } else cardChoices.forEach((choice, key) => {
-      if (choice === "ok" && cardRecord(key, previousForm, before) !== cardRecord(key, form, initial)) cardChoices.delete(key);
     });
     edit();
-    // A refreshed form opens on the first page that needs the Family's choice.
-    const conflict = preserve ? unresolvedConflict(root) : null;
-    if (conflict) showPage(pageOf(conflict));
-  }
-  function conflictChoice(path, input, parent, apply = null, blank = MISSING) {
-    // ``blank`` is how an empty value reads: marital status's is its list's
-    // "Unknown", as on the card and Review (#3090).
-    const conflict = conflicts.get(path);
-    if (!conflict) return;
-    // An unresolved conflict holds the field; once chosen, the field's own
-    // state stands (a chosen birth-date Unknown keeps the date greyed).
-    if (conflict.choice === undefined) input.disabled = true;
-    const group = node("fieldset", null, parent, {"data-conflict": path});
-    node("legend", "Choose which value to keep before continuing", group);
-    [["Use my edit", conflict.edited], ["Use updated records", conflict.refreshed]].forEach(([label, value], index) => {
-      const wrapper = node("label", null, group);
-      const radio = node("input", null, wrapper, {type: "radio", name: "resolve-" + path});
-      radio.checked = conflict.choice === index;
-      wrapper.append(document.createTextNode(" " + label + ": " + (value || blank)));
-      radio.addEventListener("change", () => {
-        input.disabled = false;
-        if (apply) apply(value); else input.value = value;
-        conflict.choice = index;
-        input.dispatchEvent(new Event("input"));
-        // Keep both values available while arrows/mouse change the selection.
-        // Only the explicit Review action commits the choice and leaves here.
-      });
-    });
   }
   function focusTop(element) {
     // Show the whole page (the parish and campaign, the Family name and step,
@@ -1207,35 +1097,6 @@
     }
     return drop;
   }
-  function structuralConflicts(editor) {
-    // Resolve whole semantic/structure requests explicitly. Values stay in
-    // memory and are never serialized to markup, URLs or persistence.
-    conflicts.forEach((conflict, path) => {
-      const terminal = /^members\.([0-9]+)\.request$/.exec(path);
-      const proposed = /^proposed_members\.([0-9a-f-]+)$/.exec(path);
-      if ((!terminal && !proposed) || conflict.choice !== undefined) return;
-      const group = node("fieldset", null, editor, {"data-conflict": path});
-      node("legend", "A household request changed in another response. Choose which to keep.", group);
-      [["Keep my household request", conflict.edited], ["Use the updated response", conflict.refreshed]].forEach(([label, value], index) => {
-        let summary;
-        if (terminal) summary = value?.moved_household ? "No longer in household" : value?.deceased_status ?
-          "Passed away, date: " + (value.death_date ? calendarDate(value.death_date) : "not provided") : "Still in household";
-        else summary = value ? [value.first_name, value.last_name].filter(Boolean).join(" ") || "Proposed member" : "Remove proposed member";
-        const choose = node("button", label + ": " + summary, group, {type: "button"});
-        choose.addEventListener("click", () => {
-          if (terminal) {
-            requests[terminal[1]] = structuredClone(value);
-          } else if (value === undefined) delete answers.proposed_members[proposed[1]];
-          else answers.proposed_members[proposed[1]] = structuredClone(value);
-          // The updated response's blank language is Not provided, not this
-          // tab's Another language still to be typed.
-          if (proposed && index) languageTyping.delete(path + ".language");
-          conflict.choice = index;
-          edit();
-        });
-      });
-    });
-  }
   function memberEditor(member, index, editor, fields, deferValidation) {
     // ParishSoft's relationship ("Head", "Spouse") is an internal parish
     // designation, so Families don't see it; the fieldset groups the Member's
@@ -1339,14 +1200,10 @@
     edit: "Choose ministries below, then choose Next."};
   function ministryBelow(member) {
     // Whether an existing Member's page shows Ministry participation under
-    // the census card (#2997): the Ministry card, or, for a Member a refresh
-    // took off the campaign's Ministry list, its unanswered "no longer
-    // available" question (Next stops on that). Both stay fixed until the
-    // page is redrawn: answering the question redraws it, as does every
-    // change to the form that could add or remove the card.
-    if (!form.ministries) return false;
-    const conflict = conflicts.get("ministries.members." + member.id);
-    return ministryEligible(member) || Boolean(conflict && conflict.choice === undefined);
+    // the census card (#2997): the Ministry card. It stays fixed until the
+    // page is redrawn, as every change to the form that could add or remove
+    // it does.
+    return Boolean(form.ministries) && ministryEligible(member);
   }
   // The facts every card lists (the mockup's); any other field is listed
   // when it carries a mark. Short names for the two long labels.
@@ -1493,13 +1350,13 @@
     cards.set(key, {choose, paint: refresh, validate: () => mark(!cardChoices.get(key))});
     return {details, settle({insist = false, open = false} = {}) {
       // The first answer: the Family's earlier one, else Change details while
-      // a field needs the Family (a competing-value choice, or a required
-      // value the parish record lacks) or ``open`` says that the details
+      // a field needs the Family (a required value the parish record
+      // lacks) or ``open`` says that the details
       // hold something to see first, else none, with the details hidden.
       // With ``insist`` (the Ministry card), or when the answer is an
       // earlier visit's (#3319), that need outranks All correct. The status
       // joins the page already filled, so a rebuild says nothing.
-      const needed = open || unresolvedConflict(details) || details.querySelector(":is(input, select, textarea):invalid");
+      const needed = open || details.querySelector(":is(input, select, textarea):invalid");
       const value = ((insist || earlierChoices.delete(key)) && needed ? "edit" : cardChoices.get(key)) || (needed ? "edit" : "");
       if (value) choose(value);
       else { details.hidden = true; draw(); }
@@ -1677,29 +1534,24 @@
     // Beside a summary card, which lists every one of them that is marked,
     // it starts closed; without one (a proposed Member) it starts open
     // whenever one of them holds a value, differs from parish records or
-    // carries a mark, so nothing the parish holds is hidden. Either way a
-    // competing-value choice inside opens it, and so does anything that
-    // focuses a field inside (reveal(): Next, Review, a refusal). Once the
+    // carries a mark, so nothing the parish holds is hidden. Either way
+    // anything that focuses a field inside opens it (reveal(): Next,
+    // Review, a refusal). Once the
     // Family opens or closes it (its summary), or reveal() opens it, a
     // rebuilt form keeps that; an opening by default is not recorded, so it
     // lasts only while its reason does. Returns its body.
     const key = String(member.id);
-    const path = (name) => (member.proposed ? "proposed_members." : "members.") + member.id + "." + name;
     const details = node("details", null, parent, {class: "more-names", id: "member-" + member.id + "-more-names",
       "data-member": key});
     const summary = node("summary", null, details);
     icon("chevron-right", summary);
     const words = node("span", "More name fields", summary);
     node("span", "Prefix, suffix, nickname, maiden name", words, {class: "more-names-hint"});
-    const choosing = definitions.some((definition) => {
-      const conflict = conflicts.get(path(definition.name));
-      return conflict && conflict.choice === undefined;
-    });
-    details.open = choosing || (moreOpen.get(key) ?? (!withCard && definitions.some((definition) => {
+    details.open = moreOpen.get(key) ?? (!withCard && definitions.some((definition) => {
       const value = memberValues(member)[definition.name];
-      return String(value ?? "").trim() || definition.added || conflicts.has(path(definition.name)) ||
+      return String(value ?? "").trim() || definition.added ||
         differs(definition, value, initialMember(member)[definition.name]);
-    })));
+    }));
     // A click (or Enter or Space) on the summary toggles it after this runs.
     summary.addEventListener("click", () => moreOpen.set(key, !details.open));
     return node("div", null, details, {class: "more-names-body"});
@@ -1740,7 +1592,6 @@
       [["", MISSING], ["English", "English"], ["Spanish", "Spanish"], ["other", "Another language"]].forEach(
         ([value, label]) => node("option", label, language, {value}));
       language.required = definition.required;
-      language.disabled = conflicts.has(path);
       statusLine = errorLine(group, id + "-choice-inline-error", Object.values(fieldMessages(
         {...definition, choices: ["English"]}))).parentElement;
       other = node("div", null, group, {id: id + "-other", class: "language-other"});
@@ -1791,7 +1642,6 @@
         {id: id + "-unknown-help", class: "muted"});
       unknown.setAttribute("aria-describedby", id + "-unknown-help");
       input.setAttribute("aria-describedby", input.getAttribute("aria-describedby") + " " + id + "-unknown-help");
-      unknown.disabled = conflicts.has(path);
       unknown.addEventListener("change", () => {
         input.value = "";
         unknownState();
@@ -1842,10 +1692,6 @@
         languageState();
       }
     }
-    // A competing choice's "my edit" may be that unfinished language; kept
-    // with the choice, so going to the other value and back restores it.
-    const competing = language ? conflicts.get(path) : null;
-    if (competing) competing.typing ??= languageTyping.has(path);
     setValue(memberValues(member)[definition.name]);
     function update() {
       // A reformatted but unchanged phone keeps the parish record's exact
@@ -1889,12 +1735,6 @@
     update();
     if (language) fields.push(validateChoice);
     fields.push(validate);
-    conflictChoice(path, input, group, (value) => {
-      if (competing?.typing && !value.trim()) languageTyping.add(path);
-      setValue(value);
-      if (unknown) unknown.disabled = false;
-      if (language) language.disabled = false;
-    }, choices.includes("") ? "Unknown" : MISSING);
     // The error that choosing Another language showed is drawn again, so the
     // Member's card never says "Marked correct" over it.
     if (languageTyping.has(path) && !input.disabled) validate();
@@ -1909,59 +1749,6 @@
   }
   function ministryCurrent(member) {
     return new Set(member.proposed ? [] : form.ministries.members[member.id]?.current || []);
-  }
-  function ministryRecord(source, baseline, id) {
-    // What a Member's Ministry card (#2998) stands for in one form and its
-    // baseline: the names of the Member's current Ministries in the
-    // campaign, the stored stops and joins, and "cannot participate". A
-    // refresh that changes any of them clears that card's All correct.
-    const ministries = source?.ministries;
-    if (!ministries) return "";
-    const names = (ids) => ministries.options.filter((option) => (ids || []).includes(option.id))
-      .map((option) => option.name);
-    const entry = baseline?.ministries?.members?.[id] || {};
-    return JSON.stringify([names(ministries.members[id]?.current), names(entry.join), names(entry.leave),
-      Boolean(baseline?.service?.members?.[id]?.cannot_serve)]);
-  }
-  function cardRecord(key, source, baseline) {
-    // What the card ``key`` confirms in one form and its baseline.
-    const ministry = /^(.+)-ministry$/.exec(key);
-    if (ministry) return ministryRecord(source, baseline, ministry[1]);
-    // Family information (#3090) also lists two facts no field holds.
-    return key !== HOUSEHOLD ? canonical(baseline?.members[key], "member") : JSON.stringify(
-      [source?.family.envelopeNumber, source?.family.registration_date, canonical(baseline?.family, "family")]);
-  }
-  function preserveMinistries(previous, before) {
-    if (!form.ministries) return;
-    const offered = new Set(form.ministries.options.map((option) => option.id));
-    allMembers().forEach((member) => {
-      const group = member.proposed ? "proposed_members" : "members";
-      const old = before.ministries[group]?.[member.id] || {};
-      const edited = previous.ministries[group]?.[member.id] || {};
-      if (!ministryEligible(member)) {
-        if (canonical(old, "ministries") !== canonical(edited, "ministries")) {
-          conflicts.set("ministries." + group + "." + member.id, {unavailable: true});
-        }
-        return;
-      }
-      const current = ministryCurrent(member), choices = ministryChoices(member);
-      Object.keys(choices).forEach((action) => {
-        const original = new Set(old[action] || []), changed = new Set(edited[action] || []);
-        const result = new Set(choices[action]);
-        new Set([...original, ...changed]).forEach((id) => {
-          if (original.has(id) === changed.has(id)) return;
-          const allowed = offered.has(id) && (action === "leave" ? current.has(id) : !current.has(id));
-          if (allowed) { if (changed.has(id)) result.add(id); else result.delete(id); }
-          else {
-            // Do not expose a now-hidden Ministry's old label or a removed
-            // Member. Both selection and withdrawal edits need acknowledgement:
-            // hidden omission preserves existing intent on the server.
-            conflicts.set("ministries." + group + "." + member.id, {unavailable: true});
-          }
-        });
-        choices[action] = [...result].sort((a, b) => a - b);
-      });
-    });
   }
   function serviceEntry(member) {
     const group = member.proposed ? "proposed_members" : "members";
@@ -1989,161 +1776,20 @@
     choices.join = saved ? saved.join : [];
     if (!member.proposed) choices.leave = saved ? saved.leave : [];
   }
-  function preserveService(previous, before) {
-    // Keep this tab's own "cannot participate" edits across a refreshed form:
-    // the flag merges against the form this tab started from, so another
-    // tab's change to a Member this tab left alone is not overwritten.
-    if (!form.service) return;
-    allMembers().forEach((member) => {
-      if (!ministryEligible(member)) return;
-      const group = member.proposed ? "proposed_members" : "members";
-      const old = before.service?.[group]?.[member.id] || {cannot_serve: false};
-      const edited = previous.service?.[group]?.[member.id];
-      if (!edited) return;
-      if (edited.cannot_serve !== old.cannot_serve) serviceEntry(member).cannot_serve = edited.cannot_serve;
-    });
-  }
-  function rebaseIds(kept, old, fresh, allowed) {
-    // This tab's own additions and removals (kept versus old) applied to the
-    // refreshed list, so another tab's changes are not overwritten. Only
-    // ids still allowed (as in preserveMinistries) are applied.
-    const result = new Set(fresh || []);
-    new Set([...(kept || []), ...(old || [])]).forEach((id) => {
-      const mine = (kept || []).includes(id), before = (old || []).includes(id);
-      if (mine === before || !allowed(id)) return;
-      if (mine) result.add(id); else result.delete(id);
-    });
-    return [...result].sort((a, b) => a - b);
-  }
-  function rebaseAside(member, kept, before) {
-    // A set-aside kept across a refresh holds this tab's choices from before
-    // the lock. It matters only while the Member is still locked: if another
-    // tab unlocked them, it is dropped so a later lock captures the current
-    // choices. If the refreshed form itself is locked, its stored choices are
-    // the lock's (all stopped), so the set-aside is kept as is.
-    // Otherwise only this tab's own changes, against the form it started
-    // from, are applied on top of the refreshed choices, as preserveMinistries
-    // and preserveService do for visible choices.
-    const group = member.proposed ? "proposed_members" : "members";
-    const key = "ministries." + member.id;
-    if (!serviceEntry(member).cannot_serve) return;
-    const freshLocked = Boolean(form.service?.[group]?.[member.id]?.cannot_serve);
-    if (kept.has(key)) {
-      const mine = kept.get(key), old = before?.ministries?.[group]?.[member.id];
-      const fresh = form.ministries?.[group]?.[member.id];
-      const offered = new Set((form.ministries?.options || []).map((option) => option.id));
-      const current = ministryCurrent(member);
-      setAside.set(key, freshLocked || !old || !fresh ? mine : {
-        join: rebaseIds(mine.join, old.join, fresh.join, (id) => offered.has(id) && !current.has(id)),
-        ...(member.proposed ? {} : {leave: rebaseIds(mine.leave, old.leave, fresh.leave,
-          (id) => offered.has(id) && current.has(id))})});
-    }
-  }
-  function enforceLimitations(kept, preserve, before = null, previousForm = null) {
-    // After every merge, a "cannot participate" Member stops every current
-    // Ministry and joins none, and "cannot contribute" leaves no pledge, even
-    // when another tab set the limitation while this one had other edits.
-    // Set-aside choices restore on uncheck: kept ones from before a refresh,
-    // else this tab's merged choices, or nothing for a freshly loaded form.
+  function enforceLimitations() {
+    // A fresh form's "cannot participate" Member stops every current
+    // Ministry and joins none, and its "cannot contribute" leaves no pledge.
+    // Unchecking either brings back nothing (the choices set aside are
+    // empty), as the form never held other choices for them.
     allMembers().forEach((member) => {
       if (!form.service || !ministryEligible(member)) return;
-      const key = "ministries." + member.id;
-      rebaseAside(member, kept, before);
       if (!serviceEntry(member).cannot_serve) return;
-      if (!preserve && !setAside.has(key)) setAside.set(key, member.proposed ? {join: []} : {join: [], leave: []});
+      setAside.set("ministries." + member.id, member.proposed ? {join: []} : {join: [], leave: []});
       lockMinistries(member);
     });
-    if (!form.financial || !answers.financial) return;
-    // A kept-aside pledge belongs to a checked "cannot contribute" only. When
-    // the merged answer no longer has it checked (another device unchecked
-    // it), the visible pledge preserveFinancial merged is the Family's, with
-    // its own choices, and the old aside copy is dropped (#778 review).
-    if (kept.has("financial") && answers.financial.cannot_give) {
-      setAside.set("financial", before ? rebaseFinancial(kept.get("financial"), before, previousForm) : kept.get("financial"));
-    }
-    if (answers.financial.cannot_give) {
-      if (!setAside.has("financial")) setAside.set("financial", {annual_pledge: preserve ? answers.financial.annual_pledge : "",
-        frequency: preserve ? answers.financial.frequency : "", shares: preserve ? {...answers.financial.shares} : {}});
-      Object.assign(answers.financial, {annual_pledge: "", frequency: "", shares: {}});
-    }
-  }
-  function rebaseFinancial(saved, before, previousForm) {
-    // The pledge "cannot contribute" set aside meets a refreshed form the way
-    // visible answers do in preserveFinancial (#784): a value this tab never
-    // changed takes the refreshed record, and one both this tab and another
-    // device changed becomes a changed-record choice. The choice is hidden
-    // (and skipped by Next and Review) while the box stays checked, and is
-    // shown with the restored pledge when it is unchecked. The conflicts
-    // preserveFinancial recorded for the emptied, hidden fields compare
-    // nothing the Family entered, so they are replaced.
-    if (!before.financial || !initial.financial) return saved;
-    const result = structuredClone(saved), offered = form.financial.options.map((option) => option.id);
-    const rebase = (path, kind, mine, old, fresh, set) => {
-      conflicts.delete(path);
-      if (canonical(mine, kind) === canonical(old, kind)) set(fresh);
-      else if (canonical(old, kind) !== canonical(fresh, kind) && canonical(mine, kind) !== canonical(fresh, kind)) {
-        conflicts.set(path, {edited: mine, refreshed: fresh});
-      }
-    };
-    for (const key of ["annual_pledge", "frequency"]) {
-      rebase("financial." + key, key, saved[key], before.financial[key], initial.financial[key],
-        (value) => { result[key] = value; });
-    }
-    const setShare = (id) => (value) => {
-      if (value === undefined) delete result.shares[id]; else result.shares[id] = value;
-    };
-    offered.forEach((id) => {
-      rebase("financial.shares." + id, "share", saved.shares[id], before.financial.shares[id],
-        initial.financial.shares[id], setShare(id));
-    });
-    // A method no longer offered takes the refreshed record when this tab
-    // never touched it; one it changed stays for the removed-method choice,
-    // which names it from the previous form's options, as preserveFinancial
-    // does for a visible one.
-    new Set([...Object.keys(saved.shares), ...Object.keys(before.financial.shares)]).forEach((id) => {
-      if (offered.includes(id)) return;
-      if (canonical(saved.shares[id], "share") === canonical(before.financial.shares[id], "share")) {
-        setShare(id)(initial.financial.shares[id]);
-        return;
-      }
-      const oldOption = previousForm && [...previousForm.options, ...previousForm.unavailable_options]
-        .find((option) => option.id === id);
-      if (oldOption && !form.financial.unavailable_options.some((option) => option.id === id)) {
-        form.financial.unavailable_options.push(structuredClone(oldOption));
-      }
-    });
-    // Another device's zero pledge would hide the frequency or way to give
-    // this tab changed in the set-aside pledge: ask on the amount, as
-    // preserveFinancial does for visible answers (#778 review walks).
-    const positive = (value) => (moneyCents(value ?? "") ?? 0) > 0;
-    if (!conflicts.has("financial.annual_pledge") && positive(saved.annual_pledge) &&
-        canonical(saved.annual_pledge, "annual_pledge") === canonical(before.financial.annual_pledge, "annual_pledge") &&
-        !positive(initial.financial.annual_pledge) &&
-        (canonical(saved.frequency, "frequency") !== canonical(before.financial.frequency, "frequency") ||
-         canonical(saved.shares, "shares") !== canonical(before.financial.shares, "shares"))) {
-      conflicts.set("financial.annual_pledge", {edited: saved.annual_pledge, refreshed: initial.financial.annual_pledge});
-    }
-    return result;
-  }
-  function carryFinancial(open) {
-    // Re-ask each financial choice that was still open before this refresh
-    // (#778 review): this tab's value (``edited``, which it could not change
-    // while the choice was open or hidden) against the newly refreshed
-    // record, unless they now agree. Two refreshes in a row could otherwise
-    // send a hidden 20 over another device's 30 without a choice.
-    if (!form.financial || !initial.financial) return;
-    open.forEach(([path, conflict]) => {
-      if (conflicts.has(path)) return;
-      const key = path.slice("financial.".length);
-      const share = key.startsWith("shares.") ? key.slice("shares.".length) : null;
-      const fresh = share ? initial.financial.shares[share] : initial.financial[key];
-      const kind = share ? "share" : key;
-      const same = key === "cannot_give" ? Boolean(conflict.edited) === Boolean(fresh) :
-        canonical(conflict.edited, kind) === canonical(fresh, kind);
-      // Everything else the choice carries (the pledge "Use my edit" restores)
-      // goes with it.
-      if (!same) conflicts.set(path, {...conflict, refreshed: fresh, choice: undefined});
-    });
+    if (!form.financial || !answers.financial?.cannot_give) return;
+    setAside.set("financial", {annual_pledge: "", frequency: "", shares: {}});
+    Object.assign(answers.financial, {annual_pledge: "", frequency: "", shares: {}});
   }
   function limitationEditor(member, parent) {
     // "Cannot participate", inside the Ministry panel under its heading and
@@ -2181,19 +1827,7 @@
     // pushed the summary card's answers below a phone's first screen (#292;
     // option (a), Administrator, 2026-12-05, on #2680). A Member without
     // Ministry choices (moved out or died) never shows it (#3051).
-    if (!form.ministries) return;
-    const path = "ministries." + (member.proposed ? "proposed_members." : "members.") + member.id;
-    const conflict = conflicts.get(path);
-    if (!ministryEligible(member)) {
-      if (conflict && conflict.choice === undefined) {
-        const group = node("fieldset", null, parent, {"data-conflict": path});
-        node("legend", "Ministry choices for this member are no longer available.", group);
-        node("button", "Discard unavailable Ministry edits", group, {type: "button"}).addEventListener("click", () => {
-          conflict.choice = 0; edit();
-        });
-      }
-      return;
-    }
+    if (!form.ministries || !ministryEligible(member)) return;
     if (intro) block("ministry", parent);
     // An existing Member's choices sit behind the Ministry card's Change
     // details (#2998); a proposed Member, who has no parish record to
@@ -2217,16 +1851,8 @@
     // disabled fieldset, and the join disclosure cannot be opened. The
     // server enforces the same rule.
     const choicesBox = node("div", null, panel, {class: "ministry-choices" + (locked ? " is-locked" : ""), ...joinOnly});
-    // What Not now hides: the notice below points at the choices, so it goes
-    // with them (#3090 review).
+    // What Not now hides (#3090 review).
     const joinParts = [heading, choicesBox];
-    if (conflict && conflict.choice === undefined) {
-      const notice = node("div", null, panel, {"data-conflict": path, ...joinOnly});
-      joinParts.push(notice);
-      node("p", "Some of your edited Ministry choices are no longer available. Review the current choices below.", notice);
-      const acknowledge = node("button", "Discard unavailable choices and use the current list", notice, {type: "button"});
-      acknowledge.addEventListener("click", () => { conflict.choice = 0; edit(); });
-    }
     function toggle(action, id, selected) {
       const next = new Set(choices[action]);
       if (selected) next.add(id); else next.delete(id);
@@ -2382,65 +2008,6 @@
       Object.keys(answers.proposed_members).length : form.effective_member_count;
     return option.labels[count === 0 ? "none" : count === 1 ? "one" : "many"];
   }
-  function preserveFinancial(previous, before, previousForm) {
-    if (!previous.financial || !before.financial) return;
-    if (!form.financial) {
-      if (canonical(previous.financial, "financial") !== canonical(before.financial, "financial")) {
-        conflicts.set("financial.removed", {unavailable: true});
-      }
-      return;
-    }
-    form.financial.refreshed = true;
-    for (const key of ["annual_pledge", "frequency", "cannot_give"]) {
-      const edited = previous.financial[key], old = before.financial[key], fresh = initial.financial[key];
-      if (canonical(edited, key) === canonical(old, key)) continue;
-      answers.financial[key] = edited;
-      if (canonical(old, key) !== canonical(fresh, key) && canonical(edited, key) !== canonical(fresh, key)) {
-        conflicts.set("financial." + key, {edited, refreshed: fresh});
-      }
-    }
-    const offered = new Set(form.financial.options.map((option) => option.id));
-    new Set([...Object.keys(previous.financial.shares), ...Object.keys(before.financial.shares)]).forEach((id) => {
-      const edited = previous.financial.shares[id], old = before.financial.shares[id];
-      const fresh = initial.financial.shares[id];
-      if (canonical(edited, "share") === canonical(old, "share")) return;
-      if (edited === undefined) delete answers.financial.shares[id];
-      else answers.financial.shares[id] = edited;
-      if (!offered.has(id)) {
-        // Deselecting an unavailable option is already the only valid outcome.
-        // Do not create a conflict with no remaining control that could resolve it.
-        if (edited === undefined) return;
-        const oldOption = [...previousForm.options, ...previousForm.unavailable_options].find((option) => option.id === id);
-        if (oldOption && !form.financial.unavailable_options.some((option) => option.id === id)) {
-          form.financial.unavailable_options.push(structuredClone(oldOption));
-        }
-      } else if (canonical(old, "share") !== canonical(fresh, "share") && canonical(edited, "share") !== canonical(fresh, "share")) {
-        conflicts.set("financial.shares." + id, {edited, refreshed: fresh});
-      }
-    });
-    // Next and Review skip choices hidden with the pledge fields, which is
-    // right only when this tab hid them. When the refreshed record hides
-    // fields this tab changed (another device checked "cannot contribute",
-    // or set a zero pledge while this tab changed the frequency or a method),
-    // the choice is asked on the control that hides them instead, so this
-    // tab's edit is never dropped without one (#778 review).
-    const changed = (key) => canonical(previous.financial[key], key) !== canonical(before.financial[key], key);
-    const sharesChanged = canonical(previous.financial.shares, "shares") !== canonical(before.financial.shares, "shares");
-    const positive = (value) => (moneyCents(value ?? "") ?? 0) > 0;
-    if (initial.financial.cannot_give && !before.financial.cannot_give && !previous.financial.cannot_give &&
-        (changed("annual_pledge") || changed("frequency") || sharesChanged)) {
-      // "Use my edit" restores the pledge as this tab had it: amount,
-      // frequency and methods, all of which the other device's box emptied.
-      const {annual_pledge, frequency, shares} = previous.financial;
-      conflicts.set("financial.cannot_give", {edited: false, refreshed: true,
-        pledge: structuredClone({annual_pledge, frequency, shares})});
-    } else if (!initial.financial.cannot_give && !previous.financial.cannot_give && !changed("annual_pledge") &&
-        positive(before.financial.annual_pledge) && !positive(initial.financial.annual_pledge) &&
-        (changed("frequency") || sharesChanged)) {
-      conflicts.set("financial.annual_pledge", {edited: before.financial.annual_pledge,
-        refreshed: initial.financial.annual_pledge});
-    }
-  }
   function installment(cents, frequency) {
     // Each payment's amount, and whether it is exact: $6,000 monthly is
     // exactly $500, but $1,000.01 monthly is only about $83.33.
@@ -2450,17 +2017,9 @@
       exact: cents % periods === 0,
       unit: ({weekly: "week", monthly: "month", quarterly: "quarter", annual: "year"})[frequency]};
   }
-  function requiredCheck(box, parent, text, validators) {
-    // A required confirmation checkbox with its own inline error line.
-    const error = errorLine(parent, box.id + "-error", [text]);
-    validators.push(() => {
-      showError(error, box.checked ? "" : text);
-      box.setAttribute("aria-invalid", String(!box.checked));
-    });
-  }
   function financialSource(parent) {
     // The Family's giving history: one sentence, then any notice that the
-    // records are incomplete or changed while the Family was editing.
+    // records are incomplete.
     const value = form.financial;
     // Calendar dates use the parish date format (date-format-v1.js).
     const dates = window.ParishDates, shown = value.contributions.available && value.through_date;
@@ -2477,7 +2036,6 @@
     // under the history (#3089).
     if (!value.pledge.available || !value.contributions.available) familyNotice("info", "We can't show " +
       (shown ? "all of " : "") + "your giving history right now. You can still make your pledge.", parent);
-    if (value.refreshed) familyNotice("warning", REFRESHED_FINANCIAL, parent);
   }
   function pledgePeriod(parent) {
     // Which period the pledge covers, merged with the "intention only" note.
@@ -2487,14 +2045,6 @@
       ". This form records your intention only. It does not take a payment or ask for bank or card details.", parent);
   }
   function financialEditor(parent, validators, deferValidation = () => false) {
-    const removed = conflicts.get("financial.removed");
-    if (removed && removed.choice === undefined) {
-      const group = node("fieldset", null, parent, {"data-conflict": "financial.removed"});
-      node("legend", "The parish stopped taking pledges while you were editing.", group);
-      node("button", "Discard your pledge changes", group, {type: "button"}).addEventListener("click", () => {
-        removed.choice = 0; edit();
-      });
-    }
     if (!form.financial) return;
     // The parish's words, then one family panel for the pledge (#2681), as
     // the Member pages put the parish's text above their panels. The panel
@@ -2511,34 +2061,6 @@
     const unableBox = node("input", null, unable, {type: "checkbox", id: "financial-cannot-give"});
     unableBox.checked = answers.financial.cannot_give;
     unable.append(document.createTextNode(" Because of financial limitations, I/we cannot contribute financially at this time."));
-    const unableConflict = conflicts.get("financial.cannot_give");
-    if (unableConflict && unableConflict.choice === undefined) {
-      // Another device checked "cannot contribute" while this tab changed
-      // the pledge: keep this tab's pledge, or the updated record.
-      unableBox.disabled = true;
-      const choose = node("fieldset", null, group, {"data-conflict": "financial.cannot_give"});
-      node("legend", "Choose which value to keep before continuing", choose);
-      [["Use my edit: my pledge", false], ["Use updated records: cannot contribute", true]].forEach(([label, value], index) => {
-        const wrapper = node("label", null, choose);
-        const radio = node("input", null, wrapper, {type: "radio", name: "resolve-financial.cannot_give"});
-        wrapper.append(document.createTextNode(" " + label));
-        radio.addEventListener("change", () => {
-          unableConflict.choice = index;
-          // This choice decides the pledge; the hidden pledge choices it
-          // stood in for (this tab's pledge against the emptied record) go.
-          ["financial.annual_pledge", "financial.frequency", ...form.financial.options.map((option) => "financial.shares." + option.id)]
-            .forEach((path) => conflicts.delete(path));
-          if (!value) {
-            // Restore this tab's pledge as it had it before the refresh.
-            setAside.delete("financial");
-            Object.assign(answers.financial, structuredClone(unableConflict.pledge ||
-              {annual_pledge: "", frequency: "", shares: {}}), {cannot_give: false});
-          }
-          // The choice goes with the rebuild; the box it is about stays put.
-          edit("financial-cannot-give", {anchor: "financial-cannot-give"});
-        });
-      });
-    }
     unableBox.addEventListener("change", () => {
       // Hide the pledge fields, keeping the Family's entries aside so that
       // unchecking the box brings them back.
@@ -2550,10 +2072,6 @@
         setAside.delete("financial");
         Object.assign(answers.financial, saved || {annual_pledge: "", frequency: "", shares: {}}, {cannot_give: false});
       }
-      // Pledge choices still to make are kept: hidden (and skipped by Next
-      // and Review) while the box is checked, and shown again with the
-      // restored pledge when it is unchecked, so a value another device
-      // changed is never restored over without a choice (#784).
       // The box sits above all it hides or shows, so only the window losing
       // its place in the rebuild could move it; anchored, as "cannot
       // participate" is, it stays where it is on screen (#3251, UI-R-011).
@@ -2561,13 +2079,12 @@
     });
     // A disabled fieldset takes its controls out of validation, so hidden
     // pledge fields never block a Family that cannot contribute.
-    const pledge = node("fieldset", null, group, {class: "financial-pledge", "data-unsent-when-disabled": ""});
+    const pledge = node("fieldset", null, group, {class: "financial-pledge"});
     node("legend", "Your pledge", pledge, {class: "visually-hidden"});
     pledge.hidden = pledge.disabled = answers.financial.cannot_give;
     // Inside the pledge fieldset, so the giving history, its notices and the
     // period hide with the pledge they support: while the box is checked the
-    // panel is only its heading and the box (#3276), and any choice above
-    // still to make. Review still says that the records changed.
+    // panel is only its heading and the box (#3276).
     financialSource(pledge);
     pledgePeriod(pledge);
     // A money field (#2192): a plain label whose unit only screen readers
@@ -2585,8 +2102,7 @@
     const annualError = errorLine(pledge, "financial-annual-hint", Object.values(annualMessages));
     // A disabled fieldset removes its controls from validation, so hidden
     // frequency and share fields can never block a zero pledge.
-    const conditional = node("fieldset", null, pledge, {class: "financial-conditional", "data-financial-conditional": "",
-      "data-unsent-when-disabled": ""});
+    const conditional = node("fieldset", null, pledge, {class: "financial-conditional"});
     node("legend", "Pledge details", conditional, {class: "visually-hidden"});
     // One function per share method that redraws its checkbox (and details
     // box) from the answers, so they can change without a rebuild.
@@ -2610,17 +2126,6 @@
         // frequency or share method into review or submission.
         answers.financial.frequency = "";
         answers.financial.shares = {};
-        const cleared = ["financial.frequency", ...form.financial.options.map((option) => "financial.shares." + option.id)]
-          .map((path) => conflicts.delete(path)).includes(true);
-        if (cleared || shares.querySelector('[id^="financial-discard-"], [id^="financial-removed-"]')) {
-          // Rare: a changed-record choice or an old note must leave the page
-          // too, so rebuild, keeping the caret where the Family is typing.
-          shown = show;
-          const caret = annual.selectionStart;
-          edit("financial-annual_pledge");
-          document.getElementById("financial-annual_pledge")?.setSelectionRange(caret, caret);
-          return;
-        }
         frequency.value = "";
         shareSyncs.forEach((sync) => sync());
       }
@@ -2676,8 +2181,6 @@
     });
     frequency.addEventListener("change", () => validate(annual, frequency));
     validators.push(() => validate(annual, frequency));
-    conflictChoice("financial.annual_pledge", annual, pledge);
-    conflictChoice("financial.frequency", frequency, conditional);
     validate();
     // A section of the pledge panel under a divider, not a box in its box
     // (#2681); stewardship-family-form.css draws its outline only when no
@@ -2690,39 +2193,10 @@
     const sharesMessage = "Choose at least one way to share your pledge.";
     const sharesError = errorLine(shares, "financial-shares-error", [sharesMessage]);
     form.financial.options.forEach((option) => {
-      const path = "financial.shares." + option.id, conflict = conflicts.get(path);
-      if (conflict && conflict.choice === undefined) {
-        const choices = node("fieldset", null, shares, {"data-conflict": path});
-        node("legend", "This sharing choice changed in another response: " + financialLabel(option), choices);
-        [["Keep my edit", conflict.edited], ["Use the updated response", conflict.refreshed]].forEach(([label, value], index) => {
-          node("button", label + ": " + (value === undefined ? "Not selected" : value || "Selected"), choices,
-            {type: "button"}).addEventListener("click", () => {
-            if (value === undefined) delete answers.financial.shares[option.id];
-            else answers.financial.shares[option.id] = value;
-            conflict.choice = index; edit();
-          });
-        });
-      }
       const wrapper = node("label", null, shares, {for: "financial-option-" + option.id});
       const checkbox = node("input", null, wrapper, {type: "checkbox", id: "financial-option-" + option.id});
       checkbox.checked = option.id in answers.financial.shares;
-      checkbox.disabled = Boolean(conflict && conflict.choice === undefined);
       wrapper.append(document.createTextNode(" " + financialLabel(option)));
-      const stale = !option.free_text && checkbox.checked && Boolean(answers.financial.shares[option.id]);
-      if (stale) {
-        // A draft configuration can change an option's text requirement.
-        // Never erase a previously entered note without an explicit choice.
-        node("p", "This method no longer accepts details. Your note: " + answers.financial.shares[option.id], shares);
-        const discardId = "financial-discard-" + option.id;
-        const label = node("label", null, shares, {for: discardId});
-        const discard = node("input", null, label, {type: "checkbox", required: "", id: discardId,
-          "aria-describedby": discardId + "-error"});
-        label.append(document.createTextNode(" Discard this note and keep the selected method"));
-        requiredCheck(discard, shares, "Check this box to discard the note, or choose a different method.", validators);
-        discard.addEventListener("change", () => {
-          if (discard.checked) { answers.financial.shares[option.id] = ""; edit(); }
-        });
-      }
       // A free-text method's details box is always built and shown only
       // while the method is ticked; disabled, it is never validated.
       let sync = () => { checkbox.checked = option.id in answers.financial.shares; };
@@ -2755,27 +2229,11 @@
       checkbox.addEventListener("change", () => {
         if (checkbox.checked) answers.financial.shares[option.id] = "";
         else delete answers.financial.shares[option.id];
-        // An old note awaiting "Discard" goes with a rebuild; otherwise
-        // change in place, leaving focus and scroll alone (#295). Focus
+        // Changed in place, leaving focus and scroll alone (#295). Focus
         // stays on the checkbox: moving it into the new details box would
         // raise a phone's keyboard and scroll the page.
-        if (stale) { edit("financial-option-" + option.id); return; }
         sync();
         if (!sharesError.hidden) validateShares();
-      });
-    });
-    const offered = new Set(form.financial.options.map((option) => option.id));
-    Object.keys(answers.financial.shares).filter((id) => !offered.has(id)).forEach((id) => {
-      const option = form.financial.unavailable_options.find((row) => row.id === id);
-      node("p", "A previously selected method is no longer available: " + (option ? financialLabel(option) : "Unavailable method") +
-        (answers.financial.shares[id] ? ". Your note: " + answers.financial.shares[id] : ""), shares);
-      const label = node("label", null, shares, {for: "financial-removed-" + id});
-      const remove = node("input", null, label, {type: "checkbox", required: "", id: "financial-removed-" + id,
-        "aria-describedby": "financial-removed-" + id + "-error"});
-      label.append(document.createTextNode(" Remove this unavailable method before continuing"));
-      requiredCheck(remove, shares, "Check this box to remove the unavailable method.", validators);
-      remove.addEventListener("change", () => {
-        if (remove.checked) { delete answers.financial.shares[id]; conflicts.delete("financial.shares." + id); edit(); }
       });
     });
     const firstShare = shares.querySelector('input[type="checkbox"][id^="financial-option-"]');
@@ -2813,7 +2271,6 @@
     // answer, so all of it is in the box.
     if (!form.financial) return;
     const panel = reviewPanel("Financial stewardship", "financial-section");
-    if (form.financial.refreshed) familyNotice("warning", REFRESHED_FINANCIAL, panel);
     const cents = moneyCents(financial.annual_pledge);
     const rows = [{term: pledgeTerm(), text: financial.cannot_give ? "Cannot contribute financially at this time" :
       pledgeWords(cents, financial.frequency)}];
@@ -2916,7 +2373,7 @@
       else if (definition.incomplete && !definition.conflict) output.textContent = "Please complete this address.";
     }
     form.household.fields.forEach((definition) => {
-      const name = definition.name, path = "family." + name;
+      const name = definition.name;
       const panel = householdPanel(card.details, name, HOUSEHOLD_PANELS[name] || definition.label);
       // The status (Updated, not available, awaiting review) keeps a line's
       // room whether or not it says anything, so the Updated mark that
@@ -3108,24 +2565,6 @@
       }
       validators.push(validate);
       repaint();
-      const conflict = conflicts.get(path);
-      if (conflict) {
-        group.disabled = conflict.choice === undefined;
-        const choices = node("fieldset", null, panel, {"data-conflict": path});
-        node("legend", definition.label + ": choose which value to keep", choices);
-        [["Use my edit", conflict.edited], ["Use updated records", conflict.refreshed]].forEach(([label, value], index) => {
-          const wrapper = node("label", null, choices);
-          const radio = node("input", null, wrapper, {type: "radio", name: "resolve-" + path});
-          radio.checked = conflict.choice === index;
-          wrapper.append(document.createTextNode(" " + label + ": " + householdDisplay(value)));
-          radio.addEventListener("change", () => {
-            answers.family[name] = structuredClone(value);
-            conflict.choice = index;
-            group.disabled = false;
-            repaint();
-          });
-        });
-      }
     });
     // Checked now, and shown only once the Family leaves a field or asks for
     // the next page, so that an address to complete opens the panels.
@@ -3159,8 +2598,8 @@
       height: String(image.height), class: className, decoding: "async"});
   }
   function addPage(editor, key, title, presence, icon = null) {
-    // Each page is a section of the one editor form, so every answer, conflict
-    // and validator keeps working unchanged; only visibility is paged.
+    // Each page is a section of the one editor form, so every answer and
+    // validator keeps working unchanged; only visibility is paged.
     const element = node("section", null, editor, {class: "family-page", "data-page": key,
       "aria-labelledby": "page-" + key + "-title"});
     element.hidden = true;
@@ -3241,21 +2680,6 @@
       if (shown) shown.textContent = ": " + title;
     }
   }
-  function unresolvedConflict(scope) {
-    // A choice for answers the form does not send while their fieldset is
-    // disabled does not apply then: the pledge fields "cannot contribute"
-    // hides, or the frequency and share fields a zero pledge disables
-    // (#384 M1). Next and Review must not stop on (and focus) a control the
-    // Family cannot see. The conflict itself is kept, so it is shown again
-    // with the fields: when "cannot contribute" is unchecked or a pledge is
-    // entered. Only fieldsets marked data-unsent-when-disabled qualify; a
-    // fieldset disabled for another reason still blocks.
-    return [...scope.querySelectorAll("[data-conflict]")].find((element) => {
-      const conflict = conflicts.get(element.dataset.conflict);
-      return conflict && conflict.choice === undefined && conflictApplies(element.dataset.conflict) &&
-        !element.parentElement?.closest("fieldset[data-unsent-when-disabled]:disabled");
-    });
-  }
   function navNote(text, target = null, quiet = false) {
     // Why Next or Review did not advance, shown right beside those buttons
     // (the sticky bar on phones). A live alert is often dropped while focus
@@ -3325,13 +2749,6 @@
   function pageValid(page) {
     // Validate only this page before moving forward; the final Review step
     // still validates every page, so skipping ahead cannot bypass a check.
-    const conflict = unresolvedConflict(page.element);
-    if (conflict) {
-      const control = reveal(conflict.querySelector("input, button"));
-      navNote(KEEP, control);
-      control?.focus();
-      return false;
-    }
     page.validators.forEach((validate) => validate());
     const invalid = [...page.element.querySelectorAll("input, select, textarea")].find(
       (input) => !input.disabled && !input.checkValidity());
@@ -3431,7 +2848,6 @@
     attendBox.checked = answers.cannot_attend;
     attend.append(document.createTextNode(" Because of physical limitations, I/we cannot attend Mass or prayer services at this time."));
     attendBox.addEventListener("change", () => { answers.cannot_attend = attendBox.checked; });
-    structuralConflicts(intro.element);
     if (form.household) {
       const household = addPage(editor, HOUSEHOLD, HOUSEHOLD_TITLE, "census");
       block("census", household.element);
@@ -3457,8 +2873,7 @@
       });
       if (form.household && !members.length) addMemberButton(pages.at(-1).element);
     }
-    const removedFinancial = conflicts.get("financial.removed");
-    if (form.financial || (removedFinancial && removedFinancial.choice === undefined)) {
+    if (form.financial) {
       const financial = addPage(editor, "financial", "Financial stewardship", "financial",
         "financial");
       financialEditor(financial.element, financial.validators, () => reviewPointerDown);
@@ -3482,7 +2897,6 @@
         maxlength: String(form.additional_max_length), autocomplete: "off"});
       extra.value = answers.additional_information;
       extra.addEventListener("input", () => { answers.additional_information = extra.value; });
-      conflictChoice("additional", extra, additional.element);
     }
     // The row is drawn outside the form, at the end of main (#2063), so its
     // buttons join the form by its id, as Review's Submit does.
@@ -3546,26 +2960,10 @@
         focusTop(title);
         return;
       }
-      const conflict = unresolvedConflict(editor);
-      if (conflict) {
-        showPage(pageOf(conflict), {focus: false});
-        const control = reveal(conflict.querySelector("input, button"));
-        navNote(KEEP, control);
-        control?.focus();
-        return;
-      }
       pages.forEach((page) => page.validators.forEach((validate) => validate()));
       // Inline errors already explain each failure. Native validation popups
       // can steal focus from the requested field after it is scrolled into view.
       if (editor.checkValidity()) {
-        // Keep hidden field conflicts through Review/Back. Returning a Member
-        // to ordinary status must restore the unresolved choices, not erase them.
-        // So must showing the pledge fields again: a choice Next and Review
-        // skipped while its fields are unsent stays open (#778 review).
-        const unsent = new Set([...editor.querySelectorAll("fieldset[data-unsent-when-disabled]:disabled [data-conflict]")]
-          .map((element) => element.dataset.conflict).filter((path) => conflicts.get(path)?.choice === undefined));
-        [...conflicts.keys()].filter((path) => conflictApplies(path) && !unsent.has(path))
-          .forEach((path) => conflicts.delete(path));
         review();
       } else {
         const invalid = editor.querySelector("input:invalid, select:invalid, textarea:invalid");
@@ -3628,13 +3026,6 @@
       edit("member-" + id + "-first_name");
       focusTop(document.getElementById("member-" + id + "-first_name"));
     });
-  }
-  function conflictApplies(path) {
-    const ministry = /^ministries\.(members|proposed_members)\.([0-9a-f-]+)$/.exec(path);
-    if (ministry) return ministry[1] === "members" ?
-      !requests[ministry[2]] || conflicts.get(path)?.unavailable : ministry[2] in answers.proposed_members;
-    const member = /^members\.([0-9]+)\.([a-z_]+)$/.exec(path);
-    return !member || member[2] === "request" || !requests[member[1]];
   }
   function editControl(parent, label, target) {
     // Rebuild from tab memory, then focus the requested section. Never navigate
@@ -3890,7 +3281,8 @@
     // its payload before clear() empties the form: Review's pledge sentence
     // when it pledges more than zero, and each Member who asks to join
     // Ministries, with the Ministries' shown names. A part with nothing in
-    // it is null or empty, and the page leaves it out.
+    // it is null or empty, and the page leaves it out. When the server put
+    // the answers onto a newer form, storedRecap() draws its own instead.
     const financial = form.financial ? payload.financial : null;
     const cents = financial && !financial.cannot_give ? moneyCents(financial.annual_pledge) : null;
     // Without the Ministry module the payload still carries the answers'
@@ -3901,6 +3293,14 @@
         names: form.ministries.options.filter((option) => ids.includes(option.id)).map((option) => option.name)};
     }).filter((entry) => entry.names.length);
     return {pledge: cents > 0 ? pledgeSentence(cents, financial.frequency) : null, joins};
+  }
+  function storedRecap(stored) {
+    // The recap of a Submit that the server put onto a newer form (#3371;
+    // responses/recap.py): what it stored, which this page may not know, and
+    // a line for each answer that could not be kept.
+    const pledge = form.financial && stored.pledge;
+    return {pledge: pledge ? pledgeSentence(moneyCents(pledge.annual_pledge), pledge.frequency) : null,
+      joins: stored.joins, notes: stored.notes};
   }
   function ministriesUnsaved(told) {
     // The server kept the response but not its Ministry changes (#3307), and
@@ -3937,6 +3337,12 @@
         " to the household's email address on file, from " + from +
         (confirmation.held ? ". If it doesn't arrive, check the spam folder." :
           ". If it doesn't arrive soon, check the spam folder."), root, {class: "family-receipt"});
+    }
+    // What could not be kept of this page's answers (#3371), each in a line.
+    if (recap.notes?.length) {
+      const body = familyNotice("warning", recap.notes[0], root, {class: "family-thanks"})
+        .querySelector(".notice-body");
+      recap.notes.slice(1).forEach((text) => node("p", text, body));
     }
     if (!recap.pledge && !recap.joins.length) return;
     const panel = node("section", null, root, {class: "panel family-recap", "aria-labelledby": "family-recap-heading"});
@@ -4050,6 +3456,9 @@
         if (result.accepted) {
           accepted = true;
           uncertainSubmission = false;
+          if (result.recap) {
+            try { recap = storedRecap(result.recap); } catch { recap = {pledge: null, joins: []}; }
+          }
           document.dispatchEvent(new Event("stewardship:family-finished"));
           finished = true; clear(); cancel.hidden = true;
           say("");
@@ -4084,22 +3493,25 @@
           expired();
           return;
         } else if (result.error === "review_required" || result.error === "reload_required") {
-          // review_required carries the fresh form. reload_required means this
-          // tab's form was replaced (the form was opened in another tab of this
-          // session) or a deploy changed the form version; nothing was saved,
-          // so fetch a fresh form here. Either way accept() keeps the Family's
-          // edits relative to the form they started from. A failed fetch is
-          // not an uncertain Submit, so it must not reach the catch below.
+          // Nothing was saved (#3371). review_required carries the current
+          // form: this one had changed while open, and the current one needs
+          // an answer this one did not ask for. reload_required means this
+          // page cannot be put onto the current form: mostly a deploy changed
+          // the form, or this form had already ended (a form opened again in
+          // another tab stays open and is accepted, #3371); the tab fetches
+          // the current form.
+          // Either way the page shows the current form and says why, in one
+          // sentence; the Family's unsent changes are lost. A failed fetch
+          // is not an uncertain Submit, so it must not reach the catch below.
           const fresh = result.form || (await send("/family/form", {}).catch(() => null))?.form;
           if (closedForMaintenance) showMessage();
           if (finished || closedForMaintenance) return;
           if (!fresh) {
             submitFailed("The response could not be submitted. Your edits remain in this tab; please try again.");
           } else {
-            accept(fresh, true);
-            say(result.error === "review_required" ?
-              "Parish records or a previous Family response changed. Your edits to remaining fields are preserved. Please review everything and submit again." :
-              "This form was opened again in another tab or window, or the site was updated. Your edits are preserved. Please review everything and submit again.");
+            accept(fresh);
+            say(result.error === "review_required" ? CHANGED : RELOADED, "warning");
+            showMessage();
           }
         } else if (result.error === "validation") {
           fieldErrors(result.fields);
@@ -4148,7 +3560,7 @@
         return;
       }
       if (!result || finished) return;
-      if (result.form) { say(""); accept(result.form, false); }
+      if (result.form) { say(""); accept(result.form); }
       else failed("Your form isn't available right now. Please try again later.");
     } catch {
       failed("Your form couldn't be loaded. Check your internet connection, then try again.");

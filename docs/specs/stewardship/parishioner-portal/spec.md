@@ -271,18 +271,21 @@ bar. A single error notice gives the reason, as far as the tab knows it:
   activity.";
 - the four-hour limit passed: "Your session reached its four-hour limit, so
   you were signed out.";
-- the server ended it first: "You are no longer signed in. You may have
-  signed out, or signed in again, in another tab or window. On a shared
-  computer, another household may still be signed in." (Signing in again,
-  even for another household, takes the place of the session open in that
-  browser, so the tab's own sign-out ends nothing.)
+- the server ended it first: "You are no longer signed in. A response may
+  have been submitted, or you may have signed out or signed in again, in
+  another tab or window. Sign in again to see what was saved and change it.
+  On a shared computer, another household may still be signed in." (Tabs of
+  one browser share one sign-in, so an accepted Submit in another tab ends
+  this one's too, as the [data spec](../data/spec.md#last-submit-wins) says.
+  Signing in again, even for another household, takes the place of the
+  session open in that browser, so the tab's own sign-out ends nothing.)
 
-The notice then says "Answers you had not submitted were not sent to the
-parish.", or, after an uncertain submission, "If you just submitted, sign in
-again to check your last submission time." A line says how ("To continue, use
-the personal link in your invitation email, or your Family code.") above a
-full-width **Sign in again** button to the sign-in page, the Family code
-page ([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
+The notice then says "Your answers on this page were not saved.", or, after
+an uncertain submission, "If you just submitted, sign in again to check your
+last submission time." A line says how ("To continue, use the personal link in
+your invitation email, or your Family code.") above a full-width
+**Sign in again** button to the sign-in page, the Family code page
+([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation)).
 
 In a session [Open form](../reports/spec.md#open-form) started, the reader is
 Staff, whose way back is the Admin portal, not a Family code
@@ -290,9 +293,10 @@ Staff, whose way back is the Admin portal, not a Family code
 is the same but for these words:
 
 - the server ended it first: "You are no longer signed in to this form. You
-  may have opened this or another Family's form, or signed out, in another
-  tab or window, or you may no longer have access to Open form." (Opening a
-  Family's form again takes the place of the one open in that browser.);
+  may have submitted it, opened this or another Family's form, or signed out,
+  in another tab or window, or you may no longer have access to Open form."
+  (Opening a Family's form again takes the place of the one open in that
+  browser.);
 - after an uncertain submission: "If you just submitted, choose Open form
   again to check the last submission time.";
 - how to go on: "To continue, choose Open form again in the Admin portal.",
@@ -353,10 +357,9 @@ inline errors and focus on the first unanswered question, scrolled into view
 above the sticky navigation. Each
 problem is reported once: a question with its own visible error line (the red
 outline and message under it) gets no second notice. Only a problem with no
-error line of its own, such as an unresolved changed-record choice, gets a note
-beside the navigation buttons ("Make a choice above first.", which fits a
-choice between two versions and a lone Discard button alike), which also
-describes the focused control for assistive technology.
+error line of its own, such as a page not yet gone through, gets a note
+beside the navigation buttons, which also describes the focused control for
+assistive technology.
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
@@ -611,7 +614,7 @@ parish's software. The rules for what remains:
   its earlier mailing change, at the old address, for Staff to decide beside
   the new home address.
 - **A form open across the upgrade** is refused with `reload_required` as for
-  any other change of the form, and keeps its other edits; a mailing address
+  any other change of the form, and shows the current form; a mailing address
   typed in it is not an answer. Its tab still runs the script of the release
   before, which cannot draw a form without the field, so the form's data
   still carries it, blank, marked `retired` and headed "Mailing address (no
@@ -789,18 +792,17 @@ it only when it is one of the usual facts; submitting it unchanged leaves it
 as shown, so nothing is lost
 ([What the reviewed form shows](../review-pipeline/spec.md#what-the-reviewed-form-shows)). The panels start shown, with
 Change details chosen, when one of their fields needs the Family: a
-competing-value choice, or a required value the parish record lacks.
+required value the parish record lacks.
 Whatever moves focus to a field inside the hidden panels (Next, Review, a
 refusal's link) chooses Change details first, and a refusal shows every
-refused field. After a refresh that changed a Member's parish values,
-that Member's All correct is cleared. A proposed Member, or one with a
-household request, has no card.
+refused field. A form shown again after a refused Submit starts from the
+card answers of the Family's last accepted response, like any fresh form. A
+proposed Member, or one with a household request, has no card.
 
 "More name fields" starts closed on a page with a card, which lists any of
 its fields that carries a mark; on a proposed Member's page it starts open
 whenever one of its fields has a value, differs from parish records or
-carries a mark, and closed only when all four are empty. Either way it
-starts open while one of its fields awaits a competing-value choice, and
+carries a mark, and closed only when all four are empty. Either way
 whatever moves focus to a field inside it (Next, Review, a refusal) opens
 it first. The Family's own opening or closing, and an opening to show a
 field, are kept when the form is redrawn; an opening by default lasts only
@@ -1043,8 +1045,9 @@ inactive state, #1267), in deterministic case-insensitive name order with
 DUID as final tie breaker. Any other Ministry is hidden from current
 memberships as well as join/leave choices. Hiding an existing membership or
 earlier request does not delete it or turn omission into a new
-leave/withdrawal action. Recheck the same rule at submission, including the
-linked stale-form reconfirmation requirement.
+leave/withdrawal action. Recheck the same rule at submission: a choice of a
+Ministry no longer offered is left out, and the Thank You page says so
+([last Submit wins](../data/spec.md#last-submit-wins)).
 
 An existing Member's Ministry participation is a summary card, built from
 the same component as the census card
@@ -1307,13 +1310,11 @@ giving history and its notices, the period sentence and the pledge,
 frequency and share-method fields are hidden, from screen readers too, and
 no field is required
 ([#3276](https://github.com/epiphany40223/parishkit/issues/3276)). The
-parish's text above the panel stays. A choice of which value to keep, when
-another device checked it, also stays until it is settled. The response
-records a zero pledge marked as "cannot contribute"; unchecking brings
-everything back with the Family's earlier entries. The checkbox sits above
-everything it hides or shows, and checking or unchecking it leaves it where
-it is on screen, with focus, however far the page is scrolled; so does
-choosing which value to keep when another device checked it
+parish's text above the panel stays. The response records a zero pledge
+marked as "cannot contribute"; unchecking brings everything back with the
+Family's earlier entries. The checkbox sits above everything it hides or
+shows, and checking or unchecking it leaves it where it is on screen, with
+focus, however far the page is scrolled
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
 [#3251](https://github.com/epiphany40223/parishkit/issues/3251)). The server
 rejects a pledge, frequency or share method submitted with this answer.
@@ -1433,24 +1434,31 @@ quieter than a given one.
 The request includes effective submission/source version IDs and its bound form-
 baseline reference. An unrelated source promotion does not invalidate the form;
 the server compares relevant form inputs under
-[submission concurrency](../data/spec.md#submission-concurrency). A changed
-effective Family response or relevant source input requires review using a
-refreshed baseline while unsaved edits remain only in tab memory. Clearly
-distinguish updated parish records from proposed answers, preserve unaffected
-edits, and require resolution of invalid/competing choices and a new Submit;
-never silently overwrite refreshed records with unchanged old form values. A
-competing choice for answers the form currently hides and does not send (the
-pledge while "cannot contribute" is checked, or the frequency and share method
-of a zero pledge) does not block Review when this tab's own answer hides them;
-it stays open, across further refreshes, and is asked when those answers are
-shown again. When the refreshed records hide answers this tab changed
-(another device checked "cannot contribute" or entered a zero pledge), the
-choice is asked on that control instead. A pledge kept aside by "cannot
-contribute" meets the refreshed records the same way, so unchecking it never
-restores an older pledge over another device's change without a choice.
-A baseline replaced by the form opening in another tab, or invalidated by a
-deploy, is handled the same way: the tab loads a fresh form and keeps its edits
-(see [submission concurrency](../data/spec.md#submission-concurrency)).
+[submission concurrency](../data/spec.md#submission-concurrency). A Submit
+from a form that changed while open (another device or Staff submitted, or
+ParishSoft changed a value it shows) is accepted, and the last page submitted
+wins: its answers count as a whole, and the parish's records keep a newer value
+where the page left them alone
+([last Submit wins](../data/spec.md#last-submit-wins), #3371). The Family is
+never asked to choose between its answer and a changed record. A form opened
+again in another tab of the same browser is no reason to refuse it either, but
+the tabs share one sign-in, so an accepted Submit in one signs the other out;
+the data spec says [what two tabs do](../data/spec.md#last-submit-wins).
+
+A Submit is refused, saving nothing, only in the cases the
+[data spec](../data/spec.md#last-submit-wins) lists. The page then shows the
+current form from its first step, with the current values and a warning at the
+top; the Family's unsent changes are lost (the rule is that a page load, refresh
+included, shows the server's current values). When the page cannot be put
+onto the current form (`reload_required`: mostly a website update that changed
+the form, but also a form already ended or gone, such as one sent again after
+a lost reply) the warning is "Your response was not submitted. This form is
+out of date, so it now shows the current information and your changes were not
+kept. Please check your answers and submit again." When the current form needs
+an answer this page did not ask for (`review_required`) it is "Your response
+was not submitted. The parish's records changed while this form was open, so
+it now shows the current information and your changes were not kept. Please
+check your answers and submit again."
 A definite refusal, such as a temporary server outage, says the answers were
 not submitted and remain in the tab; only a lost reply is reported as
 uncertain.
@@ -1472,7 +1480,8 @@ The recap
 ([#3092](https://github.com/epiphany40223/parishkit/issues/3092)) is drawn
 by the page itself, not by the parish's editable Thank You content, so every
 site shows it whatever its saved text. It holds only what this submission
-sent, and leaves out any part with nothing in it
+sent or, when the form had changed while open, what was stored, which the
+server then returns. It leaves out any part with nothing in it
 ([conditional fields](../ui-conventions/spec.md#conditional-fields)):
 
 - a line naming who the confirmation email comes from (the configured From
@@ -1487,6 +1496,12 @@ sent, and leaves out any part with nothing in it
   email address on file, from …. If it doesn't arrive, check the spam
   folder." A mail sender's halt is not known to the submission, so it does
   not change the words;
+- a warning notice with a line for each answer that could not be kept, only when
+  the form had changed while open
+  ([last Submit wins](../data/spec.md#last-submit-wins)), such as "Food pantry is
+  no longer offered, so it isn't in your response." or "*Name* is no longer
+  listed in this household, so your changes for this person aren't in your
+  response.";
 - a "Your response" panel, shown only when it has at least one of:
   - the pledge and its schedule, in Review's words and money format ("Your
     *year* pledge: $1,200 ($100 per month)"), for a pledge above zero; a

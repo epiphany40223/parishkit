@@ -17,7 +17,7 @@ from copy import deepcopy
 import pytest
 
 from .test_family_ministry import begin, ministry_form
-from .test_family_response import expect, form_payload, prepare, review, show
+from .test_family_response import expect, form_payload, prepare, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -190,43 +190,3 @@ def test_each_member_card_follows_its_own_page(page, component_origin):
     expect(page.locator("#member-3-card-ok")).to_be_checked()
     says(page, OK_MINISTRY)
     assert reserved(page) == [OK_MINISTRY, EDIT_MINISTRY, FIX]
-
-
-def test_an_unavailable_ministry_question_is_named_too(page, component_origin):
-    """A refresh that took the Member off the list leaves a question to answer.
-
-    The question stands where the panel was, and Next stops on it, so the
-    card still names Ministry participation; once it is answered the page
-    is redrawn without either, and says Next.
-    """
-    fresh = ministry_form()
-    fresh["ministries"]["members"] = {}
-    prepare(
-        page,
-        component_origin,
-        form=ministry_form(),
-        submit=lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    show(page, page.locator("#member-3-card-ok")).check()
-    show(
-        page,
-        page.get_by_role("group", name="Choir", include_hidden=True).get_by_label(
-            "Stop"
-        ),
-    ).check()
-    assert review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    discard = page.get_by_role("button", name="Discard unavailable Ministry edits")
-    show(page, discard)
-    expect(page.locator("#member-3-card-ok")).to_be_checked()
-    says(page, OK_MINISTRY)
-    assert reserved(page) == [OK_MINISTRY, EDIT_MINISTRY, FIX]
-    # That Member has no Ministry card while the question stands.
-    expect(ministry_card(page)).to_have_count(0)
-    discard.click()
-    expect(discard).to_have_count(0)
-    expect(panel(page)).to_have_count(0)
-    says(page, OK_NEXT)
-    assert reserved(page) == [OK_NEXT, EDIT_NEXT, FIX]

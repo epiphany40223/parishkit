@@ -51,7 +51,6 @@ from .response_builders import (
     activate_response_service,
     answers_for,
     ministry_source,
-    post,
     respond,
     start,
 )
@@ -902,8 +901,8 @@ def test_an_entry_marked_while_the_form_is_open(response_service, name):
 def test_a_refresh_before_the_submit_makes_it_an_ordinary_change(
     response_service, name
 ):
-    """The refresh wins the race: the submit is refused, and on the fresh form
-    the old value differs from ParishSoft's."""
+    """The refresh wins the race: the submit is put onto a form with ParishSoft's
+    new value (#3371), from which the old value differs."""
     case = begin(response_service, name)
     first = case.answer(case.new)
     case.enter(first)
@@ -914,16 +913,7 @@ def test_a_refresh_before_the_submit_makes_it_an_ordinary_change(
     case.refresh(case.new)
     assert checks(proposal=first) == ["confirmed"]
     with web_login():
-        stale = post(
-            case.harness.client,
-            "/family/submit",
-            {"baseline": form["baseline"], "answers": answers},
-        )
-        assert stale.status_code == 409
-        renewed = stale.json()["form"]
-        answers = answers_for(renewed)
-        case.answering(case.old)(answers)
-        respond(case.harness, renewed, answers)
+        respond(case.harness, form, answers)
     back = case.changes()[-1]
     assert (back.baseline_value, back.execution) == (back.current_value, "pending")
     assert back.pk != first.pk and case.row(back)["stage_note"] == ""

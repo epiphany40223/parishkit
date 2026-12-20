@@ -163,22 +163,32 @@ def test_failure_after_inserting_response_and_pins_rolls_back_and_can_retry(
     assert submit(response_service, form, answers).submission is not None
 
 
-def test_relevant_refresh_returns_new_metadata_without_saving_answers(response_service):
+def test_relevant_refresh_accepts_the_family_change_over_it(response_service):
+    """A form open across a relevant refresh is accepted, not refused (#3371).
+
+    The Family changed the name ParishSoft changed too: its answer is the latest,
+    so it counts. The response is checked against a fresh baseline, which
+    replaces the open one.
+    """
     form, answers = form_and_answers(response_service)
-    answers["members"]["3"]["first_name"] = "Unsaved"
+    answers["members"]["3"]["first_name"] = "Family edit"
     data = response_source()
     data.members[3]["firstName"] = "Updated source"
     snapshot, claim = prepare(data)
     promote(snapshot, claim, response_service.campaign, response_service.rings)
     result = submit(response_service, form, answers)
-    assert result.submission is None and result.refreshed is not None
-    assert not Submission.objects.exists() and not ProposedChange.objects.exists()
-    assert result.refreshed.baseline.source_id == snapshot.pk
+    row = result.submission
+    assert row is not None and result.refreshed is None
+    assert row.answers["members"]["3"]["first_name"] == "Family edit"
+    proposal = ProposedChange.objects.get()
+    assert (proposal.field, proposal.submitted_value) == ("first_name", "Family edit")
+    assert proposal.current_value == "Updated source"
+    assert row.reviewed_source_id == row.validation_source_id == snapshot.pk
+    assert row.baseline_id != form.baseline.pk
     form.baseline.refresh_from_db()
     assert form.baseline.state == "replaced"
-    assert (
-        FamilySession.objects.get(pk=form.baseline.family_session_id).revoked_at is None
-    )
+    row.baseline.refresh_from_db()
+    assert row.baseline.state == "submitted"
 
 
 def test_double_submit_cannot_reuse_revoked_session_or_baseline(response_service):

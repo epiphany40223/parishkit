@@ -1,6 +1,6 @@
 """Financial presentation contains only exact aggregates and scoped Family intent."""
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 import pytest
@@ -77,38 +77,35 @@ def test_pledge_years_come_from_the_periods_not_the_year_label():
     assert form["comparison"]["years"] == "2054–2055"
 
 
-def test_removed_prior_choice_is_explained_from_its_own_configuration(monkeypatch):
-    """A removed option retains only this Family's prior label and note."""
-    from parishkit.stewardship.responses import financial_presentation as owner
-
-    old = configuration() | {"share_options": [asdict(row) for row in OPTIONS]}
-    new = configuration() | {"share_options": [asdict(OPTIONS[0])]}
-    config = financial_definition(new, campaign_id=CAMPAIGN)
+@pytest.mark.parametrize(
+    ("options", "shares"),
+    [
+        # A method no longer offered is left out of the form's answers.
+        ([OPTIONS[0]], {CHECK: ""}),
+        # A note on a method that no longer takes one is dropped.
+        ([OPTIONS[0], replace(OPTIONS[1], free_text=False)], {CHECK: "", OTHER: ""}),
+    ],
+    ids=["removed", "no-longer-free-text"],
+)
+def test_the_form_starts_from_the_methods_offered_now(options, shares):
+    """#3371: the form shows only what the campaign offers now; an earlier
+    response's gone method or note is not drawn, so a Submit from it is valid."""
+    values = configuration() | {"share_options": [asdict(row) for row in options]}
+    config = financial_definition(values, campaign_id=CAMPAIGN)
     inputs = financial_inputs(config, None, family_duid=1, pledges=[], contributions=[])
-    lookups = []
-
-    def get(**query):
-        """Record the exact retained prior response configuration reference."""
-        lookups.append(query)
-        return SimpleNamespace(values=old)
-
-    monkeypatch.setattr(owner.CampaignConfiguration.objects, "get", get)
     prior = SimpleNamespace(
-        configuration_id="own-configuration",
-        campaign_id=CAMPAIGN,
         answers={
             "financial": {
-                "annual_pledge": "0.00",
-                "frequency": "",
-                "shares": {OTHER: "Gift"},
+                "annual_pledge": "10.00",
+                "frequency": "annual",
+                "shares": {CHECK: "", OTHER: "Gift"},
             }
         },
     )
     form = financial_presentation(inputs, prior, parish_name="Sample Parish")
-    assert lookups == [{"configuration_id": "own-configuration", "record_id": CAMPAIGN}]
-    assert [row["id"] for row in form["options"]] == [CHECK]
-    assert [row["id"] for row in form["unavailable_options"]] == [OTHER]
-    assert form["answers"]["shares"] == {OTHER: "Gift"}
+    assert [row["id"] for row in form["options"]] == [row.id for row in options]
+    assert form["unavailable_options"] == []
+    assert form["answers"]["shares"] == shares
 
 
 @pytest.mark.parametrize("placeholder", sorted(SHARE_PLACEHOLDERS))

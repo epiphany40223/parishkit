@@ -198,6 +198,18 @@ def unseen(locator):
     return locator.evaluate("e => e.hidden || e.getBoundingClientRect().width <= 1")
 
 
+# The one sentence a Submit refused with reload_required shows over the current
+# form (#3371): mostly a website update, but also a form already ended, so it
+# names no cause. A form opened again in another tab is no refusal.
+RELOADED = (
+    "Your response was not submitted. This form is out of date, so it now shows "
+    "the current information and your changes were not kept. Please check your "
+    "answers and submit again."
+)
+# The ended screen's line for what this page had (#3086, #3371).
+UNSENT = "Your answers on this page were not saved."
+
+
 def member_field(form, name):
     """Select by stable field name, independent of presentation ordering."""
     return next(
@@ -442,29 +454,95 @@ def test_testing_thank_you_page_matches_production(page, component_origin):
         assert gone not in testing
 
 
-def test_stale_response_keeps_only_actual_edits_and_requires_review(
+def test_refused_stale_submit_shows_the_current_form_and_says_why(
     page, component_origin
 ):
-    """A refreshed source name is adopted only when that field was not edited."""
+    """#3371: a refused Submit shows the current form; unsent edits are lost.
+
+    The server refuses (409 review_required, with the current form) only when
+    the current form needs an answer this one did not ask for. The page then
+    holds the current form's values, not the Family's edit, and says why.
+    Submitting again sends the current form's baseline.
+    """
     submissions = []
     fresh = form_payload()
+    fresh["baseline"] = "fresh-baseline"
     member_field(fresh, "first_name")["value"] = "New source first"
     member_field(fresh, "last_name")["value"] = "New source last"
 
     def submit(route):
+        """Refuse the first Submit with the current form; accept the next."""
         submissions.append(deepcopy(route.request.post_data_json))
-        route.fulfill(status=409, json={"error": "review_required", "form": fresh})
+        if len(submissions) == 1:
+            route.fulfill(status=409, json={"error": "review_required", "form": fresh})
+        else:
+            route.fulfill(json={"accepted": True})
 
     prepare(page, component_origin, submit=submit)
     show(page, page.get_by_label("First name (required)")).fill("My edit")
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.get_by_label("First name (required)")).to_have_value("My edit")
-    expect(page.get_by_label("Last name (required)")).to_have_value("New source last")
-    assert len(submissions) == 1
-    assert (
-        "Please review everything" in page.locator("#family-flow-message").inner_text()
+    message = page.locator("#family-flow-message")
+    expect(message).to_have_text(
+        "Your response was not submitted. The parish's records changed while this "
+        "form was open, so it now shows the current information and your changes "
+        "were not kept. Please check your answers and submit again."
     )
+    expect(message).to_be_visible()
+    expect(show(page, page.get_by_label("First name (required)"))).to_have_value(
+        "New source first"
+    )
+    expect(page.get_by_label("Last name (required)")).to_have_value("New source last")
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    assert submissions[-1]["baseline"] == "fresh-baseline"
+    assert (
+        submissions[-1]["answers"]["members"]["3"]["first_name"] == "New source first"
+    )
+
+
+@pytest.mark.parametrize("width", [320, 390, 1366])
+def test_thank_you_says_what_was_stored(page, component_origin, axe_source, width):
+    """#3371: the answers were put onto a newer form, so the recap is the
+    server's, not this page's answers, and each thing that could not be kept
+    has its line."""
+    notes = [
+        "Food pantry is no longer offered, so it isn't in your response.",
+        "Second Sample is no longer listed in this household, so your changes "
+        "for this person aren't in your response.",
+    ]
+    stored = {
+        "pledge": None,
+        "joins": [{"member": "Alex Sample", "names": ["Altar servers"]}],
+        "notes": notes,
+    }
+    page.set_viewport_size({"width": width, "height": 900})
+    prepare(
+        page,
+        component_origin,
+        submit=lambda route: route.fulfill(json={"accepted": True, "recap": stored}),
+    )
+    review(page)
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
+    flow = page.locator("#family-flow")
+    expect(flow.locator(".notice-success")).to_contain_text("was submitted")
+    expect(flow.locator(".notice-warning p")).to_have_text(notes)
+    recap = flow.locator(".family-recap")
+    # The notice never touches what follows it, the parish's text included.
+    below = flow.locator(".notice-warning").evaluate(
+        "e => parseFloat(getComputedStyle(e).marginBottom)"
+    )
+    assert below >= 8
+    expect(recap).to_contain_text("Alex Sample asked to join:")
+    expect(recap.locator("li")).to_have_text(["Altar servers"])
+    assert page.evaluate(
+        "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
+    )
+    page.evaluate(axe_source)
+    violations = page.evaluate("async () => (await axe.run()).violations")
+    assert [row["id"] for row in violations] == []
 
 
 def test_expiry_erases_sensitive_form_and_never_submits(page, component_origin):
@@ -586,93 +664,6 @@ def test_disabled_additional_data_cannot_be_replayed_from_old_response(
     assert submissions[0]["answers"]["additional_information"] == ""
 
 
-def test_competing_member_and_additional_edits_need_explicit_choices(
-    page, component_origin
-):
-    """R1-10: the tab cannot silently replace newly refreshed competing values."""
-    form = form_payload()
-    member_field(form, "first_name")["value"] = "Updated record"
-    form["additional_information"] = "Another adult's note"
-    prepare(
-        page,
-        component_origin,
-        submit=lambda route: route.fulfill(
-            status=409,
-            json={"error": "review_required", "form": form},
-        ),
-    )
-    show(page, page.get_by_label("First name (required)")).fill("My proposed name")
-    show(page, page.get_by_label("Additional information (optional)")).fill(
-        "My proposed note"
-    )
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("[data-conflict]")).to_have_count(2)
-    review(page)
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    show(
-        page,
-        page.get_by_role(
-            "radio", name="Use updated records: Updated record", include_hidden=True
-        ),
-    ).check()
-    show(
-        page,
-        page.get_by_role(
-            "radio", name="Use my edit: My proposed note", include_hidden=True
-        ),
-    ).check()
-    expect(page.get_by_label("First name (required)")).to_have_value("Updated record")
-    expect(page.get_by_label("Additional information (optional)")).to_have_value(
-        "My proposed note"
-    )
-    review(page)
-    expect(
-        show(
-            page,
-            page.get_by_role(
-                "button", name="Submit to Sample Parish", include_hidden=True
-            ),
-        )
-    ).to_be_visible()
-
-
-def test_conflict_arrows_keep_both_values_until_explicit_review(page, component_origin):
-    """Keyboard exploration must not destroy the edit or the alternative value."""
-    fresh = form_payload()
-    member_field(fresh, "first_name")["value"] = "Updated records"
-    prepare(
-        page,
-        component_origin,
-        submit=lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    show(page, page.get_by_label("First name (required)")).fill("My edit")
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    mine = page.get_by_role("radio", name="Use my edit: My edit")
-    records = page.get_by_role("radio", name="Use updated records: Updated records")
-    mine.focus()
-    page.keyboard.press("ArrowDown")
-    expect(records).to_be_checked()
-    expect(mine).to_be_visible()
-    page.keyboard.press("ArrowUp")
-    expect(mine).to_be_checked()
-    expect(records).to_be_visible()
-    expect(page.get_by_label("First name (required)")).to_have_value("My edit")
-    review(page)
-    expect(
-        show(
-            page,
-            page.get_by_role(
-                "button", name="Submit to Sample Parish", include_hidden=True
-            ),
-        )
-    ).to_be_visible()
-    assert "My edit" in page.locator("main").inner_text()
-
-
 @pytest.mark.parametrize("error", ["validation", "review_required"])
 def test_expiry_after_definite_rejection_warns_changes_were_not_saved(
     page, component_origin, error
@@ -692,9 +683,7 @@ def test_expiry_after_definite_rejection_warns_changes_were_not_saved(
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.locator(".family-nav")).to_be_visible()
     page.clock.fast_forward(3_700_000)
-    expect(page.locator("#session-expired")).to_contain_text(
-        "Answers you had not submitted were not sent to the parish."
-    )
+    expect(page.locator("#session-expired")).to_contain_text(UNSENT)
     expect(page.get_by_text("check your last submission time")).to_be_hidden()
 
 
@@ -732,9 +721,7 @@ def test_uncertain_submit_survives_a_definitely_rejected_retry(
     expect(page.locator("#session-expired")).to_contain_text(
         "check your last submission time"
     )
-    expect(
-        page.get_by_text("Answers you had not submitted were not sent to the parish.")
-    ).to_be_hidden()
+    expect(page.get_by_text(UNSENT)).to_be_hidden()
 
 
 @pytest.mark.parametrize("testing", [True, False])
@@ -847,9 +834,7 @@ def test_a_refused_beat_ends_the_tab_at_once(page, component_origin, endpoint):
     page.clock.fast_forward(6 * 60 * 1000 if endpoint == "keepalive" else 31_000)
     recorded(page, refused, 1)
     expect(notice).to_be_visible()
-    expect(notice).to_contain_text(
-        "Answers you had not submitted were not sent to the parish."
-    )
+    expect(notice).to_contain_text(UNSENT)
     expect(page.get_by_label("First name (required)")).to_have_count(0)
     expect(page.locator("#session-warning")).to_be_hidden()
     expect(page.get_by_role("link", name="Sign in again")).to_have_count(1)
@@ -909,42 +894,55 @@ def test_temporary_outage_on_submit_keeps_answers_and_is_not_uncertain(
     assert "My edit" in page.locator("main").inner_text()
     # A later expiry must not suggest that the refused Submit may have landed.
     page.clock.fast_forward(3_700_000)
-    expect(page.locator("#session-expired")).to_contain_text(
-        "Answers you had not submitted were not sent to the parish."
-    )
+    expect(page.locator("#session-expired")).to_contain_text(UNSENT)
     expect(page.get_by_text("check your last submission time")).to_be_hidden()
 
 
-def test_form_opened_in_second_tab_keeps_first_tab_edits(page, component_origin):
-    """#315 M2: a replaced baseline fetches a fresh form instead of losing edits.
+def test_two_tabs_the_first_accepted_submit_signs_the_other_out(page, component_origin):
+    """#3371 (Administrator, 2026-12-19): the browser's side of two tabs.
 
-    A small fake server models the real rule: each form load issues a new
-    baseline and replaces the session's earlier one, and Submit answers
-    ``reload_required`` for any baseline that is not the latest.
+    A small fake server stands in for the rule the PostgreSQL tests pin: each
+    form load issues a new baseline and leaves the earlier ones open, a Submit
+    of any of them is accepted, and the first accepted Submit ends the shared
+    session, after which every request gets 403. So this checks only what the
+    tabs send and show: the older tab sends its own baseline and edit and is
+    thanked, and the other tab, still open, then shows the ended screen that
+    says a response may have been submitted elsewhere and this page was not.
     """
-    issued, submissions = [], []
+    issued, submissions, ended = [], [], []
 
     def load(route):
-        """Issue a fresh baseline, replacing every earlier one."""
+        """Issue a fresh baseline; the earlier ones stay open."""
+        if ended:
+            route.fulfill(status=403, body="Forbidden")
+            return
         form = form_payload()
         issued.append(form["baseline"])
         route.fulfill(json={"form": form})
 
     def submit(route):
-        """Accept only the session's current baseline."""
+        """Accept a baseline this session was issued, then end the session."""
         body = route.request.post_data_json
         submissions.append(body)
-        if body["baseline"] != issued[-1]:
-            route.fulfill(status=409, json={"error": "reload_required"})
-        else:
+        if ended:
+            route.fulfill(status=403, body="Forbidden")
+        elif body["baseline"] in issued:
+            ended.append(True)
             route.fulfill(json={"accepted": True})
+        else:
+            route.fulfill(status=409, json={"error": "reload_required"})
+
+    def presence(route):
+        """Answer-free presence, refused once the session has ended."""
+        if ended:
+            route.fulfill(status=403, body="Forbidden")
+        else:
+            route.fulfill(json={"recorded": True})
 
     context = page.context
     context.route("**/family/form", load)
     context.route("**/family/submit", submit)
-    context.route(
-        "**/family/presence", lambda route: route.fulfill(json={"recorded": True})
-    )
+    context.route("**/family/presence", presence)
     page.clock.install(time=NOW)
     page.goto(component_origin + "/family")
     show(page, page.get_by_label("First name (required)")).fill("My edit")
@@ -952,33 +950,38 @@ def test_form_opened_in_second_tab_keeps_first_tab_edits(page, component_origin)
     second = context.new_page()
     second.clock.install(time=NOW)
     second.goto(component_origin + "/family")
-    expect(second.locator("[data-step-link]").first).to_be_attached()
+    show(second, second.get_by_label("First name (required)")).fill("Second edit")
     assert len(issued) == 2
-    second.close()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_contain_text(
-        "Your edits are preserved"
-    )
-    assert len(issued) == 3
-    expect(show(page, page.get_by_label("First name (required)"))).to_have_value(
-        "My edit"
-    )
+    # The older tab submits first, and is accepted.
+    page.bring_to_front()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
-    assert [body["baseline"] for body in submissions] == issued[::2]
-    assert submissions[-1]["answers"]["members"]["3"]["first_name"] == "My edit"
+    assert [body["baseline"] for body in submissions] == issued[:1]
+    assert submissions[0]["answers"]["members"]["3"]["first_name"] == "My edit"
+    # The newer tab, still open, finds the browser signed out at its Submit.
+    second.bring_to_front()
+    review(second)
+    second.get_by_role("button", name="Submit to Sample Parish").click()
+    notice = second.locator("#session-expired")
+    expect(notice).to_be_visible()
+    expect(notice).to_contain_text(
+        "A response may have been submitted, or you may have signed out or signed "
+        "in again, in another tab or window. Sign in again to see what was saved "
+        "and change it."
+    )
+    expect(notice).to_contain_text(UNSENT)
+    expect(second.get_by_text("check your last submission time")).to_be_hidden()
+    expect(second.get_by_role("link", name="Sign in again")).to_have_count(1)
+    assert [body["baseline"] for body in submissions] == issued
+    assert len(issued) == 2 and len(ended) == 1
 
 
-def test_replaced_baseline_with_changed_records_asks_for_a_choice(
-    page, component_origin
-):
-    """#315 M2: a fresh form after reload_required merges like review_required.
+def test_replaced_baseline_shows_the_changed_records(page, component_origin):
+    """#3371: after reload_required the page shows the current records.
 
-    The records changed while this tab's baseline was replaced: an edited
-    field needs the Family's explicit choice and an unedited one adopts the
-    new value.
+    A website update changed the form, and the records changed too: the
+    Family's unsent edit is lost and every field shows the current value.
     """
     loads = []
 
@@ -1002,9 +1005,9 @@ def test_replaced_baseline_with_changed_records_asks_for_a_choice(
     show(page, page.get_by_label("First name (required)")).fill("My edit")
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_contain_text(
-        "Your edits are preserved"
-    )
+    expect(page.locator("#family-flow-message")).to_have_text(RELOADED)
     assert len(loads) == 2
-    expect(page.locator('[data-conflict="members.3.first_name"]')).to_be_visible()
+    expect(show(page, page.get_by_label("First name (required)"))).to_have_value(
+        "New source first"
+    )
     expect(page.get_by_label("Last name (required)")).to_have_value("New source last")

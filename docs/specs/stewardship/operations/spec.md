@@ -4234,8 +4234,9 @@ Required suites include:
   another effective Family response. Verify trusted session-bound baseline
   reconstruction, forged/expired reference denial, source-pin/compaction races,
   pin transfer on commit, promotion/Submit serialization, current eligibility/
-  campaign checks, and in-memory conflict review preserving actual edits without
-  storing drafts or exposing inaccessible data;
+  campaign checks, and a stale Submit put onto the current form (the last
+  page's answers, untouched records keeping their newer value) without storing
+  drafts or exposing inaccessible data;
 - offline Admin-recovery tests for sole-account rename/deactivation, an
   existing lower-role user as target, a new user as target, and preservation of
   other users/unrelated configuration. Verify host-profile-only invocation,

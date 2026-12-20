@@ -60,12 +60,15 @@ from .reviewed import (
 )
 
 
-def form_presentation(form):
+def form_presentation(form, *, as_drawn=False, answered=frozenset()):
     """Materialize under the issuance lock and only from its exact retained inputs.
 
     Baseline references/digests, raw proposals, hidden current-source values and
     administrative edits are deliberately not serialized. The browser receives
     one opaque baseline reference and the complete authorized editable schema.
+    ``as_drawn`` draws an open form as its page did, with a change the parish
+    added that was withdrawn since, for its Submit's ``stale.rebased`` (#3371).
+    ``answered`` are then the Members whose Ministries the Submit answers for.
     """
     require_work_order()
     baseline = form.baseline
@@ -83,7 +86,7 @@ def form_presentation(form):
     census_shown = entries_of(reviewed, CENSUS) if census else []
     # The census fields drawn with a change the parish added (#2008), which
     # the browser marks "Added by the parish".
-    additions = census_additions(census_shown)
+    additions = census_additions(census_shown, withdrawn=as_drawn)
     added = frozenset(
         key
         for key, entry in drawn_entries(census_shown, additions).items()
@@ -202,14 +205,18 @@ def form_presentation(form):
     composition = (
         effective_household(form.inputs.member_duids, prior) if not census else None
     )
+    unavailable = composition.terminal_members if composition else frozenset()
+    if composition and as_drawn:
+        # Without the census, a form has a Member reported moved or deceased
+        # only while Staff's mark on the report stands (#3336), and no baseline
+        # records the mark. Only the page knows whether it had them.
+        unavailable = composition.reported_members - answered
     ministries = ministry_presentation(
         form.inputs.ministries,
         entries_of(reviewed, MINISTRY),
         terminal_members=frozenset(row["id"] for row in members if row["request"]),
         proposed_members=frozenset(row["id"] for row in proposed),
-        unavailable_members=composition.terminal_members
-        if composition
-        else frozenset(),
+        unavailable_members=unavailable,
     )
     member_count = (
         sum(not member["request"] for member in members) + len(proposed)

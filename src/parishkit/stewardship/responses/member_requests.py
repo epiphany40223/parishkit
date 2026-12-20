@@ -55,7 +55,7 @@ def local_member_id(value):
         return False
 
 
-def ordinary_answers(raw, sources, *, today):
+def ordinary_answers(raw, sources, *, today, held=False):
     """Normalize all ordinary controls, including explicit Unknown birth date."""
     if type(raw) is not dict or set(raw) != ORDINARY_NAMES:
         raise InvalidMemberAnswers(
@@ -69,6 +69,7 @@ def ordinary_answers(raw, sources, *, today):
                 raw[field.name],
                 sources.get(field.name, KnownValue(False)),
                 today=today,
+                held=held,
             )
         except InvalidMemberValue as error:
             errors[field.name] = str(error)
@@ -77,10 +78,10 @@ def ordinary_answers(raw, sources, *, today):
     return normalized
 
 
-def existing_answers(raw, sources, *, today):
+def existing_answers(raw, sources, *, today, held=False):
     """Confirm one terminal request or validate the complete ordinary Member."""
     if type(raw) is not dict or not (set(raw) & TERMINAL_NAMES):
-        return ordinary_answers(raw, sources, today=today)
+        return ordinary_answers(raw, sources, today=today, held=held)
     moved = raw.get("moved_household") is True
     deceased = raw.get("deceased_status") is True
     expected = (

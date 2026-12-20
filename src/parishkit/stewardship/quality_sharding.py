@@ -116,7 +116,6 @@ BROWSER_ENGINE_SECONDS = {
 BROWSER_FILE_EXTRA_SECONDS = {
     "test_export_in_place.py": 74,
     "test_one_step_indicator.py": 66,
-    "test_family_pledge_walks.py": 60,
     "test_help_panel_component.py": 48,
     "test_live_status_in_place.py": 40,
     "test_participation_in_place.py": 39,

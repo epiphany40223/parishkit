@@ -1892,7 +1892,8 @@ conflict, since nobody knows what the address was when the Family answered.
 The [refresh checks](../review-pipeline/spec.md#refresh-checks) say how an open
 home address change compares with ParishSoft's.
 A form opened before the upgrade is refused at Submit with
-`reload_required`, and the page keeps its edits on the fresh form.
+`reload_required`, and the page shows the current form
+([last Submit wins](#last-submit-wins)).
 
 The email opt-out's baseline is the Family's ParishSoft `sendNoMail` flag
 ([#3273](https://github.com/epiphany40223/parishkit/issues/3273); Python
@@ -2774,20 +2775,20 @@ load. Exclude other Families' values, unrelated source metadata, and data in
 disabled sections that neither affects the form nor its validation. Canonical
 comparisons use the shared typed normalization registry. Tests enumerate these
 dependencies so new form fields cannot omit their concurrency protection.
-Relevant form-definition/schema/configuration changes use the same review path;
-unrelated configuration-version changes are not conflicts. The parish name in
+Relevant form-definition/schema/configuration changes make a form out of date
+too; unrelated configuration-version changes do not. The parish name in
 the definitive live Submit action is a relevant definition dependency for all
 module combinations, even when financial stewardship is disabled. Transfer required
 baseline pins to the immutable Submission atomically on successful submit;
 releasing a form pin cannot remove a submission's retention protection.
 
 For financial forms, a newer giving-observation timestamp or through-date alone
-does not require review when the scoped amounts, availability and mapped
-funds/periods are unchanged. The displayed as-of remains the truthful context of
-the retained reviewed snapshot; accepting against a newer validation snapshot
-does not relabel that older observation. Changed amounts or availability still
-require review. Rendered share wording, including the parish name, is a relevant
-definition dependency.
+does not make the form out of date when the scoped amounts, availability and
+mapped funds/periods are unchanged. The displayed as-of remains the truthful
+context of the retained reviewed snapshot; accepting against a newer validation
+snapshot does not relabel that older observation. Changed amounts or
+availability make it out of date. Rendered share wording, including the parish
+name, is a relevant definition dependency.
 
 The server reconstructs the baseline projection from trusted pinned inputs and
 compares it with the same projection from one current promoted snapshot. A
@@ -2796,22 +2797,155 @@ If only unrelated inputs changed, accept against current source after complete
 validation while retaining both the reviewed baseline and validation snapshot
 references in the immutable Submission. Never attribute an unseen source
 change to the Family or discard an existing proposal merely because the global
-snapshot advanced. No automatic rebase of changed relevant values is allowed.
+snapshot advanced.
 
-If relevant inputs or the effective Family submission version changed, reject
-without saving and return an authorized refreshed baseline for review. Preserve
-unsaved edits only in the tab's existing memory; show updated records and the
-Family's proposed values for affected fields, require resolution of competing
-edits or removed/invalid selections, and then require a new definitive Submit.
-Unedited fields adopt the refreshed baseline; do not replay the whole old form
-as new edits. Never display removed/inaccessible Member detail merely to aid
-comparison. No page reload, server draft, or browser-persistent storage is
-required for this review. Missing/expired or mismatched baseline references
-cannot be accepted; they require a fresh authorized form instead. Loading the
-form again in the same session replaces the session's earlier open baseline,
-and a deploy that changes the form schema or projection version invalidates
-it. After such a refusal the tab fetches a fresh authorized form itself and
-follows the same review path, so its unsaved edits survive.
+### Last Submit wins
+
+The last page a Family submits wins, and it is never asked a question about a
+change made meanwhile (Administrator, 2026-12-17 and 2026-12-18,
+[#3371](https://github.com/epiphany40223/parishkit/issues/3371)). If relevant
+inputs or the effective Family submission version changed while a form was open,
+the form is out of date: another device of the Family submitted, Staff submitted
+for the Family, or ParishSoft, Staff or the campaign changed something the form
+shows. The Submit is still accepted. The server issues a fresh baseline of the
+current values (replacing the old one) and puts the Submit onto it
+(`responses/stale.py`):
+
+- **What the Family answers comes from the last submitted page as a whole**,
+  also where that page did not change it: the pledge (amount, frequency, how
+  they give, "cannot contribute"), each person's Ministry choices and "cannot
+  participate", "cannot attend", the additional information, and how the cards
+  were answered. Answers of two devices are never joined.
+- **The parish's records keep their newer value** (ParishSoft's, Staff's
+  correction, or a change another device submitted), unless the Family changed
+  that very item on the page it submitted: each household field, each Member
+  field, whether a Member moved or died, each field of a New Member, and who
+  the New Members are. So an old value nobody touched never undoes a newer
+  record, and is never attributed to the Family as a change (but for a newer
+  value that no response can hold, below).
+
+| What happened | Stored |
+| --- | --- |
+| The phone raises the pledge from $100 to $1,200; then the laptop, opened earlier, changes only the frequency to monthly | $100 monthly |
+| The phone joins Choir; then the laptop joins Altar servers | Altar servers only |
+| The phone answers All correct for a person; then the laptop picks Change details | Change details |
+| The phone changes the address; then the laptop changes only the pledge | The phone's address, the laptop's pledge |
+| One device, and a ParishSoft refresh or a Staff correction while the form is open | Untouched records keep the newer value; what the Family changed is theirs |
+
+"Changed on the page" compares the Submit with what that page showed (the old
+baseline, drawn as it was drawn), never with the current record or with what
+the browser says it showed.
+
+A decision of Staff on an answer is not another answer. The response always
+holds what the page itself says, never a figure or a Ministry that Staff
+corrected; the decision stays in the
+[review pipeline](../review-pipeline/spec.md#reviewed-form-concurrency), and
+stands while the Family's answer is the one Staff decided on:
+
+- **The pledge** is the page's own. Staff's Ignore or Edit stands while it is
+  the pledge they decided on; a changed pledge is To review.
+- **Each Ministry choice** is judged by its own request. One that the page only
+  repeats stays as Staff decided it (ignored, edited or entered): a request
+  Staff ignored while the page was open stays ignored, and is not To review
+  again (Administrator, 2026-12-19). One it takes
+  back is withdrawn, with Staff's Edit of it. Only a choice the Family had not
+  asked for before is new, and To review. The same choice made on two devices is
+  one request. A request the parish added after the page was drawn stays.
+
+The Thank You page's recap shows what was stored, so it lists the page's own
+choices: a join that page repeated is listed there although Staff ignored the
+request, which stays Ignored, and the next form shows Staff's decision (the
+Ministry unticked).
+
+What can't be answered any more goes, without a question. The Family is told
+in one line for each on the
+[Thank You page](../parishioner-portal/spec.md#review-and-submission), so
+nothing it typed or chose for the parish is dropped silently:
+
+- **A Ministry no longer offered**, or a way to give, a note on one, the pledge,
+  the household's details or another question taken off the form, is left out and
+  named. (A live campaign locks all but the Ministries, so only Testing meets the
+  others.) A Ministry request the Family had made earlier stays with Staff as it
+  is; asking for a stop, or taking a request back, that the form no longer offers
+  says to call the parish office.
+- **A join or a stop the parish has made meanwhile** has nothing left to ask,
+  so it goes without a line.
+- **"Cannot participate"** stops every Ministry the person is in now, also one
+  the page did not list. Checked on this page, a Ministry it was to stop that is
+  no longer offered is named.
+- **A Member gone from the household**, or reported moved or deceased on
+  another device, stays so. A line names them, and says which, when the page had
+  changes for them. The page's own report counts over anything else.
+- **A New Member** another device added stays, with their Ministries. One
+  another device removed goes, unless this page changed that person, who is
+  then the Family's latest word. One Staff have entered in ParishSoft is never
+  proposed a second time; a line names them when the page had changes. Taking
+  one off the page after Staff entered them is a change To review, as on a form
+  that is not out of date. Once a refresh lists the person there is no change
+  left to make, so a line asks the Family to call the parish office.
+- **All correct** over facts that are not the ones stored (the Member's details
+  or the Ministries changed meanwhile) confirmed something else, so it is not
+  stored and the next form asks again. Change details is always kept.
+
+A record the Family left alone never makes its Submit fail. ParishSoft's newer
+value is stored as it is, also an email address that is not valid or a birth
+date it doesn't have. A response cannot hold a blank first or last name or
+gender, or a part of an address. In place of those it keeps what the page showed,
+and where that differs from ParishSoft, Staff see both as a change To review.
+
+The result is then validated completely against the fresh baseline, as any
+Submit is. A value the Family entered that is not valid is marked at its field,
+and the page's form stays open. Two Submits at the same moment from two
+devices are taken one after the other: both are accepted, and the one committed
+last counts. From two tabs of one browser the second finds the session ended
+(below).
+
+A Submit is refused, saving nothing, only when:
+
+- a release changed the form's schema, projection version or definition, or
+  its baseline is missing, ended or for another session (`reload_required`,
+  below), or the session or campaign has ended;
+- the current form needs an answer the page did not ask for and nobody has
+  (`review_required`, with the current form): a Member new in ParishSoft has no
+  first name, last name or gender, or Testing turned on the pledge or took away
+  the only way to give the Family chose.
+
+On a refusal the page shows the current form and says why; the Family's unsent
+changes are lost. No server draft or browser-persistent storage holds them.
+A deploy that changes the form schema or projection version invalidates an
+open baseline; after such a refusal the tab fetches a fresh authorized form
+itself.
+
+Two devices follow "last Submit wins". Two tabs of one browser share one
+sign-in, so they follow it only until a Submit is accepted (Administrator,
+2026-12-19; an accepted Submit still signs the browser out):
+
+- Loading the form again in the same session (a refresh, or a duplicated tab)
+  issues a new baseline and leaves the session's earlier ones open, each with
+  its own pin. A Submit from either tab, the older one too, is taken as
+  another device's would be: out of date only if something changed meanwhile,
+  and then put onto the current form as above. Only a stale Submit replaces a
+  baseline: its own, by the one it is put onto. A refused Submit leaves the
+  other tabs' forms open.
+- An accepted Submit ends the session
+  ([Review and submission](../parishioner-portal/spec.md#review-and-submission))
+  and cancels every baseline still open in it. The browser is then signed out:
+  the other tab's unsent changes are not saved, and its next request (its
+  Submit, or the presence check it sends about every 30 seconds while shown)
+  finds the session ended and shows the ended screen. Signing in again shows
+  the stored answers. So in one browser the first accepted Submit counts, not
+  the last.
+- Opening the form again from the invitation link or with the Family code in
+  the same browser is a new sign-in: it revokes the browser's session and
+  replaces its token, so the tab already open is signed out at once, before
+  anything is submitted, and shows the ended screen at its next request.
+
+So a session can hold several open baselines and pins: one for each load or
+refresh of the form, and an out-of-date one a release refused. There is no cap
+for each session; the session bounds them. A Submit or sign-out cancels them
+all, the session ends after an hour idle or four hours at most, and the hourly
+session purge cancels the open baselines of an ended session and releases
+their pins.
 
 A form whose definition has changed under it is out of date in the same way,
 even when the release did not raise the projection version
@@ -2823,9 +2957,11 @@ configuration, so a release that only upgrades that library changes it. Submit
 rebuilds the form's inputs from its own retained snapshot and configuration and
 compares both stored digests. The projection digest includes the definition
 digest, so a real change of definition moves both: Submit answers 409
-`reload_required`, stores nothing, and leaves the baseline open until the fresh
-form replaces it. Retained inputs the new release can no longer read are out of
-date too.
+`reload_required`, stores nothing, and leaves the baseline open until the
+session ends. Retained inputs the new release can no longer read are out of
+date too. These are the refusals a release still needs: the old form can no
+longer be drawn as it was drawn, so its Submit cannot be put onto the current
+form by the rule above.
 
 A release that reads or compares values differently under an unchanged
 definition must still raise a version: the comparison version, which is part of

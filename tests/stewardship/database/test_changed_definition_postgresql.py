@@ -128,14 +128,16 @@ def test_a_form_open_across_a_changed_definition_reloads_and_then_submits(
     assert stored.answers["members"]["3"]["first_name"] == "Edited"
     assert ProposedChange.objects.get().submitted_value == "Edited"
     assert AdditionalInformationItem.objects.get().text == "Please call us"
-    assert FamilyFormBaseline.objects.get(pk=old["baseline"]).state == "replaced"
+    # Loading the fresh form leaves the old one open, as another tab's would be
+    # (#3371); the accepted Submit ends the session and cancels it.
+    assert FamilyFormBaseline.objects.get(pk=old["baseline"]).state == "cancelled"
 
 
 def test_a_later_response_open_across_the_upgrade_reloads_and_then_submits(
     live_response_service, monkeypatch
 ):
     """A Family changing its earlier response, drawn as the reviewed form; its
-    parish records changed meanwhile too, which alone would ask for review."""
+    parish records changed meanwhile too, which alone is no refusal."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)
