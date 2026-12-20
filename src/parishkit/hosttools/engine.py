@@ -78,8 +78,8 @@ engine is given a ``releases`` object that makes itself ready, names the
 target, names the running release from its digest or its image, fetches
 the target's images and compares schema fingerprints), the extra locks,
 the link and HTTPS checks (HT-R-041, HT-R-027), the next run's handling
-of a ``handoff`` record (a refusal that changes nothing), the hand-off's
-sending side and cosign, and notices retried.
+of a ``handoff`` record (a refusal that changes nothing), and the
+hand-off's sending side and cosign.
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
@@ -113,7 +113,7 @@ from .hooks import (
     defects,
 )
 from .layout import SERVER_LOCK
-from .output import Events, reason, shown, timestamp
+from .output import CRIT, Events, reason, shown, timestamp
 from .releases import tag_parts
 from .supervise import Interrupted, Unfinished
 from .timer import NotYet
@@ -299,6 +299,7 @@ class Update(flow.Run):
             terminal=self.terminal,
             errors=self.errors,
             log_name=self.layout.log_name,
+            journal=self.by_timer,
             secrets=self.layout.secrets,
         )
 
@@ -339,7 +340,8 @@ class Update(flow.Run):
         except Interrupted as interrupt:
             self.report(self.interrupted(interrupt), notify=False)
             raise
-        self.report(ending)
+        # ``--record-running`` sends no notice (HT-R-033).
+        self.report(ending, notify=self.kind != RECORD)
         return STATUS[ending.outcome]
 
     def interrupted(self, interrupt):
@@ -1156,6 +1158,8 @@ class Update(flow.Run):
             self.hook_call,
             self.reported,
             self.noted,
+            self.store,
+            self.host.now,
         )
         given = None
         try:
@@ -1361,8 +1365,10 @@ class Update(flow.Run):
 
     def report(self, ending, notify=True):
         """Stage 9: the end event; under the locks, the status file,
-        written whole, and ``notify`` where the outcome needs one. Nothing
-        here ends the run: a failure is logged."""
+        written whole, and ``notify`` where the outcome needs one, or else
+        ``renotify`` while something may still be untold (HT-R-026,
+        *Proposed, #3590*). Nothing here ends the run: a failure is
+        logged."""
         details = {"step": ending.step, "outcome": ending.outcome}
         self.event(ending.message, "end", **details)
         if len(self.held) < 3:
@@ -1381,8 +1387,12 @@ class Update(flow.Run):
         except Exception as error:
             self.event(f"The status file was not written: {_why(error)}.", "status")
         repeated = notified is not None and last.get("notified") == notified
-        if notify and (self.changing is not None or notified) and not repeated:
-            self.send(ending)
+        if not notify:
+            return
+        if (self.changing is not None or notified) and not repeated:
+            self.send("notify", ending)
+        elif self.record_there() or records.present(self.store, self.files.notice):
+            self.send("renotify", ending)
 
     def status(self, ending, last, notified):
         """The status file's fields (HT-R-031), whole: what this run knows,
@@ -1494,9 +1504,10 @@ class Update(flow.Run):
             said = None if loaded.said is None else self.out.scrub(loaded.said)
             status["policy"] = {"source": loaded.source, "said": said}
 
-    def send(self, ending):
-        """Call ``notify`` with the run's ``hooks.Notice``; its failure is
-        logged only (HT-R-026)."""
+    def send(self, name, ending):
+        """Call the hook ``name`` (``notify`` or ``renotify``) with the run's
+        ``hooks.Notice``; its failure is logged only, at the journal's
+        ``crit``, since nobody may know of the trouble (HT-R-026)."""
         notice = Notice(
             ending.outcome,
             self.out.scrub(ending.message),
@@ -1506,9 +1517,10 @@ class Update(flow.Run):
             self.held_for_person,
         )
         try:
-            self.hook("notify", notice)
+            self.hook(name, notice)
         except Interrupted:
             raise
         except Exception as error:
             why = error.message if isinstance(error, Ending) else _why(error)
-            self.event(f"The notice was not sent: {why}", "notify")
+            said = f"Nobody is known to have been told: {why}"
+            self.event(said, "notify", priority=CRIT)

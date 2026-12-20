@@ -100,10 +100,14 @@ class FakeProduct:
         """The hooks called, in order, without their inputs."""
         return [call[0] for call in self.calls]
 
-    def module(self, without=(), limits=None, covers=None, gid=None, **held):
-        """The module with every hook but ``without``; its hooks hold
-        ``HELD`` alone, unless ``held`` gives other ``programs`` and
+    def module(
+        self, without=(), limits=None, covers=None, gid=None, renotify=False, **held
+    ):
+        """The module with every hook but ``without``, and ``renotify`` only
+        if asked for, since every run after a trouble calls it; its hooks
+        hold ``HELD`` alone, unless ``held`` gives other ``programs`` and
         ``holds``."""
+        without = without if renotify else (*without, "renotify")
         given = {name: self.hook(name) for name in hooks.HOOKS if name not in without}
         limits = LIMITS if limits is None else limits
         held = {"programs": (HELD[0],), "holds": holds_only(HELD)} | held

@@ -297,6 +297,11 @@ class Output:
 # when unknown (HT-R-030); an event's own details follow, the message last,
 # so a person reading the file sees it at the end of the line.
 EVENT_KEYS = ("time", "product", "run", "event", "step", "outcome", "from", "to")
+# An event's ``priority`` when nobody may know of a trouble (HT-R-026), and
+# what systemd reads at the start of a line as the journal's priority of
+# that name (sd-daemon(3)), taking it off.
+CRIT = "crit"
+JOURNAL_CRIT = "<2>"
 
 
 class Events(Output):
@@ -308,19 +313,33 @@ class Events(Output):
 
     ``say`` writes the message to the terminal (the journal, under the
     updater's unit), scrubbed, and the event to the log; ``record`` the
-    event to the log alone. A plain message is the event ``message``.
+    event to the log alone. A plain message is the event ``message``. One
+    whose ``priority`` is ``CRIT`` goes to the journal at that priority
+    (HT-R-026), where the terminal is the journal (``journal``).
     """
 
     def __init__(
-        self, clock, log, fields, terminal=None, errors=None, log_name=None, *, secrets
+        self,
+        clock,
+        log,
+        fields,
+        terminal=None,
+        errors=None,
+        log_name=None,
+        journal=False,
+        *,
+        secrets,
     ):
         super().__init__(clock, log, terminal, errors, log_name, secrets=secrets)
-        self.fields = dict(fields)
+        self.fields, self.journal = dict(fields), journal
 
     def say(self, text, event="message", **details):
         """Write a message to the terminal and its event to the log."""
         if self._terminal is not None:
-            self._write(self.scrub(text) + "\n")
+            crit = self.journal and details.get("priority") == CRIT
+            # The journal's priority prefix is ours, not the message's: it
+            # goes outside the scrubbing.
+            self._write((JOURNAL_CRIT if crit else "") + self.scrub(text) + "\n")
         self.record(text, event, **details)
 
     def record(self, text, event="message", **details):

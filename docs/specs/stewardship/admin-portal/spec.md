@@ -14741,11 +14741,14 @@ running. A core service (web, worker, scheduler or mail dispatch) with no
 row at all "has not reported", which is a problem; the installers are shown
 only when they report.
 
-The record is for display: no sending, refresh or backup decision reads it,
-so a lost write can only make the page out of date. The one action check
-that reads it, "a consumer reports Halted" for **Clear the halt**, is safe
-even when the record is out of date, because a consumer acts only on a
-clear signal that names its current halt.
+The record is for display: no refresh or backup decision reads it, and one
+sending decision does. The
+[server's own notice](../../host-tooling/spec.md#stewardship) of a failed
+update (`notify`, #3590) is not sent while mail dispatch last reported its
+sender halted or paused. Otherwise a lost write can only make the page out of
+date. The one action check that reads it, "a consumer reports Halted" for
+**Clear the halt**, is safe even when the record is out of date, because a
+consumer acts only on a clear signal that names its current halt.
 
 ### Runbook steps the page replaces
 

@@ -550,6 +550,59 @@ def test_a_secret_in_an_ending_is_scrubbed_wherever_the_run_writes_it(hook, fiel
     )
 
 
+def told(machine, **module):
+    """The hooks of a notice that the next update calls, ``renotify`` given."""
+    machine.product.calls.clear()
+    machine.update(renotify=True, **module)
+    return [name for name in machine.product.names() if "notify" in name]
+
+
+def test_a_later_run_may_try_again_while_the_trouble_or_a_notice_is_there():
+    # HT-R-026 (#3590): ``notify`` is for a run's own news; ``renotify`` for
+    # every other run while something may still be untold, and no other.
+    machine = Machine()
+    assert told(machine) == ["notify"]  # a good update's
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    assert told(machine, without=("rollback",)) == ["notify"]
+    for _ in range(2):
+        assert told(machine) == ["renotify"]
+    # The trouble over, a notice kept is still given to its product.
+    machine.host.durable().remove(FILES.changing)
+    machine.product.raises.clear()
+    machine.product.returns["busy"] = ["a send"]
+    assert told(machine) == []
+    machine.host.plant(FILES.notice, b"{}\n")
+    assert told(machine) == ["renotify"]
+    assert notices(machine) == []
+
+
+def test_record_running_sends_no_notice():
+    # HT-R-033, also while the site is held.
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    machine.update(without=("rollback",))
+    machine.host.plant(FILES.notice, b"{}\n")
+    machine.product.returns["serving"] = ["web is not healthy"]
+    assert told(machine, kind=engine.RECORD, now=True) == []
+
+
+def test_a_notice_nobody_got_is_crit_in_the_log():
+    machine = Machine()
+    machine.product.raises["notify"] = engine.HookFailed("no mail")
+    machine.update()
+    (line,) = [each for each in events(machine.host) if "priority" in each]
+    assert (line["event"], line["priority"]) == ("notify", "crit")
+    assert line["message"] == "Nobody is known to have been told: notify: no mail."
+
+
+def test_a_hook_is_given_the_runs_store_and_clock():
+    machine = Machine()
+    run, _ = machine.update()
+    context = machine.product.contexts["notify"]
+    assert context.store is run.store and context.clock() == machine.host.now()
+
+
 def test_an_unexpected_error_in_a_hook_is_its_failure():
     machine = Machine()
     machine.product.raises["preflight"] = KeyError("x")

@@ -62,6 +62,8 @@ _COMMAND_OPTIONS = {
     # The live database's schema, read only: its fingerprint, or what differs
     # from a given one (#3467).
     "schema-fingerprint": {"config", "expected"},
+    # Tells Administrators that an update failed, from facts on stdin (#3590).
+    "update-notice": {"config"},
     "smoke": {
         "config",
         "target",
@@ -433,6 +435,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         from .schema_read import execute_schema_fingerprint
 
         return execute_schema_fingerprint(args)
+    if args.command == "update-notice":
+        from .update_notice import execute_update_notice
+
+        return execute_update_notice(args)
     if args.command == "smoke":
         from .smoke import execute_smoke
 

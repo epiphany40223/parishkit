@@ -44,7 +44,7 @@ TOOLS: dict[str, build.Tool] = {
         named(
             *("before", "change", "cosign", "docker", "download", "durable"),
             *("engine", "entry", "flow", "handoff", "hooks", "host"),
-            *("jsondata", "layout", "locks", "needs", "output", "paths"),
+            *("jsondata", "layout", "locks", "needs", "notice", "output", "paths"),
             *("platforms", "policy", "programs", "published", "records"),
             *("release", "releases", "resolve", "selfupdate", "statefiles"),
             *("supervise", "syscalls", "timer", "update", "updater", "workdir"),

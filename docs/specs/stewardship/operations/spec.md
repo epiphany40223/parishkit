@@ -146,7 +146,11 @@ installer renames into place. They mount them in every rendered topology,
 setup needs no recreation either
 ([setup credential pickup](#setup-credential-pickup)). Each service still
 mounts only the targets it consumes: `worker` the ParishSoft and Slack
-directories, `mail-dispatch` the Google Workspace one. That subdirectory
+directories, `mail-dispatch` the Google Workspace one. *(Proposed,
+[#3590](https://github.com/epiphany40223/parishkit/issues/3590))* The one-off
+that tells Administrators of a failed update runs in the `mail-dispatch`
+service and may be given the Slack directory too, read-only, for that run alone
+([`notify`](../../host-tooling/spec.md#stewardship)). Each such subdirectory
 holds only the target's working credential and its sealed replacement
 journal, which the consumer cannot
 decrypt. See
@@ -3609,21 +3613,24 @@ A [service status record](../admin-portal/spec.md#service-status-records)
 write stopped by its own statement or lock limit is a WARNING
 `task_timed_out` that names no task, even when the write ran on a task's
 thread, because no task was stopped. Each one is recorded; a process tries
-the write at most once a minute, which spaces them. There are four
+the write at most once a minute, which spaces them. There are five
 exceptions to the durable entry, which go to the process log only:
 
 - an online service's `startup_database_wait` timeout, because the database
   is what is unavailable (see [online service startup](#online-service-startup));
 - a configuration or credential installer's service status write timeout,
-  because the installers' logins have no operational-log grant, and the
-  record is for display only, so it does not justify giving them one;
+  because the installers' logins have no operational-log grant, and their
+  records are for display only, so they do not justify giving them one;
 - a refused Admin input's durable write stopped by its own limits
   (`refusal_log_write`), because a second durable write would most likely
   meet the same limit and delay the refused answer again (see
   [Admin input refusals](#admin-input-refusals));
 - a failed Family submit's durable write (`submit_log_write`), for the same
   reason (see
-  [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed)).
+  [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed));
+- the limit of the one-off that tells of a failed update (`update_notice`),
+  because the site is down and the updater keeps that command's own log (see
+  [`notify`](../../host-tooling/spec.md#stewardship)).
 
 Process safety follows ParishKit's
 [process-safety rules](../../process-safety/spec.md) (the `PS-R-…` IDs are
