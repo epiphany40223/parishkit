@@ -3133,22 +3133,96 @@ from the timer or by hand with `update --now`
 - **`rollback`:** P-7's rules, below. *Proposed (#3549):* until they are
   written it undoes nothing. It logs what a person does next, with the
   command, and leaves the site held, since a guess could lose data.
-- **`notify`:** *(Proposed)* a one-off with mail-dispatch's login
-  (`pk_stewardship_mail_dispatch`), from the replaced release's image,
-  or the target's once a migration started, even partway (if that fails,
-  `crit`, HT-R-026), needing only PostgreSQL, which a failure leaves
-  running. It records the outcome as an operational alert keyed by the
-  run ID, so the portal, reading the status file and the log (P-10),
-  raises no second one; it sends only that alert, itself, by operational
-  mail to the alert recipients (and Slack where configured), never
-  draining queued messages, so no Family mail goes; and it marks the
-  alert sent or undelivered before it ends, so mail-dispatch's recovery
-  never resends it. A held mail halt or an open delivery circuit counts
-  as undelivered. The module PR adds the command, its operational event
-  and any grant it needs (a forward migration). Not built yet: until it
-  is, the portal's
-  [own alert](../stewardship/background-processing/spec.md#the-servers-updates)
-  is the only one, and a site left down sends it once it runs again.
+- **`notify`:** *(Proposed,
+  [#3590](https://github.com/epiphany40223/parishkit/issues/3590))* a
+  one-off in the `mail-dispatch` service, so with that service's login
+  (`pk_stewardship_mail_dispatch`), address, mounts and key, from the
+  replaced release's image, or the target's once a migration started,
+  even partway (if that fails, `crit`, HT-R-026):
+  `docker compose run --rm --no-deps -T mail-dispatch update-notice
+  --config FILE`. It needs PostgreSQL, which a failure leaves running,
+  and the mail provider; not Valkey, `web` or `worker`. It does not check
+  the whole schema and every grant as a service does at its start, since
+  an update that stopped between two migrations is one it must tell. The
+  chosen image may still not fit such a database: it answers 3 where its own
+  table is not there yet, or a table it reads has changed. So after a 3 the
+  hook tries the other release's image once.
+  - **What it is given** comes on standard input, never in the arguments:
+    one JSON object of exactly `run` (the run ID), `outcome` (HT-R-035's
+    words, "done" and "none" excepted, and "interrupted"), `running` and
+    `target` (release tags, or null), `cause` (text, or null) and
+    `site_down`. Anything else is refused and not quoted. The cause is
+    another program's text, so only its plain words, numbers, times and
+    versions are kept, 300 characters at most; each address, path or token
+    becomes `[...]`.
+  - **What it sends** is one operational email to each Administrator whom
+    [the other operational alerts](../stewardship/background-processing/spec.md#critical-errors-and-notification)
+    reach, in Testing too, and one Slack message without the cause, where
+    Slack is set up. `mail-dispatch` does not mount the Slack credential,
+    so the hook adds its directory, read-only and for this one-off alone;
+    without it Slack is left out and the log says so. Slack goes straight
+    after the first email, and the emails stop after three in a row that
+    could not be sent or had no certain answer, so that a mail provider that
+    does not answer cannot use up the time. Each message that was not
+    accepted is logged: its channel, one closed word for what became of it
+    and the time it took, with no address and nothing the provider said.
+  - **It queues nothing** and reads no queue. This login may neither plan,
+    address nor queue a message, which keeps the holder of the Family
+    links' private key from mailing whom it likes, and an alert left in the
+    outbox by a killed command is what mail-dispatch's recovery would send
+    again. So it hands its message straight to the private helpers that send
+    every operational alert, and its only record is one row a run
+    (`stewardship_update_notice`: how the run ended, how far the notice
+    got, and when), from which nothing sends. So no Family mail and no other
+    alert can go with it; nor is this notice in Sent mail, in the day's
+    count of messages or in a RESOLVED message's history. One thing comes
+    with the row: whoever holds this login can write "sent" for a run it
+    makes up and so keep a failed update from the portal's alert. It could
+    hold back mail before, but neither Slack nor the incident. Home still
+    shows the failure.
+  - **Once for a run.** The row is made under the work order before anything
+    is sent, says "sent" as soon as one message was accepted, and gets its
+    end also after a signal or a limit. "Sent" is final, and one message
+    accepted counts as told: an Administrator whose own email failed is not
+    written to again for that run, nor is anybody by email when Slack alone
+    accepted it.
+  - **What may have arrived.** A helper stopped at its limit, or a command
+    killed outright, leaves a message that may have arrived or may never have
+    left the server, as when its outgoing traffic is dropped. A command
+    killed outright also leaves its row unfinished; after five minutes nobody
+    takes it for sent. When nothing was accepted, such a run may be told
+    again by a later try, once an hour has passed since the row last changed
+    and only within 24 hours of its creation; the database holds both limits.
+    The reason: while the site is down, a possible second copy costs less
+    than silence.
+  - **Held mail.** While mail-dispatch's newest start has halted its sending,
+    with no clear since, or last reported its circuit open until a time still
+    to come, nothing is sent, to Slack either, and the run is undelivered.
+  - **What it answers:** one line, and an exit status.
+
+    | Status | The line begins | Meaning |
+    | --- | --- | --- |
+    | 0 | `sent` | told now |
+    | 2 | `refused` | the same call would be refused again |
+    | 3 | `undelivered` | not told; a later try may tell it |
+    | 4 | `already told` | told before, also by the portal's own email, or being told now |
+    | 5 | `unconfirmed` | a message may have arrived, but nobody is known to have been told; a later try may send again within the limits above |
+
+    Only 0 and 4 count as told; the hook logs any other at `crit`. That also
+    holds for an answer that is not the command's: Docker refuses to start
+    the one-off while the service itself runs, since both take the same fixed
+    address, with a status and a message of its own. The worker mostly runs
+    then too, and the portal tells. A later try (HT-R-026) gives the run ID
+    of the run that failed, not its own. The whole command is limited to four
+    minutes, each message to 30 seconds, and a limit reached is logged.
+    `--rm` removes the container's log with it, so the hook keeps the
+    command's standard error: it alone says why a notice failed.
+
+  The portal reads the row, so one failure sends
+  [one alert](../stewardship/background-processing/spec.md#the-servers-updates).
+  The hook that starts the command is not built yet: until it is, the
+  portal's own alert is the only one, and a site left down sends it once it
+  runs again.
 - **The policy directory.** *(Proposed)* The release that adds its
   Compose mount (slice 6) also has the host half, as root, make
   `/etc/parishkit-stewardship/policy/` with P-9's owner and mode
