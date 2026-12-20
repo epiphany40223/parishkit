@@ -1964,7 +1964,7 @@ the engine collects them, and each product only declares its own.
   *(Proposed, #3574)* A change started means a timer run that wrote the
   `changing` record and did not end deferred: the status file keeps that
   turn's name as `turn_used` ([HT-R-031](#logging-and-status)), and
-  `state.json` keeps it too once the change succeeds
+  `state.json` keeps it too once the change succeeds or is undone
   ([HT-R-019](#host-state-and-locks)); the turn is used if either
   names it. So is the turn named by the `changing` record of a change
   that was cut short, whose run may have written neither: the run that
@@ -2710,7 +2710,7 @@ notices.
     in that turn installs nothing. It is written only by such a run, or
     by one that finds the `changing` record such a run left (HT-R-046),
     and carried over otherwise; `state.json` keeps it too once that change
-    succeeds.
+    succeeds or is undone.
   - **The policy used.** *(Proposed, #3574)* `policy` says, for a run
     that read the update policy, which it used (`source`: `file`,
     `last good copy` or `default`, or null with no time-zone database)
