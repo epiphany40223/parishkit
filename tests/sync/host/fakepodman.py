@@ -31,9 +31,26 @@ and the guard holds every test that uses it to starting nothing.
 """
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from hosttools.fakeprogram import Outcome, ended
+from hosttools.fakeprogram import Outcome as Ending
+from hosttools.fakeprogram import ended
+
+
+@dataclass
+class Outcome(Ending):
+    """How a Podman call ends: the shared fake programs' ``Outcome``, and
+    for ``run`` two parts of Podman's own. ``leaves`` keeps the container
+    after its client ends (the client was killed, and conmon keeps the
+    container running), and ``acts``, given the container's options and
+    command, does what the container does to the host before it ends
+    (writes a backup into a mounted directory), through the fake host's
+    harness, as another program would."""
+
+    leaves: bool = False
+    acts: Callable[[dict, tuple], None] | None = None
+
 
 # Podman's statuses: a container that is not there (container exists,
 # rm), and Podman's own failure.
