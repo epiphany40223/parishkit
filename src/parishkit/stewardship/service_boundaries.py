@@ -277,12 +277,13 @@ def _check_extra(
         return
     if (
         configuration.profile.behind_proxy
-        and role is ServiceRole.WEB
+        and role in {ServiceRole.WEB, ServiceRole.WORKER}
         and path == UPDATE_STATUS_DIRECTORY
         and mount.read_only
     ):
-        # What the server's updater last did, for Admin Home (#3553), mounted
-        # behind the site's proxy alone (runtime_topology._update_status).
+        # What the server's updater last did, for Admin Home and the worker's
+        # alerts (#3553), mounted behind the site's proxy alone
+        # (runtime_topology._update_status).
         return
     if (
         configuration.profile is DeploymentProfile.LOCAL
@@ -422,11 +423,44 @@ def _kernel_mask(mount, path, mounts, is_empty):
     return False
 
 
-def admit_online_service(configuration):
-    """Entry-point admission cannot substitute supplied data for kernel evidence."""
+def _refuse_root():
+    """Refuse a process that runs as root, before any mount is read."""
     if os.geteuid() == 0:
         raise ConfigError("Online application services cannot run as root.")
-    role = validate_mounts(configuration, kernel_mounts())
+
+
+def admit_online_service(configuration):
+    """Entry-point admission cannot substitute supplied data for kernel evidence."""
+    _refuse_root()
+    return _admit(configuration, kernel_mounts())
+
+
+def admit_update_notice(configuration):
+    """Admit the one-off that tells of a failed update (#3590, update_notice).
+
+    It runs in mail-dispatch's own service, so with that service's mounts, and
+    may have one more: the Slack credential's directory, read-only, which its
+    caller adds where Slack is set up. The service itself never has it
+    (``ALLOWED_SECRETS``). Returns the credential's path there, else None.
+    """
+    from .runtime_paths import RuntimeLayout
+
+    _refuse_root()
+    path = RuntimeLayout(configuration).credential("slack")
+    mounts = kernel_mounts()
+    others = tuple(
+        mount
+        for mount in mounts
+        if not (mount.target == path.parent and mount.read_only)
+    )
+    if _admit(configuration, others) is not ServiceRole.MAIL_DISPATCH:
+        raise ConfigError("This command runs in the mail-dispatch service alone.")
+    return path if len(others) < len(mounts) else None
+
+
+def _admit(configuration, mounts):
+    """Admit this process as its online service with ``mounts``; its role."""
+    role = validate_mounts(configuration, mounts)
     if role is ServiceRole.CREDENTIAL_INSTALLER:
         from .runtime_paths import admit_credential_directory
 

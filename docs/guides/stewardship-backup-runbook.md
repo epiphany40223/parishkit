@@ -899,7 +899,9 @@ with `sudo`, the `sudo` user's crontab) and recognize the line by that
 command: `docker compose`, `run`, the service `backup-uploader`. A wrapper
 script, a `cd ... &&` prefix or the name in a trailing `#` comment is not
 the uploader's line to them, and a line in any other user's crontab is not
-read.
+read. The updater (`parishkit-stewardship-update`) reads only root's
+crontab and the system's, even when run with `sudo`, and refuses an update
+before it stops anything when the line is in neither.
 
 Do not install the uploader's line through a wrapper or a prefix (`env`,
 `timeout`, `nice`, `sh -c`): the upgrade's contract check finds only this

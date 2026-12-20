@@ -92,6 +92,9 @@ def string_constants(path):
 # A string that names something under docs/; the bare "docs" a path built
 # from segments starts with is matched separately.
 DOCS_NAME = re.compile(r"(?:^|/)docs/")
+# A web link, such as a systemd unit's Documentation= line: nothing reads
+# the repository's file through it.
+WEB_LINK = re.compile(r"https://\S+")
 # Every module Sync's run loads that names docs/, and the names. Each names
 # a path SYNC_READS_DOCS covers: the bare "docs" build
 # ROOT / "docs" / "specs" / "sync" / "ui" / "prototypes" (and, in the shared
@@ -130,7 +133,7 @@ def test_sync_reads_only_the_docs_it_declares():
             names := [
                 text
                 for text in string_constants(ROOT / path)
-                if text == "docs" or DOCS_NAME.search(text)
+                if text == "docs" or DOCS_NAME.search(WEB_LINK.sub("", text))
             ]
         )
     }

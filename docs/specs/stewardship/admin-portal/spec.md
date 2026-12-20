@@ -2040,14 +2040,20 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
    The first of these that applies is said: an update that waits for a
    person (the danger notice, naming no release, since the status file does
-   not say which); then, as warnings, no check for more than three days; a
+   not say which); then, as warnings, no successful check for more than
+   three days (counted as its
+   [alert](../background-processing/spec.md#the-servers-updates) says),
+   with the time of the last check that worked or, when the file names
+   none, the time since which none has; a
    server that could not install updates when it last looked, whether it
    could not look, was refused or undid what it began; and an update that
    failed, until that release or a newer one runs. A report that cannot be
    used is a warning as well. Each says what happened, when if that is
-   known, and what to do. All of it is for Administrators alone, as Home is:
-   it reports on the server, which Staff and Ministry leaders can neither
-   see nor act on.
+   known, and what to do. It is
+   [alerted](../background-processing/spec.md#the-servers-updates) too, at
+   once or once it lasts, since nobody may open Home for days. All of it is
+   for Administrators alone, as Home is: it reports on the server, which
+   Staff and Ministry leaders can neither see nor act on.
 
 Getting started and Next steps come before Review work, the orientation
 boxes first, as the Administrator decided
@@ -14735,11 +14741,14 @@ running. A core service (web, worker, scheduler or mail dispatch) with no
 row at all "has not reported", which is a problem; the installers are shown
 only when they report.
 
-The record is for display: no sending, refresh or backup decision reads it,
-so a lost write can only make the page out of date. The one action check
-that reads it, "a consumer reports Halted" for **Clear the halt**, is safe
-even when the record is out of date, because a consumer acts only on a
-clear signal that names its current halt.
+The record is for display: no refresh or backup decision reads it, and one
+sending decision does. The
+[server's own notice](../../host-tooling/spec.md#stewardship) of a failed
+update (`notify`, #3590) is not sent while mail dispatch last reported its
+sender halted or paused. Otherwise a lost write can only make the page out of
+date. The one action check that reads it, "a consumer reports Halted" for
+**Clear the halt**, is safe even when the record is out of date, because a
+consumer acts only on a clear signal that names its current halt.
 
 ### Runbook steps the page replaces
 

@@ -783,6 +783,13 @@ MAILBOX_CHECK_COLUMNS = frozenset({"state", "claimed_at", "finished_at"})
 # What mail dispatch reads of the service status records to see a halted
 # consumer (ADM-13 PR 4a): no version, process start, target or log level.
 MAIL_HALT_STATUS_COLUMNS = frozenset({"service", "sender_state", "reported_at"})
+# The server's own notices of a failed update (0261, #3590). The one-off that
+# sends one (update_notice) runs on mail dispatch's login and also reads since
+# when, and until when, a mail consumer reported its sender state; the
+# worker's check on updates reads when a run was told, and nothing else.
+UPDATE_NOTICE_TABLE = "stewardship_update_notice"
+UPDATE_NOTICE_STATUS_COLUMNS = frozenset({"started_at", "sender_until"})
+UPDATE_NOTICE_READ_COLUMNS = frozenset({"created_at", "state", "state_at"})
 CLOSURE_TABLES = {
     **dict.fromkeys((ARCHIVE_TABLE, *CHILD_TABLES), _ARCHIVES),
     "stewardship_proposal_resolution": (
@@ -829,6 +836,9 @@ CLOSURE_TABLES = {
     # Clear the halt's halt records, clear signals and mailbox checks (0115,
     # #530), which mail dispatch and web write and read.
     **dict.fromkeys(MAIL_HALT_TABLES, ("stewardship_jobs", "0033_mail_halt_clear")),
+    # The server's own notices of a failed update (0261, #3590), which mail
+    # dispatch's login records and the worker reads.
+    UPDATE_NOTICE_TABLE: ("stewardship_jobs", "0053_update_notice"),
     # Publication plans and outcomes (0087, #528), which the worker writes
     # and web reads and confirms.
     **dict.fromkeys(
@@ -1365,7 +1375,15 @@ def runtime_grants(role, *, target=None):
         # The main process claims a check also while a mail-dispatch status
         # record says Halted (a halt the other process holds with no
         # marker): it reads only which service, its sender state and when.
-        columns["stewardship_service_status"]["SELECT"].update(MAIL_HALT_STATUS_COLUMNS)
+        columns["stewardship_service_status"]["SELECT"].update(
+            MAIL_HALT_STATUS_COLUMNS | UPDATE_NOTICE_STATUS_COLUMNS
+        )
+        # The server's own notice of a failed update (#3590): its one-off
+        # records it and how it ended. The guard (0261) sets the times and
+        # admits no other move; no right to queue, plan or address any other
+        # message comes with it.
+        tables[UPDATE_NOTICE_TABLE] = {"SELECT", "INSERT"}
+        columns[UPDATE_NOTICE_TABLE] = {"UPDATE": {"state"}}
         return tables, columns
     if role in {ServiceRole.WORKER, ServiceRole.SCHEDULER}:
         from .jobs.grants import task_runtime_grants
@@ -1425,6 +1443,9 @@ def runtime_grants(role, *, target=None):
             # way; the definer selection gives their state.
             tables["stewardship_pledge_open_check"] = {"SELECT", "INSERT"}
             add_service_status_housekeeping_grants(tables, columns)
+            # Which failed updates the server told Administrators about
+            # itself (#3590), so that update_health tells none again.
+            columns[UPDATE_NOTICE_TABLE] = {"SELECT": set(UPDATE_NOTICE_READ_COLUMNS)}
         else:
             add_service_status_writer_grants(tables, columns)
         return tables, columns

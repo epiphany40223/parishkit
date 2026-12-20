@@ -951,6 +951,9 @@ FAILURES = frozenset(
         # The collector's check that ends a failed submit's incident (#3317;
         # jobs.submit_health).
         "submit_health_check",
+        # The collector's check on the server's updater (#3553;
+        # jobs.update_health).
+        "update_health_check",
     }
 )
 # Closed provider results a ``reason`` may hold; mirrored in

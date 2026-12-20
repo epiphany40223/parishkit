@@ -642,7 +642,7 @@ def accepted(version, floors):
     )
 
 
-def _stopped(look, needed):
+def stopped(look, needed):
     """Why ``needed``'s service is not known to run, or None if it runs."""
     systemctl, unit = needed.service
     what = f"asking whether {unit} runs"
@@ -686,12 +686,12 @@ def installed(store, look, needed):
         )
     if not needed.version:
         return Finding(name, PASS, str(needed.path))
-    stopped = _stopped(look, needed) if needed.service else None
-    if stopped:
+    why = stopped(look, needed) if needed.service else None
+    if why:
         return Finding(
             name,
             REFUSE,
-            f"{stopped}. {needed.why} Start it (sudo systemctl start "
+            f"{why}. {needed.why} Start it (sudo systemctl start "
             f"{needed.service[1]}), which also starts what ran in it before, "
             "then run the check again.",
         )

@@ -15,6 +15,8 @@ from uuid import UUID
 
 from parishkit.stewardship.campaigns.domain import SystemMode
 
+from .update_facts import OUTCOMES, REFUSED_DOWN, UpdateFacts
+
 
 class IncidentKind(StrEnum):
     """Reviewed conditions; later-phase producers do not activate by naming one."""
@@ -54,6 +56,9 @@ class IncidentKind(StrEnum):
     WEB_UNHEALTHY = "web_unhealthy"
     # A Family's submit ended in an internal error (#3317; jobs.submit_health).
     FAMILY_SUBMIT_FAILED = "family_submit_failed"
+    # What the server's updater reports (#3553; jobs.update_health).
+    UPDATE_FAILED = "update_failed"
+    UPDATE_CHECKS_STOPPED = "update_checks_stopped"
 
 
 class IncidentLevel(StrEnum):
@@ -153,6 +158,12 @@ TITLES = MappingProxyType(
         IncidentKind.FAMILY_SUBMIT_FAILED: gettext_noop(
             "A response from a Family was not saved in full"
         ),
+        IncidentKind.UPDATE_FAILED: gettext_noop(
+            "The server could not update Stewardship"
+        ),
+        IncidentKind.UPDATE_CHECKS_STOPPED: gettext_noop(
+            "The server may have stopped looking for updates"
+        ),
     }
 )
 
@@ -171,6 +182,10 @@ _AUTOMATION_INSTRUCTION = (
 _AUTOMATION_RESOLVED = gettext_noop(
     "No further automation events of this kind in the last hour. Review the "
     "automation notices on the Admin dashboard if you have not already."
+)
+_UPDATE_RESOLVED = gettext_noop(
+    "The server no longer reports this problem. The last line of Home shows "
+    "the installed version and what is known about updates."
 )
 
 
@@ -212,6 +227,21 @@ INSTRUCTIONS = MappingProxyType(
             "their requests, then report the problem to the server operator "
             "with the Family DUID and the time."
         ),
+        # No apostrophe in these either. They quote nothing the updater
+        # reports: Home shows that, read from the same file.
+        IncidentKind.UPDATE_FAILED: (
+            "The server tried to update Stewardship and could not. The site "
+            "normally keeps working with the version it has; if it does not "
+            "open, call your IT person at once. Otherwise open Home, which says "
+            "what happened and what to do."
+        ),
+        IncidentKind.UPDATE_CHECKS_STOPPED: (
+            "No check for updates has worked for three days or more, or the "
+            "report of the updater on the server cannot be used. The site "
+            "itself keeps working, but newer versions, security fixes among "
+            "them, may not be installed. Ask your IT person to look at the "
+            "updater on the server."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -235,8 +265,20 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "since, or an Administrator acknowledged the problem, or a day "
             "has passed. If a Family still has not submitted, contact them."
         ),
+        IncidentKind.UPDATE_FAILED: _UPDATE_RESOLVED,
+        IncidentKind.UPDATE_CHECKS_STOPPED: _UPDATE_RESOLVED,
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_RESOLVED),
     }
+)
+
+
+# What the server's own notice says when an update left the site down (#3590;
+# update_notice). Never sent by the portal, so it has no SQL twin.
+UPDATE_DOWN_TITLE = "Stewardship is not working after an update"
+UPDATE_DOWN_INSTRUCTION = (
+    "The server tried to update Stewardship, could not, and left the site not "
+    "working. Nobody can use it until somebody who can sign in to the server "
+    "has put it right. Call your IT person at once."
 )
 
 
@@ -291,6 +333,9 @@ class OperationalAlert:
     # times use (#967); stored times stay UTC.
     timezone: str
     date_format: str
+    # What the server's own notice of a failed update adds (#3590); None in
+    # every alert of the portal's.
+    update: UpdateFacts | None = None
 
     def __post_init__(self):
         """Reject untyped/free-text values and impossible counters or UTC times."""
@@ -315,6 +360,12 @@ class OperationalAlert:
             and self.level is not IncidentLevel.CRITICAL
         ):
             raise ValueError("Invalid operational alert state.")
+        if self.update is not None and not (
+            isinstance(self.update, UpdateFacts)
+            and self.kind is IncidentKind.UPDATE_FAILED
+            and self.phase is AlertPhase.OPENED
+        ):
+            raise ValueError("Only an update that failed has update facts.")
 
 
 @dataclass(frozen=True)
@@ -330,7 +381,8 @@ def render_alert(alert):
     """Render one fixed-content alert; mode is visible but never changes routing."""
     if not isinstance(alert, OperationalAlert):
         raise TypeError("Typed operational alert facts are required.")
-    title = TITLES[alert.kind]
+    down = alert.update is not None and alert.update.site_down
+    title = UPDATE_DOWN_TITLE if down else TITLES[alert.kind]
     status = "RESOLVED" if alert.phase is AlertPhase.RESOLVED else alert.level.value
     subject = f"[{alert.mode.value.upper()}] {status}: {title}"
     instruction = (
@@ -346,14 +398,12 @@ def render_alert(alert):
             "Review the operational log for details.",
         )
     )
+    if down:
+        instruction = UPDATE_DOWN_INSTRUCTION
     rows = (
-        ("Status", status),
-        ("Notification", alert.phase.value),
-        ("Deployment mode", alert.mode.value.title()),
-        ("First observed", alert_time(alert, alert.first_seen)),
-        ("Latest observation", alert_time(alert, alert.observed_at)),
-        ("Occurrences", f"{alert.occurrences:,}"),
-        ("Incident reference", str(alert.incident_id)),
+        _update_rows(alert, status)
+        if alert.update is not None
+        else _incident_rows(alert, status)
     )
     text = title + "\n\n" + instruction + "\n\n"
     text += "\n".join(f"{label}: {value}" for label, value in rows)
@@ -362,3 +412,35 @@ def render_alert(alert):
         f"<dt>{escape(label)}</dt><dd>{escape(value)}</dd>" for label, value in rows
     )
     return OperationalContent(subject, html + "</dl>", text)
+
+
+def _incident_rows(alert, status):
+    """The facts of an alert of the portal's, as its SQL twin has them."""
+    return (
+        ("Status", status),
+        ("Notification", alert.phase.value),
+        ("Deployment mode", alert.mode.value.title()),
+        ("First observed", alert_time(alert, alert.first_seen)),
+        ("Latest observation", alert_time(alert, alert.observed_at)),
+        ("Occurrences", f"{alert.occurrences:,}"),
+        ("Incident reference", str(alert.incident_id)),
+    )
+
+
+def _update_rows(alert, status):
+    """The facts of the server's own notice; what is not known is left out."""
+    update = alert.update
+    earlier = update.site_down and update.outcome == "refused"
+    rows = (
+        ("Status", status),
+        ("Deployment mode", alert.mode.value.title()),
+        # The server sees only that it runs, not that it works.
+        ("Site", "Not working" if update.site_down else "Running"),
+        ("What happened", REFUSED_DOWN if earlier else OUTCOMES[update.outcome]),
+        ("Cause", update.cause),
+        ("Version before", update.running),
+        ("Version to install", update.target),
+        ("Time", alert_time(alert, alert.observed_at)),
+        ("Update run", update.run),
+    )
+    return tuple(row for row in rows if row[1] is not None)
