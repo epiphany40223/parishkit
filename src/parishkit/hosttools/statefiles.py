@@ -41,9 +41,14 @@ HANDOFF_FORM = 1
 STAGES = ("barrier", "backup", "change")
 MIGRATIONS = ("none", "partial", "finished")
 # The status fields a run carries over from the last status file when it
-# does not make its own: the last update, and the last refusal notified
-# (sent once while its cause repeats).
-CARRIED = ("last_update", "notified")
+# does not make its own: the last update, the last refusal notified (sent
+# once while its cause repeats), and the timer's three (#3574): the last
+# successful check, when the first status file of this format was
+# written, and the turn last used (``engine.Update.timed_status``).
+CARRIED = (
+    *("last_update", "notified", "last_successful_check"),
+    *("first_written", "turn_used"),
+)
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The status file: the product's account's group may read it (Proposed,
 # HT-R-031); with no group given, anyone may. Nothing secret is in it.
@@ -101,6 +106,8 @@ def _changing_problem(fields):
     for name in ("writers_stopped", "background", "failed"):
         if not isinstance(fields.get(name), bool):
             return f"{name} is not true or false"
+    if "turn" in fields and (problem := _text(fields, "turn")):
+        return problem
     return None
 
 
@@ -145,30 +152,38 @@ def write_state(store, files, fields):
     _write(store, files.state, fields, _state_problem)
 
 
-def succeeded(state, release, image_field):
+def succeeded(state, release, image_field, turn=None):
     """``state.json`` once ``release`` (a ``hooks.Release``) runs: its
     tag, version, the product's own image (``image_field``) and its
     paired images, from its verified record, every other field kept; a
-    failed mark for that release cleared (HT-R-032). Returns the fields
-    and whether a mark was cleared."""
+    failed mark for that release cleared (HT-R-032); and the timer's
+    ``turn`` the change was in, if any, as ``turn_used`` (#3574), so a
+    run that installed and then lost its status file's write still used
+    it. Returns the fields and whether a mark was cleared."""
     fields = {**state, "release": release.tag, "version": release.version}
     fields |= {image_field: release.image, **release.paired}
+    if turn is not None:
+        fields["turn_used"] = turn
     cleared = fields.get("failed", {}).get("release") == release.tag
     if cleared:
         del fields["failed"]
     return fields, cleared
 
 
-def changing_record(run_id, running, target, time):
+def changing_record(run_id, running, target, time, turn=None):
     """A new ``changing`` record (HT-R-046) of a change from ``running``
     to ``target`` (each a ``hooks.Release``), written before
-    ``barrier_on``: nothing stopped, no migration, not failed."""
+    ``barrier_on``: nothing stopped, no migration, not failed; with the
+    timer's ``turn`` the change is in, if it is the timer's (#3574),
+    which ``succeeded`` carries into ``state.json``."""
     record = {"run": run_id, "time": time}
     for side, release in (("from", running), ("to", target)):
         record[f"{side}_release"] = release.tag
         record[f"{side}_version"] = release.version
         record[f"{side}_image"] = release.image
     record |= {"stage": "barrier", "migrations": "none", "failed": False}
+    if turn is not None:
+        record["turn"] = turn
     return record | {"writers_stopped": False, "background": False}
 
 

@@ -63,6 +63,9 @@ def test_a_hand_off_record_of_another_form_is_refused(changes, why):
         ({"failed": "no"}, "failed is not true or false"),
         ({"to_release": None}, "to_release is missing"),
         ({"from_image": ""}, "from_image is missing"),
+        # A timer run's turn (#3574), when there is one, names a turn.
+        ({"turn": ""}, "turn is missing or not text"),
+        ({"turn": None}, "turn is missing or not text"),
     ],
 )
 def test_a_changing_record_of_another_form_is_never_written(changes, why):

@@ -197,9 +197,12 @@ class Machine:
         self.releases = FakeReleases()
         self.runs = 0
 
-    def update(self, target=TARGET, handoff=None, run_id=None, now=False, **module):
+    def update(
+        self, target=TARGET, handoff=None, run_id=None, now=False, timing=None, **module
+    ):
         """Run the engine once, to ``target`` (a ``hooks.Release``, or an
-        ``engine.Wanted`` tag it resolves); return the run and its exit
+        ``engine.Wanted`` tag it resolves), with the update policy
+        ``timing`` (``timer.Timing``) if given; return the run and its exit
         status."""
         self.runs += 1
         supervisor = Supervisor(self.fake, None, held=())
@@ -212,6 +215,7 @@ class Machine:
             run_id or f"run-{self.runs}",
             UPDATER,
             now=now,
+            timing=timing,
             terminal=io.StringIO(),
             errors=io.StringIO(),
         )

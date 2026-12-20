@@ -42,16 +42,19 @@ are reached on every other way out.
 
 The target is resolved inside the run, once it holds the locks and has
 read the records (``resolve``): a run put off at the server-wide lock
-fetches nothing.
+fetches nothing. A run given a ``timer.Timing`` (the timer's, or
+``--now``) reads the update policy and keeps its copy once it holds the
+locks, decides before it fetches anything, and looks again after the
+first ``busy``, just before the ``changing`` record and ``barrier_on``;
+``timer``'s docstring says where.
 
 Left to later slices of #3216: resolving and verifying the target (the
 engine is given a ``releases`` object that makes itself ready, names the
 target, names the running release from its digest, fetches the target's
-images and compares schema fingerprints), the policy and window, the
-extra locks, the link and HTTPS checks (HT-R-041, HT-R-027), the next
-run's handling of a ``changing`` or ``handoff`` record (here each is a
-refusal that changes nothing), the hand-off's sending side and cosign,
-and notices retried.
+images and compares schema fingerprints), the extra locks, the link
+and HTTPS checks (HT-R-041, HT-R-027), the next run's handling of a
+``changing`` or ``handoff`` record (here each is a refusal that changes
+nothing), the hand-off's sending side and cosign, and notices retried.
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
@@ -87,6 +90,7 @@ from .hooks import (
 from .layout import SERVER_LOCK
 from .output import Events, reason, shown, timestamp
 from .supervise import Interrupted, Unfinished
+from .timer import NotYet
 
 # Exit statuses (Proposed, "A run"): 75 is EX_TEMPFAIL, which the timer's
 # unit counts as success (SuccessExitStatus=75), so a deferral is retried
@@ -120,7 +124,8 @@ def _why(error):
 class Ending(Exception):
     """What ends a run: its outcome, its plain message, the step, and for
     a refusal the spec has notified (HT-R-020's disk, HT-R-033's
-    backstop, HT-R-042's schema, HT-R-046's held record) its ``cause``."""
+    backstop, HT-R-042's schema, HT-R-046's held record, and *Proposed,
+    #3574*, ``preflight``'s) its ``cause``."""
 
     def __init__(self, outcome, message, step=None, cause=None):
         super().__init__(message)
@@ -164,8 +169,10 @@ class Update(flow.Run):
     not make). ``updater`` is this updater's
     identity (its release and sha256); ``now`` says the run is a hand-run
     ``--now``, which waits briefly for the server-wide lock instead of
-    deferring; ``options`` are ``flow.Run``'s ``terminal`` and
-    ``errors``."""
+    deferring; ``timing`` is the update policy in the run
+    (``timer.Timing``: the timer's decisions, or what ``--now`` skips),
+    or None for a run that reads no policy; ``options`` are
+    ``flow.Run``'s ``terminal`` and ``errors``."""
 
     def __init__(
         self,
@@ -177,11 +184,16 @@ class Update(flow.Run):
         run_id,
         updater,
         now=False,
+        timing=None,
         **options,
     ):
         super().__init__(module.layout, host, supervisor, launcher, **options)
         self.module, self.files, self.releases = module, module.files, releases
         self.run_id, self.updater, self.now = run_id, updater, now
+        # ``resolved``: whether the resolution succeeded (the release list
+        # fetched and verified, whatever it found), the status file's last
+        # successful check (HT-R-031, *Proposed, #3574*).
+        self.timing, self.resolved = timing, False
         # ``changing`` is the record's fields once written; ``saved`` is
         # backup's output and ``made`` change's report.
         self.target = self.running = self.state = self.changing = None
@@ -282,12 +294,16 @@ class Update(flow.Run):
                 raise Ending(REFUSED, "Defect of this release: " + "; ".join(found))
             self.take_locks(given)
             self.rotate()
+            if self.timing is not None:
+                self.timing.kept(self)
             self.records(given)
             if self.target is None:
                 self.resolve()
             if self.running.tag == self.target.tag:
                 said = f"{shown(self.target.tag)} already runs; nothing to do."
                 raise Ending(NOTHING, said)
+            if self.timing is not None and (why := self.timing.installs(self.target)):
+                raise Ending(DEFERRED, f"{why}.", "policy")
             self.decide()
             self.room()
             self.pull()
@@ -396,6 +412,11 @@ class Update(flow.Run):
                 "a person.",
                 cause="held",
             )
+        # The timer's decision (*Proposed, #3574*): after the records that
+        # hold or refuse every run, so Home still learns of those, and
+        # before anything is fetched or asked of the product.
+        if self.timing is not None and (why := self.timing.timed(self)):
+            raise Ending(NOTHING, f"Nothing to do now: {why}.", "policy")
         # Only now: a run refused above has fetched nothing.
         self.stage, self.begun = "records", True
         self.checked("The updater's own tools", self.releases.begin, self)
@@ -431,6 +452,10 @@ class Update(flow.Run):
             target = self.releases.resolve(self.wanted, self.running)
         except Interrupted:
             raise
+        except NotYet as young:
+            # The list was fetched and verified: a check that succeeded.
+            self.resolved, self.wanted = True, young.tag
+            raise Ending(DEFERRED, f"{young}.", "resolve") from None
         except Exception as error:
             why = f"The target cannot be named: {_why(error)}."
             raise Ending(REFUSED, why, "resolve") from None
@@ -440,6 +465,7 @@ class Update(flow.Run):
             why += f"{SHORT:g} s ({elapsed:g} s)"
             self.event(why, "limit", step="resolve", limit=SHORT, elapsed=elapsed)
             raise Ending(REFUSED, f"{why}.", "resolve")
+        self.resolved = True
         self.target, self.wanted = target, target.tag
         self.out.fields["to"] = target.tag
         self.event(f"The target is {shown(target.tag)}.", "check", step="resolve")
@@ -481,9 +507,13 @@ class Update(flow.Run):
     def decide(self):
         """Stage 2's ``preflight``, given the target: any reason refuses.
         It runs under the locks, since its calls are held; an updater that
-        hands over leaves it to the new one (HT-R-048)."""
+        hands over leaves it to the new one (HT-R-048). Its refusal is
+        notified once while it repeats (*Proposed, #3574*): it is the
+        product's condition for a person to put right, which the timer
+        would otherwise meet at every firing in the window unseen."""
         reasons = self.hook("preflight", self.target, default=[])
-        self.answered("preflight", reasons, REFUSED, "It cannot be installed now")
+        said = "It cannot be installed now"
+        self.answered("preflight", reasons, REFUSED, said, cause="preflight")
 
     def room(self):
         """Prune to the steady state, then check the disk, before anything
@@ -532,13 +562,14 @@ class Update(flow.Run):
         self.event(f"{what}: {said}.", "check", step=self.stage)
         return result
 
-    def answered(self, name, reasons, outcome, said):
-        """End the run with ``outcome`` unless a hook's answer is an empty
-        list of reasons; no answer counts as a reason."""
+    def answered(self, name, reasons, outcome, said, cause=None):
+        """End the run with ``outcome`` (and ``cause``, ``Ending``'s)
+        unless a hook's answer is an empty list of reasons; no answer
+        counts as a reason."""
         answered = isinstance(reasons, list | tuple)
         if not answered or reasons:
             why = "; ".join(shown(str(r)) for r in reasons) if answered else "no answer"
-            raise Ending(outcome, f"{said} ({why}).", name)
+            raise Ending(outcome, f"{said} ({why}).", name, cause)
 
     def disk(self, needs):
         """Refuse unless each filesystem has room for what ``disk_needs``
@@ -573,11 +604,22 @@ class Update(flow.Run):
     def gate(self):
         """Stages 4 and 5: ``busy``, the record, ``barrier_on``, ``busy``
         again, ``quiesce`` (the writers recorded stopped once it returns)
-        and ``backup``."""
+        and ``backup``. Between the first ``busy`` and the record, the
+        timer's last look at its policy (``timer.Timing.last_look``): after
+        ``busy``, which may take minutes, so ``barrier_on`` never starts
+        once the window has closed or a hold was set meanwhile."""
         self.answered("busy", self.hook("busy"), DEFERRED, "The site is busy")
+        if self.timing is not None:
+            self.stage = "policy"
+            if why := self.timing.last_look(self):
+                raise Ending(DEFERRED, f"Not now: {why}.", "policy")
         self.stage = "record"
         record = statefiles.changing_record(
-            self.run_id, self.running, self.target, timestamp(self.host.now())
+            self.run_id,
+            self.running,
+            self.target,
+            timestamp(self.host.now()),
+            self.turn(),
         )
         # From here a record may be on disk, even if the write fails.
         self.recorded = True
@@ -614,7 +656,7 @@ class Update(flow.Run):
         cannot be removed is logged, the run done."""
         self.stage, self.serving = "finish", self.target.tag
         state, cleared = statefiles.succeeded(
-            self.state, self.target, self.module.image_field
+            self.state, self.target, self.module.image_field, self.changing.get("turn")
         )
         try:
             statefiles.write_state(self.store, self.files, state)
@@ -928,9 +970,48 @@ class Update(flow.Run):
             status["last_update"] = update | {"message": scrub(ending.message)}
         elif "last_update" in last:
             status["last_update"] = last["last_update"]
+        self.timed_status(status, ending, last, now)
         if notified is not None:
             status["notified"] = notified
         return status
+
+    def turn(self):
+        """The identity of the timer's turn this run is in, or None (no
+        ``Timing``, ``--now``, or a run that decided nothing)."""
+        return None if self.timing is None else self.timing.turn()
+
+    def timed_status(self, status, ending, last, now):
+        """The status file's fields for the timer (*Proposed, #3574*),
+        each carried over from ``last`` when this run makes none.
+
+        ``last_successful_check`` is the time and the timer's turn of a
+        run whose resolution succeeded, always written: null until one
+        has (``last_check`` moves every run, so the alert for no
+        successful check reads this, #3553). ``first_written`` is when
+        the first status file of this ``format`` that the run carries
+        from was written, from which that alert counts while the check
+        is null, so a server that never checks is noticed too.
+        ``turn_used`` is the turn of a timer's run that wrote the
+        ``changing`` record and was not merely deferred, which allows no
+        second change in it (``policy.decide``'s ``used``). ``policy``
+        says which policy the run used and what is wrong with the file
+        when it is not that (P-9's "What is said"), for a run that read
+        it."""
+        turn = self.turn()
+        status["first_written"] = last.get("first_written", now)
+        if self.resolved:
+            status["last_successful_check"] = {"time": now, "turn": turn}
+        else:
+            status["last_successful_check"] = last.get("last_successful_check")
+        started = self.changing is not None and ending.outcome != DEFERRED
+        if turn is not None and started:
+            status["turn_used"] = turn
+        elif "turn_used" in last:
+            status["turn_used"] = last["turn_used"]
+        loaded = None if self.timing is None else self.timing.loaded
+        if loaded is not None:
+            said = None if loaded.said is None else self.out.scrub(loaded.said)
+            status["policy"] = {"source": loaded.source, "said": said}
 
     def send(self, ending):
         """Call ``notify`` with the run's ``hooks.Notice``; its failure is

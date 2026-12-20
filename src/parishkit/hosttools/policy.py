@@ -315,15 +315,17 @@ def turn(loaded, now):
     return Turn(identity, opens, min(opens + HOUR, closes))
 
 
-def decide(loaded, now, *, synchronized, install_id=None, checked=None, used=None):
+def decide(loaded, now, *, synchronized, install_id=None, checked=None, used=()):
     """What a timer run at ``now`` may do (``Decision``).
 
     ``synchronized`` is whether systemd calls the server's clock
     synchronized (``platforms.clock`` asks it): by a clock that may be
     wrong, by a minute or by years, nothing is decided. ``checked`` is
-    the identity of the turn in which a check last succeeded, and
-    ``used`` that of the turn in which a change last started and was not
-    merely deferred; each is None if there was none.
+    the identity of the turn in which a check last succeeded, or None if
+    there was none. ``used`` holds the identities of the turns in which
+    a change last started and was not merely deferred, as each record of
+    it says (the status file's and ``state.json``'s, #3574), None for a
+    record that names none: the turn is used if any of them is its own.
     """
     policy = loaded.policy
     if policy is None:
@@ -343,7 +345,7 @@ def decide(loaded, now, *, synchronized, install_id=None, checked=None, used=Non
         return Decision(False, False, why, current, begins)
     after = turn(loaded, current.closes.timestamp()).begins(install_id)
     if loaded.barred is None:
-        if used != current.identity:
+        if current.identity not in used:
             return Decision(True, True, None, current)
         why = "an update already ran in this turn"
     elif checked != current.identity:

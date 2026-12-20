@@ -9,8 +9,10 @@ and the holder mode are all its, as every product's are. What it does:
   the shared engine (``engine.Update``) with Stewardship's hooks
   (``before``, then ``change``) and its releases (``published``). With
   ``--to`` it is to that release, else to the newest that fits. Only a
-  server with the updater's ``state.json`` gets one. Without ``--now``
-  it installs nothing yet: there is no update policy to say when.
+  server with the updater's ``state.json`` gets one. It skips the update
+  policy, and logs what it skips.
+- ``--timer`` (#3574) is the same run when the update policy says
+  (``timer.Timing``, its file ``POLICY``); the timer's unit starts it.
 - ``--check`` finds the release the updater would install, verifies it,
   and says what it would do, changing nothing but the updater's pinned
   cosign and its log ("What an update would install").
@@ -66,8 +68,10 @@ from parishkit.hosttools import (
     hooks,
     output,
     platforms,
+    policy,
     releases,
     resolve,
+    timer,
     updater,
 )
 
@@ -94,6 +98,20 @@ CHECK_HOST_HELP = (
     "what to do about each thing it lacks; it changes nothing, and cannot "
     "check the hosts Docker Hub sends image downloads from, which change"
 )
+# Stewardship's update policy file (P-9), with its campaign hold (P-17).
+# *Proposed (#3574):* root's alone until the portal's settings write it
+# (#3216's slice 18), which adds the account that runs the portal; this
+# narrows P-9's Decided owners (root or the product's account) until then.
+POLICY = policy.place(release.PRODUCT.name, (0,), campaigns=True)
+# The timer's two units, which this zipapp carries (#3574) and the
+# self-update's end of a run will install (#3551). *Proposed:* systemd
+# waits a quarter hour past the host half's own hour between its TERM and
+# its KILL (HT-R-047), so its clean-up and the run's records finish; and
+# the service is ordered after Docker's units, so a shutdown stops the
+# run, and its host half's clean-up, before Docker stops its containers.
+STOP_TIMEOUT = docker.HOST_HALF_GRACE + 15 * 60
+DOCKER_UNITS = ("docker.service", "containerd.service")
+UNITS = timer.units(release.PRODUCT.name, STOP_TIMEOUT, DOCKER_UNITS)
 # What the check does not do yet, said with what it would install.
 NOT_YET = (
     "This check does not yet apply the update policy's deferral or the "
@@ -165,6 +183,7 @@ def parts(version):
         },
         pinned=release.PINNED,
         pin=release.pin,
+        policy=POLICY,
     )
 
 

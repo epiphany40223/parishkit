@@ -234,6 +234,10 @@ SHARED_TABLE = {
             "zoneinfo.ZoneInfoNotFoundError"
         )
     ),
+    # The update policy in an update run (#3574): pure logic over the run
+    # it is given, which runs its two questions of systemd; it reads a
+    # release's publication time.
+    "timer": set(words("import:datetime datetime.datetime")),
     # The release an update would install, found and verified (#3526):
     # pure logic over the run it is given; it removes a download it made
     # in its working directory whatever happened.

@@ -6,7 +6,8 @@ a value of the form ``FIELDS`` gives it. ``argv`` fills one in, and
 ``holds`` (``hooks.Module.holds``) reads the same table, so what the
 hooks run and what the updater's lock holder accepts cannot differ: no
 other Docker command, option or script gets through. ``check`` is the
-updater's check of every call.
+updater's check of every call in an update run, which also allows the
+update policy's two questions of systemd (``timer.CALLS``), each whole.
 
 The steps are those of the scripted upgrade's host half
 (``tools/stewardship-upgrade-host.sh``). A call has no input and its
@@ -17,7 +18,7 @@ rendered query is written to (``WRITE``).
 
 import re
 
-from parishkit.hosttools import supervise
+from parishkit.hosttools import supervise, timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import shown
@@ -276,7 +277,13 @@ def check(call):
     """``programs.check``, and the hooks' exact calls too: never one
     through a held descriptor, and none with a variable but the host half,
     which must have its own two and no output to fill. No other call may
-    be silent (HT-R-047, *Proposed, #3549*), so no other output is lost."""
+    be silent (HT-R-047, *Proposed, #3549*), so no other output is lost.
+    The update policy's two questions of systemd (``timer.CALLS``, #3574)
+    pass as they are, with nothing else given."""
+    plain = not (call.env or call.locks or call.silent)
+    plain = plain and call.program_fd is None
+    if plain and call.argv in timer.CALLS:
+        return
     argv = program(call)
     held = call.program_fd is None and holds(argv)
     ours = held and _HOST_HALF_COPY in argv[:2]

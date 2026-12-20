@@ -677,22 +677,33 @@ NEXT = utc("2026-01-16T07:00")
         (
             {},
             JANUARY,
-            {"used": "2026-01-15"},
+            {"used": ("2026-01-15",)},
             (False, False),
             "an update already ran in this turn; the next turn begins at "
             "2026-01-16 02:00 EST (America/New_York)",
             NEXT,
         ),
-        ({}, JANUARY, {"used": "2026-01-14"}, (True, True), None, None),
+        # Either record of the turn used will do: the status file's may
+        # be an older turn's (or none) when its write failed (#3574).
+        (
+            {},
+            JANUARY,
+            {"used": ("2026-01-14", "2026-01-15")},
+            (False, False),
+            "an update already ran in this turn; the next turn begins at "
+            "2026-01-16 02:00 EST (America/New_York)",
+            NEXT,
+        ),
+        ({}, JANUARY, {"used": ("2026-01-14", None)}, (True, True), None, None),
         # One a clock years ahead left: compared for equality alone.
-        ({}, JANUARY, {"used": "2041-01-15"}, (True, True), None, None),
+        ({}, JANUARY, {"used": ("2041-01-15",)}, (True, True), None, None),
         # A check that found nothing does not end the turn.
         ({}, JANUARY, {"checked": "2026-01-15"}, (True, True), None, None),
         # The hourly cadence: the next hour is another turn.
         (
             {"cadence": "hourly"},
             JANUARY,
-            {"used": "2026-01-15T03:00-05:00"},
+            {"used": ("2026-01-15T03:00-05:00",)},
             (False, False),
             "an update already ran in this turn; the next turn begins at "
             "2026-01-15 04:00 EST (America/New_York)",
@@ -701,7 +712,7 @@ NEXT = utc("2026-01-16T07:00")
         (
             {"cadence": "hourly"},
             JANUARY,
-            {"used": "2026-01-15T02:00-05:00"},
+            {"used": ("2026-01-15T02:00-05:00",)},
             (True, True),
             None,
             None,
@@ -710,7 +721,7 @@ NEXT = utc("2026-01-16T07:00")
         (
             {"install": False},
             JANUARY,
-            {"used": "2026-01-15"},
+            {"used": ("2026-01-15",)},
             (True, False),
             "installing updates automatically is off",
             None,
@@ -797,7 +808,7 @@ def test_before_its_minute_a_server_waits_and_after_it_tries_again():
         decision = decide(found, f"2026-01-15T{moment}Z", install_id=name)
         assert (decision.check, decision.install) == (True, True)
         assert decision.turn == turn
-    used = decide(found, "2026-01-15T07:35Z", install_id=name, used=turn.identity)
+    used = decide(found, "2026-01-15T07:35Z", install_id=name, used=(turn.identity,))
     assert used.next == utc("2026-01-16T07:20")
 
 

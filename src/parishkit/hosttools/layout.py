@@ -6,7 +6,8 @@ The modules of this package, which every product's host tools share
 ``syscalls``, ``durable``, ``records``, ``statefiles``, ``locks``,
 ``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``entry``,
 ``updater``, ``selfupdate``, ``download``, ``cosign``, ``jsondata``,
-``releases``, ``resolve``, ``workdir``, ``platforms`` and ``policy``;
+``releases``, ``resolve``, ``workdir``, ``platforms``, ``policy`` and
+``timer``;
 #3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574), import none of
 a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
@@ -63,6 +64,10 @@ TIMEDATECTL = PurePosixPath("/usr/bin/timedatectl")
 # (HT-R-018), by which another product's tools are found on a host (P-14).
 STATE_ROOT = PurePosixPath("/var/lib")
 CONFIG_ROOT = PurePosixPath("/etc")
+# *Proposed (#3574):* where each product's update tool is installed
+# (``parishkit-PRODUCT-update``, as Sync's host command is), which its
+# timer's service runs.
+TOOLS_DIR = PurePosixPath("/usr/local/sbin")
 
 
 def product_dirs(product):

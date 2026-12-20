@@ -7,6 +7,7 @@ those and nothing else.
 
 import pytest
 
+from parishkit.hosttools import timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call
 from parishkit.stewardship import deployment
@@ -272,6 +273,31 @@ def test_no_call_but_the_host_half_may_be_silent():
     docker.check(Call("x", argv, 5, 1))
     with pytest.raises(programs.Unsafe, match="not as the updater makes"):
         docker.check(Call("x", argv, 5, 1, silent=True))
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {},
+        {"env": (("TZ", "UTC"),)},
+        {"silent": True},
+        {"program_fd": 9},
+        {"locks": (3,)},
+    ],
+)
+def test_the_policys_questions_of_systemd_pass_only_as_they_are(given):
+    # #3574: the update policy asks systemd two things, each whole, with
+    # nothing else given; any other form is refused like any call.
+    for argv in sorted(timer.CALLS):
+        call = Call("x", argv, 5, 1, **given)
+        if not given:
+            docker.check(call)
+            continue
+        # A lock holder's call names no holder here: refused all the same.
+        with pytest.raises((programs.Unsafe, ValueError)):
+            docker.check(call)
+    with pytest.raises(programs.Unsafe):
+        docker.check(Call("x", (*min(timer.CALLS), "--more"), 5, 1))
 
 
 def test_no_call_of_the_table_runs_through_a_held_descriptor():

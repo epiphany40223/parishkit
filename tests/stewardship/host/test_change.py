@@ -12,6 +12,7 @@ silent call no output in tier P
 (``tests/sync/host/process/test_locks.py``).
 """
 
+import datetime
 import json
 import math
 import re
@@ -22,6 +23,7 @@ import pytest
 from hosttools import fakecosign
 from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome
+from hosttools.test_timer import systemd
 
 from parishkit.hosttools import cosign, hooks, statefiles
 from parishkit.hosttools.supervise import Interrupted
@@ -50,8 +52,9 @@ def release_of(host, version, image, **fields):
 @pytest.fixture
 def host():
     """A server that runs 1.60.0 and is set up for updates, with 1.61.0
-    published."""
+    published, and systemd to answer the update policy's questions."""
     found = server()
+    systemd(found)
     found.plant_dir(paths.LIB_DIR.parent)
     found.plant(paths.COSIGN, fakecosign.BINARY, mode=0o755)
     found.plant_dir(paths.STATE_DIR, mode=0o700)
@@ -491,13 +494,47 @@ def test_an_image_nobody_signed_is_never_pulled(host):
     assert "pull" not in host.docker.done
 
 
-def test_without_now_nothing_is_installed_yet(host):
-    for arguments in ((), ("--to", TARGET.tag)):
-        status, out, _ = started(host, *arguments)
-        assert status == 1
-        assert "there are no automatic updates yet: give it --now" in out
+def test_a_timer_run_without_the_policy_is_refused():
+    # A run that is not a person's installs nothing without the update
+    # policy to say when (#3574): the resolution's own guard, behind the
+    # entry point's, which gives every timer's run the policy. It is
+    # refused first: the stand-in run has nothing else a resolution uses.
+    releases = published.Releases()
+    releases.run = type("Run", (), {"now": False, "timing": None})()
+    with pytest.raises(published.Refused, match="no update policy for a timer"):
+        releases.resolve(None, RUNNING)
+
+
+def test_the_timer_installs_in_its_turn_by_the_policy_file(host):
+    # #3574: the default window is 02:00 to 05:00 in the server's zone
+    # (systemd's, New York here); 1.61.0 was published on 2026-12-01.
+    night = datetime.datetime.fromisoformat("2027-01-15T01:00-05:00")
+    host.wall.now = night.timestamp()
+    status, _, _ = started(host, "--timer")
+    assert (status, ended(host)["outcome"]) == (0, "none")
+    assert "compose stop" not in host.docker.done and host.curl.calls == []
+    host.wall.now += 3 * 3600
+    status, _, _ = started(host, "--timer")
+    assert (status, ended(host)["outcome"]) == (0, "done")
+    found = read(host, paths.FILES.status)
+    turn = found["turn_used"]
+    assert found["last_successful_check"]["turn"] == turn == "2027-01-15"
+
+
+def test_the_timer_waits_for_a_release_to_be_old_enough(host):
+    # P-4: two days by default; 1.61.0 was published at noon UTC on
+    # 2026-12-01, so in the next night's window, past any server's turn's
+    # beginning (its first half), it is not yet old enough.
+    night = datetime.datetime.fromisoformat("2026-12-02T03:45-05:00")
+    host.wall.now = night.timestamp()
+    status, _, _ = started(host, "--timer")
+    end = ended(host)
+    assert (status, end["outcome"], end["step"]) == (75, "deferred", "resolve")
+    assert end["message"].startswith(
+        f"{TARGET.tag} cannot be installed yet: it is not yet 2 days old"
+    )
     assert "compose stop" not in host.docker.done
-    assert not any("api.github.com" in call[-1] for call in host.curl.calls)
+    assert read(host, paths.FILES.status)["waiting"]["release"] == TARGET.tag
 
 
 def three(host):

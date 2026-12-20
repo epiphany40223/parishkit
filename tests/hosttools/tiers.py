@@ -50,7 +50,7 @@ LOGIC = frozenset(
         "test_platforms.py test_policy.py test_records.py test_releases.py "
         "test_resolve.py "
         "test_runtime.py test_selfupdate.py test_statefiles.py "
-        "test_supervise.py test_updater.py test_workdir.py"
+        "test_supervise.py test_timer.py test_updater.py test_workdir.py"
     )
 )
 STRUCTURAL = frozenset(words("test_imports.py test_structure.py test_tiers.py"))

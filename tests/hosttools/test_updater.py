@@ -2,12 +2,13 @@
 
 ``updater.main`` owns the update tool's one argument grammar: ``-h`` or
 ``--help`` alone (the usage on standard output, status 0), a product's
-mode alone (``Parts.modes``, run over entry's machine), and an update
-run's ``--now`` and ``--to TAG`` (nothing at all: a timer run). Anything
-else is a usage mistake (status 64, ``EX_USAGE``), said on standard error
-with the usage, before anything is touched. An update run goes through
-the engine over the machine ``entry`` builds, under a fresh run ID, its
-target resolved inside the run. Its holder mode proves the deployment
+mode alone (``Parts.modes``, run over entry's machine), an update run's
+``--now`` and ``--to TAG``, and ``--timer`` alone, the timer's run.
+Anything else, nothing at all included, is a usage mistake (status 64,
+``EX_USAGE``), said on standard error with the usage, before anything
+is touched. An update run goes through the engine over the machine
+``entry`` builds, under a fresh run ID, its target resolved inside the
+run. Its holder mode proves the deployment
 lock at the holder's first descriptor and the server-wide lock at the
 next, both exclusive, before the module's own checks of the call. The
 real machine, the real locks and a killed engine are tier P's
@@ -23,7 +24,7 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from parishkit.hosttools import engine, locks, statefiles, updater
+from parishkit.hosttools import engine, locks, policy, statefiles, updater
 from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.supervise import Supervisor
 
@@ -40,15 +41,16 @@ from .neutral import EXAMPLE
 from .test_supervise import Fake
 
 
-def parts(machine, modes=None, **held):
+def parts(machine, modes=None, where=None, **held):
     """The fake product's update tool's parts, its module's held calls
-    as ``held`` gives them."""
+    as ``held`` gives them, and its update policy's file ``where``."""
     return updater.Parts(
         machine.product.module(**held),
         machine.releases,
         UPDATER,
         lambda call: None,
         modes or {},
+        policy=where,
     )
 
 
@@ -75,9 +77,9 @@ CHECK = {"--check": updater.Mode(lambda host, supervisor: 0, "say what it would 
 @pytest.mark.parametrize(
     ("arguments", "found"),
     [
-        ([], (None, False, None)),
+        (["--timer"], (None, False, None)),
         (["--now"], (None, True, None)),
-        (["--to", "example-v1.1.0"], (None, False, "example-v1.1.0")),
+        (["--now", "--to", "example-v1.1.0"], (None, True, "example-v1.1.0")),
         (["--to", "example-v1.1.0", "--now"], (None, True, "example-v1.1.0")),
         (["--check"], ("--check", False, None)),
     ],
@@ -101,6 +103,14 @@ def test_an_update_runs_arguments_are_its_options(arguments, found):
         ["--check", "--now"],
         ["--now", "--check"],
         ["--check", "--check"],
+        # #3574: nothing at all is no timer run; --timer is given alone,
+        # and only a run by hand is to a named release.
+        [],
+        ["--to", "example-v1.1.0"],
+        ["--timer", "--now"],
+        ["--now", "--timer"],
+        ["--timer", "--timer"],
+        ["--timer", "--to", "example-v1.1.0"],
     ],
 )
 def test_any_other_arguments_are_refused(arguments):
@@ -108,14 +118,18 @@ def test_any_other_arguments_are_refused(arguments):
         updater.options(arguments, CHECK)
 
 
-@pytest.mark.parametrize("option", ["--now", "--to", "--help", "-h", "hold", "check"])
+@pytest.mark.parametrize(
+    "option", ["--now", "--to", "--timer", "--help", "-h", "hold", "check"]
+)
 def test_a_mode_cannot_take_the_update_runs_own_options(machine, option):
     mode = updater.Mode(lambda host, supervisor: 0, "x")
     with pytest.raises(ValueError):
         parts(machine, {option: mode})
 
 
-@pytest.mark.parametrize("arguments", [["--later"], ["--to", "--now"], ["-h", "-h"]])
+@pytest.mark.parametrize(
+    "arguments", [["--later"], ["--to", "--now"], ["-h", "-h"], [], ["--timer"]]
+)
 def test_a_usage_mistake_is_said_with_the_usage_and_touches_nothing(
     machine, capsys, arguments
 ):
@@ -125,7 +139,7 @@ def test_a_usage_mistake_is_said_with_the_usage_and_touches_nothing(
     said = capsys.readouterr()
     assert said.out == ""
     assert said.err.startswith("parishkit-example-update: ")
-    assert "usage: parishkit-example-update [--now] [--to TAG]\n" in said.err
+    assert "usage: parishkit-example-update --now [--to TAG]\n" in said.err
     assert machine.built == ["start"]
     assert machine.host.read(EXAMPLE.log) is None
     assert machine.host.read(FILES.status) is None
@@ -137,11 +151,12 @@ def test_help_is_said_on_standard_output_and_touches_nothing(machine, capsys, op
     said = capsys.readouterr()
     assert said.err == ""
     assert said.out == (
-        "usage: parishkit-example-update [--now] [--to TAG]\n"
+        "usage: parishkit-example-update --now [--to TAG]\n"
         "       parishkit-example-update --check\n"
         "       parishkit-example-update -h | --help\n"
-        "With no option, a timer run: an update to the eligible release, put "
-        "off at once if another install or update is changing this server.\n"
+        "The timer runs parishkit-example-update --timer: an update when the "
+        "update policy says, put off at once if another install or update is "
+        "changing this server.\n"
         "  --now       a run by hand: wait briefly for another install or "
         "update, then refuse\n"
         "  --to TAG    update to the release TAG, not the eligible one\n"
@@ -194,7 +209,8 @@ def test_the_usages_options_line_up_under_the_longest(machine):
 def test_the_target_is_resolved_inside_the_run_and_its_refusal_logged(machine):
     # Reviews A5 and B4: a target that cannot be named is the run's own
     # refusal, under the locks, logged and in the status file.
-    status = updater.main(parts(machine), ["--to", "example-v9.9.9"], LAUNCHER)
+    arguments = ["--now", "--to", "example-v9.9.9"]
+    status = updater.main(parts(machine), arguments, LAUNCHER)
     assert status == 1
     lines = [json.loads(line) for line in machine.host.read(EXAMPLE.log).splitlines()]
     (end,) = [line for line in lines if line["event"] == "end"]
@@ -216,18 +232,19 @@ def test_an_update_run_goes_through_the_engine_under_a_fresh_run_id(machine):
 
 
 def test_an_update_to_the_running_release_does_nothing(machine):
-    assert updater.main(parts(machine), ["--to", RUNNING.tag], LAUNCHER) == 0
+    assert updater.main(parts(machine), ["--now", "--to", RUNNING.tag], LAUNCHER) == 0
     assert machine.product.names() == ["running_release"]
 
 
 def test_a_timer_run_put_off_at_the_server_lock_fetches_nothing(machine):
-    # Bare invocation is a timer run: put off at once (75) while another
-    # run holds the server-wide lock, having resolved nothing.
+    # The timer's run: put off at once (75) while another run holds the
+    # server-wide lock, having read no policy and resolved nothing.
     store = machine.host.durable()
     held = store.open_lock(SERVER_LOCK)
     store.lock(held, True)
     try:
-        assert updater.main(parts(machine), [], LAUNCHER) == 75
+        tool = parts(machine, where=policy.place("example"))
+        assert updater.main(tool, ["--timer"], LAUNCHER) == 75
     finally:
         store.release_lock(held)
     assert machine.releases.seen == []
@@ -318,7 +335,7 @@ def test_a_holder_with_a_shared_server_wide_lock_runs_nothing(machine):
 
 
 def test_the_status_file_names_the_run_the_entry_point_started(machine):
-    updater.main(parts(machine), [], LAUNCHER)
+    updater.main(parts(machine), ["--now"], LAUNCHER)
     status = statefiles.carried(machine.host.durable(), FILES)
     assert status["last_update"]["to"] == TARGET.tag
 
@@ -326,5 +343,30 @@ def test_the_status_file_names_the_run_the_entry_point_started(machine):
 def test_a_wanted_target_reaches_the_engine_unresolved(machine, monkeypatch):
     given = []
     monkeypatch.setattr(engine.Update, "perform", lambda run, *a: given.append(a))
-    updater.main(parts(machine), ["--to", TARGET.tag], LAUNCHER)
+    updater.main(parts(machine), ["--now", "--to", TARGET.tag], LAUNCHER)
     assert given == [(engine.Wanted(TARGET.tag), None)]
+
+
+@pytest.mark.parametrize(
+    ("arguments", "where", "timer"),
+    [
+        (["--timer"], policy.place("example"), True),
+        (["--now"], policy.place("example"), False),
+        (["--now"], None, None),
+    ],
+)
+def test_a_run_reads_the_policy_its_parts_name(
+    machine, monkeypatch, arguments, where, timer
+):
+    # #3574: the timer's run and --now each get the product's policy file,
+    # the one deciding and the other saying what it skips; a product with
+    # no policy gives none (and has no timer's run, above).
+    given = []
+    monkeypatch.setattr(engine.Update, "perform", lambda run, *a: given.append(run))
+    updater.main(parts(machine, where=where), arguments, LAUNCHER)
+    (run,) = given
+    if timer is None:
+        assert run.timing is None
+    else:
+        found = (run.timing.where, run.timing.timer, run.now)
+        assert found == (where, timer, not timer)
