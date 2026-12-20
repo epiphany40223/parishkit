@@ -910,6 +910,44 @@ def test_a_member_gone_from_the_household(response_service, edited):
     assert lines(reply) == ([gone("Second Example")] if edited else [])
 
 
+def test_a_member_listed_again_who_cannot_participate(response_service):
+    """A Member who cannot participate, whom the parish asked to join a Ministry,
+    is not on the page: ParishSoft stopped listing them before it was drawn and
+    lists them again since. The current form draws the box and the parish's join
+    together; the Submit is accepted with the box's answer, which joins none, and
+    the parish's request stays as it was (#3529, a random walk's refusal)."""
+    other, rosters = "100", {"100": (USHERS,)}
+    home = Home(response_service, members=[other])
+    home.refresh(rosters)
+
+    def cannot_participate(answers):
+        """Check the box for the other Member, as the page sends it."""
+        answers["ministries"]["members"][other] = {"join": [], "leave": [USHERS]}
+        service = answers.setdefault("service", {"members": {}, "proposed_members": {}})
+        service["members"][other] = {"cannot_serve": True}
+
+    home.submit(cannot_participate)
+    asked = home.add_request(PANTRY, member=other)
+    home.refresh(rosters, missing=[other])
+    device = Device.open(home.harness)
+    assert other not in device.answers["members"]
+    home.refresh(rosters)
+    now = Device.open(home.harness).form
+    assert now["service"]["members"][other]["cannot_serve"] is True
+    assert now["ministries"]["members"][other]["join"] == [PANTRY]
+    before = home.states(other), home.stages()
+    row, reply = device.submit()
+    assert row.answers["ministries"]["members"][other] == {
+        "join": [],
+        "leave": [USHERS],
+    }
+    assert row.answers["service"]["members"][other]["cannot_serve"] is True
+    assert (home.states(other), home.stages()) == before
+    asked.refresh_from_db()
+    assert asked.superseded_by_id is None
+    assert lines(reply) == []
+
+
 @pytest.mark.parametrize("edited", [False, True])
 def test_a_member_reported_moved_on_the_other_device(response_service, edited):
     """The report stands; the page's changes for them are named."""
