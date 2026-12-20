@@ -332,3 +332,18 @@ def test_the_updaters_events_are_json_lines_scrubbed_with_their_fields():
     assert list(second) == [*output.EVENT_KEYS, "limit", "message"]
     assert (second["event"], second["message"]) == ("message", "only logged")
     assert third["to"] == "example-v2"
+
+
+def test_a_crit_event_is_marked_for_the_journal_alone():
+    # HT-R-026: systemd reads the mark at a line's start and takes it off;
+    # a person's terminal would show it.
+    for journal, start in ((True, "<2>"), (False, "")):
+        lines, terminal = [], io.StringIO()
+        out = output.Events(
+            lambda: NOON, lines.append, {}, terminal, None, LOG_NAME, journal
+        )
+        out.say("nobody knows", "notify", priority=output.CRIT)
+        out.say("plain")
+        assert terminal.getvalue() == f"{start}nobody knows\nplain\n"
+        first = json.loads(lines[0])
+        assert (first["priority"], first["message"]) == ("crit", "nobody knows")

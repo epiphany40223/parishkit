@@ -46,9 +46,6 @@ CENSUS_EDIT = "Change details below. Ministry participation is next."
 CENSUS_EDIT_ALONE = "Change what is different below, then choose Next."
 FIX = "A detail above needs a fix. Choose Change details to fix it."
 UPDATED = "Updated from parish records"
-# "Cannot participate" as the card lists it, in the checkbox's words, with
-# no mark: parish records hold no such flag.
-LIMITATION = ("Limitations", "Cannot participate in any ministries")
 STOP = "Stop"
 # Where each of a card's headings, facts, answers and status lines sits,
 # in page coordinates.
@@ -326,58 +323,10 @@ def test_closed_only_ministries(page, component_origin, axe_source):
     assert errors == []
 
 
-@every_size
-def test_cannot_participate_keeps_the_answer(
-    page, component_origin, axe_source, width, scheme
-):
-    """The "cannot participate" box redraws the page; the answers survive.
-
-    The box stays where it was on screen and keeps focus, Change details
-    stays chosen with the choices open, the census card's answer stays,
-    and the card lists the limitation and the stops it made.
-    """
-    sent = []
-    errors = open_form(
-        page,
-        component_origin,
-        service_form(),
-        recorder(sent),
-        width=width,
-        scheme=scheme,
-    )
-    option(page, "ok", key="3").check()
-    option(page, "edit").check()
-    lock = page.get_by_label(SERVE)
-    lock.scroll_into_view_if_needed()
-    top = lock.evaluate(SCREEN_TOP)
-    lock.check()
-    expect(lock).to_be_checked()
-    expect(lock).to_be_focused()
-    assert lock.evaluate(SCREEN_TOP) == pytest.approx(top, abs=1.5)
-    expect(option(page, "edit")).to_be_checked()
-    expect(choices(page)).to_be_visible()
-    expect(option(page, "ok", key="3")).to_be_checked()
-    says(page, EDIT)
-    says(page, CENSUS_OK, key="3")
-    assert facts(page) == [
-        ("Ministries", "Choir"),
-        LIMITATION,
-        ("Stopping", "Choir" + UPDATED),
-    ]
-    option(page, "ok").check()
-    expect(choices(page)).to_be_hidden()
-    says(page, OK)
-    clean(page, axe_source, scheme)
-    assert review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
-    assert sent[0]["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
-    assert errors == []
-
-
 @pytest.mark.parametrize("path", ["ministries.members.3.join", "service.members.3"])
 def test_a_ministry_refusal_shows_the_choices(page, component_origin, axe_source, path):
-    """A refusal about a Member's Ministries chooses Change details first."""
+    """A refusal about a Member's Ministries chooses Change details first. One
+    about "cannot participate" does not: its box is in the card (#3459)."""
     errors = open_form(
         page,
         component_origin,
@@ -398,9 +347,11 @@ def test_a_ministry_refusal_shows_the_choices(page, component_origin, axe_source
     expect(message.get_by_role("link", name="Review this person.")).to_have_attribute(
         "href", "#member-section-3"
     )
-    expect(option(page, "edit")).to_be_checked()
-    expect(choices(page)).to_be_visible()
-    says(page, EDIT)
+    service = path.startswith("service.")
+    expect(option(page, "ok" if service else "edit")).to_be_checked()
+    expect(choices(page)).to_be_visible(visible=not service)
+    expect(page.get_by_label(SERVE)).to_be_visible()
+    says(page, OK if service else EDIT)
     clean(page, axe_source)
     assert errors == []
 
@@ -460,14 +411,15 @@ def test_all_correct_sends_what_it_sent_before_the_card(page, component_origin, 
 
     The answers on main came from the same clicks there: the census card's
     All correct, and "cannot participate", which main showed without a card.
+    Ticked, the Ministry card has no answer to give (#3459).
     """
     sent = []
     errors = open_form(page, component_origin, service_form(), recorder(sent))
     option(page, "ok", key="3").check()
     if cannot:
-        option(page, "edit").check()
         page.get_by_label(SERVE).check()
-    option(page, "ok").check()
+    else:
+        option(page, "ok").check()
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()

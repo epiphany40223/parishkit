@@ -41,15 +41,25 @@ TABLE = {
     "needs": set(),
     # The check of every call: pure logic over the call it is given.
     "programs": set(),
-    # The hooks before the site goes down (#3549), and the table of the
-    # calls they make: pure logic over the run they are given.
+    # The hooks (#3549), the table of the calls they make, and the releases
+    # the engine asks about: pure logic over the run they are given.
     "docker": set(),
+    "change": set(),
+    "published": set(),
+    # The notice of a failed update (#3590): logic over the run it is given.
+    "notice": set(),
     "before": set(
         words("import:contextlib contextlib.contextmanager contextlib.suppress")
     ),
-    # The updater's entry point: it reads its arguments, and the shared
-    # one (updater, over entry) builds the real machine for it.
-    "update": set(words("import:parishkit.hosttools.updater import:sys sys.argv")),
+    # The updater's entry point: it reads its arguments and the path of its
+    # own file, which its lock holder starts, and the shared one (updater,
+    # over entry) builds the real machine for it.
+    "update": set(
+        words(
+            "import:parishkit.hosttools.updater import:posixpath import:sys "
+            "posixpath.realpath sys.argv"
+        )
+    ),
 }
 
 # What Stewardship's fake host may use, by its short name.

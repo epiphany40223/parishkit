@@ -1,0 +1,236 @@
+"""What the server's updater last reported (#3553): Admin Home's updates line
+and the two alerts about updates (``jobs.update_health``).
+
+The updater (``parishkit-stewardship-update``, which runs on the server as
+root) writes one small JSON file (the host-tooling spec, HT-R-031). Its
+directory, which holds nothing else, is mounted read-only into ``web`` and
+``worker`` (``runtime_topology``); ``read`` reads the file once for each Home
+and once a minute for each of the worker's two checks.
+
+The file may come from another release's updater, so ``read`` trusts nothing
+about it: not that it is there, a plain file, small, JSON, or of the fields
+this release writes. Whatever is wrong is one of the answers, never an
+exception, and no text of the file's own gets out: a release is shown only
+as a version number, a step only as a plain word, a time only once parsed.
+
+Only the standard library and this release's version are imported here:
+``runtime_topology`` and ``service_boundaries`` take ``DIRECTORY`` from here
+before Django is set up.
+The portal may not import the updater's own code, so the names below repeat
+the updater's, and ``tests/stewardship/host/test_status_mount.py`` compares
+the two.
+"""
+
+import json
+import os
+import re
+import stat
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import NamedTuple
+
+from .version import VERSION
+
+DIRECTORY = Path("/var/lib/parishkit-stewardship/status")
+FILE = DIRECTORY / "update-status.json"
+# The one form of the file this release knows (HT-R-031).
+FORMAT = 1
+# The most that is read: far more than the fields of this form take.
+LIMIT = 64 * 1024
+# How long without a successful check is too long: the updater checks at least
+# daily. The update settings (HT-R-029), once there are any, can turn checks
+# off or make them weekly; this must then follow them.
+STALE = timedelta(days=3)
+# How far ahead a check, or the time ``STALE`` counts from, may be: the clocks
+# are one server's, so a time beyond this is no time at all, and would hide for
+# years that the checks stopped.
+AHEAD = timedelta(minutes=10)
+# The results that mean the server could not install updates, and may need a
+# person. "deferred" (the site was busy) is ordinary, and tried again.
+STOPPED = frozenset({"refused", "abandoned", "interrupted"})
+RELEASE = re.compile(r"stewardship-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})", re.ASCII)
+STEP = re.compile(r"[a-z_]{1,40}", re.ASCII)
+
+
+class Trouble(NamedTuple):
+    """What an Administrator should know or do about updates: ``kind`` is
+    "held" (an update stopped part-way; nothing goes on until a person acts),
+    "stale" (no successful check for ``STALE``, counted from
+    ``Updates.since``, which is its ``at``), "stopped" (the server could not install
+    updates when it last looked, ``STOPPED``), "failed" (an update did not
+    work, and that release is not tried again by itself) or "unreadable".
+    ``at`` is when, for all but "held" and "unreadable"; ``version`` and
+    ``step`` are a failed update's, None when the file does not say.
+    ``worked`` is True when a "stale" ``at`` is the last check that worked;
+    otherwise none is known to have worked since ``at`` (``_since``)."""
+
+    kind: str
+    at: datetime | None = None
+    version: str | None = None
+    step: str | None = None
+    worked: bool = False
+
+
+class Updates(NamedTuple):
+    """``state`` is "missing" (no file: automatic updates are not set up),
+    "unreadable", "newer" (an updater whose file this release does not know;
+    ``version`` is its release, or None) or "known", when the other fields
+    say the last check, the last update, whether it was installed (``done``)
+    and any ``trouble``, the one Home says. ``troubles`` are all that hold at
+    once, ``trouble`` first, for the alerts (``jobs.update_health``).
+    ``since`` is when the count to ``STALE`` starts (``_since``)."""
+
+    state: str
+    version: str | None = None
+    checked: datetime | None = None
+    updated: datetime | None = None
+    done: bool = False
+    trouble: Trouble | None = None
+    troubles: tuple[Trouble, ...] = ()
+    since: datetime | None = None
+
+
+def read(now, path=None):
+    """The updater's last report as ``Updates``, at ``now``. Never raises.
+    ``path`` is a test's own file."""
+    try:
+        fields = json.loads(_content(path or FILE))
+        return _updates(fields, now)
+    except (FileNotFoundError, NotADirectoryError):
+        return Updates("missing")
+    except (OSError, ValueError, RecursionError):
+        return Updates("unreadable", trouble=Trouble("unreadable"))
+
+
+def _content(path):
+    """The file's bytes; ``ValueError`` unless it is a plain file within
+    ``LIMIT``. No link is followed, and opening a pipe does not wait."""
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("not a plain file")
+        with open(fd, "rb", closefd=False) as file:
+            content = file.read(LIMIT + 1)
+    finally:
+        os.close(fd)
+    if len(content) > LIMIT:
+        raise ValueError("too large")
+    return content
+
+
+def _updates(fields, now):
+    """The answer the file's fields give; ``ValueError`` for a field of the
+    wrong type or a check in the future, as for a file that is not JSON.
+    Unknown fields are passed over (HT-R-031).
+
+    Home says one trouble, the one that most needs a person. A failed update is
+    last: its mark stays until a newer release runs, and its line says that
+    one is tried by itself, which must not hide that it cannot be."""
+    number = _typed(fields, dict).get("format")
+    if _typed(number, int) > FORMAT:
+        # Only its release is read, and only if it is there: nothing else of
+        # a form this release does not know means anything here.
+        updater = fields.get("updater")
+        name = updater.get("release") if isinstance(updater, dict) else None
+        return Updates("newer", _version(name))
+    if number != FORMAT:
+        raise ValueError("an unknown format")
+    check = _typed(fields.get("last_check"), dict)
+    checked, result = _when(check.get("time"), now), _typed(check.get("result"), str)
+    since, worked = _since(fields, checked, now)
+    held = _typed(fields.get("held_for_person"), bool)
+    update = _typed(fields.get("last_update") or {}, dict)
+    updated = _time(update.get("time")) if update else None
+    failed = _failed(_typed(fields.get("failed") or {}, dict))
+    troubles = []
+    if held:
+        # The file does not say which update: the last one it has may be an
+        # earlier one, since a run killed outright leaves no report.
+        troubles.append(Trouble("held"))
+    if now - since > STALE:
+        troubles.append(Trouble("stale", since, worked=worked))
+    if result in STOPPED or (result == "failed" and not failed):
+        # An update that failed without a mark changed nothing that lasts.
+        troubles.append(Trouble("stopped", checked))
+    if failed:
+        troubles.append(failed)
+    first = troubles[0] if troubles else None
+    done = update.get("outcome") == "done"
+    return Updates("known", None, checked, updated, done, first, tuple(troubles), since)
+
+
+def _since(fields, checked, now):
+    """When the count to ``STALE`` starts, given the last check's time, and
+    whether a check is known to have worked then: Home names that time as
+    the last check that worked, and any other as one since which none has.
+
+    The last check may be one that failed: an updater that runs from a timer
+    and cannot check gives each refusal as its last check, whose time alone
+    would never grow old. (A run whose policy lets it check nothing leaves
+    the last check as it was.) It also writes ``last_successful_check``
+    (the host-tooling spec, #3574): the time of the last run that fetched
+    and verified the release list, or null until one has. While it is null
+    the count starts at ``first_written``, when the updater first wrote the
+    file, so a server that never manages a check is noticed too. An updater
+    from before then writes neither, and the last check is all there is; so
+    it is too when ``first_written`` is missing or cannot be used. A
+    successful check that cannot be used makes the whole file unusable
+    (``ValueError``), as the last check does. Its ``turn`` means nothing
+    here."""
+    if "last_successful_check" not in fields:
+        # An older updater's last check may or may not have worked.
+        return checked, False
+    succeeded = fields["last_successful_check"]
+    if succeeded is not None:
+        return _when(_typed(succeeded, dict).get("time"), now), True
+    try:
+        return _when(fields.get("first_written"), now), False
+    except ValueError:
+        return checked, False
+
+
+def _failed(mark):
+    """The trouble a failed release's ``mark`` (HT-R-032) tells of, or None.
+    The updater keeps the mark until that release itself runs, so one for this
+    site's own release or an older one is settled: it says nothing."""
+    if not mark:
+        return None
+    at, version = _time(mark.get("time")), _version(mark.get("release"))
+    if version and _parts(version) <= _parts(VERSION):
+        return None
+    step = mark.get("step")
+    word = isinstance(step, str) and STEP.fullmatch(step)
+    return Trouble("failed", at, version, step.replace("_", " ") if word else None)
+
+
+def _typed(value, kind):
+    """``value`` if it is exactly a ``kind`` (True is no whole number)."""
+    if type(value) is not kind:
+        raise ValueError(f"not {kind.__name__}")
+    return value
+
+
+def _time(value):
+    """A time as the updater writes it, in UTC to the second."""
+    moment = datetime.strptime(_typed(value, str), "%Y-%m-%dT%H:%M:%SZ")
+    return moment.replace(tzinfo=UTC)
+
+
+def _when(value, now):
+    """``_time`` of ``value``, refused (``ValueError``) when it is more than
+    ``AHEAD`` after ``now``."""
+    moment = _time(value)
+    if moment - now > AHEAD:
+        raise ValueError("a time in the future")
+    return moment
+
+
+def _version(name):
+    """The version number of a release's name, or None for any other text."""
+    found = RELEASE.fullmatch(name) if isinstance(name, str) else None
+    return found and found[1]
+
+
+def _parts(version):
+    """A version's numbers, to compare."""
+    return [int(part) for part in version.split(".")]

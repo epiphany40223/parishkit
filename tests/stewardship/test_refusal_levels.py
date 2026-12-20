@@ -37,6 +37,7 @@ from parishkit.stewardship.reports import (
     limitation_views,
     ministry_followup_views,
     pledge_review_views,
+    renewal_views,
 )
 from parishkit.stewardship.source.refresh_status import FullRefreshStatus
 from parishkit.stewardship.web import error_pages, refusal_levels
@@ -136,6 +137,11 @@ def limitations(status):
     return limitation_views._error(CAMPAIGN, status=status)
 
 
+def renewals(status):
+    """Memberships to renew's refusal (#3361)."""
+    return renewal_views._error(status)
+
+
 def pledges(status):
     """Pledges' refusal (a classic page)."""
     return pledge_review_views._error(status=status)
@@ -233,6 +239,7 @@ PAGES = {
     "campaign-comparison-error.html": (comparison, [{}]),
     "census-changes-error.html": (census, [{}]),
     "limitations-report-error.html": (limitations, [{}]),
+    "memberships-to-renew-error.html": (renewals, [{}]),
     "pledges-error.html": (pledges, [{}]),
     "information-error.html": (information, [{}, {"bound": True}]),
     "ministry-followup-error.html": (followup, [{}, {"link": True}]),

@@ -129,14 +129,15 @@ def test_kernel_mount_groups_have_exact_positive_and_negative_cases(mount):
         assert not admitted(replace(mount, read_only=False))
 
 
-def test_online_root_refused_before_mount_access(monkeypatch):
+@pytest.mark.parametrize("admit", ["admit_online_service", "admit_update_notice"])
+def test_online_root_refused_before_mount_access(monkeypatch, admit):
     """Root admission does not depend on a Docker opt-in or local host identity."""
     monkeypatch.setattr(service_boundaries.os, "geteuid", lambda: 0)
     monkeypatch.setattr(
         service_boundaries, "kernel_mounts", lambda: pytest.fail("read mounts")
     )
     with pytest.raises(ConfigError, match="root"):
-        service_boundaries.admit_online_service(None)
+        getattr(service_boundaries, admit)(None)
 
 
 @pytest.mark.parametrize("body_failed", [False, True])

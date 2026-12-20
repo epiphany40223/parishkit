@@ -6,8 +6,8 @@ Every product's updater finds its target the same way, so the walk is
 here, given the product's values (``Source``) and the run it is part of
 (a ``flow.Run``: its host, durable store, calls, messages and step).
 Stewardship's ``update --check`` calls it and prints what it found. The
-engine takes its target from its product's ``releases.resolve``, and
-Stewardship's is to call this walk (slice 9 of #3216).
+engine takes its target from its product's ``releases.resolve``;
+Stewardship's (``published.Releases.resolve``) calls this walk.
 
 ``Resolver``, made once the run holds the product's locks, has made its
 working directory (``workdir``) and holds cosign open (``cosign.kept``):
@@ -114,8 +114,10 @@ class Resolver:
         """The product's releases newer than the running one (step 1),
         newest first, as (tag, version); GitHub's list read a page at a
         time up to the first page that reaches the running release, every
-        entry of each page read in order; more than ``PAGES`` refuses."""
-        found = []
+        entry of each page read in order; more than ``PAGES`` refuses.
+        Every entry read is kept as ``listed`` (``releases.Listed``), for
+        the update policy's deferral (``timer.Timing.aged``)."""
+        found = self.listed = []
         for page in range(1, PAGES + 1):
             what = f"page {page} of GitHub's list of releases"
             self.in_time(f"reading {what}")

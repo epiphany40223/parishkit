@@ -23,9 +23,27 @@ UPDATE_LOG = LOG_DIR / "stewardship-update.log"
 
 # The state directory and the shared updater's own files in it
 # (HT-R-018's /var/lib/parishkit-PRODUCT): state.json, the records of a
-# change and of a hand-off, and the status file.
+# change and of a hand-off, and the status file. The status file's own
+# directory (FILES.status_dir) is mounted read-only into web, which reads
+# it as the images' group (runtime_paths.APPLICATION_GID); the host half
+# of the upgrade makes it too, with this owner, group and mode. The portal
+# cannot import this package, so test_status_mount.py holds its copies of
+# these to this table.
 STATE_DIR = PurePosixPath("/var/lib/parishkit-stewardship")
 FILES = layout.StateFiles(STATE_DIR)
+STATUS_GID = 10001
+# The upgrade's host half's own report of one run (HT-R-047), which it
+# makes: on disk, since a power cut is when it matters most, and never in
+# the working directory, which goes with the run.
+PROGRESS = STATE_DIR / "change-progress"
+# What the notice of a failed update is given (``notice``, #3590): its
+# facts, and the one-off's image and mount. They are written for each try
+# and mean nothing after it, so they are in /run, where a full disk, which
+# may be what failed the update, cannot keep a notice from going.
+NOTICE_FACTS = PurePosixPath("/run/parishkit-stewardship-notice.json")
+NOTICE_SERVICE = PurePosixPath("/run/parishkit-stewardship-notice-service.json")
+# And its transcripts, as messages name them.
+TRANSCRIPTS = "/var/log/stewardship-upgrade-*.log"
 
 # The deployment, intent and host-command locks (HT-R-018). They live on
 # /run, a tmpfs a reboot empties, and are opened in place, never
@@ -64,9 +82,10 @@ IP = PurePosixPath("/usr/bin/ip")
 # systemd's, asked whether Docker runs before Docker is asked anything.
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
 
-# What else the hooks before the site goes down run (``docker``): bash
-# (the image's own clean-up script, and a call's input or output file)
-# and find.
+# The host's own Python, which starts the updater as a lock holder.
+PYTHON = PurePosixPath("/usr/bin/python3")
+# What else the hooks run (``docker``): bash (the images' own scripts, and
+# a call's input or output file) and find.
 BASH = PurePosixPath("/usr/bin/bash")
 FIND = PurePosixPath("/usr/bin/find")
 # Where containerd keeps its data, if not set up otherwise.
@@ -76,8 +95,12 @@ CONTAINERD = "/var/lib/containerd"
 IMAGE_FILES = PurePosixPath("/usr/local/share/parishkit-stewardship/host")
 IMAGE_YAML = PurePosixPath("/run/operator.yaml")
 IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
-# The web service's rendered settings, under the runtime root.
+# The web and scheduler services' rendered settings, under the runtime
+# root, and the scheduler's the same in its container, as are those of
+# mail-dispatch, whose one-off tells of a failed update.
 WEB_SETTINGS = "/config/services/web.yaml"
+SCHEDULER_SETTINGS = "/config/services/scheduler.yaml"
+MAIL_SETTINGS = "/config/services/mail-dispatch.yaml"
 # A plain absolute path, as a pattern: no "..", no space, and no comma,
 # which would add an option to a mount.
 PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
@@ -89,7 +112,7 @@ PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
 # structural test holds every such write to a name in this table. The
 # shared updater's own files are not here: they are ``FILES.written``,
 # which that sweep is to add.
-WRITTEN_ATOMICALLY = frozenset({COSIGN})
+WRITTEN_ATOMICALLY = frozenset({COSIGN, NOTICE_FACTS, NOTICE_SERVICE})
 
 # What the shared modules are given of Stewardship's own
 # (``layout.Layout``): its name in messages, the update log and what

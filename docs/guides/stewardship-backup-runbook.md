@@ -899,7 +899,9 @@ with `sudo`, the `sudo` user's crontab) and recognize the line by that
 command: `docker compose`, `run`, the service `backup-uploader`. A wrapper
 script, a `cd ... &&` prefix or the name in a trailing `#` comment is not
 the uploader's line to them, and a line in any other user's crontab is not
-read.
+read. The updater (`parishkit-stewardship-update`) reads only root's
+crontab and the system's, even when run with `sudo`, and refuses an update
+before it stops anything when the line is in neither.
 
 Do not install the uploader's line through a wrapper or a prefix (`env`,
 `timeout`, `nice`, `sh -c`): the upgrade's contract check finds only this
@@ -1842,7 +1844,11 @@ else from there. Before anything stops, it refuses unless:
   see step 7 for a field that release does not know) and its
   `restore-check` answers `match`;
 - there is room for the extracted files, the converted dump and the load
-  (about twice the database's size).
+  (about twice the database's size);
+- on a server with the updater, no update runs, and none was cut short
+  without being marked failed (deployment runbook,
+  [On a server with the updater](stewardship-deployment-runbook.md#on-a-server-with-the-updater),
+  whose steps say what to do before and afterwards).
 
 It also collects the image's static files into `cache/static.next` then,
 while the site still serves, and deletes plaintext dump copies an earlier

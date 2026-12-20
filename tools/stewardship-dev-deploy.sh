@@ -46,6 +46,12 @@
 # running and healthy at the end. Each step prints a UTC timestamp, and the
 # run reports how long web was down.
 #
+# On a server with the updater's state, and only there, the host part first
+# takes the updater's locks and keeps them until it ends. It refuses, before
+# it builds, pulls or stops anything, when another run holds one, or an update
+# did not finish and is not marked failed (#3556; HT-R-033 of the ParishKit
+# host-tooling specification).
+#
 # Configuration (environment variables):
 #   STEWARDSHIP_HOST        ssh destination (required)
 #   STEWARDSHIP_ROOT        runtime root (default /opt/parishkit)
@@ -78,6 +84,15 @@ set -euo pipefail
 # both ssh calls require a post-quantum key exchange (#2594).
 # shellcheck source=stewardship-ops/ssh-kex.sh disable=SC1091
 . "$(CDPATH='' cd "$(dirname "$0")" && pwd)/stewardship-ops/ssh-kex.sh"
+
+# The block of shell that meets the updater on the host (#3550), read from the
+# upgrade's host half and sent before this script's own part: no copy of it.
+updater_block=$(sed -n '/^# BEGIN updater state and locks/,/^# END updater state and locks/p' \
+    "$(CDPATH='' cd "$(dirname "$0")" && pwd)/stewardship-upgrade-host.sh")
+if [ "${updater_block##*$'\n'}" != "# END updater state and locks (#3550)." ]; then
+    echo "tools/stewardship-upgrade-host.sh lacks the updater's block of shell; refusing." >&2
+    exit 1
+fi
 
 host=${STEWARDSHIP_HOST:?set STEWARDSHIP_HOST to the ssh destination}
 uuid=${STEWARDSHIP_UUID:?set STEWARDSHIP_UUID to the deployment UUID}
@@ -173,10 +188,10 @@ fi
 args=$(printf '%q ' "$build" "$repo" "$tag" "$root" "$project" "$yaml" "$uuid" "$debug")
 # The ninth argument is the released image (empty for a checkout build).
 args+=$(printf '%q ' "$release")
-# Its status is kept rather than left to set -e, so a refused connection
-# (255) is explained before the script exits with it.
-set +e
-limited "$deploy_limit" "the deploy on ${host}" ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" "$host" "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" <<'REMOTE'
+host_part() {
+    # Print the script that runs on the host: the updater's block, then ours.
+    printf '%s\n' "$updater_block"
+    cat <<'REMOTE'
 set -euo pipefail
 build=$1 repo=$2 tag=$3 root=$4 project=$5 yaml=$6 uuid=$7 release=${9:-}
 if [ -n "$release" ]; then
@@ -194,6 +209,16 @@ services="$root/config/services"
 isolated=(docker run --rm --init --network none --user 10001:10001 --read-only
     --cap-drop ALL --security-opt no-new-privileges:true
     --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777)
+
+# On a server with the updater (header), before Docker is asked anything.
+if updater_here; then
+    updater_hold || { echo "Nothing was built, pulled or stopped: this server's updater stands in the way (above)." >&2; exit 1; }
+    # Every Docker call below goes through this and is given no lock. The
+    # subshell waits for it and keeps them if this script is killed (#3555),
+    # for as long as the call runs, since it has no time limit. The `||` makes
+    # bash wait: a subshell's last command may otherwise take its place.
+    docker() { ("${without_locks[@]}" docker "$@" || exit "$?"); }
+fi
 
 # Refuse, before building, pulling or stopping anything, once the campaign
 # has been activated to Production (#326): this path skips CI, deploys an
@@ -536,6 +561,11 @@ if [ "${#bad[@]}" -gt 0 ] || [ "$healthy" -ne 1 ]; then
 fi
 step "Deployed ${image}; all ${#wanted[@]} online services are running and healthy"
 REMOTE
+}
+# Its status is kept rather than left to set -e, so a refused connection
+# (255) is explained before the script exits with it.
+set +e
+limited "$deploy_limit" "the deploy on ${host}" ssh "${STEWARDSHIP_SSH_OPTIONS[@]}" "$host" "f=\$(mktemp) && cat > \"\$f\" && bash \"\$f\" $args; rc=\$?; rm -f \"\$f\"; exit \$rc" < <(host_part)
 status=$?
 set -e
 stewardship_ssh_failed "$status"
