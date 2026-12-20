@@ -5,9 +5,10 @@ Sync X.Y.Z (the release stamped in), or upgrades Sync to it; with
 ``--rollback BACKUP`` it goes back to it from a newer release, restoring
 BACKUP (the deployment spec's Installer). This module is the zipapp's
 entry point: ``main`` is what ``runtime`` launches, and the only place
-the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
-Everything else is ``run``'s flow, over a host and a supervisor it is
-given, so tier L drives it against the fake host.
+the real machine (``host.Host``, ``syscalls.Syscalls``) is built,
+through the shared ``entry``. Everything else is ``run``'s flow, over a
+host and a supervisor it is given, so tier L drives it against the fake
+host.
 
 The run, in order (tasks 7.1a to 7.2d2; the rest of 7.2 to 7.6 add
 the change itself):
@@ -163,7 +164,8 @@ out (``ways_out``, R-REF-13, B-29), but for the refusals of
 their own; any other ``state.Refused`` gets them.
 
 Holder mode (5.5): ``hold`` arguments run ``locks.Holder`` with the
-environment ``main`` reads (the only place it reads it, R-OTH-17), its
+environment ``main`` reads through ``entry.holder`` (the only place it
+is read, R-OTH-17), its
 messages written to ``syscalls.REPORT``, the tool's standard error,
 never to the call's output. Anyone who may run the installer may give
 it ``hold`` arguments, as root, so before it starts anything
@@ -181,24 +183,20 @@ command's calls and locks (B-4).
 """
 
 import errno
-import os
 import posixpath
 import re
 import shlex
 import sys
 
-from parishkit.hosttools import durable, flow, locks, output, workdir
-from parishkit.hosttools.host import Host, report_stream, standard_descriptors
+from parishkit.hosttools import durable, entry, flow, locks, output, workdir
+from parishkit.hosttools.entry import FIRST_LOCK
 from parishkit.hosttools.supervise import (
     BadAnswer,
     NoTerminal,
-    Supervisor,
     Unanswered,
     Unfinished,
     Unwatched,
 )
-from parishkit.hosttools.syscalls import HELD as FIRST_LOCK
-from parishkit.hosttools.syscalls import REPORT, Syscalls
 
 from . import backup, oneoff, packages, paths, preflight, state
 from . import release as release_json
@@ -496,25 +494,17 @@ def main(release):
     anything opens a file. Arguments starting with ``locks.HOLD`` make
     this a lock holder; any others are an installer's run.
     """
-    standard_descriptors()
+    entry.start()
     arguments = sys.argv[1:]
     if arguments[:1] == [locks.HOLD]:
-        # The environment is read here, and only here: it is the one the
-        # tool built for the held program (R-PROC-21, R-OTH-17).
-        return hold(
-            arguments,
-            Syscalls(),
-            Host(oneoff.check).durable(),
-            dict(os.environ),
-            lambda: report_stream(REPORT),
-        )
+        # entry reads the environment, and only for this: it is the one
+        # the tool built for the held program (R-PROC-21, R-OTH-17).
+        return entry.holder(arguments, hold, oneoff.check)
     # Sync's own check of every call, and the one program a call may run
     # through a held descriptor (cosign), reach the shared host and
     # supervisor here.
-    supervisor = Supervisor(Syscalls(), None, held=paths.LAYOUT.held_programs)
-    return run(
-        arguments, Host(oneoff.check, supervisor), supervisor, sys.argv[0], release
-    )
+    host, supervisor = entry.machine(oneoff.check, paths.LAYOUT.held_programs)
+    return run(arguments, host, supervisor, sys.argv[0], release)
 
 
 def run(arguments, host, supervisor, zipapp, release, terminal=None, errors=None):

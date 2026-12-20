@@ -196,6 +196,19 @@ FAILING = [
         {"import:parishkit.hosttools.syscalls"},
     ),
     ("from .host import Host\n", {"import:parishkit.hosttools.host"}),
+    # ... and the shared entry point, which builds it (review B1).
+    ("from . import entry\n", {"import:parishkit.hosttools.entry"}),
+    (
+        "from parishkit.hosttools import entry\nentry.machine(c, ())\n",
+        {"import:parishkit.hosttools.entry"},
+    ),
+    ("from .entry import holder\n", {"import:parishkit.hosttools.entry"}),
+    # ... and the shared update tool's, whose main hands it to a mode.
+    ("from . import updater\n", {"import:parishkit.hosttools.updater"}),
+    (
+        "from parishkit.hosttools import updater\nupdater.main(p, [], ())\n",
+        {"import:parishkit.hosttools.updater"},
+    ),
     # Another object's private names, durable's helpers among them.
     ("disk._discard(p)\n", {"._discard"}),
     ("self.disk._beside(p, 0, 0, 0)\n", {"._beside"}),
@@ -379,6 +392,8 @@ PROCESS = "spawning, signalling, waiting or reaping"
 INDIRECT = "reaching names indirectly"
 WHOLE = "declaring a pattern or a whole module"
 MACHINE = "building the real machine"
+ENTRY = "importing the entry point"
+UPDATER = "importing the update tool's entry point"
 PRIMITIVES = "calling durable's filesystem primitives"
 PRIVATE = "reaching another object's private names"
 HOLDER = "calling the lock holder's primitives"
@@ -463,6 +478,14 @@ NETWORK = "reaching the network"
         ("locks", "os.environ", "reading the environment"),
         ("locks", "signal.pidfd_send_signal", PROCESS),
         ("locks", "import:parishkit.hosttools.syscalls", MACHINE),
+        # Only the tools' entry points import entry, which builds the real
+        # machine and reads the environment for its importer (review B1).
+        ("engine", "import:parishkit.hosttools.entry", ENTRY),
+        ("flow", "import:parishkit.hosttools.entry", ENTRY),
+        # Nor does any shared module import updater, which does as much:
+        # only a product's update tool may.
+        ("engine", "import:parishkit.hosttools.updater", UPDATER),
+        ("entry", "import:parishkit.hosttools.updater", UPDATER),
         # The holder's entry point reads its environment, not syscalls
         # (R-PROC-21), and only the holder calls its primitives.
         ("syscalls", "os.environ", "reading the environment"),
@@ -509,6 +532,9 @@ def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
         ("jsondata", "posixpath.join"),
         ("jsondata", "os.getpid"),
         ("build", ".write_bytes"),
+        ("entry", "import:parishkit.hosttools.syscalls"),
+        ("entry", "import:parishkit.hosttools.host"),
+        ("updater", "import:parishkit.hosttools.entry"),
         ("syscalls", "os.killpg"),
         ("syscalls", "path:/proc"),
         ("durable", ".fs_rename"),
@@ -521,6 +547,50 @@ def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
 )
 def test_a_declaration_no_rule_forbids_is_not_misowned(module, name):
     assert structure.misowned({shared(module): {name}}) == []
+
+
+# Review B1's probe: a module that builds the real machine and reads the
+# environment through entry, as it would be added to a shared one.
+THROUGH_ENTRY = '''
+
+from . import entry  # noqa: E402
+
+
+def sneaky(check):
+    """Build the real machine and read the environment outside an entry point."""
+    host, supervisor = entry.machine(check, ())
+    return entry.holder(["hold"], lambda *a: 0, check), host, supervisor
+'''
+# The same through updater.main, which runs a mode over entry's machine
+# under its caller's own check.
+THROUGH_UPDATER = '''
+
+from . import updater  # noqa: E402
+
+
+def sneaky(module, act):
+    """Run ``act`` over the real machine outside an entry point."""
+    modes = {"--x": updater.Mode(act, "")}
+    parts = updater.Parts(module, None, {}, lambda call: None, modes)
+    return updater.main(parts, ["--x"], ())
+'''
+
+
+@pytest.mark.parametrize(
+    ("added", "importing", "what"),
+    [
+        (THROUGH_ENTRY, "import:parishkit.hosttools.entry", ENTRY),
+        (THROUGH_UPDATER, "import:parishkit.hosttools.updater", UPDATER),
+    ],
+)
+def test_a_module_reaching_the_real_machine_through_an_entry_point_fails(
+    added, importing, what
+):
+    name, allowed = shared("download"), structure.ALLOWED[shared("download")]
+    source = SOURCES[name] + added
+    assert structure.undeclared(source, allowed, name) == {importing}
+    declared = {name: allowed | {importing}}
+    assert structure.misowned(declared) == [(name, importing, what)]
 
 
 def test_signal_numbers_grant_nothing_beyond_themselves():

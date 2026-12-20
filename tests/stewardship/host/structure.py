@@ -39,7 +39,7 @@ TABLE = {
     "programs": set(),
     # The updater's entry point: it reads its arguments, and the shared
     # one (updater, over entry) builds the real machine for it.
-    "update": set(words("import:sys sys.argv")),
+    "update": set(words("import:parishkit.hosttools.updater import:sys sys.argv")),
 }
 
 # What Stewardship's fake host may use, by its short name.
@@ -64,6 +64,9 @@ OWNERS = {
     "exiting": {f"{PACKAGE_NAME}.tools"},
     # Stewardship's table of every host path its tools use.
     "holding a host path": {f"{PACKAGE_NAME}.paths"},
+    # The updater's entry point, which runs through the shared one
+    # (updater), never through entry itself.
+    "importing the update tool's entry point": {f"{PACKAGE_NAME}.update"},
 }
 
 SOURCES = structure.modules(

@@ -429,7 +429,7 @@ def test_an_ending_at_the_check_before_the_first_removal_changed_nothing(
             """A lookup's end at the check before the first removal."""
             raise ending
 
-        monkeypatch.setattr(tool.Supervisor, "check", check)
+        monkeypatch.setattr(Supervisor, "check", check)
     ended, out, _ = installer_run(host, supervisor=supervisor)
     assert ended == status and out.endswith(f"{said}\n")
     assert len(host.asked) == 1 and "Before this" not in out

@@ -2638,9 +2638,11 @@ slices this draft proposes:
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
    lock. *(Proposed)* Sync's tools, built from the shared core since
-   slice 2, take that lock from their next build on, as HT-R-018 says
-   of every product's: it is a lock file on `/run` and changes nothing
-   on disk, so it need not wait for slice 11.
+   slice 2, take that lock from their first build once Sync's work
+   resumes (it is paused, and the builds made meanwhile, which carry
+   the shared entry point, do not take it), as HT-R-018 says of every
+   product's: it is a lock file on `/run` and changes nothing on disk,
+   so it need not wait for slice 11.
 4. The runtime interface and its Docker adapter.
 5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
    manual prerequisites reuse at the terminal and through

@@ -45,28 +45,26 @@ TABLE = {
             "contextlib.suppress import:contextlib"
         )
     ),
-    # The host command's entry point: the only module (with the
-    # installer's, 7.1) that builds the real machine; it reads its own
-    # arguments, and the environment for its holder mode only.
+    # The host command's entry point: it builds the real machine, and
+    # reads the environment for its holder mode, through entry; it reads
+    # its own arguments.
     "command": set(
         words(
-            "import:os import:parishkit.hosttools.host "
-            "import:parishkit.hosttools.syscalls import:posixpath import:sys "
-            "os.environ posixpath.realpath sys.argv"
+            "import:posixpath import:sys posixpath.realpath sys.argv "
+            "import:parishkit.hosttools.entry"
         )
     ),
-    # The installer's entry point: with the host command's, the only
-    # module that builds the real machine; it reads its own arguments and
-    # path (made absolute against the working directory, for its trust
-    # check), and the environment for its holder mode only. shlex quotes
+    # The installer's entry point: it builds the real machine, and reads
+    # the environment for its holder mode, through entry; it reads its
+    # own arguments and path (made absolute against the working
+    # directory, for its trust check). shlex quotes
     # the refused file's path in the refusal's commands, and a recorded
     # backup's in the ways out; --rollback's path is read for its form.
     "installer": set(
         words(
-            "import:os import:parishkit.hosttools.host "
-            "import:parishkit.hosttools.syscalls import:posixpath import:sys "
-            "os.environ posixpath.abspath sys.argv import:shlex shlex.quote "
-            "posixpath.normpath"
+            "import:posixpath import:sys "
+            "posixpath.abspath sys.argv import:shlex shlex.quote "
+            "posixpath.normpath import:parishkit.hosttools.entry"
         )
     ),
     # The packages Sync needs: pure logic over the run's calls it is given.
@@ -116,14 +114,12 @@ OWN = {**named(PACKAGE_NAME, TABLE), **named(HARNESS_NAME, HARNESS_TABLE)}
 OWNERS = {
     # Sync's tools, the command that runs build.
     "exiting": {f"{PACKAGE_NAME}.tools"},
-    # Each entry point reads it for its holder mode only (R-PROC-21).
-    "reading the environment": {
-        f"{PACKAGE_NAME}.{n}" for n in ("command", "installer")
-    },
     # Sync's table of every host path its tools use.
     "holding a host path": {f"{PACKAGE_NAME}.paths"},
-    # The real machine is built only by each tool's entry point.
-    "building the real machine": {
+    # Each tool's entry point builds the real machine, and reads the
+    # environment for its holder mode (R-PROC-21), through the shared
+    # entry.
+    "importing the entry point": {
         f"{PACKAGE_NAME}.{n}" for n in ("command", "installer")
     },
 }

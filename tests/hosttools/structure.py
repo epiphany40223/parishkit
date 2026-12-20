@@ -14,10 +14,11 @@ package (``_ours``) or from one of the few standard modules of pure
 computation (``PURE``) without passing through another module, so a
 call nobody thought of fails closed. ``RULES`` then says which modules
 may declare which kinds of name (each product adds its own owners,
-``rules``): only ``syscalls`` spawns or signals, only the entry points
-import ``syscalls`` or the real host, only the host's filesystem adapter
-(and ``build``) writes, only ``durable`` calls that adapter's ``fs_…``
-primitives (so every write goes through it, R-DUR-2), only ``output``
+``rules``): only ``syscalls`` spawns or signals, only the shared ``entry``
+imports ``syscalls`` or the real host, only the entry points import
+``entry`` and only a product's update tool ``updater``, only the host's
+filesystem adapter (and ``build``) writes, only ``durable`` calls that
+adapter's ``fs_…`` primitives (so every write goes through it, R-DUR-2), only ``output``
 writes messages, only ``layout`` and a product's ``paths`` (and
 ``runtime`` and ``build``, before and outside the package) hold host
 paths, only the host reads ``/proc``, and nobody reaches names
@@ -199,7 +200,7 @@ SHARED_TABLE = {
     ),
     # The shared updater's entry point: its arguments, and the run built
     # over entry's machine.
-    "updater": set(),
+    "updater": {"import:parishkit.hosttools.entry"},
     # A tool's working directory (#3526): pure logic over the durable
     # store it is given; it reads a stat result's type and mode.
     "workdir": set(words("import:stat stat.S_ISDIR stat.S_IMODE")),
@@ -428,6 +429,15 @@ INDIRECT = tuple(
 # The modules that act on the real machine.
 REAL_MACHINE = (f"{SHARED_NAME}.syscalls", f"{SHARED_NAME}.host")
 REAL_MACHINE_IMPORTS = tuple(f"import:{module}" for module in REAL_MACHINE)
+# The shared entry point builds the real machine and reads the
+# environment for any module that imports it (review B1 of #3528's
+# second part), so importing it is gated as the real machine's modules
+# are: only each tool's entry point may. So is importing the shared update
+# tool's: its ``main`` hands entry's machine to any mode of its caller's,
+# under the caller's own check.
+ENTRY = f"{SHARED_NAME}.entry"
+UPDATER = f"{SHARED_NAME}.updater"
+GATED = (*REAL_MACHINE, ENTRY, UPDATER)
 
 
 def shared(*names):
@@ -456,8 +466,8 @@ RULES = (
         ("sys.exit", "os._exit", "exit", "quit", "SystemExit"),
         shared("runtime"),
     ),
-    # And each entry point, which reads it for its holder mode only, as
-    # the program's environment (R-PROC-21).
+    # Each tool's entry point reads it, through entry, for its holder mode
+    # only, as the program's environment (R-PROC-21).
     ("reading the environment", ENVIRONMENT, shared("host", "build", "entry")),
     ("taking locks", ("import:fcntl", "fcntl*"), shared("host")),
     # The tool signals nothing but a child's group: only the lock holder
@@ -471,10 +481,21 @@ RULES = (
     ("holding a host path", ("path:/",), shared("layout", "runtime", "build")),
     # syscalls reads a group's members, for supervise.
     ("reading /proc", ("path:/proc",), shared("host", "runtime", "syscalls")),
-    # The real machine is built only by each tool's entry point, a
-    # product's or the shared entry; every other module works over what
-    # it is given (supervise over a Syscalls).
+    # The real machine is built only by each tool's entry point, through
+    # entry; every other module works over what it is given (supervise
+    # over a Syscalls).
     ("building the real machine", REAL_MACHINE_IMPORTS, shared("entry")),
+    # entry does both for whoever imports it, so only the tools' entry
+    # points import it: the shared updater's, and those of a product's
+    # tools that have a grammar of their own (Sync's).
+    ("importing the entry point", (f"import:{ENTRY}",), shared("updater")),
+    # And updater for whoever calls its main: only a product's update tool
+    # does, and it never imports entry itself.
+    (
+        "importing the update tool's entry point",
+        (f"import:{UPDATER}",),
+        frozenset(),
+    ),
     ("importing by name", ("importlib.import_module",), shared("runtime")),
     ("reaching the network", NETWORK, frozenset()),
     ("reaching names indirectly", INDIRECT, frozenset()),
@@ -829,10 +850,11 @@ def durable_write_targets(source, exempt=()):
 
 def _real_machine(name):
     """Return ``{"import:<module>"}`` if a dotted name is, or is inside, a
-    module of the real machine, else an empty set."""
+    module of the real machine or a shared entry point (``GATED``), else
+    an empty set."""
     return {
         f"import:{module}"
-        for module in REAL_MACHINE
+        for module in GATED
         if name == module or name.startswith(f"{module}.")
     }
 
