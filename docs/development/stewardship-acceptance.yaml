@@ -288,6 +288,7 @@ sections:
     "Unresponsive web server": [BG-10]
     "A Family's submit that failed": [BG-10]
     "A response kept without its Ministry changes": [BG-10, FAM-06]
+    "The server's updates": [BG-10]
     "What went wrong, and recovery": [BG-10]
     "Shutdown and upgrade behavior": [BG-10]
   reports/spec.md:

@@ -962,7 +962,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     killed mid-change) is marked failed now. A failed record is a
     refusal that changes nothing and leaves the site as it is: it names
     the target, the stage, the time and the commands below, the log
-    says so at each check, and the notice is not repeated (HT-R-032).
+    says so at each check, and the portal's alert is repeated at most
+    once a day ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)).
     No timer run, and no newer release, goes past it.
   - **Going forward.** `update --now --resume` continues the recorded
     change to its target; `--resume --to X.Y.Z` continues it to a newer
@@ -2567,8 +2568,10 @@ notices.
     looks like). A last check more than ten minutes ahead of the server's
     clock makes the file one that cannot be used, since it would hide that
     the checks have stopped. More than three days with no check is a
-    warning; once the policy (P-9) can turn checks off or make them weekly,
-    that must follow it.
+    warning, and an alert
+    ([Stewardship's two](../stewardship/background-processing/spec.md#the-servers-updates));
+    once the policy (P-9) can turn checks off or make them weekly, that
+    must follow it.
 - **P-10, how the portals show it.** *Decided (2026-12-15, #3230):* the
   portal reads the status file and the update
   log's new lines into its logs (Stewardship: a new "Updates" category
@@ -2928,7 +2931,10 @@ from the timer or by hand with `update --now`
   alert sent or undelivered before it ends, so mail-dispatch's recovery
   never resends it. A held mail halt or an open delivery circuit counts
   as undelivered. The module PR adds the command, its operational event
-  and any grant it needs (a forward migration).
+  and any grant it needs (a forward migration). Not built yet: until it
+  is, the portal's
+  [own alert](../stewardship/background-processing/spec.md#the-servers-updates)
+  is the only one, and a site left down sends it once it runs again.
 - **The policy directory.** *(Proposed)* The release that adds its
   Compose mount (slice 6) also has the host half, as root, make
   `/etc/parishkit-stewardship/policy/` with P-9's owner and mode
@@ -2939,11 +2945,13 @@ from the timer or by hand with `update --now`
 - **The status directory.** *(Proposed,
   [#3553](https://github.com/epiphany40223/parishkit/issues/3553))* Its
   Compose file mounts `/var/lib/parishkit-stewardship/status/` (HT-R-031)
-  read-only into `web` alone, which draws Home. The host half makes it on
-  every host and in every mode, before anything stops; the directory
-  alone is not the updater's state (HT-R-033). This one mount may also be
-  made by Docker (`create_host_path: True`): no operator names its path,
-  so it cannot be misspelled, and `web` must start on a server that never
+  read-only into `web`, which draws Home, and `worker`, which raises
+  [the alerts](../stewardship/background-processing/spec.md#the-servers-updates),
+  and nothing else. The host half makes it on every host and in every
+  mode, before anything stops; the directory alone is not the updater's
+  state (HT-R-033). This one mount may also be made by Docker
+  (`create_host_path: True`): no operator names its path,
+  so it cannot be misspelled, and both must start on a server that never
   had it, by whatever way it was upgraded, restored or installed. A
   rollback to a release without the mount leaves the directory there,
   unused.

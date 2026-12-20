@@ -65,13 +65,14 @@ def answer(tmp_path, monkeypatch):
 
 def test_an_ordinary_report(answer):
     """The last check and the last update, in UTC, and nothing to do."""
-    assert answer(REPORT) == Updates("known", None, CHECKED, UPDATED, True, None)
+    found = answer(REPORT)
+    assert found == Updates("known", None, CHECKED, UPDATED, True, since=CHECKED)
 
 
 def test_a_server_that_has_never_updated(answer):
     """The updater's first checks report no update at all."""
     first = {key: value for key, value in REPORT.items() if key != "last_update"}
-    assert answer(first) == Updates("known", None, CHECKED)
+    assert answer(first) == Updates("known", None, CHECKED, since=CHECKED)
 
 
 STOPPED = Trouble("stopped", CHECKED)
@@ -129,12 +130,96 @@ def test_an_old_report(answer):
         assert answer(report, later).trouble == Trouble("stale", CHECKED)
 
 
+def test_every_trouble_that_holds(answer):
+    """Home says the first; the alerts must see the failure behind it."""
+    refused = {**REPORT["last_check"], "result": "refused"}
+    report = {**REPORT, "failed": FAILED, "last_check": refused}
+    stale = Trouble("stale", CHECKED)
+    later = CHECKED + timedelta(days=4)
+    assert answer(REPORT).troubles == ()
+    assert answer(report).troubles == (STOPPED, FAILURE)
+    found = answer({**report, "held_for_person": True}, later)
+    assert found.troubles == (Trouble("held"), stale, STOPPED, FAILURE)
+    assert found.trouble == found.troubles[0]
+
+
 def test_a_check_in_the_future(answer):
     """A few minutes are a clock set right. More is no time of a check, which
     would otherwise hide for years that the checks have stopped."""
     ahead = CHECKED - update_status.AHEAD
     assert answer(REPORT, ahead).trouble is None
     assert answer(REPORT, ahead - timedelta(seconds=1)) == UNREADABLE
+
+
+def stamp(moment):
+    """A time as the updater writes it."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+SUCCEEDED = datetime(2054, 9, 28, 3, tzinfo=UTC)
+WORKED = stamp(SUCCEEDED)
+FIRST = datetime(2054, 9, 25, 3, 1, 2, tzinfo=UTC)
+# Far beyond any time these tests read the file at.
+LATER = "2055-01-01T00:00:00Z"
+
+
+@pytest.mark.parametrize(
+    ("fields", "since"),
+    [
+        # An updater from before #3574 writes neither field.
+        ({}, None),
+        (
+            {
+                "last_successful_check": {"time": WORKED, "turn": "2054-09-28"},
+                "first_written": stamp(FIRST),
+            },
+            SUCCEEDED,
+        ),
+        # The turn means nothing here, whatever it holds (null for --now).
+        ({"last_successful_check": {"time": WORKED, "turn": None}}, SUCCEEDED),
+        ({"last_successful_check": {"time": WORKED, "turn": [1]}}, SUCCEEDED),
+        ({"last_successful_check": {"time": WORKED}}, SUCCEEDED),
+        # No check has succeeded: from when the file was first written ...
+        ({"last_successful_check": None, "first_written": stamp(FIRST)}, FIRST),
+        # ... or, when that cannot be used, from the last check.
+        ({"last_successful_check": None}, None),
+        ({"last_successful_check": None, "first_written": None}, None),
+        ({"last_successful_check": None, "first_written": "2054-09-25"}, None),
+        ({"last_successful_check": None, "first_written": FIRST.timestamp()}, None),
+        ({"last_successful_check": None, "first_written": LATER}, None),
+    ],
+    ids=str,
+)
+def test_stale_counts_from_the_last_successful_check(answer, fields, since):
+    """A timer's updater writes the last check every run, so that alone would
+    never grow old: three days are counted from the last check that worked
+    (``since``; None here means the last check's own time). Only that time is
+    one Home may call a check that worked."""
+    report = {**REPORT, **fields}
+    if since is None:
+        since = CHECKED
+    else:
+        # The last check is a quarter of an hour old, whatever happens.
+        late = since + update_status.STALE - timedelta(minutes=15)
+        report["last_check"] = {"time": stamp(late), "result": "none"}
+    edge = since + update_status.STALE
+    found = answer(report, edge)
+    assert (found.since, found.trouble) == (since, None)
+    found = answer(report, edge + timedelta(seconds=1))
+    stale = Trouble("stale", since, worked=since == SUCCEEDED)
+    assert (found.since, found.trouble) == (since, stale)
+
+
+def test_a_successful_check_in_the_future(answer):
+    """Refused as the last check is: it would hide that checks stopped."""
+
+    def report(moment):
+        succeeded = {"time": stamp(moment), "turn": None}
+        return {**REPORT, "last_successful_check": succeeded}
+
+    ahead = CHECKED + update_status.AHEAD
+    assert answer(report(ahead), CHECKED).since == ahead
+    assert answer(report(ahead + timedelta(seconds=1)), CHECKED) == UNREADABLE
 
 
 def test_no_file_means_updates_are_not_set_up(tmp_path):
@@ -168,6 +253,10 @@ def test_no_file_means_updates_are_not_set_up(tmp_path):
         {**REPORT, "held_for_person": None},
         {**REPORT, "failed": "yes"},
         {**REPORT, "failed": {"release": "stewardship-v1.62.0"}},
+        {**REPORT, "last_successful_check": "2054-10-02T03:00:00Z"},
+        {**REPORT, "last_successful_check": {}},
+        {**REPORT, "last_successful_check": {"time": CHECKED.timestamp()}},
+        {**REPORT, "last_successful_check": {"time": "2054-10-02", "turn": None}},
     ],
     ids=lambda content: str(content)[:40],
 )

@@ -399,18 +399,28 @@ def test_the_updates_line_says_each_state(updates, words):
             "to try this one again, ask your IT person.",
         ),
         (
+            ("stale", LOOKED, None, None, True),
+            "warning",
+            "Warning No check for updates has worked for three days or more (the "
+            f"last one that worked was {LOOKED_TEXT} ), so newer versions are not "
+            "installed. Ask your IT person to look at the updater on the server.",
+        ),
+        # None has worked: the time is when the file was first written, or
+        # the last check, whose result Home does not know.
+        (
             ("stale", LOOKED),
             "warning",
-            "Warning The server last looked for updates more than three days ago "
-            f"( {LOOKED_TEXT} ), so newer versions are not installed. Ask your IT "
-            "person to look at the updater on the server.",
+            "Warning No check for updates has worked for three days or more (none "
+            f"has worked since {LOOKED_TEXT} ), so newer versions are not "
+            "installed. Ask your IT person to look at the updater on the server.",
         ),
         (
             ("stopped", LOOKED),
             "warning",
             "Warning The server could not install updates when it last looked "
-            f"( {LOOKED_TEXT} ). It tries again by itself; if this is still here "
-            "tomorrow, ask your IT person to look at the updater on the server.",
+            f"( {LOOKED_TEXT} ). It tries again by itself. If this lasts more "
+            "than a day, or you were sent an alert about it, ask your IT person to "
+            "look at the updater on the server.",
         ),
         (
             ("unreadable",),

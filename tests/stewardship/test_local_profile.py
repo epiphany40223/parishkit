@@ -91,25 +91,25 @@ GOLDEN_ROOT = Path("/opt/parishkit")
 # security update (the Compose digests and fixtures only), and #2950 the
 # PostgreSQL image to its rebuilds with Debian's glibc and openssl updates and
 # then its passwd update (likewise).
-# #3553 mounts the updater's status directory read-only into web, the one
-# mount Docker may make the source of (the Compose digests and fixtures only).
+# #3553 mounts the updater's status directory read-only into web and worker, the
+# one source Docker may make (the Compose digests and fixtures only).
 # The "configured" Compose document and the Caddyfile are also committed in
 # full under fixtures/ so a difference can be read, not just detected.
 GOLDEN_DIGESTS = {
     ("initial", "compose"): (
-        "61a4b6cbc283197b46171f181f5fb601a8c363ba7a3cb3c276d113d9e7e25336"
+        "17d7f2bfc70554e9e838b348c2f6a262dcfffba50c2e44dcc1cd0ddc03591747"
     ),
     ("initial", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured", "compose"): (
-        "61a4b6cbc283197b46171f181f5fb601a8c363ba7a3cb3c276d113d9e7e25336"
+        "17d7f2bfc70554e9e838b348c2f6a262dcfffba50c2e44dcc1cd0ddc03591747"
     ),
     ("configured", "documents"): (
         "b8297249c5e4695e1bb0fa70fa3ff89647a6b99a6f10a4a5921996791a7dfb8e"
     ),
     ("configured-slack", "compose"): (
-        "294e7e9e506f3eafcbb3b5beae8cea342c2e7e08c920ed5e2908a61061c6f693"
+        "86d26389c1ef136b5621cf5f3ce9ee343f7c791fb1d01af0e8873aefb96bdf5a"
     ),
     ("configured-slack", "documents"): (
         "557cbdeb3f3a68ea38ad1c4fdae3fd1ec5191179bbfd9dbb2f2f35f5d91ee431"

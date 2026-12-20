@@ -105,12 +105,13 @@ def bind(path, *, target=None, read_only=True, create=False):
 
 
 def _update_status(profile):
-    """Web's read-only view of what the server's updater last did (#3553).
+    """The read-only view web (for Home) and worker (for the alerts) have of
+    what the server's updater last did (#3553).
 
     The whole directory, never the file: a file's mount keeps the old file
     once the updater renames a new one into place (HT-R-031). It holds that
     file alone. The host half of the upgrade makes it before web stops, but
-    web must start without it too: on a server upgraded by hand or restored,
+    both must start without it too: on a server upgraded by hand or restored,
     in a new installation, or after a reboot that finds it gone, so Docker
     may make it. Only a deployment behind its own proxy can have an updater;
     a development checkout mounts nothing of the host's outside its root.
@@ -312,8 +313,11 @@ def _online_mounts(configuration):
         # The worker renders report exports into the reports root, which the
         # web service then streams back to the requesting Admin.
         result += [
-            bind(configuration.paths[name], read_only=False)
-            for name in ("reports", "media")
+            *_update_status(configuration.profile),
+            *(
+                bind(configuration.paths[name], read_only=False)
+                for name in ("reports", "media")
+            ),
         ]
     return result
 
