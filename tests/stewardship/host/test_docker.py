@@ -57,6 +57,15 @@ PINNED = {
             *("--filter", f"{LABEL}.oneoff=False"),
         ),
     ),
+    "find running": (
+        {"project": "parish", "service": "mail-dispatch"},
+        (
+            *(D, "ps", "--quiet", "--no-trunc", "--filter", "status=running"),
+            *("--filter", f"{LABEL}.project=parish"),
+            *("--filter", f"{LABEL}.service=mail-dispatch"),
+            *("--filter", f"{LABEL}.oneoff=False"),
+        ),
+    ),
     # Compose's one-offs by label, and the host half's own by name, its
     # plain ``docker run`` ones too (#3577).
     "one-offs": (

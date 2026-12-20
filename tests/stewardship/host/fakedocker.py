@@ -18,7 +18,10 @@ says, or by its outcome.
 ``update-notice`` is one too (#3590): ``notices`` keeps each start's
 facts, where it ran and the one-off's service, ``replies`` says by image
 how it answers ("sent" if not named; an ``Outcome`` for another end), and
-``told`` are the runs it told of, which it tells no more.
+``told`` are the runs it told of, which it tells no more. ``restarting``
+are services in Docker's restart loop: plain ``ps`` lists them, ``exec``
+into one is refused, and a one-off gets its address between restarts, as a
+real Docker does.
 It shows what the hooks ask and how they read the answers; that the real
 Docker, bash and psql take these calls is a container's to show.
 
@@ -121,6 +124,8 @@ class FakeDocker:
         # Whether Caddy runs, where credentials are kept, and the notices.
         self.caddy, self.credentials = True, str(APP / "credentials")
         self.notices, self.replies, self.told = [], {}, set()
+        # Services in Docker's restart loop, which run between restarts.
+        self.restarting = set()
 
     def systemctl(self, argv, call):
         """Whether Docker runs, which asks Docker itself nothing."""
@@ -201,10 +206,13 @@ class FakeDocker:
         return self.tells(service["image"], facts, service)
 
     def inside_tells(self, words, facts):
-        """The same inside the running mail-dispatch."""
+        """The same inside the running mail-dispatch; one in its restart
+        loop refuses."""
         assert words[:4] == (
             *("exec", "--interactive", identity("mail-dispatch"), "pk-stewardship"),
         )
+        if "mail-dispatch" in self.restarting:
+            return Outcome(1, b"Error response from daemon: Container is restarting\n")
         return self.tells(self.running["mail-dispatch"], facts, None)
 
     def tells(self, image, facts, service):
@@ -322,6 +330,9 @@ class FakeDocker:
         (service,) = [w.split("=")[-1] for w in words if ".service=" in w]
         there = set(self.running) | (self.exited if "--all" in words else set())
         there |= {"caddy"} if self.caddy else set()
+        # Docker's restart loop counts as running, but not for its status.
+        if "status=running" not in words:
+            there |= self.restarting
         return f"{identity(service)}\n" if service in there else ""
 
     def listed(self):

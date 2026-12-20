@@ -173,6 +173,12 @@ CALLS = {
     # has.
     "find": (_DOCKER, "ps", "--quiet", "--no-trunc", *_OF_SERVICE),
     "find all": (_DOCKER, "ps", "--all", "--quiet", "--no-trunc", *_OF_SERVICE),
+    # Only those that really run (#3590): plain ``ps`` lists one in
+    # Docker's restart loop too, which serves nothing and refuses ``exec``.
+    "find running": (
+        *(_DOCKER, "ps", "--quiet", "--no-trunc", "--filter", "status=running"),
+        *_OF_SERVICE,
+    ),
     # The project's running one-off containers (``ONE_OFFS``), and the wait
     # until none is left.
     "one-offs": (str(paths.BASH), "-c", ONE_OFFS, "bash", _DOCKER, "<project>"),
