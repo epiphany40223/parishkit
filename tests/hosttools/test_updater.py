@@ -168,6 +168,29 @@ def test_a_products_mode_runs_over_entrys_machine(machine):
     assert machine.releases.seen == []
 
 
+def test_a_modes_own_check_of_every_call_is_its_alone(machine):
+    # Another mode, and an update run, keep the tool's.
+    def own(call):
+        """A mode's own check."""
+
+    def act(host, supervisor):
+        return 0
+
+    modes = {"--x": updater.Mode(act, "", own), "--y": updater.Mode(act, "")}
+    tool = parts(machine, modes)
+    for arguments in (["--x"], ["--y"], ["--now"]):
+        updater.main(tool, arguments, LAUNCHER)
+    checks = [built[0] for built in machine.built if built != "start"]
+    assert checks == [own, tool.check, tool.check]
+
+
+def test_the_usages_options_line_up_under_the_longest(machine):
+    modes = {"--much-longer": updater.Mode(None, "a mode")}
+    lines = updater.usage(parts(machine, modes)).splitlines()
+    assert "  --much-longer  a mode" in lines
+    assert "  -h, --help     show this help" in lines
+
+
 def test_the_target_is_resolved_inside_the_run_and_its_refusal_logged(machine):
     # Reviews A5 and B4: a target that cannot be named is the run's own
     # refusal, under the locks, logged and in the status file.
