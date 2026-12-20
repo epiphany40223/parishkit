@@ -50,7 +50,9 @@ by hand still doesn't show in ParishSoft after several
 ## Start on Home {#home roles=administrator}
 
 Home shows what needs attention first. Below that come the campaign, then
-**Getting started**, then the next steps, then the review work.
+**Getting started**, then the next steps, then the review work. The last
+line shows the installed version. Where automatic updates are set up, it
+also shows the last check for updates and the last update.
 
 **Getting started** shows which part of the campaign year you are in.
 **All three parts** shows what is done before, during and after the
@@ -68,10 +70,14 @@ campaign. **Open the getting-started guide** opens the help centre.
 - Read **ParishSoft Ministry changes**, when it shows. The campaign never
   changes its Ministries by itself. To stop showing a Ministry to Families,
   remove it in [Campaign settings](page:campaign_settings).
+- Read a line about updates, when one shows. The site keeps working on the
+  version the last line of Home names. The line says whether to wait or to
+  ask your IT person.
 
 > **Ask IT:** For a system problem, a failed task, or a security event nobody
 > planned, ask your IT person. They can look at
 > [System health](page:system_health) and [Background work](page:background).
+> An update that did not finish is settled on the server itself.
 
 ## Check the campaign {#campaign roles=administrator}
 

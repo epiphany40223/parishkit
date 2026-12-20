@@ -1,0 +1,15 @@
+{% load i18n stewardship %}{% comment %}
+  Home's last line (#3553): the installed version, the updater's last check
+  and its last update, as facts on one muted row. ``installed`` is this
+  release's version; ``updates`` is an update_status.Updates, read from a file
+  the updater on the server writes, of which only a checked version number,
+  word or time is ever shown. Without that file, automatic updates are not set
+  up (P-10 of the host-tooling spec). What went wrong, and what to do, is a
+  Needs attention line as well (home-update-trouble.html): nothing here asks
+  anybody to act.
+{% endcomment %}<dl class="home-updates" data-home-updates="{{ updates.state }}">
+  <div><dt>{% translate "Installed version:" %}</dt> <dd>{{ installed }}</dd></div>
+  {% if updates.state == "known" %}<div><dt>{% translate "Last check for updates:" %}</dt> <dd><time datetime="{{ updates.checked|instant }}" data-local-instant data-compact>{{ updates.checked|instant }}</time></dd></div>
+  <div><dt>{% translate "Last update:" %}</dt> <dd>{% if updates.updated %}<time datetime="{{ updates.updated|instant }}" data-local-instant data-compact>{{ updates.updated|instant }}</time>{% if not updates.done %} {% translate "(not finished)" %}{% endif %}{% else %}{% translate "none yet" %}{% endif %}</dd></div>
+  {% else %}<div><dt>{% translate "Updates:" %}</dt> <dd>{% if updates.state == "missing" %}{% translate "automatic updates are not set up" %}{% elif updates.state == "newer" %}{% if updates.version %}{% blocktranslate with version=updates.version trimmed %}the updater on the server is newer than this site (version {{ version }}), so its report cannot be shown here{% endblocktranslate %}{% else %}{% translate "the updater on the server is newer than this site, so its report cannot be shown here" %}{% endif %}{% else %}{% translate "the updater’s last report cannot be used" %}{% endif %}</dd></div>{% endif %}
+</dl>

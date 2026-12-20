@@ -13,6 +13,7 @@ from types import SimpleNamespace
 import pytest
 from django.template.loader import render_to_string
 
+from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts import home_steps
 from parishkit.stewardship.accounts.admin_dashboard import family_tiles
 
@@ -321,6 +322,119 @@ def test_the_past_day_tile_reads_its_count(recent):
     )
     row = text(html, 'aria-label="Family participation"')
     assert f"Families who submitted in the past 24 hours {recent}" in row
+
+
+LOOKED = datetime(2054, 10, 1, 7, tzinfo=UTC)
+INSTALLED = datetime(2054, 9, 20, 7, tzinfo=UTC)
+LOOKED_TEXT, INSTALLED_TEXT = "2054-10-01T07:00:00+00:00", "2054-09-20T07:00:00+00:00"
+
+
+def updates_home(*fields, **named):
+    """Home with ``update_status.Updates`` of these fields."""
+    found = update_status.Updates(*fields, **named)
+    return home({"updates": found, "installed": "1.61.0"})
+
+
+@pytest.mark.parametrize(
+    ("updates", "words"),
+    [
+        (
+            ("known", None, LOOKED, INSTALLED, True),
+            f"Last check for updates: {LOOKED_TEXT} Last update: {INSTALLED_TEXT}",
+        ),
+        (
+            ("known", None, LOOKED),
+            f"Last check for updates: {LOOKED_TEXT} Last update: none yet",
+        ),
+        (
+            ("known", None, LOOKED, INSTALLED, False),
+            f"Last check for updates: {LOOKED_TEXT} "
+            f"Last update: {INSTALLED_TEXT} (not finished)",
+        ),
+        (("missing",), "Updates: automatic updates are not set up"),
+        (("unreadable",), "Updates: the updater’s last report cannot be used"),
+        (
+            ("newer", "2.0.0"),
+            "Updates: the updater on the server is newer than this site "
+            "(version 2.0.0), so its report cannot be shown here",
+        ),
+        (
+            ("newer",),
+            "Updates: the updater on the server is newer than this site, "
+            "so its report cannot be shown here",
+        ),
+    ],
+)
+def test_the_updates_line_says_each_state(updates, words):
+    """One quiet line, after everything else on Home, and no notice (#3553)."""
+    html = updates_home(*updates)
+    assert text(html, "data-home-updates") == f"Installed version: 1.61.0 {words}"
+    assert html.count("data-home-updates") == 1
+    assert html.index("data-home-updates") > html.index("no current campaign")
+    assert "home-alerts" not in html
+
+
+@pytest.mark.parametrize(
+    ("trouble", "level", "words"),
+    [
+        (
+            ("held",),
+            "danger",
+            "Error An update did not finish. Nothing more is updated until a person "
+            "settles it: ask your IT person to look at the updater on the server.",
+        ),
+        (
+            ("failed", LOOKED, "1.62.0", "start background"),
+            "warning",
+            f"Warning The update to version 1.62.0 failed ( {LOOKED_TEXT} ). It "
+            "stopped at the step “start background”. This site runs version 1.61.0. "
+            "The next newer version is tried by itself; to try this one again, ask "
+            "your IT person.",
+        ),
+        (
+            ("failed", LOOKED),
+            "warning",
+            f"Warning The update to a newer version failed ( {LOOKED_TEXT} ). This "
+            "site runs version 1.61.0. The next newer version is tried by itself; "
+            "to try this one again, ask your IT person.",
+        ),
+        (
+            ("stale", LOOKED),
+            "warning",
+            "Warning The server last looked for updates more than three days ago "
+            f"( {LOOKED_TEXT} ), so newer versions are not installed. Ask your IT "
+            "person to look at the updater on the server.",
+        ),
+        (
+            ("stopped", LOOKED),
+            "warning",
+            "Warning The server could not install updates when it last looked "
+            f"( {LOOKED_TEXT} ). It tries again by itself; if this is still here "
+            "tomorrow, ask your IT person to look at the updater on the server.",
+        ),
+        (
+            ("unreadable",),
+            "warning",
+            "Warning The updater’s last report cannot be used, so Home cannot tell "
+            "whether updates still work. If this is still here tomorrow, ask your "
+            "IT person to look at the updater on the server.",
+        ),
+    ],
+)
+def test_update_trouble_is_one_needs_attention_line(trouble, level, words):
+    """What went wrong and what to do (HT-R-032), beside the quiet line."""
+    found = update_status.Trouble(*trouble)
+    html = updates_home("known", None, LOOKED, INSTALLED, True, found)
+    assert text(html, "data-home-update-trouble") == words
+    assert f'<li class="notice notice-{level}" data-home-update-trouble' in html
+    assert html.count('class="home-alerts"') == 1
+    assert html.count("data-home-updates") == 1
+
+
+def test_home_without_an_updates_answer_says_nothing_about_them():
+    """A person who may not see it is given none (admin_dashboard.observe)."""
+    html = home({})
+    assert "data-home-update" not in html and "Installed version" not in html
 
 
 def test_with_no_campaign_home_says_who_to_ask():

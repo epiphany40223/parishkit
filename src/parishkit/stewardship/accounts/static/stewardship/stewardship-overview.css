@@ -53,6 +53,11 @@
 .home-catalog .panel-body > * + * { margin-top: var(--s3); }
 .home-catalog ul { margin-bottom: 0; }
 
+/* The installed version and updates (#3553): one quiet row of facts at
+   Home's end, each with its words on one line, wrapping on a phone. */
+.home-updates { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+.home-updates :is(dt, dd) { display: inline; margin: 0; font-weight: 400; }
+
 /* Getting started (compact since #3028): one heading row, so every Next
    steps card fits above a laptop's fold. The row holds the heading, Hide,
    the current part ("You are here" and its icon in the accent) with All
