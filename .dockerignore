@@ -286,6 +286,7 @@
 !src/parishkit/stewardship/schema/migrations/0254_leaders_no_jit.sql
 !src/parishkit/stewardship/schema/migrations/0255_signin_alert_titles.sql
 !src/parishkit/stewardship/schema/migrations/0256_nameless_new_member.sql
+!src/parishkit/stewardship/schema/migrations/0257_unseen_member_answer.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

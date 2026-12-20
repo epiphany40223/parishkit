@@ -3255,6 +3255,12 @@ not an answer). Only a later live response that answers it for the
 Member without the checkbox lets their standing requests share again; a
 response that leaves the Member out, such as one reporting them moved out
 or deceased, does not, and a Member never answered is not withheld. A
+No stored for a Member whose Ministries the submitted page did not ask about,
+because it did not show them or showed them as moved or deceased (named under
+`not_asked` in the response's [card answers](../data/spec.md#last-submit-wins)),
+is nobody's answer, so the earlier one stays the Member's answer
+([#3490](https://github.com/epiphany40223/parishkit/issues/3490), frozen
+migration 0257). A
 Member the Family added on the form and the ParishSoft Member a refresh
 later linked them to
 ([added Member links](../data/spec.md#proposed-changes),

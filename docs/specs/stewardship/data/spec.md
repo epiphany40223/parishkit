@@ -1860,7 +1860,9 @@ Every final click creates an immutable `Submission` version containing:
   ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). Each is left
   out when there are none, so an older response has neither, and they stand alone
   when the form sent no card answers. Only the
-  [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them.
+  [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them, and
+  the [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
+  reads `not_asked`.
 
 The current effective live response points to the latest accepted live version.
 Test versions are isolated from live calculations, response prefilling,

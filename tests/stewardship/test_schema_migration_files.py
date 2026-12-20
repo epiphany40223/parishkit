@@ -803,6 +803,9 @@ FROZEN = {
     "0256_nameless_new_member.sql": (
         "02d7746c6c747056cc420f7b685eda2c44173dae1e9ed51fa7b12438c1d27c14"
     ),
+    "0257_unseen_member_answer.sql": (
+        "c7e3e762e57c3b35dad8193623245a4c169e1cf2e18d28ee69b72f8dab7b3724"
+    ),
 }
 
 
