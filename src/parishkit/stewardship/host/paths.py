@@ -26,6 +26,12 @@ UPDATE_LOG = LOG_DIR / "stewardship-update.log"
 # change and of a hand-off, and the status file.
 STATE_DIR = PurePosixPath("/var/lib/parishkit-stewardship")
 FILES = layout.StateFiles(STATE_DIR)
+# The upgrade's host half's own report of one run (HT-R-047), which it
+# makes: on disk, since a power cut is when it matters most, and never in
+# the working directory, which goes with the run.
+PROGRESS = STATE_DIR / "change-progress"
+# And its transcripts, as messages name them.
+TRANSCRIPTS = "/var/log/stewardship-upgrade-*.log"
 
 # The deployment, intent and host-command locks (HT-R-018). They live on
 # /run, a tmpfs a reboot empties, and are opened in place, never
@@ -64,9 +70,10 @@ IP = PurePosixPath("/usr/bin/ip")
 # systemd's, asked whether Docker runs before Docker is asked anything.
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
 
-# What else the hooks before the site goes down run (``docker``): bash
-# (the image's own clean-up script, and a call's input or output file)
-# and find.
+# The host's own Python, which starts the updater as a lock holder.
+PYTHON = PurePosixPath("/usr/bin/python3")
+# What else the hooks run (``docker``): bash (the images' own scripts, and
+# a call's input or output file) and find.
 BASH = PurePosixPath("/usr/bin/bash")
 FIND = PurePosixPath("/usr/bin/find")
 # Where containerd keeps its data, if not set up otherwise.
@@ -76,8 +83,10 @@ CONTAINERD = "/var/lib/containerd"
 IMAGE_FILES = PurePosixPath("/usr/local/share/parishkit-stewardship/host")
 IMAGE_YAML = PurePosixPath("/run/operator.yaml")
 IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
-# The web service's rendered settings, under the runtime root.
+# The web and scheduler services' rendered settings, under the runtime
+# root, and the scheduler's the same in its container.
 WEB_SETTINGS = "/config/services/web.yaml"
+SCHEDULER_SETTINGS = "/config/services/scheduler.yaml"
 # A plain absolute path, as a pattern: no "..", no space, and no comma,
 # which would add an option to a mount.
 PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"

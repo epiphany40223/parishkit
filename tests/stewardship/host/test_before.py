@@ -5,9 +5,9 @@ Each hook is called with a ``Context`` whose ``run`` refuses any call the
 module does not hold, as the engine's does: what it answers, and that a
 Docker that fails, a call stopped at its limit and an answer that is
 missing or malformed each refuse, in words. Then the shared engine runs
-them all, with stand-ins for the hooks that are not written yet
-(``REST``): a run abandoned before the change has the scheduler running
-again.
+them all, with stand-ins for the other hooks (``REST``): a run abandoned
+before the change has the scheduler running again. ``test_change`` has
+the change itself and whole runs.
 """
 
 import io
@@ -20,7 +20,7 @@ from hosttools.test_supervise import Fake
 from parishkit.hosttools import engine, hooks, statefiles
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Supervisor
-from parishkit.stewardship.host import before, docker, paths, release, update
+from parishkit.stewardship.host import before, docker, paths, release
 
 from .fakedocker import BACKUPS, FAILED, PROJECT, SCRIPTS, DockerHost, Image
 
@@ -55,15 +55,13 @@ INPUTS = {
 }
 
 
-@pytest.fixture
-def host():
+def server():
     """A server that runs release 1.60.0, with 1.61.0's images in the
-    registry, and the run's working directory."""
+    registry."""
     found = DockerHost()
     for directory in ("/run", "/var", "/srv", "/var/lib/docker", CONTAINERD):
         found.plant_dir(directory)
     found.plant_dir("/var/log", mode=0o775, gid=102)
-    found.plant_dir(paths.WORK_DIR, mode=0o700)
     # The runbook makes the runtime root the application account's.
     for directory in ("/srv/app", BACKUPS):
         found.plant_dir(directory, mode=0o700, uid=10001, gid=10001)
@@ -74,6 +72,14 @@ def host():
     found.docker.registry = {
         image: Image(digests=(name,)) for image, name in NAMED.items()
     }
+    return found
+
+
+@pytest.fixture
+def host():
+    """``server``, and the run's working directory."""
+    found = server()
+    found.plant_dir(paths.WORK_DIR, mode=0o700)
     return found
 
 
@@ -135,6 +141,16 @@ def test_a_running_release_without_its_host_files_is_refused_saying_what_to_do(
     assert "the running release's image does not carry" in said
     assert "too old for the updater. Upgrade it once with the scripted" in said
     assert host.docker.one_off is None
+    assert "compose stop" not in host.docker.done
+
+
+@pytest.mark.parametrize("said", ["f\n", ""])
+def test_a_site_without_off_site_copies_is_refused_with_nothing_stopped(host, said):
+    # P-8: the host half would abandon it, but only after a backup.
+    host.docker.offsite = said
+    end = updated(host)
+    assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    assert "off-site backup copies are not set up" in end["message"]
     assert "compose stop" not in host.docker.done
 
 
@@ -249,7 +265,7 @@ def test_a_scheduler_that_did_not_run_is_not_started_by_a_run_put_off(host):
 # takes less on a real host must not be cut short.
 CALL_LIMITS = {
     **dict.fromkeys(("ps", "inspect", "env", "jq", "info", "size", "find"), 60.0),
-    **dict.fromkeys(("compose ls", "compose config", "digests"), 60.0),
+    **dict.fromkeys(("compose ls", "compose config", "digests", "offsite"), 60.0),
     **dict.fromkeys(("rm", "create", "cp"), 60.0),
     **dict.fromkeys(("render", "check", "busy"), 120.0),
     "compose stop": 2100.0,
@@ -279,7 +295,7 @@ def test_every_call_has_its_limit_and_each_hook_time_for_its_calls(host):
 RESTS_ON = {
     "running_release": ("ps", "inspect"),
     "preflight": (
-        *("compose ls", "compose config", "ps", "env"),
+        *("compose ls", "compose config", "ps", "env", "offsite"),
         *("create", "cp", "render", "jq", "check"),
     ),
     "prune": ("create", "cp", "prune"),
@@ -415,13 +431,12 @@ def test_a_pull_that_fails_or_brings_another_image_is_refused(host, ends, said):
         before.pull(host.run, NEXT)
 
 
-# What the rest of Stewardship's module is to bring: the engine refuses a
-# module without it. ``rollback`` may be left out.
+# The module's other hooks, each a stand-in here.
 REST = ("change", "notify", "schema_read")
 
 
 def module(rest):
-    """Stewardship's module, with ``rest`` for the hooks not written yet."""
+    """Stewardship's module, with ``rest`` for the other hooks."""
     covered = ("quiesce", "backup", "start", "health", "resume")
     return hooks.Module(
         release.PRODUCT.name,
@@ -436,20 +451,17 @@ def module(rest):
     )
 
 
-def test_the_engine_still_refuses_the_module_for_what_is_not_written():
-    assert hooks.defects(module(dict.fromkeys(REST, lambda *_: None))) == []
-    missing = {f"the required hook {name} is missing" for name in REST}
-    assert missing <= set(hooks.defects(module({})))
-    # And the one the updater has is not given any of these hooks yet.
-    updaters = update.parts("1.60.0").module
-    assert updaters.hooks == {} and missing <= set(hooks.defects(updaters))
-
-
 class Releases:
     """The engine's ``releases``, its fetch by ``before.fetch``."""
 
     def __init__(self, host):
         self.host = host
+
+    def begin(self, run):
+        """Nothing to make: the test made the working directory."""
+
+    def end(self):
+        """Nothing to undo."""
 
     def identify(self, digest):
         """The running release, by its image."""

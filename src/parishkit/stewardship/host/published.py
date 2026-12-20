@@ -1,0 +1,195 @@
+"""Stewardship's published releases, as its updater finds, verifies and
+fetches them (#3549).
+
+``Downloads`` is what each of the updater's runs that asks GitHub makes
+first: its working directory and its pinned cosign, open. ``Releases`` is
+what the shared engine asks (``engine.Update``'s ``releases``): the
+release that runs, the one to install, and that one's images with the
+upgrade's host half taken out of its own. The walk over the releases is
+the shared one (``resolve``). Everything here happens with the site up,
+and any failure refuses the run.
+"""
+
+import re
+
+from parishkit.hosttools import cosign, hooks, releases, resolve, workdir
+from parishkit.hosttools.output import shown
+
+from . import before, paths, release
+
+# Stewardship's releases, as the shared resolution reads them.
+SOURCE = resolve.Source(
+    product=release.PRODUCT, pinned=release.PINNED, report=release.REPORT
+)
+# The engine gives the resolution 300 s in all (``hooks.SHORT``): it stops
+# itself first, so that its own words say why.
+RESOLVE_LIMIT = 240
+# The line of the host half that numbers its contract with the updater
+# (HT-R-047), the numbers this updater knows, and the most it reads of it.
+CONTRACT = re.compile(rb"^progress_contract=(.*)$", re.MULTILINE)
+KNOWN = ("1",)
+SCRIPT_LIMIT = 4 << 20
+
+
+class Refused(Exception):
+    """The release cannot be named, verified or used: the message says
+    why."""
+
+
+class Downloads:
+    """One run's working directory and cosign: ``did`` lists what fetching
+    cosign changed (its directory and file, ``cosign.install``), and
+    ``refused`` is the class of the working directory's refusals."""
+
+    def __init__(self, refused):
+        self.workdir = workdir.WorkDir(paths.LAYOUT, "updater", refused)
+        self.cosign_fd = None
+        self.did = []
+
+    def make(self, run):
+        """Make the working directory, then have cosign for this machine
+        (kept, or downloaded), open it for the checks, and make its
+        ``HOME`` in the working directory."""
+        run.step = "making the updater's working directory"
+        self.workdir.make(run.store, run.record)
+        run.step = "checking cosign"
+        pin = release.pin(run.host.machine())
+        cosign.install(
+            release.PINNED,
+            pin,
+            run.plain_run,
+            run.store,
+            run.say,
+            run.record,
+            self.did.append,
+        )
+        self.cosign_fd = cosign.kept(release.PINNED, run.store, pin[1])
+        home = run.store.make_dir_at(
+            self.workdir.fd, paths.COSIGN_HOME.name, 0o700, 0, 0
+        )
+        run.store.close(home)
+
+    def resolver(self, run, running, limit=None):
+        """The shared resolution, for a host that runs version
+        ``running``."""
+        return resolve.Resolver(
+            SOURCE, run, self.workdir.fd, self.cosign_fd, running, limit
+        )
+
+    def close(self, run):
+        """Close cosign, if it is open, and remove the working directory
+        this run made, whether or not that worked."""
+        fd, self.cosign_fd = self.cosign_fd, None
+        try:
+            if fd is not None:
+                run.store.close(fd)
+        finally:
+            self.workdir.remove(run.store, run.say)
+
+
+class Releases:
+    """The engine's ``releases``, for one run (``run``, from ``begin``)."""
+
+    def __init__(self):
+        self.downloads = Downloads(Refused)
+        self.run = None
+
+    def begin(self, run):
+        """Make ready for the run: ``Downloads``."""
+        self.run = run
+        self.downloads.make(run)
+        return "ready"
+
+    def end(self):
+        """Remove what ``begin`` made."""
+        self.downloads.close(self.run)
+
+    def identify(self, image):
+        """The release that runs. An image does not say which release it
+        is, so ``state.json`` names it, and that release's own verified
+        record must name the image. With another image there the answer is
+        no release, which the engine refuses naming both (HT-R-033)."""
+        tag = self.run.state["release"]
+        version = releases.version_of(tag, release.PRODUCT)
+        if version is None:
+            raise Refused(f"state.json names {shown(tag)}, no release of Stewardship's")
+        record = self.downloads.resolver(self.run, version).verified(tag, version)
+        if record.image != image:
+            return hooks.Release(f"another image ({image})", "", image)
+        return found(tag, version, record)
+
+    def resolve(self, tag, running):
+        """The release to install over ``running``: ``tag``, or for None
+        the newest that fits; ``running`` itself when nothing is newer.
+        Only a person's run gets one: there is no update policy yet that
+        would say when the timer's may."""
+        if not self.run.now:
+            raise Refused("there are no automatic updates yet: give it --now")
+        if tag == running.tag:
+            return running
+        resolver = self.downloads.resolver(self.run, running.version, RESOLVE_LIMIT)
+        newer = self.candidates(resolver.newer(), tag, running)
+        if not newer:
+            return running
+        walked = resolver.walk(newer)
+        if walked.chosen is None or tag not in (None, walked.chosen[0]):
+            waits = [walked.waits] if walked.waits else []
+            last, why = (waits or walked.passed)[-1]
+            raise Refused(f"{last} cannot be installed over {running.tag}: {why}")
+        for passed, why in walked.passed:
+            self.run.say(f"Passed over {passed}: {why}.")
+        return found(*walked.chosen)
+
+    def candidates(self, newer, tag, running):
+        """Those of ``newer`` (newest first) the run may walk: up to
+        ``tag`` when a person names one; else those newer than a release
+        that failed on this host, which only its name tries again
+        (HT-R-032)."""
+        if tag is not None:
+            tags = [each for each, _ in newer]
+            if tag not in tags:
+                raise Refused(
+                    f"{shown(tag)} is no published Stewardship release newer than "
+                    f"{running.tag}"
+                )
+            return newer[tags.index(tag) :]
+        failed = self.run.state.get("failed", {}).get("release", "")
+        version = releases.version_of(failed, release.PRODUCT)
+        if version is None:
+            return newer
+        last = releases.parts(version)
+        kept = [each for each in newer if releases.parts(each[1]) > last]
+        if newer and not kept:
+            raise Refused(
+                f"{failed} failed on this server and nothing newer is published; "
+                f"to try it again: --now --to {failed}"
+            )
+        return kept
+
+    def fetch(self, target, references):
+        """Verify the target's own image, pull it and the images its
+        verified record names by digest, and take its host half out of
+        it, which must speak a contract this updater knows (HT-R-047). An
+        earlier run's report goes here: the host half makes its own new."""
+        self.downloads.resolver(self.run, target.version).check_image(
+            target.tag, target.version, target.record
+        )
+        self.run.store.remove(paths.PROGRESS)
+        script = before.fetch(self.run.held_call, target, references)
+        numbers = CONTRACT.findall(self.run.store.read(script, SCRIPT_LIMIT))
+        said = [number.decode("ascii", "replace") for number in numbers]
+        if len(said) != 1 or said[0] not in KNOWN:
+            named = f"contract {shown(', '.join(said))}" if said else "no contract"
+            raise Refused(
+                f"{target.tag}'s host half speaks {named}, which this updater does "
+                "not know: it needs a newer updater"
+            )
+
+    def check_schema(self, release_of, fingerprint):
+        """No comparison yet (HT-R-042, HT-R-043): the log says so."""
+        return "not compared, since this updater cannot yet"
+
+
+def found(tag, version, record):
+    """A verified release, as the engine and the hooks use it."""
+    return hooks.Release(tag, version, record.image, record.paired, record)

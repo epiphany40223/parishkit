@@ -9,7 +9,10 @@ healthy, one limit for the backup and its off-site copy, and a shell that stays
 in the script's group while a call goes on. Without the
 variable, test_upgrade_script.py holds the script to what it always did. What
 the script does alike when it fails, with the variable and without (#3492), is
-tested here for both (BOTH).
+tested here for both (BOTH). In the last section, the updater's own runs
+(#3549) read the progress file the script writes here, in place of their
+fake host half's; their Docker is still host/test_change.py's fake, and the
+script is run by this file's harness, not through the updater's call.
 """
 
 # PS-R-018: this file may run only in a test container; outside one,
@@ -35,9 +38,11 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hosttools.fakeprogram import Outcome
 
 from . import test_updater_recovery as recovery
 from . import test_upgrade_script as host_half
+from .host import test_change as updater_run
 from .test_upgrade_script import (
     CONTRACT_HELP,
     COPY_HELP,
@@ -1649,3 +1654,51 @@ def test_without_a_run_id_nothing_of_this_happens(tmp_path, mode):
         times = r"\d\d:\d\d:\d\d \(\+\d+s\)|\d{8}T\d{6}Z(-\d+)?|\b\d+s\b"
         seen.append(re.sub(times, "T", text))
     assert seen[0] == seen[1]
+
+
+# ---------------------------------------------------------------------------
+# The updater's own runs (#3549), each judged by what this script reports.
+
+# The server that host/test_change.py's runs update, Docker a fake there too.
+site = updater_run.host
+
+
+def run_by_the_updater(site, tmp_path, **options):
+    """Run `parishkit-stewardship-update --now` with the real host half in
+    place of its fake; return its status. The report is copied to where the
+    updater reads it, and the fake services then run as it says."""
+    pretend = site.docker.host_half
+
+    def real(argv, call):
+        run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
+        given = {"schema_change": argv[-2], "env": {"PARISHKIT_UPDATE_RUN_ID": run}}
+        update(tmp_path, argv[-1], **given, **options)
+        site.docker.reports = progress_file(tmp_path).read_text()
+        site.docker.half = Outcome(options.get("status", 0))
+        return pretend(argv, call)
+
+    site.docker.host_half = real
+    return updater_run.started(site, "--now")[0]
+
+
+@pytest.mark.parametrize(
+    ("options", "status", "outcome", "record"),
+    [
+        ({"noop": "f"}, 0, "done", None),
+        # A scheduler that runs is refused in the first phase.
+        ({"scheduler_up": 1, "status": 1}, 1, "abandoned", None),
+        ({"backup_fail": 1, "status": 1}, 1, "abandoned", None),
+        ({"web_fail": 1, "status": 1}, 2, "failed", ("none", False)),
+        ({"origin_fail": 1, "status": 1}, 2, "failed", ("none", True)),
+    ],
+    ids=["migrating", "refused", "no backup", "web does not start", "no answer"],
+)
+def test_the_updater_ends_as_the_real_script_reports(
+    site, tmp_path, options, status, outcome, record
+):
+    """What the script writes is what the hooks read, end to end."""
+    assert run_by_the_updater(site, tmp_path, **options) == status
+    assert updater_run.ended(site)["outcome"] == outcome
+    left = updater_run.read(site, updater_run.paths.FILES.changing)
+    kept = left and (left["migrations"], left["background"])
+    assert kept == record

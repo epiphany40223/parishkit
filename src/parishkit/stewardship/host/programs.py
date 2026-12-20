@@ -4,9 +4,10 @@ The real ``Host`` and the fake host are each given ``check``, which they
 call before they start anything, whatever the flow built (as Sync's
 tools give theirs ``oneoff.check``). The updater runs curl, for every
 download, and its pinned cosign, through the descriptor it checked
-(``Call.program_fd``), and nothing else yet: the runtime's programs
-(Docker and the rest) come with the runtime adapter (#3528). A call of
-any other program is refused (``Unsafe``) before it starts.
+(``Call.program_fd``); an update run's check (``docker.check``) adds the
+hooks' own calls (``docker.CALLS``) and hands every other call to this
+one. A call of any other program is refused (``Unsafe``) before it
+starts.
 
 ``--check-host`` runs under a check of its own, ``check_host``: the
 platform checks' calls for Stewardship's needs, each whole, and nothing

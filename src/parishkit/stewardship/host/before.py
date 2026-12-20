@@ -4,17 +4,13 @@ The shared host-tooling spec's Hooks and Stewardship sections
 (docs/specs/host-tooling/spec.md). Each is a hook of the shared engine
 (``hooks.HOOKS``), over the calls in ``docker``, and does what the
 scripted upgrade does today. ``Before().hooks()`` gives them by name,
-with ``LIMITS`` for those that change the host and, for the module,
-``docker.PROGRAMS``, ``docker.holds`` and ``docker.check``. No command
-reaches them yet: Stewardship's module (``update.parts``) does not have
-them, or any hook, until ``schema_read``, ``change`` and ``notify`` are
-written too, and the engine refuses a module without hooks.
+with ``LIMITS`` for those that change the host; ``change`` has the rest,
+and ``update.parts`` puts them together.
 
-``fetch`` is for that module's ``releases.fetch``: the images, and the
+``fetch`` is for ``published.Releases.fetch``: the images, and the
 target's host half out of its own, all before anything stops. The run's
-working directory (``paths.WORK_DIR``, root's alone,
-``workdir.WorkDir``) must be there before ``preflight`` or ``prune`` is
-called.
+working directory (``paths.WORK_DIR``, root's alone) is there by then,
+and before ``preflight`` and ``prune`` (``published.Releases.begin``).
 
 The running release's own clean-up script and busy query are used, taken
 out of its image, so a running release too old to carry them is refused
@@ -278,10 +274,10 @@ class Before:
 
     def preflight(self, context, target):
         """Refuse what would otherwise be found once the scheduler was
-        stopped: a Compose file that cannot be used, and a runtime
-        fallback. Then refuse a running release without its host files, and
-        a database that is not as the running release's own upgrade check
-        expects: only the answer ``t`` will do."""
+        stopped: a Compose file that cannot be used, a runtime fallback,
+        and no off-site copies (P-8). Then refuse a running release without
+        its host files, and a database that is not as the running release's
+        own upgrade check expects: only the answer ``t`` will do."""
         what, files = "reading the Compose file", compose(context)
         listed = docker.answer(context.run, "services", what, **files)
         if "scheduler" not in listed.split():
@@ -291,6 +287,11 @@ class Before:
                 f"{found}, which an update would undo: start it again without the "
                 "variable, or upgrade by hand with it (the deployment runbook, "
                 "Upgrade)"
+            ]
+        if not self.offsite(context):
+            return [
+                "off-site backup copies are not set up, and no update goes on "
+                "without one (the backup runbook, Off-site copies to Google Drive)"
             ]
         self.own_files(context)
         root, yaml, uuid = site(context, "root", "yaml", "install_id")
@@ -308,6 +309,18 @@ class Before:
         return [
             f"the database is not as the running release expects: {what} says {said}"
         ]
+
+    def offsite(self, context):
+        """Whether off-site copies are set up (P-8), as the database says.
+        Whether the host's cron runs the uploader is the host half's own
+        first check."""
+        database, _ = settings(context)
+        said = docker.answer(
+            *(context.run, "offsite", "asking whether off-site copies are set up"),
+            container=container(context, "postgres"),
+            database=database,
+        )
+        return said.strip() == "t"
 
     def prune(self, context, running, target):
         """Remove old release images with the running release's own script
@@ -405,8 +418,7 @@ class Before:
         """Start the scheduler again, unless this run's ``barrier_on`` did
         not stop it (the scripted upgrade, too, starts only what it
         stopped), and wait until it is healthy. Its container is kept as it
-        was, and made anew only if it is gone. HT-R-047's other checks of a
-        scheduler started after the host half are not here yet."""
+        was, and made anew only if it is gone."""
         if self.stopped is False:
             return
         files = compose(context)

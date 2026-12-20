@@ -123,17 +123,31 @@ def holds_only(*calls):
 class FakeReleases:
     """The running release by its digest, the target's images fetched and
     the schema compared, each refused (``ValueError``) as ``refuse``
-    says, by method name; ``seen`` records each call."""
+    says, by method name; ``seen`` records each call, ``ready`` each
+    ``begin`` and ``end``, and ``run`` is the run ``begin`` was given."""
 
     def __init__(self):
         self.refuse = {}
-        self.seen = []
+        self.seen, self.ready, self.run = [], [], None
 
     def _act(self, name, *arguments):
         """Record a call and refuse it if the test says so."""
         self.seen.append((name, *arguments))
         if name in self.refuse:
             raise ValueError(self.refuse[name])
+
+    def begin(self, run):
+        """Make ready, given the engine's run."""
+        self.run = run
+        self.ready.append(("begin", run.stage, len(run.held)))
+        if "begin" in self.refuse:
+            raise ValueError(self.refuse["begin"])
+
+    def end(self):
+        """Undo what ``begin`` made; recorded first, so that an ``end``
+        without a ``begin`` shows in ``ready`` too."""
+        where = () if self.run is None else (self.run.stage, len(self.run.held))
+        self.ready.append(("end", *where))
 
     def identify(self, digest):
         """The release whose image the digest is."""
