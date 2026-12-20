@@ -737,13 +737,17 @@ case "$*" in
             echo "${FAKE_HELP:-$listed}"
         fi ;;
     # The contract's route-out preflight (#235): FAKE_ENGINE is the Engine
-    # version (FAKE_ENGINE_FAIL: no answer); FAKE_PROBE_INTERNAL and
+    # version (FAKE_ENGINE_FAIL: no answer), and FAKE_COMPOSE_VERSION and
+    # FAKE_COMPOSE_VERSION_FAIL the same for Compose; FAKE_PROBE_INTERNAL and
     # FAKE_PROBE_GATEWAY what the backup worker's network answers; the
     # probe records its arguments and prints FAKE_PROBE (default closed),
     # and FAKE_PROBE_ERR on its error output, exiting FAKE_PROBE_RC.
     "version --format {{.Server.Version}}")
         [ -z "${FAKE_ENGINE_FAIL-}" ] || exit 1
         echo "${FAKE_ENGINE:-27.3.1}" ;;
+    "compose version --short")
+        [ -z "${FAKE_COMPOSE_VERSION_FAIL-}" ] || exit 1
+        echo "${FAKE_COMPOSE_VERSION:-2.35.1}" ;;
     "network inspect --format {{.Internal}} "*"_offline-backup-worker")
         echo "${FAKE_PROBE_INTERNAL:-true}" ;;
     "network inspect --format {{range .IPAM.Config}}{{.Gateway}}{{end}} "*"-worker")
@@ -4934,12 +4938,13 @@ def test_the_contract_preflight_probes_the_backup_network_first(tmp_path):
 
 
 def test_an_image_without_egress_probe_runs_no_route_out_check(tmp_path):
-    """The expand release and earlier: no probe, no firewall or Engine question."""
+    """The expand release and earlier: no probe, no firewall or version question."""
     calls, _, _ = run_host(tmp_path, "upgrade", help=COPY_HELP, routes="")
     assert not any(
         "egress-probe" in call
         or call.startswith("iptables")
         or "Server.Version" in call
+        or "compose version" in call
         for call in calls
     )
 
@@ -4974,6 +4979,23 @@ def test_an_image_without_egress_probe_runs_no_route_out_check(tmp_path):
         ({"engine": "27.0.0~beta"}, "Docker Engine '27.0.0~beta' will not do"),
         ({"engine": "not a version"}, "Docker Engine 'not a version' will not do"),
         ({"engine_fail": "1"}, "Docker Engine 'unknown' will not do"),
+        # It reads the health checks' start_interval but drops it (#3572).
+        (
+            {"compose_version": "2.23.3"},
+            "Docker Compose '2.23.3' will not do: 2.24.0 or later is needed. With an "
+            "older one each service takes a minute to count as healthy, so the "
+            "upgrade's downtime is much longer. Upgrade it, with the Administrator's "
+            "approval "
+            "(docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).",
+        ),
+        (
+            {"compose_version": "v2.20.2+ds1-0ubuntu1"},
+            "Docker Compose 'v2.20.2+ds1-0ubuntu1' will not do",
+        ),
+        ({"compose_version": "1.29.2"}, "Docker Compose '1.29.2' will not do"),
+        ({"compose_version": "2.24"}, "Docker Compose '2.24' will not do"),
+        ({"compose_version": "dev"}, "Docker Compose 'dev' will not do"),
+        ({"compose_version_fail": "1"}, "Docker Compose 'unknown' will not do"),
         (
             {"input": "-P INPUT ACCEPT\n-A INPUT -i lo -j ACCEPT"},
             "The host has no INPUT drop for the one-shot networks (172.29.242.0/24)",
@@ -5043,17 +5065,30 @@ def test_every_fixed_engine_passes(tmp_path, engine):
     assert f"Docker Engine {engine} has the embedded-DNS fix" in output
 
 
+@pytest.mark.parametrize(
+    "version",
+    # The floor, the forms distributions print, and a pre-release.
+    ["2.24.0", "v2.24.0", "2.37.1+ds1-0ubuntu2~24.04.1", "5.8.1", "2.24.0-rc1"],
+)
+def test_every_new_enough_compose_passes(tmp_path, version):
+    """The floor (#3572): 2.24.0 or later, whatever suffix follows."""
+    _, output, _ = contract(tmp_path, compose_version=version)
+    assert f"    Docker Compose {version} is new enough for the services'" in output
+
+
 def test_local_mode_only_reports_the_contract_checks(tmp_path):
     """pk-local has no off-site target or host firewall rule: report, continue."""
     _, output, _ = contract(
         tmp_path,
         profile="local",
         crontab="",
+        compose_version="2.23.3",
         input="",
         probe='{"closed": false, "reached": ["172.29.242.65:22 (gateway)"]}',
         probe_rc="3",
     )
     assert "runs no off-site uploader line" in output
+    assert "Docker Compose '2.23.3' will not do" in output
     assert "no INPUT drop for the one-shot networks" in output
     assert "The egress probe reached 172.29.242.65:22 (gateway)" in output
     assert "LOCAL: the checks above only report here; continuing" in output
@@ -5099,6 +5134,11 @@ def test_a_rule_that_could_admit_the_block_ahead_of_the_drop_refuses(tmp_path, e
             "Server.Version",
             "asking Docker Engine for its version",
             "Docker Engine 'unknown' will not do",
+        ),
+        (
+            "compose version",
+            "asking Docker Compose for its version",
+            "Docker Compose 'unknown' will not do",
         ),
         (
             "-S INPUT",

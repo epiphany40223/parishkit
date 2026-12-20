@@ -303,6 +303,23 @@ def test_dockers_floors_and_form_of_a_version_are_the_host_halfs():
             assert ".".join(str(part) for part in floor) in program.wanted
 
 
+def test_composes_floor_and_form_of_a_version_are_the_host_halfs():
+    # compose_new_enough, read as text. It compares no patch number, so the
+    # floor's must be 0.
+    body = HOST_HALF.split("\ncompose_new_enough() {\n")[1].split("\n}\n")[0]
+    newer, same, minor = re.findall(
+        r'\[ "\$\{BASH_REMATCH\[[12]\]\}" (-\w\w \d+) \]', body
+    )
+    (compose,) = (one for one in needs.PROGRAMS if one.label == "docker compose")
+    ((major, least, patch),) = compose.floors
+    assert (newer, same, minor) == (f"-gt {major}", f"-eq {major}", f"-ge {least}")
+    assert patch == 0
+    (form,) = re.findall(r"\$1 =~ \^(\S+)\$ \]\]", body)
+    assert re.sub(r"[()]|\?:", "", compose.pattern) == re.sub(r"[()]", "", form)
+    # What it says is needed is what the updater says.
+    assert f"will not do: {major}.{least}.{patch} or later is needed." in HOST_HALF
+
+
 # How the host half runs each program: the call itself, since its messages
 # name most of them too.
 HOST_HALF_RUNS = {
