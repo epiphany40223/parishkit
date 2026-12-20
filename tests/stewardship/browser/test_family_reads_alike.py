@@ -352,7 +352,7 @@ def test_a_remembered_country_asks_nothing(page, component_origin, axe_source, w
     sent, errors = open_page(page, component_origin, form, HOUSE, width=width)
     expect(panels(page)).to_be_hidden()
     ((term, words),) = [fact for fact in facts(page) if fact[0] == "Home address"]
-    assert words.endswith("M5V 2T6, CA"), (term, words)
+    assert words.endswith("M5V 2T6, Canada"), (term, words)
     clean(page, axe_source)
     option(page, "edit", HOUSE).check()
     expect(page.locator("#family-home_address-country")).to_have_value("CA")
