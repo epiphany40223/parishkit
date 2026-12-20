@@ -44,11 +44,12 @@ STAGES = ("barrier", "backup", "change")
 MIGRATIONS = ("none", "partial", "finished")
 # The status fields a run carries over from the last status file when it
 # does not make its own: the last update, the last refusal notified (sent
-# once while its cause repeats), and the timer's three (#3574): the last
-# successful check, when the first status file of this format was
-# written, and the turn last used (``engine.Update.timed_status``).
+# once while its cause repeats), the last check (``engine.Update``'s
+# ``last_check``), and the timer's three (#3574): the last successful
+# check, when the first status file of this format was written, and the
+# turn last used (``engine.Update.timed_status``).
 CARRIED = (
-    *("last_update", "notified", "last_successful_check"),
+    *("last_update", "notified", "last_check", "last_successful_check"),
     *("first_written", "turn_used"),
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")

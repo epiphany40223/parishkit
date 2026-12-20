@@ -56,24 +56,27 @@ class Site:
         if decision.notification:
             self.notices.append((kind, decision.notification.value, self.now))
 
+    def look(self):
+        """The worker's two checks, once."""
+        update_health.observe_update_failure()
+        update_health.observe_update_checks()
+
     def work(self, span=timedelta(minutes=1)):
         """The worker's check, now and every half an hour for ``span``, and
         the notices it sent."""
         self.notices, end = [], self.now + span
         while self.now < end:
-            update_health.observe_update_failure()
-            update_health.observe_update_checks()
+            self.look()
             self.now += timedelta(minutes=30)
         self.now = end
         return self.notices
 
 
-@pytest.fixture
-def site(tmp_path, monkeypatch):
-    """A server that runs 1.61.0 and whose updater has just found nothing."""
-    site = Site(tmp_path / "update-status.json")
+def watched(path, monkeypatch):
+    """A ``Site`` whose file is ``path``, the worker's checks reading it and
+    their incidents kept by it."""
+    site = Site(path)
     monkeypatch.setattr(update_status, "FILE", site.path)
-    monkeypatch.setattr(update_status, "VERSION", "1.61.0")
     for name, double in {
         "require_work_order": lambda: None,
         "database_now": lambda: site.now,
@@ -82,6 +85,14 @@ def site(tmp_path, monkeypatch):
         "_open": site.rows.get,
     }.items():
         monkeypatch.setattr(update_health, name, double)
+    return site
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    """A server that runs 1.61.0 and whose updater has just found nothing."""
+    site = watched(tmp_path / "update-status.json", monkeypatch)
+    monkeypatch.setattr(update_status, "VERSION", "1.61.0")
     site.report()
     return site
 

@@ -3907,6 +3907,16 @@ need wake intake:
     either: one at least 20 hours after the first was seen, since a daily
     check can come some hours early within its window (P-6). One that the
     next day's check makes good so writes to nobody, at night or later.
+    The updater's timer fires every 15 minutes, and a run that its policy
+    lets check nothing keeps the last check as it was, with its time
+    ([HT-R-031](../../host-tooling/spec.md#logging-and-status),
+    [#3574](https://github.com/epiphany40223/parishkit/issues/3574)), so
+    the quiet hours between two nights neither end such a trouble nor count
+    as a later check.
+  - An update cut short whose services the timer cannot start again is
+    refused at each firing
+    ([HT-R-046](../../host-tooling/spec.md#host-state-and-locks)), so it
+    alerts 20 hours after the first.
   - An update only put off ("deferred") raises nothing.
   - It ends when the file shows no such trouble: the release or a newer one
     runs, the hold is over, or a check could install again.
@@ -3917,10 +3927,10 @@ need wake intake:
   status file's last successful check
   ([HT-R-031](../../host-tooling/spec.md#logging-and-status),
   [#3574](https://github.com/epiphany40223/parishkit/issues/3574)), since
-  a timer's updater writes the last check every run, whether or not it
-  could check; while no check has succeeded, from when the file was first
-  written; and from the last check when the file has neither field (an
-  older updater) or its first-written time cannot be used. A successful
+  the last check may be a refusal, a new one at every firing of the
+  timer, or an old one kept; while no check has succeeded, from when the
+  file was first written; and from the last check when the file has neither
+  field (an older updater) or its first-written time cannot be used. A successful
   check more than ten minutes ahead of the server's clock makes the file
   one that cannot be used, as the last check does. It ends at the next
   successful check. If the site itself was down for more than six hours,

@@ -1389,7 +1389,7 @@ class Update(flow.Run):
         status = {"product": self.module.name, "updater": self.updater}
         status |= {"running": running, "held_for_person": self.held_for_person}
         status |= {"failed": state.get("failed"), "waiting": None}
-        status["last_check"] = {"time": now, "result": ending.outcome}
+        status["last_check"] = self.last_check(ending, last, now)
         unchanged = ending.outcome in (REFUSED, DEFERRED, ABANDONED)
         if unchanged:
             status["waiting"] = {
@@ -1411,6 +1411,22 @@ class Update(flow.Run):
             status["notified"] = notified
         return status
 
+    def last_check(self, ending, last, now):
+        """The status file's last check (*Proposed, #3574*): this run's time
+        and outcome; but a timer's run whose policy let it check nothing
+        keeps the last one as it was, its own time too. Else the firing a
+        quarter hour after a refused or abandoned update would read as a
+        check that found nothing wrong, and no such trouble would ever last
+        long enough to alert (#3553). Not so with checking turned off, when
+        no later check would ever end the trouble; nor is a time still to
+        come kept, which the portal refuses."""
+        idle = (ending.outcome, ending.step) == (NOTHING, "policy")
+        kept = last.get("last_check")
+        then = kept.get("time") if isinstance(kept, dict) else None
+        if idle and not self.timing.off() and isinstance(then, str) and then <= now:
+            return kept
+        return {"time": now, "result": ending.outcome}
+
     def turn(self):
         """The identity of the timer's turn this run is in, or None (no
         ``Timing``, ``--now``, or a run that decided nothing)."""
@@ -1429,7 +1445,7 @@ class Update(flow.Run):
 
         ``last_successful_check`` is the time and the timer's turn of a
         run whose resolution succeeded, always written: null until one
-        has (``last_check`` moves every run, so the alert for no
+        has (``last_check`` may be one that failed, so the alert for no
         successful check reads this, #3553). ``first_written`` is when
         the first status file of this ``format`` that the run carries
         from was written, from which that alert counts while the check

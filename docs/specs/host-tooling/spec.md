@@ -2646,6 +2646,7 @@ notices.
   - **Written whole.** *(Proposed)* The status file is a snapshot, not
     a record: each run writes it whole, carrying over from a file of
     the same `format` only the last update (when the run made none),
+    the last check (when its policy let the run check nothing, #3574),
     the last successful check, the time it was first written and the
     turn last used (likewise, #3574) and the last refusal notified
     (sent once while its cause repeats), and reading nothing from one
@@ -2653,13 +2654,24 @@ notices.
     it. A run refused, deferred or abandoned
     ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
     stayed as it was, and the date of the last real one must not be lost.
-  - **The last successful check.** *(Proposed, #3574)* The last check
-    and its result are written by every run, a timer run that decided
-    to check nothing included, so they move every 15 minutes whatever
-    happens. A field of its own, `last_successful_check`, holds the
-    time and the turn ([Timer and policy](#timer-and-policy)) of the
-    last run whose resolution succeeded (the release list fetched and
-    verified, whatever it found), written only by such a run, and
+  - **The last check.** *(Proposed, #3574)* `last_check` is the time and
+    the outcome of the last run that did more than decide to do nothing.
+    A timer run whose policy lets it check nothing (outside its window, or
+    its turn done, say) carries the one before over unchanged, with its
+    own time; it writes its own only when there is none, or one it cannot
+    use. Otherwise the firing 15 minutes after a refused or abandoned
+    update would read as a check that found nothing wrong, and a portal
+    that alerts on a trouble that lasts never would. So a trouble that has
+    passed (a person put a damaged file right) shows until the next check,
+    a day at most with the daily cadence, or until a `--now`. With checking
+    turned off (P-21) each run writes its own, since no later check would
+    end an old trouble.
+  - **The last successful check.** *(Proposed, #3574)* The last check may
+    be a refusal, a new one every 15 minutes, so its time alone does not
+    say that checks work. A field of its own, `last_successful_check`,
+    holds the time and the turn ([Timer and policy](#timer-and-policy))
+    of the last run whose resolution succeeded (the release list fetched
+    and verified, whatever it found), written only by such a run, and
     carried over by every other; it is null until a check has
     succeeded, never left out, so a reader tells "never" from a file an
     updater before #3574 wrote. `first_written` is the time the first

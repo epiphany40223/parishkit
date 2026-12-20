@@ -116,8 +116,7 @@ def _observe_checks(kind, found, now, row):
     """``update_checks_stopped``. The WARNING opens PATIENCE before STALE, so
     the alert comes at STALE, or a day after the site itself came back. It
     counts from ``since``, as Home's "stale" line does, not from the last
-    check, which a timer's updater writes every run, whether or not it could
-    check."""
+    check, which may be a refusal, one every quarter of an hour."""
     late = found.state == "unreadable" or (
         found.state == "known" and now - found.since >= update_status.STALE - PATIENCE
     )

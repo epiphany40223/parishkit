@@ -164,17 +164,19 @@ def _since(fields, checked, now):
     whether a check is known to have worked then: Home names that time as
     the last check that worked, and any other as one since which none has.
 
-    An updater that runs from a timer writes the last check every run, a run
-    that checked nothing included, so that time alone would never grow old.
-    It also writes ``last_successful_check`` (the host-tooling spec, #3574):
-    the time of the last run that fetched and verified the release list, or
-    null until one has. While it is null the count starts at
-    ``first_written``, when the updater first wrote the file, so a server
-    that never manages a check is noticed too. An updater from before then
-    writes neither, and the last check is all there is; so it is too when
-    ``first_written`` is missing or cannot be used. A successful check that
-    cannot be used makes the whole file unusable (``ValueError``), as the
-    last check does. Its ``turn`` means nothing here."""
+    The last check may be one that failed: an updater that runs from a timer
+    and cannot check gives each refusal as its last check, whose time alone
+    would never grow old. (A run whose policy lets it check nothing leaves
+    the last check as it was.) It also writes ``last_successful_check``
+    (the host-tooling spec, #3574): the time of the last run that fetched
+    and verified the release list, or null until one has. While it is null
+    the count starts at ``first_written``, when the updater first wrote the
+    file, so a server that never manages a check is noticed too. An updater
+    from before then writes neither, and the last check is all there is; so
+    it is too when ``first_written`` is missing or cannot be used. A
+    successful check that cannot be used makes the whole file unusable
+    (``ValueError``), as the last check does. Its ``turn`` means nothing
+    here."""
     if "last_successful_check" not in fields:
         # An older updater's last check may or may not have worked.
         return checked, False

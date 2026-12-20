@@ -149,14 +149,15 @@ def test_outside_the_window_the_timer_asks_nothing_and_says_when():
 def test_a_server_that_never_checks_keeps_a_null_check_from_its_first_status():
     # Review A P1: a clock never synchronized checks nothing, night after
     # night. The check stays null and the first status's time stays put,
-    # so the alert counts from it (#3553), while the last check moves.
+    # so the alert counts from it (#3553). The last check is the first
+    # status's own: the later runs checked nothing.
     world = machine(synchronized="no")
     for night in ("2027-01-15", "2027-01-16", "2027-01-17", "2027-01-18"):
         timed(world, f"{night}T03:00-05:00")
     found = status(world)
     assert found["last_successful_check"] is None
     assert found["first_written"] == "2027-01-15T08:00:00Z"
-    assert found["last_check"]["time"] == "2027-01-18T08:00:00Z"
+    assert found["last_check"]["time"] == "2027-01-15T08:00:00Z"
     # Once a check succeeds it is kept, and so is the first status's time.
     world.systemd.answers[tuple(platforms.CLOCK_ASKED)] = answer("yes\n")
     timed(world, "2027-01-19T03:00-05:00")
@@ -164,6 +165,43 @@ def test_a_server_that_never_checks_keeps_a_null_check_from_its_first_status():
     found = status(world)
     assert found["last_successful_check"]["time"] == "2027-01-19T08:00:00Z"
     assert found["first_written"] == "2027-01-15T08:00:00Z"
+
+
+def test_a_run_that_checks_nothing_keeps_the_last_checks_time_and_result():
+    # Reviews A P2-2, B P2-1: else the next firing would hide a refused
+    # night from the alert, which needs it to last (#3553).
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    timed(world, f"{DAY}T04:45-05:00")
+    refused = {"time": "2027-01-15T09:45:00Z", "result": "refused"}
+    assert status(world)["last_check"] == refused
+    for when in (f"{DAY}T05:00", f"{DAY}T23:45", "2027-01-16T01:45"):
+        assert timed(world, f"{when}-05:00") == 0
+        assert ended(world)["outcome"] == "none"
+        assert status(world)["last_check"] == refused
+    # The next check is its own, whatever it finds.
+    timed(world, "2027-01-16T02:30-05:00")
+    later = {"time": "2027-01-16T07:30:00Z", "result": "refused"}
+    assert status(world)["last_check"] == later
+
+
+@pytest.mark.parametrize(
+    ("changes", "kept"),
+    [
+        # Checking turned off: no later check would end what it says.
+        ({"check": False}, {"time": "2027-01-15T07:30:00Z", "result": "refused"}),
+        # From a clock once wrong, or in no form: the portal refuses it.
+        ({}, {"time": "2028-01-15T07:30:00Z", "result": "refused"}),
+        ({}, {"time": 5, "result": "refused"}),
+        ({}, "refused"),
+    ],
+)
+def test_a_last_check_that_could_never_end_or_be_read_is_not_kept(changes, kept):
+    world = machine(content(**changes))
+    statefiles.write_status(world.host.durable(), FILES, {"last_check": kept})
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    own = {"time": "2027-01-15T17:00:00Z", "result": "none"}
+    assert status(world)["last_check"] == own
 
 
 @pytest.mark.parametrize("slow", [False, True])
