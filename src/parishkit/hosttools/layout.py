@@ -93,7 +93,9 @@ class StateFiles:
     (``update-status.json``, HT-R-031); and the last good copy of the
     update policy (``update-policy.json``, P-9), which ``policy`` reads
     and writes. Tier L points ``directory`` at a fake host's; every
-    product's is its own."""
+    product's is its own. The status file alone is in a directory of its
+    own under it (``status_dir``), which the product's portal mounts: the
+    portal sees none of the others."""
 
     directory: PurePosixPath
 
@@ -113,9 +115,14 @@ class StateFiles:
         return self.directory / "handoff"
 
     @property
+    def status_dir(self):
+        """The directory the product's portal mounts, read-only."""
+        return self.directory / "status"
+
+    @property
     def status(self):
         """The status file the product's portal reads (HT-R-031)."""
-        return self.directory / "update-status.json"
+        return self.status_dir / "update-status.json"
 
     @property
     def policy(self):

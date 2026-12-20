@@ -641,15 +641,20 @@ every updater that pins an older one.
   logged, only when that release itself runs: a person's explicit retry
   of it succeeds (`update --now --to` it, P-21, or `--resume`, HT-R-046)
   or `--record-running` records it. Nothing else clears it; a restore to
-  an older release keeps it (HT-R-033). Meanwhile the portal's Home says
-  "The update to X failed on DATE at STEP; automatic updates wait for a
-  newer release or for an operator" (while a failed `changing` record
-  exists, HT-R-031's "held for a person" instead), the update log says
-  the same at each check, and the failure's own notice (HT-R-026) is not
-  repeated each window. A refusal before the barrier (busy, disk, a
-  manual prerequisite) is not a failure, nor is a run abandoned with the
-  release unchanged ([HT-R-035](#the-engine-and-its-hooks)); either is
-  tried again as usual.
+  an older release keeps it (HT-R-033). Meanwhile the portal's Home tells
+  which release failed, when and at which step, and that only a newer one
+  is tried by itself (Stewardship's words:
+  [Home](../stewardship/admin-portal/spec.md#home-page)), the update log
+  says the same at each check, and the failure's own notice (HT-R-026) is
+  not repeated each window. *(Proposed)* Home says nothing of it once that
+  release or a newer one runs, though the mark stays, and says first what
+  needs a person more: a site held for one (HT-R-031), checks that stopped,
+  or a server that could not install updates when it last looked. So a
+  check that finds no eligible release only because one is marked failed
+  ends as one with nothing to install, never as a refusal. A refusal
+  before the barrier (busy, disk, a manual prerequisite) is not a failure,
+  nor is a run abandoned with the release unchanged
+  ([HT-R-035](#the-engine-and-its-hooks)); either is tried again as usual.
   - *Why:* without it a release that fails is still the newest eligible
     one, and every window would take the site down, take a pre-upgrade
     backup and fail again.
@@ -742,7 +747,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
 
   | What | Path |
   |---|---|
-  | State, records, hold, status | `/var/lib/parishkit-PRODUCT/` |
+  | State, records, hold | `/var/lib/parishkit-PRODUCT/` |
+  | *(Proposed)* Status, which the portal mounts (HT-R-031) | `/var/lib/parishkit-PRODUCT/status/` |
   | Host configuration and the update policy | `/etc/parishkit-PRODUCT/` |
   | Locks | `/run/parishkit-PRODUCT-install.lock`, `.intent`, `/run/parishkit-PRODUCT-command.lock` |
   | Server-wide update lock (every product) | `/run/parishkit-server.lock` |
@@ -1382,8 +1388,8 @@ common engine (HT-R-034) to the checks.
     whether it is missing, extra or changed, and the expected and live
     digests (the first 50 in the message, with the total, and all of
     them in the log). It is not a failed release (HT-R-032); each later
-    check refuses again, and Home says so until the comparison passes,
-    with the notice sent once.
+    check refuses again, and Home says that updates cannot be installed
+    until the comparison passes, with the notice sent once.
   - **Accepted differences.** No option skips the comparison,
     `update --now` included (P-21). The target release's verified
     `release.json` may list exact differences it accepts
@@ -2473,7 +2479,7 @@ notices.
   20 MiB plus one run's events (the cap is checked only at a run's
   start).
 - **HT-R-031 The status file.** The updater keeps
-  `/var/lib/parishkit-PRODUCT/update-status.json`, readable by the
+  `/var/lib/parishkit-PRODUCT/status/update-status.json`, readable by the
   product's account: the running release, the updater's own release
   and any failed self-update (HT-R-052), the last check and its
   result, the last update and its outcome, the release waiting (and
@@ -2495,7 +2501,9 @@ notices.
     turn last used (likewise, #3574) and the last refusal notified
     (sent once while its cause repeats), and reading nothing from one
     of a newer `format`, so no field outlives the updater that meant
-    it.
+    it. A run refused, deferred or abandoned
+    ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
+    stayed as it was, and the date of the last real one must not be lost.
   - **The last successful check.** *(Proposed, #3574)* The last check
     and its result are written by every run, a timer run that decided
     to check nothing included, so they move every 15 minutes whatever
@@ -2537,8 +2545,12 @@ notices.
     module names none); nothing secret is in it, its messages scrubbed
     as the log's are. The portal mounts its directory read-only, as a
     directory, never the file alone, since a file mount keeps the old
-    file across the atomic rename that replaces it. The slice that
-    wires the portal settles which directory.
+    file across the atomic rename that replaces it. That directory,
+    `status`, holds only what the portal may read, so a mount shows
+    neither the state, the records nor a lock. It is root's, mode 0750
+    with the same group (0755 while a module names none). The updater
+    makes it when it is absent and never replaces it, since a running
+    container keeps the directory it started with.
   - **What runs.** *(Proposed, #3549)* `running` is null once a change
     has begun and the run did not end knowing what serves: past the
     point of no return, failed without a rollback or interrupted. The
@@ -2546,6 +2558,17 @@ notices.
     `state.json` keeps the release before it (HT-R-019) until a person
     records the one that runs; `held_for_person` and the last update
     say why.
+  - **What the portal trusts.** *(Proposed)* Nothing: a file that is
+    missing, not a plain file, over 64 KiB, not JSON, or with a field of
+    the wrong type is an answer in words, never an error, and no text of
+    the file's own is shown, only a checked version number, step or time
+    (Stewardship's is `update_status`;
+    [Home](../stewardship/admin-portal/spec.md#home-page) says what each
+    looks like). A last check more than ten minutes ahead of the server's
+    clock makes the file one that cannot be used, since it would hide that
+    the checks have stopped. More than three days with no check is a
+    warning; once the policy (P-9) can turn checks off or make them weekly,
+    that must follow it.
 - **P-10, how the portals show it.** *Decided (2026-12-15, #3230):* the
   portal reads the status file and the update
   log's new lines into its logs (Stewardship: a new "Updates" category
@@ -2913,6 +2936,17 @@ from the timer or by hand with `update --now`
   (the scripted upgrade, the engine and the local `deploy`), since the
   mount does not create it
   (`runtime_topology.bind`'s `create_host_path: False`).
+- **The status directory.** *(Proposed,
+  [#3553](https://github.com/epiphany40223/parishkit/issues/3553))* Its
+  Compose file mounts `/var/lib/parishkit-stewardship/status/` (HT-R-031)
+  read-only into `web` alone, which draws Home. The host half makes it on
+  every host and in every mode, before anything stops; the directory
+  alone is not the updater's state (HT-R-033). This one mount may also be
+  made by Docker (`create_host_path: True`): no operator names its path,
+  so it cannot be misspelled, and `web` must start on a server that never
+  had it, by whatever way it was upgraded, restored or installed. A
+  rollback to a release without the mount leaves the directory there,
+  unused.
 - **P-8, off-site copies.** *Decided (2026-12-15, #3216):* `setup`
   adds the backup and uploader cron lines
   ([nightly backup](../../guides/stewardship-backup-runbook.md#the-nightly-backup),

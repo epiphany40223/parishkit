@@ -145,6 +145,7 @@ def module(source):
         product.image_field,
         limits=before.LIMITS | change.LIMITS,
         covers={"change": change.COVERS},
+        status_gid=paths.STATUS_GID,
         programs=docker.PROGRAMS,
         holds=docker.holds,
     )

@@ -30,6 +30,7 @@ from .runtime_network import OFFLINE_PROFILES
 from .runtime_paths import APPLICATION_GID, APPLICATION_UID, RuntimeLayout
 from .service_boundaries import ALLOWED_SECRETS, rotating_directories
 from .source.loading import DROP_OVERRIDE_VARIABLE
+from .update_status import DIRECTORY as UPDATE_STATUS_DIRECTORY
 
 POSTGRES_IMAGE = (
     "postgres:18.7-trixie@sha256:"
@@ -88,15 +89,35 @@ CONTAINER_LOGGING = {
 APPLICATION_OOM_SCORE_ADJ = 500
 
 
-def bind(path, *, target=None, read_only=True):
-    """Never let Compose implicitly create a misspelled host source directory."""
+def bind(path, *, target=None, read_only=True, create=False):
+    """Never let Compose implicitly create a misspelled host source directory.
+
+    ``create`` is for the one source no operator names or fills
+    (``_update_status``): Docker makes it, root's and empty, if it is missing.
+    """
     return {
         "type": "bind",
         "source": str(path),
         "target": str(target or path),
         "read_only": read_only,
-        "bind": {"create_host_path": False},
+        "bind": {"create_host_path": create},
     }
+
+
+def _update_status(profile):
+    """Web's read-only view of what the server's updater last did (#3553).
+
+    The whole directory, never the file: a file's mount keeps the old file
+    once the updater renames a new one into place (HT-R-031). It holds that
+    file alone. The host half of the upgrade makes it before web stops, but
+    web must start without it too: on a server upgraded by hand or restored,
+    in a new installation, or after a reboot that finds it gone, so Docker
+    may make it. Only a deployment behind its own proxy can have an updater;
+    a development checkout mounts nothing of the host's outside its root.
+    """
+    if not profile.behind_proxy:
+        return []
+    return [bind(UPDATE_STATUS_DIRECTORY, create=True)]
 
 
 # Each check starts a new Python process that imports the application, about
@@ -281,6 +302,7 @@ def _online_mounts(configuration):
     if role is ServiceRole.WEB:
         result += [
             bind(configuration.postgres.download_password_file),
+            *_update_status(configuration.profile),
             *(
                 bind(configuration.paths[name], read_only=False)
                 for name in ("reports", "media")

@@ -16,7 +16,7 @@ import pytest
 
 from .campaign_work_components import HOME_HELD
 from .conftest import NOW
-from .home_overview_components import PATH
+from .home_overview_components import PATH, UPDATE_FAILED_PATH
 from .home_steps_components import HEALTH_PATH
 from .review_work_components import HOME_LATER_PATH as REVIEW_HOME_LATER
 from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
@@ -109,6 +109,35 @@ def test_overview_has_no_sideways_scroll_on_a_phone(page, component_origin):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(component_origin + PATH)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_updates_line_is_quiet_and_last(page, component_origin, axe_source, width):
+    """Home ends with the installed version and updates (#3553), its times in
+    the browser's own zone, one line on a laptop and wrapped on a phone; a
+    failed update is a Needs attention warning as well."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + PATH)
+    line = page.locator("[data-home-updates]")
+    # NOW less five hours, and less twelve days, in Los Angeles.
+    expect(line).to_contain_text("Last check for updates: Sep 10, 2026 12:00 AM")
+    expect(line).to_contain_text("Last update: Aug 29, 2026 5:00 AM")
+    steps = page.locator("[data-next-steps]").bounding_box()
+    assert line.bounding_box()["y"] >= steps["y"] + steps["height"]
+    if width == 1366:
+        tops = line.locator("div").evaluate_all(
+            "(all) => all.map((one) => one.getBoundingClientRect().top)"
+        )
+        assert len(tops) == 3 and len(set(tops)) == 1, tops
+    assert page.locator("[data-home-update-trouble]").count() == 0
+    page.goto(component_origin + UPDATE_FAILED_PATH)
+    alerts = page.get_by_role("list", name="Needs attention")
+    expect(alerts.locator("[data-home-update-trouble]")).to_contain_text(
+        "Warning The update to version 1.62.0 failed (September 10, 2026"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
 
 
 # Each split card's box, its links' boxes in DOM order and its panel's box,

@@ -19,7 +19,8 @@ names (HT-R-019), so Sync's own readers accept what the engine writes:
 - the ``handoff`` record (HT-R-051): its form, number 1, is the one
   interface between two releases' updaters;
 - the status file (HT-R-031): what the product's portal shows, with its
-  ``format`` number, written whole each run (``write_status``).
+  ``format`` number, written whole each run (``write_status``), in a
+  directory of its own, which the portal mounts.
 
 Every reader accepts a field it does not know, and ``state.json``'s
 writer keeps one, so an older updater reads what a newer one wrote
@@ -50,10 +51,11 @@ CARRIED = (
     *("first_written", "turn_used"),
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
-# The status file: the product's account's group may read it (Proposed,
-# HT-R-031); with no group given, anyone may. Nothing secret is in it.
-GROUP_READABLE = 0o640
-READABLE = 0o644
+# The status file and its directory: the product's account's group may read
+# them (Proposed, HT-R-031); with no group given, anyone may. Nothing secret
+# is in either.
+GROUP_READABLE, GROUP_DIRECTORY = 0o640, 0o750
+READABLE, DIRECTORY = 0o644, 0o755
 
 
 def _text(fields, *names):
@@ -231,8 +233,14 @@ def write_status(store, files, fields, gid=None):
     """Write the status file whole, with this updater's ``format``: a
     snapshot, so no field of an earlier file lasts unless the caller
     carries it (``carried``). Group-readable by ``gid`` (the product's
-    account's group), or readable by anyone with none given."""
-    mode = READABLE if gid is None else GROUP_READABLE
+    account's group), or readable by anyone with none given. Its directory
+    is made if it is missing, and never replaced or changed: a portal that
+    runs holds a mount of it, which would keep the old one."""
+    mode, directory = READABLE, DIRECTORY
+    if gid is not None:
+        mode, directory = GROUP_READABLE, GROUP_DIRECTORY
+    if not records.present(store, files.status_dir):
+        store.make_dir(files.status_dir, directory, gid=gid or 0)
     whole = {**fields, "format": STATUS_FORMAT}
     _write(store, files.status, whole, _status_problem, mode, gid or 0)
 
