@@ -2700,6 +2700,13 @@ is shown.
       answers a TERM sent to it alone only after a wait for the copy lock.
       Its grace before a KILL is at least 3,600 seconds: the script's
       clean-up starts services again, which may take nearly that long.
+      *(Proposed, [#3561](https://github.com/epiphany40223/parishkit/issues/3561))*
+      The stop timeout of the updater's unit is longer than that grace.
+    - *(Proposed, [#3561](https://github.com/epiphany40223/parishkit/issues/3561))*
+      It gives the script no output file, since the script keeps a
+      transcript of its own: a call that writes too much to one gets KILL
+      without any grace (Sync's
+      [R-PROC-22](../sync/host-tooling/spec.md#process-and-signal-safety)).
     - It sees that the uploader's cron line is in root's crontab or the
       system's: a run that nobody started with `sudo` reads no other
       user's, and would refuse every release that checks that line.
@@ -2796,11 +2803,33 @@ is shown.
     included, is caught and only noted in the log (PS-R-016), so
     `undone=yes` and the outcome are still written. This too holds for
     every run, whose last line then says what still does not run.
+  - **A call that outlives the script.** *(Proposed,
+    [#3561](https://github.com/epiphany40223/parishkit/issues/3561))* The
+    lock holder waits for its own process group (R-LCK-8), but the
+    `timeout` of each of the script's calls leads another group. So under
+    the updater the script first starts a shell that stays in the holder's
+    group and does nothing but wait, through any signal but KILL, until the
+    script and the last process it started have ended. Each of them
+    inherits the other end of a pipe that this shell reads. A script killed
+    alone, or together with the core, so leaves the locks held until the
+    call it was waiting for has ended, by itself or at its limit (in a
+    subshell that makes several, the last of them). The calls themselves
+    get no lock (R-LCK-11) and run as without the updater.
+    - The core's own KILL ends the holder and the waiting shell too. No
+      call is left by then: the grace above is longer than the limit of any
+      one call and than the whole clean-up.
+    - *Known and accepted:* a KILL to the waiting shell as well, as one to
+      the holder, lets the locks go while a call may go on. Once a client
+      has ended, its one-off container may still work, which is why the
+      core waits for those too (*When to read it*).
   - *Why:* a killed script or a power cut writes no last line, which is
     when the report matters most.
   - *Test:* the exact lines of good runs; each flushed before the call it
     announces; a KILL and an interrupt in every phase; a run repeated after
     a KILL; a signal during the clean-up, and one to the whole group; a
+    script killed during a call and during its clean-up, also after a TERM
+    to the group, which leaves something in the group until the call ends;
+    the clean-up's limits, which add up to less than the grace; a
     line that cannot be written, in every phase; a file that exists
     refused; the refusals and the clean-up, with the run ID and without;
     and the existing tests of the script without it.
@@ -3073,6 +3102,18 @@ on #3216 (with #3230 for 2026-12-15):
   - *skipping it* for a later release: a host could still be stuck
     behind it, and the later one may need it;
   - *running only the steps it recognizes:* a half-upgraded site.
+- **Other ways to keep the locks while a killed host half's call goes on**
+  *(proposed rejections, #3561; HT-R-047)*:
+  - *`timeout --foreground`,* which stays in the holder's group: it
+    signals the `docker` command alone, not the Compose plugin under it,
+    so a time limit could leave the plugin working; and the core's TERM to
+    the group would stop the services' start in the script's clean-up;
+  - *handing the script the locks,* for each `timeout` to keep: every
+    command would have them unless it closed them, which R-LCK-8 and
+    R-LCK-11 rule out;
+  - *a holder that adopts and waits for every orphan,* or that watches the
+    systemd control group: new code in the holder, and a hand-run `--now`
+    shares its control group with the person's session.
 - **Updating itself only when a contract number changes** *(proposed
   rejection; the Administrator decides it with HT-R-048)*: the hand-off
   would run on the rare release that changes one, so the path least
