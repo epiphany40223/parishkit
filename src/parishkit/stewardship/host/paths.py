@@ -23,9 +23,15 @@ UPDATE_LOG = LOG_DIR / "stewardship-update.log"
 
 # The state directory and the shared updater's own files in it
 # (HT-R-018's /var/lib/parishkit-PRODUCT): state.json, the records of a
-# change and of a hand-off, and the status file.
+# change and of a hand-off, and the status file. The status file's own
+# directory (FILES.status_dir) is mounted read-only into web, which reads
+# it as the images' group (runtime_paths.APPLICATION_GID); the host half
+# of the upgrade makes it too, with this owner, group and mode. The portal
+# cannot import this package, so test_status_mount.py holds its copies of
+# these to this table.
 STATE_DIR = PurePosixPath("/var/lib/parishkit-stewardship")
 FILES = layout.StateFiles(STATE_DIR)
+STATUS_GID = 10001
 # The upgrade's host half's own report of one run (HT-R-047), which it
 # makes: on disk, since a power cut is when it matters most, and never in
 # the working directory, which goes with the run.

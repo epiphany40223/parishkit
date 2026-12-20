@@ -8,6 +8,7 @@ from django.db import connection
 from django.db.models import Count, Exists, Q
 from django.utils.translation import gettext as _
 
+from parishkit.stewardship import update_status
 from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.campaigns.models import ScheduleRevision
@@ -17,6 +18,7 @@ from parishkit.stewardship.source.refresh_status import (
     refresh_schedule,
 )
 from parishkit.stewardship.source.snapshot_models import SourceCurrent, SourceSnapshot
+from parishkit.stewardship.version import VERSION
 from parishkit.stewardship.web.presentation import number, percentage
 from parishkit.stewardship.web.stat_tiles import tile
 
@@ -51,7 +53,14 @@ def observe(actor, store):
                 "active_configuration"
             ).get(pk=config.current_campaign_id)
         now = database_now()
-        return config, summary(actor, config, now), now
+        result = summary(actor, config, now)
+    if allows(actor, Capability.SYSTEM_LOGS):
+        # What the server's updater last did (#3553), for those who may see
+        # System health's facts. A small file, so read after the snapshot;
+        # whatever is wrong with it is one of its answers, never an error.
+        result["installed"] = VERSION
+        result["updates"] = update_status.read(now)
+    return config, result, now
 
 
 def summary(actor, configuration, now):
