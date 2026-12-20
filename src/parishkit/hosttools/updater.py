@@ -30,13 +30,16 @@ says its help and refuses a mistake alike:
   defers at once if another product's install or update holds the
   server-wide lock; ``--now`` is a hand-run, which waits briefly for it
   and then refuses.
+- ``--resume [--now] [--to TAG]`` and ``--record-running`` alone
+  (``RUNS``, #3577): the engine's two runs after a change that did not
+  finish (``engine.RESUME``, ``engine.RECORD``), each a hand-run.
 
 Any other arguments are a usage mistake: said on standard error with the
 usage, nothing touched, and status ``USAGE_STATUS`` (64, ``EX_USAGE``),
 which no outcome of a run gives (``engine.STATUS``). The hand-off's
-``handoff`` form, ``--record-running`` and ``--resume`` come with their
-slices, into this grammar. Tier P runs this with a fake product, two engines
-against real locks and an engine killed at each stage.
+``handoff`` form comes with its slice, into this grammar. Tier P runs this
+with a fake product, two engines against real locks and an engine killed
+at each stage.
 """
 
 import dataclasses
@@ -50,8 +53,12 @@ from .output import Output, shown
 # (2 is a failed run's, which may have left the site down).
 USAGE_STATUS = 64
 HELP = ("-h", "--help")
+# The runs besides an update that a person asks for by name (#3577), by
+# option, as the engine knows them; each is a hand-run. ``--record-running``
+# is given alone; ``--resume`` takes ``--to`` and ``--now``.
+RUNS = {"--resume": engine.RESUME, "--record-running": engine.RECORD}
 # The update run's own options, which no product's mode may take.
-OPTIONS = ("--now", "--to", locks.HOLD, *HELP)
+OPTIONS = ("--now", "--to", *RUNS, locks.HOLD, *HELP)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -72,8 +79,9 @@ class Mode:
 class Parts:
     """A product's update tool's parts: its ``module`` (with the programs
     and calls its hooks run held, ``hooks.Module.programs`` and
-    ``holds``); its ``releases``, which also name the target
-    (``resolve(tag, running)``, the eligible release for a tag of None);
+    ``holds``); its ``releases``, as ``engine.Update`` takes them, which
+    also name the target (``resolve(tag, running)``, the eligible release
+    for a tag of None);
     this updater's identity, ``updater``; its ``check`` of every call
     (``host.Host``'s); its own ``modes``, by option (``Mode``), each
     starting ``--`` and none the update run's own; and the cosign it
@@ -108,12 +116,24 @@ def usage(parts):
     rows = [
         ("--now", by_hand),
         ("--to TAG", "update to the release TAG, not the eligible one"),
+        (
+            "--resume",
+            "by hand, go on with a change marked failed, to its target or with "
+            "--to to a newer release, running its change again",
+        ),
+        (
+            "--record-running",
+            "by hand, record the release that runs, and remove a failed "
+            "change's record once the site serves as it",
+        ),
         *((option, mode.help) for option, mode in parts.modes.items()),
         ("-h, --help", "show this help"),
     ]
     width = max(len(option) for option, _ in rows)
     lines = [f"usage: {name} [--now] [--to TAG]"]
-    lines += [f"       {name} {option}" for option in parts.modes]
+    lines += [f"       {name} --resume [--to TAG]"]
+    alone = ("--record-running", *parts.modes)
+    lines += [f"       {name} {option}" for option in alone]
     lines += [
         f"       {name} -h | --help",
         "With no option, a timer run: an update to the eligible release, put "
@@ -142,7 +162,7 @@ def main(parts, arguments, launcher):
     except ValueError as error:
         out.error(f"{tool(parts)}: {error}.\n{usage(parts)}")
         return USAGE_STATUS
-    chosen = parts.modes.get(mode)
+    chosen, kind = parts.modes.get(mode), RUNS.get(mode)
     check = chosen.check if chosen and chosen.check else parts.check
     host, supervisor = entry.machine(check, parts.module.layout.held_programs)
     if chosen is not None:
@@ -155,7 +175,8 @@ def main(parts, arguments, launcher):
         parts.releases,
         host.token(),
         parts.updater,
-        now=now,
+        now=now or kind is not None,
+        kind=kind,
     )
     return run.perform(engine.Wanted(tag), None)
 
@@ -175,20 +196,24 @@ def self_test(parts, arguments, out):
 
 def options(arguments, modes=()):
     """Read the update tool's arguments (``-h``, ``hold`` and
-    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode
-    given alone (one of ``modes``), or None and an update run's ``--now``
-    and ``--to TAG`` (None for the eligible release). Anything else,
-    either option given twice, a mode with anything else, or a missing
-    tag (``--to`` with nothing, or with an option, after it) is a
-    ``ValueError`` saying which."""
-    if len(arguments) == 1 and arguments[0] in modes:
+    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode or
+    ``--record-running`` given alone (one of ``modes``), or ``--resume``
+    or None, and the run's ``--now`` and ``--to TAG`` (None for the
+    eligible release, or a resume's own target). Anything else, an option
+    given twice, a mode with anything else, or a missing tag (``--to``
+    with nothing, or with an option, after it) is a ``ValueError`` saying
+    which."""
+    alone = (*modes, "--record-running")
+    if len(arguments) == 1 and arguments[0] in alone:
         return arguments[0], False, None
-    now, tag, rest = False, None, list(arguments)
+    now, tag, resume, rest = False, None, None, list(arguments)
     while rest:
         argument = rest.pop(0)
-        if argument in modes:
+        if argument in alone:
             raise ValueError(f"{shown(argument)} takes no other argument")
-        if argument == "--now" and not now:
+        if argument == "--resume" and resume is None:
+            resume = argument
+        elif argument == "--now" and not now:
             now = True
         elif argument == "--to" and tag is None:
             if not rest or not rest[0] or rest[0].startswith("-"):
@@ -196,7 +221,7 @@ def options(arguments, modes=()):
             tag = rest.pop(0)
         else:
             raise ValueError(f"{shown(argument)} is not an argument it takes here")
-    return None, now, tag
+    return resume, now, tag
 
 
 def holder_mode(parts):

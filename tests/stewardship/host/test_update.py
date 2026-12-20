@@ -29,6 +29,7 @@ from hosttools.test_updater import Holding
 from parishkit.hosttools import (
     cosign,
     flow,
+    hooks,
     locks,
     releases,
     resolve,
@@ -39,7 +40,7 @@ from parishkit.hosttools import (
 from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.output import EVENT_KEYS
 from parishkit.hosttools.supervise import Supervisor
-from parishkit.stewardship.host import paths, programs, release, update
+from parishkit.stewardship.host import docker, paths, programs, release, update
 
 from .stewardshiphost import StewardshipHost
 
@@ -52,10 +53,11 @@ CADDY = "caddy:2.10.2@sha256:" + "a" * 64
 POSTGRES = "postgres:18.1@sha256:" + "b" * 64
 VALKEY = "valkey/valkey:8.1@sha256:" + "d" * 64
 NEVER = "https://other.example/never"
-# What every check says first, until the updater reads the running release.
+TOOL = "/usr/local/sbin/parishkit-stewardship-update"
+# What every check says first.
 ASSUMES = (
     "This check assumes Stewardship 1.50.0 runs: it is this updater's own "
-    "release, and the updater does not yet read the release the host runs."
+    "release, and the check does not read the release the host runs."
 )
 
 
@@ -151,12 +153,12 @@ def pinned(pin=PIN):
         release.COSIGN_PINS = real
 
 
-def started(host, *arguments, running=RUNNING, check=programs.check):
+def started(host, *arguments, running=RUNNING, check=docker.check):
     """Run the tool of release ``running`` with ``arguments`` from its own
     ``main``, the shared entry point's real machine replaced by ``host``
     and a supervisor over a fake ``Syscalls``; return its status, output
     and errors. ``check`` is the check of every call the tool must give
-    it, the updater's unless a mode has its own."""
+    it, the update run's unless a mode has its own."""
 
     def machine(given, held):
         """``entry.machine``, given Stewardship's check and cosign."""
@@ -167,7 +169,7 @@ def started(host, *arguments, running=RUNNING, check=programs.check):
     with pytest.MonkeyPatch.context() as patched, pinned():
         patched.setattr(updater.entry, "start", lambda: None)
         patched.setattr(updater.entry, "machine", machine)
-        patched.setattr(sys, "argv", ["parishkit-stewardship-update", *arguments])
+        patched.setattr(sys, "argv", [TOOL, *arguments])
         patched.setattr(sys, "stdout", out)
         patched.setattr(sys, "stderr", errors)
         status = update.main(running)
@@ -176,7 +178,7 @@ def started(host, *arguments, running=RUNNING, check=programs.check):
 
 def checked(host):
     """Run the tool with ``--check`` (``started``)."""
-    return started(host, "--check")
+    return started(host, "--check", check=programs.check)
 
 
 def lines(out):
@@ -615,6 +617,7 @@ def test_a_check_and_an_update_run_write_one_log_of_json_events():
     assert [line["event"] for line in found if line["run"] == engine] == [
         "start",
         "end",
+        "status",  # with no state directory, no status file either
     ]
 
 
@@ -630,26 +633,28 @@ def test_a_usage_mistake_is_the_shared_entry_points_and_touches_nothing(argument
 
 
 @pytest.mark.parametrize("arguments", [(), ("--now",), ("--to", "stewardship-v1.51.0")])
-def test_an_update_run_is_refused_before_any_lock_until_there_are_hooks(arguments):
-    # Its module has no hooks before slice 9 of #3216: the engine's own
-    # check of it (HT-R-039) refuses the run, logged.
+def test_a_server_not_set_up_for_updates_is_refused_with_nothing_fetched(arguments):
     host = ready()
     status, out, _ = started(host, *arguments)
     assert status == 1
-    assert "Defect of this release: " in out
-    assert "the required hook change is missing" in out
-    found = [json.loads(line) for line in host.read(paths.UPDATE_LOG).splitlines()]
-    assert [(line["event"], line["outcome"]) for line in found] == [
-        ("start", None),
-        ("end", "refused"),
-    ]
-    assert found[0]["product"] == "stewardship"
-    assert host.calls == [] and host.names(paths.INTENT_LOCK.parent) == []
-    assert host.stat(paths.STATE_DIR) is None
+    assert f"{paths.STATE_DIR} cannot be used: " in out
+    assert host.calls == [] and host.stat(paths.STATE_DIR) is None
+    host.plant_dir(paths.STATE_DIR, mode=0o700)
+    status, out, _ = started(host, *arguments)
+    assert status == 1 and "state.json is missing. Record the running" in out
+    assert host.calls == [] and host.stat(paths.WORK_DIR) is None
 
 
-def test_its_holder_mode_accepts_no_call_until_there_are_hooks():
-    # Even given both locks an update run's holder inherits.
+def test_its_module_is_whole_and_its_coarse_change_covers_the_rest():
+    # HT-R-039, over the module the updater really has.
+    module = update.parts(RUNNING).module
+    assert hooks.defects(module) == []
+    assert set(module.covered()) == hooks.COARSE["change"]
+
+
+def holding(*argv):
+    """What the holder mode says of a call, given both locks an update
+    run's holder inherits; its check comes before anything is run."""
     host = ready()
     store = host.durable()
     fake = Holding()
@@ -658,13 +663,18 @@ def test_its_holder_mode_accepts_no_call_until_there_are_hooks():
         fake.inherited[fd] = (store.lstat(path), frozenset({"exclusive"}))
     hold = updater.holder_mode(update.parts(RUNNING))
     errors = io.StringIO()
-    arguments = [locks.HOLD, "a step", "5.0", "1.0", str(paths.COSIGN)]
+    arguments = [locks.HOLD, "a step", "5.0", "1.0", *argv]
     assert hold(arguments, fake, store, {}, None, errors=errors) == 64
-    # Refused for its program, so past the check of the locks.
-    assert errors.getvalue().endswith(
-        f"refuses: {paths.COSIGN} is not a program it holds. Nothing was run.\n"
-    )
     assert host.calls == []
+    return errors.getvalue()
+
+
+def test_its_holder_mode_accepts_only_the_tables_calls():
+    said = holding(str(paths.COSIGN))
+    assert f"{paths.COSIGN} is not /usr/bin/docker or " in said
+    assert "Nothing was run." in said
+    said = holding(str(paths.DOCKER), "system", "prune")
+    assert "docker system prune is not a call the flow holds" in said
 
 
 def test_its_self_test_starts_its_own_cosign_and_changes_nothing():
@@ -708,9 +718,13 @@ def test_help_names_the_check_and_the_release_and_changes_nothing():
     status, out, errors = started(host, "--help")
     assert (status, errors) == (0, "")
     assert "       parishkit-stewardship-update --check\n" in out
-    assert "  --check       say what an update would install" in out
+    assert "  --check           say what an update would install" in out
     assert "       parishkit-stewardship-update --check-host\n" in out
-    assert "  --check-host  check that this server has what" in out
+    assert "  --check-host      check that this server has what" in out
+    # #3577's two runs, with the rest of the update run's own.
+    assert "       parishkit-stewardship-update --resume [--to TAG]\n" in out
+    assert "       parishkit-stewardship-update --record-running\n" in out
+    assert "  --record-running  by hand, record the release that runs" in out
     assert out.endswith("(parishkit-stewardship-update stewardship-v1.50.0)\n")
     assert host.calls == [] and host.stat(paths.UPDATE_LOG) is None
 

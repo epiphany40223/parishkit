@@ -301,8 +301,8 @@ class Locks:
         (``python3 -I``): the holder's environment is the program's
         (R-PROC-21), and no ``PYTHON*`` name a program needs may change how
         the holder itself starts. The holder's call has the program's
-        limit, grace, environment, output and terminal, and the kept locks'
-        descriptors, and no other (R-LCK-11): the deployment lock's always,
+        limit, grace, environment, output (or none) and terminal, and the
+        kept locks' descriptors, and no other (R-LCK-11): the deployment lock's always,
         at ``syscalls.HELD``, and one more just above, if the tool passes
         it: a host command's own lock, so no second host command starts
         while its call may still act (R-LCK-16), or the updater's
@@ -346,6 +346,7 @@ class Locks:
             call.output,
             call.terminal,
             tuple(lock.fd for lock in kept),
+            silent=call.silent,
         )
 
     def _open(self, path):

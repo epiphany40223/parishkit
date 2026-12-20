@@ -32,9 +32,10 @@ class Outcome:
 
 def ended(outcome, call):
     """The ``Result`` of a call that ends as ``outcome`` says, or what it
-    raises. A terminal call's output went to the terminal: it has none."""
+    raises. A terminal call's output went to the terminal, and a silent
+    one's nowhere: it has none."""
     if outcome.raises is not None:
         raise outcome.raises
     status = outcome.status
     end = Ended(status, 0.0, timed_out=outcome.timed_out, overflowed=outcome.overflowed)
-    return Result(end, None if call.terminal else outcome.output)
+    return Result(end, None if call.terminal or call.silent else outcome.output)

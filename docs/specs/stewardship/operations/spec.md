@@ -48,9 +48,9 @@ The image also carries three host files in
 (`predeploy.sql`), each byte for byte the checkout's. They are owned by root
 and writable by nobody; the scripts have mode 0555 and the query 0444. The
 image's signature covers them, so a host that has verified the image can take
-them from it instead of from a checkout. No command uses these copies yet
-(#3473): the scripted upgrade still uploads its own, and the shared
-updater's hooks that read them (#3549) are not reached by any command. The
+them from it instead of from a checkout. The scripted upgrade still uploads
+its own; `parishkit-stewardship-update --now` takes them from the image
+(#3549), on a server set up for updates, which none is yet. The
 [host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
 shared updater takes from the image.
 
@@ -1398,7 +1398,12 @@ Everything below describes the run without it. On a server that has the
 updater's state, which none has before the updater is in use, the scripted
 upgrade refuses, and the scripted rollback and `pk-restore` first take the
 updater's locks
-([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). After an
+updater run that failed or was cut short, the updater's `--resume` goes on
+with the change, and its `--record-running` records the release that runs
+once one of those tools has gone back
+([HT-R-046](../../host-tooling/spec.md#host-state-and-locks); the runbook's
+[On a server with the updater](../../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade

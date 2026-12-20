@@ -14,13 +14,15 @@ for the test, so the test can act while the engine is in that step:
   well inside the hand-run's wait, and that lock's file is root's 0600;
 - an engine killed outright (SIGKILL) at each stage: its log names the
   step it was in (HT-R-030), and the next run goes on when it was
-  killed before the ``changing`` record was written, and refuses,
-  holding the site, once it was (HT-R-046);
+  killed before the ``changing`` record was written, or before the
+  change began (the record undone first, #3577), and refuses, holding
+  the site, once it began (HT-R-046); then ``--resume`` goes on with it
+  and ``--record-running`` records the release that runs;
 - an engine killed during a held call: the held program has neither
   lock's descriptor, its lock holder keeps the deployment and
   server-wide locks until the call ends, so a hand-run of the same
-  product waits briefly and refuses, and the next run finds the record
-  (HT-R-018, Proposed; R-LCK-8).
+  product waits briefly and refuses, and the next run finds the record,
+  undoes it and goes on (HT-R-018, Proposed; R-LCK-8).
 
 Contention with a Sync host command or installer on the same
 deployment lock is left for the slice in which a product's tools share
@@ -86,7 +88,7 @@ HELD = ("/bin/sh", "-c", spec["held"])
 ANSWERS = {
     "images": [TARGET.image], "preflight": [], "disk_needs": {}, "busy": [],
     "health": [], "schema_read": "fingerprint", "backup": "the copy",
-    "change": "the report",
+    "change": "the report", "serving": [],
 }
 seen = set()
 
@@ -103,6 +105,9 @@ def hook(name):
                 with open(root / ("at-" + name), "w"):
                     pass
                 time.sleep(120)
+        # The next run's (#3577): the change began once it wrote RUNS.
+        if name == "undo" and os.path.exists(RUNS):
+            raise hooks.HookFailed("the change began")
         if name == "running_release":
             try:
                 with open(RUNS) as runs:
@@ -117,8 +122,17 @@ def hook(name):
 
 
 class Releases:
+    def begin(self, run):
+        pass
+
+    def end(self):
+        pass
+
     def identify(self, digest):
         return {RUNNING.image: RUNNING, TARGET.image: TARGET}[digest]
+
+    def named(self, digest):
+        return self.identify(digest)
 
     def fetch(self, target, digests):
         pass
@@ -162,6 +176,9 @@ AFTER_RECORD = (
     *("barrier_on", "quiesce", "backup", "change", "start", "health"),
     "resume",
 )
+# Of those, the ones a kill in leaves the change begun: ``change`` stops
+# before it writes the running release, so the next run undoes it too.
+BEGUN = ("start", "health", "resume")
 # How long a whole run may take: a few seconds when it works.
 RUN_LIMIT = 60
 
@@ -358,18 +375,44 @@ def test_an_engine_killed_at_each_stage_leaves_what_the_next_run_needs(
     assert (last["event"], last["step"]) == ("step", stop)
     assert not conflicts(SERVER_LOCK) and not conflicts(product.deployment)
     status, said = run(machine, product)
-    if stop in BEFORE_RECORD:
+    if stop not in BEGUN:
+        # Nothing stopped, or the record undone first (#3577).
         assert status == 0, said
         assert product.state()["release"] == TARGET_TAG
         assert not product.record()
+        assert ("had not begun: undone" in said) is (stop in AFTER_RECORD)
     else:
-        # The record holds the site for a person (HT-R-046), and nothing
-        # else runs: state.json still names the release that ran.
+        # The record, now marked failed, holds the site for a person
+        # (HT-R-046), and nothing else runs: state.json still names the
+        # release that ran.
         assert status == 1, said
         assert "did not finish" in said and "held for a person" in said
+        assert "This run marked it so" in said and "--resume" in said
         assert product.record()
         assert product.state()["release"] == RUNNING_TAG
         assert product.status()["held_for_person"] is True
+
+
+@pytest.mark.parametrize("then", ["--resume", "--record-running"])
+def test_a_change_killed_past_the_point_of_no_return_is_taken_on_by_name(
+    machine, products, then
+):
+    # #3577: after the refusal, a person goes on with the change, or
+    # records the release that runs; either removes the record.
+    product = products("example")
+    started = Started(machine, product, "health")
+    try:
+        started.at(product.root / "at-health")
+    finally:
+        started.kill()
+    assert run(machine, product)[0] == 1
+    status, said = run(machine, product, then)
+    assert status == 0, said
+    assert not product.record()
+    assert product.state()["release"] == TARGET_TAG
+    assert product.status()["held_for_person"] is False
+    # And the next run has nothing to do.
+    assert run(machine, product, "--now")[0] == 0
 
 
 def test_a_killed_engines_holder_keeps_both_locks_until_its_call_ends(
@@ -405,7 +448,9 @@ def test_a_killed_engines_holder_keeps_both_locks_until_its_call_ends(
         lambda: not conflicts(SERVER_LOCK) and not conflicts(product.deployment),
         what="the holder's release of the locks",
     )
-    # The next run finds the killed run's record and holds the site.
+    # The next run finds the killed run's record at the backup, undoes it
+    # and goes on (#3577).
     status, said = run(machine, product)
-    assert status == 1, said
-    assert product.record() and product.status()["held_for_person"] is True
+    assert status == 0, said
+    assert "cut short at backup had not begun: undone" in said
+    assert not product.record() and product.status()["held_for_person"] is False
