@@ -1139,8 +1139,9 @@ copy_lock_take() {
 }
 # END off-site copy lock (#235).
 # BEGIN updater state and locks (#3550). This block is kept identical in
-# tools/stewardship-upgrade-host.sh and tools/stewardship-ops/pk-restore
-# (tests/stewardship/host/test_recovery_tools.py compares the two copies).
+# tools/stewardship-upgrade-host.sh, tools/stewardship-ops/pk-restore and
+# tools/stewardship-prune-images.sh
+# (tests/stewardship/host/test_recovery_tools.py compares the copies).
 # On a server with the updater, a recovery tool takes the updater's locks and
 # never writes its files (HT-R-033 of the ParishKit host-tooling
 # specification). These are the files and locks, in the updater's order, of
@@ -1215,8 +1216,8 @@ updater_hold() {
         fi
         if [ "$rc" -eq 75 ]; then
             echo "TIMEOUT: waiting for the updater's lock $path gave up after ${updater_wait}s (limit ${updater_wait}s)." >&2
-            echo "An install, an update or another recovery tool is running, or the last Docker call" >&2
-            echo "of one that was killed. Only one runs at a time: let it finish." >&2
+            echo "An install, update, recovery tool, image clean-up or development deploy is running, or" >&2
+            echo "the last Docker call of one that was killed. Only one runs at a time: let it finish." >&2
             echo "Find it with: sudo fuser -v $path" >&2
             return 1
         elif [ "$rc" -ne 0 ]; then

@@ -833,6 +833,26 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     ID, [HT-R-047](#the-host-half-under-the-updater)) is none of these:
     the core holds the locks and wrote the record, so the script asks for
     neither.
+  - **The development deploy and the image clean-up.** *(Proposed,
+    [#3556](https://github.com/epiphany40223/parishkit/issues/3556))* On
+    a host with the tools' state, `tools/stewardship-dev-deploy.sh` and
+    `tools/stewardship-prune-images.sh`, which a person or the scripted
+    upgrade runs, take the same locks as a recovery tool for their whole
+    run, and refuse when it refuses. Looking alone would not do: an update
+    could start just afterwards, and the clean-up remove the image it has
+    pulled. A dry run of the clean-up, which removes nothing, takes no
+    lock and reads no state. They name no next command. Killed outright,
+    both keep the locks as a recovery tool does, and the call gets none.
+    What keeps them is the subshell that waits for the call: the `$(...)`
+    around each call of the clean-up, and one of the deploy's own. The
+    deploy's calls have no time limit, so one that hangs keeps the locks
+    until a person ends it. That is enough for a tool for use before
+    launch.
+    *Open:* after a deploy of a checkout, what `state.json` should say,
+    since no release runs that `--record-running` could record; and
+    whether the deploy should refuse every host with the tools' state
+    instead. The Administrator decides; until then the backstop refuses
+    the next update. A released image that it deployed can be recorded.
   - **Backstop.** Every updater run first compares the release
     `state.json` names with the image the product's running containers
     were created from; a difference with no `changing` record is a
@@ -858,7 +878,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     or reaches its limit, and no longer, and no call gets one; on a host
     without the tools' state it takes no lock and prints nothing new; the
     scripted upgrade refuses a host with that state unless the variable is
-    set, and the updater's own run of the host half goes on; once its two
+    set, and the updater's own run of the host half goes on; the
+    development deploy and the clean-up hold the locks at every Docker
+    call, and until it ends if they are killed, and refuse as a recovery
+    tool does, and a dry run of the clean-up goes on; once its two
     rules are met, after a restore of the same release, and after a
     recovery run cut short, a timer run refuses until
     `--record-running` has run, and then does not pick the release rolled
