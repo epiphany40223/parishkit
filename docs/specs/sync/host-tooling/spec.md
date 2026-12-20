@@ -107,8 +107,8 @@ else of ParishKit is on the host; a later change should not "fix" them:
   direction, including that the package files the zipapps carry
   (`parishkit/__init__.py`, `parishkit/sync/__init__.py` and each
   package's own) stay standard-library only. The shared modules' tests,
-  the fake host and the guard are in `tests/hosttools/`, which only
-  Sync's test run collects for now.
+  the fake host and the guard are in `tests/hosttools/`, which both
+  Sync's and Stewardship's test runs collect.
 - **Zipapps:** the build tool composes one zipapp per tool from a named
   list of modules, with its entry point and the release stamped in (the
   installer refuses to install any release but its own). The packages stay
