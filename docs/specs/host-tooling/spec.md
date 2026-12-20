@@ -1210,7 +1210,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   service the run stopped: the core calls `notify`, which sends it from
   the host ([Stewardship](#stewardship) says how). One that cannot be
   sent is logged at the journal's `crit` priority, and later runs try it
-  again, at most hourly, until it is sent. *(Proposed, #3590, as built):*
+  again, at most hourly, until it is sent or cannot be (Stewardship's
+  rules are its `notify`'s, in [Stewardship](#stewardship)). *(Proposed,
+  #3590, as built):*
   - **Who tries again.** The engine calls `notify` once for a trouble. At
     the end of every other run that holds the locks it calls the product's
     `renotify`, while a `changing` record is there or the product keeps a
@@ -3157,43 +3159,57 @@ from the timer or by hand with `update --now`
   an update that stopped between two migrations is one it must tell. The
   chosen image may still not fit such a database: it answers 3 where its own
   table is not there yet, or a table it reads has changed. So after a 3 the
-  hook tries the other release's image once. It does the same after a 2,
-  since the two may read the rendered settings differently, when the image
-  is too old to have the command, and when Docker cannot start it; never
-  after a 5, nor with under 90 seconds left.
+  other release's image is asked. The same goes after a 2, since the two
+  may read the rendered settings differently, when the image is too old to
+  have the command, and when Docker cannot start it; never after a 5. That
+  try is due at once, but in the next run (the timer's next firing), with
+  the hook's whole limit: the command needs most of it, and one cut short
+  may already have sent.
   - **What is told.** The site held for a person, or a change that a timer
     run could not undo: a `changing` record that is still there says so. A
     run refused, put off or abandoned that left no record left the site as it
     was, so the server sends nothing. The portal runs and tells of those that
     last, since one that the next night makes good must write to nobody.
+    `renotify` starts no notice for a record that is not marked failed (a
+    damaged one counts as marked): the next run undoes that change, or
+    tells of it with `notify` at its first failed try (HT-R-046).
   - **`site_down`** is true when no `web` or no Caddy container runs, asked
-    anew at each try. Being held for a person says nothing of it: a site can
-    be held and still serve. The updater does not know whether a site that
-    runs also works, so that notice says "Running" and asks the reader to see
-    whether it opens.
+    anew at each try. One in Docker's restart loop does not count: Docker
+    lists it as running, but it serves nothing. Being held for a person
+    says nothing of it: a site can be held and still serve. The updater
+    does not know whether a site that runs also works, so that notice says
+    "Running" and asks the reader to see whether it opens.
   - **Once for each trouble.** The notice names the run that left the
     trouble, the one in the `changing` record, also when a later run sends
-    it. So it has that run's ID too when that run was cut off by a signal, a
-    kill or a power cut and could tell nobody. A resume that fails past the
-    point of no return is a trouble of its own, under its own ID, since it
-    may have left the site worse. `notice.json` holds these facts, when the
-    last try ended and whether another is due. It is written before anything
-    is asked, and goes with the trouble. If it is lost, the command still
-    knows the run.
+    it, and that run's outcome: `failed` for a record marked failed, and
+    `interrupted` for one cut short and not marked. So it has that run's ID
+    too when that run was cut off by a signal, a kill or a power cut and
+    could tell nobody. A resume that fails past the point of no return is a
+    trouble of its own, under its own ID, since it may have left the site
+    worse. `notice.json` holds these facts, when the last try ended and
+    whether another is due. It is written before anything is asked, and
+    goes with the trouble. If it is lost, the command still knows the run.
   - **Tried again** an hour or more after the last try ended: after a 3, or
     an end that is not the command's, until it is told or the trouble is
-    over; after a 5, for a day. After 0 or 4, or when both images answered 2
-    or are too old, no more.
+    over; after a 5, for a day from the first try. After 0 or 4, or when
+    both images answered 2 or are too old, no more. A 4 that says another
+    command is telling them now counts as no answer, since that command,
+    left by a client that was killed, may still end undelivered. With
+    `notice.json` unwritable (a full disk) nothing says when the last try
+    ended, so every run tries.
   - **While Docker is stopped** (`systemctl is-active docker.service`)
-    nothing is asked of it. That nobody is told is logged once, and the
-    first run that finds it running tells.
-  - **While `mail-dispatch` runs** the command runs inside it, with
-    `docker exec`, and no one-off is made: Docker gives the service's fixed
-    address to one container at a time, and PostgreSQL takes this login from
-    that address alone. No other image can then be asked, and Slack is left
-    out, since its credential is not there. Without this, a site whose
-    scheduler alone stayed stopped would be told of by the portal 20 hours
-    later.
+    nothing is asked of it. That nobody is told is logged once for each
+    stop, and the first run that finds it running tells.
+  - **While `mail-dispatch` runs**, in Docker's own state, the command runs
+    inside it, with `docker exec`, and no one-off is made: Docker gives the
+    service's fixed address to one container at a time, and PostgreSQL
+    takes this login from that address alone. No other image can then be
+    asked, and Slack is left out, since its credential is not there.
+    Without this, a site whose scheduler alone stayed stopped would be told
+    of by the portal 20 hours later. One in Docker's restart loop, as a
+    release whose `mail-dispatch` does not start leaves it, is not running:
+    Docker refuses `docker exec` into it, and a one-off gets the address
+    between its restarts (both seen on a real Docker).
   - **How the one-off is given its image and Slack's credential.** Compose
     has no option for either, so a second Compose file names them,
     `/run/parishkit-stewardship-notice-service.json`. The facts are in
