@@ -3063,9 +3063,12 @@ from the timer or by hand with `update --now`
   short starts none either (HT-R-046). One exception: after a host half
   cut short with services stopped, every online service is started, the
   scheduler among them (HT-R-047), whoever had stopped it. When that run
-  does start the scheduler, it stops it first, which waits for one still
+  finds the scheduler running since before the `changing` record was
+  written, it stops it before it starts it, which waits for one still
   stopping from the cut-short run's signal; a start alone would find it
-  running and leave it to stop.
+  running and leave it to stop. One started since (by a try before, say)
+  is not stopped, so a change that cannot be undone for another reason
+  does not restart it at every firing.
 - **`quiesce`:** stops the worker, mail-dispatch and the other
   background services, with their stop grace (up to 30 minutes), and
   logs any task or send the stop ended unfinished (how the worker

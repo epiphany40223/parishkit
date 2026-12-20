@@ -1036,6 +1036,21 @@ def test_a_scheduler_a_person_stopped_stays_stopped_after_a_run_cut_short(host):
     assert "scheduler" not in host.docker.running
 
 
+def test_a_scheduler_that_runs_again_is_not_stopped_at_every_firing(host):
+    # Review C P3-2: something else keeps the change from being undone.
+    cut_at_night(host)
+    host.docker.running["scheduler"] = OWN  # still stopping
+    host.docker.health["mail-dispatch"] = "unhealthy"
+    for _ in range(4):
+        assert started(host, "--timer")[0] == 1
+        host.wall.now += 900
+    assert host.docker.done.count("compose stop") == 1
+    host.docker.health.clear()
+    assert started(host, "--timer")[0] == 0
+    assert host.docker.done.count("compose stop") == 1
+    assert host.docker.running["scheduler"] == OWN
+
+
 def test_the_timer_waits_for_a_release_to_be_old_enough(host):
     # P-4: two days by default; 1.61.0 was published at noon UTC on
     # 2026-12-01, so in the next night's window, past any server's turn's

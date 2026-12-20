@@ -57,6 +57,9 @@ PAIRED = release.PRODUCT.paired
 # work an update would interrupt (``busy``).
 WRITERS = ("worker", "mail-dispatch", "scheduler")
 SERVING = ("web", *WRITERS)
+# When Docker says a container started, to the second, as the engine's own
+# times are written (``output.timestamp``), so the two compare as text.
+STARTED = re.compile(r"([0-9]{4}(?:-[0-9]{2}){2}T[0-9]{2}(?::[0-9]{2}){2})[0-9.]*Z")
 BLOCKING = re.compile(r"predeploy: blocking=([0-9]{1,9})")
 # A backup set's name (``backup.SET_NAME``), and the file that ends one.
 BACKUP_SET = re.compile("[0-9]{8}T[0-9]{6}Z")
@@ -106,6 +109,23 @@ def container(context, service):
     if len(found) != 1:
         raise HookFailed(f"{len(found)} containers of {service} run, not one")
     return docker.valid("container", found[0], f"the ID Docker gave for {service}")
+
+
+def may_be_stopping(context):
+    """Whether the scheduler runs, but may still be stopping on the signal
+    of the run whose ``changing`` record this is: it has run since before
+    that record was written, or Docker does not say. One started since (by
+    an earlier try, a reboot or a person) got no such signal. With no
+    record to compare with, it may be."""
+    written = (context.record or {}).get("time", "9")  # after any year
+    for found in runs(context, "scheduler"):
+        one = docker.valid("container", found, "the ID Docker gave for scheduler")
+        what = "reading when the scheduler started"
+        said = docker.answer(context.run, "started", what, container=one)
+        began = STARTED.fullmatch(said.strip())
+        if began is None or began[1] <= written:
+            return True
+    return False
 
 
 def settings(context):
@@ -520,15 +540,17 @@ class Before:
         it was, and made anew only if it is gone. The next run's, after a
         run cut short (``context.running`` from its record, #3577), starts
         it unless that record says none ran (``barrier``); a record that
-        does not say may be of a run that stopped it. It stops it first
-        (*Proposed, #3574*): the signal that run had sent may still be
-        taking effect, and a start would find the scheduler running."""
+        does not say may be of a run that stopped it. If it still runs, the
+        signal that run had sent may be taking effect, when a start would
+        do nothing: it is stopped first (*Proposed, #3574*), but only then
+        (``may_be_stopping``), since the timer may try this every quarter
+        of an hour."""
         if self.stopped is False:
             return
         if self.stopped is None and (context.record or {}).get("barrier") is False:
             return
         files = compose(context)
-        if self.stopped is None:
+        if self.stopped is None and may_be_stopping(context):
             docker.answer(context.run, "stop", "stopping the scheduler", **files)
         docker.answer(context.run, "start", "starting the scheduler", **files)
         check_serving(context, context.running)

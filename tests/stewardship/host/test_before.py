@@ -321,12 +321,28 @@ def test_the_next_runs_undo_starts_only_a_scheduler_the_barrier_stopped(host, ra
     assert record == ({} if ran else {"barrier": False})
     before.Before().barrier_off(context(host, record=record))
     assert ("scheduler" in host.docker.running) is ran
-    if not ran:
-        return
-    # The signal the cut-short run sent may still be stopping it, when a
-    # start alone would do nothing: it is stopped first.
+
+
+@pytest.mark.parametrize(
+    ("began", "stops"),
+    [
+        ("2026-12-20T02:00:00.5Z", 1),  # since before the record
+        ("2026-12-20T03:00:00.5Z", 1),  # in its own second, so perhaps before
+        ("2026-12-20T03:15:00Z", 0),  # by a try before this one, or a reboot
+        ("", 1),
+    ],
+)
+def test_the_next_runs_undo_stops_only_a_scheduler_that_may_be_stopping(
+    host, began, stops
+):
+    # #3574: the signal the cut-short run sent may still be stopping it,
+    # when a start alone would do nothing: it is stopped first. One started
+    # since is left to run.
+    host.docker.began["scheduler"] = began
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    before.Before().barrier_off(context(host, record=record))
     acts = [kind for kind in host.docker.done if kind.startswith("compose ")]
-    assert acts[-3:] == ["compose ls", "compose stop", "compose up"]
+    assert acts == ["compose ls", *["compose stop"] * stops, "compose up"]
 
 
 def test_a_runs_own_undo_stops_nothing_again(host):
@@ -460,6 +476,7 @@ CALL_LIMITS = {
     **dict.fromkeys(("compose ls", "compose config", "digests", "offsite"), 60.0),
     "uploader": 60.0,
     **dict.fromkeys(("rm", "create", "cp", "health", "debug", "sources"), 60.0),
+    "started": 60.0,
     **dict.fromkeys(("render", "check", "busy"), 120.0),
     "compose stop": 2100.0,
     "compose up": 3000.0,
@@ -474,8 +491,9 @@ def test_every_call_has_its_limit_and_each_hook_time_for_its_calls(host):
         # Each starts anew, as after a hand-off, so it makes all its calls.
         hooked.taken, host.docker.done = False, []
         if name == "barrier_off":
-            # The next run's makes more than this run's own: it stops first.
-            hooked.stopped = None
+            # The next run's makes more than this run's own: it stops a
+            # scheduler that still runs first.
+            hooked.stopped, host.docker.running["scheduler"] = None, OWN
         call(host, name, hooked)
         least[name] = sum(CALL_LIMITS[kind] for kind in host.docker.done)
     before.fetch(context(host).run, TARGET, [NEXT])
@@ -498,7 +516,10 @@ RESTS_ON = {
     "disk_needs": ("info", "size", "jq", "find"),
     "busy": ("create", "cp", "jq", "ps", "busy"),
     "barrier_on": ("compose ls", "compose stop", "ps"),
-    "barrier_off": ("compose ls", "compose stop", "compose up", *dict.fromkeys(SERVED)),
+    "barrier_off": (
+        *("compose ls", "started", "compose stop", "compose up"),
+        *dict.fromkeys(SERVED),
+    ),
     "serving": tuple(dict.fromkeys(SERVED)),
 }
 
