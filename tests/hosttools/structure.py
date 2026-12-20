@@ -168,6 +168,9 @@ SHARED_TABLE = {
     # The paths every host has, and a product's Layout (#3469): the
     # shared modules' paths, as paths is Sync's.
     "layout": set(words("path:/ pathlib.PurePosixPath")),
+    # The supported-platform table (#3527): pure data and the words built
+    # from it.
+    "platforms": set(),
     # What every tool's run shares (its skeleton, holder mode's check):
     # pure logic over the host, supervisor and durable it is given.
     "flow": set(),

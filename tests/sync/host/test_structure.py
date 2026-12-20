@@ -106,7 +106,11 @@ def test_only_download_the_fake_host_and_paths_name_curl():
     "tool",
     [
         build.Tool(
-            "example", tools.named("paths"), "parishkit.sync.host.paths", ("ssl",)
+            "example",
+            tools.named("paths"),
+            "parishkit.sync.host.paths",
+            ("ssl",),
+            platform=tools.PLATFORM,
         ),
         *tools.TOOLS.values(),
     ],
