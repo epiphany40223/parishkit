@@ -972,8 +972,14 @@ def test_the_status_file_is_in_the_form_home_and_the_alerts_read(
     assert found["last_check"]["result"] == outcome
     assert TIME.fullmatch(found["last_check"]["time"])
     assert found["held_for_person"] is (outcome == "failed")
-    assert found["last_update"]["outcome"] == outcome
-    assert TIME.fullmatch(found["last_update"]["time"])
+    if outcome == "abandoned":
+        # It left the release as it was, so it is no update (HT-R-031).
+        assert "last_update" not in found
+        assert found["waiting"]["release"] == TARGET.tag
+    else:
+        assert found["last_update"]["outcome"] == outcome
+        assert TIME.fullmatch(found["last_update"]["time"])
+        assert found["waiting"] is None
     # After a failed change the file names no release: the old one, the
     # new one or the maintenance page may serve (#3549).
     running = {"done": TARGET.tag, "abandoned": RUNNING.tag, "failed": None}
