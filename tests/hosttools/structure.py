@@ -168,6 +168,17 @@ SHARED_TABLE = {
     # The paths every host has, and a product's Layout (#3469): the
     # shared modules' paths, as paths is Sync's.
     "layout": set(words("path:/ pathlib.PurePosixPath")),
+    # The supported-platform table and the platform checks (#3527): pure
+    # logic over durable and the run's lookups it is given; it reads a
+    # stat result's type, and a release's end date and the host's clock
+    # as dates.
+    "platforms": set(
+        words(
+            "import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG "
+            "import:datetime datetime.UTC datetime.date.fromisoformat "
+            "datetime.datetime.fromtimestamp"
+        )
+    ),
     # What every tool's run shares (its skeleton, holder mode's check):
     # pure logic over the host, supervisor and durable it is given.
     "flow": set(),

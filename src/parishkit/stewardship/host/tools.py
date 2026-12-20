@@ -12,7 +12,7 @@ release asset yet. The release that first ships it adds it to both
 (HT-R-049: the image carries it, and the release record names it).
 """
 
-from parishkit.hosttools import build
+from parishkit.hosttools import build, platforms
 
 HOST = "parishkit.stewardship.host"
 SHARED = "parishkit.hosttools"
@@ -24,6 +24,9 @@ FROM_SHARED = frozenset(
     | {"releases", "resolve", "statefiles", "supervise", "syscalls"}
     | {"updater", "workdir"}
 )
+# What each tool's runtime checks say of the systems it is for: the
+# releases the shared table holds, Ubuntu 24.04 alone today (#3527).
+PLATFORM = platforms.runtime_words(platforms.SUPPORTED)
 
 
 def named(*names):
@@ -44,6 +47,7 @@ TOOLS: dict[str, build.Tool] = {
             *("update", "updater", "workdir"),
         ),
         f"{HOST}.update",
+        platform=PLATFORM,
     ),
 }
 

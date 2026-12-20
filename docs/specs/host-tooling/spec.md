@@ -120,10 +120,13 @@ real image in the platform-layer PR, which updates this table.
   layout, and the tools are built so that two products can share one.
   - **Another product warns.** The installer's check for another
     ParishKit product on the server warns, naming it and that sharing a
-    server is not advised; it does not refuse. *(Proposed)* Another
-    product is one whose tools' own state or units exist
-    ([HT-R-018](#host-state-and-locks)'s paths, such as
-    `/var/lib/parishkit-sync/` or a `parishkit-sync-*` unit). The older
+    server is not advised; it does not refuse. *(Proposed, changed by
+    #3527)* Another product is one whose tools' own state or
+    configuration directory exists
+    ([HT-R-018](#host-state-and-locks)'s paths,
+    `/var/lib/parishkit-sync/` or `/etc/parishkit-sync/`); its units
+    are not looked for, since its tools keep their state beside them.
+    The older
     ParishKit command-line tools, a ParishKit Python package and
     `/opt/parishkit` do not count, so the existing installation's host
     passes.
@@ -220,23 +223,44 @@ real image in the platform-layer PR, which updates this table.
     release.
 - **HT-R-036 Check only.** `parishkit-PRODUCT-install --check-host`,
   and *(Proposed)* `parishkit-PRODUCT-update --check-host` from the
-  updater's first entry point (the updater ships before the installer,
-  see [Order of work](#order-of-work)), run the platform checks
+  first release that carries the updater (which ships before the
+  installer, see [Order of work](#order-of-work)), run the platform checks
   (HT-R-001 to HT-R-005, the end date as P-2d says for an installed
   host, and the other-product check), print each result with
-  HT-R-002's wording, and stop: they ask nothing, contact no server,
-  pull no image and change nothing (the installer's through the
-  bootstrap too: `| sudo bash -s -- --check-host`), and exit non-zero
-  when a check refuses. They skip the product's own checks, which an
-  installed product's own ports would fail. Both run on an installed
-  host. *(Proposed)* The updater's also prints the update policy it
-  would use (P-9's file, or the defaults and why).
+  HT-R-002's wording, and stop: they ask nothing, pull no image, take
+  no lock, write no log and change nothing (the installer's through
+  the bootstrap too: `| sudo bash -s -- --check-host`), and exit
+  non-zero when a check refuses. Every check runs, whatever the others
+  found, so a person fixes them all at once. The installer's contacts
+  no server. They skip the product's own checks, which an installed
+  product's own ports would fail. Both run on an installed host.
+  *(Proposed)* The updater's also prints the update policy it would
+  use (P-9's file, or the defaults and why).
+  - *(Proposed, #3527)* The updater's also checks what an update relies
+    on beyond the platform, as its product's module names it (its
+    needs, beside its [hooks](#hooks); Stewardship's are in
+    [its module](#stewardship)): the product's programs, each at a
+    version it accepts, the clock kept synchronized (systemd's
+    `NTPSynchronized`, since signatures and certificates are checked
+    against it), and each HTTPS endpoint an update reaches (its release
+    list and downloads, its images and its signatures' services)
+    answering. Those endpoints are the only servers it contacts: one
+    request for headers each, by curl as a download is made, nothing
+    kept. No redirect is followed, so a module names each host an
+    update reaches, the hosts its downloads are redirected to as well.
+    It is a hand-run action, like `--now`, so it contacts them even
+    when checking for new releases is off (P-21 governs scheduled
+    contact). A check that fails unexpectedly is that check's refusal,
+    and the rest still run. The report says the supported set once, at
+    its end, for every refusal it holds (HT-R-002).
   - *Why:* the one-off migration (P-12), which has only the updater,
     and an operator weighing a host need the platform verdict without
     an install.
   - *Test:* on fake hosts that pass and fail each check,
-    `--check-host` reports the same verdicts as an install would and
-    records no host operation.
+    `--check-host` reports the same platform verdicts as an install
+    would (but for the end date, which on an installed host P-2d warns
+    of rather than refuses), the updater's also its product's programs,
+    clock and endpoints, and records no host operation.
 - *(Proposed, #3526)* **What an update would install.**
   `parishkit-PRODUCT-update --check` finds the release an update would
   install ([Resolution](#resolution)), verifies its record and its image
@@ -716,7 +740,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   [install log](../sync/host-tooling/spec.md#durability)), which moves
   only when the shared tools take over Sync
   ([Order of work](#order-of-work), slice 11), and they take no
-  server-wide lock until the shared core gains it (slice 3). Every run
+  server-wide lock, which the shared updater does, until their first
+  build once Sync's work resumes (slice 3). Every run
   that changes a product takes the server-wide lock first, before the
   product's own locks, so two products' tools never change one server
   at once (P-14). *(Proposed)* An updater never waits long for it: a
@@ -1469,6 +1494,13 @@ decision, *Proposed* until the Administrator approves them.
 | `rollback` | the failure, `change`'s report → rolled back, or left for a person | yes | declared | left for a person | yes (left for a person) |
 | `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
 
+*(Proposed, #3527)* Beside its hooks, a module declares its needs, as
+static data: the releases its tools support, its container runtime, the
+programs an update runs (each with the version it accepts, if any) and
+the HTTPS endpoints an update reaches, each redirect target named too.
+The updater's `--check-host` checks them
+([HT-R-036](#checks-and-refusals)).
+
 ### Manual prerequisites
 
 *Decided (2026-12-15, #3230, P-16b).* A release declares its manual
@@ -2212,6 +2244,12 @@ Update hooks, which together run the
 from the timer or by hand with `update --now`
 ([HT-R-033](#host-state-and-locks)):
 
+- **Its needs** *(Proposed, #3527)*, which `update --check-host` checks
+  ([HT-R-036](#checks-and-refusals)): Docker Engine at its version
+  floor and Compose, and what its host half runs: `jq`, `flock`,
+  `iptables`, GNU `timeout` and curl; its endpoints are GitHub's
+  release list and downloads, GHCR and Sigstore's services, with the
+  hosts GitHub's downloads and GHCR's blobs are redirected to.
 - **`preflight`:** on Production, P-8's off-site precondition.
 - **`running_release`:** the image `web`'s container was created from.
 - **`images`:** the application image and the PostgreSQL, Valkey and
@@ -2637,12 +2675,22 @@ slices this draft proposes:
 3. The distribution layer and the platform checks, with the updater's
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
-   lock. *(Proposed)* Sync's tools, built from the shared core since
-   slice 2, take that lock from their first build once Sync's work
-   resumes (it is paused, and the builds made meanwhile, which carry
-   the shared entry point, do not take it), as HT-R-018 says of every
-   product's: it is a lock file on `/run` and changes nothing on disk,
-   so it need not wait for slice 11.
+   lock. The platform checks, the other-product check and the
+   `--check-host` run are done, in `parishkit.hosttools.platforms`,
+   with the supported-platform table holding Ubuntu 24.04 alone
+   ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)).
+   So are the updater's entry point, with Stewardship's `--check` as
+   its one mode so far, and the server-wide lock, which the shared
+   engine takes for an update run
+   ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
+   What remains is Stewardship's `--check-host` mode, with its needs,
+   the distribution layer and the other releases' rows. *(Proposed)*
+   Sync's tools, built from the shared core since slice 2, take that
+   lock from their first build once Sync's work resumes (it is paused,
+   and the builds made meanwhile, which carry the shared entry point, do
+   not take it), as HT-R-018 says of every product's: it is a lock file
+   on `/run` and changes nothing on disk, so it need not wait for
+   slice 11.
 4. The runtime interface and its Docker adapter.
 5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
    manual prerequisites reuse at the terminal and through

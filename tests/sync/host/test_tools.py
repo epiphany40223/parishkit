@@ -65,6 +65,17 @@ def test_every_tool_carries_every_module_its_entry_imports(tool):
     assert needed <= set(tool.modules)
 
 
+def test_syncs_tools_say_what_they_said_before_the_table(tmp_path):
+    # Sync's tools name Ubuntu 24.04 alone, in the words their runtime
+    # checks said before the shared table gave them (#3527).
+    assert tools.PLATFORM == (
+        "Ubuntu 24.04",
+        "On Ubuntu, install them with: sudo apt-get install python3 libpython3-stdlib",
+    )
+    for tool in tools.TOOLS.values():
+        assert tool.platform == tools.PLATFORM
+
+
 def test_syncs_tools_build_as_the_shared_build_does(tmp_path, monkeypatch):
     monkeypatch.setenv("SOURCE_DATE_EPOCH", str(EPOCH))
     out = tmp_path / "parishkit-sync"

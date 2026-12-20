@@ -4,7 +4,8 @@ The shared host-tooling spec (docs/specs/host-tooling/spec.md). For now
 it does one thing, ``--check``, which finds the release the updater
 would install, verifies it, and says what it would do, changing nothing
 but the updater's pinned cosign and its log ("What an update would
-install"). The platform checks, ``--check-host``, come with #3527.
+install"). The shared platform checks (``platforms.CheckHost``) are not
+run here yet: ``--check-host`` is to be a mode of Stewardship's own too.
 
 ``main`` gives the shared entry point (``updater.main``) Stewardship's
 parts (``parts``). The arguments, the help, a usage mistake, the real

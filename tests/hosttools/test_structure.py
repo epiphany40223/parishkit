@@ -646,7 +646,8 @@ def test_a_zipapps_main_uses_only_old_syntax():
     # on an old python3, to give runtime's refusal. Each product's tests
     # check its own tools' too.
     layout = shared("layout")
-    tool = build.Tool("example", (layout,), layout, ("ssl",))
+    words = ("Examplix 9", "On Examplix, install them with: exm add python3")
+    tool = build.Tool("example", (layout,), layout, ("ssl",), platform=words)
     data = build.zipapp(tool, "1.2.3", structure.SOURCE, 0)
     main = zipfile.ZipFile(io.BytesIO(data)).read("__main__.py").decode("utf-8")
     assert structure.newer_syntax(main) == set()

@@ -8,9 +8,10 @@ own (Sync's is ``parishkit.sync.host.tools``) and builds them with
 
 - its first line is ``#!/usr/bin/python3 -IS``;
 - ``__main__.py`` is ``runtime``'s source followed by a launcher with the
-  tool's name, release, needed standard modules, modules and entry point
-  stamped in, so the host checks run before any module of the package is
-  imported, and the tool can only run the release it was built for;
+  tool's name, release, needed standard modules, modules, entry point and
+  platform words stamped in, so the host checks run before any module of
+  the package is imported, name the product's supported systems, and the
+  tool can only run the release it was built for;
 - the packages stay nested (``parishkit/hosttools/...``,
   ``parishkit/sync/host/...``), each with its parents' ``__init__.py``,
   so none of their modules can shadow a standard one;
@@ -69,7 +70,10 @@ class Tool:
     is the one whose ``main(release)`` runs the tool; ``needs`` are the
     standard modules ``runtime`` checks for first. Only a tool with
     ``published`` false (the test-stamped build) may carry ``TEST_ONLY``
-    modules.
+    modules. ``platform``, which every tool must be given, is what
+    ``runtime``'s refusals say of the systems it is for: the product's
+    supported set in words and how to install the standard modules there
+    (``platforms.runtime_words``), each plain printable ASCII.
     """
 
     name: str
@@ -77,6 +81,7 @@ class Tool:
     entry: str
     needs: tuple[str, ...] = ()
     published: bool = True
+    platform: tuple[str, str] = dataclasses.field(kw_only=True)
 
 
 def check(tool, release):
@@ -96,6 +101,18 @@ def check(tool, release):
             raise ValueError(f"{tool.name}: needs {need!r}, not a standard module")
     if tool.entry not in tool.modules:
         raise ValueError(f"{tool.name}: entry {tool.entry!r} is not in its modules")
+    if not (
+        isinstance(tool.platform, tuple)
+        and len(tool.platform) == 2
+        and all(
+            isinstance(words, str) and words and words.isascii() and words.isprintable()
+            for words in tool.platform
+        )
+    ):
+        # Stamped into __main__.py, which is ASCII, and said in a refusal.
+        raise ValueError(
+            f"{tool.name}: platform must be two plain printable ASCII strings"
+        )
     never = sorted(name for name in tool.modules if name.rsplit(".", 1)[-1] in NEVER)
     if never:
         raise ValueError(f"{tool.name}: may not carry {never}")
@@ -129,7 +146,8 @@ def launcher(tool, release, runtime_source):
         f"\n\n# Stamped in by {PACKAGE}.build.\n"
         'if __name__ == "__main__":\n'
         f"    run({tool.name!r}, {tuple(tool.needs)!r}, {tuple(tool.modules)!r},\n"
-        f"        {tool.entry!r}, {release!r})\n"
+        f"        {tool.entry!r}, {release!r},\n"
+        f"        {tuple(tool.platform)!r})\n"
     )
     return runtime_source.rstrip(b"\n") + call.encode("ascii")
 
