@@ -625,6 +625,63 @@ def undone(world):
     return words in said(world, "undo")
 
 
+@pytest.mark.parametrize(
+    ("changes", "when", "why"),
+    [
+        ({}, "12:00", "the update window is closed"),
+        ({"check": False}, "02:30", "checking for new releases is off"),
+        ({"check": False}, "12:00", "checking for new releases is off"),
+        ({"install": False}, "12:00", "the update window is closed"),
+        ({"campaign_hold": True}, "12:00", "the update window is closed"),
+    ],
+)
+def test_a_change_cut_short_is_undone_when_the_timer_may_not_even_check(
+    changes, when, why
+):
+    # HT-R-046's next run is any run: what the cut-short one had stopped
+    # runs again at the next firing, not at the next window (or never,
+    # with updates off). The policy then decides about updates alone.
+    world = machine(content(**changes))
+    cut_short(world)
+    assert timed(world, f"{DAY}T{when}-05:00") == 0
+    assert undone(world)
+    assert world.product.names() == ["barrier_off"]
+    assert world.host.read(FILES.changing) is None
+    end = ended(world)
+    assert end["outcome"] == "none" and why in end["message"]
+    # Nothing is asked of GitHub: the updater's tools alone were readied.
+    assert world.releases.seen == [] and len(world.releases.ready) == 2
+    found = status(world)
+    assert found["held_for_person"] is False and found["waiting"] is None
+    assert found["running"] == RUNNING.tag
+    assert found["last_successful_check"] is None and "last_update" not in found
+    # The copy was kept before the record was read.
+    assert world.host.read(FILES.policy) is not None
+
+
+def test_a_change_cut_short_is_undone_by_a_clock_that_cannot_be_trusted():
+    world = machine(synchronized="no")
+    cut_short(world)
+    assert timed(world, f"{DAY}T03:00-05:00") == 0
+    assert undone(world) and world.product.names() == ["barrier_off"]
+    assert "clock is not synchronized" in ended(world)["message"]
+
+
+@pytest.mark.parametrize("changes", [{"install": False}, {"campaign_hold": True}])
+def test_with_installing_off_or_held_it_is_undone_and_the_release_waits(changes):
+    world = machine(content(**changes))
+    cut_short(world)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    assert undone(world)
+    assert world.product.names() == ["barrier_off", "running_release"]
+    # The updater's tools are made ready once, though both steps need them.
+    assert [each[0] for each in world.releases.ready] == ["begin", "end"]
+    # What waits is the release the check found, and why: not the undoing.
+    waiting = status(world)["waiting"]
+    assert waiting["release"] == TARGET.tag
+    assert waiting["why"].startswith(f"{TARGET.tag} is published; it is not installed")
+
+
 @pytest.mark.parametrize("turn", [None, "2027-01-14"])
 def test_in_its_turn_the_timer_undoes_a_change_cut_short_and_installs(turn):
     # One of a person's, or of an earlier night's: this night's turn is

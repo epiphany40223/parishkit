@@ -10,14 +10,17 @@ the test names stops there, sleeping, or runs a held call that waits
 for the test, so the test can act while the engine is in that step:
 
 - two engines at once, of the same product or of two: the second, a
-  timer run, defers at once at the server-wide lock (HT-R-018, P-14),
-  well inside the hand-run's wait, and that lock's file is root's 0600;
+  timer run (``--timer``), defers at once at the server-wide lock
+  (HT-R-018, P-14), well inside the hand-run's wait, and that lock's
+  file is root's 0600;
 - an engine killed outright (SIGKILL) at each stage: its log names the
   step it was in (HT-R-030), and the next run goes on when it was
   killed before the ``changing`` record was written, or before the
   change began (the record undone first, #3577), and refuses, holding
   the site, once it began (HT-R-046); then ``--resume`` goes on with it
-  and ``--record-running`` records the release that runs;
+  and ``--record-running`` records the release that runs; a timer run
+  does the same with checking for releases off, and then installs
+  nothing (#3574);
 - an engine killed during a held call: the held program has neither
   lock's descriptor, its lock holder keeps the deployment and
   server-wide locks until the call ends, so a hand-run of the same
@@ -47,7 +50,7 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.hosttools import durable, engine, statefiles  # noqa: E402
+from parishkit.hosttools import durable, engine, policy, statefiles  # noqa: E402
 from parishkit.hosttools.host import Disk  # noqa: E402
 from parishkit.hosttools.layout import SERVER_LOCK, StateFiles  # noqa: E402
 from parishkit.hosttools.supervise import Child  # noqa: E402
@@ -62,7 +65,7 @@ from .test_syscalls import SOURCE, tool, wait_for_end  # noqa: E402
 ENGINE = """
 import json, os, sys, time
 from pathlib import PurePosixPath
-from parishkit.hosttools import hooks, layout, updater
+from parishkit.hosttools import hooks, layout, policy, updater
 from parishkit.hosttools.supervise import Call
 
 spec = json.loads(sys.argv[1])
@@ -160,6 +163,7 @@ parts = updater.Parts(
     Releases(),
     {"release": TARGET.tag, "sha256": "c" * 64},
     lambda call: None,
+    policy=policy.Place(root / "policy" / policy.NAME, (0,), False),
 )
 launcher = (sys.executable, "-c", sys.orig_argv[2], sys.argv[1])
 sys.exit(updater.main(parts, sys.argv[2:], launcher))
@@ -179,6 +183,16 @@ AFTER_RECORD = (
 # Of those, the ones a kill in leaves the change begun: ``change`` stops
 # before it writes the running release, so the next run undoes it too.
 BEGUN = ("start", "health", "resume")
+# The products' update policy: checking off, so a timer run settles what
+# an earlier run left and then, at any time of day, has nothing to do.
+POLICY = {
+    "format": 1,
+    "check": False,
+    "install": True,
+    "cadence": "daily",
+    "window": {"start": "02:00", "end": "05:00", "time_zone": "UTC"},
+    "deferral_days": 2,
+}
 # How long a whole run may take: a few seconds when it works.
 RUN_LIMIT = 60
 
@@ -248,7 +262,8 @@ class Product:
 @pytest.fixture
 def products(trusted):
     """A maker of fake products, each installed running RUNNING_TAG: its
-    state directory root's 0700 with its state.json, under the trusted
+    state directory root's 0700 with its state.json, and its update
+    policy (``POLICY``), which a hand-run skips, under the trusted
     scratch directory (conftest's ``trusted``, which removes it all), and
     its log in ``var/log`` there, in a directory the engine makes."""
     os.makedirs(trusted / "var" / "log", 0o755)
@@ -258,6 +273,10 @@ def products(trusted):
         root = trusted / name
         os.mkdir(root, 0o755)
         os.mkdir(root / "state", 0o700)
+        os.mkdir(root / "policy", 0o755)
+        chosen = Path(root / "policy" / policy.NAME)
+        chosen.write_text(json.dumps(POLICY))
+        chosen.chmod(0o644)
         log = trusted / "var" / "log" / f"parishkit-{name}" / "update.log"
         found = Product(name, root, log)
         statefiles.write_state(store, found.files, {"release": RUNNING_TAG})
@@ -267,14 +286,14 @@ def products(trusted):
 
 
 def run(machine, product, *arguments, stop=None):
-    """Run the product's update tool to its end; return its exit status
-    and what it said."""
+    """Run the product's update tool to its end, with ``--now`` or the
+    ``arguments`` given; return its exit status and what it said."""
     supervisor, _ = machine
     with tempfile.TemporaryFile() as output:
         call = tool(
             ENGINE,
             product.spec(stop),
-            *arguments,
+            *(arguments or ("--now",)),
             limit=RUN_LIMIT,
             output=output.fileno(),
         )
@@ -287,13 +306,13 @@ class Started:
     """An engine started in the background, its output in a file, for a
     test to kill outright (``kill``) once it is in a step."""
 
-    def __init__(self, machine, product, stop, hold=False, arguments=()):
+    def __init__(self, machine, product, stop, hold=False):
         self.real = machine[0].syscalls
         self.output = tempfile.TemporaryFile()  # noqa: SIM115 -- closed in kill
         call = tool(
             ENGINE,
             product.spec(stop, hold),
-            *arguments,
+            "--now",
             limit=RUN_LIMIT,
             output=self.output.fileno(),
         )
@@ -341,11 +360,11 @@ def test_a_second_engine_defers_while_one_changes_the_server(machine, products, 
         found = os.lstat(SERVER_LOCK)
         assert stat.S_ISREG(found.st_mode)
         assert (found.st_uid, stat.S_IMODE(found.st_mode)) == (0, 0o600)
-        # A timer run (no option) defers at once, never waiting the
-        # hand-run's SERVER_WAIT (review A4 c): a whole tool's run, its
-        # start included, well inside it.
+        # A timer run defers at once, never waiting the hand-run's
+        # SERVER_WAIT (review A4 c): a whole tool's run, its start
+        # included, well inside it.
         before = time.monotonic()
-        status, said = run(machine, second)
+        status, said = run(machine, second, "--timer")
         assert time.monotonic() - before < engine.SERVER_WAIT
         assert status == 75, said
         assert "one runs at a time" in said and str(SERVER_LOCK) in said
@@ -391,6 +410,30 @@ def test_an_engine_killed_at_each_stage_leaves_what_the_next_run_needs(
         assert product.record()
         assert product.state()["release"] == RUNNING_TAG
         assert product.status()["held_for_person"] is True
+
+
+@pytest.mark.parametrize("stop", ["barrier_on", "backup", "change", "health"])
+def test_a_timer_run_settles_a_killed_change_though_it_may_install_nothing(
+    machine, products, stop
+):
+    # #3574 and #3577: checking is off (``POLICY``), so the run settles the
+    # record (HT-R-046's next run) and then has nothing to do.
+    product = products("example")
+    started = Started(machine, product, stop)
+    try:
+        started.at(product.root / f"at-{stop}")
+    finally:
+        started.kill()
+    status, said = run(machine, product, "--timer")
+    assert product.state()["release"] == RUNNING_TAG
+    if stop in BEGUN:
+        assert status == 1 and "This run marked it so" in said, said
+        assert product.record() and product.status()["held_for_person"] is True
+    else:
+        assert status == 0 and "had not begun: undone" in said, said
+        assert "Nothing to do now" in said
+        assert not product.record()
+        assert product.status()["held_for_person"] is False
 
 
 @pytest.mark.parametrize("then", ["--resume", "--record-running"])

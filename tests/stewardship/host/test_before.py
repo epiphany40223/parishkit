@@ -176,6 +176,18 @@ def test_a_cron_with_no_uploader_where_an_update_reads_is_refused_up_front(host)
     assert "compose stop" not in host.docker.done and "render" not in host.docker.done
 
 
+def test_a_resume_past_a_migration_still_needs_the_uploaders_line(host):
+    # #3574 and #3577: the host half a resume runs again looks for the line
+    # too (HT-R-047); only the running release's upgrade check is left out.
+    hooked = before.Before().hooks()["preflight"]
+    found = context(host, record=failed_record("partial"))
+    assert hooked(found, TARGET) == []
+    done = host.docker.done
+    assert "uploader" in done and "render" not in done
+    host.docker.uploader = ""
+    assert hooked(found, TARGET) == [before.NO_UPLOADER]
+
+
 def test_the_uploaders_lines_are_counted_never_logged(host):
     host.docker.uploader += "0 * * * * root docker compose run backup-uploader\n"
     noted = []

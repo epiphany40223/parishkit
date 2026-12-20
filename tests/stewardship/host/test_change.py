@@ -883,6 +883,35 @@ def test_the_timer_installs_in_its_turn_by_the_policy_file(host):
     assert found["last_successful_check"]["turn"] == turn == "2027-01-15"
 
 
+def test_the_timer_undoes_its_change_cut_short_outside_its_window(host):
+    # #3574 and #3577: stopped at night with only services stopped (a
+    # reboot, say), the timer's run leaves the site down. The next firing
+    # starts all of it again, window or not, and installs nothing; GitHub
+    # is asked nothing. The turn is used, so the next night tries again.
+    night = datetime.datetime.fromisoformat("2027-01-15T04:00-05:00")
+    host.wall.now = night.timestamp()
+    host.docker.reports, host.docker.half = GOOD[:4], SIGNAL
+    assert started(host, "--timer")[0] != 0
+    assert ended(host)["outcome"] == "interrupted"
+    assert read(host, paths.FILES.changing)["turn"] == "2027-01-15"
+    host.docker.reports, host.docker.half, host.docker.done = GOOD, None, []
+    asked = len(host.curl.calls)
+    host.wall.now += 2 * 3600
+    status, _, _ = started(host, "--timer")
+    assert (status, ended(host)["outcome"]) == (0, "none")
+    assert "the update window is closed" in ended(host)["message"]
+    assert "compose up all" in host.docker.done
+    assert not {"compose stop", "host half"} & set(host.docker.done)
+    assert {host.docker.running[name] for name in SITE_UP} == {OWN}
+    assert len(host.curl.calls) == asked
+    assert host.read(paths.FILES.changing) is None
+    found = read(host, paths.FILES.status)
+    assert (found["held_for_person"], found["turn_used"]) == (False, "2027-01-15")
+    host.wall.now += 22 * 3600
+    assert started(host, "--timer")[0] == 0
+    assert ended(host)["outcome"] == "done"
+
+
 def test_the_timer_waits_for_a_release_to_be_old_enough(host):
     # P-4: two days by default; 1.61.0 was published at noon UTC on
     # 2026-12-01, so in the next night's window, past any server's turn's

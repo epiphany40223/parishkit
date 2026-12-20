@@ -88,6 +88,11 @@ CHECK = {"--check": updater.Mode(lambda host, supervisor: 0, "say what it would 
         (["--now", "--resume"], ("--resume", True, None)),
         (["--resume", "--to", "example-v1.2.0"], ("--resume", False, "example-v1.2.0")),
         (["--record-running"], ("--record-running", False, None)),
+        # All three together: --to needs a person's run, either kind.
+        (
+            ["--now", "--resume", "--to", "example-v1.2.0"],
+            ("--resume", True, "example-v1.2.0"),
+        ),
     ],
 )
 def test_an_update_runs_arguments_are_its_options(arguments, found):
@@ -123,6 +128,14 @@ def test_an_update_runs_arguments_are_its_options(arguments, found):
         ["--resume", "--record-running"],
         ["--record-running", "--to", "example-v1.2.0"],
         ["--record-running", "--record-running"],
+        # The timer's run is never one of a person's, in either order.
+        ["--timer", "--resume"],
+        ["--resume", "--timer"],
+        ["--resume", "--to", "example-v1.1.0", "--timer"],
+        ["--timer", "--record-running"],
+        ["--record-running", "--timer"],
+        ["--timer", "--check"],
+        ["--check", "--timer"],
     ],
 )
 def test_any_other_arguments_are_refused(arguments):
@@ -375,6 +388,12 @@ def test_a_wanted_target_reaches_the_engine_unresolved(machine, monkeypatch):
         (["--timer"], policy.place("example"), True),
         (["--now"], policy.place("example"), False),
         (["--now"], None, None),
+        # A resume is a person's run, with --now or without it; recording
+        # the running release installs nothing, so it reads no policy.
+        (["--resume"], policy.place("example"), False),
+        (["--resume", "--now"], policy.place("example"), False),
+        (["--resume"], None, None),
+        (["--record-running"], policy.place("example"), None),
     ],
 )
 def test_a_run_reads_the_policy_its_parts_name(
@@ -392,3 +411,5 @@ def test_a_run_reads_the_policy_its_parts_name(
     else:
         found = (run.timing.where, run.timing.timer, run.now)
         assert found == (where, timer, not timer)
+        named = "--resume" if "--resume" in arguments else "--now"
+        assert timer or run.timing.by_hand == named
