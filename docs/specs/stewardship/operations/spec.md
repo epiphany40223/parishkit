@@ -1396,7 +1396,7 @@ scripted upgrade retires, and a hand-run upgrade is the updater run by
 hand
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
-The updater (not built yet) will run the same host half as the scripted
+The updater (on no server yet) will run the same host half as the scripted
 upgrade and the local environment's `deploy`. *Decided (2026-12-19, on #3216;
 written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
 it sets a run ID, and only then the host half differs, as

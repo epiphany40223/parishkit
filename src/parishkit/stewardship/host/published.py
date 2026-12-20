@@ -206,7 +206,7 @@ class Releases:
         said = [number.decode("ascii", "replace") for number in numbers]
         if len(said) != 1 or said[0] not in KNOWN:
             named = f"contract {shown(', '.join(said))}" if said else "no contract"
-            # Until the hand-off (#3551) a newer updater cannot take over,
+            # Until the hand-off (#3584) a newer updater cannot take over,
             # so the runbook's section gives the scripted way (HT-R-033).
             # The engine shows at most 200 characters of it.
             raise Refused(

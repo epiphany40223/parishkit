@@ -1139,7 +1139,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       stopped may still be stopped.
     - A failure marks the release it tried as failed (HT-R-032).
     - `--resume --to` refuses a release older than the record's target.
-    - Until the hand-off ([#3551](https://github.com/epiphany40223/parishkit/issues/3551)),
+    - Until the hand-off ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)),
       a target that needs a newer updater is refused before anything
       stops. Stewardship's needs one when its host half speaks a
       contract this updater does not know.
@@ -1941,7 +1941,7 @@ the engine collects them, and each product only declares its own.
     `timers.target`; the service is not enabled. Each updater's zipapp
     carries them ([The units](#updating-itself-first)); installing them,
     and making them the running updater's own, is the self-update's end
-    of a run ([#3551](https://github.com/epiphany40223/parishkit/issues/3551))
+    of a run ([#3584](https://github.com/epiphany40223/parishkit/issues/3584))
     and P-12's migration, not yet built.
   - **Stops the units do not govern.** *(Proposed, #3574; each to be
     shown on a real server)* A reboot or power-off may cut the
