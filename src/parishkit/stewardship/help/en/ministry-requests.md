@@ -88,6 +88,10 @@ Confirmed request's filled **Accept**, and say why. The request goes back to
 To enter by hand with its decision, or to To review if a refresh settled it
 without one. Nothing changes in ParishSoft.
 
+A Ministry a Family keeps makes no request. If your parish renews
+memberships each year, renew those from
+[Memberships to renew](page:memberships_to_renew).
+
 ## Add a request {#add roles=administrator,staff}
 
 Choose **Add**, above the table, for a request no Family sent, such as one made

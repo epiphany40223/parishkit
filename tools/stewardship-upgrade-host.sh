@@ -100,6 +100,7 @@
 #   - starts no background service before web is healthy, and stops a web
 #     that is not, so that the maintenance page shows;
 #   - gives the backup and its off-site copy one limit of 45 minutes;
+#   - keeps a shell waiting beside it until its last call has ended;
 #   - leaves the updater's state and locks to the updater (next).
 #
 # On a server with the updater's state, and only there, a run the updater did
@@ -147,6 +148,21 @@ work=$(mktemp -d)
 # run, which would pull.
 under_update=0
 [ -z "${PARISHKIT_UPDATE_RUN_ID+set}" ] || under_update=1
+if [ "$under_update" = 1 ]; then
+    # The updater's lock holder keeps the locks until nothing in its process
+    # group runs (R-LCK-8), but each call's `timeout` leads a group of its own,
+    # so it would not see a call that goes on once this script is killed
+    # (#3561). This shell, in the holder's group, waits for them all: every
+    # command started from here on inherits descriptor 7, and the `read` ends
+    # with the last one that has it. So never close 7 for a command. It waits
+    # through a signal to the group, as the clean-up's calls do, and keeps
+    # nothing of the log's, whose tee would otherwise wait for it.
+    exec 7> >(
+        trap : HUP INT TERM
+        exec >/dev/null 2>&1 3>&-
+        while read -r _ || [ "$?" -gt 128 ]; do :; done
+    )
+fi
 # The contract of the progress file (HT-R-047). The updater reads this line
 # from its copy of the script before it runs it: a number, alone on its line.
 progress_contract=1
@@ -239,7 +255,8 @@ finish() {
     # Nothing cuts this clean-up short, which would leave services stopped: a
     # first signal during it is caught and only noted (PS-R-016), and a line
     # that cannot be printed, its reader gone with that signal, does not end
-    # it.
+    # it. Each limit of a call here counts towards the updater's grace: add a
+    # new one to test_no_call_of_the_host_half_outlasts_the_updaters_grace.
     trap 'echo "    a signal came during the clean-up, which goes on" >>"$log"' HUP INT TERM
     trap : PIPE
     set +e
@@ -306,8 +323,9 @@ finish() {
     # holds the copy of the pipe it keeps to restore when that call returns,
     # so the tee ends only once this shell has. It is given at most 5 s, and
     # waited for only once it has ended (a wait would never return). Its
-    # number came straight from $!, and kill -0 sends no signal.
-    exec >&- 2>&- 3>&-
+    # number came straight from $!, and kill -0 sends no signal. Closing 7 lets
+    # the shell that waits for the calls end meanwhile (under the updater).
+    exec >&- 2>&- 3>&- 7>&-
     tries=0
     while kill -0 "$tee_pid" 2>/dev/null; do
         [ "$tries" -lt 50 ] || exit "$rc"
@@ -459,7 +477,7 @@ limited() {
     # limit and the elapsed time (PS-R-014), and the one-off container a
     # caller named in `oneoff_name` is killed and removed by that name,
     # since killing its client leaves it running.
-    # In every Docker call 4 to 6 are the updater's locks (`updater_hold`).
+    # `without_locks`, here and in every timed call, is `updater_hold`'s.
     #
     # The call becomes `job` only when the run is waiting for no other: a
     # signal's trap calls this through stop_oneoff while `job` still holds
@@ -475,7 +493,7 @@ limited() {
     shift 2
     [ -z "${job-}" ] || nested=1
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" "$@" <&0 4<&- 5<&- 6<&- 8<&- 9<&- &
+    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" <&0 8<&- 9<&- &
     [ "$nested" = 1 ] || job=$!
     wait "$!" || rc=$?
     while job_running "$!"; do
@@ -695,8 +713,9 @@ oneoff() {
     started=$(date -u +%s)
     # The copy lock's descriptors stay with this shell: a client left
     # behind by a killed shell would otherwise hold the lock until it exits.
-    timeout --kill-after=30 "$limit" "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
-        </dev/null >"$work/oneoff.out" 2>&1 4<&- 5<&- 6<&- 8<&- 9<&- &
+    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+        "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
+        </dev/null >"$work/oneoff.out" 2>&1 8<&- 9<&- &
     job=$!
     wait "$job" || rc=$?
     job=""
@@ -734,7 +753,7 @@ layout_limited() {
     local limit=$1 what=$2 started rc=0
     shift 2
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" "$@" 4<&- 5<&- 6<&- 2>"$work/layout.err" || rc=$?
+    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
     elif [ "$rc" -ne 0 ]; then
@@ -923,7 +942,8 @@ hba_sql() {
     [ "$3" != read-only ] || options=(-e PGOPTIONS='-c default_transaction_read_only=on')
     shift 3
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 "$limit" 4<&- 5<&- 6<&- "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
+    out=$(timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+        "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
         psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 "$@" 2>&1) || rc=$?
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
@@ -937,7 +957,7 @@ hba_render() {
     # A time limit like every other step; an expiry is logged.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 300 4<&- 5<&- 6<&- "${isolated[@]}" \
+    timeout --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
         --mount "type=bind,source=$root,target=$root,readonly" \
         --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
         "$image" hba-check --config /run/operator.yaml >"$work/hba-check.sql" || rc=$?
@@ -1138,8 +1158,9 @@ copy_lock_take() {
 }
 # END off-site copy lock (#235).
 # BEGIN updater state and locks (#3550). This block is kept identical in
-# tools/stewardship-upgrade-host.sh and tools/stewardship-ops/pk-restore
-# (tests/stewardship/host/test_recovery_tools.py compares the two copies).
+# tools/stewardship-upgrade-host.sh, tools/stewardship-ops/pk-restore and
+# tools/stewardship-prune-images.sh
+# (tests/stewardship/host/test_recovery_tools.py compares the copies).
 # On a server with the updater, a recovery tool takes the updater's locks and
 # never writes its files (HT-R-033 of the ParishKit host-tooling
 # specification). These are the files and locks, in the updater's order, of
@@ -1152,6 +1173,9 @@ updater_wait=5
 updater_runbook=docs/guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater
 # What a run that held the locks says at its end; empty on any other server.
 updater_next=""
+# What each call's `timeout` starts its command through, once updater_hold has
+# the locks (#3555). Empty on any other server, whose calls it leaves alone.
+without_locks=()
 updater_here() {
     # Whether this server has the updater's state. Its directory alone, which
     # is made before the updater is in use, is not state; one that cannot be
@@ -1184,9 +1208,16 @@ updater_hold() {
     # Take the updater's three locks, which this shell keeps until it exits
     # (descriptors 4, 5 and 6), then read its records. Returns 1, having said
     # why it refuses. A hand-off record is no reason to: that run stopped
-    # nothing (HT-R-051). No Docker call inherits a lock; a subshell that
-    # waits for one does. So a script killed outright lets the locks go, at
-    # once or when such a subshell ends, while its Docker call may work on.
+    # nothing (HT-R-051).
+    #
+    # A script killed outright leaves the call it waits for working, so the
+    # locks must outlast it. The call's own `timeout` sees to that: it has
+    # them too, waits for the call, and ends it at its limit. Its command gets
+    # none, or a client left in the background would keep them for good; the
+    # `sh` closes them and becomes the command, so the process that gets a
+    # signal, and the status, are the same as without it. It closes them
+    # first: where `sh` is bash, `exec "$@" 4<&-` may hand on a copy.
+    without_locks=(sh -c 'exec 4<&- 5<&- 6<&-; exec "$@"' sh)
     local path fd=4 rc mask change
     mask=$(umask)
     umask 077
@@ -1204,7 +1235,8 @@ updater_hold() {
         fi
         if [ "$rc" -eq 75 ]; then
             echo "TIMEOUT: waiting for the updater's lock $path gave up after ${updater_wait}s (limit ${updater_wait}s)." >&2
-            echo "An install, an update or another recovery tool is running; only one runs at a time." >&2
+            echo "An install, update, recovery tool, image clean-up or development deploy is running, or" >&2
+            echo "the last Docker call of one that was killed. Only one runs at a time: let it finish." >&2
             echo "Find it with: sudo fuser -v $path" >&2
             return 1
         elif [ "$rc" -ne 0 ]; then
@@ -2016,7 +2048,8 @@ image_has_file() {
     # not, anything else when it could not be asked (124 or 137 at the limit).
     local rc=0 started elapsed
     started=$(date -u +%s)
-    timeout --kill-after=10 60 4<&- 5<&- 6<&- "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
+    timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge 60 ]; }; then
         echo "TIMEOUT: looking for ${1##*/} in $image killed after ${elapsed}s (limit 60s)" >&3
@@ -2139,7 +2172,8 @@ command_list() {
     # Prints $1's command list; fails when it does not answer with one.
     local out rc=0 started
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 60 4<&- 5<&- 6<&- "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
+    out=$(timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: listing the commands of $1 killed after $(( $(date -u +%s) - started ))s (limit 60s)" >&3
     fi
@@ -2883,7 +2917,8 @@ if [ "$mode" = upgrade ]; then
         step "4. Text search extension (pg_trgm)"
         started=$(date -u +%s)
         rc=0
-        extension=$(timeout --kill-after=10 60 4<&- 5<&- 6<&- "${dc[@]}" exec -T postgres psql \
+        extension=$(timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+            "${dc[@]}" exec -T postgres psql \
             -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 \
             -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public" 2>&1) || rc=$?
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
@@ -3196,7 +3231,8 @@ if [ -n "$hba_rules" ]; then
                 database-sources --config "$config" || rc=$?
         elif [ "$hung" -lt 2 ] && grep -qxF "$service" <<<"$answer"; then
             # </dev/null: `compose exec` would otherwise read this loop's list.
-            timeout --kill-after=10 "$limit" 4<&- 5<&- 6<&- "${dc[@]}" exec -T "$service" \
+            timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+                "${dc[@]}" exec -T "$service" \
                 pk-stewardship database-sources --config "$config" </dev/null >"$work/sources.out" 2>&1 || rc=$?
             elapsed=$(( $(date -u +%s) - started ))
             if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then

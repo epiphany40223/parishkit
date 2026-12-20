@@ -843,10 +843,19 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     host the tools behave, and print, as they always did. A `handoff`
     record is no reason to refuse: its run stopped nothing (HT-R-051).
 
-    *(Proposed)* No Docker call it starts inherits a lock. So, unlike the
-    updater, whose holder keeps the locks (HT-R-018), a recovery tool
-    killed outright lets them go, at once or when a subshell of it that
-    waits for a call ends, while its Docker call may still work.
+    *(Proposed, [#3555](https://github.com/epiphany40223/parishkit/issues/3555))*
+    A recovery tool killed outright keeps the locks until the call it was
+    waiting for has ended (in a subshell of it that makes several, the last
+    of them), as the updater does through its holder
+    ([R-LCK-8](../sync/host-tooling/spec.md#locking)). Here the call's own
+    `timeout` is the holder: it has the locks beside the tool, waits for
+    the call, and ends it at its limit and grace. The command it starts,
+    the Docker client, gets none (R-LCK-11). *Known and accepted:* a KILL
+    to that `timeout` as well lets them go at once, as one to the updater's
+    holder does; and once a client was ended at the limit, its one-off
+    container, or a statement PostgreSQL was still running, may work on. No
+    tool is left to remove that container, so a person looks with
+    `docker ps` before a repeat.
   - **After a recovery run: two rules that no guard meets yet.**
     *(Proposed; for the slice that brings `--record-running`.)*
     - The updater refuses every update from the start of a recovery run
@@ -868,6 +877,26 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     ID, [HT-R-047](#the-host-half-under-the-updater)) is none of these:
     the core holds the locks and wrote the record, so the script asks for
     neither.
+  - **The development deploy and the image clean-up.** *(Proposed,
+    [#3556](https://github.com/epiphany40223/parishkit/issues/3556))* On
+    a host with the tools' state, `tools/stewardship-dev-deploy.sh` and
+    `tools/stewardship-prune-images.sh`, which a person or the scripted
+    upgrade runs, take the same locks as a recovery tool for their whole
+    run, and refuse when it refuses. Looking alone would not do: an update
+    could start just afterwards, and the clean-up remove the image it has
+    pulled. A dry run of the clean-up, which removes nothing, takes no
+    lock and reads no state. They name no next command. Killed outright,
+    both keep the locks as a recovery tool does, and the call gets none.
+    What keeps them is the subshell that waits for the call: the `$(...)`
+    around each call of the clean-up, and one of the deploy's own. The
+    deploy's calls have no time limit, so one that hangs keeps the locks
+    until a person ends it. That is enough for a tool for use before
+    launch.
+    *Open:* after a deploy of a checkout, what `state.json` should say,
+    since no release runs that `--record-running` could record; and
+    whether the deploy should refuse every host with the tools' state
+    instead. The Administrator decides; until then the backstop refuses
+    the next update. A released image that it deployed can be recorded.
   - **Backstop.** Every updater run first compares the release
     `state.json` names with the image the product's running containers
     were created from; a difference with no `changing` record is a
@@ -888,12 +917,17 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
     failed and state it cannot read, goes on from a failed record, leaves
-    every file of the tools as it was and names `--record-running`; on a
-    host without the tools' state it takes no lock and prints nothing
-    new; the scripted upgrade refuses a host with that state unless the
-    variable is set, and the updater's own run of the host half goes on;
-    once its two rules are met, after a restore of the same release, and
-    after a recovery run cut short, a timer run refuses until
+    every file of the tools as it was and names `--record-running`; killed
+    outright during a call, it keeps the locks until that call ends, fails
+    or reaches its limit, and no longer, and no call gets one; on a host
+    without the tools' state it takes no lock and prints nothing new; the
+    scripted upgrade refuses a host with that state unless the variable is
+    set, and the updater's own run of the host half goes on; the
+    development deploy and the clean-up hold the locks at every Docker
+    call, and until it ends if they are killed, and refuse as a recovery
+    tool does, and a dry run of the clean-up goes on; once its two
+    rules are met, after a restore of the same release, and after a
+    recovery run cut short, a timer run refuses until
     `--record-running` has run, and then does not pick the release rolled
     back from; the updater refuses a `state.json` that names another
     release than the running one, and `--record-running` records a
@@ -2037,8 +2071,8 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
     wrote the record matches its PID and start time. `sudo` also closes
     every descriptor from 3 up before it runs a command. A recovery tool
     that takes the locks with bash's `flock` leaves its descriptors open
-    to its own subshells (HT-R-033), but a subshell is another process,
-    which the record does not name.
+    to its own subshells and to each call's `timeout` (HT-R-033), but each
+    of those is another process, which the record does not name.
   - **A numbered form.** The arguments, the descriptors and the record's
     fields are the one interface between two releases' updaters, so it
     is numbered as HT-R-047's is: the hand-off number is 1, and a
@@ -2731,6 +2765,13 @@ is shown.
       answers a TERM sent to it alone only after a wait for the copy lock.
       Its grace before a KILL is at least 3,600 seconds: the script's
       clean-up starts services again, which may take nearly that long.
+      *(Proposed, [#3561](https://github.com/epiphany40223/parishkit/issues/3561))*
+      The stop timeout of the updater's unit is longer than that grace.
+    - *(Proposed, [#3561](https://github.com/epiphany40223/parishkit/issues/3561))*
+      It gives the script no output file, since the script keeps a
+      transcript of its own: a call that writes too much to one gets KILL
+      without any grace (Sync's
+      [R-PROC-22](../sync/host-tooling/spec.md#process-and-signal-safety)).
     - It sees that the uploader's cron line is in root's crontab or the
       system's: a run that nobody started with `sudo` reads no other
       user's, and would refuse every release that checks that line.
@@ -2827,11 +2868,33 @@ is shown.
     included, is caught and only noted in the log (PS-R-016), so
     `undone=yes` and the outcome are still written. This too holds for
     every run, whose last line then says what still does not run.
+  - **A call that outlives the script.** *(Proposed,
+    [#3561](https://github.com/epiphany40223/parishkit/issues/3561))* The
+    lock holder waits for its own process group (R-LCK-8), but the
+    `timeout` of each of the script's calls leads another group. So under
+    the updater the script first starts a shell that stays in the holder's
+    group and does nothing but wait, through any signal but KILL, until the
+    script and the last process it started have ended. Each of them
+    inherits the other end of a pipe that this shell reads. A script killed
+    alone, or together with the core, so leaves the locks held until the
+    call it was waiting for has ended, by itself or at its limit (in a
+    subshell that makes several, the last of them). The calls themselves
+    get no lock (R-LCK-11) and run as without the updater.
+    - The core's own KILL ends the holder and the waiting shell too. No
+      call is left by then: the grace above is longer than the limit of any
+      one call and than the whole clean-up.
+    - *Known and accepted:* a KILL to the waiting shell as well, as one to
+      the holder, lets the locks go while a call may go on. Once a client
+      has ended, its one-off container may still work, which is why the
+      core waits for those too (*When to read it*).
   - *Why:* a killed script or a power cut writes no last line, which is
     when the report matters most.
   - *Test:* the exact lines of good runs; each flushed before the call it
     announces; a KILL and an interrupt in every phase; a run repeated after
     a KILL; a signal during the clean-up, and one to the whole group; a
+    script killed during a call and during its clean-up, also after a TERM
+    to the group, which leaves something in the group until the call ends;
+    the clean-up's limits, which add up to less than the grace; a
     line that cannot be written, in every phase; a file that exists
     refused; the refusals and the clean-up, with the run ID and without;
     and the existing tests of the script without it.
@@ -3104,6 +3167,18 @@ on #3216 (with #3230 for 2026-12-15):
   - *skipping it* for a later release: a host could still be stuck
     behind it, and the later one may need it;
   - *running only the steps it recognizes:* a half-upgraded site.
+- **Other ways to keep the locks while a killed host half's call goes on**
+  *(proposed rejections, #3561; HT-R-047)*:
+  - *`timeout --foreground`,* which stays in the holder's group: it
+    signals the `docker` command alone, not the Compose plugin under it,
+    so a time limit could leave the plugin working; and the core's TERM to
+    the group would stop the services' start in the script's clean-up;
+  - *handing the script the locks,* for each `timeout` to keep: every
+    command would have them unless it closed them, which R-LCK-8 and
+    R-LCK-11 rule out;
+  - *a holder that adopts and waits for every orphan,* or that watches the
+    systemd control group: new code in the holder, and a hand-run `--now`
+    shares its control group with the person's session.
 - **Updating itself only when a contract number changes** *(proposed
   rejection; the Administrator decides it with HT-R-048)*: the hand-off
   would run on the rare release that changes one, so the path least

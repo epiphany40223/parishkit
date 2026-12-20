@@ -4982,6 +4982,134 @@ are never written to ParishSoft. The follow-up queue on Ministry requests
 also notes when
 a leave comes from a Member who cannot participate in any Ministries.
 
+## Memberships to renew
+
+**Access:** Admin and Staff only (`CAMPAIGN_REPORT`, as
+[Limitations](#limitations)), while the campaign asks about Ministries.
+Ministry leaders may not open it: its rows span every campaign Ministry,
+and it is read in Python, not through the database's Ministry scope that
+[Ministry change summary](#ministry-change-summary) uses.
+
+Some parishes end every Ministry membership with the year and renew only
+the ones the Family kept
+([#3361](https://github.com/epiphany40223/parishkit/issues/3361)). On the
+Family form **Continue in this ministry** is the default and stores no
+request (see
+[Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship)),
+so Ministry requests never lists it. This page, at
+`/admin/reports/memberships-to-renew/` in Reports and queries, lists one
+row for each Member and Ministry a Family kept, so Staff can set the new end
+date in ParishSoft. It needs no schema change: it reads tables the web
+login already reads for the Family form. It is offered to every parish
+whose campaign asks about Ministries; for a parish whose memberships have
+no end date, nearly every row is No end date.
+
+**What a row is.** From each Family's latest response among the
+[answers that count now](#answers-that-count-now), the Ministries its form
+showed the Member, less the ones the response stops. What the form showed
+is read as the form drew it: from the ParishSoft snapshot the response was
+checked against (its validation snapshot, which the response pins, so it is
+never compacted), under the configuration it was drawn with, so a Ministry
+added to the campaign or a role setting changed after the Family answered
+does not change its rows. It is the Member's current roster rows in that
+configuration's Ministries whose role counted there
+([active Ministry roles](../data/spec.md#active-ministry-roles)). A Member
+the response does not answer for (deceased, moved out, added on the form)
+has no row, and nor has a membership that lapsed before the Family
+answered (the form no longer showed it). A Member with two roles in one
+Ministry is one row, its roles joined, and its end date the latest of
+theirs, or none while any has none, so renewing either role renews the
+row.
+
+**Status.** Each row compares the end date to beat with what the current
+ParishSoft data holds. The end date to beat is the one the membership had
+in the snapshot of the Family's first counted response that showed it, not
+the latest: a Family that answers again after Staff renewed, or whose paper
+card Staff enter then, would otherwise undo the renewal, and a change made
+before the Family first answered (a parish-wide move of every end date) is
+not a renewal. Today's side counts the current rows by the roles that count
+now, and also a row that has not started yet, so a renewal entered as a
+new row that starts when the old one ends counts at once (ParishSoft sends
+no membership after its end date). In order:
+
+- **Member gone:** the current data no longer has the Member as an active
+  Member of that Family (moved to another Family, died, made inactive, or
+  the Family is no longer in ParishSoft). This also keeps a Member who
+  moved between Families during the campaign from being renewed twice.
+- **Role no longer counts:** ParishSoft still sends the membership, but only
+  in roles that no longer count as active. Its End date cell and Role show
+  that membership.
+- **No end date:** it had no end date at the reference, so there is nothing
+  to renew.
+- **Renewed:** the current data holds a later end date, or none.
+- **To renew:** the end date is not later yet. A membership ParishSoft no
+  longer sends (it passed its end date, which drops it from ParishSoft's
+  answer, or Staff ended it) stays To renew, and its End date cell says
+  "Not in ParishSoft".
+
+Only To renew asks Staff to act; the first three say why a row can never
+become Renewed, so To renew can reach zero. The Status filter lists them as
+To renew, Renewed, No end date, Role no longer counts and Member gone. A
+row is marked Renewed rather than dropped: the same rule then also answers
+"which have I done?", the Status filter's counts show progress, and a row
+cannot vanish for a reason Staff cannot see (a lapsed membership, a
+mis-typed date). The page opens on To renew, so done rows are out of the
+way. Any later date counts as renewed, with no campaign setting. In
+Testing mode, a rehearsal answer given before the end dates were moved
+shows those rows Renewed.
+
+**Table.** Its columns follow the
+[column order](../admin-portal/spec.md#table-column-order): Family (the
+row header, named and linked as on the
+[Campaign Family directory](#campaign-family-directory), with the shared
+mark for a Family the current data no longer has), Family DUID, Member
+(as the snapshot of the Family's latest answer names them), Member DUID,
+Ministry, Status (a badge: word, icon and colour,
+[UI-R-022](../../ui-conventions/spec.md#buttons-and-status)), Role (as the
+current data names it, or as it did then when the membership is gone), End
+date in ParishSoft and Answered (the latest response's time,
+[responses and submissions](../ui-conventions/spec.md#responses-and-submissions)).
+Status, the column Staff work from, comes right after Ministry, ahead of
+Role and the dates, so it stays in view in a 1366-pixel window; the table
+is wider than that and scrolls inside its own region
+([UI-R-030](../../ui-conventions/spec.md#tables)) (Administrator,
+2026-12-20). It opens sorted by Family, then Member, then Ministry, so a Family's rows
+stay together; every column but Role sorts. Above the filters, the fixed
+[population line](../ui-conventions/spec.md#population-of-report-figures)
+says it counts Including Families that left (a Family that left the
+campaign keeps its rows, marked with the shared badge), with the time of
+the ParishSoft data its end dates come from. The filters are **Status** (To
+renew by default, each choice with its count among the chosen Ministry's
+rows, which an in-place Apply updates, and Every status) and **Ministry**
+(every campaign Ministry, and any other a row has). Both are closed choices
+that name nobody, so they travel in the address and apply in place, with
+the table's sort and page. Any other value is refused with the page's
+filter error (a 400). An empty table
+([UI-R-031](../../ui-conventions/spec.md#tables)) says no Family has kept a
+membership yet, or, in the default view, that nothing is left to renew, or
+names the Status and Ministry nothing matches. While the site is in Testing
+mode the page reads the current rehearsal's answers under the shared notice.
+
+**Downloads.** The export pane downloads the filtered rows, in the table's
+sort, as CSV, XLSX (with a Report information sheet naming the parish,
+campaign, download time and zone, the filters and the count) or PDF (the
+shared page frame), with the table's columns
+([downloaded files](../ui-conventions/spec.md#downloaded-files)). The
+Family cell of a Family the data no longer has says "Not in ParishSoft". A
+download is rendered in memory on the web connection under the interactive
+read guard, as [Limitations](#limitations)' is.
+
+Viewing (`memberships_to_renew_viewed`) and downloading
+(`memberships_to_renew_exported`) are audited with the row count, the
+Ministry chosen (`ministry_duid`), the answers' mode and the ParishSoft
+snapshot read (`snapshot_id`, recorded only when a refresh did not promote
+a new one while the report ran). The Status choice is not recorded: the
+audit's closed `report_filter` words would need a schema change.
+
+Not built: a search box, and a filter for the Families that did not answer
+(whose memberships the parish may also want to renew or end), left for a
+follow-up. Nothing is written to ParishSoft.
+
 ## System logs
 
 **Access:** Admin only.

@@ -3,9 +3,10 @@
 `PARISHKIT_UPDATE_RUN_ID` is the updater's one signal to
 `tools/stewardship-upgrade-host.sh`. These tests run the script as
 test_upgrade_script.py does, with its stand-ins and that variable set, and pin
-the six differences: the progress file, no pull, the public address asked at
+the seven differences: the progress file, no pull, the public address asked at
 the local proxy, the scheduler left alone, no background service before web is
-healthy, and one limit for the backup and its off-site copy. Without the
+healthy, one limit for the backup and its off-site copy, and a shell that stays
+in the script's group while a call goes on. Without the
 variable, test_upgrade_script.py holds the script to what it always did. What
 the script does alike when it fails, with the variable and without (#3492), is
 tested here for both (BOTH).
@@ -23,12 +24,14 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
         "(a test container or CI; PS-R-018, tests/conftest.py)"
     )
 
+import contextlib
 import json
 import re
 import shutil
 import signal
 import subprocess
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -406,6 +409,84 @@ def killed_run(tmp_path, case):
 def test_a_killed_run_leaves_how_far_it_got(tmp_path, case):
     """A KILL, as a power cut, runs no trap: what was flushed is all there is."""
     killed_run(tmp_path, case)
+
+
+def in_group(mark, group):
+    """The names of the run's processes in its process group, read from /proc."""
+    names = []
+    for pid in left_running(mark, wait=0):
+        with contextlib.suppress(OSError):  # it has just ended
+            if os.getpgid(int(pid)) == group:
+                names.append(Path(f"/proc/{pid}/comm").read_text().strip())
+    return names
+
+
+@pytest.mark.parametrize(
+    ("run", "call", "stopped"),
+    [
+        (update, " retarget-image ", False),
+        (update, "-T backup-worker", False),
+        (update, "the clean-up's", False),
+        (update, "the clean-up's", True),
+        (by_hand, "the clean-up's", False),
+    ],
+    ids=["limited", "one-off", "clean-up", "clean-up, after TERM", "by hand"],
+)
+def test_a_killed_run_stays_in_its_group_until_its_call_ends(
+    tmp_path, monkeypatch, run, call, stopped
+):
+    """The updater's lock holder waits until nothing in the script's group
+    runs, and each call's real `timeout` leads another (#3561, R-LCK-8).
+
+    The KILL is the script's alone; with ``stopped``, a TERM to its group came
+    first, which ends the log's tee. What stays is a shell of the script's,
+    under the updater only.
+    """
+    mark = os.urandom(16).hex()
+    groups, terms = [], [signal.SIGTERM] if stopped else []
+    fails = {}
+    if call.startswith("the"):
+        call = f" up --detach --wait --wait-timeout 900 {background_of(run)}"
+        fails = {"backup_fail": 1}
+
+    class Script(subprocess.Popen):
+        """The script as the leader of a group of its own."""
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, start_new_session=True, **kwargs)
+            groups.append(self.pid)
+
+        def send_signal(self, signum):
+            """Send ``signum`` to the script alone, after the group's TERM."""
+            while terms and self.poll() is None:
+                # PS-R-008: the group it leads, its leader not yet reaped.
+                os.killpg(self.pid, terms.pop())
+                (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+                deadline = time.monotonic() + 10
+                while "a signal came during the clean-up" not in log.read_text():
+                    assert time.monotonic() < deadline, "the TERM was not noted"
+                    time.sleep(0.02)
+            super().send_signal(signum)
+
+    stand_in = SimpleNamespace(**{**vars(subprocess), "Popen": Script})
+    monkeypatch.setattr(host_half, "subprocess", stand_in)
+    try:
+        run(
+            tmp_path,
+            status=-signal.SIGKILL,
+            hold=call,
+            interrupt=(call, signal.SIGKILL),
+            drop_output=True,
+            real_timeout=True,
+            env={"PK_UPGRADE_TEST_MARK": mark},
+            **fails,
+        )
+        names = in_group(mark, groups[0])
+        assert ("bash" in names) is (run is update), names
+        assert len(left_running(mark, wait=0)) > len(names), "the call had ended"
+    finally:
+        (tmp_path / "state" / "release").touch()
+    assert left_running(mark) == []
 
 
 def services_down(tmp_path):

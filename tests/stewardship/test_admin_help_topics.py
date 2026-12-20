@@ -42,6 +42,7 @@ from parishkit.stewardship.reports import (
     limitations,
     participation,
     pledge_review_views,
+    renewals,
 )
 from parishkit.stewardship.reports.limitation_worklist import OPEN_IN_PLEDGES
 from parishkit.stewardship.reports.ministry_worklist import stage_choices
@@ -1026,6 +1027,11 @@ TABLE_LABELS = {
     # Production activation.
     "go_live_prepare": {str(label) for _key, label in go_live_prepare.STAGES},
     "production_progress": {str(label) for _key, label in confirmation_views.STAGES},
+    # Memberships to renew's Status choices and its End date words (#3361).
+    "memberships_to_renew": {
+        *(str(label) for label in renewals.STATUSES.values()),
+        str(renewals.GONE_WORDS),
+    },
 }
 # The settings forms' fields, which form.as_div draws (#2744).
 TABLE_LABELS |= {

@@ -560,7 +560,9 @@ once the deployment's campaign has been activated to Production (a
 `stewardship_production_request` row has `activated_at` set), and it also
 refuses when it cannot read that answer. From then on, deploy only a
 release digest through [upgrade](#upgrade), normally with the
-[scripted upgrade](#scripted-upgrade), which the refusal names.
+[scripted upgrade](#scripted-upgrade), which the refusal names. It also
+refuses beside an update ([On a server with the
+updater](#on-a-server-with-the-updater)).
 
 By default it also starts the services with debug logging
 (`PARISHKIT_DEBUG_LOGGING=1`, which the generated Compose files pass to every
@@ -1065,7 +1067,9 @@ ssh -o KexAlgorithms=sntrup761x25519-sha512@openssh.com -o ControlPath=none \
 ```
 
 Its two ssh options require a post-quantum key exchange, as the tools' own
-calls do ([Before you start](#before-you-start)).
+calls do ([Before you start](#before-you-start)). It refuses beside an update
+([On a server with the updater](#on-a-server-with-the-updater)), which after
+an upgrade is a warning like any other pruning failure.
 
 It does not do everything an upgrade may need. Connection limits are no
 longer a one-time step: since #2333 step 4 sets them with
@@ -2491,8 +2495,11 @@ timer and refuses every update, so it installs nothing by itself.
 2. **Run the [scripted rollback](#scripted-rollback) or
    [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
    If it refuses, see below. If it fails later, do what its last lines say.
-   If it was killed outright, its Docker call may still work with the locks
-   free: first see what `docker ps` shows
+   If it was killed outright, the Docker call it was waiting for goes on, up
+   to its time limit, and keeps the locks: until it has ended, a repeat and
+   an update refuse. Let it finish; do not kill it too. Then repeat, once
+   `docker ps` shows no one-off container of it, since one can outlast that
+   limit
    ([A one-off container that does not end](#a-one-off-container-that-does-not-end)).
 3. **After a restore,** settle and release the Restore review (backup
    runbook, step 8).
@@ -2508,9 +2515,11 @@ timer and refuses every update, so it installs nothing by itself.
 
 When a tool refuses because of the updater, it has changed nothing:
 
-- **"gave up" on a lock:** an update, or another of these tools, is running.
-  See it with `sudo fuser -v` and the lock the message names, let it finish,
-  and repeat. Never delete a lock file.
+- **"gave up" on a lock:** an update, or another of these tools, is running,
+  or the last call of one that was killed. See it with `sudo fuser -v` and
+  the lock the message names (a killed tool's call shows as `timeout`,
+  sometimes with the tool itself beside it), let it finish, and repeat.
+  Never delete a lock file.
 - **"is not marked failed":** an update was cut short. Run
   `sudo parishkit-stewardship-update --now`. It undoes the change or marks it
   failed, and may then go on and install the update. Then repeat. *(Later
@@ -2535,6 +2544,32 @@ When a tool refuses because of the updater, it has changed nothing:
   upgrades the server: `sudo parishkit-stewardship-update --now`. Only if the
   updater cannot, set `STEWARDSHIP_BESIDE_UPDATER=1` for that one command,
   and follow steps 1, 2, 5 and 6 for the upgrade too.
+
+The image clean-up (`tools/stewardship-prune-images.sh`) and the
+[development deploy](#pre-launch-fast-deploys) take the same locks and refuse
+for the same reasons, with nothing removed, built or stopped.
+
+- **The clean-up** must run as root there. If it refuses, leave it until the
+  update has ended or is settled; never set the updater's files aside for it.
+  Its `--dry-run` takes no lock.
+- **If one was killed outright,** the call it was waiting for goes on and
+  keeps the locks, as with the tools above. A deploy's call has no time
+  limit, so one that hangs keeps them until you end it:
+  1. `sudo fuser -v` and the lock shows the deploy as `bash`, with its
+     process ID; with a `timeout` beside it, it is another tool, so let that
+     finish. `ps -o pid,etime,args --ppid ID` shows the `docker` command it
+     waits for, and since when. Try each `bash` if there are several.
+  2. A `run` has a container of its own, perhaps at work on the database, and
+     ends with it: see
+     [its section](#a-one-off-container-that-does-not-end).
+  3. Any other, such as a `build`, `pull`, `push` or `up`, is safe to end,
+     since the next deploy does it again: `sudo kill` with the ID of that
+     `docker` command. The locks then go. Never end the `bash`: the locks
+     would go, and the command go on.
+- **After a development deploy of a checkout,** what runs is no release, so
+  the updater refuses every update. What it should record then, and whether
+  the deploy should refuse a server with the updater, is not decided yet.
+  After one of a released image, go on with step 5 above.
 
 ### Scripted rollback
 

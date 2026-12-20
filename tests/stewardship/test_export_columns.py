@@ -44,6 +44,7 @@ from parishkit.stewardship.reports import (
     limitations,
     pdf_design,
     pledge_review_views,
+    renewals,
 )
 from parishkit.stewardship.reports.census_changes import (
     CensusQuery,
@@ -82,6 +83,7 @@ from .test_limitations_report import result as limitations_result
 from .test_ministry_exports import document as ministry
 from .test_ministry_followup_exports import document as followup_requests
 from .test_participation_rendering import summary as participation_summary
+from .test_renewals import row as renewal_row
 from .test_timeline_exports import document as timeline
 
 # The export worker's report kinds, each with the cases below that render
@@ -472,6 +474,19 @@ def case_limitations(monkeypatch):
         (limitations.MEMBER_HEADINGS, [rows[0]], sheets[:1], members, labels),
         (limitations.FAMILY_HEADINGS, [rows[blank + 1]], sheets[1:], families, labels),
     ]
+
+
+def case_memberships_to_renew(monkeypatch):
+    """Memberships to renew (#3361): one table, the page's columns."""
+    zone = ZoneInfo("America/Chicago")
+    rows = [renewal_row()]
+    context = dict(parish="P", campaign="C", as_of=SUBMITTED, filters="F")
+    headers = csv_headers(renewals.renewals_csv(rows, zone))
+    sheets, labels = xlsx_headers(renewals.renewals_xlsx(rows, zone, **context))
+    seen = pdf_capture(
+        monkeypatch, lambda: renewals.renewals_pdf(rows, zone, **context)
+    )
+    return renewals.HEADINGS, headers, sheets, seen["table"], labels
 
 
 def case_system_logs(monkeypatch):

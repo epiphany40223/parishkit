@@ -172,6 +172,9 @@ from .limitations_components import components as limitations_components
 from .live_status_components import POSTS as LIVE_STATUS_POSTS
 from .live_status_components import components as live_status_components
 from .log_components import components as log_components
+from .memberships_to_renew_components import (
+    components as memberships_to_renew_components,
+)
 from .menu_components import components as menu_components
 from .ministry_leaders_components import components as ministry_leaders_components
 from .not_found_components import components as not_found_components
@@ -2353,6 +2356,7 @@ def component_responses():
     responses.update(directory_components(context, admin))
     responses.update(followup_components(context, admin))
     responses.update(source_form_components(context, admin))
+    responses.update(memberships_to_renew_components(context, admin))
     responses.update(data_to_fix_components(context, admin))
     responses.update(go_live_families_components(context, admin))
     responses.update(review_worklist_components(context, admin))
