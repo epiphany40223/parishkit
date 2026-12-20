@@ -1101,6 +1101,22 @@ def test_the_pages_card_answers_count():
     assert result.card_answers == cards("edit", "ok")
 
 
+def test_a_hidden_ministry_card_has_no_answer():
+    """A checked "cannot participate" hides the question (#3459), so the page
+    sends no answer for it, and none is added, whatever the parish changed."""
+
+    def check(answers):
+        """Check the box on this page."""
+        unable(answers)
+        ticks(leave=(CHOIR,))(answers)
+
+    page, now = form(current=(CHOIR,)), form(current=(CHOIR, USHERS))
+    sends = {"members": {ALEX: "ok"}, "ministries": {}}
+    result = submit(page, now, check, cards=sends)
+    assert result.card_answers == sends
+    assert alex(result) == ([], [CHOIR, USHERS], True)
+
+
 def test_all_correct_is_not_kept_for_other_facts():
     """The facts it confirmed are not the ones stored, so the next form asks."""
     now = form(member={"mobile_phone": "555-1111"})
