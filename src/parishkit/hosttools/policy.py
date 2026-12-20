@@ -11,9 +11,9 @@ seconds since the epoch) and is answered for that moment.
   file gives the last good copy, or else the default, and says so
   (``Loaded.said``). A damaged file with no good copy installs nothing:
   nobody can tell whether updates were on. ``keep`` keeps the last good
-  copy: every timer run and ``--now`` call it once they hold the
-  product's locks, whatever they then decide; ``--check-host``, which
-  may change nothing, never does.
+  copy: every timer run, ``--now`` and ``--resume`` call it once they
+  hold the product's locks, whatever they then decide; ``--check-host``,
+  which may change nothing, never does.
 - ``turn`` gives the current or next ``Turn``: the span of time in which
   at most one release is installed, with its identity. It is the window,
   or for the hourly cadence one hour of it.
@@ -268,11 +268,12 @@ def keep(store, where, files, loaded):
     Only the fields this updater knows are written and compared
     (``Loaded.fields``): one it passes over is no use to it, and could
     make the copy larger than any file the tools write. Call it holding
-    the product's locks (HT-R-018), as every timer run and ``--now`` do,
-    so two runs never write it at once. ``store.write``'s failures
-    (``OSError``, ``FileNotFoundError`` for a missing state directory,
-    ``durable.NotFlushed``) reach the caller, which logs them and goes
-    on: the copy is a fallback, and the next good read writes it again.
+    the product's locks (HT-R-018), as every timer run, ``--now`` and
+    ``--resume`` do, so two runs never write it at once. ``store.write``'s
+    failures (``OSError``, ``FileNotFoundError`` for a missing state
+    directory, ``durable.NotFlushed``) reach the caller, which logs them
+    and goes on: the copy is a fallback, and the next good read writes it
+    again.
     """
     if loaded.fields is None:
         return False

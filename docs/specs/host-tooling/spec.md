@@ -1958,11 +1958,13 @@ the engine collects them, and each product only declares its own.
   ([HT-R-019](#host-state-and-locks)); the turn is used if either
   names it. So is the turn named by the `changing` record of a change
   that was cut short, whose run may have written neither: the run that
-  finds the record writes its turn to the status file. So an abandoned
-  change (a backup that failed, or one of the host half's refusals
-  behind the barrier) uses its turn as a failed one does. *(Proposed, #3574; it narrows the Decided "until it has
-  installed one release" above, pending the Administrator's answer on
-  the pull request)* That follows [P-11](#stewardship)'s first phase,
+  finds the record writes its turn to the status file, and to
+  `state.json` before it removes the record. *Decided (2026-12-20, #3574;
+  it narrows the Decided "until it has installed one release" above):* an
+  abandoned change (a backup that failed, or one of the host half's
+  refusals behind the barrier) uses its turn as a failed one does; a night
+  on which nothing could start uses none. That follows
+  [P-11](#stewardship)'s first phase,
   where such an abandonment "is retried in the next window, not every
   15 minutes": otherwise each firing would stop the scheduler again,
   take a backup again and send the notice again. A deferral, which
