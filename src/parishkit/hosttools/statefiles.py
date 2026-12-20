@@ -21,7 +21,9 @@ names (HT-R-019), so Sync's own readers accept what the engine writes:
   interface between two releases' updaters;
 - the status file (HT-R-031): what the product's portal shows, with its
   ``format`` number, written whole each run (``write_status``), in a
-  directory of its own, which the portal mounts.
+  directory of its own, which the portal mounts;
+- what the product's hooks keep of a notice (HT-R-026, *Proposed, #3590*):
+  its fields, and their check, are the product's.
 
 Every reader accepts a field it does not know, and ``state.json``'s
 writer keeps one, so an older updater reads what a newer one wrote
@@ -247,6 +249,16 @@ def write_status(store, files, fields, gid=None):
         store.make_dir(files.status_dir, directory, gid=gid or 0)
     whole = {**fields, "format": STATUS_FORMAT}
     _write(store, files.status, whole, _status_problem, mode, gid or 0)
+
+
+def read_notice(store, files, checked):
+    """The notice the product's hooks keep, checked by their ``checked``."""
+    return records.load(store, files.notice, checked)
+
+
+def write_notice(store, files, fields, checked):
+    """Write the notice the product's hooks keep, checked first."""
+    _write(store, files.notice, fields, checked)
 
 
 def _write(store, path, fields, checked, mode=PRIVATE, gid=0):

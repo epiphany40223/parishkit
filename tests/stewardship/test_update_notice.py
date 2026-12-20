@@ -227,7 +227,7 @@ def test_a_site_that_works_is_not_called_down():
     facts = UpdateFacts(RUN, "refused", None, None, False)
     body = render_alert(alert(facts))
     assert body.subject.endswith("The server could not update Stewardship")
-    assert "Site: Working\nWhat happened: The update did not start\nTime:" in body.text
+    assert "Site: Running\nWhat happened: The update did not start\nTime:" in body.text
     assert not any(word in body.text for word in ("None", "Cause", "Version"))
 
 

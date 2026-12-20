@@ -183,6 +183,15 @@ If it then can't install any update, the alert comes again.
 When the server no longer reports the problem, one more alert says RESOLVED.
 An update put off because the site was busy sends nothing.
 
+If an update fails or stops partway and somebody must put it right, the server
+tells you itself, even while the site is down. That alert says how the update
+ended, the versions, and whether the site is running. “Stewardship is not
+working after an update” means nobody can use the site: call your IT person at
+once.
+
+The site alerts you again only if the problem lasts a day. The server's own
+alert isn't in Sent mail, and no RESOLVED alert follows it.
+
 ## Related {#related}
 
 - [For Administrators: keep the system running](help:for-administrators#system)

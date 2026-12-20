@@ -434,7 +434,8 @@ def _update_rows(alert, status):
     rows = (
         ("Status", status),
         ("Deployment mode", alert.mode.value.title()),
-        ("Site", "Not working" if update.site_down else "Working"),
+        # The server sees only that it runs, not that it works.
+        ("Site", "Not working" if update.site_down else "Running"),
         ("What happened", REFUSED_DOWN if earlier else OUTCOMES[update.outcome]),
         ("Cause", update.cause),
         ("Version before", update.running),

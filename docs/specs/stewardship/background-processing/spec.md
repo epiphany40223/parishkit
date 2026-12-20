@@ -3921,7 +3921,8 @@ need wake intake:
     ([HT-R-046](../../host-tooling/spec.md#host-state-and-locks)), so it
     alerts 20 hours after the first, if the general worker runs. When it is
     among what stays stopped, only the updater's own notice, sent from the
-    host, can tell anyone.
+    host at the first refusal, can tell anyone. This alert does not count
+    that notice, so a trouble that lasts is told again a day later.
   - An update only put off ("deferred") raises nothing.
   - It ends when the file shows no such trouble: the release or a newer one
     runs, the hold is over, or a check could install again.
@@ -3967,10 +3968,12 @@ site still works and whom to ask. They name no release, step or time from the
 file, and no server: Home shows those that can be checked.
 
 *(Proposed, [#3590](https://github.com/epiphany40223/parishkit/issues/3590))*
-When an update leaves the site down, the server tells Administrators itself,
-with the one-off command of the updater's
-[`notify` hook](../../host-tooling/spec.md#stewardship), which says how the
-update ended, why, and the versions. One failure still sends one alert.
+When an update leaves the site held for a person, or cut short with
+something that the timer cannot start again, the server tells Administrators
+itself at once, also while the site is down, with the one-off command of the
+updater's [`notify` hook](../../host-tooling/spec.md#stewardship). It says
+how the update ended, why, the versions and whether the site runs. One
+failure still sends one alert.
 `update_failed` looks for the notice of the run that left the trouble, the
 first since that run wrote its failure into the status file:
 
@@ -3993,8 +3996,8 @@ Each is accepted:
 - A backup from before the update is restored, which takes the row with it,
   while the status file still names the failure: the portal tells it again.
 - An update is killed outright (a power cut), so it writes no failure of its
-  own, and the next one, which finds the site held, could not tell. The portal
-  then goes by the last failure in the file. Where the server told that one,
+  own. The next one, which finds the site held, tells of it. If it cannot, the
+  portal goes by the last failure in the file. Where the server told that one,
   the portal stays silent until a day after it.
 
 ### Late work during a bulk Family send

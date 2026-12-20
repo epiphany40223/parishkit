@@ -81,6 +81,9 @@ WORDS = {
     EXIT_UNCONFIRMED: "unconfirmed",
 }
 MAYBE = "a message may have arrived, but nobody is known to have been told"
+# The 4 of a run whose command may still be sending: the updater takes it for
+# not told yet, since that one may end undelivered (``host.notice.BUSY``).
+BUSY = "another command is telling them now"
 # The whole command, inside the updater's five minutes for a hook (HT-R-035);
 # then what it may take to record its end. Together less than the row's LEASE.
 LIMIT_SECONDS = 240
@@ -424,7 +427,7 @@ def _earlier(row, now):
     if row.state == SENT:
         return Answer(EXIT_ALREADY, "an earlier command told them")
     if row.state == SENDING and since < LEASE:
-        return Answer(EXIT_ALREADY, "another command is telling them now")
+        return Answer(EXIT_ALREADY, BUSY)
     if _portal_told(row.created_at):
         return Answer(EXIT_ALREADY, "the site itself has told Administrators since")
     if row.state != UNDELIVERED:

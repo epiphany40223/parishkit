@@ -8,8 +8,9 @@ and checks the new release's scheduler, which the host half leaves to the
 updater. Before the host half, and before its file is judged when it
 ended without its own word, the project's one-off containers are waited
 for (``settled``, HT-R-047's "When to read it"). ``rollback`` says what a
-person does next, since nothing goes back by itself yet. ``notify`` and
-``schema_read`` have nothing to do it with yet, and say so in the log.
+person does next, since nothing goes back by itself yet. ``schema_read``
+has nothing to do it with yet, and says so in the log. ``notice`` tells
+the Administrators.
 
 How a run ends is the host half's own word, never its exit status, which
 is only logged:
@@ -174,7 +175,7 @@ class Change:
 
     def hooks(self):
         """The hooks, by name."""
-        mine = (self.change, self.rollback, self.schema_read, self.notify, self.undo)
+        mine = (self.change, self.rollback, self.schema_read, self.undo)
         return {hook.__name__: hook for hook in mine}
 
     def change(self, context, target, copy):
@@ -366,7 +367,3 @@ class Change:
 
     def schema_read(self, context, release):
         """No fingerprint yet (``published.Releases.check_schema``)."""
-
-    def notify(self, context, notice):
-        """Nothing sends a notice yet (HT-R-026)."""
-        raise HookFailed("this updater cannot send one yet; this log has it all")
