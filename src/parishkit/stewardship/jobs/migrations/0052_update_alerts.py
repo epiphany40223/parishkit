@@ -65,9 +65,9 @@ class Migration(migrations.Migration):
         # The jobs app's previous migration (frozen 0255), so the app keeps
         # one leaf.
         ("stewardship_jobs", "0051_signin_alert_titles"),
-        # The migration that installs the previous frozen file (0258, #3495),
+        # The migration that installs the previous frozen file (0259, #3497),
         # so the files apply in prefix order.
-        ("stewardship_responses", "0048_keep_limitation_decision"),
+        ("stewardship_responses", "0049_limitation_answers_kept"),
     ]
 
     operations = [
