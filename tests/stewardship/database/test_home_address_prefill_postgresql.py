@@ -236,7 +236,7 @@ def test_an_edit_asks_staff_and_shows_them_the_old_address(live_response_service
         == row["parishsoft_now"]
         == ("1 Example Street, Town, KY, 40000")
     )
-    assert row["family_answer"] == "9 Elm Street, Town, KY, 40000, US"
+    assert row["family_answer"] == "9 Elm Street, Town, KY, 40000, United States"
     assert row["parishsoft_read"] and not row["already_held"]
 
 

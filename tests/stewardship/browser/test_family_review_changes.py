@@ -253,7 +253,7 @@ def test_each_change_is_in_its_own_section(
     pledge(page)
     show(page, page.get_by_label("Additional information (optional)")).fill("Hello")
     assert review(page)
-    old = "123 Sample Street, Louisville, KY, 40223, US"
+    old = "123 Sample Street, Louisville, KY, 40223, United States"
     assert page.evaluate(SECTIONS) == [
         [
             "Attending Mass",
