@@ -9,10 +9,11 @@ once acquisition has begun (7.2-Q11), and holder mode's apt shapes
 import signal
 
 import pytest
+from hosttools.test_supervise import START, Fake, Process
 
+from parishkit.hosttools.supervise import Supervisor, Unfinished
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import oneoff, packages, paths
-from parishkit.sync.host.supervise import Supervisor, Unfinished
 
 from .fakeapt import HELD, UNOPENED
 from .fakepodman import Outcome
@@ -21,7 +22,6 @@ from .test_installer import LAUNCHER, NOT_HELD, holder_arguments, installer_hold
 from .test_installer import refused as hold_refused
 from .test_installer_state import acquired, host_with
 from .test_installer_sweep import removals, with_leftovers
-from .test_supervise import START, Fake, Process
 
 NAMES = ("netavark", "curl")
 # What the run did, once update has run: updated apt's lists, then tried

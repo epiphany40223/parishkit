@@ -212,8 +212,11 @@ def test_wrapper_ends_with_127_when_the_command_cannot_run(monkeypatch):
     assert process.wait(timeout=60) == 127
 
 
-# Package code outside Sync starts every child through start_child (#2671,
-# H10). Sync follows its own host-tooling rules (posix_spawn, #2672).
+# Package code outside the host packages starts every child through
+# start_child (#2671, H10). Sync and the shared host tools (hosttools,
+# #3521) follow the host-tooling rules instead (posix_spawn, #2672):
+# their structural tests (tests/sync/host/test_structure.py) hold every
+# module of both but syscalls to starting nothing.
 PACKAGE = Path(__file__).resolve().parents[1] / "src" / "parishkit"
 # Statements starts every child through its own runner, which a desktop app
 # needs (docs/specs/statements/spec.md, "Processes"; #3413): its other
@@ -221,6 +224,7 @@ PACKAGE = Path(__file__).resolve().parents[1] / "src" / "parishkit"
 EXEMPT = {
     PACKAGE / "child_start.py",
     PACKAGE / "sync",
+    PACKAGE / "hosttools",
     PACKAGE / "statements" / "processes.py",
 }
 SPAWNS = {
@@ -287,8 +291,8 @@ def direct_spawns(path):
 
 def test_package_code_starts_children_only_through_start_child():
     """PS-R-003: no Popen, run, os.system or other direct start in package
-    code outside Sync and child_start itself, so every child gets default
-    signal state whatever its parent inherited."""
+    code outside the host packages and child_start itself, so every child
+    gets default signal state whatever its parent inherited."""
     found = {}
     for path in sorted(PACKAGE.rglob("*.py")):
         if path in EXEMPT or any(parent in EXEMPT for parent in path.parents):

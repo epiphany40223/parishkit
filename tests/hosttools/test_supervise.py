@@ -15,8 +15,8 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from parishkit.sync.host import supervise
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools import supervise
+from parishkit.hosttools.supervise import (
     BadAnswer,
     Call,
     Ended,

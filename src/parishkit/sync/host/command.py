@@ -76,11 +76,13 @@ import os
 import posixpath
 import sys
 
-from . import backup, flow, locks, oneoff, output, paths, state
-from .host import Host, report_stream, standard_descriptors
-from .supervise import NoTerminal, Supervisor
-from .syscalls import HELD as FIRST_LOCK
-from .syscalls import REPORT, Syscalls
+from parishkit.hosttools import flow, locks, output
+from parishkit.hosttools.host import Host, report_stream, standard_descriptors
+from parishkit.hosttools.supervise import NoTerminal, Supervisor
+from parishkit.hosttools.syscalls import HELD as FIRST_LOCK
+from parishkit.hosttools.syscalls import REPORT, Syscalls
+
+from . import backup, oneoff, paths, state
 
 TOOL = "parishkit-sync"
 

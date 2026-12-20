@@ -435,6 +435,64 @@ def test_syncs_own_documentation_skips_stewardship():
     }
 
 
+def test_the_shared_host_tests_run_sync_and_skip_stewardship():
+    """The shared host modules' tests (tests/hosttools, #3521) are shared
+    code's by the import boundary, but only Sync's run collects them, so
+    they run Sync's tests and nothing of Stewardship's; product_of and
+    affects, which release evidence reads, are unchanged. The shared host
+    package itself still runs both products' jobs, and Sync's image,
+    whose host command it builds."""
+    tests = ["tests/hosttools/test_durable.py", "tests/hosttools/guard.py"]
+    for path in tests:
+        assert affected.product_of(path) == "shared", path
+        assert affected.affects("stewardship", path), path
+        assert not affected.stewardship_needs(path), path
+    assert affected.decide_paths(tests, ROOT) == {
+        **SKIP_STEWARDSHIP,
+        "sync": True,
+        "sync_browser": False,
+        "sync_image": False,
+    }
+    # Names that merely start like it are not its.
+    assert affected.stewardship_needs("tests/hosttools_other.py")
+    source = ["src/parishkit/hosttools/durable.py"]
+    assert affected.stewardship_needs(source[0])
+    decision = affected.decide_paths(source, ROOT)
+    assert decision["stewardship"] and decision["sync"] and decision["sync_image"]
+    assert not decision["sync_browser"]
+
+
+def test_a_shared_host_module_nothing_imports_still_runs_syncs_tests(tmp_path):
+    """Sync's run holds the whole shared host package to its rules
+    (standard library only, the structural tests), reading the directory
+    rather than following imports, so a module of it that nothing imports
+    yet runs Sync's tests as when it was Sync's own (#3521). Other shared
+    Python outside Sync's closure still does not."""
+    files = {
+        "src/parishkit/__init__.py": "",
+        "src/parishkit/other.py": "",
+        "src/parishkit/sync/__init__.py": "",
+        "src/parishkit/sync/host/__init__.py": "",
+        "src/parishkit/sync/host/tool.py": "from parishkit.hosttools import used\n",
+        "src/parishkit/hosttools/__init__.py": "",
+        "src/parishkit/hosttools/used.py": "",
+        "src/parishkit/hosttools/unused.py": "import yaml\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    closure = affected.sync_modules(tmp_path)
+    assert "src/parishkit/hosttools/used.py" in closure
+    assert "src/parishkit/hosttools/unused.py" not in closure
+    for path in ("src/parishkit/hosttools/unused.py", "src/parishkit/hosttools/x.py"):
+        decision = affected.decide_paths([path], tmp_path, no_stewardship_groups)
+        assert decision["sync"], path
+    decision = affected.decide_paths(
+        ["src/parishkit/other.py"], tmp_path, no_stewardship_groups
+    )
+    assert not decision["sync"]
+
+
 def test_only_test_prototypes_reads_syncs_documentation_outside_sync():
     """No Python file outside Sync's own trees names a path under Sync's
     documentation (affected.SYNC_DOCS) but tests/test_prototypes.py, which
@@ -506,13 +564,16 @@ def test_every_file_naming_a_docs_root_is_reviewed():
 
 def non_sync_python():
     """Yield (relative, path) for each Python file of the checkout's code,
-    tests, tools and scripts outside Sync's own trees."""
+    tests, tools and scripts outside Sync's own trees and the shared host
+    modules' tests, which only Sync's run collects and whose changes run
+    no Stewardship step (affected.SHARED_HOST_TESTS, #3521)."""
     for tree in ("src", "tests", "tools", "scripts"):
         for path in sorted((ROOT / tree).rglob("*.py")):
             relative = path.relative_to(ROOT).as_posix()
             if (
                 "node_modules" not in path.parts
                 and affected.product_of(relative) != "sync"
+                and not affected.matches(relative, affected.SHARED_HOST_TESTS)
             ):
                 yield relative, path
 
@@ -789,7 +850,8 @@ def release_readers(root=ROOT, versions=None, named=None):
     version file, the manifest or a changelog in its text. A helper module
     or conftest.py that does so is no test: it stands for the test files
     that import it, or for every test file below a conftest, through
-    helpers of helpers too. Sync's tests are Sync's run, which a release
+    helpers of helpers too. Sync's tests, and the shared host modules'
+    (affected.SHARED_HOST_TESTS, #3521), are Sync's run, which a release
     pull request does not start; the database and browser tests are groups
     it does not run.
 
@@ -812,12 +874,16 @@ def release_readers(root=ROOT, versions=None, named=None):
     imports, found = {}, set()
     for path in (root / "tests").rglob("*.py"):
         relative = path.relative_to(root).as_posix()
-        if "node_modules" in path.parts or relative.startswith(
-            (
-                "tests/sync/",
-                "tests/statements/",
-                "tests/stewardship/database/",
-                "tests/stewardship/browser/",
+        if (
+            "node_modules" in path.parts
+            or affected.matches(relative, affected.SHARED_HOST_TESTS)
+            or relative.startswith(
+                (
+                    "tests/sync/",
+                    "tests/statements/",
+                    "tests/stewardship/database/",
+                    "tests/stewardship/browser/",
+                )
             )
         ):
             continue
@@ -935,6 +1001,7 @@ def test_a_helper_that_reads_a_release_file_stands_for_its_tests(tmp_path):
         "tests/stewardship/test_other.py": "import os\n",
         # Not this run's.
         "tests/sync/test_sync.py": "from parishkit.sync.version import V\n",
+        "tests/hosttools/test_shared.py": "from parishkit.sync.version import V\n",
     }
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1028,19 +1095,27 @@ SYNC_CLASSES = [
     # Any other file under docs/ errs toward running Sync's tests.
     ("docs/guides/diagram.png", True, False, False),
     # Host tooling: nothing the browsers load imports it, but the image's
-    # build stage runs build.py and ships the host command's zipapp, which
-    # packs runtime.py and the package's other modules (#2225 task 6.1).
+    # build stage runs Sync's tools.py and the shared build.py, and ships
+    # the host command's zipapp, which packs the shared runtime.py and
+    # modules of both packages (#2225 task 6.1, #3521).
     ("src/parishkit/sync/host/paths.py", True, False, True),
-    ("src/parishkit/sync/host/build.py", True, False, True),
-    ("src/parishkit/sync/host/runtime.py", True, False, True),
+    ("src/parishkit/sync/host/tools.py", True, False, True),
     ("src/parishkit/sync/host/command.py", True, False, True),
     ("src/parishkit/sync/host/__init__.py", True, False, True),
+    ("src/parishkit/hosttools/build.py", True, False, True),
+    ("src/parishkit/hosttools/runtime.py", True, False, True),
+    ("src/parishkit/hosttools/durable.py", True, False, True),
+    ("src/parishkit/hosttools/__init__.py", True, False, True),
+    ("src/parishkit/hosttools/layout.py", True, False, True),
     # Its tests: Sync's tests only; the image runs none of them.
     # A host module the checkout lacks (new or deleted) cannot be traced, so
     # it runs everything: the browser decision checks imports, not
     # directories (#2665 review S1).
     ("src/parishkit/sync/host/gone.py", True, True, True),
-    ("tests/sync/host/guard.py", True, False, False),
+    ("tests/sync/host/structure.py", True, False, False),
+    ("tests/hosttools/guard.py", True, False, False),
+    ("tests/hosttools/test_durable.py", True, False, False),
+    ("tests/hosttools/fakehost.py", True, False, False),
     ("tests/sync/host/test_command.py", True, False, False),
     ("tests/sync/host/fixtures/unit.json", True, False, False),
     # Tests the browser jobs do not load.
@@ -1129,7 +1204,7 @@ def test_a_change_runs_each_sync_job_any_of_its_paths_needs():
     """Outputs combine over a change's paths: host tooling's tests with
     docs stay tests-only, a host module adds the image, and adding a
     template runs the browsers and the image."""
-    tests_only = ["tests/sync/host/guard.py", "docs/specs/sync/spec.md"]
+    tests_only = ["tests/sync/host/structure.py", "docs/specs/sync/spec.md"]
     decision = affected.decide_paths(tests_only, ROOT, no_stewardship_groups)
     assert (decision["sync_browser"], decision["sync_image"]) == (False, False)
     image = [*tests_only, "src/parishkit/sync/host/paths.py"]
@@ -1652,11 +1727,13 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     limit, contents: read only, a pinned image run with --init and a PID
     limit, and its gate, which nothing else in the workflow sets. Its
     image comes through the registry mirror and apt retries a slow mirror
-    (#892, #2053). It runs the whole of tests/sync/host with no skip
-    allowed, bounded inside the step so a hang fails with its log (#2912),
-    its output in a file a leftover process cannot hold open, and the
-    log, results and leftovers kept whatever the end; then it checks the
-    process tests were collected. Only the sync aggregate needs it.
+    (#892, #2053). It runs the whole of tests/sync/host and the shared
+    host modules' tests (tests/hosttools, #3521) with no skip allowed,
+    bounded inside the step so a hang fails with its log (#2912), its
+    output in a file a leftover process cannot hold open, and the log,
+    results and leftovers kept whatever the end; then it checks the
+    process tests and the guard's were collected. Only the sync aggregate
+    needs it.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -1697,7 +1774,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert 0 < limit <= job["timeout-minutes"] * 60 - 180
     assert (
         'timeout --signal=INT --kill-after=60 "$LIMIT" '
-        "python -m pytest tests/sync/host " in run
+        "python -m pytest tests/hosttools tests/sync/host " in run
     )
     assert "--ds=parishkit.sync.settings.test" in run
     assert "--require-no-skips" in run
@@ -1734,6 +1811,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     }
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
+    assert 'classname="tests.hosttools.test_guard"' in check
     assert needed_by(jobs, "sync-process") == ["sync"]
 
 

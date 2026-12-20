@@ -184,10 +184,12 @@ what these lay down and reuses the package.
 
 ### Installer design decisions
 
-- **Python, standard library only, one package.**
-  `src/parishkit/sync/host/` is built into zipapps for the installer (a
-  release asset), the host command (a host file in the image) and the
-  end-to-end test (CI only). See
+- **Python, standard library only, two packages.** Sync's
+  `src/parishkit/sync/host/` and the shared `src/parishkit/hosttools/`
+  ([#3521](https://github.com/epiphany40223/parishkit/issues/3521)) are
+  built into zipapps for the installer (a release asset), the host
+  command (a host file in the image) and the end-to-end test (CI only).
+  See
   [host tooling](../host-tooling/spec.md#delivery).
 - **The host files ship in the signed image.** The quadlets
   (`deploy/sync/host/`), the Caddyfile and the host command's zipapp are
@@ -589,7 +591,8 @@ CI pin tests updated.
     `host.standard_descriptors`, `host.report_stream`, as in 6.1); the
     trust check of its own file before any lock (B-1); the options
     (B-11; `--host`'s form only, B-12); the locks; holder mode; and
-    `build.TOOLS` with `needs=("ssl",)` (B-27). R-LCK-1 to 4 (the
+    its tool in `tools.TOOLS` (then `build.TOOLS`) with `needs=("ssl",)`
+    (B-27). R-LCK-1 to 4 (the
     installer's take), R-LCK-8, 9, 11 (holder mode, through the built
     zipapp), R-PROC-13, 14, 18 (the entry point), R-OTH-17 (the
     environment read only for holder mode), R-REF-14 (limits bounded,

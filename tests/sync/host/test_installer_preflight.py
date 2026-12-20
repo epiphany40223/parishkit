@@ -19,15 +19,16 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.fakecurl import scripted
+from hosttools.test_supervise import START, Fake, Process
 
+from parishkit.hosttools.supervise import Call, Supervisor, Unwatched
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import paths, preflight
 from parishkit.sync.host.release import url
-from parishkit.sync.host.supervise import Call, Supervisor, Unwatched
 
-from .fakecurl import scripted
-from .fakehost import FakeHost
 from .fakepodman import Outcome
+from .synchost import SyncHost
 from .test_installer import (
     COSIGN_URL,
     FAKE_COSIGN,
@@ -52,7 +53,6 @@ from .test_installer_state import (
     passes,
     refused,
 )
-from .test_supervise import START, Fake, Process
 
 REQUIRED = "This installer installs Sync only on Ubuntu 24.04, on x86_64."
 UNKNOWN = "a system that could not be identified"
@@ -284,7 +284,7 @@ def first_install():
     """A fake Ubuntu host with nothing of Sync's: none of the installer's
     own directories but what the system ships (/etc, /usr/local and its
     lib, /var/lib)."""
-    host = FakeHost()
+    host = SyncHost()
     ubuntu(host)
     for directory in ("/run", "/var/lib", "/usr/local/lib", "/etc"):
         host.plant_dir(directory)

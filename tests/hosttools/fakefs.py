@@ -91,7 +91,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from parishkit.sync.host import durable, layout
+from parishkit.hosttools import durable, layout
 
 # What a new file or directory is, on the disk, until it is flushed.
 CREATED = (0, 0, 0)

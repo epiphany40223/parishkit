@@ -25,10 +25,10 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.test_supervise import Fake
 
-from parishkit.sync.host import durable, packages, paths, state
-from parishkit.sync.host import installer as tool
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools import durable
+from parishkit.hosttools.supervise import (
     BadAnswer,
     Call,
     Interrupted,
@@ -37,6 +37,8 @@ from parishkit.sync.host.supervise import (
     Unanswered,
     Unfinished,
 )
+from parishkit.sync.host import installer as tool
+from parishkit.sync.host import packages, paths, state
 
 from .test_installer import installer_run, log_of
 from .test_installer_state import (
@@ -48,7 +50,6 @@ from .test_installer_state import (
     unsummarised,
 )
 from .test_state import failing
-from .test_supervise import Fake
 
 SBIN = paths.HOST_COMMAND.parent
 

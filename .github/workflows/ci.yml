@@ -781,7 +781,8 @@ jobs:
   # syscalls and supervise against real children and real signals, so they
   # run only here, in a container (a PID namespace of its own, so a wrong
   # target can only be a process in it), with Ubuntu 24.04's own python3
-  # (3.12.3, the hosts'). The whole of tests/sync/host runs, so the guard's
+  # (3.12.3, the hosts'). The whole of tests/sync/host runs, and the
+  # shared host modules' tests (tests/hosttools, #3521), so the guard's
   # tier L tests prove on that Python the audit events the guard relies
   # on. tests/sync/host/tiers.py collects tier P only where
   # PARISHKIT_RUN_SYNC_PROCESS_TESTS=1, which no other job sets; the last
@@ -847,7 +848,7 @@ jobs:
           mkdir -p test-results
           status=0
           start=$SECONDS
-          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml >test-results/sync-process.log 2>&1 || status=$?
+          timeout --signal=INT --kill-after=60 "$LIMIT" python -m pytest tests/hosttools tests/sync/host --ds=parishkit.sync.settings.test -p no:cacheprovider --require-no-skips -v --durations=30 --junitxml=test-results/sync-process.xml >test-results/sync-process.log 2>&1 || status=$?
           elapsed=$((SECONDS - start))
           for p in /proc/[0-9]*; do
             pid=${p#/proc/}
@@ -884,8 +885,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+      # The guard's own tests too: they prove on the hosts' Python the
+      # audit events the guard relies on (tests/hosttools, #3521).
       - name: Check the process tests were collected
-        run: grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
+        run: |
+          grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
+          grep -q 'classname="tests.hosttools.test_guard"' test-results/sync-process.xml
 
   # The Podman fact (#2225; host-tooling spec, Tiers): conmon and
   # aardvark-dns leave the Podman client's process group, on the runner's

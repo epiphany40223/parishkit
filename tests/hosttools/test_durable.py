@@ -15,7 +15,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import durable, output, state
+from parishkit.hosttools import durable, output
 
 from .fakefs import Clock, FakeFilesystem, PowerCut, Tokens, token
 from .neutral import EXAMPLE
@@ -276,7 +276,8 @@ def test_write_by_has_another_program_fill_the_file_it_made():
 def test_a_power_cut_anywhere_in_a_write_by_leaves_the_name_whole(existing):
     # R-DUR-1 as for write: every state a reboot could find has the old
     # content (or none) or the new, whole, with its owner and mode; a
-    # temporary file left is a leftover the sweep finds and removes.
+    # temporary file left is a leftover of the one form a product's sweep
+    # finds (``durable.leftover_of``), a regular file it removes.
     fs, disk = machine(existing=existing)
     written_by(fs, disk)
     count = len(fs.operations)
@@ -294,8 +295,12 @@ def test_a_power_cut_anywhere_in_a_write_by_leaves_the_name_whole(existing):
                 assert rebooted.stat(NAME) == ("file", 0o755, 0, 5), index
             seen.add(content)
             store = durable.Durable(rebooted, Tokens(), Clock())
-            left, other = state.leftovers(store, {NAME})
-            assert (other, len(left) <= 1) == ([], True), index
+            left = [
+                STATE / name
+                for name in store.entries(STATE)
+                if durable.leftover_of(name) == NAME.name
+            ]
+            assert len(left) <= 1, index
             for leftover in left:
                 assert store.remove_leftover(leftover), index
             assert rebooted.names(STATE) == ["state.json"] * (content is not None)

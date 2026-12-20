@@ -5,7 +5,7 @@ import types
 
 import pytest
 
-from parishkit.sync.host import runtime
+from parishkit.hosttools import runtime
 
 
 def test_linux_by_both_the_interpreter_and_the_kernel_passes():

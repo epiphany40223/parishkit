@@ -51,11 +51,13 @@ Podman of the tests' harness.
 import posixpath
 import re
 
-from . import paths, supervise
-from .locks import HOLD
-from .output import shown
+from parishkit.hosttools import supervise
+from parishkit.hosttools.locks import program
+from parishkit.hosttools.output import shown
+from parishkit.hosttools.supervise import Call
+
+from . import paths
 from .state import by_digest
-from .supervise import Call
 
 # Every one-off's name starts so (the installer and the end-to-end test
 # look for it), then the run's process ID and 16 lowercase hexadecimal
@@ -142,15 +144,6 @@ def name(pid, token):
 def is_name(found):
     """Whether ``found`` is shaped as a one-off's name (``NAME``)."""
     return NAME.fullmatch(found) is not None
-
-
-def program(call):
-    """The program a call runs, as an argument list: its own, or for a lock
-    holder's call (one with ``locks``) the program after the holder's own
-    arguments (``locks.HOLD``, the call's name, limit and grace)."""
-    if not call.locks:
-        return call.argv
-    return call.argv[call.argv.index(HOLD) + 4 :]
 
 
 def check(call):

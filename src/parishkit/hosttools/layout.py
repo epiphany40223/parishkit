@@ -1,11 +1,11 @@
 """The host's layout: the paths every product's tools share, and one
 product's own.
 
-The modules a later change moves to a package every product's host tools
-share (``runtime``, ``build``, this one, ``output``, ``supervise``,
+The modules of this package, which every product's host tools share
+(``runtime``, ``build``, this one, ``output``, ``supervise``,
 ``syscalls``, ``durable``, ``locks``, ``host``, ``flow`` and ``download``;
-#3469, #3216) import none of a product's modules: a test in
-``tests/sync/host/test_imports.py`` fails one that does. What every
+#3469, #3216, #3521), import none of a product's modules: a test in
+``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
 as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)
 and its tools pass in where one is needed. Like ``paths``, these are the

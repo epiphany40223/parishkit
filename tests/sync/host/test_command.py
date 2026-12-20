@@ -22,35 +22,26 @@ import signal
 import stat
 
 import pytest
+from hosttools.fakefs import Tokens
+from hosttools.fakehost import PID
+from hosttools.test_locks import HolderFake
+from hosttools.test_locks import holding as holding_on
+from hosttools.test_supervise import ME, Fake, Process
 
-from parishkit.sync.host import (
-    build,
-    durable,
-    flow,
-    locks,
-    oneoff,
-    paths,
-    release,
-    state,
-    supervise,
-    syscalls,
-)
-from parishkit.sync.host import command as tool
-from parishkit.sync.host import host as real_host
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools import durable, flow, locks, supervise, syscalls
+from parishkit.hosttools import host as real_host
+from parishkit.hosttools.supervise import (
     Interrupted,
     NoTerminal,
     Supervisor,
     Unfinished,
     Unwatched,
 )
+from parishkit.sync.host import command as tool
+from parishkit.sync.host import oneoff, paths, release, state, tools
 
-from .fakefs import Tokens
-from .fakehost import PID, FakeHost
 from .fakepodman import Container, Outcome
-from .test_locks import HolderFake
-from .test_locks import holding as holding_on
-from .test_supervise import ME, Fake, Process
+from .synchost import SyncHost
 
 # Sync's image as a release publishes it (``release.SYNC_REPOSITORY``).
 IMAGE = f"{release.SYNC_REPOSITORY}@sha256:" + "b" * 64
@@ -77,7 +68,7 @@ def installed(log_dir=True):
     Ubuntu has it (root:syslog 0775) with the log's directory (root's
     alone) unless ``log_dir`` is false, /run for the locks and the image
     pulled."""
-    host = FakeHost()
+    host = SyncHost()
     for directory in ("/run", "/var/lib/parishkit-sync"):
         host.plant_dir(directory)
     host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
@@ -926,7 +917,7 @@ def test_a_run_is_given_syncs_layout_and_without_one_is_refused():
     # The shared run reads no path of Sync's: the host command gives it
     # Sync's layout, and a run given none, or something else, is refused
     # before it touches anything (#3469).
-    host = FakeHost()
+    host = SyncHost()
     supervisor = Supervisor(Fake(), None, held=())
     job = tool.Job(host, supervisor, ("launcher",))
     assert job.layout is paths.LAYOUT
@@ -1292,6 +1283,8 @@ def test_a_report_stream_writes_to_its_descriptor_and_leaves_it_open():
 
 
 def test_the_built_zipapp_carries_the_host_command():
-    built = build.TOOLS["parishkit-sync"]
-    assert (built.entry, built.published) == ("command", True)
-    assert {"command", "host", "syscalls", "oneoff", "locks"} <= set(built.modules)
+    built = tools.TOOLS["parishkit-sync"]
+    assert (built.entry, built.published) == (tools.named("command")[0], True)
+    assert set(tools.named("command", "host", "syscalls", "oneoff", "locks")) <= set(
+        built.modules
+    )

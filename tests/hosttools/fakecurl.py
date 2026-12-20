@@ -18,7 +18,7 @@ Part of the fake host's harness, held to the structural rules.
 
 from dataclasses import dataclass, field
 
-from .fakepodman import Outcome, ended
+from .fakeprogram import Outcome, ended
 
 
 @dataclass(frozen=True)

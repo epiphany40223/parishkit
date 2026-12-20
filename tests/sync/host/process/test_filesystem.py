@@ -27,8 +27,8 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import durable, output  # noqa: E402
-from parishkit.sync.host.host import Disk  # noqa: E402
+from parishkit.hosttools import durable, output  # noqa: E402
+from parishkit.hosttools.host import Disk  # noqa: E402
 
 
 @pytest.fixture

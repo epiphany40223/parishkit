@@ -12,36 +12,53 @@ hold that, with failing examples:
   are the named exceptions, each by exact name: its failing examples,
   which start and signal on purpose under the guard, and the names its
   tests and the structural tests' examples quote;
-- ``FakeHost.run`` answers only with a fake program, and a program with
-  no fake fails the test (``test_fakehost.py``), so the fake Podman is
+- ``FakeHost.run`` (Sync's ``SyncHost``'s too) answers only with a
+  fake program, and a program with no fake fails the test
+  (``test_fakehost.py``), so the fake Podman is
   the only Podman a tier L test reaches;
 - the guard, armed for every tier L and S test, refuses any start or
   signal that still gets through (``test_guard.py``).
 
-Tier P and the Podman fact, in their own directories, are not on these
-lists: only their CI jobs or a container collect them.
+The lists are this directory's and the shared host tests'
+(``tests/hosttools``), whose files are held to the same rule here. Tier
+P and the Podman fact, in their own directories, are not on these lists:
+only their CI jobs or a container collect them.
 """
 
 from fnmatch import fnmatchcase
 
 import pytest
+from hosttools import tiers as shared_tiers
 
 from . import structure, tiers
 
 # The guard's files, and the names each may use: they quote or make the
 # calls the guard refuses, on purpose.
+# Each is named by its path under tests/.
 GUARDS = {
     # Imported before anything is armed (a ctypes.dlopen event).
-    "guard.py": {"import:ctypes"},
+    "hosttools/guard.py": {"import:ctypes"},
     # The guard's failing examples: every call it refuses, made under it.
-    "guard_examples.py": None,
+    "hosttools/guard_examples.py": None,
     # Examples run under the guard, and a quoted name.
-    "test_guard.py": {"os.kill"},
+    "hosttools/test_guard.py": {"os.kill"},
     # A standard callable re-exported by a fake module of ours.
-    "test_structure.py": {"os.kill"},
+    "sync/host/test_structure.py": {"os.kill"},
 }
 
-ELIGIBLE = sorted(tiers.LOGIC | tiers.STRUCTURAL | tiers.HELPERS)
+TESTS = tiers.HERE.parents[1]
+# Every file of the tier L and S lists, this directory's and the shared
+# host tests', by its path under tests/.
+ELIGIBLE = sorted(
+    (lists.HERE / name).relative_to(TESTS).as_posix()
+    for lists in (shared_tiers, tiers)
+    for name in lists.LOGIC | lists.STRUCTURAL | lists.HELPERS
+)
+
+
+def module_of(name):
+    """A file's module name, from its path under tests/ (``hosttools.x``)."""
+    return name.removesuffix(".py").replace("/", ".")
 
 
 def starts(source, module):
@@ -55,9 +72,8 @@ def starts(source, module):
 
 @pytest.mark.parametrize("name", ELIGIBLE)
 def test_no_tier_l_or_s_file_names_a_way_to_start_a_program(name):
-    source = (tiers.HERE / name).read_text(encoding="utf-8")
-    module = f"{structure.HARNESS_NAME}.{name.removesuffix('.py')}"
-    found = starts(source, module)
+    source = (TESTS / name).read_text(encoding="utf-8")
+    found = starts(source, module_of(name))
     allowed = GUARDS.get(name, set())
     if allowed is None:
         return
@@ -70,8 +86,8 @@ def test_each_guard_exception_is_still_needed():
         assert name in ELIGIBLE
         if allowed is None:
             continue
-        source = (tiers.HERE / name).read_text(encoding="utf-8")
-        found = starts(source, f"{structure.HARNESS_NAME}.{name.removesuffix('.py')}")
+        source = (TESTS / name).read_text(encoding="utf-8")
+        found = starts(source, module_of(name))
         assert allowed <= found, name
 
 

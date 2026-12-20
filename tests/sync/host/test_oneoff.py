@@ -13,12 +13,13 @@ from pathlib import Path
 
 import pytest
 
-from parishkit.sync.host import command, locks, oneoff, paths
-from parishkit.sync.host.host import Host
-from parishkit.sync.host.supervise import Call
+from parishkit.hosttools import locks
+from parishkit.hosttools.host import Host
+from parishkit.hosttools.supervise import Call
+from parishkit.sync.host import command, oneoff, paths
 
-from .fakehost import FakeHost
 from .fakepodman import Outcome
+from .synchost import SyncHost
 
 ROOT = Path(__file__).resolve().parents[3]
 IMAGE = "ghcr.io/epiphany40223/parishkit-sync@sha256:" + "a" * 64
@@ -315,7 +316,7 @@ def test_a_real_host_without_its_products_check_is_refused():
 
 
 def test_the_fake_host_checks_a_call_as_the_real_one_does():
-    host = FakeHost()
+    host = SyncHost()
     unsafe = Call("podman run", ("/usr/bin/podman", "run", "--rm", IMAGE), 5, 1)
     with pytest.raises(oneoff.Unsafe):
         host.run(held(unsafe))
@@ -327,7 +328,7 @@ def test_the_fake_host_checks_a_call_as_the_real_one_does():
 
 @pytest.fixture
 def host():
-    return FakeHost()
+    return SyncHost()
 
 
 def test_a_container_exists_by_podmans_0_and_is_absent_by_its_1(host):

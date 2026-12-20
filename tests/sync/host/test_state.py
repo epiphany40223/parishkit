@@ -13,11 +13,12 @@ import os
 from pathlib import Path, PurePosixPath
 
 import pytest
+from hosttools.fakefs import PowerCut, token
 
-from parishkit.sync.host import durable, paths, state
+from parishkit.hosttools import durable
+from parishkit.sync.host import paths, state
 
-from .fakefs import PowerCut, token
-from .fakehost import FakeHost
+from .synchost import SyncHost
 
 DIGEST = "@sha256:" + "a" * 64
 IMAGE = "ghcr.io/example/sync" + DIGEST
@@ -54,7 +55,7 @@ UPGRADE = {
 
 def machine():
     """A fake host with Sync's state directory, and durable over it."""
-    host = FakeHost()
+    host = SyncHost()
     host.plant_dir(paths.STATE_DIR, mode=0o700)
     return host, host.durable()
 
@@ -820,7 +821,7 @@ def test_a_file_that_cannot_be_looked_at_is_refused(reader, path, number):
 
 
 def test_a_state_directory_replaced_by_a_file_is_refused_not_absent():
-    host = FakeHost()
+    host = SyncHost()
     host.plant(paths.STATE_DIR, b"not a directory")
     with pytest.raises(state.Refused, match="it cannot be looked at"):
         state.installed_state(host.durable())
@@ -985,7 +986,7 @@ def test_a_removal_whose_flush_failed_is_flushed_when_finished_again():
 
 
 def test_no_record_and_no_state_directory_is_nothing_to_finish():
-    host = FakeHost()
+    host = SyncHost()
     assert state.finish_change(host.durable()) is False
 
 
@@ -1336,7 +1337,7 @@ def test_a_table_directory_not_trust_checked_is_refused_before_any_listing(
 
 
 def test_the_sweep_passes_over_missing_directories():
-    host = FakeHost()
+    host = SyncHost()
     assert sweep(host.durable()) == []
 
 

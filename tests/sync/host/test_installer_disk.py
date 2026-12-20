@@ -22,8 +22,8 @@ import pytest
 from parishkit.sync.host import backup, paths, preflight
 from parishkit.sync.host import installer as tool
 
-from .fakehost import FakeHost
 from .fakepodman import Outcome
+from .synchost import SyncHost
 from .test_command import FIELDS, IMAGE
 from .test_installer_state import (
     BACKUP,
@@ -50,7 +50,7 @@ FULL = HEADING + b"/" + b"a" * 65481 + REST
 
 
 def test_the_fake_table_is_the_kernels_form():
-    host = FakeHost()
+    host = SyncHost()
     assert host.swaps(SIXTY_FOUR_KIB) == HEADING
     host.swap = [
         ("/swapfile.parishkit-sync", "file", 1048572, 0, -2),
@@ -68,7 +68,7 @@ def test_the_fake_table_is_the_kernels_form():
 
 
 def test_the_swap_in_use_is_read_from_the_kernels_table_in_bytes():
-    host = FakeHost()
+    host = SyncHost()
     asked = []
 
     def read(limit):
@@ -98,7 +98,7 @@ def test_a_host_without_the_table_cannot_tell_which_is_not_no_swap():
     # /proc/swaps is always there on a host with /proc and swap support
     # (every Ubuntu kernel): None is "cannot tell", for the caller to
     # count the careful way, not an empty table.
-    host = FakeHost()
+    host = SyncHost()
     host.tables["swaps"] = None
     assert preflight.swaps(host.swaps) is None
     host.tables["swaps"] = HEADING
@@ -106,7 +106,7 @@ def test_a_host_without_the_table_cannot_tell_which_is_not_no_swap():
 
 
 def test_a_table_of_exactly_the_limit_is_read():
-    host = FakeHost()
+    host = SyncHost()
     host.tables["swaps"] = FULL
     assert len(FULL) == 65536
     ((name, kind, size, used, priority),) = preflight.swaps(host.swaps)
@@ -178,7 +178,7 @@ def swap(rest, name=b"/swapfile"):
 def test_a_table_of_swap_that_cannot_be_read_refuses_naming_no_text_of_it(table, wrong):
     # Strict, and failing closed: a line of another form could be swap
     # this cannot see. The whole refusal: nothing of the table is in it.
-    host = FakeHost()
+    host = SyncHost()
     host.tables["swaps"] = table
     with pytest.raises(preflight.Refused) as refused:
         preflight.swaps(host.swaps)
@@ -189,7 +189,7 @@ def test_a_table_of_swap_that_cannot_be_read_refuses_naming_no_text_of_it(table,
 
 
 def test_the_longest_figures_the_form_takes_are_read():
-    host = FakeHost()
+    host = SyncHost()
     host.tables["swaps"] = swap(b"\tfile \t123456789012345678 0\t\t-123456789")
     assert preflight.swaps(host.swaps) == (
         (b"/swapfile", "file", 126419751948641974272, 0, -123456789),
@@ -452,7 +452,7 @@ def swap_needed(host):
 def test_the_swapfile_counts_unless_swap_is_on_or_it_is_there_whole(
     size, on_disk, needed
 ):
-    host = FakeHost()
+    host = SyncHost()
     if size is not None:
         # The size alone: no byte of the gibibyte is made.
         host.plant(paths.SWAPFILE, b"")
@@ -553,14 +553,14 @@ def test_a_walk_that_fails_refuses_in_the_systems_words_alone(error, why):
     def swaps(limit):
         """The table of swap, the next look at a directory set to fail."""
         host.fs_fstat = fail
-        return FakeHost.swaps(host, limit)
+        return SyncHost.swaps(host, limit)
 
     host.swaps = swaps
     walked = f"Could not walk to {WALKS[0][1]}: {why}. Nothing was changed.\n"
     assert refused(host) == walked
     # And each walk of the check, by itself.
     for walk, named in WALKS:
-        host = FakeHost()
+        host = SyncHost()
         host.plant_dir(VOLUME, mode=0o700)
         failing(host, "fs_fstat", error)
         with pytest.raises(preflight.Refused) as refusal:
@@ -577,7 +577,7 @@ def size_of(host):
 
 
 def test_the_databases_size_is_its_files_and_its_logs_or_not_found():
-    host = FakeHost()
+    host = SyncHost()
     for made in ("/var/lib/containers/storage/volumes", VOLUME, DATA):
         assert size_of(host) is None
         host.plant_dir(made, mode=0o700)
@@ -746,7 +746,7 @@ def test_a_filesystem_that_reports_no_size_refuses_and_a_missing_root_too():
         "cannot be told. Nothing was changed.\n"
     )
     # The walk goes up only while a name is missing, and never past /.
-    store, tries = FakeHost().durable(), iter(range(9))
+    store, tries = SyncHost().durable(), iter(range(9))
 
     def gone(at, name):
         """Nothing is there, the root neither; a tenth look ends the test."""

@@ -33,10 +33,11 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import build, locks, oneoff, paths, state  # noqa: E402
+from parishkit.hosttools import build, locks  # noqa: E402
+from parishkit.hosttools.host import Host  # noqa: E402
+from parishkit.hosttools.supervise import OUTPUT_LIMIT, Call  # noqa: E402
 from parishkit.sync.host import command as host_command  # noqa: E402
-from parishkit.sync.host.host import Host  # noqa: E402
-from parishkit.sync.host.supervise import OUTPUT_LIMIT, Call  # noqa: E402
+from parishkit.sync.host import oneoff, paths, state, tools  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 from .test_locks import conflicts, lockset  # noqa: E402
@@ -127,7 +128,7 @@ def installed():
 def zipapp(tmp_path):
     """The host command's zipapp, built as the image's build stage does."""
     path = tmp_path / "parishkit-sync"
-    tool = build.TOOLS["parishkit-sync"]
+    tool = tools.TOOLS["parishkit-sync"]
     path.write_bytes(build.zipapp(tool, "1.2.3", Path(SOURCE), build.ZIP_EPOCH))
     return path
 

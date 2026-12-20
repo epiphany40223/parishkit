@@ -4,7 +4,7 @@ The host-tooling spec's Durability: this module is pure logic over the
 filesystem primitives of ``Filesystem`` below (each named ``fs_…``). The
 real ones are the host's filesystem adapter (``host``), which only each
 tool's entry point builds; the tests use a fake whose power-cut model
-(``tests/sync/host/fakefs.py``) shows what a reboot could find after any
+(``tests/hosttools/fakefs.py``) shows what a reboot could find after any
 operation. A structural rule holds every other module to calling none of
 the ``fs_…`` primitives, so every write under the host's state goes
 through here (R-DUR-2). What it provides:

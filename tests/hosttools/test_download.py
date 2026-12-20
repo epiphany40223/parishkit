@@ -15,8 +15,8 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.sync.host import download, syscalls
-from parishkit.sync.host.supervise import Ended, Interrupted, Result
+from parishkit.hosttools import download, syscalls
+from parishkit.hosttools.supervise import Ended, Interrupted, Result
 
 from .fakecurl import scripted
 from .fakefs import token

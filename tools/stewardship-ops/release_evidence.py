@@ -374,14 +374,16 @@ PRODUCT_SETTINGS = {
 # paths is refused, and the releaser dispatches a Sync full run on the
 # commit to tag instead (#2209 kept that rather than defining one).
 # Sync's are ci.yml's sync-tests options, with the paths that job's `tests`
-# collects under Sync's settings named outright (#2743): tests/sync and
-# tests/conftest.py's SYNC_SHARED_TESTS, so a re-check runs no more than
+# collects under Sync's settings named outright (#2743): tests/sync, the
+# shared host modules' tests/hosttools (#3521) and tests/conftest.py's
+# SYNC_SHARED_TESTS, so a re-check runs no more than
 # those even if that conftest's limit changes or new tests land elsewhere
 # under tests/. test_release_evidence.py pins the options to ci.yml and the
 # paths to the conftest, so a new shared Sync test must be added here too.
 FAST_TESTS = {
     "sync": (
         "tests/sync",
+        "tests/hosttools",
         "tests/test_import_boundary.py",
         "tests/test_browser_pins.py",
         "tests/test_browser_floor.py",

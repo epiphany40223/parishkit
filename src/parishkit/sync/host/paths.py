@@ -14,7 +14,7 @@ Each later pull request adds the paths its flow uses.
 
 from pathlib import PurePosixPath
 
-from . import layout
+from parishkit.hosttools import layout
 
 # The root, where every walk to a directory starts (R-OTH-11).
 ROOT = layout.ROOT

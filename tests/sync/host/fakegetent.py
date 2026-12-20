@@ -1,4 +1,4 @@
-"""The fake getent: what ``FakeHost.run`` answers a getent call with.
+"""The fake getent: what ``SyncHost.run`` answers a getent call with.
 
 The host-tooling spec's Testing (The host boundary). It keeps the host's
 accounts (name to uid and gid) and groups (name to gid) and answers the
@@ -26,7 +26,7 @@ Part of the fake host's harness, held to the structural rules.
 
 from dataclasses import dataclass, field
 
-from .fakepodman import Outcome, ended
+from hosttools.fakeprogram import Outcome, ended
 
 # getent's status for a key that is not there.
 NO_ENTRY = 2

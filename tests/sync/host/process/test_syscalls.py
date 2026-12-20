@@ -26,9 +26,9 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import oneoff, paths, syscalls  # noqa: E402
-from parishkit.sync.host.host import Host  # noqa: E402
-from parishkit.sync.host.supervise import (  # noqa: E402
+from parishkit.hosttools import syscalls  # noqa: E402
+from parishkit.hosttools.host import Host  # noqa: E402
+from parishkit.hosttools.supervise import (  # noqa: E402
     Call,
     Child,
     Interrupted,
@@ -36,11 +36,13 @@ from parishkit.sync.host.supervise import (  # noqa: E402
     Unfinished,
     Unwatched,
 )
+from parishkit.sync.host import oneoff, paths  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 
 SH = "/bin/sh"
-SOURCE = str(Path(syscalls.__file__).resolve().parents[3])
+# The source tree: syscalls is in src/parishkit/hosttools.
+SOURCE = str(Path(syscalls.__file__).resolve().parents[2])
 TOOL_ENV = (("PYTHONPATH", SOURCE),)
 
 
@@ -170,7 +172,7 @@ os.execv(sys.executable, [sys.executable, "-c", *sys.argv[1:]])
 
 TOOL_LISTS_A_CHILDS_DESCRIPTORS = """
 import sys, tempfile
-from parishkit.sync.host import supervise, syscalls
+from parishkit.hosttools import supervise, syscalls
 sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 with tempfile.TemporaryFile() as out:
@@ -293,7 +295,8 @@ def test_a_call_through_a_held_descriptor_runs_the_file_held(machine, trusted, o
 # so the open takes it, and nothing of the tool's is overwritten.
 TOOL_HOLDS_ITS_PROGRAM_AT_3 = r"""
 import os, sys, tempfile
-from parishkit.sync.host import paths, supervise, syscalls
+from parishkit.hosttools import supervise, syscalls
+from parishkit.sync.host import paths
 assert not os.path.exists("/proc/self/fd/3"), "descriptor 3 is taken"
 fd = os.open(sys.argv[1], os.O_RDONLY | os.O_CLOEXEC)
 assert fd == syscalls.PROGRAM == 3 and not os.get_inheritable(fd)
@@ -361,7 +364,7 @@ os.execv(sys.executable, [sys.executable, "-c", *sys.argv[1:]])
 
 TOOL_REPORTS_ITS_SIGNALS = """
 import json, signal, sys, tempfile
-from parishkit.sync.host import supervise, syscalls
+from parishkit.hosttools import supervise, syscalls
 
 def signals(text, field):
     line = [l for l in text.splitlines() if l.startswith(field + ":")][0]
@@ -512,7 +515,7 @@ def test_a_group_left_as_it_was_is_reported_and_never_signalled_again(
 
 TOOL_RUNS_A_LONG_CALL = """
 import sys
-from parishkit.sync.host import supervise, syscalls
+from parishkit.hosttools import supervise, syscalls
 sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 try:
@@ -601,7 +604,7 @@ def test_a_signal_wakes_one_wait_not_every_one_after(machine, monkeypatch):
 # and its cleanup still runs, and its status is its own.
 TOOL_WHOSE_READER_HAS_GONE = """
 import sys, time
-from parishkit.sync.host import output, supervise, syscalls
+from parishkit.hosttools import output, supervise, syscalls
 with open(sys.argv[1], "a") as log:
     out = output.Output(time.time, log=log.write, log_name=sys.argv[1])
     sup = supervise.Supervisor(syscalls.Syscalls(), out.say, held=())

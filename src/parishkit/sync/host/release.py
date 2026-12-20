@@ -43,9 +43,11 @@ import hashlib
 import re
 import stat
 
-from . import download, durable, paths, state
-from .output import reason, shown
-from .supervise import Call
+from parishkit.hosttools import download, durable
+from parishkit.hosttools.output import reason, shown
+from parishkit.hosttools.supervise import Call
+
+from . import paths, state
 
 # The repository's pages: a release's (its tag after it), where its
 # release.json is downloaded from (``url``), and its issues; each a whole

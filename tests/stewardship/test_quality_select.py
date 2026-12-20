@@ -90,7 +90,7 @@ def test_sync_paths_never_widen_the_selection():
     skipped, as tools/ci/affected.py skips them for the group decision."""
     paths = [
         "src/parishkit/stewardship/forms.py",
-        "src/parishkit/sync/host/durable.py",
+        "src/parishkit/sync/host/state.py",
         "tests/sync/test_portal.py",
         "deploy/sync/Dockerfile",
         "requirements/sync.txt",

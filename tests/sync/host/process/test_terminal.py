@@ -28,18 +28,19 @@ from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import syscalls  # noqa: E402
-from parishkit.sync.host.supervise import Call, NoTerminal  # noqa: E402
+from parishkit.hosttools import syscalls  # noqa: E402
+from parishkit.hosttools.supervise import Call, NoTerminal  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 
-SOURCE = str(Path(syscalls.__file__).resolve().parents[3])
+# The source tree: syscalls is in src/parishkit/hosttools.
+SOURCE = str(Path(syscalls.__file__).resolve().parents[2])
 
 # Every tool's start, after the harness: a prepared Supervisor whose
 # reports, and the tool's results, reach the terminal as RESULT lines.
 PRELUDE = """
 import json, os, signal, sys, time
-from parishkit.sync.host import supervise, syscalls
+from parishkit.hosttools import supervise, syscalls
 
 
 def say(**fields):
@@ -513,7 +514,8 @@ def test_a_call_killed_at_a_password_prompt_leaves_echo_on(terminal):
 # ``answer``, through standard input's terminal opened again.
 ASK = """
 import fcntl, struct, termios
-from parishkit.sync.host import host, oneoff
+from parishkit.hosttools import host
+from parishkit.sync.host import oneoff
 
 
 def asked(limit=20):
