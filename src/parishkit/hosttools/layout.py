@@ -18,6 +18,7 @@ host's layout, not settings: no environment variable or option moves them
 (R-REF-7).
 """
 
+import re
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
@@ -148,6 +149,20 @@ class LockFiles:
 
 
 @dataclass(frozen=True)
+class Secrets:
+    """What a product's secrets look like, and what a message says in
+    place of one (#3538). ``pattern`` is one compiled regular expression,
+    each of whose matches must lie within one run of word characters
+    (letters, digits, ``_`` and ``-``), which ``output.shown`` never cuts
+    through (HT-R-030). ``removed`` is the product's own words for a
+    secret taken out (Sync's "[setup code removed]"), which the pattern
+    must not match."""
+
+    pattern: re.Pattern
+    removed: str
+
+
+@dataclass(frozen=True)
 class Layout:
     """One tool's product's own names and places on the host, as the
     shared modules need them; every field must be given.
@@ -164,7 +179,10 @@ class Layout:
     ``work_dir`` the working directory in ``/run`` its downloads go to,
     and ``lib_dir`` the directory on disk that keeps its pinned
     ``cosign`` (``download``), the one program a call may run through a
-    held descriptor (``held_programs``).
+    held descriptor (``held_programs``). ``secrets`` (``Secrets``) is
+    what the product's secrets look like and the words that replace
+    one: every message its tools write is scrubbed of them, wherever it
+    goes (``output.Output``, #3538).
     """
 
     product: str
@@ -174,6 +192,7 @@ class Layout:
     work_dir: PurePosixPath
     lib_dir: PurePosixPath
     cosign: PurePosixPath
+    secrets: Secrets
 
     @property
     def log_name(self):

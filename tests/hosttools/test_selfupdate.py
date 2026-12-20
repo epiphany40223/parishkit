@@ -248,7 +248,7 @@ def test_a_new_updater_that_cannot_be_read_is_refused(monkeypatch, source, why):
             {"status": 1, "output": b"Traceback\n" + b"  x\n" * 99 + b"KeyError: 7\n"},
             "it exited with status 1: KeyError: 7.",
         ),
-        ({"status": 1, "output": b"a\nb" + b"c" * 300}, "b" + "c" * 199 + "... (301"),
+        ({"status": 1, "output": b"a\nb" + b" c" * 150}, "b" + " c" * 99 + " ... (301"),
         ({"status": 64, "output": b""}, "it exited with status 64."),
         ({"timed_out": True, "status": -15}, "did not finish within its limit"),
         ({"overflowed": True, "status": -15}, "more output than its limit"),

@@ -226,6 +226,7 @@ class Updater(flow.Run):
             terminal=self.terminal,
             errors=self.errors,
             log_name=self.layout.log_name,
+            secrets=self.layout.secrets,
         )
 
     def go(self):

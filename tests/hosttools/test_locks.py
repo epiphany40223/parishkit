@@ -11,6 +11,7 @@ locks, processes and signals (process/test_locks.py).
 """
 
 import errno
+import io
 import os
 import re
 import signal
@@ -19,13 +20,13 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import durable, locks, supervise, syscalls
+from parishkit.hosttools import durable, flow, locks, output, supervise, syscalls
 from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.locks import LockRefused, Unknown
 from parishkit.hosttools.supervise import Call, Child, Interrupted, Refused
 
 from .fakefs import Clock, FakeFilesystem, Tokens
-from .neutral import EXAMPLE
+from .neutral import EXAMPLE, SECRETS, secret
 from .test_supervise import START, Fake, Process
 
 TERM, CONT, KILL = signal.SIGTERM, signal.SIGCONT, signal.SIGKILL
@@ -352,7 +353,7 @@ def test_each_host_command_writes_its_note_over_the_one_before(fs):
     ("note", "named"),
     [
         (b"", "it has not said which yet"),
-        (b"x" * 500, "x" * 80 + "... (128 characters)"),
+        (b"ab/" * 200, "ab/" * 26 + "ab... (128 characters)"),
         (b"evil\x1b[2J\xff", "evil\\x1b[2J\ufffd"),
     ],
     ids=["none yet", "too long", "unprintable"],
@@ -971,6 +972,37 @@ def test_the_holder_keeps_the_limit_when_the_tool_is_gone():
         "podman run did not finish within its limit (5.0 s); after 5.0 s its "
         "lock holder stops it too, in case its tool has gone"
     ]
+
+
+def test_a_holder_modes_messages_are_scrubbed_of_the_products_secrets():
+    # #3538: flow.hold's refusal on standard error and its holder's
+    # reports at REPORT are the only scrubbing of what they name.
+    code = secret()
+
+    def refuse(arguments, syscalls, store):
+        raise ValueError(f"{output.shown(code)} is not a program it holds")
+
+    errors, stream = io.StringIO(), io.StringIO()
+    status = flow.hold(
+        "x hold", refuse, [], HolderFake(), None, {}, None, errors, secrets=SECRETS
+    )
+    assert status == flow.USAGE_STATUS
+    assert f"refuses: {SECRETS.removed} is not" in errors.getvalue()
+    call = Call(f"run {code}", ("/usr/bin/podman", "run"), 5, 2)
+    fake = HolderFake(program=Process())
+    status = flow.hold(
+        "x hold",
+        lambda *_: call,
+        [],
+        fake,
+        None,
+        HOLDER_ENVIRONMENT,
+        lambda: stream,
+        secrets=SECRETS,
+    )
+    assert status == 128 + TERM
+    assert stream.getvalue().startswith(f"run {SECRETS.removed} did not finish")
+    assert code not in errors.getvalue() + stream.getvalue()
 
 
 def test_the_holder_sends_kill_a_grace_after_term():

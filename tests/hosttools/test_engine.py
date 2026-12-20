@@ -28,7 +28,7 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import engine, flow, handoff, hooks, statefiles
+from parishkit.hosttools import engine, flow, handoff, hooks, output, statefiles
 from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
 
@@ -47,7 +47,7 @@ from .fakeproduct import (
     holds_only,
     installed,
 )
-from .neutral import EXAMPLE
+from .neutral import EXAMPLE, secret
 from .test_supervise import Fake
 
 # The hooks a whole run calls, in order: prune and the disk check before
@@ -524,6 +524,30 @@ def test_a_notice_that_cannot_be_sent_is_logged_and_changes_nothing():
     assert state(machine.host)["release"] == TARGET.tag
     (unsent,) = [event for event in events(machine.host) if event["event"] == "notify"]
     assert "notify: no mail." in unsent["message"]
+
+
+@pytest.mark.parametrize(
+    ("hook", "field", "key"),
+    [("preflight", "waiting", "why"), ("health", "last_update", "message")],
+)
+def test_a_secret_in_an_ending_is_scrubbed_wherever_the_run_writes_it(hook, field, key):
+    # #3538: shown() knows no product's secrets, so the run's events
+    # (terminal and update log), the status file and the notice are what
+    # scrub them, each with the product's own pattern and words.
+    machine = Machine()
+    code = secret()
+    machine.product.raises[hook] = engine.HookFailed(f"it said {output.shown(code)}")
+    run, _ = machine.update()
+    said = f"{hook}: it said {EXAMPLE.secrets.removed}."
+    assert said in status(machine.host)[field][key]
+    written = (run.terminal.getvalue(), machine.host.read(EXAMPLE.log).decode())
+    written += (machine.host.read(FILES.status).decode(), *notices(machine))
+    assert all(code not in str(each) for each in written)
+    assert said in run.terminal.getvalue()
+    # A refusal before the barrier is noticed by no one; a failed change is.
+    assert [said in notice.message for notice in notices(machine)] == (
+        [True] if field == "last_update" else []
+    )
 
 
 def test_an_unexpected_error_in_a_hook_is_its_failure():

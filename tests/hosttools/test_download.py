@@ -309,13 +309,13 @@ def test_the_fake_curl_told_fresh_makes_a_file_of_its_own_instead():
     "ends", [{"status": 6}, {"raises": FileNotFoundError(errno.ENOENT, "gone")}]
 )
 def test_a_long_url_is_shown_bounded(ends):
-    url = "https://h/" + "x" * 290
+    url = "https://h/" + "x/" * 145
     host = FakeHost()
     host.plant_dir(LAYOUT.work_dir, mode=0o700)
     host.curl.scripted.append(scripted(code=b"000", **ends))
     store = host.durable()
     work = store.open_trusted(LAYOUT.work_dir)
-    with pytest.raises(download.Failed, match=r"x\.\.\. \(300 characters\): "):
+    with pytest.raises(download.Failed, match=r"x/\.\.\. \(300 characters\): "):
         download.fetch(LAYOUT, host.run, store, work, "x", url, OUTPUT, LIMIT, 60)
 
 
@@ -408,10 +408,10 @@ def test_curls_own_timeout_says_its_limits_and_the_time_it_took():
 
 
 def test_curls_line_is_shown_bounded_and_plain_and_a_code_it_lacks_is_said():
-    refused = failure(scripted(22, b"\x1b[2J" + b"x" * 300 + b"\n", b""))
+    refused = failure(scripted(22, b"\x1b[2J" + b" x" * 150 + b"\n", b""))
     assert (
         "the server answered with an HTTP error (its code could not be read); "
-        "curl said: \\x1b[2Jxxx"
+        "curl said: \\x1b[2J x x"
     ) in str(refused)
     assert "... (304 characters)." in str(refused)
     assert str(failure(scripted(6, b"", b"000"))).endswith("DNS settings.")

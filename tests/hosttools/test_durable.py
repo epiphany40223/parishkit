@@ -684,7 +684,11 @@ def test_the_install_log_is_roots_alone_and_appended_to():
     fs.plant(LOG, b"earlier\n", mode=0o600)
     log = disk.open_log(LOG, *OWNER)
     output.Output(
-        lambda: 0, log=log, terminal=io.StringIO(), log_name=EXAMPLE.log_name
+        lambda: 0,
+        log=log,
+        terminal=io.StringIO(),
+        log_name=EXAMPLE.log_name,
+        secrets=EXAMPLE.secrets,
     ).say("hello")
     log.close()
     assert fs.stat(LOG) == ("file", 0o600, 0, 0)

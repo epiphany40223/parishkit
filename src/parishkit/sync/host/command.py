@@ -210,6 +210,7 @@ def hold(arguments, syscalls, store, environment, stream, errors=None):
         environment,
         stream,
         errors,
+        secrets=paths.LAYOUT.secrets,
     )
 
 
@@ -309,7 +310,9 @@ def run(arguments, host, supervisor, launcher, release="", terminal=None, errors
     ``launcher`` starts this zipapp as a lock holder. ``terminal`` and
     ``errors`` are standard output and error unless a test gives others.
     """
-    out = output.Output(host.now, terminal=terminal, errors=errors)
+    out = output.Output(
+        host.now, terminal=terminal, errors=errors, secrets=paths.LAYOUT.secrets
+    )
     parsed = parse(arguments)
     if parsed is None:
         if arguments in (["-h"], ["--help"], [BACKUP, "-h"], [BACKUP, "--help"]):

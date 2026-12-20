@@ -31,6 +31,7 @@ from .fakecurl import scripted
 from .fakefs import Clock
 from .fakehost import FakeHost
 from .fakeprogram import Outcome, ended
+from .neutral import SECRETS
 from .test_supervise import Fake
 
 # Releases of no real distribution, for the words of a set of several.
@@ -758,6 +759,7 @@ LAYOUT = layout.Layout(
     work_dir=PurePosixPath("/run/parishkit-example-update"),
     lib_dir=PurePosixPath("/usr/local/lib/parishkit-example"),
     cosign=PurePosixPath("/usr/local/lib/parishkit-example/cosign"),
+    secrets=SECRETS,
 )
 
 

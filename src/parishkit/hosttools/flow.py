@@ -153,6 +153,7 @@ class Run:
             terminal=self.terminal,
             errors=self.errors,
             log_name=self.layout.log_name,
+            secrets=self.layout.secrets,
         )
 
     def open_log(self):
@@ -336,6 +337,8 @@ def hold(
     stream,
     errors=None,
     refused=USAGE_STATUS,
+    *,
+    secrets,
 ):
     """Run a lock holder for the call ``arguments`` name, once ``check``
     (the tool's ``held_call``) passes; return its exit status.
@@ -348,16 +351,17 @@ def hold(
     messages go to the stream ``stream()`` opens (the tool's standard
     error, at ``syscalls.REPORT``), never to its own standard output or
     error; it is opened only once the checks pass, since a holder mode
-    started other than by its tool may have nothing at ``REPORT``.
+    started other than by its tool may have nothing at ``REPORT``. Both
+    are scrubbed of the product's ``secrets`` (its ``Layout.secrets``).
     """
     try:
         call = check(arguments, syscalls, store)
     except (locks.NotHeld, ValueError) as refusal:
-        output.Output(None, errors=errors).error(
+        output.Output(None, errors=errors, secrets=secrets).error(
             f"{whose}, and refuses: {refusal}. Nothing was run."
         )
         return refused
-    report = output.Output(None, terminal=stream()).say
+    report = output.Output(None, terminal=stream(), secrets=secrets).say
     return locks.Holder(syscalls, report, environment).run(call)
 
 

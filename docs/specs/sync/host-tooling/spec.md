@@ -205,9 +205,9 @@ structural tests enforce.
 |---|---|
 | `runtime` | the checks of [Runtime](#runtime), whose refusals name the systems the tool's product supports, stamped in by the build |
 | `platforms` | the supported-platform table, from which each product's runtime words come, and the shared platform checks and their `--check-host` run ([host tooling](../../host-tooling/spec.md#checks-and-refusals)) |
-| `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, and cosign) to the shared modules |
-| `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`) |
-| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing; the shared updater's log as JSON events |
+| `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, cosign, and its secrets' patterns) to the shared modules |
+| `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`), with its secrets (`paths.SECRETS`): a setup code's shape, one-off names spared (`paths.SETUP_CODE`), and "[setup code removed]" in its place |
+| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, the scrubbing of every message with the product's secrets' patterns, in its words (its `Layout`'s); the shared updater's log as JSON events |
 | `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
 | `durable` | atomic writes, barriers, publishing, and the space left on a filesystem: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
@@ -253,7 +253,10 @@ structural tests enforce.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).
 What is Sync's reaches them as arguments: its `Layout`, which a run, the locks
 and each download are given; the log's name ("install log" and its
-path), which `output` is given with the log; the product's name and the
+path), which `output` is given with the log; its secrets' pattern and
+the words that replace one (`paths.SECRETS`, its `Layout`'s), which
+every `output` is given, since the shared modules know no product's;
+the product's name and the
 log's label, which `durable` says when the log or its directory is not
 root's; the check of every call (`oneoff.check`), which the host is
 given; the systems its tools support in words (Ubuntu 24.04's, from
@@ -1325,7 +1328,8 @@ tests give it endings that are not that.
   one's removal (R-LCK-12's first look; `podman ps`, only when Podman is
   present). A one-off's name is said whole, on the terminal and in the
   log: with a seven-digit process ID it is as long as a setup code, and
-  the log's scrubbing leaves a name of the one-offs' exact pattern alone.
+  the scrubbing of messages leaves a name of the one-offs' exact pattern
+  alone.
 - **An unfinished change** (R-REF-4). Without `--rollback`, only the
   installer of the record's `to_release` goes on. If the record has
   `rollback_backup` and no `restored`, that installer too needs
