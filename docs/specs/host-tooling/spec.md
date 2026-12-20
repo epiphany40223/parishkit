@@ -1994,7 +1994,15 @@ notices.
   ID, event, step, outcome, releases from and to, and a plain message.
   Every time limit that ends a step logs what, the limit and the time
   taken. No secret is ever logged. The tool rotates its own log (a size
-  cap, a few kept files).
+  cap, a few kept files). *(Proposed)* The journal, which is the
+  updater's standard output, gets each event's plain message rather
+  than its JSON line, so `journalctl` and a `--now` at a terminal read
+  as prose. Every line of the log has each of those keys, in that
+  order, null when unknown, then any of the event's own (a limit's
+  what, limit and time taken), the message last; `product` is the
+  machine name (`PRODUCT`, [HT-R-018](#host-state-and-locks)). Each
+  hook and each check of the core is an event when it runs, so a run
+  killed in a step shows which.
 - **HT-R-031 The status file.** The updater keeps
   `/var/lib/parishkit-PRODUCT/update-status.json`, readable by the
   product's account: the running release, the updater's own release

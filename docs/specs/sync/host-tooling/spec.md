@@ -206,7 +206,7 @@ structural tests enforce.
 | `runtime` | the checks of [Runtime](#runtime) |
 | `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, and cosign) to the shared modules |
 | `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`) |
-| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
+| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing; the shared updater's log as JSON events |
 | `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
 | `durable` | atomic writes, barriers, publishing, and the space left on a filesystem: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
