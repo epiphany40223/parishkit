@@ -210,12 +210,20 @@ class Machine:
         self.runs = 0
 
     def update(
-        self, target=TARGET, handoff=None, run_id=None, now=False, kind=None, **module
+        self,
+        target=TARGET,
+        handoff=None,
+        run_id=None,
+        now=False,
+        kind=None,
+        timing=None,
+        **module,
     ):
         """Run the engine once, to ``target`` (a ``hooks.Release``, or an
         ``engine.Wanted`` tag it resolves), as a run of ``kind`` (None, or
-        ``engine.RESUME`` or ``engine.RECORD``); return the run and its
-        exit status."""
+        ``engine.RESUME`` or ``engine.RECORD``), with the update policy
+        ``timing`` (``timer.Timing``) if given; return the run and its exit
+        status."""
         self.runs += 1
         supervisor = Supervisor(self.fake, None, held=())
         run = engine.Update(
@@ -228,6 +236,7 @@ class Machine:
             UPDATER,
             now=now,
             kind=kind,
+            timing=timing,
             terminal=io.StringIO(),
             errors=io.StringIO(),
         )

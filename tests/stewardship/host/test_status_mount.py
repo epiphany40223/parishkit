@@ -8,15 +8,18 @@ else would notice one of the three moving without the others.
 
 import json
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from hosttools import test_timer
 from hosttools.fakeproduct import FILES, RUNNING, Machine
 
-from parishkit.hosttools import engine, statefiles
+from parishkit.hosttools import engine, platforms, statefiles
 from parishkit.stewardship import runtime_paths, update_status
 from parishkit.stewardship.host import paths, update
+
+from ..test_update_health import FAILED, STOPPED, watched
 
 ROOT = Path(__file__).resolve().parents[3]
 UPGRADE = ROOT / "tools" / "stewardship-upgrade-host.sh"
@@ -52,14 +55,19 @@ def test_the_upgrade_makes_the_directory_as_the_updater_does():
 
 
 @pytest.fixture
-def run(tmp_path, monkeypatch):
-    """Run the shared engine over one fake host, a quarter of an hour after
-    the last time, with the hooks named in ``stops`` failing, and read its
-    status file as Home does."""
-    # The engine's fake product has tags of its own.
+def example(monkeypatch):
+    """Have the portal run, and read, the engine's fake product's releases,
+    which have tags of their own."""
     tags = update_status.RELEASE.pattern.replace("stewardship", "example")
     monkeypatch.setattr(update_status, "RELEASE", re.compile(tags))
     monkeypatch.setattr(update_status, "VERSION", RUNNING.version)
+
+
+@pytest.fixture
+def run(tmp_path, example):
+    """Run the shared engine over one fake host, a quarter of an hour after
+    the last time, with the hooks named in ``stops`` failing, and read its
+    status file as Home does."""
     machine, path = Machine(), tmp_path / "update-status.json"
 
     def once(*stops, **options):
@@ -104,3 +112,151 @@ def test_the_portal_understands_a_held_site(run):
         held_trouble = ("held", None, None, None, False)
         assert (found.trouble, found.done) == (held_trouble, False)
         assert found.updated == held.checked
+
+
+class Nights:
+    """A server whose timer fires every quarter of an hour, the worker
+    reading after each firing what it wrote: ``site`` keeps the alerts and
+    ``world`` is the updater's fake host. The window is 02:00 to 05:00 in
+    New York, and the first firing at noon on 2027-01-14."""
+
+    def __init__(self, site):
+        self.site, self.world = site, test_timer.machine()
+        site.now = datetime(2027, 1, 14, 17, tzinfo=UTC)
+
+    def pass_by(self, count=1):
+        """``count`` days, noon to noon; the notices sent, each its alert,
+        what it says and its hour in New York."""
+        self.site.notices = []
+        for _ in range(count * 96):
+            test_timer.timed(self.world, self.site.now.isoformat())
+            self.site.path.write_bytes(self.world.host.read(FILES.status))
+            self.site.look()
+            self.site.now += timedelta(minutes=15)
+        zone = timedelta(hours=-5)
+        return [(k, what, f"{at + zone:%d %H:%M}") for k, what, at in self.site.notices]
+
+    def troubles(self):
+        """The kinds of trouble Home and the alerts read now."""
+        found = update_status.read(self.site.now, self.site.path)
+        return [trouble.kind for trouble in found.troubles]
+
+
+@pytest.fixture
+def nights(tmp_path, monkeypatch, example):
+    """``Nights`` over the portal's real reading and alert rules."""
+    return Nights(watched(tmp_path / "update-status.json", monkeypatch))
+
+
+def stop(world, how):
+    """Have each update of ``world`` refused by ``preflight``, or abandoned
+    by a backup that fails."""
+    if how == "refused":
+        world.product.returns["preflight"] = ["no uploader line"]
+    else:
+        world.product.raises["backup"] = engine.HookFailed("no space left")
+
+
+@pytest.mark.parametrize("how", ["refused", "abandoned"])
+def test_an_update_stopped_night_after_night_alerts_until_one_works(nights, how):
+    """#3574: the firings between, which check nothing, leave the trouble as
+    it was, so the second night's alerts. The checks themselves work, so the
+    alert that they stopped stays quiet."""
+    stop(nights.world, how)
+    assert nights.pass_by() == []
+    assert nights.troubles() == ["stopped"]
+    assert nights.pass_by() == [(FAILED, "escalated", "16 02:00")]
+    assert nights.pass_by(2) == [
+        (FAILED, "repeated", "17 02:00"),
+        (FAILED, "repeated", "18 02:00"),
+    ]
+    nights.world.product.returns["preflight"] = []
+    nights.world.product.raises.clear()
+    assert nights.pass_by() == [(FAILED, "resolved", "19 02:00")]
+    assert nights.troubles() == [] and not nights.site.rows
+
+
+@pytest.mark.parametrize("how", ["refused", "abandoned"])
+def test_one_bad_night_before_a_good_one_writes_to_nobody(nights, how):
+    stop(nights.world, how)
+    assert nights.pass_by() == []
+    nights.world.product.returns["preflight"] = []
+    nights.world.product.raises.clear()
+    assert nights.pass_by() == [] and not nights.site.rows
+
+
+def test_a_busy_firing_each_night_does_not_hide_updates_that_fail(nights):
+    """Review C P2-3: busy at 02:00, and the update then undone at 02:15."""
+    product = nights.world.product
+
+    def first(context):
+        """The site busy at each window's first firing alone."""
+        at = nights.site.now - timedelta(hours=5)
+        product.returns["busy"] = ["a task"] if at.minute == 0 else []
+
+    product.during["busy"] = first
+    stop(nights.world, "abandoned")
+    assert nights.pass_by() == []
+    assert nights.troubles() == ["stopped"]
+    assert nights.pass_by(2) == [
+        (FAILED, "escalated", "16 02:15"),
+        (FAILED, "repeated", "17 02:15"),
+    ]
+
+
+def test_a_weekly_server_alerts_once_of_what_was_put_right(nights):
+    """Review C P3-1: cut short on a Thursday and not undone until Friday
+    noon, the alert is not repeated each day until the next Friday's check."""
+    place, host = test_timer.PLACE, nights.world.host
+    host.plant(
+        place.path, test_timer.content(cadence="weekly", weekday="friday"), mode=0o644
+    )
+    test_timer.cut_short(nights.world)
+    nights.world.product.raises["barrier_off"] = engine.HookFailed("no start")
+    assert nights.pass_by() == [(FAILED, "escalated", "15 08:00")]
+    nights.world.product.raises.clear()
+    # The alert for checks that stopped does not follow the cadence yet.
+    assert {kind for kind, *_ in nights.pass_by(6)} == {STOPPED}
+
+
+@pytest.mark.parametrize("how", [None, "refused"])
+def test_checks_that_stop_alert_whatever_the_last_one_found(nights, how):
+    """The last check kept from run to run neither hides nor hurries the
+    alert for no successful check: three days from the last one, whose time
+    is its own. A refusal that nothing followed is still only one."""
+    if how:
+        stop(nights.world, how)
+    nights.pass_by()
+    clock = tuple(platforms.CLOCK_ASKED)
+    nights.world.systemd.answers[clock] = test_timer.answer("no\n")
+    told = nights.pass_by(4)
+    last = "04:45" if how else "02:00"
+    assert told == [
+        (STOPPED, "escalated", f"18 {last}"),
+        (STOPPED, "repeated", f"19 {last}"),
+    ]
+    nights.world.systemd.answers[clock] = test_timer.answer("yes\n")
+    nights.world.product.returns["preflight"] = []
+    assert (STOPPED, "resolved", "20 02:00") in nights.pass_by()
+
+
+def test_a_change_the_timer_can_never_undo_alerts_within_a_day(nights):
+    """#3574: each firing tries again and refuses; nobody is told at once, as
+    of a held site, and nobody is left without a word."""
+    test_timer.cut_short(nights.world)
+    nights.world.product.raises["barrier_off"] = engine.HookFailed("no start")
+    told = nights.pass_by(2)
+    assert told[0] == (FAILED, "escalated", "15 08:00")
+    assert nights.troubles() == ["stopped"]
+    nights.world.product.raises.clear()
+    assert (FAILED, "resolved", "17 02:00") in nights.pass_by()
+
+
+def test_turning_checks_off_ends_what_the_last_one_said(nights):
+    """No later check would ever end it."""
+    stop(nights.world, "refused")
+    nights.pass_by()
+    place, host = test_timer.PLACE, nights.world.host
+    host.plant(place.path, test_timer.content(check=False), mode=0o644)
+    nights.pass_by()
+    assert nights.troubles() == [] and FAILED not in nights.site.rows

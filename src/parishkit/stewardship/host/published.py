@@ -140,14 +140,19 @@ class Releases:
     def resolve(self, tag, running):
         """The release to install over ``running``: ``tag``, or for None
         the newest that fits; ``running`` itself when nothing is newer.
-        Only a person's run gets one: there is no update policy yet that
-        would say when the timer's may."""
-        if not self.run.now:
-            raise Refused("there are no automatic updates yet: give it --now")
+        A run with the update policy (``timer.Timing``) walks only the
+        releases old enough (``aged``, P-4), the timer's deferred when
+        none is; one without it is a person's alone, since nothing would
+        say when the timer's may."""
+        timing = self.run.timing
+        if not self.run.now and timing is None:
+            raise Refused("there is no update policy for a timer's run: give it --now")
         if tag == running.tag:
             return running
         resolver = self.downloads.resolver(self.run, running.version, RESOLVE_LIMIT)
         newer = self.candidates(resolver.newer(), tag, running)
+        if timing is not None:
+            newer = timing.aged(self.run, resolver.listed, newer, running.tag)
         if not newer:
             return running
         walked = resolver.walk(newer)

@@ -616,6 +616,7 @@ def test_a_check_and_an_update_run_write_one_log_of_json_events():
     assert [text for text in said if text in lines(out)] == lines(out)
     assert [line["event"] for line in found if line["run"] == engine] == [
         "start",
+        "policy",  # #3574: there is no policy file, so the default is used
         "end",
         "status",  # with no state directory, no status file either
     ]
@@ -632,7 +633,9 @@ def test_a_usage_mistake_is_the_shared_entry_points_and_touches_nothing(argument
     assert host.calls == [] and host.stat(paths.UPDATE_LOG) is None
 
 
-@pytest.mark.parametrize("arguments", [(), ("--now",), ("--to", "stewardship-v1.51.0")])
+@pytest.mark.parametrize(
+    "arguments", [("--timer",), ("--now",), ("--now", "--to", "stewardship-v1.51.0")]
+)
 def test_a_server_not_set_up_for_updates_is_refused_with_nothing_fetched(arguments):
     host = ready()
     status, out, _ = started(host, *arguments)
@@ -735,3 +738,23 @@ def test_no_test_here_reaches_a_url_it_did_not_script():
     host = ready()
     with pytest.raises(AssertionError, match="no download is scripted"):
         host.curl(("curl", NEVER), None)
+
+
+def test_the_timer_runs_the_installed_updater_and_outlasts_its_clean_up():
+    # #3574: the units this zipapp carries; the host half is given an
+    # hour between TERM and KILL (HT-R-047), and systemd waits longer.
+    service = update.UNITS["parishkit-stewardship-update.service"].splitlines()
+    assert "ExecStart=/usr/local/sbin/parishkit-stewardship-update --timer" in service
+    (stop,) = [line for line in service if line.startswith("TimeoutStopSec=")]
+    assert int(stop.partition("=")[2]) == docker.HOST_HALF_GRACE + 900
+    # Ordered after Docker's units, which it neither wants nor requires:
+    # a shutdown stops the run, its clean-up included, before Docker.
+    after = "After=network-online.target docker.service containerd.service"
+    assert after in service
+    assert not [line for line in service if "docker" in line and line != after]
+    assert "parishkit-stewardship-update.timer" in update.UNITS
+    # Its policy file, with the campaign hold, root's until the portal
+    # writes it.
+    where = update.parts(RUNNING).policy
+    assert str(where.path) == "/etc/parishkit-stewardship/policy/update-policy.json"
+    assert (where.owners, where.campaigns) == ((0,), True)

@@ -6,7 +6,8 @@ a value of the form ``FIELDS`` gives it. ``argv`` fills one in, and
 ``holds`` (``hooks.Module.holds``) reads the same table, so what the
 hooks run and what the updater's lock holder accepts cannot differ: no
 other Docker command, option or script gets through. ``check`` is the
-updater's check of every call.
+updater's check of every call in an update run, which also allows the
+timer's three questions of systemd (``ASKED``), each whole.
 
 The steps are those of the scripted upgrade's host half
 (``tools/stewardship-upgrade-host.sh``). A call has no input and its
@@ -17,12 +18,12 @@ rendered query is written to (``WRITE``).
 
 import re
 
-from parishkit.hosttools import supervise
+from parishkit.hosttools import platforms, supervise, timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import shown
 
-from . import paths, programs, release
+from . import needs, paths, programs, release
 
 # The one container the hooks make, always by this name, so that each can
 # remove what a killed one left. The updater's locks keep a second run out.
@@ -149,6 +150,17 @@ OFFSITE = (
 # Production, as the rendered Compose file gives it.
 DEBUG = "PARISHKIT_DEBUG_LOGGING"
 _HOST_HALF_COPY = str(_WORK / f"{TARGET}-{HOST_HALF}")
+# The cron lines that run the off-site uploader (HT-R-047, #3574), found
+# as the host half finds them: its own block of the crontab collection
+# (``# BEGIN host crontab collection``, kept identical in the scripts),
+# taken out of the running release's copy and run alone. Like the host
+# half under the updater it runs with no ``SUDO_USER`` (the base
+# environment), so it reads root's crontab and the system's alone. sed's
+# addresses are between ``%``s, as a slash would start a path here.
+UPLOADER = (
+    'eval "$(sed -n "\\%^# BEGIN host crontab collection%,'
+    '\\%^# END host crontab collection%p" "$1")" && uploader_cron_lines'
+)
 CALLS = {
     # The running containers of one service, never a one-off, and all it
     # has.
@@ -164,6 +176,8 @@ CALLS = {
         "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
         "<container>",
     ),
+    # When a container last started, in UTC (``before.may_be_stopping``).
+    "started": (_DOCKER, "inspect", "--format", "{{.State.StartedAt}}", "<container>"),
     # Of a container's environment, only ``FALLBACKS``.
     "fallbacks": (
         *(_DOCKER, "inspect", "--format", _of_environment(*FALLBACKS)),
@@ -246,6 +260,10 @@ CALLS = {
         *(_DOCKER, "exec", "--env", READ_ONLY, "<container>"),
         *(*_PSQL, "-v", "ON_ERROR_STOP=1", "-c", OFFSITE),
     ),
+    "uploader": (
+        *(str(paths.BASH), "-c", UPLOADER, "bash"),
+        str(_WORK / f"{RUNNING}-{HOST_HALF}"),
+    ),
     # Two others stay: the release the running one replaced, and one more
     # (P-15), since nothing here knows the replaced one's name and an image
     # pulled for an update that was then put off is newer. The build cache
@@ -278,6 +296,10 @@ CALLS = {
 HOST_HALF_ENV = ("PARISHKIT_UPDATE_RUN_ID", "PARISHKIT_UPDATE_PROGRESS_FILE")
 # The programs of the calls held (``hooks.Module.programs``).
 PROGRAMS = (paths.DOCKER, paths.BASH, paths.JQ, paths.FIND)
+# The calls of systemd's programs a run with an update policy makes: the
+# policy's two questions, and whether Docker runs (``timer.Timing.asleep``).
+_SYSTEMCTL, _UNIT = needs.DOCKER.service
+ASKED = timer.CALLS | {(str(_SYSTEMCTL), platforms.SERVICE_ASKED, _UNIT)}
 FIELD = re.compile("<([a-z]+)>")
 
 
@@ -310,7 +332,13 @@ def check(call):
     """``programs.check``, and the hooks' exact calls too: never one
     through a held descriptor, and none with a variable but the host half,
     which must have its own two and no output to fill. No other call may
-    be silent (HT-R-047, *Proposed, #3549*), so no other output is lost."""
+    be silent (HT-R-047, *Proposed, #3549*), so no other output is lost.
+    The timer's three questions of systemd (``ASKED``, #3574) pass as they
+    are, with nothing else given."""
+    plain = not (call.env or call.locks or call.silent)
+    plain = plain and call.program_fd is None
+    if plain and call.argv in ASKED:
+        return
     argv = program(call)
     held = call.program_fd is None and holds(argv)
     ours = held and _HOST_HALF_COPY in argv[:2]

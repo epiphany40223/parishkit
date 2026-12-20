@@ -286,9 +286,20 @@ class Change:
         change began. Return when it did not (nothing started, abandoned,
         or cut short in ``STOPS``, whose services are started again), so the
         engine undoes the rest as an abandonment; else report its fields
-        and fail, saying how far it got, so the engine marks it failed."""
-        files = before.compose(context)
-        found = self.judged(context, files)
+        and fail with ``FAILED``, saying how far it got, so the engine marks
+        it failed. A question or a start that failed has no outcome: it
+        says nothing of the change (#3574).
+
+        So a file that already says the change began is believed at once,
+        before Docker is asked or waited for: the host half has ended (this
+        run holds its locks), so no container left can change what it says,
+        and a wait that failed would leave the record unmarked, firing after
+        firing, with the recovery tools locked out (#3574). One may still be
+        working then, which ``advise`` says to look for."""
+        found = progress(self.read())
+        if outcome(found) == ABANDONED or early(found):
+            files = before.compose(context)
+            found = self.judged(context, files)
         how, phase = outcome(found), found.get("phase", "nothing")
         said = f"The upgrade's host half cut short: {how}, its last phase {phase}."
         context.note(said)
@@ -298,15 +309,18 @@ class Change:
             self.start_all(context, files)
             return
         context.report(**record(found))
+        self.advise(context)
         if how == DONE:
             # The new scheduler was never started, so --record-running
             # would find the site not serving; a resume starts and checks it.
             raise HookFailed(
                 "the upgrade finished, but no run started its scheduler, checked "
                 "and recorded the new release: update --resume runs it again to "
-                "the end"
+                "the end",
+                FAILED,
             )
-        raise HookFailed(f"the upgrade did not finish (its last phase: {phase})")
+        said = f"the upgrade did not finish (its last phase: {phase})"
+        raise HookFailed(said, FAILED)
 
     def host_half(self, context, target):
         """The call of the target's host half. Its record may not say

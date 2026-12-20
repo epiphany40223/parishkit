@@ -14,6 +14,7 @@ silent call no output in tier P
 (``tests/sync/host/process/test_locks.py``).
 """
 
+import datetime
 import json
 import math
 import re
@@ -24,6 +25,7 @@ import pytest
 from hosttools import fakecosign
 from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome
+from hosttools.test_timer import systemd
 
 from parishkit.hosttools import cosign, engine, hooks, statefiles
 from parishkit.hosttools.supervise import Interrupted
@@ -61,8 +63,9 @@ def release_of(host, version, image, **fields):
 @pytest.fixture
 def host():
     """A server that runs 1.60.0 and is set up for updates, with 1.61.0
-    published."""
+    published, and systemd to answer the update policy's questions."""
     found = server()
+    systemd(found)
     found.plant_dir(paths.LIB_DIR.parent)
     found.plant(paths.COSIGN, fakecosign.BINARY, mode=0o755)
     found.plant_dir(paths.STATE_DIR, mode=0o700)
@@ -853,13 +856,236 @@ def test_an_image_nobody_signed_is_never_pulled(host):
     assert "pull" not in host.docker.done
 
 
-def test_without_now_nothing_is_installed_yet(host):
-    for arguments in ((), ("--to", TARGET.tag)):
-        status, out, _ = started(host, *arguments)
-        assert status == 1
-        assert "there are no automatic updates yet: give it --now" in out
+def test_a_timer_run_without_the_policy_is_refused():
+    # A run that is not a person's installs nothing without the update
+    # policy to say when (#3574): the resolution's own guard, behind the
+    # entry point's, which gives every timer's run the policy. It is
+    # refused first: the stand-in run has nothing else a resolution uses.
+    releases = published.Releases()
+    releases.run = type("Run", (), {"now": False, "timing": None})()
+    with pytest.raises(published.Refused, match="no update policy for a timer"):
+        releases.resolve(None, RUNNING)
+
+
+def test_the_timer_installs_in_its_turn_by_the_policy_file(host):
+    # #3574: the default window is 02:00 to 05:00 in the server's zone
+    # (systemd's, New York here); 1.61.0 was published on 2026-12-01.
+    night = datetime.datetime.fromisoformat("2027-01-15T01:00-05:00")
+    host.wall.now = night.timestamp()
+    status, _, _ = started(host, "--timer")
+    assert (status, ended(host)["outcome"]) == (0, "none")
+    assert "compose stop" not in host.docker.done and host.curl.calls == []
+    host.wall.now += 3 * 3600
+    status, _, _ = started(host, "--timer")
+    assert (status, ended(host)["outcome"]) == (0, "done")
+    found = read(host, paths.FILES.status)
+    turn = found["turn_used"]
+    assert found["last_successful_check"]["turn"] == turn == "2027-01-15"
+
+
+def test_the_timer_undoes_its_change_cut_short_outside_its_window(host):
+    # #3574 and #3577: stopped at night with only services stopped (a
+    # reboot, say), the timer's run leaves the site down. The next firing
+    # starts all of it again, window or not, and installs nothing; GitHub
+    # is asked nothing. The turn is used, so the next night tries again.
+    night = datetime.datetime.fromisoformat("2027-01-15T04:00-05:00")
+    host.wall.now = night.timestamp()
+    host.docker.reports, host.docker.half = GOOD[:4], SIGNAL
+    assert started(host, "--timer")[0] != 0
+    assert ended(host)["outcome"] == "interrupted"
+    assert read(host, paths.FILES.changing)["turn"] == "2027-01-15"
+    host.docker.reports, host.docker.half, host.docker.done = GOOD, None, []
+    asked = len(host.curl.calls)
+    host.wall.now += 2 * 3600
+    status, _, _ = started(host, "--timer")
+    assert (status, ended(host)["outcome"]) == (0, "none")
+    assert "the update window is closed" in ended(host)["message"]
+    assert host.docker.done[0] == "is-active"
+    assert "compose up all" in host.docker.done
+    assert "host half" not in host.docker.done
+    assert {host.docker.running[name] for name in SITE_UP} == {OWN}
+    assert len(host.curl.calls) == asked
+    assert host.read(paths.FILES.changing) is None
+    found = read(host, paths.FILES.status)
+    assert (found["held_for_person"], found["turn_used"]) == (False, "2027-01-15")
+    host.wall.now += 22 * 3600
+    assert started(host, "--timer")[0] == 0
+    assert ended(host)["outcome"] == "done"
+
+
+def cut_at_night(host):
+    """A timer's run, in its window, stopped by a signal once the scheduler
+    was and before the host half changed anything; two hours pass."""
+    night = datetime.datetime.fromisoformat("2027-01-15T04:00-05:00")
+    host.wall.now = night.timestamp()
+    host.docker.ends["host half"] = SIGNAL
+    assert started(host, "--timer")[0] != 0
+    record = read(host, paths.FILES.changing)
+    assert (record["stage"], record["failed"]) == ("change", False)
+    # The next firing puts it right: nobody is alerted at once.
+    assert read(host, paths.FILES.status)["held_for_person"] is False
+    host.docker.ends.clear()
+    host.docker.done = []
+    host.wall.now += 2 * 3600
+
+
+@pytest.mark.parametrize(
+    ("trouble", "why"),
+    [
+        (lambda d: d.health.update(web="starting"), "web is not healthy"),
+        (lambda d: d.ends.update({"compose ls": FAILED}), "failed"),
+        (lambda d: d.ends.update({"compose up": FAILED}), "failed"),
+    ],
+    ids=["web starting", "no answer from Docker", "the scheduler does not start"],
+)
+def test_a_failed_try_at_undoing_is_not_the_changes_failure(host, trouble, why):
+    # Review A P2-1: as just after a reboot. Every firing tries again, until
+    # one can, and the site was never held for a person.
+    cut_at_night(host)
+    trouble(host.docker)
+    for _ in range(2):
+        assert started(host, "--timer")[0] == 1
+        end = ended(host)
+        assert end["outcome"] == "refused" and why in end["message"]
+        assert end["message"].endswith(engine.TRIED_AGAIN)
+        assert read(host, paths.FILES.changing)["failed"] is False
+        assert read(host, paths.FILES.status)["held_for_person"] is False
+        host.wall.now += 900
+    host.docker.health.clear()
+    host.docker.ends.clear()
+    assert started(host, "--timer")[0] == 0
+    assert read(host, paths.FILES.changing) is None
+    assert {host.docker.running[name] for name in SITE_UP} == {OWN}
+
+
+@pytest.mark.parametrize("reports", [GOOD[:6], GOOD], ids=["part", "finished"])
+def test_a_change_that_began_is_marked_failed_by_the_next_firing(host, reports):
+    # HT-R-046: ``undo``'s own word is the one thing that marks it.
+    cut_at_night(host)
+    written = "".join(f"{line}\n" for line in reports).encode()
+    host.place(str(paths.PROGRESS), written, fresh=True)
+    assert started(host, "--timer")[0] == 1
+    assert "This run marked it so" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is True
+    found = read(host, paths.FILES.status)
+    assert (found["held_for_person"], found["running"]) == (True, None)
+
+
+@pytest.mark.parametrize("kind", ["wait", "compose ls"])
+@pytest.mark.parametrize(
+    "reports",
+    [GOOD[:5], GOOD[:6], (*GOOD[:5], "outcome=failed"), GOOD, "contract=1\nphase\n"],
+    ids=["offline", "migrating", "failed", "finished", "damaged"],
+)
+def test_a_change_that_began_is_marked_before_docker_is_asked(host, reports, kind):
+    # Review C P2-1: whatever Docker would do, the file says it. Else a
+    # container that never ends, or no answer, left the record unmarked,
+    # each firing held the locks for the wait's hour, and the recovery tools
+    # refused the record.
+    cut_at_night(host)
+    lines = reports if isinstance(reports, str) else "\n".join(reports) + "\n"
+    host.place(str(paths.PROGRESS), lines.encode(), fresh=True)
+    host.docker.one_offs, host.docker.ends[kind] = ["e" * 64], FAILED
+    assert started(host, "--timer")[0] == 1
+    assert "This run marked it so" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is True
+    assert host.docker.done == ["is-active"]
+    # One may still be working, so a person is told to look.
+    assert "no one-off container of the project" in said(host, "note")[-1]
+    found = read(host, paths.FILES.status)
+    assert (found["held_for_person"], found["running"]) == (True, None)
+
+
+@pytest.mark.parametrize("unit", ["inactive", "failed", "activating"])
+def test_the_timer_never_starts_a_docker_a_person_stopped(host, unit):
+    # Review A P3-3: Docker's socket starts it for whoever asks it anything,
+    # so systemd alone is asked, and the change is left for a later firing.
+    cut_at_night(host)
+    host.docker.unit = unit
+    assert started(host, "--timer")[0] == 1
+    assert host.docker.done == ["is-active"]
+    assert f"docker.service is {unit}" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is False
+    host.docker.unit = "active"
+    assert started(host, "--timer")[0] == 0
+    assert read(host, paths.FILES.changing) is None
+
+
+def test_a_timer_run_in_its_turn_never_starts_docker_either(host):
+    night = datetime.datetime.fromisoformat("2027-01-15T04:00-05:00")
+    host.wall.now, host.docker.unit = night.timestamp(), "inactive"
+    assert started(host, "--timer")[0] == 1
+    assert host.docker.done == ["is-active"] and host.curl.calls == []
+    end = ended(host)
+    assert (end["outcome"], end["step"]) == ("refused", "running_release")
+    assert "docker.service is inactive" in end["message"]
+    # The turn is unused: it goes on once Docker runs.
+    host.docker.unit = "active"
+    host.wall.now += 900
+    assert started(host, "--timer")[0] == 0
+    assert ended(host)["outcome"] == "done"
+
+
+def test_a_site_left_down_is_notified_once_from_the_host(host):
+    # Review C P2-2: cut short with web, the worker and the scheduler
+    # stopped, and nothing starts them: neither Home nor the worker's alert
+    # tells anyone. A notice needs Docker, so a stopped one is not asked.
+    cut_at_night(host)
+    host.place(str(paths.PROGRESS), "\n".join(GOOD[:4] + ("",)).encode(), fresh=True)
+    host.docker.ends["compose up all"] = FAILED
+    host.docker.unit = "inactive"
+    assert started(host, "--timer")[0] == 1
+    assert said(host, "notify") == [] and "notified" not in read(
+        host, paths.FILES.status
+    )
+    host.docker.unit = "active"
+    for _ in range(4):
+        host.wall.now += 900
+        assert started(host, "--timer")[0] == 1
+    assert len(said(host, "notify")) == 1
+    found = read(host, paths.FILES.status)
+    assert found["notified"] == {"cause": "undo", "release": TARGET.tag}
+
+
+def test_a_scheduler_a_person_stopped_stays_stopped_after_a_run_cut_short(host):
+    # Review A P3-3: the record says the barrier found none to stop.
+    host.docker.stop([])
+    cut_at_night(host)
+    assert read(host, paths.FILES.changing) is not None
+    assert started(host, "--timer")[0] == 0
+    assert read(host, paths.FILES.changing) is None
+    assert "scheduler" not in host.docker.running
+
+
+def test_a_scheduler_that_runs_again_is_not_stopped_at_every_firing(host):
+    # Review C P3-2: something else keeps the change from being undone.
+    cut_at_night(host)
+    host.docker.running["scheduler"] = OWN  # still stopping
+    host.docker.health["mail-dispatch"] = "unhealthy"
+    for _ in range(4):
+        assert started(host, "--timer")[0] == 1
+        host.wall.now += 900
+    assert host.docker.done.count("compose stop") == 1
+    host.docker.health.clear()
+    assert started(host, "--timer")[0] == 0
+    assert host.docker.done.count("compose stop") == 1
+    assert host.docker.running["scheduler"] == OWN
+
+
+def test_the_timer_waits_for_a_release_to_be_old_enough(host):
+    # P-4: two days by default; 1.61.0 was published at noon UTC on
+    # 2026-12-01, so in the next night's window, past any server's turn's
+    # beginning (its first half), it is not yet old enough.
+    night = datetime.datetime.fromisoformat("2026-12-02T03:45-05:00")
+    host.wall.now = night.timestamp()
+    status, _, _ = started(host, "--timer")
+    end = ended(host)
+    assert (status, end["outcome"], end["step"]) == (75, "deferred", "resolve")
+    assert end["message"].startswith(
+        f"{TARGET.tag} cannot be installed yet: it is not yet 2 days old"
+    )
     assert "compose stop" not in host.docker.done
-    assert not any("api.github.com" in call[-1] for call in host.curl.calls)
+    assert read(host, paths.FILES.status)["waiting"]["release"] == TARGET.tag
 
 
 def three(host):

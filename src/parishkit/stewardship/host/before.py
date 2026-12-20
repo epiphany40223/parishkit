@@ -42,11 +42,11 @@ DISK_NEED = {"images": 2, "data": 1, "last backup": 2}
 # default); 4 is more than a release image is expected to unpack to.
 IMAGE_STORES = {"overlay2": (None, 1), "overlayfs": (paths.CONTAINERD, 4)}
 # The declared limit of each hook here that changes the host, in seconds:
-# its longest call's, then its questions'.
+# its longest calls', then its questions'.
 LIMITS = {
     "prune": docker.LIMITS["prune"] + 10 * docker.QUERY,
     "barrier_on": docker.LIMITS["stop"] + 5 * docker.QUERY,
-    "barrier_off": docker.LIMITS["start"] + 20 * docker.QUERY,
+    "barrier_off": docker.LIMITS["stop"] + docker.LIMITS["start"] + 20 * docker.QUERY,
 }
 # What an image says it is (``docker.CALLS["version"]``).
 VERSION = re.compile(r"pk-stewardship ([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})")
@@ -57,12 +57,22 @@ PAIRED = release.PRODUCT.paired
 # work an update would interrupt (``busy``).
 WRITERS = ("worker", "mail-dispatch", "scheduler")
 SERVING = ("web", *WRITERS)
+# When Docker says a container started, to the second, as the engine's own
+# times are written (``output.timestamp``), so the two compare as text.
+STARTED = re.compile(r"([0-9]{4}(?:-[0-9]{2}){2}T[0-9]{2}(?::[0-9]{2}){2})[0-9.]*Z")
 BLOCKING = re.compile(r"predeploy: blocking=([0-9]{1,9})")
 # A backup set's name (``backup.SET_NAME``), and the file that ends one.
 BACKUP_SET = re.compile("[0-9]{8}T[0-9]{6}Z")
 MANIFEST = "manifest.json"
 # Docker's words for a file its ``cp`` did not find, old and new.
 NO_FILE = re.compile("Could not find the file|No such container:path")
+# What a server whose cron runs no uploader where an update looks is told
+# (each reason is cut at ``output.SHOWN_LIMIT`` characters).
+NO_UPLOADER = (
+    "no off-site uploader line is in root's crontab or the system's, the only "
+    "ones an update reads: put it there as the backup runbook says (The "
+    "uploader's cron line)"
+)
 # What a running release without them is told.
 TOO_OLD = (
     ": this release is too old for the updater. Upgrade it once with the "
@@ -99,6 +109,23 @@ def container(context, service):
     if len(found) != 1:
         raise HookFailed(f"{len(found)} containers of {service} run, not one")
     return docker.valid("container", found[0], f"the ID Docker gave for {service}")
+
+
+def may_be_stopping(context):
+    """Whether the scheduler runs, but may still be stopping on the signal
+    of the run whose ``changing`` record this is: it has run since before
+    that record was written, or Docker does not say. One started since (by
+    an earlier try, a reboot or a person) got no such signal. With no
+    record to compare with, it may be."""
+    written = (context.record or {}).get("time", "9")  # after any year
+    for found in runs(context, "scheduler"):
+        one = docker.valid("container", found, "the ID Docker gave for scheduler")
+        what = "reading when the scheduler started"
+        said = docker.answer(context.run, "started", what, container=one)
+        began = STARTED.fullmatch(said.strip())
+        if began is None or began[1] <= written:
+            return True
+    return False
 
 
 def settings(context):
@@ -324,9 +351,12 @@ class Before:
         """Refuse what would otherwise be found once the scheduler was
         stopped: a Compose file that cannot be used, a runtime fallback,
         and no off-site copies (P-8). Then refuse a running release without
-        its host files, and a database that is not as the running release's
-        own upgrade check expects: only the answer ``t`` will do. A resume
-        whose failed change began to migrate skips that check."""
+        its host files, a cron that runs no uploader where the host half
+        looks (``uploader``), and a database that is not as the running
+        release's own upgrade check expects: only the answer ``t`` will
+        do. A resume is asked all but the last, whose failed change began
+        to migrate: the host half it runs again looks for the uploader's
+        line too."""
         what, files = "reading the Compose file", compose(context)
         listed = docker.answer(context.run, "services", what, **files)
         if "scheduler" not in listed.split():
@@ -343,6 +373,8 @@ class Before:
                 "without one (the backup runbook, Off-site copies to Google Drive)"
             ]
         self.own_files(context)
+        if not self.uploader(context):
+            return [NO_UPLOADER]
         failed = context.record
         if failed is not None and failed["migrations"] != "none":
             # A resume past a migration (HT-R-046): the database is no
@@ -372,10 +404,26 @@ class Before:
         said = shown(found[0]) if found else "nothing"
         return [f"the database is not as {whose} expects: {what} says {said}"]
 
+    def uploader(self, context):
+        """How many cron lines run the off-site uploader where the host
+        half, run by the updater, looks for them: root's crontab and the
+        system's (``docker.UPLOADER``, with the running release's own
+        block). The host half refuses without one, but only once the
+        scheduler is stopped, which every firing of the timer would do
+        again (HT-R-047, #3574). The lines are counted, not logged: a
+        crontab is not the updater's to copy into its log."""
+        what = "looking for the off-site uploader's cron line"
+        found = docker.answer(context.run, "uploader", what).splitlines()
+        if found:
+            context.note(
+                f"This server's cron runs the off-site uploader ({len(found)} "
+                "line(s) in root's crontab or the system's)."
+            )
+        return len(found)
+
     def offsite(self, context):
         """Whether off-site copies are set up (P-8), as the database says.
-        Whether the host's cron runs the uploader is the host half's own
-        first check."""
+        Whether the host's cron runs the uploader is ``uploader``'s."""
         database, _ = settings(context)
         said = docker.answer(
             *(context.run, "offsite", "asking whether off-site copies are set up"),
@@ -472,10 +520,12 @@ class Before:
 
     def barrier_on(self, context):
         """Stop the scheduler, so that no new work starts, and see that it
-        stopped. One that does not run is left as it is."""
+        stopped. One that does not run is left as it is, and the record
+        says so (``barrier``), for the next run's ``barrier_off``."""
         self.stopped = self.stopped or False
         files = compose(context)
         if not runs(context, "scheduler"):
+            context.report(barrier=False)
             return
         self.stopped = True
         docker.answer(context.run, "stop", "stopping the scheduler", **files)
@@ -489,10 +539,19 @@ class Before:
         the running release (``check_serving``). Its container is kept as
         it was, and made anew only if it is gone. The next run's, after a
         run cut short (``context.running`` from its record, #3577), starts
-        it whatever that run did, since its record does not say."""
+        it unless that record says none ran (``barrier``); a record that
+        does not say may be of a run that stopped it. If it still runs, the
+        signal that run had sent may be taking effect, when a start would
+        do nothing: it is stopped first (*Proposed, #3574*), but only then
+        (``may_be_stopping``), since the timer may try this every quarter
+        of an hour."""
         if self.stopped is False:
             return
+        if self.stopped is None and (context.record or {}).get("barrier") is False:
+            return
         files = compose(context)
+        if self.stopped is None and may_be_stopping(context):
+            docker.answer(context.run, "stop", "stopping the scheduler", **files)
         docker.answer(context.run, "start", "starting the scheduler", **files)
         check_serving(context, context.running)
 

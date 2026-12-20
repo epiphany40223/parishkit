@@ -9,6 +9,7 @@ import re
 
 import pytest
 
+from parishkit.hosttools import timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Call
 from parishkit.stewardship import deployment
@@ -98,6 +99,10 @@ PINNED = {
         ),
     ),
     "services": (COMPOSE, (*COMPOSED, "config", "--services")),
+    "started": (
+        {"container": CONTAINER},
+        (D, "inspect", "--format", "{{.State.StartedAt}}", CONTAINER),
+    ),
     "image of": (
         {"container": CONTAINER},
         (D, "inspect", "--format", "{{.Config.Image}}", CONTAINER),
@@ -202,6 +207,15 @@ PINNED = {
             *("-d", "db", "-v", "ON_ERROR_STOP=1", "-c"),
             "SELECT backup_target IS NOT NULL AND delegated_email IS NOT NULL "
             "FROM public.stewardship_backup_destination_v1()",
+        ),
+    ),
+    "uploader": (
+        {},
+        (
+            *("/usr/bin/bash", "-c"),
+            'eval "$(sed -n "\\%^# BEGIN host crontab collection%,'
+            '\\%^# END host crontab collection%p" "$1")" && uploader_cron_lines',
+            *("bash", f"{WORK}/running-stewardship-upgrade-host.sh"),
         ),
     ),
     "prune": (
@@ -342,6 +356,37 @@ def test_no_call_but_the_host_half_may_be_silent():
     docker.check(Call("x", argv, 5, 1))
     with pytest.raises(programs.Unsafe, match="not as the updater makes"):
         docker.check(Call("x", argv, 5, 1, silent=True))
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        {},
+        {"env": (("TZ", "UTC"),)},
+        {"silent": True},
+        {"program_fd": 9},
+        {"locks": (3,)},
+    ],
+)
+def test_the_timers_questions_of_systemd_pass_only_as_they_are(given):
+    # #3574: the update policy asks systemd two things, and a timer's run
+    # whether Docker runs, each whole, with nothing else given; any other
+    # form is refused like any call.
+    unit = ("/usr/bin/systemctl", "is-active", "docker.service")
+    more = docker.ASKED - timer.CALLS
+    assert more == {unit}
+    for argv in sorted(docker.ASKED):
+        call = Call("x", argv, 5, 1, **given)
+        if not given:
+            docker.check(call)
+            continue
+        # A lock holder's call names no holder here: refused all the same.
+        with pytest.raises((programs.Unsafe, ValueError)):
+            docker.check(call)
+    start = ("/usr/bin/systemctl", "start", "docker.service")
+    for argv in ((*min(timer.CALLS), "--more"), (*unit, "--more"), start):
+        with pytest.raises(programs.Unsafe):
+            docker.check(Call("x", argv, 5, 1))
 
 
 def test_no_call_of_the_table_runs_through_a_held_descriptor():

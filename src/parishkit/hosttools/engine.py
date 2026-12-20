@@ -42,13 +42,25 @@ are reached on every other way out.
 
 The target is resolved inside the run, once it holds the locks and has
 read the records (``resolve``): a run put off at the server-wide lock
-fetches nothing.
+fetches nothing. A run given a ``timer.Timing`` (the timer's, ``--now``
+or ``--resume``) reads the update policy and keeps its copy once it holds
+the locks, decides once a change cut short is settled (below) and before
+it fetches anything for an update, and looks again after the
+first ``busy``, just before the ``changing`` record and ``barrier_on``;
+``timer``'s docstring says where.
 
 A run cut short (HT-R-046, *Proposed, #3577*): the next run settles a
 ``changing`` record that is not marked failed (``settle``). One whose
 change had not begun (at the barrier or the backup, or at ``change`` when
 the product's ``undo`` says so) is undone as an abandonment and the run
-goes on; any other is marked failed. A failed record holds the site:
+goes on; any other is marked failed. The timer's run does so at any
+firing, before its policy decides whether the run goes on; the turn the
+change started in stays used. Its next run is another firing, not a
+person's (*Proposed, #3574*): so it marks a record failed only on
+``undo``'s own word that the change began, and leaves one it merely could
+not undo for the next firing to try again, refused and logged each time and
+notified once.
+A failed record holds the site:
 every run refuses, but two a person asks for by name (``kind``):
 
 - ``--resume`` (``RESUME``) goes on with it to its target, or ``--to`` a
@@ -64,10 +76,10 @@ every run refuses, but two a person asks for by name (``kind``):
 Left to later slices of #3216: resolving and verifying the target (the
 engine is given a ``releases`` object that makes itself ready, names the
 target, names the running release from its digest or its image, fetches
-the target's images and compares schema fingerprints), the policy and
-window, the extra locks, the link and HTTPS checks (HT-R-041, HT-R-027),
-the next run's handling of a ``handoff`` record (a refusal that changes
-nothing), the hand-off's sending side and cosign, and notices retried.
+the target's images and compares schema fingerprints), the extra locks,
+the link and HTTPS checks (HT-R-041, HT-R-027), the next run's handling
+of a ``handoff`` record (a refusal that changes nothing), the hand-off's
+sending side and cosign, and notices retried.
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
@@ -104,6 +116,7 @@ from .layout import SERVER_LOCK
 from .output import Events, reason, shown, timestamp
 from .releases import tag_parts
 from .supervise import Interrupted, Unfinished
+from .timer import NotYet
 
 # Exit statuses (Proposed, "A run"): 75 is EX_TEMPFAIL, which the timer's
 # unit counts as success (SuccessExitStatus=75), so a deferral is retried
@@ -112,6 +125,11 @@ STATUS = {NOTHING: 0, DONE: 0, DEFERRED: 75, REFUSED: 1, ABANDONED: 1, FAILED: 2
 # An interrupted run's outcome, in the log and the status file only (the
 # exit status is the signal's).
 INTERRUPTED = "interrupted"
+# How a run put off because the site is busy ends (its outcome and step),
+# and the last check's results that the portal may alert on, which such a
+# run keeps (``last_check``).
+BUSY = ((DEFERRED, "busy"), (DEFERRED, "barrier_on"))
+TROUBLES = (REFUSED, ABANDONED, FAILED, INTERRUPTED)
 # How long --now waits, in seconds, for another run to let the server go;
 # a timer run defers at once (Proposed, HT-R-018).
 SERVER_WAIT = 5.0
@@ -128,6 +146,13 @@ HELD_NEXT = (
     "Go on with --resume (to a newer release: --resume --to TAG), or, once a "
     "person has put the site right by other means, record the release that "
     "runs with --record-running."
+)
+
+
+# What a timer's run says of a change it leaves for the next firing to undo.
+TRIED_AGAIN = (
+    "The change's record is not marked failed: the next firing of the timer "
+    "tries again to undo it; to do it now: --record-running."
 )
 
 
@@ -155,7 +180,9 @@ def _why(error):
 class Ending(Exception):
     """What ends a run: its outcome, its plain message, the step, and for
     a refusal the spec has notified (HT-R-020's disk, HT-R-033's
-    backstop, HT-R-042's schema, HT-R-046's held record) its ``cause``."""
+    backstop, HT-R-042's schema, HT-R-046's held record, and *Proposed,
+    #3574*, ``preflight``'s and a change the timer could not undo) its
+    ``cause``, which is notified once while it repeats."""
 
     def __init__(self, outcome, message, step=None, cause=None):
         super().__init__(message)
@@ -200,8 +227,10 @@ class Update(flow.Run):
     identity (its release and sha256); ``now`` says the run is a hand-run
     ``--now``, which waits briefly for the server-wide lock instead of
     deferring; ``kind`` is ``RESUME`` or ``RECORD`` for those runs (each
-    a hand-run), None for an update; ``options`` are ``flow.Run``'s
-    ``terminal`` and ``errors``."""
+    a hand-run), None for an update; ``timing`` is the update policy in
+    the run (``timer.Timing``: the timer's decisions, or what a hand-run
+    skips), or None for a run that reads no policy; ``options`` are
+    ``flow.Run``'s ``terminal`` and ``errors``."""
 
     def __init__(
         self,
@@ -214,18 +243,32 @@ class Update(flow.Run):
         updater,
         now=False,
         kind=None,
+        timing=None,
         **options,
     ):
         super().__init__(module.layout, host, supervisor, launcher, **options)
         self.module, self.files, self.releases = module, module.files, releases
         self.run_id, self.updater, self.now = run_id, updater, now
         self.kind = kind
+        # ``resolved``: whether the resolution succeeded (the release list
+        # fetched and verified, whatever it found), the status file's last
+        # successful check (HT-R-031, *Proposed, #3574*).
+        self.timing, self.resolved = timing, False
+        # Whether the run is the timer's: the next one is then a firing
+        # within a quarter hour, with nobody watching.
+        self.by_timer = timing is not None and timing.timer
         # A failed ``changing`` record this run goes on from (a resume, or
         # ``--record-running``), and whether it is a resume's, whose record
         # it then keeps writing.
         self.found, self.resuming = None, False
         # The target of a change cut short that this run undid.
         self.undone_to = None
+        # The timer's turn named by the ``changing`` record this run found,
+        # if any: an earlier run's change started in it, which used it.
+        self.spent = None
+        # Whether that record is marked failed at ``change``: what runs is
+        # then not known until a person records it (HT-R-031).
+        self.lost = False
         # ``changing`` is the record's fields once written; ``saved`` is
         # backup's output and ``made`` change's report.
         self.target = self.running = self.state = self.changing = None
@@ -310,12 +353,14 @@ class Update(flow.Run):
             # As a coarse hook's abandonment: the change counts as not
             # begun only where that hook may say so.
             self.outcome_of(stage, ABANDONED)
-        # Any record there holds the site, this run's or one it found (an
-        # interrupt while settling one, or in --record-running).
-        self.held_for_person = self.record_there()
-        if not (self.changed and self.held_for_person):
+        there = self.record_there()
+        if not (self.changed and there):
+            # Any record there holds the site, this run's or one it found
+            # (an interrupt while settling one, or in --record-running), but
+            # for one a timer's run leaves unmarked.
+            self.held_for_person = there and not self.next_settles()
             said = f"Interrupted at {stage}; the records are left as they are."
-            if self.held_for_person and self.recorded and not self.resuming:
+            if there and self.recorded and not self.resuming:
                 # Its record is not marked failed: the next run undoes it
                 # (HT-R-046), so a person need not work it out (#3577).
                 said += (
@@ -323,10 +368,22 @@ class Update(flow.Run):
                     "starts again what it stopped."
                 )
             return Ending(INTERRUPTED, said, stage)
+        self.held_for_person = True
         said = f"Interrupted at {stage}, past the point of no return: the site is "
         said += "held for a person."
         said += self.keep_failed() or " The change's record is marked failed."
         return Ending(INTERRUPTED, said, stage)
+
+    def next_settles(self):
+        """Whether the ``changing`` record there is the next firing's to
+        settle, so no person is needed yet (*Proposed, #3574*): in a timer's
+        run, one that can be read and is not marked failed."""
+        if not self.by_timer:
+            return False
+        try:
+            return not statefiles.read_changing(self.store, self.files)["failed"]
+        except (OSError, ValueError):
+            return False
 
     def attempt(self, given):
         """The stages, in order; return how the run ended, undone as its
@@ -336,6 +393,8 @@ class Update(flow.Run):
                 raise Ending(REFUSED, "Defect of this release: " + "; ".join(found))
             self.take_locks(given)
             self.rotate()
+            if self.timing is not None:
+                self.timing.kept(self)
             self.records(given)
             if self.kind == RECORD:
                 return self.record_running()
@@ -346,6 +405,8 @@ class Update(flow.Run):
             if self.running.tag == self.target.tag:
                 said = f"{shown(self.target.tag)} already runs; nothing to do."
                 raise Ending(NOTHING, said)
+            if self.timing is not None and (why := self.timing.installs(self.target)):
+                raise Ending(DEFERRED, f"{why}.", "policy")
             self.decide()
             self.room()
             self.pull()
@@ -427,6 +488,9 @@ class Update(flow.Run):
         except (Untrusted, OSError) as error:
             why = f"{files.directory} cannot be used: {_why(error)}."
             raise Ending(REFUSED, why) from None
+        # Until it is read (``unfinished``), any record there holds the site,
+        # so a run refused before that (a damaged state.json) says so too.
+        self.held_for_person = self.record_there()
         found = None if given is None else self.handed(given)
         try:
             self.state = self.load(statefiles.read_state, files.state)
@@ -444,20 +508,32 @@ class Update(flow.Run):
         if record is None and self.kind == RESUME:
             said = "No change is unfinished, so there is nothing to resume."
             raise Ending(REFUSED, said)
-        # Only now: a run refused above has fetched nothing.
-        self.stage, self.begun = "records", True
-        self.checked("The updater's own tools", self.releases.begin, self)
         if record is not None and not record["failed"]:
+            # Every run's, whatever the policy says (HT-R-046): the timer's
+            # too, outside its window or with updates off, so what a change
+            # cut short had stopped runs again at the next firing.
+            self.ready()
             record = self.settle(record)
         self.found = record
         if record is None and self.kind == RESUME:
             # Undone, so nothing had begun: the resume is an update to the
             # change's target (HT-R-046's "the run goes on").
             self.kind, self.wanted = None, self.wanted or self.undone_to
+        # The timer's decision (*Proposed, #3574*): after the records that
+        # hold or refuse every run, so Home still learns of those, and
+        # before anything is fetched or asked of the product for an update.
+        if self.timing is not None and (why := self.timing.timed(self)):
+            raise Ending(NOTHING, f"Nothing to do now: {why}.", "policy")
+        # Only now: a run refused above, or with nothing to do now, has
+        # fetched nothing.
+        self.ready()
         if self.kind == RECORD:
             return
         if record is not None:
             return self.resumed_from(record)
+        if self.by_timer and (why := self.timing.asleep(self)):
+            # Its first question of the product would start it (HT-R-036).
+            raise Ending(REFUSED, f"{why}.", "running_release")
         digest = self.hook("running_release")
         self.running = self.checked(
             "The running release", self.releases.identify, digest
@@ -473,15 +549,28 @@ class Update(flow.Run):
             )
         self.out.fields["from"] = self.serving = self.running.tag
 
+    def ready(self):
+        """Have ``releases`` make ready for this run, once: before a change
+        cut short is settled, whose hooks may need it, or else once the
+        run is to go on."""
+        if not self.begun:
+            self.stage, self.begun = "records", True
+            self.checked("The updater's own tools", self.releases.begin, self)
+
     def unfinished(self):
         """The ``changing`` record, if there is one (HT-R-046): a record
         there, readable or not, holds the site; a damaged one is refused,
         and so is one marked failed, but in the two runs a person asks for
-        by name (``kind``). Return it, or None."""
-        if not records.present(self.store, self.files.changing):
+        by name (``kind``). Return it, or None. The timer's turn it names
+        is used (``spent``), however the change it records ended. One not
+        marked failed needs no person yet in a timer's run, which settles it
+        or leaves it to the next firing (*Proposed, #3574*)."""
+        if not self.held_for_person:
             return None
-        self.held_for_person = True
         record = self.load(statefiles.read_changing, self.files.changing, "held")
+        self.spent = record.get("turn")
+        self.lost = record["failed"] and record["stage"] == "change"
+        self.held_for_person = record["failed"] or not self.by_timer
         if record["failed"] and self.kind is None:
             raise self.held_refusal(record)
         return record
@@ -510,34 +599,73 @@ class Update(flow.Run):
         ``barrier_off`` starts what it stopped, and the record goes, logged;
         return None. Any other (``undo`` left out, or failing, or
         ``barrier_off`` failing) is marked failed (``marked``), and return
-        it so."""
+        it so. But a timer's run marks it only when ``undo`` says the change
+        began, or is left out (*Proposed, #3574*): a question with no answer
+        or a start that failed, as just after a reboot, may pass, so the run
+        refuses and the next firing tries again (``put_off``). Nor does it
+        ask anything of a container runtime that does not run
+        (``Timing.asleep``), since that would start it; nor have a notice
+        sent then, which may need that runtime too."""
         if self.state["release"] == record["to_release"]:
             # The change finished and was recorded (HT-R-019); only its
             # record's removal was cut short.
-            self.stage = "record"
-            self.store.remove(self.files.changing)
+            self.forget(self.spent)
             self.held_for_person = False
             said = f"The change to {shown(record['to_release'])} finished and was "
             self.event(f"{said}recorded: its record is removed.", "undo")
             return None
+        if self.by_timer and (why := self.timing.asleep(self)):
+            asleep = Ending(REFUSED, f"{why}.", "undo")
+            raise self.put_off(record, asleep, cause=None)
         # The hooks' context is the record's, for these calls only: however
         # they end (an interrupt too), the run's own is put back.
         given, self.changing = self.target, record
         self.running, self.target = _release(record, "from"), _release(record, "to")
         try:
             if record["stage"] == "change" and self.hook("undo", default=NONE) is NONE:
-                raise Ending(REFUSED, "Nothing says whether it had begun.", "undo")
+                raise Ending(FAILED, "Nothing says whether it had begun.", "undo")
             self.hook("barrier_off")
-        except Ending as begun:
-            return self.marked(begun)  # before ``finally``: the record's context
+        except Ending as why:
+            began = (why.step, why.outcome) == ("undo", FAILED)
+            if self.by_timer and not began:
+                raise self.put_off(record, why) from None
+            return self.marked(why)  # before ``finally``: the record's context
         finally:
             self.changing, self.running, self.target = None, None, given
-        self.stage = "record"
-        self.store.remove(self.files.changing)
+        self.forget(self.spent)
         self.held_for_person, self.undone_to = False, record["to_release"]
         said = f"The change to {shown(record['to_release'])} cut short at "
         self.event(f"{said}{record['stage']} had not begun: undone.", "undo")
         return None
+
+    def forget(self, turn):
+        """Remove the ``changing`` record, once ``state.json`` names the
+        timer's ``turn`` as used (None: no turn to keep), since until the
+        status file is written, at the run's end, only the record does. One
+        that cannot be written keeps the record (*Proposed, #3574*)."""
+        self.stage = "record"
+        if turn is not None and self.state.get("turn_used") != turn:
+            self.state = {**self.state, "turn_used": turn}
+            statefiles.write_state(self.store, self.files, self.state)
+        self.store.remove(self.files.changing)
+
+    def put_off(self, record, why, cause="undo"):
+        """The refusal of a timer's run that could not undo the change cut
+        short now (*Proposed, #3574*): its record is left unmarked. The site
+        is not held for a person: refused, as the status file says, firing
+        after firing, it alerts as any update that cannot be installed. But
+        what sends that alert may be among what the change had stopped, so
+        with its ``cause`` it is also notified, once while it repeats; the
+        release it names is the change's."""
+        self.wanted = record["to_release"]
+        return Ending(
+            REFUSED,
+            f"{self.files.changing} records a change to "
+            f"{shown(record['to_release'])} cut short at {record['stage']}, which "
+            f"this run could not undo: {why.message} {TRIED_AGAIN}",
+            why.step,
+            cause,
+        )
 
     def marked(self, begun):
         """Mark the unfinished record failed now (HT-R-046), saying why, and
@@ -546,6 +674,7 @@ class Update(flow.Run):
         self.held_for_person = True
         failed = self.keep_failed()
         record = {**self.changing, "failed": True}
+        self.lost = record["stage"] == "change"
         why = f" This run marked it so: {begun.message}{failed}"
         if failed or self.kind is None:
             # Nothing of this run's own is left for the report to name.
@@ -637,6 +766,10 @@ class Update(flow.Run):
             target = self.releases.resolve(self.wanted, self.running)
         except Interrupted:
             raise
+        except NotYet as young:
+            # The list was fetched and verified: a check that succeeded.
+            self.resolved, self.wanted = True, young.tag
+            raise Ending(DEFERRED, f"{young}.", "resolve") from None
         except Exception as error:
             why = f"The target cannot be named: {_why(error)}."
             raise Ending(REFUSED, why, "resolve") from None
@@ -646,6 +779,7 @@ class Update(flow.Run):
             why += f"{SHORT:g} s ({elapsed:g} s)"
             self.event(why, "limit", step="resolve", limit=SHORT, elapsed=elapsed)
             raise Ending(REFUSED, f"{why}.", "resolve")
+        self.resolved = True
         self.target, self.wanted = target, target.tag
         self.out.fields["to"] = target.tag
         self.event(f"The target is {shown(target.tag)}.", "check", step="resolve")
@@ -687,9 +821,13 @@ class Update(flow.Run):
     def decide(self):
         """Stage 2's ``preflight``, given the target: any reason refuses.
         It runs under the locks, since its calls are held; an updater that
-        hands over leaves it to the new one (HT-R-048)."""
+        hands over leaves it to the new one (HT-R-048). Its refusal is
+        notified once while it repeats (*Proposed, #3574*): it is the
+        product's condition for a person to put right, which the timer
+        would otherwise meet at every firing in the window unseen."""
         reasons = self.hook("preflight", self.target, default=[])
-        self.answered("preflight", reasons, REFUSED, "It cannot be installed now")
+        said = "It cannot be installed now"
+        self.answered("preflight", reasons, REFUSED, said, cause="preflight")
 
     def room(self):
         """Prune to the steady state, then check the disk, before anything
@@ -749,13 +887,14 @@ class Update(flow.Run):
         self.event(f"{what}: {said}.", "check", step=self.stage)
         return result
 
-    def answered(self, name, reasons, outcome, said):
-        """End the run with ``outcome`` unless a hook's answer is an empty
-        list of reasons; no answer counts as a reason."""
+    def answered(self, name, reasons, outcome, said, cause=None):
+        """End the run with ``outcome`` (and ``cause``, ``Ending``'s)
+        unless a hook's answer is an empty list of reasons; no answer
+        counts as a reason."""
         answered = isinstance(reasons, list | tuple)
         if not answered or reasons:
             why = "; ".join(shown(str(r)) for r in reasons) if answered else "no answer"
-            raise Ending(outcome, f"{said} ({why}).", name)
+            raise Ending(outcome, f"{said} ({why}).", name, cause)
 
     def disk(self, needs):
         """Refuse unless each filesystem has room for what ``disk_needs``
@@ -790,16 +929,28 @@ class Update(flow.Run):
     def gate(self):
         """Stages 4 and 5: ``busy``, the record, ``barrier_on``, ``busy``
         again, ``quiesce`` (the writers recorded stopped once it returns)
-        and ``backup``. A resume makes the same checks of the site as it
-        is now, whatever the failed change's record says of the writers
-        (a recovery tool or a person may have started them again since),
-        but writes no new record, the failed one kept, and takes no
-        backup, the failed change's pre-change copy kept (HT-R-046)."""
+        and ``backup``. Between the first ``busy`` and the record, the
+        timer's last look at its policy (``timer.Timing.last_look``): after
+        ``busy``, which may take minutes, so ``barrier_on`` never starts
+        once the window has closed or a hold was set meanwhile. A resume
+        makes the same checks of the site as it is now, whatever the
+        failed change's record says of the writers (a recovery tool or a
+        person may have started them again since), but writes no new
+        record, the failed one kept, and takes no backup, the failed
+        change's pre-change copy kept (HT-R-046)."""
         self.answered("busy", self.hook("busy"), DEFERRED, "The site is busy")
+        if self.timing is not None:
+            self.stage = "policy"
+            if why := self.timing.last_look(self):
+                raise Ending(DEFERRED, f"Not now: {why}.", "policy")
         if not self.resuming:
             self.stage = "record"
             record = statefiles.changing_record(
-                self.run_id, self.running, self.target, timestamp(self.host.now())
+                self.run_id,
+                self.running,
+                self.target,
+                timestamp(self.host.now()),
+                self.turn(),
             )
             # From here a record may be on disk, even if the write fails.
             self.recorded = True
@@ -846,7 +997,7 @@ class Update(flow.Run):
         cannot be removed is logged, the run done."""
         self.stage, self.serving = "finish", self.target.tag
         state, cleared = statefiles.succeeded(
-            self.state, self.target, self.module.image_field
+            self.state, self.target, self.module.image_field, self.changing.get("turn")
         )
         try:
             statefiles.write_state(self.store, self.files, state)
@@ -1028,7 +1179,10 @@ class Update(flow.Run):
         """The outcome a hook's failure gives: its row's, or failed once
         the change has begun; abandoned when a coarse hook covering a
         stage before the point of no return says so (HT-R-047), and then
-        the change counts as not begun."""
+        the change counts as not begun; and failed when ``undo`` says the
+        change it judges began, not merely that it got no answer."""
+        if (name, given) == ("undo", FAILED):
+            return FAILED
         covers = set(self.module.covers.get(name, ()))
         if given == ABANDONED and covers & BEFORE_CHANGE:
             self.changed = False
@@ -1098,8 +1252,7 @@ class Update(flow.Run):
                 # Held for a person, but no release failed: the change never
                 # began (HT-R-032; *Proposed, #3577*).
                 return self.left(ending, off.message, mark=False)
-        self.stage = "record"
-        self.store.remove(self.files.changing)
+        self.forget(self.used(ending))
         self.recorded = self.barrier = False
         return ending
 
@@ -1143,7 +1296,14 @@ class Update(flow.Run):
     def left(self, ending, why, mark):
         """Leave the site for a person: the record marked failed and kept,
         and with ``mark`` the release marked failed; each best-effort, so a
-        write that fails is said, never raised."""
+        write that fails is said, never raised. A timer's run whose change
+        never began (no ``mark``) ends abandoned instead, the record left
+        unmarked for the next firing to undo (*Proposed, #3574*), with the
+        cause that one has if it cannot either (``put_off``), so the two
+        are notified once."""
+        if self.by_timer and not mark:
+            said = f"{ending.message} Then {why} {TRIED_AGAIN}"
+            return Ending(ABANDONED, said, ending.step, "undo")
         self.held_for_person = self.record_there()
         said = f"{ending.message} Then {why}" + self.keep_failed()
         if mark:
@@ -1234,17 +1394,18 @@ class Update(flow.Run):
         keeps the release before it until a person records the one that
         runs (HT-R-019), but the status file must not name a release that
         may no longer run; ``held_for_person`` and ``last_update`` say
-        why."""
+        why. So it stays, run after run, while the record found is marked
+        failed at ``change`` (``lost``)."""
         scrub, now = self.out.scrub, timestamp(self.host.now())
         state = self.state or {}
         running = self.serving or state.get("release")
-        if (self.changed or self.resuming) and self.serving is None:
+        if (self.changed or self.resuming or self.lost) and self.serving is None:
             # A resume begins with a failed change's site: not known either.
             running = None
         status = {"product": self.module.name, "updater": self.updater}
         status |= {"running": running, "held_for_person": self.held_for_person}
         status |= {"failed": state.get("failed"), "waiting": None}
-        status["last_check"] = {"time": now, "result": ending.outcome}
+        status["last_check"] = self.last_check(ending, last, now)
         unchanged = ending.outcome in (REFUSED, DEFERRED, ABANDONED)
         if unchanged:
             status["waiting"] = {
@@ -1261,9 +1422,76 @@ class Update(flow.Run):
             status["last_update"] = update | {"message": scrub(ending.message)}
         elif "last_update" in last:
             status["last_update"] = last["last_update"]
+        self.timed_status(status, ending, last, now)
         if notified is not None:
             status["notified"] = notified
         return status
+
+    def last_check(self, ending, last, now):
+        """The status file's last check (*Proposed, #3574*): this run's time
+        and outcome; but a timer's run whose policy let it check nothing
+        keeps the last one as it was, its own time too. Else the firing a
+        quarter hour after a refused or abandoned update would read as a
+        check that found nothing wrong, and no such trouble would ever last
+        long enough to alert (#3553). So does a run put off because the site
+        is busy, but only if the last one was a trouble, which it does not
+        show to be over: one busy firing a night must not hide an update
+        that then fails each night. Not so with checking turned off, when
+        no later check would ever end the trouble; nor is a time still to
+        come kept, which the portal refuses."""
+        kept = last.get("last_check")
+        kept = kept if isinstance(kept, dict) else {}
+        then, how = kept.get("time"), (ending.outcome, ending.step)
+        keeps = how == (NOTHING, "policy")
+        if self.timing is not None and how in BUSY:
+            keeps = kept.get("result") in TROUBLES
+        if keeps and not self.timing.off() and isinstance(then, str) and then <= now:
+            return kept
+        return {"time": now, "result": ending.outcome}
+
+    def turn(self):
+        """The identity of the timer's turn this run is in, or None (no
+        ``Timing``, ``--now``, or a run that decided nothing)."""
+        return None if self.timing is None else self.timing.turn()
+
+    def used(self, ending):
+        """The timer's turn that this run's own change used, or None: a
+        change started once its ``changing`` record was written, unless the
+        run was merely deferred."""
+        started = self.changing is not None and ending.outcome != DEFERRED
+        return self.turn() if started else None
+
+    def timed_status(self, status, ending, last, now):
+        """The status file's fields for the timer (*Proposed, #3574*),
+        each carried over from ``last`` when this run makes none.
+
+        ``last_successful_check`` is the time and the timer's turn of a
+        run whose resolution succeeded, always written: null until one
+        has (``last_check`` may be one that failed, so the alert for no
+        successful check reads this, #3553). ``first_written`` is when
+        the first status file of this ``format`` that the run carries
+        from was written, from which that alert counts while the check
+        is null, so a server that never checks is noticed too.
+        ``turn_used`` is the turn of a timer's run that wrote the
+        ``changing`` record and was not merely deferred, which allows no
+        second change in it (``policy.decide``'s ``used``): this run's
+        (``used``), or that of the record this run found (``spent``), whose
+        own run may have been killed before it wrote this file. ``policy``
+        says which policy the run used and what is wrong with the file
+        when it is not that (P-9's "What is said"), for a run that read
+        it."""
+        status["first_written"] = last.get("first_written", now)
+        if self.resolved:
+            status["last_successful_check"] = {"time": now, "turn": self.turn()}
+        else:
+            status["last_successful_check"] = last.get("last_successful_check")
+        used = self.used(ending) or self.spent or last.get("turn_used")
+        if used is not None:
+            status["turn_used"] = used
+        loaded = None if self.timing is None else self.timing.loaded
+        if loaded is not None:
+            said = None if loaded.said is None else self.out.scrub(loaded.said)
+            status["policy"] = {"source": loaded.source, "said": said}
 
     def send(self, ending):
         """Call ``notify`` with the run's ``hooks.Notice``; its failure is
