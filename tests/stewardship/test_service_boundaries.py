@@ -55,16 +55,17 @@ def test_each_role_has_an_explicit_mount_allowlist(role):
 
 
 @pytest.mark.parametrize("role", list(ALLOWED_SECRETS))
-def test_only_web_may_see_the_updaters_status_and_only_read_it(role):
-    """Web's one mount outside the runtime root (#3553) is exact: no other
+def test_only_web_and_worker_may_see_the_updaters_status_and_only_read_it(role):
+    """Their one mount outside the runtime root (#3553) is exact: no other
     service, no profile without the site's proxy, whose Compose file has no
     such mount, no writable mount, and neither the updater's state beside it
     nor the file alone, which would keep an old file once it is replaced."""
     development, mounts = configured(role)
     status = update_status.DIRECTORY
+    readers = {ServiceRole.WEB, ServiceRole.WORKER}
     for profile in DeploymentProfile:
         config = replace(development, profile=profile)
-        if role is ServiceRole.WEB and profile.behind_proxy:
+        if role in readers and profile.behind_proxy:
             assert validate_mounts(config, [*mounts, Mount(status, True)]) is role
         else:
             with pytest.raises(ConfigError):

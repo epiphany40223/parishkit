@@ -77,7 +77,8 @@ campaign. **Open the getting-started guide** opens the help centre.
 > **Ask IT:** For a system problem, a failed task, or a security event nobody
 > planned, ask your IT person. They can look at
 > [System health](page:system_health) and [Background work](page:background).
-> An update that did not finish is settled on the server itself.
+> An update that did not finish is settled on the server itself. You may also
+> get [an alert](help:system-health#update-alerts) about updates.
 
 ## Check the campaign {#campaign roles=administrator}
 

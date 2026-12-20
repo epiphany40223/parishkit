@@ -18,6 +18,7 @@ from parishkit.stewardship.audit.models import OperationalLog
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.observability import Event
 
+from .earlier_guards import definition_before
 from .task_logins import task_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -67,8 +68,7 @@ def test_a_database_without_0221_refuses_the_entry_and_nothing_raises():
     A scheduled backup while a users swap is pending, or a pre-upgrade
     backup before ``migrate``, meets this database; the dump's refusal
     must still follow. The timeout log writes on its own connection, so
-    the older body is committed here and the newest one (0251's, #3307)
-    put back afterwards.
+    the older body is committed here and the newest one put back afterwards.
     """
     with connection.cursor() as cursor:
         cursor.execute(body("0220_generic_command_page.sql"))
@@ -77,7 +77,7 @@ def test_a_database_without_0221_refuses_the_entry_and_nothing_raises():
             backup.record_dump_timeout(backup.DUMP_SECONDS, backup.DUMP_SECONDS)
     finally:
         with connection.cursor() as cursor:
-            cursor.execute(body("0251_ignored_member_requests.sql"))
+            cursor.execute(definition_before("9999", "stewardship_safe_context_v1"))
     assert not OperationalLog.objects.exists()
 
 

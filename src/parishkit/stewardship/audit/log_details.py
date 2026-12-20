@@ -85,6 +85,9 @@ FAILURE_TEXT = {
     "submit_health_check": gettext_lazy(
         "The check on Families whose submit failed could not run."
     ),
+    "update_health_check": gettext_lazy(
+        "The check on the server's updates could not run."
+    ),
     "web_unresponsive": gettext_lazy(
         "The web server did not answer its health check; ask the server "
         "operator to restart web from the deployment's Compose directory "

@@ -1,0 +1,135 @@
+"""Alert Administrators when the server's updates go wrong (#3553).
+
+Two incidents, read once a minute from the file the updater leaves
+(``update_status``), by the general worker in the operational collector, which
+runs each as a check of its own, so that an error in one undoes nothing of the
+other:
+
+- ``update_failed``: the server could not update this site. An update that
+  failed, or that waits for a person, alerts at once. A check that was refused
+  or undone alerts only when a later one, ``NEXT_DAY`` on, could not install
+  either, so that one the next check makes good writes to nobody at night.
+- ``update_checks_stopped``: no successful check for ``update_status.STALE``
+  (counted from ``Updates.since``), or a report that cannot be used for a day.
+  It is the only sign of a dead timer, since an updater that never runs
+  reports nothing.
+
+Where a trouble must last, its episode starts as a WARNING, which notifies
+nobody and remembers when it was first seen. An alert somebody can act on is
+repeated once a day while it lasts; a failed release, which only a newer one
+settles, is told once, unless later checks are refused too. A server without
+the updater has no file, and gets neither.
+"""
+
+from datetime import timedelta
+
+from parishkit.stewardship import update_status
+from parishkit.stewardship.campaigns.work_locks import require_work_order
+
+from .operational_content import IncidentKind, IncidentLevel
+from .operational_models import OperationalIncident
+from .operational_policy import IncidentPolicy
+from .operational_storage import record_observation, record_recovery
+from .ownership import database_now
+
+KINDS = (IncidentKind.UPDATE_FAILED, IncidentKind.UPDATE_CHECKS_STOPPED)
+# How long a trouble that may pass by itself must last before it alerts.
+PATIENCE = timedelta(days=1)
+# A later check this long after counts as the next day's: the updater's window
+# of three hours (P-6 of the host-tooling spec) and a clock change can bring a
+# daily check that much sooner than a day after the last.
+NEXT_DAY = timedelta(hours=20)
+# An observed WARNING escalates by itself after PATIENCE, and an open alert
+# repeats once a day. Not the parish's own policy: its minutes are for faults
+# that somebody must act on now.
+POLICY = IncidentPolicy(
+    suppression_seconds=int(PATIENCE.total_seconds()),
+    escalation_seconds=int(PATIENCE.total_seconds()),
+)
+# A silent WARNING nobody observed for this long means the site itself was
+# down: the day starts again, so that coming back alerts nobody at once.
+AWAY = timedelta(hours=6)
+
+
+def needs_update_observation():
+    """Whether an episode of either kind is open and may need resolving."""
+    return OperationalIncident.objects.filter(
+        kind__in=KINDS, resolved_at__isnull=True
+    ).exists()
+
+
+def observe_update_failure():
+    """Open, keep or end ``update_failed``."""
+    _observe(IncidentKind.UPDATE_FAILED, _observe_failure)
+
+
+def observe_update_checks():
+    """Open, keep or end ``update_checks_stopped``."""
+    _observe(IncidentKind.UPDATE_CHECKS_STOPPED, _observe_checks)
+
+
+def _observe(kind, decide):
+    """Let ``decide`` act on one reading of the file, under the work order.
+
+    The incident stays as it is in two cases. A file of a newer updater's form
+    says nothing this release understands. And after a clock that ran ahead was
+    put right, the database refuses any change to an episode last seen at a
+    time still to come; trying would only log an error every minute.
+    """
+    require_work_order()
+    now = database_now()
+    found, row = update_status.read(now), _open(kind)
+    if found.state != "newer" and not (row and now < row.last_seen):
+        decide(kind, found, now, row)
+
+
+def _observe_failure(kind, found, now, row):
+    """``update_failed``. A report that cannot be used is no evidence that a
+    failure is over, and an update only put off ("deferred") is no failure."""
+    told = row is not None and row.level == IncidentLevel.CRITICAL
+    troubles = {trouble.kind: trouble for trouble in found.troubles}
+    if "held" in troubles:
+        record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
+    elif failure := troubles.get("failed"):
+        # Told once for each failure (HT-R-032): its mark can stay for weeks,
+        # until a newer release, and nobody can do anything about it. A later
+        # day's refusal is told beside it, since somebody can act on that.
+        if (
+            not told
+            or failure.at > row.last_notice_at
+            or "stopped" in troubles
+            and found.checked - row.last_notice_at >= NEXT_DAY
+        ):
+            record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
+    elif "stopped" in troubles:
+        if row is None:
+            record_observation(kind, IncidentLevel.WARNING, policy=POLICY)
+        # Not observed until then: that alone would escalate it after a day,
+        # whether or not the server had looked again.
+        elif told or found.checked - row.first_seen >= NEXT_DAY:
+            record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
+    elif found.state != "unreadable":
+        record_recovery(kind)
+
+
+def _observe_checks(kind, found, now, row):
+    """``update_checks_stopped``. The WARNING opens PATIENCE before STALE, so
+    the alert comes at STALE, or a day after the site itself came back. It
+    counts from ``since``, as Home's "stale" line does, not from the last
+    check, which a timer's updater writes every run, whether or not it could
+    check."""
+    late = found.state == "unreadable" or (
+        found.state == "known" and now - found.since >= update_status.STALE - PATIENCE
+    )
+    away = row and row.level == IncidentLevel.WARNING and now - row.last_seen > AWAY
+    if away or not late:
+        record_recovery(kind)
+    if late:
+        record_observation(kind, IncidentLevel.WARNING, policy=POLICY)
+
+
+def _open(kind):
+    """The open episode of ``kind``, or None."""
+    return OperationalIncident.objects.filter(
+        kind=kind, resolved_at__isnull=True
+    ).first()

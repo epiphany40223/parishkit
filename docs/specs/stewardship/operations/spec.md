@@ -153,9 +153,9 @@ decrypt. See
 [replacing an integration key](../../../guides/stewardship-credential-installers.md#replacing-an-integration-key-from-the-web).
 Neither installer class receives
 the whole credentials directory, broad host paths, Docker socket, campaign
-answers, or unrelated secrets. Behind the site's proxy, `web` alone also
-mounts the updater's status directory, read-only, the one mount outside the
-runtime root and the one Docker may make the source of
+answers, or unrelated secrets. Behind the site's proxy, `web` and `worker`
+alone also mount the updater's status directory, read-only, the one mount
+outside the runtime root and the one Docker may make the source of
 ([the status directory](../../host-tooling/spec.md#stewardship)). Compose and
 runtime tests inspect these mounts and service identities.
 
