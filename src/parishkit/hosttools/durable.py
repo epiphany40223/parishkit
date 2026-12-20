@@ -157,6 +157,13 @@ OTHERS_WRITE = 0o022
 # reads the flag as O_DIRECTORY): only these fall back to a named file.
 NO_TMPFILE = frozenset({errno.EOPNOTSUPP, errno.EISDIR})
 
+# The words for a file that could not be opened (``unopened_file``).
+UNOPENED = {
+    errno.ELOOP: "is a link, which is never followed",
+    NOT_REGULAR: "is not a regular file",
+    errno.ENOENT: "does not exist",
+}
+
 
 class Filesystem:
     """The filesystem primitives durable works over.
@@ -1082,6 +1089,46 @@ class Durable:
                 path, directory, f"is writable by others than root (mode {mode:04o})"
             )
 
+    def open_trusted_file(self, path):
+        """Open for reading the file ``path``, once it is proved one only
+        root can change, and return its descriptor; ``Untrusted`` names
+        what is wrong, the directory on the way or the file itself.
+
+        Its directory is walked to from ``/`` (``walk_trusted``), and the
+        file opened in it with no link followed. It must be root's, with
+        one name (another could be in a directory someone else can
+        change), writable by neither its group nor others: what each
+        tool's own zipapp must be, since Python reads it again by its
+        path while the tool runs.
+        """
+        try:
+            directory = self.open_trusted(path.parent)
+        except Untrusted as refusal:
+            # Said of the file, naming the directory on the way that fails.
+            raise Untrusted(path, refusal.component, refusal.why) from None
+        try:
+            fd = self.open_read_at(directory, path.name)
+        except OSError as error:
+            raise Untrusted(path, path, unopened_file(error)) from None
+        finally:
+            self._close_quietly(directory)
+        try:
+            found = self.fstat(fd)
+            why = None
+            if found.st_uid != ROOT:
+                why = f"belongs to user {found.st_uid}, not root"
+            elif found.st_nlink != 1:
+                why = "has another name too"
+            elif found.st_mode & OTHERS_WRITE:
+                mode = found.st_mode & 0o7777
+                why = f"is writable by others than root (mode {mode:04o})"
+            if why is not None:
+                raise Untrusted(path, path, why)
+        except BaseException:
+            self._close_quietly(fd)
+            raise
+        return fd
+
     def fstat(self, fd):
         """What an open descriptor is (``os.stat_result``)."""
         return self.fs.fs_fstat(fd)
@@ -1459,6 +1506,12 @@ def _unopened(error):
     if error.errno == errno.ENOENT:
         return "does not exist"
     return f"could not be opened ({reason(error)})"
+
+
+def unopened_file(error):
+    """Why a file could not be opened for reading with no link followed,
+    in words: ``UNOPENED``'s, or the system's error."""
+    return UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
 
 
 def leftover_of(name):

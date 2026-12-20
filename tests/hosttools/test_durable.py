@@ -10,6 +10,7 @@ import array
 import errno
 import io
 import os
+import re
 import stat
 from pathlib import PurePosixPath
 
@@ -2134,3 +2135,82 @@ def test_a_refusals_names_are_kept_raw_and_said_bounded():
     text = str(refused.value)
     assert text == f"{output.shown(f'work/{odd}')} is on another filesystem"
     assert "\x1b" not in text and "y" * 300 not in text
+
+
+# A file only root can change (``open_trusted_file``): what a tool's own
+# zipapp must be.
+
+ZIPAPP = PurePosixPath("/usr/local/sbin/tool")
+
+
+def sbin(mode=0o755, **meta):
+    """A fake with a tool at ``ZIPAPP`` as the system keeps one."""
+    fs, disk = machine(existing=False)
+    for directory in ("/usr", "/usr/local"):
+        fs.plant_dir(directory)
+    fs.plant_dir(ZIPAPP.parent)
+    fs.plant(ZIPAPP, b"PK zipapp", mode=mode, **meta)
+    return fs, disk
+
+
+def test_a_trusted_file_is_opened_with_nothing_else_left_open():
+    fs, disk = sbin()
+    fd = disk.open_trusted_file(ZIPAPP)
+    assert disk.read_open(fd, 100) == b"PK zipapp"
+    disk.close(fd)
+    assert not fs._handles
+
+
+def linked_file(fs):
+    """A link at the tool's name."""
+    fs.plant("/usr/other", b"PK zipapp", mode=0o755)
+    fs.fs_unlink(ZIPAPP)
+    fs.plant_link(ZIPAPP, "/usr/other")
+
+
+def shared_directory(fs):
+    """A directory others may write, on the way to the tool."""
+    fs.plant_dir("/usr/local").mode = 0o775
+
+
+@pytest.mark.parametrize(
+    ("change", "component", "why"),
+    [
+        (linked_file, ZIPAPP, "is a link, which is never followed"),
+        (lambda fs: fs.fs_unlink(ZIPAPP), ZIPAPP, "does not exist"),
+        (
+            lambda fs: fs.fs_link(ZIPAPP, PurePosixPath("/usr/x")),
+            ZIPAPP,
+            "has another name too",
+        ),
+        (
+            shared_directory,
+            PurePosixPath("/usr/local"),
+            "is writable by others than root (mode 0775)",
+        ),
+    ],
+    ids=["link", "missing", "second-name", "directory"],
+)
+def test_a_file_others_could_change_is_refused(change, component, why):
+    fs, disk = sbin()
+    change(fs)
+    with pytest.raises(durable.Untrusted) as refused:
+        disk.open_trusted_file(ZIPAPP)
+    assert (refused.value.path, refused.value.component) == (ZIPAPP, component)
+    assert refused.value.why == why
+    assert not fs._handles
+
+
+@pytest.mark.parametrize(
+    ("meta", "why"),
+    [
+        ({"uid": 1000}, "belongs to user 1000, not root"),
+        ({"mode": 0o775}, "is writable by others than root (mode 0775)"),
+        ({"mode": 0o757}, "is writable by others than root (mode 0757)"),
+    ],
+)
+def test_a_file_of_another_owner_or_mode_is_refused(meta, why):
+    fs, disk = sbin(**meta)
+    with pytest.raises(durable.Untrusted, match=re.escape(why)):
+        disk.open_trusted_file(ZIPAPP)
+    assert not fs._handles

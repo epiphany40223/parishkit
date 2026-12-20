@@ -298,6 +298,7 @@ DURABLE_CALLS = {
     "open_read": "fd = disk.open_read(p)\n",
     "open_trusted": "fd = disk.open_trusted(p)\n",
     "walk_trusted": "fd, walked = disk.walk_trusted(p)\n",
+    "open_trusted_file": "fd = disk.open_trusted_file(p)\n",
     "fstat": "found = disk.fstat(fd)\n",
     "stat_at": "found = disk.stat_at(fd, 'x')\n",
     "room": "device, free = disk.room(fd)\n",
