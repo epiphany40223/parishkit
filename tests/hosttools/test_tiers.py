@@ -8,6 +8,8 @@ lists and its wiring.
 """
 
 import ast
+import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -51,6 +53,28 @@ def test_a_gate_without_gated_directories_leaves_out_only_the_unlisted(
     assert "Shared host tests left out here: " in capsys.readouterr().out
     # On Linux, everything is collected: no directory here is gated.
     assert tiers.Gate(tmp_path, set(), "linux", {}).left_out(tmp_path / "x.py") is None
+
+
+def test_a_nested_run_leaves_the_loaded_modules_as_they_were(
+    tmp_path, monkeypatch, capsys
+):
+    # pytest drops a loaded "conftest" before it imports a tree's own, so
+    # a nested run would lose this repository's for every later test.
+    ours = types.ModuleType("conftest")
+    monkeypatch.setitem(sys.modules, "conftest", ours)
+    files = {
+        "conftest.py": "SEEN = True\n",
+        "test_it.py": "def test_it():\n    pass\n",
+    }
+    status, reports = nested.run(tmp_path, monkeypatch, files)
+    assert status == pytest.ExitCode.OK
+    assert set(reports.tests) == {"test_it"}
+    assert sys.modules["conftest"] is ours
+    assert not [
+        name
+        for name, module in list(sys.modules.items())
+        if str(getattr(module, "__file__", "")).startswith(str(tmp_path))
+    ]
 
 
 def test_this_directory_is_gated(request):
