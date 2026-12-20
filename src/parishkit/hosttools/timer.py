@@ -167,10 +167,16 @@ class Timing:
         self.given = {
             "install_id": _text(run.state.get("install_id")),
             "checked": _text(checked),
-            # Both records of the turn used: ``state.json``'s is written
+            # Every record of the turn used: ``state.json``'s is written
             # by the change itself, so a status file not written after it
-            # leaves the turn used all the same.
-            "used": (_text(last.get("turn_used")), _text(run.state.get("turn_used"))),
+            # leaves the turn used all the same; and the ``changing``
+            # record's, of a change cut short that this run just undid,
+            # whose own run may have written neither (#3577).
+            "used": (
+                _text(last.get("turn_used")),
+                _text(run.state.get("turn_used")),
+                run.spent,
+            ),
         }
         now = run.host.now()
         if not self.timer:

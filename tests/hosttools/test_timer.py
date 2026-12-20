@@ -19,7 +19,7 @@ from parishkit.hosttools.releases import Listed
 from parishkit.hosttools.timer import CALLS, NotYet, Timing
 
 from .fakefs import Clock
-from .fakeproduct import FILES, RUNNING, TARGET, FakeReleases, Machine
+from .fakeproduct import FILES, NEWER, RUNNING, TARGET, FakeReleases, Machine
 from .neutral import EXAMPLE
 from .test_platforms import Answers, answer
 from .test_policy import PLACE, content
@@ -605,6 +605,152 @@ def test_a_held_site_is_still_refused_before_the_timer_decides():
     world.host.plant(FILES.changing, json.dumps(record).encode())
     assert timed(world, f"{DAY}T12:00-05:00") == 1
     assert status(world)["held_for_person"] is True
+
+
+# A change cut short that the timer's run finds (HT-R-046, #3577).
+
+
+def cut_short(world, stage="backup", turn=None, **fields):
+    """Leave ``world`` with the record of a change to the target that was
+    killed at ``stage``, its status file never written: a timer run's in
+    ``turn``, or a hand-run's for None."""
+    record = statefiles.changing_record("killed", RUNNING, TARGET, "t", turn)
+    record |= {"stage": stage, "writers_stopped": True, **fields}
+    statefiles.write_changing(world.host.durable(), FILES, record)
+
+
+def undone(world):
+    """Whether the runs so far undid a change cut short at the backup."""
+    words = f"The change to {TARGET.tag} cut short at backup had not begun: undone."
+    return words in said(world, "undo")
+
+
+@pytest.mark.parametrize("turn", [None, "2027-01-14"])
+def test_in_its_turn_the_timer_undoes_a_change_cut_short_and_installs(turn):
+    # One of a person's, or of an earlier night's: this night's turn is
+    # unused, so the run goes on.
+    world = machine()
+    cut_short(world, turn=turn)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert undone(world) and ended(world)["outcome"] == "done"
+    names = world.product.names()
+    assert names[:2] == ["barrier_off", "running_release"]
+    assert "change" in names
+    assert status(world)["turn_used"] == DAY
+    assert world.host.read(FILES.changing) is None
+
+
+def test_a_change_cut_short_in_this_turn_is_undone_and_tried_the_next_night():
+    # A change given up uses its night's turn. Killed, its run wrote the
+    # turn in its record alone, so the run that undoes it must keep it.
+    world = machine()
+    cut_short(world, turn=DAY)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert undone(world) and world.product.names() == ["barrier_off"]
+    used = "an update already ran in this turn"
+    assert used in ended(world)["message"]
+    assert status(world)["turn_used"] == DAY
+    # The record is gone, and the status file says it from now on.
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert used in ended(world)["message"] and resolved(world) == 0
+    timed(world, "2027-01-16T02:30-05:00")
+    assert ended(world)["outcome"] == "done"
+
+
+def test_a_hand_run_that_undoes_the_timers_change_leaves_its_turn_used():
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.product.returns["busy"] = ["a send"]
+    assert timed(world, f"{DAY}T02:30-05:00", timer=False) == 75
+    assert undone(world) and status(world)["turn_used"] == DAY
+    assert status(world)["waiting"]["release"] == TARGET.tag
+
+
+@pytest.mark.parametrize("when", ["02:30", "12:00"])
+@pytest.mark.parametrize("failing", ["undo", "barrier_off"])
+def test_a_change_the_timer_cannot_undo_is_marked_failed_whatever_the_time(
+    when, failing
+):
+    # The records that hold or refuse every run come before the policy.
+    world = machine()
+    cut_short(world, "change", DAY, migrations="partial")
+    world.product.raises[failing] = hooks.HookFailed("it began")
+    assert timed(world, f"{DAY}T{when}-05:00") == 1
+    end = ended(world)
+    assert end["outcome"] == "refused"
+    assert "This run marked it so" in end["message"]
+    assert end["message"].endswith(engine.HELD_NEXT)
+    assert json.loads(world.host.read(FILES.changing))["failed"] is True
+    found = status(world)
+    assert found["held_for_person"] is True and found["turn_used"] == DAY
+    # Each later firing refuses, asks the product nothing but its notice,
+    # and repeats no notice.
+    world.product.calls.clear()
+    assert timed(world, "2027-01-16T02:30-05:00") == 1
+    assert world.product.names() == [] and resolved(world) == 0
+
+
+def test_a_record_left_by_a_finished_change_goes_outside_the_window_too():
+    world = machine()
+    store = world.host.durable()
+    state = statefiles.read_state(store, FILES)
+    statefiles.write_state(store, FILES, {**state, "release": TARGET.tag})
+    cut_short(world, "change", DAY)
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert "finished and was recorded" in said(world, "undo")[0]
+    assert world.product.names() == []
+    found = status(world)
+    assert (found["held_for_person"], found["turn_used"]) == (False, DAY)
+
+
+def by_name(world, when, kind, timing=None, tag=None):
+    """One of the runs a person asks for by name (``kind``) at ``when``,
+    as the entry point starts it; return its exit status."""
+    world.host.wall = Clock(moment(when))
+    _, status = world.update(engine.Wanted(tag), now=True, kind=kind, timing=timing)
+    return status
+
+
+def test_a_resume_skips_the_policy_says_so_and_keeps_the_changes_turn():
+    # A resume is a person's run (P-21): it goes on at noon, with the hold
+    # on, and its last look stops nothing. The turn stays the one its
+    # change started in, so the timer installs nothing more that night.
+    world = machine(content(campaign_hold=True))
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    timing = Timing(PLACE, False, "--resume")
+    world.releases = FakeReleases()
+    assert by_name(world, f"{DAY}T12:00-05:00", engine.RESUME, timing) == 0
+    assert ended(world)["outcome"] == "done"
+    skips = [each for each in said(world) if " skips the update policy" in each]
+    assert skips and all(each.startswith("--resume skips") for each in skips)
+    assert any("the campaign hold is on" in each for each in skips)
+    assert world.host.read(FILES.policy) is not None
+    state = statefiles.read_state(world.host.durable(), FILES)
+    assert (state["release"], state["turn_used"]) == (TARGET.tag, DAY)
+    found = status(world)
+    assert found["turn_used"] == DAY and found["held_for_person"] is False
+    assert found["last_successful_check"]["turn"] is None
+
+
+def test_a_running_release_recorded_keeps_the_turn_of_the_change_it_settles():
+    # A person went back from the release a timer's run was killed in: a
+    # newer one is not installed in that same turn.
+    world = machine()
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    assert by_name(world, f"{DAY}T02:30-05:00", engine.RECORD) == 0
+    assert status(world)["turn_used"] == DAY
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert "an update already ran in this turn" in ended(world)["message"]
+
+
+def test_a_resume_in_a_later_turn_leaves_that_one_unused():
+    world = machine()
+    cut_short(world, "change", "2027-01-14", failed=True, migrations="partial")
+    world.releases = FakeReleases()
+    timing = Timing(PLACE, False, "--resume")
+    when = f"{DAY}T02:30-05:00"
+    assert by_name(world, when, engine.RESUME, timing, NEWER.tag) == 0
+    assert status(world)["turn_used"] == "2027-01-14"
 
 
 # Both changes of the clock in New York, 2027: on 14 March 02:00 EST

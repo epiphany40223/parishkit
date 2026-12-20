@@ -54,8 +54,8 @@ A run cut short (HT-R-046, *Proposed, #3577*): the next run settles a
 change had not begun (at the barrier or the backup, or at ``change`` when
 the product's ``undo`` says so) is undone as an abandonment and the run
 goes on; any other is marked failed. The timer's run does so at any
-firing, before its policy decides whether the run goes on. A failed
-record holds the site:
+firing, before its policy decides whether the run goes on; the turn the
+change started in stays used. A failed record holds the site:
 every run refuses, but two a person asks for by name (``kind``):
 
 - ``--resume`` (``RESUME``) goes on with it to its target, or ``--to`` a
@@ -242,6 +242,9 @@ class Update(flow.Run):
         self.found, self.resuming = None, False
         # The target of a change cut short that this run undid.
         self.undone_to = None
+        # The timer's turn named by the ``changing`` record this run found,
+        # if any: an earlier run's change started in it, which used it.
+        self.spent = None
         # ``changing`` is the record's fields once written; ``saved`` is
         # backup's output and ``made`` change's report.
         self.target = self.running = self.state = self.changing = None
@@ -514,11 +517,13 @@ class Update(flow.Run):
         """The ``changing`` record, if there is one (HT-R-046): a record
         there, readable or not, holds the site; a damaged one is refused,
         and so is one marked failed, but in the two runs a person asks for
-        by name (``kind``). Return it, or None."""
+        by name (``kind``). Return it, or None. The timer's turn it names
+        is used (``spent``), however the change it records ended."""
         if not records.present(self.store, self.files.changing):
             return None
         self.held_for_person = True
         record = self.load(statefiles.read_changing, self.files.changing, "held")
+        self.spent = record.get("turn")
         if record["failed"] and self.kind is None:
             raise self.held_refusal(record)
         return record
@@ -1343,7 +1348,9 @@ class Update(flow.Run):
         is null, so a server that never checks is noticed too.
         ``turn_used`` is the turn of a timer's run that wrote the
         ``changing`` record and was not merely deferred, which allows no
-        second change in it (``policy.decide``'s ``used``). ``policy``
+        second change in it (``policy.decide``'s ``used``): this run's, or
+        that of the record this run found (``spent``), whose own run may
+        have been killed before it wrote this file. ``policy``
         says which policy the run used and what is wrong with the file
         when it is not that (P-9's "What is said"), for a run that read
         it."""
@@ -1356,6 +1363,8 @@ class Update(flow.Run):
         started = self.changing is not None and ending.outcome != DEFERRED
         if turn is not None and started:
             status["turn_used"] = turn
+        elif self.spent is not None:
+            status["turn_used"] = self.spent
         elif "turn_used" in last:
             status["turn_used"] = last["turn_used"]
         loaded = None if self.timing is None else self.timing.loaded

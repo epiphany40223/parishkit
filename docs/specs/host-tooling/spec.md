@@ -1024,7 +1024,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       held, or with a clock not synchronized: it settles the record
       first, and only then does its policy decide whether it goes on.
       Undoing installs nothing, and what the cut-short run had stopped
-      must not wait for the next window.
+      must not wait for the next window. A record that was the timer's
+      names its `turn`, which stays used
+      ([Timer and policy](#timer-and-policy), A turn), so the change is
+      tried again in the next window, not at once.
   - **Going forward.** `update --now --resume` continues the recorded
     change to its target; `--resume --to X.Y.Z` continues it to a newer
     release (the fix) whose `min_from_version` the record's running
@@ -1915,9 +1918,11 @@ the engine collects them, and each product only declares its own.
   turn's name as `turn_used` ([HT-R-031](#logging-and-status)), and
   `state.json` keeps it too once the change succeeds
   ([HT-R-019](#host-state-and-locks)); the turn is used if either
-  names it. So an abandoned change (a backup that failed, or one of the
-  host half's refusals behind the barrier) uses its turn as a failed
-  one does. *(Proposed, #3574; it narrows the Decided "until it has
+  names it. So is the turn named by the `changing` record of a change
+  that was cut short, whose run may have written neither: the run that
+  finds the record writes its turn to the status file. So an abandoned
+  change (a backup that failed, or one of the host half's refusals
+  behind the barrier) uses its turn as a failed one does. *(Proposed, #3574; it narrows the Decided "until it has
   installed one release" above, pending the Administrator's answer on
   the pull request)* That follows [P-11](#stewardship)'s first phase,
   where such an abandonment "is retried in the next window, not every
@@ -2636,8 +2641,9 @@ notices.
   - **The turn used.** *(Proposed, #3574)* `turn_used` is the name of
     the turn in which a timer run last started a change
     ([Timer and policy](#timer-and-policy), A turn), so the next firing
-    in that turn installs nothing. It is written only by such a run and
-    carried over otherwise; `state.json` keeps it too once that change
+    in that turn installs nothing. It is written only by such a run, or
+    by one that finds the `changing` record such a run left (HT-R-046),
+    and carried over otherwise; `state.json` keeps it too once that change
     succeeds.
   - **The policy used.** *(Proposed, #3574)* `policy` says, for a run
     that read the update policy, which it used (`source`: `file`,
