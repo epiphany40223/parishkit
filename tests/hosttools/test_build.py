@@ -17,11 +17,14 @@ from parishkit.hosttools import build, runtime
 # The source tree: build is in src/parishkit/hosttools.
 SOURCE = Path(build.__file__).resolve().parents[2]
 SHARED = "parishkit.hosttools"
+# A product's platform words (``platforms.runtime_words``), no real one's.
+PLATFORM = ("Examplix 9", "On Examplix, install them with: exm add python3")
 TOOL = build.Tool(
     "example",
     modules=(f"{SHARED}.layout", f"{SHARED}.output"),
     entry=f"{SHARED}.output",
     needs=("ssl",),
+    platform=PLATFORM,
 )
 EPOCH = 1_796_385_600  # 2026-12-04T12:00:00Z
 
@@ -67,6 +70,7 @@ BOTH = build.Tool(
     "both",
     ("parishkit.example.host.tool", f"{SHARED}.output"),
     "parishkit.example.host.tool",
+    platform=PLATFORM,
 )
 
 
@@ -124,6 +128,7 @@ def test_main_compiles_and_calls_run_as_it_takes_arguments():
         ("parishkit.hosttools.layout", "parishkit.hosttools.output"),
         "parishkit.hosttools.output",
         "1.2.3",
+        PLATFORM,
     ]
 
 
@@ -148,7 +153,8 @@ def test_main_is_runtime_then_the_stamped_call():
         'if __name__ == "__main__":\n'
         "    run('example', ('ssl',), ('parishkit.hosttools.layout', "
         "'parishkit.hosttools.output'),\n"
-        "        'parishkit.hosttools.output', '1.2.3')\n"
+        "        'parishkit.hosttools.output', '1.2.3',\n"
+        "        ('Examplix 9', 'On Examplix, install them with: exm add python3'))\n"
     )
 
 
@@ -184,8 +190,17 @@ PRODUCT_HOST = "parishkit.example.host"
 def made(*names, entry="output", needs=()):
     """A tool of the shared package's modules, named short."""
     return build.Tool(
-        "t", tuple(f"{SHARED}.{name}" for name in names), f"{SHARED}.{entry}", needs
+        "t",
+        tuple(f"{SHARED}.{name}" for name in names),
+        f"{SHARED}.{entry}",
+        needs,
+        platform=PLATFORM,
     )
+
+
+def platformed(*modules, entry=None, **settings):
+    """A tool of these full module names, with the test's platform."""
+    return build.Tool("t", modules, entry or modules[-1], platform=PLATFORM, **settings)
 
 
 @pytest.mark.parametrize(
@@ -204,12 +219,31 @@ def made(*names, entry="output", needs=()):
         (made("build", "output"), "1.2.3", "may not carry"),
         (made("runtime", "output"), "1.2.3", "may not carry"),
         # A product's tools module, which runs build, never travels either.
-        (build.Tool("t", (f"{PRODUCT_HOST}.tools", OUTPUT), OUTPUT), "1.2.3", "carry"),
+        (platformed(f"{PRODUCT_HOST}.tools", OUTPUT), "1.2.3", "carry"),
         (made("testmode", "output"), "1.2.3", "published"),
         (made("e2e", "output"), "1.2.3", "published"),
-        (build.Tool("t", ("../x", OUTPUT), OUTPUT), "1.2.3", "not a dotted name"),
-        (build.Tool("t", ("parishkit..x", OUTPUT), OUTPUT), "1.2.3", "dotted"),
-        (build.Tool("t", ("os", OUTPUT), OUTPUT), "1.2.3", "not a dotted name in"),
+        (platformed("../x", OUTPUT), "1.2.3", "not a dotted name"),
+        (platformed("parishkit..x", OUTPUT), "1.2.3", "dotted"),
+        (platformed("os", OUTPUT), "1.2.3", "not a dotted name in"),
+        # The platform words are stamped into __main__.py, ASCII, and said
+        # in a refusal: two plain printable strings.
+        *(
+            (
+                build.Tool("t", (OUTPUT,), OUTPUT, platform=platform),
+                "1.2.3",
+                "platform must be",
+            )
+            for platform in (
+                (),
+                ("Examplix 9",),
+                ("Examplix 9", ""),
+                ("Examplix 9", "x", "y"),
+                ("Examplix\n9", "x"),
+                ("Exampl\u00efx 9", "x"),
+                ["Examplix 9", "x"],
+                ("Examplix 9", None),
+            )
+        ),
         (made("output", needs=("yaml",)), "1.2.3", "standard"),
         (made("output", needs=("parishkit.hosttools.layout",)), "1.2.3", "standard"),
     ],
@@ -219,13 +253,19 @@ def test_a_tool_or_release_that_must_not_be_built_is_refused(tool, release, refu
         build.zipapp(tool, release, SOURCE, EPOCH)
 
 
+def test_every_tool_names_its_platform():
+    # No default: the shared package names no product's systems (#3527).
+    with pytest.raises(TypeError, match="platform"):
+        build.Tool("t", (OUTPUT,), OUTPUT)
+
+
 def test_a_release_of_nine_digits_a_part_may_be_built():
     build.check(TOOL, "999999999.999999999.999999999")
 
 
 def test_only_the_test_stamped_build_carries_test_modules():
     # The modules arrive in later pull requests; the check comes first.
-    tool = build.Tool("t", made("testmode", "output").modules, OUTPUT, published=False)
+    tool = platformed(*made("testmode", "output").modules, published=False)
     build.check(tool, "1.2.3")
 
 

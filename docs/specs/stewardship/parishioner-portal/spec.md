@@ -772,15 +772,13 @@ All correct says "Marked correct. Ministry participation is next, below."
 Change details says "Change details below. Ministry participation is
 next.", which mirrors it. These are always true, so the
 page never guesses whether the Ministry card was answered. A Member whose
-only Ministries are closed still has the card, and so these wordings; so
-does a Member a refresh took off the campaign's Ministry list, who has no
-card, while that Member's "no longer available" question stands in its
-place. A page without either says "Marked correct. Choose Next to
-continue." and "Change what is different below, then choose Next." The
-fix wording above outranks all four. The line is the card's one polite
+only Ministries are closed still has the card, and so these wordings. A
+page without the card says "Marked correct. Choose Next to continue." and
+"Change what is different below, then choose Next." The fix wording above
+outranks all four. The line is the card's one polite
 live region, so what is announced is what is shown, and it keeps room for
 the wordings that page can show, decided once by whether the Ministry card
-or question is there, so changing the answer moves nothing
+is there, so changing the answer moves nothing
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). One of the
 two answers is [required](#answering-each-card). Neither changes an answer:
 every field sends its value either way, so a Member answered All correct
@@ -880,7 +878,11 @@ because a field needs the Family is answered. Each question ends in
 "(required)", as a required field's label does; messages that name the
 question leave it out. The same form, and so the same rule, serves staff
 who enter a Family's answers ([Open form](../reports/spec.md#open-form)). A
-page without a card asks nothing more.
+page without a card asks nothing more. The one exception is a Ministry card
+whose ["cannot participate" box](#cannot-participate-in-ministries) is
+checked: its question is hidden, so no answer is required or sent
+([UI-R-014](../../ui-conventions/spec.md#controls-and-saving),
+[#3459](https://github.com/epiphany40223/parishkit/issues/3459)).
 
 - **Next** marks every unanswered card on the page, as it marks every field
   that needs the Family, and moves focus to the first one's question. The
@@ -926,9 +928,11 @@ decides this:
 - **Ministries.** The Ministries the Member ends up in must be the same: the
   current ones, less the stops, plus the joins. So the Family's own join or
   stop, made in ParishSoft, does not ask again, nor does a Ministry's new
-  name. For a Member who cannot participate the form stops every current
-  Ministry itself, so only a Ministry the earlier card did not list asks
-  again.
+  name. A response for a Member who cannot participate has no Ministry
+  answer, so the question is unanswered once the box is unchecked. One sent
+  before [#3459](https://github.com/epiphany40223/parishkit/issues/3459) may
+  have one; the form stopped every current Ministry itself, so only a
+  Ministry that card did not list asks again.
 - When the earlier records cannot tell, the question is unanswered.
 
 ### Household question
@@ -1064,16 +1068,14 @@ the same component as the census card
 "Ministry participation", it lists "Ministries": the Member's
 current Ministries in this campaign, or "Not in any ministry yet" (so also
 for a Member whose only Ministries are closed, which the form never learns
-of), except for a Member in none who cannot participate, who reads only the
-next line ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)).
-Then it lists "Limitations:
-Cannot participate in any ministries", in the checkbox's words, while the
-"cannot participate" box is checked (unmarked: parish records hold no such
-flag), and, each marked Updated, "Stopping:" and "Joining:" with the
-Ministries being stopped and joined. It asks "Are these ministries
-right?", answered **All correct** or **Change details**, the census card's
-labels word for word. Change details shows the Ministry choices, headed
-"Ministry choices", directly after the card; until then they are hidden.
+of). Then it lists, each marked Updated, "Stopping:" and "Joining:" with the
+Ministries being stopped and joined. The
+["cannot participate" box](#cannot-participate-in-ministries) sits between
+the heading and these facts, and while it is checked the rest of the card is
+hidden. The card asks "Are these ministries right?", answered **All
+correct** or **Change details**, the census card's labels word for word.
+Change details shows the Ministry choices, headed "Ministry choices",
+directly after the card; until then they are hidden.
 All correct hides them again and keeps every choice made, and the card
 then lists those choices. As on the census card, one of the two answers is
 [required](#answering-each-card), and choosing moves nothing: the
@@ -1091,33 +1093,20 @@ is required like any other, and is stored as All correct or Change details.
 Join a ministry opens the list of Ministries to join at once, under the
 card. Not now takes back any join ticked there, so that the form never sends
 one the card denies; choosing Join a ministry again brings them back, unless
-updated parish records refreshed the form in between. A Member who asked
+a refused Submit showed the current form in between. A Member who asked
 to join in an earlier response opens on Join a ministry, whatever the
-earlier answer. The "cannot participate" box shows under either answer
-(Administrator, 2026-12-17): under Not now it shows alone, without the
-"Ministry choices" heading or the list, so a Family that answers Not now
-can still tell the parish; under Join a ministry it sits above the list as
-usual. Checking it leaves the question and its answer as they are; while it
-is checked, Join a ministry leaves the list closed. The joins it sets aside
-include any Not now took back, and while it is checked neither answer brings
-them back, so no join is ever sent beside it. Unchecking it returns them by
-the card's answer: under Join a ministry they are ticked again; under Not
-now they stay aside until Join a ministry is chosen. The "no longer
-available" notice (below) shows only under Join a ministry, with the
-choices it points to. The
-status line reads "Not joining one for now. Choose Next to continue." or
-"Choose ministries below, then choose Next."
+earlier answer. Not now opens nothing. Joins it set aside stay aside while
+"cannot participate" is checked and after it is unchecked, until Join a
+ministry is chosen. The status line reads "Not joining one for now. Choose
+Next to continue." or "Choose ministries below, then choose Next."
 
-The card starts on Change details while a "no longer available" choice
-(below) stands inside it, even over an earlier All correct. Whatever moves
-focus to a control inside the hidden choices (Next, Review) chooses Change
-details first, and so does a refusal of the Member's Ministry or "cannot
-participate" answer. The "cannot participate" box redraws the page; both
-cards keep their answers. After a refresh that changed the Member's
-current Ministries, stored stops or joins, or "cannot participate", that
-card's All correct is cleared. A Member a refresh took off the campaign's
-Ministry list has no card: the "no longer available" question stands in
-its place. A proposed Member has no parish record to summarize, so no
+Whatever moves focus to a control inside the hidden choices (Next, Review)
+chooses Change details first, and so does a refusal of the Member's Ministry
+answers. A refusal of the "cannot participate" answer does not, since its
+box is in the card. That box redraws the page; both cards keep their
+answers. A form shown again after a refused Submit starts from the
+[answers of the last accepted response](#answering-each-card), like any
+fresh form. A proposed Member has no parish record to summarize, so no
 card: the Ministry choices stay open under a "Ministry participation"
 heading. A ministry-only campaign shows only the Ministry card. Families
 are not shown a notice that the Ministry's leaders will see the Member's
@@ -1176,27 +1165,54 @@ height, but never squashed).
   (amber) colour and edge. Every row keeps the room for that edge, so a
   choice changes only colours, and focus stays on the radio button
   ([UI-R-010 and UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
-- **Unavailable** while "cannot participate" (below) is checked: both
-  answers take the unavailable look, in the same room.
 
 ### Cannot participate in ministries
 
-Inside the Ministry choices, under their heading and above the continue,
-stop and join choices (for a Member in no Ministry, also alone under
-[Not now](#ministry-stewardship)), each Member may check "Because of
-physical limitations, *first name* cannot participate in any ministries at
-this time."; Review says "Cannot participate in any ministries" under the
-person's name. The sentence is about that one person ("this person" until a name is typed, the whole name in a ministry-only
-campaign, whose form has no other), and follows the first name as it is
-typed; the household's "cannot attend" and "cannot contribute" keep "I/we"
+Straight after the heading of the Ministry participation card, above the
+facts, each Member may check "Because of physical limitations, *first name*
+cannot participate in any ministries at this time."; Review says "Cannot
+participate in any ministries" under the person's name. The sentence is
+about that one person ("this person" until a name is typed, the whole name
+in a ministry-only campaign, whose form has no other), and follows the first
+name as it is typed; the household's "cannot attend" and "cannot
+contribute" keep "I/we"
 ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Only the
-yes or no is stored, never the sentence. While checked, every current
-Ministry is set to Stop, every join choice is cleared, and the Ministry
-choices and the join-more-ministries disclosure are disabled for pointer, keyboard and
-assistive technology alike. Unchecking restores the Family's own earlier
-choices. The server rejects a response in which such a Member continues or
-joins any Ministry. This answer is recorded with the response and is never
-written to ParishSoft.
+yes or no is stored, never the sentence.
+
+The box asks whether the Ministry card applies to this person at all, so it
+belongs to that card and works as Financial's
+["cannot contribute"](#financial-stewardship) does (Administrator,
+2026-12-18, on
+[#3459](https://github.com/epiphany40223/parishkit/issues/3459), reversing
+the place decided on
+[#3090](https://github.com/epiphany40223/parishkit/issues/3090)). A thin
+rule under it sets it off from the facts. It sits above them, not between
+them and the question, because only there does everything a tick hides lie
+below it: neither the box nor anything above it moves, whether it is checked
+or unchecked, also at the end of the page, and focus stays on it
+([UI-R-010 and UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+
+- **Checked,** every current Ministry is set to Stop and every join is
+  cleared. The card shows only its heading, the box and, for a Member in
+  Ministries, one line in the attention (amber) colour that names what stops:
+  "Choir will stop." or "Choir and Ushers will stop." A Member in none sees
+  only the heading and the box. The line is the box's description, so a
+  screen reader reads it after "checked". The facts, the question with its
+  answers and status line, and the Ministry choices are hidden, from the
+  keyboard and screen readers too. The hidden question
+  [needs no answer](#answering-each-card), so Next goes straight on.
+- **Unchecked** again, the card comes back as the Family left it: its facts,
+  the answer given before, or none, and the Family's own stops and joins.
+  Joins that Not now set aside [stay aside](#ministry-stewardship).
+- **Saved checked,** the box is checked at the next visit and the rest is
+  hidden. Unchecking it then stops and joins nothing, since that form never
+  held other choices.
+- **A proposed Member** has no card. The box opens the "Ministry
+  participation" panel in the same way, and checking it hides the choices.
+
+The server rejects a response in which such a Member continues or joins any
+Ministry. This answer is recorded with the response and is never written to
+ParishSoft.
 
 The form no longer asks for talents
 ([#970](https://github.com/epiphany40223/parishkit/issues/970)). It sends

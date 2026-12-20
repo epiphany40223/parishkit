@@ -1115,7 +1115,11 @@ Ministry participation as a second summary card with its choices behind
 Change details, where the prototype always shows them, with a
 leader-contact notice the form no longer has
 ([Ministry stewardship](../parishioner-portal/spec.md#ministry-stewardship),
-[#2998](https://github.com/epiphany40223/parishkit/issues/2998)); or
+[#2998](https://github.com/epiphany40223/parishkit/issues/2998)), and with the
+"cannot participate" box below the choices instead of straight after the
+card's heading
+([Cannot participate in ministries](../parishioner-portal/spec.md#cannot-participate-in-ministries),
+[#3459](https://github.com/epiphany40223/parishkit/issues/3459)); or
 a card without an answer stopping Next, with its message
 ([Answering each card](../parishioner-portal/spec.md#answering-each-card),
 [#3319](https://github.com/epiphany40223/parishkit/issues/3319)).

@@ -22,6 +22,7 @@ REPORT_PAGES = {
     "campaign_comparison": ("stewardship/campaign-comparison.html", "fixed"),
     "financial_report": ("stewardship/financial-report.html", "choice"),
     "family_directory": ("stewardship/directory.html", "fixed"),
+    "memberships_to_renew": ("stewardship/memberships-to-renew.html", "fixed"),
 }
 # What each way looks like in a template: the shared segmented choice under
 # the shared label, or the shared fixed line's tag in a marked paragraph.

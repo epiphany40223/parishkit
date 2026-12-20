@@ -361,7 +361,8 @@ force_remove() {
     # logged with what, the limit and the elapsed time.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 60 4<&- 5<&- 6<&- docker rm --force "$1" >/dev/null 2>&1 || rc=$?
+    timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        docker rm --force "$1" >/dev/null 2>&1 || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: removing $2 killed after $(($(date -u +%s) - started))s (limit 60s)" >&2
     fi
@@ -388,8 +389,9 @@ limited() {
     # behind by a killed shell would otherwise hold the lock until it exits.
     # So does the log's copy (7): one left behind would keep the tee, and
     # so finish, waiting even when its output went elsewhere.
-    # In every Docker call 4 to 6 are the updater's locks (`updater_hold`).
-    timeout --kill-after=30 "$((limit + 60))" "$@" 4<&- 5<&- 6<&- 7>&- 8<&- 9<&- || rc=$?
+    # `without_locks`, here and in every timed call, is `updater_hold`'s.
+    timeout --kill-after=30 "$((limit + 60))" ${without_locks[@]+"${without_locks[@]}"} \
+        "$@" 7>&- 8<&- 9<&- || rc=$?
     elapsed=$(($(date -u +%s) - started))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
         echo "TIMEOUT: $what killed after ${elapsed}s (limit ${limit}s)" >&2
@@ -1255,7 +1257,7 @@ layout_limited() {
     local limit=$1 what=$2 started rc=0
     shift 2
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" "$@" 4<&- 5<&- 6<&- 2>"$work/layout.err" || rc=$?
+    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
     elif [ "$rc" -ne 0 ]; then
@@ -1443,7 +1445,8 @@ hba_sql() {
     [ "$3" != read-only ] || options=(-e PGOPTIONS='-c default_transaction_read_only=on')
     shift 3
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 "$limit" 4<&- 5<&- 6<&- "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
+    out=$(timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+        "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
         psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 "$@" 2>&1) || rc=$?
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
@@ -1457,7 +1460,7 @@ hba_render() {
     # A time limit like every other step; an expiry is logged.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 300 4<&- 5<&- 6<&- "${isolated[@]}" \
+    timeout --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
         --mount "type=bind,source=$root,target=$root,readonly" \
         --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
         "$image" hba-check --config /run/operator.yaml >"$work/hba-check.sql" || rc=$?
@@ -1658,8 +1661,9 @@ copy_lock_take() {
 }
 # END off-site copy lock (#235).
 # BEGIN updater state and locks (#3550). This block is kept identical in
-# tools/stewardship-upgrade-host.sh and tools/stewardship-ops/pk-restore
-# (tests/stewardship/host/test_recovery_tools.py compares the two copies).
+# tools/stewardship-upgrade-host.sh, tools/stewardship-ops/pk-restore and
+# tools/stewardship-prune-images.sh
+# (tests/stewardship/host/test_recovery_tools.py compares the copies).
 # On a server with the updater, a recovery tool takes the updater's locks and
 # never writes its files (HT-R-033 of the ParishKit host-tooling
 # specification). These are the files and locks, in the updater's order, of
@@ -1672,6 +1676,9 @@ updater_wait=5
 updater_runbook=docs/guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater
 # What a run that held the locks says at its end; empty on any other server.
 updater_next=""
+# What each call's `timeout` starts its command through, once updater_hold has
+# the locks (#3555). Empty on any other server, whose calls it leaves alone.
+without_locks=()
 updater_here() {
     # Whether this server has the updater's state. Its directory alone, which
     # is made before the updater is in use, is not state; one that cannot be
@@ -1704,9 +1711,16 @@ updater_hold() {
     # Take the updater's three locks, which this shell keeps until it exits
     # (descriptors 4, 5 and 6), then read its records. Returns 1, having said
     # why it refuses. A hand-off record is no reason to: that run stopped
-    # nothing (HT-R-051). No Docker call inherits a lock; a subshell that
-    # waits for one does. So a script killed outright lets the locks go, at
-    # once or when such a subshell ends, while its Docker call may work on.
+    # nothing (HT-R-051).
+    #
+    # A script killed outright leaves the call it waits for working, so the
+    # locks must outlast it. The call's own `timeout` sees to that: it has
+    # them too, waits for the call, and ends it at its limit. Its command gets
+    # none, or a client left in the background would keep them for good; the
+    # `sh` closes them and becomes the command, so the process that gets a
+    # signal, and the status, are the same as without it. It closes them
+    # first: where `sh` is bash, `exec "$@" 4<&-` may hand on a copy.
+    without_locks=(sh -c 'exec 4<&- 5<&- 6<&-; exec "$@"' sh)
     local path fd=4 rc mask change
     mask=$(umask)
     umask 077
@@ -1724,7 +1738,8 @@ updater_hold() {
         fi
         if [ "$rc" -eq 75 ]; then
             echo "TIMEOUT: waiting for the updater's lock $path gave up after ${updater_wait}s (limit ${updater_wait}s)." >&2
-            echo "An install, an update or another recovery tool is running; only one runs at a time." >&2
+            echo "An install, update, recovery tool, image clean-up or development deploy is running, or" >&2
+            echo "the last Docker call of one that was killed. Only one runs at a time: let it finish." >&2
             echo "Find it with: sudo fuser -v $path" >&2
             return 1
         elif [ "$rc" -ne 0 ]; then

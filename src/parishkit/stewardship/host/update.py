@@ -1,15 +1,25 @@
 """Stewardship's updater, ``parishkit-stewardship-update`` (#3216, #3526).
 
 The shared host-tooling spec (docs/specs/host-tooling/spec.md). For now
-it does one thing, ``--check``, which finds the release the updater
-would install, verifies it, and says what it would do, changing nothing
-but the updater's pinned cosign and its log ("What an update would
-install"). The platform checks, ``--check-host``, come with #3527.
+it has two modes of Stewardship's own:
+
+- ``--check`` finds the release the updater would install, verifies it,
+  and says what it would do, changing nothing but the updater's pinned
+  cosign and its log ("What an update would install").
+- ``--check-host`` (HT-R-036) runs every platform check on this server,
+  with what Stewardship needs of it (``needs.NEEDS``), and says each
+  result, changing nothing at all. It is the shared
+  ``platforms.CheckHost``, under ``programs.check_host``, so it makes no
+  other call. It takes no lock and writes no log, and reads nothing of
+  Stewardship's own, so it works where the updater was never set up and
+  where the site is stopped; a stopped Docker is refused, never asked,
+  since asking would start it. It does not yet print the update policy
+  (HT-R-036), which has no file or reader before the update run has.
 
 ``main`` gives the shared entry point (``updater.main``) Stewardship's
 parts (``parts``). The arguments, the help, a usage mistake, the real
-machine and the holder mode are all its, as every product's are;
-``--check`` is a mode of Stewardship's own. Stewardship's hooks and its
+machine and the holder mode are all its, as every product's are; only
+the two modes are Stewardship's own. Stewardship's hooks and its
 ``releases`` come with slice 9 of #3216. Until then its module has no
 hooks, so the engine refuses any update run, a timer's or ``--now``, as
 a defect of the release, before it takes a lock: logged, status 1.
@@ -31,7 +41,7 @@ JSON events, as an update run's (HT-R-030):
 5. What it would install, or why nothing.
 
 This module holds only what is Stewardship's: its values, its words and
-the mode. The walk is the shared one, which Stewardship's ``releases``
+the modes. The walk is the shared one, which Stewardship's ``releases``
 will call too (slice 9 of #3216).
 
 The running release is this updater's own: the updater is installed
@@ -47,8 +57,10 @@ and says so.
 ``--check``'s exit status: 0 when it would install a release, or none
 newer is published; 1 when it would not (a newer release cannot be
 verified, or none newer can be installed over the running one) or
-anything else stops it. A usage mistake is the shared entry point's
-(``updater.USAGE_STATUS``, 64).
+anything else stops it. ``--check-host``'s: 0 when no check refuses
+(a warning does not), 1 when one does or an error stops it. Either's is
+128 plus the signal when a signal ends it, and a usage mistake's the
+shared entry point's (``updater.USAGE_STATUS``, 64).
 """
 
 import sys
@@ -58,19 +70,26 @@ from parishkit.hosttools import (
     flow,
     hooks,
     output,
+    platforms,
     releases,
     resolve,
     updater,
     workdir,
 )
 
-from . import paths, programs, release
+from . import needs, paths, programs, release
 
 # ``--check``'s line in the usage.
 CHECK_HELP = (
     "say what an update would install over this updater's own release, "
     "verified, or why nothing; it changes nothing but the updater's own "
     "copy of cosign and its log"
+)
+# ``--check-host``'s.
+CHECK_HOST_HELP = (
+    "check that this server has what Stewardship's updates need, and say "
+    "what to do about each thing it lacks; it changes nothing, and cannot "
+    "check the hosts Docker Hub sends image downloads from, which change"
 )
 # Stewardship's releases, as the shared resolution reads them.
 SOURCE = resolve.Source(
@@ -99,13 +118,21 @@ def parts(version):
     """Stewardship's parts of the shared entry point, for the updater of
     release ``version``: its module, with no hooks, and no ``releases``,
     until slice 9 of #3216 gives it both (the engine refuses an update
-    run before it would use either); its check of every call; and
-    ``--check``. The identity's sha256 comes with the hand-off (slice 11
-    of #3216)."""
+    run before it would use either); its check of every call; its two
+    modes, ``--check-host`` under a check of its own; and its cosign, for
+    the self-test an installed updater asks of it (HT-R-049). The
+    identity's sha256 comes with the hand-off (slice 11 of #3216)."""
 
     def run_check(host, supervisor):
         """``--check``, over the real machine the entry point built."""
         return Updater(host, supervisor, version).perform()
+
+    def run_check_host(host, supervisor):
+        """``--check-host``, over the same; it makes no held call, so it
+        is given no launcher."""
+        return platforms.CheckHost(
+            paths.LAYOUT, host, supervisor, (), needs.NEEDS
+        ).perform()
 
     product = release.PRODUCT
     return updater.Parts(
@@ -120,7 +147,14 @@ def parts(version):
         releases=None,
         updater={"release": f"{release.TAG}{version}"},
         check=programs.check,
-        modes={"--check": updater.Mode(run_check, CHECK_HELP)},
+        modes={
+            "--check": updater.Mode(run_check, CHECK_HELP),
+            "--check-host": updater.Mode(
+                run_check_host, CHECK_HOST_HELP, programs.check_host
+            ),
+        },
+        pinned=release.PINNED,
+        pin=release.pin,
     )
 
 

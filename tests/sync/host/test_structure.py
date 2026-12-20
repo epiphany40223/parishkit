@@ -106,7 +106,11 @@ def test_only_download_the_fake_host_and_paths_name_curl():
     "tool",
     [
         build.Tool(
-            "example", tools.named("paths"), "parishkit.sync.host.paths", ("ssl",)
+            "example",
+            tools.named("paths"),
+            "parishkit.sync.host.paths",
+            ("ssl",),
+            platform=tools.PLATFORM,
         ),
         *tools.TOOLS.values(),
     ],
@@ -132,6 +136,15 @@ def test_every_zipapps_main_uses_only_old_syntax(tool):
 WRITE_EXEMPT = {
     f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"},
     f"{SHARED}.statefiles": {"store.write(path, data, mode=mode, gid=gid)"},
+    # ``write``'s own first half: its callers are what this test reads.
+    f"{SHARED}.durable": {"self.write_beside(path, data, mode, uid, gid)"},
+    # The shared updater's own zipapp and its previous copy (#3551), which
+    # its own sweep will name.
+    f"{SHARED}.selfupdate": {
+        "store.write_beside(installed, data, mode=MODE)",
+        "store.write(previous, _whole(store, running), mode=MODE)",
+        "store.write(installed, _whole(store, previous), mode=MODE)",
+    },
 }
 
 
@@ -191,6 +204,9 @@ def test_only_an_exact_reviewed_call_is_exempt():
         ("store.write_by(paths.STATE, fill, check)\n", []),
         ("store.write_by(fill=f, check=c, path=paths.HOLD)\n", []),
         ("store.write_by(where, fill, check)\n", [None]),
+        # And write's first half, which may leave the same leftover.
+        ("store.write_beside(paths.STATE, data)\n", []),
+        ("store.write_beside(where, data, mode=0o755)\n", [None]),
         ("store.write_by(paths.LOG_DIR)\n", ["LOG_DIR"]),
         ("store.write_by()\n", [None]),
         ("os.write_by(fd)\n", [None]),

@@ -1862,8 +1862,8 @@ Every final click creates an immutable `Submission` version containing:
   when the form sent no card answers. Only the
   [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them, and
   the [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
-  and the rule of when a [Limitations](../reports/spec.md#limitations) decision
-  ends read `not_asked`.
+  and the rules of [which Limitations answers count](../reports/spec.md#limitations)
+  and when a decision on one ends read `not_asked`.
 
 The current effective live response points to the latest accepted live version.
 Test versions are isolated from live calculations, response prefilling,
@@ -2083,8 +2083,9 @@ derives the item's stage.
 A cannot-participate or cannot-attend answer stores nothing beyond the
 response. Each review decision on one is an immutable
 `stewardship_limitation_review` row naming the Family campaign record, the
-answer (a Member's key, or the Family itself), the Family's effective live
-response (or its latest in the current Testing rehearsal) it was decided on,
+answer (a Member's key, or the Family itself), the live response (or the one
+of the current Testing rehearsal) that
+[gives the answer](../reports/spec.md#limitations),
 a per-answer sequence, the decision, the note, the actor
 and the time ([Limitations](../reports/spec.md#limitations)).
 
@@ -2884,7 +2885,10 @@ nothing it typed or chose for the parish is dropped silently:
 - **A Ministry no longer offered**, or a way to give, a note on one, the pledge,
   the household's details or another question taken off the form, is left out and
   named. (A live campaign locks all but the Ministries, so only Testing meets the
-  others.) A Ministry request the Family had made earlier stays with Staff as it
+  others.) So is a way to give that has come to need a note the page had no field
+  for ([#3501](https://github.com/epiphany40223/parishkit/issues/3501)): none is
+  stored without a note it needs. On a page that had the field, the note stays
+  required. A Ministry request the Family had made earlier stays with Staff as it
   is; asking for a stop, or taking a request back, that the form no longer offers
   says to call the parish office.
 - **A join or a stop the parish has made meanwhile** has nothing left to ask,
@@ -2955,10 +2959,12 @@ A Submit is refused, saving nothing, only when:
 - a release changed the form's schema, projection version or definition, or
   its baseline is missing, ended or for another session (`reload_required`,
   below), or the session or campaign has ended;
-- the current form needs an answer the page did not ask for and nobody has
+- the current form needs an answer the page did not ask for
   (`review_required`, with the current form). For example: Testing turned on a
-  question or took away the only way to give the Family chose; a Member the page
-  showed as moved or deceased is asked about again and has no gender in
+  question, added the first ways to give while the page had a pledge above zero
+  ([#3503](https://github.com/epiphany40223/parishkit/issues/3503)), or took
+  away the only way to give the Family chose or made it need a note; a Member
+  the page showed as moved or deceased is asked about again and has no gender in
   ParishSoft; or a new Member's birth date there is in the future.
 
 On a refusal the page shows the current form and says why; the Family's unsent

@@ -55,6 +55,13 @@ Your decision holds while the Family keeps its answer. If the Family answers
 the other way, its row goes. If it gives the answer again, the row is back at
 **To review**.
 
+A Member's row stays when the Family's next response has no answer for them, for
+example because ParishSoft did not list them then. Under its stage the row says
+"From an earlier response." Choose **Ignore** if nothing needs doing.
+
+The row goes when the Family says that the Member moved or died. It is back if the
+Family takes that back and gives the answer again.
+
 [Stages, in short](help:review-work#stages) explains the stages.
 
 ## In Testing mode {#testing}

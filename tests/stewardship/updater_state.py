@@ -14,6 +14,7 @@ from pathlib import Path
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 HOST = TOOLS / "stewardship-upgrade-host.sh"
 RESTORE = TOOLS / "stewardship-ops" / "pk-restore"
+PRUNE = TOOLS / "stewardship-prune-images.sh"
 BEGIN = "# BEGIN updater state and locks (#3550)."
 END = "# END updater state and locks (#3550).\n"
 

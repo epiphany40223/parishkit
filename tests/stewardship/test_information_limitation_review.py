@@ -8,7 +8,6 @@ import pytest
 from parishkit.stewardship.responses.information import staff_ignored
 from parishkit.stewardship.responses.limitation_review import (
     Answer,
-    answer_given,
     answer_id,
     parse_answer,
 )
@@ -56,22 +55,3 @@ def test_malformed_answer_ids_are_refused(text):
     """Only the three id shapes the page draws are accepted."""
     with pytest.raises(ValueError):
         parse_answer(text)
-
-
-def test_answer_given_reads_each_kind():
-    """The Family's and each Member's answer, as SQL's answer check reads them."""
-    proposed = str(uuid4())
-    answers = {
-        "cannot_attend": True,
-        "service": {
-            "members": {"3": {"cannot_serve": True}, "4": {"cannot_serve": False}},
-            "proposed_members": {proposed: {"cannot_serve": True}},
-        },
-    }
-    assert answer_given(answers, "family", "")
-    assert answer_given(answers, "member", "3")
-    assert not answer_given(answers, "member", "4")
-    assert not answer_given(answers, "member", "5")
-    assert answer_given(answers, "proposed_member", proposed)
-    assert not answer_given({}, "family", "")
-    assert not answer_given({"service": None}, "member", "3")

@@ -76,6 +76,11 @@ NOTE_PLEDGE = (
 )
 NOTE_SHARE = "“{}” is no longer offered, so it " + NOT_IN_RESPONSE
 NOTE_SHARE_TEXT = "“{}” no longer takes a note, so yours " + NOT_IN_RESPONSE
+NOTE_SHARE_NEEDS = (
+    "“{}” now needs a note, so it "
+    + NOT_IN_RESPONSE
+    + " To add it, open the form again."
+)
 NOTE_ADDITIONAL = (
     "This form no longer takes additional information, so your note " + NOT_IN_RESPONSE
 )
@@ -419,10 +424,17 @@ def _financial(result, payload, shown, current, notes):
     offered = {option["id"]: option for option in form["options"]}
     count = {0: "none", 1: "one"}.get(shown["effective_member_count"], "many")
     labels = {option["id"]: option["labels"][count] for option in asked["options"]}
+    # The ways to give whose note the page had no field for.
+    unasked = {option["id"] for option in asked["options"] if not option["free_text"]}
     kept = {}
     for key, text in sent["shares"].items():
         if key not in offered and key in labels:
             notes.append(NOTE_SHARE.format(labels[key]))
+            continue
+        if key in unasked and offered[key]["free_text"]:
+            # Without its note it is no answer: neither the database nor Staff's
+            # Edit of the pledge takes it (#3501).
+            notes.append(NOTE_SHARE_NEEDS.format(labels[key]))
             continue
         if text and key in labels and not offered[key]["free_text"]:
             notes.append(NOTE_SHARE_TEXT.format(labels[key]))
@@ -490,12 +502,15 @@ def _at(keys, value):
     return value
 
 
-def as_sent(path, payload, answers):
+def as_sent(path, payload, answers, shown):
     """Whether the value an error's ``path`` names is the one the page sent.
 
     If so the page can show the error at its own field. If not, the value came
-    from the current form, which the page does not have.
+    from the current form, which the page does not have. Nor can the page
+    (``shown``) have sent a way to give when it offered none (#3503).
     """
+    if path == "financial.shares" and not (shown["financial"] or {}).get("options"):
+        return False
     return _at(_record(path), payload) == _at(_record(path), answers)
 
 

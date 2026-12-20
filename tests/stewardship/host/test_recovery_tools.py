@@ -1,5 +1,5 @@
-"""What the scripted rollback, the restore and the scripted upgrade know of
-the updater (HT-R-033, #3550).
+"""What the scripted rollback, the restore, the scripted upgrade and the image
+clean-up know of the updater (HT-R-033, #3550, #3556).
 
 They are shell, so they name the updater's files and locks and read its
 records for themselves. Here they are held to the updater's own code, so a
@@ -17,14 +17,69 @@ from parishkit.hosttools import engine, layout, locks, records, statefiles
 from parishkit.stewardship.host import paths
 
 from .. import updater_state
-from ..updater_state import HOST, RESTORE, block
+from ..updater_state import HOST, PRUNE, RESTORE, block
 
 
-def test_both_scripts_carry_the_same_block_and_use_it():
-    """The rollback and the restore meet the updater alike."""
-    assert block(HOST) == block(RESTORE)
+def test_the_scripts_carry_the_same_block_and_use_it():
+    """The rollback, the restore and the image clean-up (#3556) meet the
+    updater alike. The development deploy sends the host half's block."""
+    assert block(HOST) == block(RESTORE) == block(PRUNE)
+    for script in (HOST, RESTORE, PRUNE):
+        rest = script.read_text().split(updater_state.END)[1]
+        assert "updater_here; then\n" in rest and "    updater_hold " in rest
+
+
+def test_every_timed_call_leaves_the_locks_with_its_timeout():
+    """A call's `timeout` is what keeps the locks if the script is killed, and
+    its command gets none (#3555). Nothing stands between the two on a server
+    without the updater."""
+    assert "\nwithout_locks=()\n" in block(HOST)
+    through = '${without_locks[@]+"${without_locks[@]}"} '
     for script in (HOST, RESTORE):
-        assert "updater_hold || " in script.read_text().split(updater_state.END)[1]
+        text = script.read_text()
+        calls = re.findall(r'timeout --kill-after=\d+ (?:\d+|"[^"]*") (.*)', text)
+        assert len(calls) == text.count("timeout --kill-after") > 1
+        assert [call for call in calls if not call.startswith(through)] == []
+        assert "4<&-" not in text.replace(block(script), "")
+
+
+def test_every_command_of_the_host_half_has_the_waiting_shells_pipe():
+    """Under the updater that shell keeps the holder's group from emptying
+    while a call goes on (#3561): nothing but the script's end closes it."""
+    assert re.findall(r"(?<!\d)7[<>]\S*", HOST.read_text()) == ["7>", "7>&-"]
+
+
+def test_no_call_of_the_host_half_outlasts_the_updaters_grace():
+    """The updater's KILL ends the waiting shell and the lock holder too, so
+    each call must have ended by then: one whose script is dead or stuck, by
+    its own limit, and every one of the longest clean-up after a TERM. 3,600 s
+    is the least grace that HT-R-047 allows. What `finish` calls is listed
+    here by hand: its comment says so."""
+    text = HOST.read_text()
+    limits = dict(re.findall(r"^(\w+_(?:limit|timeout|window))=(.*)$", text, re.M))
+
+    def most(name):
+        """A call's limit, a number or a sum, and the 30 s `timeout` adds."""
+        return 30 + total(limits[name])
+
+    def total(value):
+        """What a number, or a sum of numbers and other limits, comes to."""
+        words = re.findall(r"\w+", value)
+        return sum(int(w) if w.isdigit() else total(limits[w]) for w in words)
+
+    question, flush = most("query_limit"), most("progress_limit")
+    # Under the updater nothing is pulled, and copy_window takes the place of
+    # the backup's and the uploader's own limits.
+    unused = {"pull_limit", "backup_limit", "uploader_limit"}
+    assert unused < set(limits)
+    longest = [most(name) for name in limits.keys() - unused]
+    plain = re.findall(r"(?:limited|timeout --kill-after=\d+) (\d+) ", text)
+    assert max([*longest, *(30 + int(number) for number in plain)]) <= 3600
+    assert set(re.findall(r"timeout --kill-after=(\d+)", text)) == {"10", "30"}
+    # The one-off killed and removed, its client stopped (5 s), the services
+    # started again, two lines or a question and one, and the log's tee (5 s).
+    clean_up = 2 * question + 5 + most("up_limit") + 2 * flush + 5
+    assert question <= flush and clean_up <= 3600
 
 
 def test_the_scripts_name_the_updaters_state():

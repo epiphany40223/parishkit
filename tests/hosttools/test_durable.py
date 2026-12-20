@@ -10,6 +10,7 @@ import array
 import errno
 import io
 import os
+import re
 import stat
 from pathlib import PurePosixPath
 
@@ -152,6 +153,30 @@ def test_a_write_takes_a_typed_view_a_few_bytes_at_a_time():
     data = array.array("H", range(40))
     disk.write(NAME, memoryview(data))
     assert fs.read(NAME) == data.tobytes()
+
+
+def test_a_file_written_beside_its_name_is_a_leftover_until_it_is_put_in_place():
+    # A new updater is tried under its temporary name (HT-R-049).
+    fs, disk = machine()
+    temp = disk.write_beside(NAME, NEW, mode=0o755)
+    assert temp == TEMP and durable.leftover_of(temp.name) == NAME.name
+    assert fs.stat(temp) == ("file", 0o755, 0, 0)
+    assert (fs.read(temp), fs.read(NAME)) == (NEW, OLD)
+    assert "fs_rename" not in fs.operation_names()
+    # Whatever a reboot then finds at the temporary name is whole.
+    assert {found.read(temp) for found in fs.reboots()} == {None, NEW}
+    disk.put_in_place(temp, NAME)
+    assert (fs.read(temp), fs.read(NAME)) == (None, NEW)
+    assert {found.read(NAME) for found in fs.reboots()} == {NEW}
+
+
+def test_a_file_that_cannot_be_put_in_place_is_removed():
+    fs, disk = machine()
+    temp = disk.write_beside(NAME, NEW)
+    fs.failures[len(fs.operations)] = OSError(errno.EIO, "Input/output error")
+    with pytest.raises(OSError, match="Input/output"):
+        disk.put_in_place(temp, NAME)
+    assert fs.names(STATE) == [NAME.name] and fs.read(NAME) == OLD
 
 
 def test_the_install_log_escapes_what_it_cannot_encode():
@@ -1494,6 +1519,22 @@ def test_the_root_itself_must_be_trusted():
 
 
 @pytest.mark.parametrize("at", ["/srv", "/srv/backups", "/srv/backups/sync"])
+def test_an_unowned_walk_takes_anyones_directory_but_still_no_link(at):
+    # What the engine asks a product's own directory for: its room.
+    fs, disk = trusted()
+    node = fs._lookup(PurePosixPath(at))
+    node.uid, node.mode = 10001, 0o777
+    fd = disk.open_unowned(TRUSTED)
+    assert fs.fs_fstat(fd).st_ino == fs._lookup(TRUSTED).inode
+    disk.close(fd)
+    del fs._lookup(PurePosixPath(at).parent).entries[PurePosixPath(at).name]
+    fs.plant_link(at, "/elsewhere")
+    with pytest.raises(durable.Untrusted, match="is a link, which is never followed"):
+        disk.open_unowned(TRUSTED)
+    assert fs._handles == {}
+
+
+@pytest.mark.parametrize("at", ["/srv", "/srv/backups", "/srv/backups/sync"])
 def test_a_link_at_any_component_is_refused_never_followed(at):
     fs, disk = trusted()
     # The link points at a trusted directory too: what is refused is the
@@ -2134,3 +2175,82 @@ def test_a_refusals_names_are_kept_raw_and_said_bounded():
     text = str(refused.value)
     assert text == f"{output.shown(f'work/{odd}')} is on another filesystem"
     assert "\x1b" not in text and "y" * 300 not in text
+
+
+# A file only root can change (``open_trusted_file``): what a tool's own
+# zipapp must be.
+
+ZIPAPP = PurePosixPath("/usr/local/sbin/tool")
+
+
+def sbin(mode=0o755, **meta):
+    """A fake with a tool at ``ZIPAPP`` as the system keeps one."""
+    fs, disk = machine(existing=False)
+    for directory in ("/usr", "/usr/local"):
+        fs.plant_dir(directory)
+    fs.plant_dir(ZIPAPP.parent)
+    fs.plant(ZIPAPP, b"PK zipapp", mode=mode, **meta)
+    return fs, disk
+
+
+def test_a_trusted_file_is_opened_with_nothing_else_left_open():
+    fs, disk = sbin()
+    fd = disk.open_trusted_file(ZIPAPP)
+    assert disk.read_open(fd, 100) == b"PK zipapp"
+    disk.close(fd)
+    assert not fs._handles
+
+
+def linked_file(fs):
+    """A link at the tool's name."""
+    fs.plant("/usr/other", b"PK zipapp", mode=0o755)
+    fs.fs_unlink(ZIPAPP)
+    fs.plant_link(ZIPAPP, "/usr/other")
+
+
+def shared_directory(fs):
+    """A directory others may write, on the way to the tool."""
+    fs.plant_dir("/usr/local").mode = 0o775
+
+
+@pytest.mark.parametrize(
+    ("change", "component", "why"),
+    [
+        (linked_file, ZIPAPP, "is a link, which is never followed"),
+        (lambda fs: fs.fs_unlink(ZIPAPP), ZIPAPP, "does not exist"),
+        (
+            lambda fs: fs.fs_link(ZIPAPP, PurePosixPath("/usr/x")),
+            ZIPAPP,
+            "has another name too",
+        ),
+        (
+            shared_directory,
+            PurePosixPath("/usr/local"),
+            "is writable by others than root (mode 0775)",
+        ),
+    ],
+    ids=["link", "missing", "second-name", "directory"],
+)
+def test_a_file_others_could_change_is_refused(change, component, why):
+    fs, disk = sbin()
+    change(fs)
+    with pytest.raises(durable.Untrusted) as refused:
+        disk.open_trusted_file(ZIPAPP)
+    assert (refused.value.path, refused.value.component) == (ZIPAPP, component)
+    assert refused.value.why == why
+    assert not fs._handles
+
+
+@pytest.mark.parametrize(
+    ("meta", "why"),
+    [
+        ({"uid": 1000}, "belongs to user 1000, not root"),
+        ({"mode": 0o775}, "is writable by others than root (mode 0775)"),
+        ({"mode": 0o757}, "is writable by others than root (mode 0757)"),
+    ],
+)
+def test_a_file_of_another_owner_or_mode_is_refused(meta, why):
+    fs, disk = sbin(**meta)
+    with pytest.raises(durable.Untrusted, match=re.escape(why)):
+        disk.open_trusted_file(ZIPAPP)
+    assert not fs._handles
