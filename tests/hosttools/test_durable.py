@@ -155,6 +155,30 @@ def test_a_write_takes_a_typed_view_a_few_bytes_at_a_time():
     assert fs.read(NAME) == data.tobytes()
 
 
+def test_a_file_written_beside_its_name_is_a_leftover_until_it_is_put_in_place():
+    # A new updater is tried under its temporary name (HT-R-049).
+    fs, disk = machine()
+    temp = disk.write_beside(NAME, NEW, mode=0o755)
+    assert temp == TEMP and durable.leftover_of(temp.name) == NAME.name
+    assert fs.stat(temp) == ("file", 0o755, 0, 0)
+    assert (fs.read(temp), fs.read(NAME)) == (NEW, OLD)
+    assert "fs_rename" not in fs.operation_names()
+    # Whatever a reboot then finds at the temporary name is whole.
+    assert {found.read(temp) for found in fs.reboots()} == {None, NEW}
+    disk.put_in_place(temp, NAME)
+    assert (fs.read(temp), fs.read(NAME)) == (None, NEW)
+    assert {found.read(NAME) for found in fs.reboots()} == {NEW}
+
+
+def test_a_file_that_cannot_be_put_in_place_is_removed():
+    fs, disk = machine()
+    temp = disk.write_beside(NAME, NEW)
+    fs.failures[len(fs.operations)] = OSError(errno.EIO, "Input/output error")
+    with pytest.raises(OSError, match="Input/output"):
+        disk.put_in_place(temp, NAME)
+    assert fs.names(STATE) == [NAME.name] and fs.read(NAME) == OLD
+
+
 def test_the_install_log_escapes_what_it_cannot_encode():
     fs, disk = logging()
     disk.open_log(LOG, *OWNER)("name \udcff\n")

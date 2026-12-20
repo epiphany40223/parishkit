@@ -802,9 +802,10 @@ def used_names(source, module=SHARED_NAME + "._"):
 
 
 # The attributes ``durable_write_targets`` reads: durable's two atomic
-# writes, ``write`` and ``write_by`` (not ``WRITES`` above, the names
-# the "writing files" rule forbids).
-ATOMIC_WRITERS = ("write", "write_by")
+# writes, ``write`` and ``write_by``, and ``write``'s first half,
+# ``write_beside``, which can leave the same leftover (not ``WRITES``
+# above, the names the "writing files" rule forbids).
+ATOMIC_WRITERS = ("write", "write_by", "write_beside")
 
 
 def durable_write_targets(source, exempt=()):
@@ -816,7 +817,8 @@ def durable_write_targets(source, exempt=()):
     ``os.write``, the adapter's, is left out), or reaches ``.write``
     without calling it, which could pass it on. Any use of ``.write_by``
     (``Durable.write_by``, whose content another program writes) counts,
-    called with any arguments or not called at all. Only ``paths.NAME``, as
+    called with any arguments or not called at all; ``.write_beside`` is
+    read as ``.write`` is. Only ``paths.NAME``, as
     the first argument or ``path=``, names the target; anything else is
     None, however harmless, so a new call fails closed until it writes a
     name from ``paths``' table (R-DUR-26). ``exempt`` holds the exact

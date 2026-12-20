@@ -23,6 +23,9 @@ through here (R-DUR-2). What it provides:
   which writes into a file already there in place): the file is then
   checked to be the one made, with its owner and mode, and the caller's
   check reads it (``chunks_of``, bounded) before the flush and rename.
+  ``write_beside`` and ``put_in_place`` are ``write`` in two halves, for
+  content that must be tried under its temporary name before it replaces
+  anything (a new updater, HT-R-049).
 - **A new directory**, made with its mode set explicitly (so a setgid bit
   inherited from its parent is cleared), then flushed with its parent.
 - **Named flushes** (R-DUR-20): only the named paths, never ``syncfs`` or
@@ -568,6 +571,13 @@ class Durable:
         it, the new content, already flushed; the directory is flushed
         last, so once this returns a power cut keeps the new content.
         """
+        self.put_in_place(self.write_beside(path, data, mode, uid, gid), path)
+
+    def write_beside(self, path, data, mode=PRIVATE, uid=ROOT, gid=ROOT):
+        """Write ``data``, flushed, to a new temporary file beside
+        ``path``, ``write``'s first half, and return its name: an atomic
+        write's leftover until ``put_in_place`` renames it, so the sweep
+        removes one a power cut leaves (R-DUR-26). A failure removes it."""
         if not isinstance(data, bytes | bytearray | memoryview):
             raise TypeError(f"{path}: content must be bytes, not {type(data).__name__}")
         # As bytes, here: a view that is not contiguous is refused
@@ -576,6 +586,17 @@ class Durable:
         temp, fd = self._beside(path, mode, uid, gid)
         try:
             self._fill(fd, [data], temp, f"the new content of {path}")
+        except BaseException:
+            self._discard(temp)
+            raise
+        return temp
+
+    def put_in_place(self, temp, path):
+        """Rename ``temp``, which ``write_beside`` made, over ``path``,
+        then flush the directory: ``write``'s second half. A rename that
+        fails removes ``temp``; a flush that fails (``NotFlushed``) comes
+        after the rename, so ``path`` already has the new content."""
+        try:
             self.fs.fs_rename(temp, path)
         except BaseException:
             self._discard(temp)

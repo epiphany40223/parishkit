@@ -112,6 +112,8 @@ def test_every_zipapps_main_uses_only_old_syntax(tool):
 WRITE_EXEMPT = {
     f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"},
     f"{SHARED}.statefiles": {"store.write(path, data, mode=mode, gid=gid)"},
+    # ``write``'s own first half: its callers are what this test reads.
+    f"{SHARED}.durable": {"self.write_beside(path, data, mode, uid, gid)"},
 }
 
 
