@@ -26,7 +26,12 @@ Podman). Then what the product's tools rely on, which it gives as its
 ``Needs``: its programs (each present, and at a version it accepts),
 the clock kept synchronized, and each HTTPS endpoint it reaches
 answering. Linux, the host's Python and root are ``runtime``'s, checked
-before any of this runs.
+before any of this runs; this module is carried in a zipapp, which
+``runtime`` never is, so it does not import it.
+
+Nothing is started by being asked: a program that answers through a
+service (Docker, whose socket starts a stopped one, and the site with
+it) names that service, and is asked only while systemd says it runs.
 
 Every check runs, whatever the others found (a person fixes them all at
 once, not one a try), and each gives a ``Finding``: passed, a warning,
@@ -48,9 +53,10 @@ installed host.
 ``CheckHost`` is the run of ``--check-host`` (HT-R-036): it takes no
 lock, writes no log, asks nothing and changes nothing; the only server
 it contacts is each endpoint the product names, once, for its answer's
-headers. Pure logic over the ``durable`` store and ``look`` (a run's
-``plain_run``) it is given, so all of it is tested against the fake
-host.
+headers. ``calls`` names every program call it makes, so a product's
+check of every call can let through those and no other. Pure logic over
+the ``durable`` store and ``look`` (a run's ``plain_run``) it is given,
+so all of it is tested against the fake host.
 """
 
 import datetime
@@ -58,7 +64,7 @@ import re
 import stat
 from dataclasses import dataclass
 
-from . import download, flow, runtime
+from . import download, flow
 from .layout import (
     CA_BUNDLE,
     OS_RELEASE,
@@ -146,6 +152,17 @@ KEX = (
 # product's runtime from the host, or an older Sync updater would refuse
 # a server both products may then share (#3231, the engine's #3528).
 PRODUCTS = {"sync": ("Sync", "podman"), "stewardship": ("Stewardship", "docker")}
+# What each program of the host's own is asked: OpenSSH's client and
+# server their key exchanges, and systemd whether the clock is kept
+# synchronized.
+SSH_ASKED = ("-Q", "kex")
+SSHD_ASKED = ("-T",)
+CLOCK_ASKED = ("show", "--property=NTPSynchronized", "--value")
+# What systemctl is asked of a program's service (``Program.service``),
+# which starts nothing, and its two answers that the service does not
+# run: not active, and no such unit (systemctl(1), Exit status).
+SERVICE_ASKED = "is-active"
+NOT_RUNNING = (3, 4)
 # A version as the checks compare it: numbers and dots, nothing else.
 VERSION = re.compile(r"[0-9]+(?:\.[0-9]+)*")
 
@@ -177,18 +194,30 @@ class Program:
     """A program a product's tools run: its path, the package that
     installs it, and why the tools need it.
 
-    With ``version`` (the arguments that make it print its version), the
-    first line of its answer must match ``pattern`` whole; if ``pattern``
-    has a group, that group is its version, numbers and dots (``VERSION``;
+    With ``version`` (the arguments that make it print its version), a
+    line of its answer must match ``pattern`` whole (the first that does
+    counts: a call's output holds its warnings too); if ``pattern`` has a
+    group, that group is its version, numbers and dots (``VERSION``;
     anything else is a version that could not be read), which must be at
     least one of ``floors`` (``accepted``), as ``wanted`` says in words.
     Each floor is a tuple of ints, checked when the ``Program`` is made.
+
+    With ``service`` (systemctl's path, as the product's table has it,
+    and a unit), it is asked only while that unit runs, since asking
+    could start it; it is refused otherwise.
+
+    ``silent`` is what to do when it runs but does not answer, if not to
+    install it again, and ``note`` is what else to know before another
+    version of it is installed.
 
     Without ``version``, the program is looked at, never run: anything
     at its path counts, a link included, whatever it points at. A
     product that must know a link's target runs (an alternatives link,
     as ``/usr/sbin/iptables`` is) gives version arguments and a pattern
     such as ``.+``, so the program is started and must answer.
+
+    ``name`` is what messages call it, when its path's last part is not
+    enough (a plugin asked through its program: "docker compose").
     """
 
     path: object
@@ -198,6 +227,15 @@ class Program:
     pattern: str = ""
     floors: tuple = ()
     wanted: str = ""
+    name: str = ""
+    service: tuple = ()
+    silent: str = ""
+    note: str = ""
+
+    @property
+    def label(self):
+        """What messages call it: ``name``, or its path's last part."""
+        return self.name or self.path.name
 
     def __post_init__(self):
         """Refuse (``TypeError``) floors that are not tuples of ints, so
@@ -227,7 +265,7 @@ class Needs:
     ``release-assets.githubusercontent.com``, GHCR's blobs to
     ``pkg-containers.githubusercontent.com``): each is checked under the
     downloads' own TLS and proxy rules, and a firewall that blocks one
-    of them is named."""
+    of them is named. A host the product leaves out, its module says why."""
 
     product: str
     runtime: str
@@ -249,6 +287,21 @@ def runtime_words(releases):
         dict.fromkeys(FAMILIES[release.family].modules for release in releases)
     )
     return supported, f"On {distributions}, install them with: {commands}"
+
+
+def calls(needs):
+    """The argument list of every call the checks make for ``needs``:
+    the host's own programs asked, systemd for each service, each of the
+    product's programs whose version is asked, and curl for each
+    endpoint. A product's check of every call refuses any other while
+    ``--check-host`` runs."""
+    asked = [(SSH, SSH_ASKED), (SSHD, SSHD_ASKED), (TIMEDATECTL, CLOCK_ASKED)]
+    asked += [(one.path, one.version) for one in needs.programs if one.version]
+    for systemctl, unit in (one.service for one in needs.programs if one.service):
+        asked.append((systemctl, (SERVICE_ASKED, unit)))
+    lookups = {(str(path), *arguments) for path, arguments in asked}
+    reached = {download.reach_call("reaching", url).argv for url in needs.endpoints}
+    return frozenset(lookups | reached)
 
 
 def supported_set(releases):
@@ -490,8 +543,8 @@ def post_quantum(store, look, release):
     ``SSHD_RUN``, which the SSH service makes when it starts: so the
     refusal then also says to start it."""
     sides = (
-        ("ssh -Q kex", _kex(store, look, SSH, ("-Q", "kex"), str.split)),
-        ("sshd -T", _kex(store, look, SSHD, ("-T",), _server_kex)),
+        ("ssh -Q kex", _kex(store, look, SSH, SSH_ASKED, str.split)),
+        ("sshd -T", _kex(store, look, SSHD, SSHD_ASKED, _server_kex)),
     )
     wrong, unsaid = [], False
     for name, (found, why, failed) in sides:
@@ -589,10 +642,40 @@ def accepted(version, floors):
     )
 
 
+def _stopped(look, needed):
+    """Why ``needed``'s service is not known to run, or None if it runs."""
+    systemctl, unit = needed.service
+    what = f"asking whether {unit} runs"
+    result = look(_lookup(what, systemctl, SERVICE_ASKED, unit))
+    status, said = program_answer(result, "systemctl")
+    if status == 0:
+        return None
+    if status in NOT_RUNNING:
+        state = shown(_text(result).strip()) or "not active"
+        return f"{needed.path.name} is not running ({unit} is {state})"
+    return f"Whether {needed.path.name} runs could not be told ({said})"
+
+
+def _version(needed, text):
+    """The first line of ``text`` that ``needed`` accepts, as ``(line,
+    its version)``, the version None if the pattern has no group; or None.
+    A group that caught anything but numbers and dots (a distribution's
+    suffix, a pattern too wide) is no version, never an error that would
+    lose the other checks' findings."""
+    for line in text.splitlines():
+        matched = re.fullmatch(needed.pattern, line.strip())
+        if matched and not matched.groups():
+            return line.strip(), None
+        if matched and VERSION.fullmatch(matched[1] or ""):
+            return line.strip(), matched[1]
+    return None
+
+
 def installed(store, look, needed):
-    """One of the product's programs (``Program``): there, and, if its
-    version is asked, at one it accepts."""
-    name = needed.path.name
+    """One of the product's programs (``Program``): there, its service
+    running, and, if its version is asked, at one it accepts. Each way to
+    fail says what to do about that one (HT-R-002)."""
+    name = needed.label
     missing = _missing(store, needed.path)
     if missing:
         return Finding(
@@ -603,39 +686,51 @@ def installed(store, look, needed):
         )
     if not needed.version:
         return Finding(name, PASS, str(needed.path))
+    stopped = _stopped(look, needed) if needed.service else None
+    if stopped:
+        return Finding(
+            name,
+            REFUSE,
+            f"{stopped}. {needed.why} Start it (sudo systemctl start "
+            f"{needed.service[1]}), which also starts what ran in it before, "
+            "then run the check again.",
+        )
     try:
         result = look(
             _lookup(f"asking {name} for its version", needed.path, *needed.version)
         )
+        status, said = program_answer(result, name)
     except OSError as error:
-        return Finding(
-            name, REFUSE, f"{needed.path} could not be run ({reason(error)})."
-        )
-    status, said = program_answer(result, name)
-    # Its first line: a version's (GNU's tools add their licence after).
-    answer = next(iter(_text(result).strip().splitlines()), "")
-    matched = re.fullmatch(needed.pattern, answer) if status == 0 else None
-    found = matched[1] if matched and matched.groups() else None
-    # A group that caught anything but numbers and dots (a distribution's
-    # suffix, a pattern too wide) is a version that could not be read,
-    # never an error that would lose the other checks' findings.
-    if matched is None or (matched.groups() and not VERSION.fullmatch(found or "")):
-        why = said if status != 0 else f"it answered {shown(answer) or 'nothing'}"
+        status, said = None, f"{needed.path} could not be run: {reason(error)}"
+    if status != 0:
+        again = f"Install the {needed.package} package, or reinstall it if it is there."
         return Finding(
             name,
             REFUSE,
-            f"{name}'s version could not be read ({why}). {needed.wanted} is "
-            f"needed: {needed.why}",
+            f"{name} did not answer when asked for its version ({said}). "
+            f"{needed.why} {needed.silent or again}",
         )
+    note = f" {needed.note}" if needed.note else ""
+    read = _version(needed, _text(result))
+    if read is None:
+        answer = shown(" ".join(_text(result).split())) or "nothing"
+        return Finding(
+            name,
+            REFUSE,
+            f"{name} answered {answer}, but {needed.wanted} is needed. "
+            f"{needed.why} Install a released version of the {needed.package} "
+            f"package.{note}",
+        )
+    line, found = read
     if found is None:
-        return Finding(name, PASS, shown(answer))
+        return Finding(name, PASS, shown(line))
     if accepted(tuple(int(part) for part in found.split(".")), needed.floors):
         return Finding(name, PASS, f"{name} {found}")
     return Finding(
         name,
         REFUSE,
-        f"{name} is {found}; {needed.wanted} is needed. {needed.why} "
-        f"Upgrade the {needed.package} package.",
+        f"{name} is {found}, but {needed.wanted} is needed. {needed.why} "
+        f"Upgrade the {needed.package} package.{note}",
     )
 
 
@@ -655,16 +750,13 @@ def clock(store, look):
     call = _lookup(
         "asking systemd whether the clock is synchronized",
         TIMEDATECTL,
-        "show",
-        "--property=NTPSynchronized",
-        "--value",
+        *CLOCK_ASKED,
     )
     try:
         result = look(call)
     except OSError as error:
-        return Finding(
-            "Clock", REFUSE, f"{TIMEDATECTL} could not be run ({reason(error)})."
-        )
+        found = f"{TIMEDATECTL} could not be run ({reason(error)})"
+        return Finding("Clock", REFUSE, f"{found}. {why}")
     status, said = program_answer(result, TIMEDATECTL.name)
     answer = _text(result).strip()
     if status == 0 and answer == "yes":
@@ -691,7 +783,12 @@ def reach(look, url):
     try:
         result = look(download.reach_call(f"reaching {url}", url))
     except OSError as error:
-        return Finding(url, REFUSE, f"curl could not be run ({reason(error)}).")
+        return Finding(
+            url,
+            REFUSE,
+            f"curl could not be run ({reason(error)}). Install the curl "
+            "package, or reinstall it if it is there.",
+        )
     status, said = program_answer(result, "curl")
     code = (download.answer(result.output) or (b"", "000"))[1]
     if status == 0 and code != "000":
@@ -716,8 +813,8 @@ def reach(look, url):
     return Finding(
         url,
         REFUSE,
-        f"Could not reach it: {why}. The tools find, verify and download "
-        "each release there.",
+        f"Could not reach it: {why}. An update needs this address: ask "
+        "whoever runs the network to allow it.",
     )
 
 
@@ -746,13 +843,8 @@ def findings(store, look, now, machine, needs):
     (its programs, the clock, its endpoints). Each runs whatever the
     others found (``_checked``); the end date only once the release is
     known."""
-    python = ".".join(str(number) for number in runtime.MINIMUM)
     found = [
-        Finding(
-            "Linux, Python, root",
-            PASS,
-            f"checked before this tool started (Python {python} or newer)",
-        ),
+        Finding("Linux, Python, root", PASS, "checked before this tool started"),
         _checked("Machine", architecture, machine),
         _checked("systemd", systemd, store),
     ]
@@ -771,7 +863,7 @@ def findings(store, look, now, machine, needs):
         _checked("Other products", other_products, store, needs.product, needs.runtime),
     ]
     found += [
-        _checked(needed.path.name, installed, store, look, needed)
+        _checked(needed.label, installed, store, look, needed)
         for needed in needs.programs
     ]
     found.append(_checked("Clock", clock, store, look))
