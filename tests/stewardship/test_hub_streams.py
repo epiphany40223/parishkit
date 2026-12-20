@@ -467,20 +467,26 @@ def test_a_joined_members_ministry_requests_show(monkeypatch):
 
 def test_nobody_answered_no_for_a_member_the_page_did_not_ask_about():
     """#3483, #3490: the Additional tab leaves out a No that the page never asked
-    for; a Yes that stands from before shows. So too for a Member whose move Staff
+    for; a Yes that stands from before shows, also one that only an earlier response
+    has (#3497). So too for a Member whose move Staff
     entered before, and for one who has left since and has no tab."""
     moved = change(
         "member", "8", "moved_household", True, False, execution="resolved_external"
     )
     both = [("3", "Anne", "Adams"), ("8", "Hal", "Baker")]
 
-    def answers(unable, rows=(), roster=both):
+    def answers(unable, rows=(), roster=both, earlier=()):
         """The Members' marks, and the tab's Cannot participate answers."""
         named = {"members": {"3": {}, "8": {}}, "unseen": ["8"]}
         members = shape(named, {}, rows, roster, census=False).members
         service = {"members": {"3": {"cannot_serve": False}, "8": unable}}
-        row = other(service=service, not_asked=["8"])
+        if unable is None:
+            del service["members"]["8"]
+        row = other(service=service, not_asked=["8"], unable=earlier)
         found = other_tab(row, members, ministry=True, information=False).subject.rows
+        tabs = {item.label for item in members}
+        for line in found[1:]:
+            assert line.unnamed is (line.label.split(": ")[1] not in tabs)
         return [item.mark for item in members], [
             (line.label.split(": ")[1], line.answer) for line in found[1:]
         ]
@@ -490,4 +496,10 @@ def test_nobody_answered_no_for_a_member_the_page_did_not_ask_about():
     assert answers(no) == (["", "joined"], [anne])
     assert answers(no, [moved]) == (["", "rejoined"], [anne])
     assert answers(no, roster=both[:1]) == ([""], [anne])
-    assert answers(yes) == (["", "joined"], [anne, ("Baker, Hal", "Yes")])
+    hal = ("Baker, Hal", "Yes")
+    assert answers(yes) == (["", "joined"], [anne, hal])
+    for latest in (no, None):
+        found = answers(latest, earlier=[["member", "8"]])
+        assert found == (["", "joined"], [anne, hal])
+    found = answers(None, roster=both[:1], earlier=[["member", "8"]])
+    assert found == ([""], [anne, ("Name not recorded in ParishSoft", "Yes")])
