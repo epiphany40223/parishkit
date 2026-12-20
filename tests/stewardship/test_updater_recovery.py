@@ -2,13 +2,17 @@
 
 The scripted rollback and upgrade (`tools/stewardship-upgrade-host.sh`) and the
 restore (`tools/stewardship-ops/pk-restore`) share one block of shell that
-meets the updater. The block's own tests run it alone, with the real `flock`
-and `jq`; the others run each script whole, with its neighbours' stand-ins.
-Each runs a copy that names a directory of the test's for the updater's files.
+meets the updater, and so do the image clean-up
+(`tools/stewardship-prune-images.sh`) and the development deploy
+(`tools/stewardship-dev-deploy.sh`; #3556). The block's own tests run it
+alone, with the real `flock` and `jq`; the others run each script whole, with
+its neighbours' stand-ins. Each runs a copy that names a directory of the
+test's for the updater's files.
 
-`test_upgrade_script.py` and `test_pk_restore.py` hold the scripts, unchanged,
-to what they do without the updater's state; the updater's own run of the host
-half is in `test_upgrade_host_progress.py`.
+`test_upgrade_script.py`, `test_pk_restore.py`, `test_prune_images_script.py`
+and `test_dev_deploy_guard.py` hold the scripts, unchanged, to what they do
+without the updater's state; the updater's own run of the host half is in
+`test_upgrade_host_progress.py`.
 """
 
 # PS-R-018: this file may run only in a test container; outside one,
@@ -31,7 +35,9 @@ import time
 
 import pytest
 
+from . import test_dev_deploy_guard as dev_deploy
 from . import test_pk_restore as pk_restore
+from . import test_prune_images_script as prune
 from . import test_upgrade_script as host_half
 from . import updater_state
 from .test_upgrade_script import CURRENT, HOST, flock_calls, run_host, run_local
@@ -41,7 +47,7 @@ pytestmark = pytest.mark.container_only
 
 LOCKS = ("server.lock", "stewardship-install.intent", "stewardship-install.lock")
 NEXT = "sudo parishkit-stewardship-update --record-running"
-BUSY = "An install, an update or another recovery tool is running"
+BUSY = "recovery tool, image clean-up or development deploy is running, or"
 UNFINISHED = (
     f'change to "{updater_state.TARGET}" (at "change") did not finish and is not marked'
 )
@@ -118,13 +124,18 @@ TAKE = (
 )
 
 
-def command(tmp_path, then=TAKE):
-    """The command that runs the shared block, then ``then``."""
+def need_programs():
+    """Skip without the real jq and flock, which the block needs."""
     if shutil.which("jq") is None or shutil.which("flock") is None:
         # As run_host: only a run off CI (the image has no jq) may skip.
         if os.environ.get("GITHUB_ACTIONS") == "true":
             pytest.fail("the CI runner lacks jq or flock; the block cannot run")
         pytest.skip("the block needs jq and flock")
+
+
+def command(tmp_path, then=TAKE):
+    """The command that runs the shared block, then ``then``."""
+    need_programs()
     script = tmp_path / "block.sh"
     text = redirected(tmp_path, updater_state.block(HOST))
     script.write_text(f"set -euo pipefail\n{text}{then}")
@@ -636,3 +647,142 @@ def test_a_killed_restore_keeps_the_locks_until_its_call_ends(
         process.kill()
         process.wait(timeout=10)
     assert_let_go_at_the_end(server)
+
+
+# ---------------------------------------------------------------------------
+# The image clean-up and the development deploy (#3556), with the real flock
+# and jq.
+
+
+@pytest.fixture
+def beside(tmp_path, monkeypatch):
+    """Both tools as copies that look for the updater in the test's
+    directories, and wait a second for a lock."""
+    need_programs()
+    texts = prune.PRUNE.read_text(), dev_deploy.host_part()
+    for text in texts:
+        assert text.count("\nupdater_wait=5\n") == 1
+    clean, part = (
+        redirected(tmp_path, text.replace("\nupdater_wait=5\n", "\nupdater_wait=1\n"))
+        for text in texts
+    )
+    copy = tmp_path / "clean.sh"
+    copy.write_text(clean)
+    monkeypatch.setattr(prune, "PRUNE", copy)
+    monkeypatch.setattr(dev_deploy, "host_part", lambda: part)
+    return tmp_path
+
+
+def clean_up(tmp_path, *args, status=0):
+    """Run the clean-up over eight releases; return its Docker calls and its
+    output."""
+    result, calls, _ = prune.run_prune(tmp_path, prune.releases(), "--keep", "1", *args)
+    output = result.stdout + result.stderr
+    assert result.returncode == status, output
+    return calls, output
+
+
+def deploy(tmp_path, status=0):
+    """Run the deploy's host part; return its Docker calls and its output."""
+    return dev_deploy.run_remote(tmp_path, "t", status=status)
+
+
+BOTH = pytest.mark.parametrize("tool", [clean_up, deploy])
+
+
+def watch_both(tmp_path, monkeypatch):
+    """Have both stand-in dockers do what HELD does, and note at each call
+    whether the three locks are held; return the notes."""
+    state, script = tmp_path / "state", tmp_path / "watch.sh"
+    state.mkdir()
+    monkeypatch.setenv("FAKE_STATE", str(state))
+    paths = " ".join(f"'{tmp_path}/run/parishkit-{name}'" for name in LOCKS)
+    script.write_text(
+        f"said=held\nfor path in {paths}; do\n"
+        '    ! flock -n -s "$path" true || said="free $path"\ndone\n'
+        'echo "$said: $*" >>"$FAKE_STATE/notes"\n' + HELD.removeprefix(RECORD)
+    )
+    start = "args = sys.argv[1:]\n"
+    run = f"subprocess.run(['bash', {str(script)!r}, *args], close_fds=False)\n"
+    for module, line, added in (
+        (dev_deploy, RECORD, f"bash '{script}' \"$@\"\n"),
+        (prune, start, "import subprocess\n" + run),
+    ):
+        fake = module.FAKE_DOCKER
+        assert fake.count(line) == 1
+        monkeypatch.setattr(module, "FAKE_DOCKER", fake.replace(line, line + added))
+    return state / "notes"
+
+
+@BOTH
+@pytest.mark.parametrize("failed", [None, True])
+def test_both_tools_hold_the_locks_while_they_work(beside, monkeypatch, tool, failed):
+    """With no change recorded, or a failed one, which they leave as it is."""
+    before = contents(updater(beside, failed))
+    notes = watch_both(beside, monkeypatch)
+    _, output = tool(beside)
+    assert {note.split(": ")[0] for note in notes.read_text().splitlines()} == {"held"}
+    assert not (beside / "state" / "updater-fds").exists()
+    assert ("is marked failed" in output) is bool(failed)
+    assert contents(state_dir(beside)) == before
+
+
+@pytest.mark.parametrize(
+    ("tool", "call"), [(clean_up, "image rm "), (deploy, RETARGET)]
+)
+def test_a_killed_tool_keeps_the_locks_until_its_call_ends(
+    beside, monkeypatch, tool, call
+):
+    """In the subshell that waits for the call: the clean-up's `$(...)`, and
+    the deploy's own, whose calls have no time limit (#3555, R-LCK-8)."""
+    updater(beside)
+    notes = watch_both(beside, monkeypatch)
+    monkeypatch.setenv("FAKE_WAIT", call)
+    monkeypatch.setenv("TMPDIR", str(beside))
+    run = subprocess.run
+
+    def killed(args, **options):
+        """Run the tool itself only until ``call``, then kill it."""
+        if not {str(beside / "clean.sh"), str(beside / "remote.sh")} & set(args):
+            return run(args, **options)
+        streams = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
+        process = subprocess.Popen(args, env=options["env"], **streams)
+        try:
+            deadline = time.monotonic() + 30
+            while not (notes.exists() and call in notes.read_text()):
+                assert process.poll() is None, "the run ended before the call"
+                assert time.monotonic() < deadline, "the call never came"
+                time.sleep(0.05)
+        finally:
+            process.kill()
+            process.wait(timeout=10)
+        return subprocess.CompletedProcess(args, process.returncode, "", "")
+
+    monkeypatch.setattr(subprocess, "run", killed)
+    tool(beside, status=-signal.SIGKILL)
+    assert_let_go_at_the_end(beside)
+
+
+@BOTH
+@REFUSALS
+def test_both_tools_refuse_beside_the_updater(beside, tool, failed, flock, why):
+    """Before any Docker call; the clean-up says why in the host's log too."""
+    updater(beside, failed)
+    path = beside / "run" / f"parishkit-{LOCKS[0]}"
+    path.touch(mode=0o600)
+    with path.open("rb") as file:
+        if flock:
+            fcntl.flock(file, fcntl.LOCK_EX)
+        calls, output = tool(beside, status=1)
+    assert calls == [] and why in output
+    assert "Nothing was " in output and "updater stands in the way" in output
+    if tool is clean_up:
+        (log,) = (beside / "logs").glob("stewardship-prune-*.log")
+        assert why in log.read_text()
+
+
+def test_a_dry_run_of_the_clean_up_asks_nothing(beside):
+    """It removes nothing, so an unfinished change is no reason to refuse."""
+    updater(beside, failed=False)
+    calls, _ = clean_up(beside, "--dry-run")
+    assert calls and locks_made(beside) == []

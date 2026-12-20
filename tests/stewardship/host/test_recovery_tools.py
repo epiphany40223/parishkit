@@ -1,5 +1,5 @@
-"""What the scripted rollback, the restore and the scripted upgrade know of
-the updater (HT-R-033, #3550).
+"""What the scripted rollback, the restore, the scripted upgrade and the image
+clean-up know of the updater (HT-R-033, #3550, #3556).
 
 They are shell, so they name the updater's files and locks and read its
 records for themselves. Here they are held to the updater's own code, so a
@@ -17,14 +17,16 @@ from parishkit.hosttools import engine, layout, locks, records, statefiles
 from parishkit.stewardship.host import paths
 
 from .. import updater_state
-from ..updater_state import HOST, RESTORE, block
+from ..updater_state import HOST, PRUNE, RESTORE, block
 
 
-def test_both_scripts_carry_the_same_block_and_use_it():
-    """The rollback and the restore meet the updater alike."""
-    assert block(HOST) == block(RESTORE)
-    for script in (HOST, RESTORE):
-        assert "updater_hold || " in script.read_text().split(updater_state.END)[1]
+def test_the_scripts_carry_the_same_block_and_use_it():
+    """The rollback, the restore and the image clean-up (#3556) meet the
+    updater alike. The development deploy sends the host half's block."""
+    assert block(HOST) == block(RESTORE) == block(PRUNE)
+    for script in (HOST, RESTORE, PRUNE):
+        rest = script.read_text().split(updater_state.END)[1]
+        assert "updater_here; then\n" in rest and "    updater_hold " in rest
 
 
 def test_every_timed_call_leaves_the_locks_with_its_timeout():

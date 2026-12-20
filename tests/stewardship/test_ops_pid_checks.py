@@ -324,7 +324,8 @@ HOST_JOB_LISTS = {
     "stewardship-upgrade-host.sh": [
         "case $NEWLINE$(jobs -rp)$NEWLINE in",
         FUSER_HINT,
-    ]
+    ],
+    "stewardship-prune-images.sh": [FUSER_HINT],
 }
 OTHER_WAYS = re.compile(
     r"\b(pkill|killall|pidof|fuser|xargs|eval)\b|(?<![\w,])jobs\s+-"
