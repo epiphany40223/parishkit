@@ -364,10 +364,14 @@ def test_no_call_but_the_host_half_may_be_silent():
         {"locks": (3,)},
     ],
 )
-def test_the_policys_questions_of_systemd_pass_only_as_they_are(given):
-    # #3574: the update policy asks systemd two things, each whole, with
-    # nothing else given; any other form is refused like any call.
-    for argv in sorted(timer.CALLS):
+def test_the_timers_questions_of_systemd_pass_only_as_they_are(given):
+    # #3574: the update policy asks systemd two things, and a timer's run
+    # whether Docker runs, each whole, with nothing else given; any other
+    # form is refused like any call.
+    unit = ("/usr/bin/systemctl", "is-active", "docker.service")
+    more = docker.ASKED - timer.CALLS
+    assert more == {unit}
+    for argv in sorted(docker.ASKED):
         call = Call("x", argv, 5, 1, **given)
         if not given:
             docker.check(call)
@@ -375,8 +379,10 @@ def test_the_policys_questions_of_systemd_pass_only_as_they_are(given):
         # A lock holder's call names no holder here: refused all the same.
         with pytest.raises((programs.Unsafe, ValueError)):
             docker.check(call)
-    with pytest.raises(programs.Unsafe):
-        docker.check(Call("x", (*min(timer.CALLS), "--more"), 5, 1))
+    start = ("/usr/bin/systemctl", "start", "docker.service")
+    for argv in ((*min(timer.CALLS), "--more"), (*unit, "--more"), start):
+        with pytest.raises(programs.Unsafe):
+            docker.check(Call("x", argv, 5, 1))
 
 
 def test_no_call_of_the_table_runs_through_a_held_descriptor():

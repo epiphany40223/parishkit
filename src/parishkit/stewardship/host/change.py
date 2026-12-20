@@ -286,7 +286,9 @@ class Change:
         change began. Return when it did not (nothing started, abandoned,
         or cut short in ``STOPS``, whose services are started again), so the
         engine undoes the rest as an abandonment; else report its fields
-        and fail, saying how far it got, so the engine marks it failed."""
+        and fail with ``FAILED``, saying how far it got, so the engine marks
+        it failed. A question or a start that failed has no outcome: it
+        says nothing of the change (#3574)."""
         files = before.compose(context)
         found = self.judged(context, files)
         how, phase = outcome(found), found.get("phase", "nothing")
@@ -304,9 +306,11 @@ class Change:
             raise HookFailed(
                 "the upgrade finished, but no run started its scheduler, checked "
                 "and recorded the new release: update --resume runs it again to "
-                "the end"
+                "the end",
+                FAILED,
             )
-        raise HookFailed(f"the upgrade did not finish (its last phase: {phase})")
+        said = f"the upgrade did not finish (its last phase: {phase})"
+        raise HookFailed(said, FAILED)
 
     def host_half(self, context, target):
         """The call of the target's host half. Its record may not say

@@ -900,6 +900,7 @@ def test_the_timer_undoes_its_change_cut_short_outside_its_window(host):
     status, _, _ = started(host, "--timer")
     assert (status, ended(host)["outcome"]) == (0, "none")
     assert "the update window is closed" in ended(host)["message"]
+    assert host.docker.done[0] == "is-active"
     assert "compose up all" in host.docker.done
     assert "host half" not in host.docker.done
     assert {host.docker.running[name] for name in SITE_UP} == {OWN}
@@ -910,6 +911,104 @@ def test_the_timer_undoes_its_change_cut_short_outside_its_window(host):
     host.wall.now += 22 * 3600
     assert started(host, "--timer")[0] == 0
     assert ended(host)["outcome"] == "done"
+
+
+def cut_at_night(host):
+    """A timer's run, in its window, stopped by a signal once the scheduler
+    was and before the host half changed anything; two hours pass."""
+    night = datetime.datetime.fromisoformat("2027-01-15T04:00-05:00")
+    host.wall.now = night.timestamp()
+    host.docker.ends["host half"] = SIGNAL
+    assert started(host, "--timer")[0] != 0
+    record = read(host, paths.FILES.changing)
+    assert (record["stage"], record["failed"]) == ("change", False)
+    # The next firing puts it right: nobody is alerted at once.
+    assert read(host, paths.FILES.status)["held_for_person"] is False
+    host.docker.ends.clear()
+    host.docker.done = []
+    host.wall.now += 2 * 3600
+
+
+@pytest.mark.parametrize(
+    ("trouble", "why"),
+    [
+        (lambda d: d.health.update(web="starting"), "web is not healthy"),
+        (lambda d: d.ends.update({"compose ls": FAILED}), "failed"),
+        (lambda d: d.ends.update({"compose up": FAILED}), "failed"),
+    ],
+    ids=["web starting", "no answer from Docker", "the scheduler does not start"],
+)
+def test_a_failed_try_at_undoing_is_not_the_changes_failure(host, trouble, why):
+    # Review A P2-1: as just after a reboot. Every firing tries again, until
+    # one can, and the site was never held for a person.
+    cut_at_night(host)
+    trouble(host.docker)
+    for _ in range(2):
+        assert started(host, "--timer")[0] == 1
+        end = ended(host)
+        assert end["outcome"] == "refused" and why in end["message"]
+        assert end["message"].endswith(engine.TRIED_AGAIN)
+        assert read(host, paths.FILES.changing)["failed"] is False
+        assert read(host, paths.FILES.status)["held_for_person"] is False
+        host.wall.now += 900
+    host.docker.health.clear()
+    host.docker.ends.clear()
+    assert started(host, "--timer")[0] == 0
+    assert read(host, paths.FILES.changing) is None
+    assert {host.docker.running[name] for name in SITE_UP} == {OWN}
+
+
+@pytest.mark.parametrize("reports", [GOOD[:6], GOOD], ids=["part", "finished"])
+def test_a_change_that_began_is_marked_failed_by_the_next_firing(host, reports):
+    # HT-R-046: ``undo``'s own word is the one thing that marks it.
+    cut_at_night(host)
+    written = "".join(f"{line}\n" for line in reports).encode()
+    host.place(str(paths.PROGRESS), written, fresh=True)
+    assert started(host, "--timer")[0] == 1
+    assert "This run marked it so" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is True
+    found = read(host, paths.FILES.status)
+    assert (found["held_for_person"], found["running"]) == (True, None)
+
+
+@pytest.mark.parametrize("unit", ["inactive", "failed", "activating"])
+def test_the_timer_never_starts_a_docker_a_person_stopped(host, unit):
+    # Review A P3-3: Docker's socket starts it for whoever asks it anything,
+    # so systemd alone is asked, and the change is left for a later firing.
+    cut_at_night(host)
+    host.docker.unit = unit
+    assert started(host, "--timer")[0] == 1
+    assert host.docker.done == ["is-active"]
+    assert f"docker.service is {unit}" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is False
+    host.docker.unit = "active"
+    assert started(host, "--timer")[0] == 0
+    assert read(host, paths.FILES.changing) is None
+
+
+def test_a_timer_run_in_its_turn_never_starts_docker_either(host):
+    night = datetime.datetime.fromisoformat("2027-01-15T04:00-05:00")
+    host.wall.now, host.docker.unit = night.timestamp(), "inactive"
+    assert started(host, "--timer")[0] == 1
+    assert host.docker.done == ["is-active"] and host.curl.calls == []
+    end = ended(host)
+    assert (end["outcome"], end["step"]) == ("refused", "running_release")
+    assert "docker.service is inactive" in end["message"]
+    # The turn is unused: it goes on once Docker runs.
+    host.docker.unit = "active"
+    host.wall.now += 900
+    assert started(host, "--timer")[0] == 0
+    assert ended(host)["outcome"] == "done"
+
+
+def test_a_scheduler_a_person_stopped_stays_stopped_after_a_run_cut_short(host):
+    # Review A P3-3: the record says the barrier found none to stop.
+    host.docker.stop([])
+    cut_at_night(host)
+    assert read(host, paths.FILES.changing) is not None
+    assert started(host, "--timer")[0] == 0
+    assert read(host, paths.FILES.changing) is None
+    assert "scheduler" not in host.docker.running
 
 
 def test_the_timer_waits_for_a_release_to_be_old_enough(host):

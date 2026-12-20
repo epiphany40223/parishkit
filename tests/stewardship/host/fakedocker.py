@@ -374,4 +374,5 @@ class DockerHost(StewardshipHost):
             str(paths.BASH): found.bash,
             str(paths.JQ): found.jq,
             str(paths.FIND): found.find,
+            str(paths.SYSTEMCTL): found.systemctl,
         }

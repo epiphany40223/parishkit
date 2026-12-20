@@ -88,14 +88,32 @@ class Timing:
     """The policy in one update run: ``where`` is the product's policy
     file (``policy.Place``), and ``timer`` whether the run is the
     timer's (``--timer``) rather than a person's, ``by_hand`` being that
-    one's option, which the log names. ``first`` is
+    one's option, which the log names. ``runtime`` is the program the
+    product's hooks ask about its containers, with its service
+    (``platforms.Program``), or None for one that has none. ``first`` is
     the timer's decision (``policy.Decision``) once made, and ``given``
     the keywords it was made with, which the last look uses again."""
 
-    def __init__(self, where, timer, by_hand="--now"):
+    def __init__(self, where, timer, by_hand="--now", runtime=None):
         self.where, self.timer, self.by_hand = where, timer, by_hand
+        self.runtime = runtime
         self.loaded = self.first = None
         self.given = {}
+
+    def asleep(self, run):
+        """Why the product's container runtime is not known to run, or None
+        if it runs: asked of systemd before a timer's run asks the product
+        anything, to settle a change cut short or to update, since a hook's
+        own question would start one that a person stopped (as Docker's
+        socket does, HT-R-036)."""
+        if self.runtime is None:
+            return None
+        return platforms.stopped(run.plain_run, self.runtime)
+
+    def off(self):
+        """Whether the policy in force turns checking off (P-21)."""
+        policy_now = self.loaded.policy
+        return policy_now is not None and not policy_now.check
 
     def read(self, run, loaded=None):
         """The policy in force (``policy.Loaded``): the file, its copy or

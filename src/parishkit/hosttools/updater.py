@@ -96,7 +96,8 @@ class Parts:
     machine's name and sha256 (``cosign.Refused`` for one it has none
     for), without which its self-test fails; and its update policy's
     file, ``policy`` (``policy.Place``), without which it has no timer
-    run."""
+    run, and ``runtime`` (``timer.Timing``'s), the container runtime
+    that run never starts."""
 
     module: object
     releases: object
@@ -106,6 +107,7 @@ class Parts:
     pinned: object = None
     pin: object = None
     policy: object = None
+    runtime: object = None
 
     def __post_init__(self):
         for option in self.modes:
@@ -184,7 +186,8 @@ def main(parts, arguments, launcher):
     if parts.policy is not None and kind != engine.RECORD:
         # A resume is a person's run, with ``--now`` or without it.
         by_timer = not now and kind is None
-        timing = timer.Timing(parts.policy, by_timer, mode or "--now")
+        by_hand = mode or "--now"
+        timing = timer.Timing(parts.policy, by_timer, by_hand, parts.runtime)
     run = engine.Update(
         parts.module,
         host,

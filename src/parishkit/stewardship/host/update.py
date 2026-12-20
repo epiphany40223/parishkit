@@ -192,6 +192,7 @@ def parts(version):
         pinned=release.PINNED,
         pin=release.pin,
         policy=POLICY,
+        runtime=needs.DOCKER,
     )
 
 

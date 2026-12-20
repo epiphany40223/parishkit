@@ -35,8 +35,9 @@ Each hook is called with a ``Context`` and the inputs its row names:
   (the record's running and target releases as the context's), starts
   again what that change, cut short, had stopped, and returns when
   nothing past the point of no return had changed; it raises
-  ``HookFailed`` when the change had begun or cannot be judged, having
-  reported how far it got (HT-R-046);
+  ``HookFailed`` with ``outcome=FAILED`` when the change had begun, having
+  reported how far it got (HT-R-046), and with no outcome when it got no
+  answer, which a timer's run asks again at its next firing (#3574);
 - ``serving(release)`` (*Proposed, #3577*) returns a list of reasons the
   site does not serve as ``release``, empty when it does:
   ``--record-running`` asks it before it records anything, with the

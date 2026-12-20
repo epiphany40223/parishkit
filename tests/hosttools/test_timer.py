@@ -10,12 +10,15 @@ keeps for the next run, and the last look before ``barrier_on``.
 
 import datetime
 import json
+import signal
+from pathlib import PurePosixPath
 
 import pytest
 
 from parishkit.hosttools import engine, hooks, platforms, policy, statefiles, timer
 from parishkit.hosttools.layout import TIMEDATECTL
 from parishkit.hosttools.releases import Listed
+from parishkit.hosttools.supervise import Interrupted
 from parishkit.hosttools.timer import CALLS, NotYet, Timing
 
 from .fakefs import Clock
@@ -723,15 +726,212 @@ def test_a_hand_run_that_undoes_the_timers_change_leaves_its_turn_used():
     assert status(world)["waiting"]["release"] == TARGET.tag
 
 
+def test_the_turn_is_kept_when_the_run_that_undoes_writes_no_status():
+    # Review A P3-1: state.json names the turn before the record goes.
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.host.plant_dir(FILES.status)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert undone(world) and world.host.read(FILES.changing) is None
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert "an update already ran in this turn" in ended(world)["message"]
+    assert resolved(world) == 0
+
+
+def test_the_turn_of_an_abandoned_change_is_kept_with_no_status():
+    world = machine()
+    world.host.plant_dir(FILES.status)
+    world.product.raises["backup"] = RuntimeError("no space left")
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert world.product.names().count("barrier_on") == 1
+    assert "an update already ran in this turn" in ended(world)["message"]
+
+
+def unmarked(world):
+    """Whether the ``changing`` record is there and not marked failed."""
+    return json.loads(world.host.read(FILES.changing))["failed"] is False
+
+
 @pytest.mark.parametrize("when", ["02:30", "12:00"])
-@pytest.mark.parametrize("failing", ["undo", "barrier_off"])
-def test_a_change_the_timer_cannot_undo_is_marked_failed_whatever_the_time(
-    when, failing
+@pytest.mark.parametrize(
+    ("failing", "error"),
+    [
+        ("undo", hooks.HookFailed("Docker gave no answer")),
+        ("undo", RuntimeError("broke")),
+        ("barrier_off", hooks.HookFailed("web is not healthy")),
+    ],
+)
+def test_a_failed_try_at_undoing_is_tried_again_at_the_next_firing(
+    when, failing, error
 ):
+    # Review A P2-1: just after a reboot, say. The site is not held for
+    # good: the record stays as it was, and each try is logged and shows
+    # as a refused check, which alerts if it lasts.
+    world = machine()
+    cut_short(world, "change", DAY, migrations="partial")
+    world.product.raises[failing] = error
+    for at in (when, when[:3] + "45"):
+        assert timed(world, f"{DAY}T{at}-05:00") == 1
+        end = ended(world)
+        assert (end["outcome"], end["step"]) == ("refused", failing)
+        assert "cut short at change, which this run could not undo" in end["message"]
+        assert end["message"].endswith(engine.TRIED_AGAIN)
+        assert unmarked(world)
+        found = status(world)
+        assert found["held_for_person"] is False and found["turn_used"] == DAY
+        assert found["last_check"]["result"] == "refused"
+        assert found["running"] == RUNNING.tag
+    assert "notify" not in world.product.names() and resolved(world) == 0
+    del world.product.raises[failing]
+    assert timed(world, f"{DAY}T13:00-05:00") == 0
+    assert "cut short at change had not begun: undone." in said(world, "undo")[-1]
+    assert world.host.read(FILES.changing) is None
+
+
+def test_a_run_by_hand_that_cannot_undo_marks_the_record():
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.product.raises["barrier_off"] = hooks.HookFailed("web is not healthy")
+    assert timed(world, f"{DAY}T12:00-05:00", timer=False) == 1
+    assert "This run marked it so" in ended(world)["message"]
+    assert not unmarked(world) and status(world)["held_for_person"] is True
+
+
+@pytest.mark.parametrize("failing", ["barrier_off", "state.json"])
+def test_the_timers_own_abandoned_change_is_undone_at_the_next_firing(failing):
+    # The same, when the run that stopped the scheduler cannot start it
+    # again, or cannot keep its turn: not marked failed, not held.
+    world = machine()
+    world.product.raises["backup"] = RuntimeError("no space left")
+    if failing == "barrier_off":
+        world.product.raises[failing] = hooks.HookFailed("it did not start")
+    else:
+
+        def unwritable(context):
+            """A directory where ``state.json`` was."""
+            world.host.durable().remove(FILES.state)
+            world.host.plant_dir(FILES.state)
+
+        world.product.during["barrier_off"] = unwritable
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("abandoned", "backup")
+    assert "no space left" in end["message"]
+    assert end["message"].endswith(engine.TRIED_AGAIN)
+    assert unmarked(world)
+    found = status(world)
+    assert (found["held_for_person"], found["turn_used"]) == (False, DAY)
+    assert found["last_check"]["result"] == "abandoned"
+    if failing != "barrier_off":
+        return
+    world.product.raises.clear()
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert undone(world) and world.host.read(FILES.changing) is None
+
+
+# A container runtime and its service, as ``Timing``'s ``runtime``.
+RUNTIME = platforms.Program(
+    PurePosixPath("/usr/bin/exampled"),
+    "exampled",
+    "The example runs in it.",
+    service=(PurePosixPath("/usr/bin/systemctl"), "exampled.service"),
+)
+
+
+@pytest.mark.parametrize("by_timer", [True, False])
+def test_the_timer_undoes_nothing_while_the_container_runtime_is_stopped(by_timer):
+    # Review A P3-3: asking a stopped one anything would start it. A
+    # person's run is free to.
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.host.plant(RUNTIME.service[0], b"\x7fELF", mode=0o755)
+    unit = Answers({("is-active", "exampled.service"): answer("inactive\n", 3)})
+    world.host.programs[str(RUNTIME.service[0])] = unit
+    world.host.wall = Clock(moment(f"{DAY}T12:00-05:00"))
+
+    def run():
+        """One run with the runtime; return its exit status."""
+        timing = Timing(PLACE, by_timer, runtime=RUNTIME)
+        return world.update(engine.Wanted(None), now=not by_timer, timing=timing)[1]
+
+    if not by_timer:
+        run()
+        assert undone(world) and unit.calls == []
+        return
+    assert run() == 1
+    assert world.product.names() == [] and unmarked(world)
+    assert "exampled is not running" in ended(world)["message"]
+    assert status(world)["held_for_person"] is False
+    unit.answers[("is-active", "exampled.service")] = answer("active\n")
+    assert run() == 0
+    assert undone(world)
+
+
+@pytest.mark.parametrize(
+    ("by_timer", "held"), [(True, False), (False, True)], ids=["timer", "by hand"]
+)
+def test_an_interrupted_run_holds_the_site_unless_the_timer_undoes_it(by_timer, held):
+    # Review A P3-4: no CRITICAL alert for what the next firing undoes.
+    world = machine()
+    world.product.raises["backup"] = Interrupted(signal.SIGTERM)
+    timed(world, f"{DAY}T02:30-05:00", timer=by_timer)
+    end = ended(world)
+    assert end["outcome"] == "interrupted"
+    assert "starts again what it stopped" in end["message"]
+    assert unmarked(world)
+    found = status(world)
+    assert found["held_for_person"] is held
+    assert found["last_check"]["result"] == "interrupted"
+
+
+def test_a_timer_run_interrupted_past_the_change_holds_the_site():
+    world = machine()
+    world.product.raises["start"] = Interrupted(signal.SIGTERM)
+    timed(world, f"{DAY}T02:30-05:00")
+    assert not unmarked(world) and status(world)["held_for_person"] is True
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_what_runs_stays_unknown_after_a_failed_change(failed):
+    # Review A P3-5: HT-R-031, until a person records it; also when the
+    # run that failed was killed before it marked its record.
+    world = machine()
+    cut_short(world, "change", DAY, failed=failed, migrations="partial")
+    world.product.raises["undo"] = hooks.HookFailed("it began", hooks.FAILED)
+    for when in ("02:30", "02:45"):
+        assert timed(world, f"{DAY}T{when}-05:00") == 1
+        assert status(world)["running"] is None
+    assert by_name(world, f"{DAY}T12:00-05:00", engine.RECORD) == 0
+    assert status(world)["running"] == RUNNING.tag
+
+
+def test_a_change_marked_failed_before_it_began_leaves_the_old_release_running():
+    world = machine()
+    cut_short(world, "backup", DAY, failed=True)
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert status(world)["running"] == RUNNING.tag
+
+
+@pytest.mark.parametrize("state", [b"{", None])
+def test_a_run_refused_before_the_record_still_says_the_site_is_held(state):
+    # Review A P3-6: state.json damaged or gone, so no firing can undo.
+    world = machine()
+    cut_short(world, turn=DAY)
+    if state is None:
+        world.host.durable().remove(FILES.state)
+    else:
+        world.host.plant(FILES.state, state)
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert unmarked(world) and status(world)["held_for_person"] is True
+
+
+@pytest.mark.parametrize("when", ["02:30", "12:00"])
+def test_a_change_the_timer_finds_begun_is_marked_failed_whatever_the_time(when):
     # The records that hold or refuse every run come before the policy.
     world = machine()
     cut_short(world, "change", DAY, migrations="partial")
-    world.product.raises[failing] = hooks.HookFailed("it began")
+    world.product.raises["undo"] = hooks.HookFailed("it began", hooks.FAILED)
     assert timed(world, f"{DAY}T{when}-05:00") == 1
     end = ended(world)
     assert end["outcome"] == "refused"
@@ -758,6 +958,7 @@ def test_a_record_left_by_a_finished_change_goes_outside_the_window_too():
     assert world.product.names() == []
     found = status(world)
     assert (found["held_for_person"], found["turn_used"]) == (False, DAY)
+    assert statefiles.read_state(store, FILES)["turn_used"] == DAY
 
 
 def by_name(world, when, kind, timing=None, tag=None):

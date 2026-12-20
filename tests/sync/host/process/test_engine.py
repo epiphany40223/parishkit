@@ -110,7 +110,7 @@ def hook(name):
                 time.sleep(120)
         # The next run's (#3577): the change began once it wrote RUNS.
         if name == "undo" and os.path.exists(RUNS):
-            raise hooks.HookFailed("the change began")
+            raise hooks.HookFailed("the change began", hooks.FAILED)
         if name == "running_release":
             try:
                 with open(RUNS) as runs:

@@ -96,6 +96,8 @@ PROGRAMS = (
     Program(paths.SS, "iproute2", "An update lists this host's open ports with it."),
     Program(paths.IP, "iproute2", "An update reads this host's routes with it."),
 )
+# The container runtime the timer's run never starts (``timer.Timing``).
+DOCKER = PROGRAMS[0]
 
 # Every host an update reaches, and each it is redirected to
 # (``platforms.Needs``), but Docker Hub's, below.

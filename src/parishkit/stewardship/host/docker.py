@@ -7,7 +7,7 @@ a value of the form ``FIELDS`` gives it. ``argv`` fills one in, and
 hooks run and what the updater's lock holder accepts cannot differ: no
 other Docker command, option or script gets through. ``check`` is the
 updater's check of every call in an update run, which also allows the
-update policy's two questions of systemd (``timer.CALLS``), each whole.
+timer's three questions of systemd (``ASKED``), each whole.
 
 The steps are those of the scripted upgrade's host half
 (``tools/stewardship-upgrade-host.sh``). A call has no input and its
@@ -18,12 +18,12 @@ rendered query is written to (``WRITE``).
 
 import re
 
-from parishkit.hosttools import supervise, timer
+from parishkit.hosttools import platforms, supervise, timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import shown
 
-from . import paths, programs, release
+from . import needs, paths, programs, release
 
 # The one container the hooks make, always by this name, so that each can
 # remove what a killed one left. The updater's locks keep a second run out.
@@ -294,6 +294,10 @@ CALLS = {
 HOST_HALF_ENV = ("PARISHKIT_UPDATE_RUN_ID", "PARISHKIT_UPDATE_PROGRESS_FILE")
 # The programs of the calls held (``hooks.Module.programs``).
 PROGRAMS = (paths.DOCKER, paths.BASH, paths.JQ, paths.FIND)
+# The calls of systemd's programs a run with an update policy makes: the
+# policy's two questions, and whether Docker runs (``timer.Timing.asleep``).
+_SYSTEMCTL, _UNIT = needs.DOCKER.service
+ASKED = timer.CALLS | {(str(_SYSTEMCTL), platforms.SERVICE_ASKED, _UNIT)}
 FIELD = re.compile("<([a-z]+)>")
 
 
@@ -327,11 +331,11 @@ def check(call):
     through a held descriptor, and none with a variable but the host half,
     which must have its own two and no output to fill. No other call may
     be silent (HT-R-047, *Proposed, #3549*), so no other output is lost.
-    The update policy's two questions of systemd (``timer.CALLS``, #3574)
-    pass as they are, with nothing else given."""
+    The timer's three questions of systemd (``ASKED``, #3574) pass as they
+    are, with nothing else given."""
     plain = not (call.env or call.locks or call.silent)
     plain = plain and call.program_fd is None
-    if plain and call.argv in timer.CALLS:
+    if plain and call.argv in ASKED:
         return
     argv = program(call)
     held = call.program_fd is None and holds(argv)

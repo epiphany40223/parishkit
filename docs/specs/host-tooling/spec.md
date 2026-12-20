@@ -658,7 +658,8 @@ every updater that pins an older one.
   *(Proposed, #3577)* That holds when undoing it fails too: a
   `barrier_off` that fails after a deferral or an abandonment leaves
   the site held for a person but marks no release, since its change
-  never began.
+  never began. *(Proposed, #3574)* A timer run leaves it to the next
+  firing instead, held for nobody yet (HT-R-046).
   - *Why:* without it a release that fails is still the newest eligible
     one, and every window would take the site down, take a pre-upgrade
     backup and fail again.
@@ -800,7 +801,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   ([Timer and policy](#timer-and-policy), A turn), and on success the
   core writes it to `state.json` as `turn_used`, so a run that
   installed and was killed, or could not write the status file, still
-  used its turn.
+  used its turn. A run that undoes a timer run's change writes the turn
+  there too, before it removes the record.
 - **The start hold** is the product's: Sync's unit condition
   ([installer](../sync/deployment/spec.md#installer)); for Stewardship,
   services stopped by the change stay stopped across a reboot (its
@@ -1012,6 +1014,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     - At `change`, the product's `undo` hook decides. If it says the
       change had not begun, the record is undone, logged; otherwise it
       is marked failed. A module without `undo` has it marked failed.
+      A timer run differs (below).
     - A run cut short before the change began says so, naming the next
       run and `--record-running`.
     - Under `--resume` an undone record leaves an ordinary update to the
@@ -1033,6 +1036,30 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       names its `turn`, which stays used
       ([Timer and policy](#timer-and-policy), A turn), so the change is
       tried again in the next window, not at once.
+    - *(Proposed, #3574)* A timer run that cannot undo a change now
+      leaves its record unmarked, and the next firing tries again. Only
+      `undo`'s own word that the change had begun (or a module without
+      `undo`) marks it failed. A `barrier_off` that fails, or an `undo`
+      that gets no answer, says nothing of the change, and may pass: just
+      after a reboot, the site's services may not be healthy yet. So may
+      a timer run's own `barrier_off` that fails after a deferral or an
+      abandonment: that run ends abandoned, its record unmarked.
+      - It does not go on for ever unseen. Each try is logged with what
+        failed, and ends refused. The status file says so (its last
+        check, HT-R-031), with the site not held for a person, since the
+        next firing needs none; the portal shows that at once and alerts
+        once it has lasted, as for any update the server cannot install
+        ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates):
+        20 hours). Until then what the cut-short run had stopped may stay
+        stopped.
+      - A run by hand marks the record failed as before: its next run is
+        a person's, who sees it.
+      - A container runtime that does not run is such a failed try: a
+        timer run never starts one
+        ([Timer and policy](#timer-and-policy), The timer's run).
+      - A timer run that a signal ends before its change began leaves the
+        site held for nobody in the status file: the next firing undoes
+        it.
   - **Going forward.** `update --now --resume` continues the recorded
     change to its target; `--resume --to X.Y.Z` continues it to a newer
     release (the fix) whose `min_from_version` the record's running
@@ -1093,7 +1120,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     `barrier_on` leaves the scheduler stopped unseen.
   - *Test:* a record at `barrier` is undone and the run goes on; a timer
     run undoes it outside its window and with updates off too, and then
-    installs nothing; one cut
+    installs nothing; one that cannot leaves it unmarked and the next
+    firing undoes it, or alerts if none can for a day; one cut
     short in the backup has every service running again before that; a
     resume that migrates nothing keeps a recorded `partial`; one at
     `change` is marked failed; a failed one refuses every timer run, a
@@ -1719,14 +1747,14 @@ decision, *Proposed* until the Administrator approves them.
 | `link_needs` | target release → the bytes to upload after the stop, the endpoints they go to (host names, port 443), the rate recent uploads achieved (bytes a second, or none when there were none lately) and the limit of the step that uploads them; or nothing | no | short | refused | yes (nothing to upload) |
 | `busy` | → idle, or busy with reasons; no answer counts as busy | no | short | deferred | no |
 | `barrier_on` | → new work blocked, undoably | yes | declared | `barrier_off`, deferred | no |
-| `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person | no |
+| `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person; in a timer run, the next firing's to undo (HT-R-046) | no |
 | `quiesce` | → work in flight ended, writers stopped | yes | declared (the drain or stop grace) | abandoned | yes |
 | `backup` | → the pre-change copy and where it is | yes | declared | abandoned | no (unless a coarse hook covers it, HT-R-035) |
 | `change` | target release, the copy → the new release in place; how far it got | yes | declared | failed | no |
 | `start` | → the new release serving its health check, with no background work | yes | declared | failed | yes |
 | `resume` | → the barrier lifted on the new release | yes | declared | failed | yes |
 | `rollback` | the failure, `change`'s report → rolled back, or left for a person | yes | declared | left for a person | yes (left for a person) |
-| `undo` | *(Proposed, #3577)* → a `changing` record at `change`, not marked failed, undone because its change had not begun; or why it had | yes | declared | the record marked failed, refused (HT-R-046) | yes (marked failed) |
+| `undo` | *(Proposed, #3577)* → a `changing` record at `change`, not marked failed, undone because its change had not begun; or why it had (`outcome=failed`), told apart from no answer | yes | declared | the record marked failed, refused; in a timer run with no answer, refused, the next firing's to undo (HT-R-046) | yes (marked failed) |
 | `serving` | *(Proposed, #3577)* release, with any failed `changing` record → serves as that release, or why not | no | short | `--record-running` records nothing, a failed record kept | yes (then nothing removes a failed record but `--resume`) |
 | `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
 
@@ -1839,7 +1867,12 @@ the engine collects them, and each product only declares its own.
     release found waiting, installing nothing; so does one that finds no
     newer release old enough yet (P-4), naming the first to be, and one
     the last look stops. A run with nothing newer ends with nothing to
-    do.
+    do. Before it asks the product anything, to settle a change or to
+    update, a timer run asks systemd whether the product's container
+    runtime runs, if it names one (Stewardship's: `docker.service`), and
+    refuses if it does not, since a question would start one that a
+    person stopped ([HT-R-036](#checks-and-refusals)). A run by hand does
+    not ask.
   - **The server's zone.** *(Proposed, #3574)* For the default window
     (P-6), the updater asks systemd for the server's zone
     (`timedatectl show --property=Timezone --value`), since its file
@@ -2674,7 +2707,13 @@ notices.
     old release, the new one or the maintenance page may serve then.
     `state.json` keeps the release before it (HT-R-019) until a person
     records the one that runs; `held_for_person` and the last update
-    say why.
+    say why. *(Proposed, #3574)* So it stays null in each later run that
+    finds that change's record marked failed at `change`, or marks it.
+  - **Held for a person.** *(Proposed, #3574)* `held_for_person` is true
+    while a `changing` record is there, also for a run refused before it
+    could read the record (a damaged `state.json`), with one exception: a
+    record not marked failed that the next firing of the timer undoes
+    (HT-R-046).
   - **What the portal trusts.** *(Proposed)* Nothing: a file that is
     missing, not a plain file, over 64 KiB, not JSON, or with a field of
     the wrong type is an answer in words, never an error, and no text of
