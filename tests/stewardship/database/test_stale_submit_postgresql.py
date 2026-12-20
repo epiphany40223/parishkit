@@ -700,6 +700,48 @@ def test_a_way_to_give_taken_away_while_open(response_service):
     second.submit()
 
 
+def test_a_way_to_give_that_needs_a_note_while_open(response_service):
+    """The page has no field for the note, so it is never refused for one (#3501).
+
+    Testing only. The other way stays and the page says what was left out; with
+    none left, the page shows the current form. There the note is needed.
+    """
+    modules = ["census", "financial"]
+    way, other = (asdict(option) for option in OPTIONS)
+    before, after = [way, other | {"free_text": False}], [way, other]
+    financial_source(response_service, modules=modules, options=before)
+    device, second = Device.open(response_service), Device.open(response_service)
+    device.answers["financial"] = pledge("100.00", shares=(CHECK, OTHER))
+    second.answers["financial"] = pledge("100.00", shares=(OTHER,))
+    financial_source(response_service, modules=modules, options=after)
+    row, reply = device.submit()
+    assert row.answers["financial"] == pledge("100.00")
+    assert lines(reply) == [
+        "“Other” now needs a note, so it isn't in your response. To add it, open "
+        "the form again."
+    ]
+    refused = second.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    assert Submission.objects.count() == 1
+    # Opened after the change, also when it is out of date for another reason.
+    second.form = refused.json()["form"]
+    second.answers = answers_for(second.form)
+    second.answers["financial"] = pledge("100.00", shares=(OTHER,))
+    phone = Device.open(response_service)
+    phone.submit()
+    blank = second.post()
+    assert blank.status_code == 422
+    assert blank.json()["fields"] == {
+        f"financial.shares.{OTHER}": (
+            "Provide the requested text within the displayed length limit."
+        )
+    }
+    second.answers["financial"]["shares"][OTHER] = "From my bank"
+    row, reply = second.submit()
+    assert row.answers["financial"]["shares"] == {OTHER: "From my bank"}
+    assert lines(reply) == []
+
+
 def test_an_error_on_the_page_is_shown_at_its_field(live_response_service):
     """A value the Family typed is refused as on any form, and the page's own
     form stays open: the corrected one is accepted."""
