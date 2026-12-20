@@ -12,6 +12,11 @@ import pytest
 
 from parishkit.stewardship.pipeline import Placement, Shown, Stage
 from parishkit.stewardship.responses.answers import InvalidAnswers
+from parishkit.stewardship.responses.financial import (
+    InvalidFinancialAnswers,
+    ShareOption,
+    validate_financial_answers,
+)
 from parishkit.stewardship.responses.recap import recap
 from parishkit.stewardship.responses.reviewed import SubmittedPage, page_entry
 from parishkit.stewardship.responses.stale import (
@@ -606,6 +611,76 @@ def test_the_pledge_and_the_ways_to_give_gone():
         assert result.notes[0].startswith(f"“{label}”")
 
 
+def refused(page, now, edit=None):
+    """The errors of the pledge put onto ``now``, each with whether the page can
+    show it at its own field; none when it is accepted."""
+    answers = sent(page)
+    if edit:
+        edit(answers)
+    result = submit(page, now, edit).answers
+    options = tuple(
+        ShareOption(way["id"], way["labels"]["one"], way["free_text"])
+        for way in now["financial"]["options"]
+    )
+    try:
+        validate_financial_answers(result["financial"], options)
+    except InvalidFinancialAnswers as error:
+        return {path: as_sent(path, answers, result, page) for path in error.fields}
+    return {}
+
+
+def test_a_way_to_give_that_now_needs_a_note():
+    """A page without a field for the note is never refused for it (#3501): that
+    way is left out and named. A page that had the field must fill it in."""
+    both = into("financial", "shares", value={"plate": "", "online": ""})
+    needs = form(notes_on=("online",))
+    result = submit(form(), needs, both)
+    assert result.answers["financial"] == pledge()
+    assert result.notes == (
+        "“Online” now needs a note, so it isn't in your response. To add it, open "
+        "the form again.",
+    )
+    # Renamed in the same change: it is named as the page named it.
+    renamed = deepcopy(needs)
+    renamed["financial"]["options"][1]["labels"]["one"] = "Through the website"
+    assert submit(form(), renamed, both).notes == result.notes
+    assert refused(form(), needs, both) == {}
+    # With no other way, the Family must choose again, on the current form.
+    online = into("financial", "shares", value={"online": ""})
+    assert refused(form(), needs, online) == {"financial.shares": False}
+    # One the Family did not choose changes nothing.
+    assert submit(form(), needs).notes == ()
+    # Opened after the change: out of date for another reason only.
+    moved = form(notes_on=("online",), address="2 Oak")
+    assert submit(needs, moved, both).notes == ()
+    assert refused(needs, moved, both) == {"financial.shares.online": True}
+    noted = into("financial", "shares", value={"online": "From my bank"})
+    assert refused(needs, moved, noted) == {}
+
+
+def test_the_first_way_to_give_added():
+    """A page that offered no way to give is never refused for choosing none
+    (#3503): the Family gets the current form. One that offered some is."""
+    none = form(ways=(), given=pledge(shares=()))
+    assert refused(none, form()) == {"financial.shares": False}
+    # Nor beside an error of the page's own (the PostgreSQL test has the reply).
+    blank = into("financial", "frequency", value="")
+    assert refused(none, form(), blank) == {
+        "financial.frequency": True,
+        "financial.shares": False,
+    }
+    # No pledge needs no way to give.
+    for answer in (pledge("0.00", "", ()), pledge("", "", (), True)):
+        assert refused(none, form(), into("financial", value=answer)) == {}
+    # Nor does any pledge while there are still none.
+    assert refused(none, form(ways=(), address="2 Oak")) == {}
+    # Opened after the change: out of date for another reason only.
+    unchosen = into("financial", "shares", value={})
+    moved = form(address="2 Oak")
+    assert refused(form(), moved, unchosen) == {"financial.shares": True}
+    assert refused(form(), moved) == {}
+
+
 CENSUS_OFF = {
     "nothing": (None, ()),
     "the address": (into("family", "home_address", value="2 Oak"), (DETAILS,)),
@@ -1131,13 +1206,13 @@ def test_whose_value_an_error_names():
     """The page's own, which it can show, or one of the current form's."""
     page = {"members": {"3": {"first_name": "", "last_name": "A"}}}
     stored = {"members": {"3": {"first_name": "", "last_name": ""}}}
-    assert as_sent("members.3.first_name", page, stored)
-    assert not as_sent("members.3.last_name", page, stored)
-    assert as_sent("form", page, stored)
+    assert as_sent("members.3.first_name", page, stored, form())
+    assert not as_sent("members.3.last_name", page, stored, form())
+    assert as_sent("form", page, stored, form())
     # An address is one record: an empty city is ParishSoft's, not the page's.
     page = {"family": {"home_address": {"line1": "", "city": ""}}}
     stored = {"family": {"home_address": {"line1": "1 Main", "city": ""}}}
-    assert not as_sent("family.home_address.city", page, stored)
+    assert not as_sent("family.home_address.city", page, stored, form())
 
 
 def test_a_record_no_response_can_hold():

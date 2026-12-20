@@ -700,6 +700,95 @@ def test_a_way_to_give_taken_away_while_open(response_service):
     second.submit()
 
 
+def test_a_way_to_give_that_needs_a_note_while_open(response_service):
+    """The page has no field for the note, so it is never refused for one (#3501).
+
+    Testing only. The other way stays and the page says what was left out; with
+    none left, the page shows the current form. There the note is needed.
+    """
+    modules = ["census", "financial"]
+    way, other = (asdict(option) for option in OPTIONS)
+    before, after = [way, other | {"free_text": False}], [way, other]
+    financial_source(response_service, modules=modules, options=before)
+    device, second = Device.open(response_service), Device.open(response_service)
+    device.answers["financial"] = pledge("100.00", shares=(CHECK, OTHER))
+    second.answers["financial"] = pledge("100.00", shares=(OTHER,))
+    financial_source(response_service, modules=modules, options=after)
+    row, reply = device.submit()
+    assert row.answers["financial"] == pledge("100.00")
+    assert lines(reply) == [
+        "“Other” now needs a note, so it isn't in your response. To add it, open "
+        "the form again."
+    ]
+    refused = second.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    assert Submission.objects.count() == 1
+    # Opened after the change, also when it is out of date for another reason.
+    second.form = refused.json()["form"]
+    second.answers = answers_for(second.form)
+    second.answers["financial"] = pledge("100.00", shares=(OTHER,))
+    phone = Device.open(response_service)
+    phone.submit()
+    blank = second.post()
+    assert blank.status_code == 422
+    assert blank.json()["fields"] == {
+        f"financial.shares.{OTHER}": (
+            "Provide the requested text within the displayed length limit."
+        )
+    }
+    second.answers["financial"]["shares"][OTHER] = "From my bank"
+    row, reply = second.submit()
+    assert row.answers["financial"]["shares"] == {OTHER: "From my bank"}
+    assert lines(reply) == []
+
+
+def test_the_first_way_to_give_added_while_open(response_service):
+    """The page offered none, so it is never refused for choosing none (#3503).
+
+    Testing only. Nothing is saved and the page shows the current form, where one
+    must be chosen. A pledge of zero needs none and is accepted.
+    """
+    modules = ["census", "financial"]
+    financial_source(response_service, modules=modules)
+    device, zero = Device.open(response_service), Device.open(response_service)
+    mixed = Device.open(response_service)
+    assert device.form["financial"]["options"] == []
+    device.answers["financial"] = pledge("100.00", shares=())
+    zero.answers["financial"] = pledge("0.00", "", shares=())
+    mixed.answers["financial"] = pledge("100.00", "", shares=())
+    financial_source(response_service, modules=modules, options=map(asdict, OPTIONS))
+    refused = device.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    # Also beside an error of the page's own, the missing frequency: correcting
+    # that would not make the page complete.
+    both = mixed.post()
+    assert (both.status_code, both.json()["error"]) == (409, "review_required")
+    # The form the first was sent from is used up, and still nothing is saved.
+    again = device.post()
+    assert (again.status_code, again.json()["error"]) == (409, "reload_required")
+    assert not Submission.objects.exists()
+    row, reply = zero.submit()
+    assert row.answers["financial"] == pledge("0.00", "", shares=())
+    assert lines(reply) == []
+    # Opened after the change, and out of date by now for another reason: the
+    # error is shown at its field, and the form stays open.
+    device.form = refused.json()["form"]
+    assert {way["id"] for way in device.form["financial"]["options"]} == {CHECK, OTHER}
+    device.answers = answers_for(device.form)
+    device.answers["financial"] = pledge("100.00", shares=())
+    blank = device.post()
+    assert blank.status_code == 422
+    assert blank.json()["fields"] == {
+        "financial.shares": (
+            "Choose at least one way you would like to share your pledge."
+        )
+    }
+    assert Submission.objects.count() == 1
+    device.answers["financial"] = pledge("100.00")
+    row, _ = device.submit()
+    assert row.answers["financial"] == pledge("100.00")
+
+
 def test_an_error_on_the_page_is_shown_at_its_field(live_response_service):
     """A value the Family typed is refused as on any form, and the page's own
     form stays open: the corrected one is accepted."""
@@ -908,6 +997,44 @@ def test_a_member_gone_from_the_household(response_service, edited):
     assert set(row.answers["members"]) == {"3"}
     assert row.answers["members"]["3"]["first_name"] == "Family edit"
     assert lines(reply) == ([gone("Second Example")] if edited else [])
+
+
+def test_a_member_listed_again_who_cannot_participate(response_service):
+    """A Member who cannot participate, whom the parish asked to join a Ministry,
+    is not on the page: ParishSoft stopped listing them before it was drawn and
+    lists them again since. The current form draws the box and the parish's join
+    together; the Submit is accepted with the box's answer, which joins none, and
+    the parish's request stays as it was (#3529, a random walk's refusal)."""
+    other, rosters = "100", {"100": (USHERS,)}
+    home = Home(response_service, members=[other])
+    home.refresh(rosters)
+
+    def cannot_participate(answers):
+        """Check the box for the other Member, as the page sends it."""
+        answers["ministries"]["members"][other] = {"join": [], "leave": [USHERS]}
+        service = answers.setdefault("service", {"members": {}, "proposed_members": {}})
+        service["members"][other] = {"cannot_serve": True}
+
+    home.submit(cannot_participate)
+    asked = home.add_request(PANTRY, member=other)
+    home.refresh(rosters, missing=[other])
+    device = Device.open(home.harness)
+    assert other not in device.answers["members"]
+    home.refresh(rosters)
+    now = Device.open(home.harness).form
+    assert now["service"]["members"][other]["cannot_serve"] is True
+    assert now["ministries"]["members"][other]["join"] == [PANTRY]
+    before = home.states(other), home.stages()
+    row, reply = device.submit()
+    assert row.answers["ministries"]["members"][other] == {
+        "join": [],
+        "leave": [USHERS],
+    }
+    assert row.answers["service"]["members"][other]["cannot_serve"] is True
+    assert (home.states(other), home.stages()) == before
+    asked.refresh_from_db()
+    assert asked.superseded_by_id is None
+    assert lines(reply) == []
 
 
 @pytest.mark.parametrize("edited", [False, True])

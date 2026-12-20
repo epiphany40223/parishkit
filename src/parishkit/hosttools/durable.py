@@ -1051,7 +1051,14 @@ class Durable:
         (``walk_trusted``), and return its descriptor."""
         return self.walk_trusted(path)[0]
 
-    def walk_trusted(self, path):
+    def open_unowned(self, path):
+        """Open the directory ``path`` by the same walk, still with no link
+        followed, but whoever owns or may write it or a directory on the
+        way: only for a question about its filesystem (``room``), never to
+        read or write what is in it."""
+        return self.walk_trusted(path, owned=False)[0]
+
+    def walk_trusted(self, path, owned=True):
         """Open the directory ``path`` by walking to it from ``/``, and
         return its descriptor and the names walked below ``/``, as a
         tuple (what a caller compares with a directory it refuses, rather
@@ -1066,6 +1073,7 @@ class Durable:
         refused, never followed, and only root can rename or replace
         anything on the way: what the descriptor names, and every name
         under it that only root can change, stays what was checked.
+        Without ``owned`` the owner and the mode are not looked at.
         """
         # The root alone, never "//" (which POSIX leaves to the system).
         if len(path.root) != 1 or ".." in path.parts:
@@ -1088,7 +1096,8 @@ class Durable:
                 if parent is not None:
                     self.fs.fs_close(parent)
                     walked.append(name)
-                self._trusted(fd, path, directory)
+                if owned:
+                    self._trusted(fd, path, directory)
         except BaseException:
             if fd is not None:
                 with contextlib.suppress(OSError):

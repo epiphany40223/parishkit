@@ -4804,11 +4804,11 @@ The page is the cannot-participate stream's
 ([#1685](https://github.com/epiphany40223/parishkit/issues/1685)), at the
 same address; its stages, words and per-role actions are the
 [review pipeline](../review-pipeline/spec.md#cannot-participate-stream)'s.
-From each Family's currently effective live response, one table lists a row
-for each Member who cannot participate in any Ministries and a row for each
-Family that cannot attend Mass or prayer services (see
-[Family portal](../parishioner-portal/spec.md#cannot-participate-in-ministries)).
-Its columns follow the
+One table lists a row for each Member who cannot participate in any Ministries and
+a row for each Family that cannot attend Mass or prayer services (see
+[Family portal](../parishioner-portal/spec.md#cannot-participate-in-ministries)),
+from the Families' live responses (**Which answer counts**, below). Its columns
+follow the
 [column order](../admin-portal/spec.md#table-column-order): Family (the row
 header, named as the
 [Campaign Family directory](#campaign-family-directory)
@@ -4873,25 +4873,65 @@ to To handle
 ([undoing a terminal stage](../review-pipeline/spec.md#undoing-a-terminal-stage)).
 There is no Add.
 
-No item is stored when a Family submits: each row is a current live answer,
-as the report has always read it, so the Family's form and its submission do
-not change. Each decision is one immutable row
+**Which answer counts.** A Member's answer is the one in the Family's latest
+response, live or of the same Testing rehearsal, that answers for them
+([#3497](https://github.com/epiphany40223/parishkit/issues/3497), frozen migration
+0259). Two kinds of response give no answer, so an earlier "cannot participate"
+stays listed and counted at its stage. The Family did not take it back and may never
+submit again, so open work would be lost. Staff Ignore one that no longer matters.
+
+- One that **leaves the Member out**: ParishSoft did not list them then, or the
+  section was not shown.
+- One with a **No that nobody gave**, stored for a Member whose Ministries the
+  submitted page did not ask about (named under `not_asked` in the response's
+  [card answers](../data/spec.md#last-submit-wins)).
+
+These end the answer and take its row off, whatever its stage:
+
+- **A No that the Family gave.**
+- **The Family's report that the Member moved or died**, as it withdraws the Member's
+  open [Ministry requests](../review-pipeline/spec.md#ministry-requests-at-a-submit)
+  (rule 6). An accepted request stays there, for what it asks of ParishSoft; a
+  limitation asks the office to act on somebody who has gone, so To handle goes too.
+  What the response says decides, as for the requests: the row does not come back
+  when Staff Ignore the report, but when the Family next submits and answers Yes for
+  the Member, at the stage it had. A Member whom ParishSoft stopped listing, without a
+  word from the Family, stays.
+
+**A New Member's** answer goes on counting once Staff have entered the person in
+ParishSoft and the form no longer shows them. From then on a New Member and the
+ParishSoft Member a refresh
+[linked them to](../data/spec.md#proposed-changes) are one person, and the newer
+answer for either counts; without a link, the New Member's stays until Staff decide it.
+It ends when the Family takes the person off the form, or submits again after Staff
+Ignored them. Staff's decision is not carried over: a Yes for the ParishSoft Member is
+a new item.
+
+The [Ministry leaders' contact rule](#ministry-change-summary) is stricter, as it
+protects the person: there a Yes also outlasts a report and a New Member taken off.
+
+The Family's own answer (cannot attend) is the current response's alone. Submitted is
+the time of the response that gives the answer, and when the Family has sent another
+since, the row says "From an earlier response." under its stage. A Member's name is the
+one in that response, then ParishSoft's now, then ParishSoft's when the response was
+made. One SQL function holds the rule (`stewardship_limitations_given_v1`); the list and
+its files, the menu's count, My review work, Review one at a time, the Family's page and
+the check of each decision all ask it.
+
+No item is stored when a Family submits: each row is an answer in a live response,
+so the Family's form and its submission do not change. Each decision is one immutable row
 (`stewardship_limitation_review`, schema migration 0126) naming the Family,
-the Member (or the Family itself, for cannot attend), the live response it
-was decided on, the decision, the note, who and when, paired with a
+the Member (or the Family itself, for cannot attend), the live response that
+gives the answer, the decision, the note, who and when, paired with a
 `limitation_reviewed` audit event that names only versions. A decision stays
 in force until a later live response from the Family answers the other way,
 so answering again unchanged keeps it; a response that answers the other way
 removes the row from the page, and a later response that gives the answer
 again starts a new To review row (the pipeline's
 [resubmission rule](../review-pipeline/spec.md#resubmission-before-the-reviewed-form)).
-A response that leaves the answer out (a section not shown, a Member out of
-scope) changes nothing: the row is shown only while the current response
-gives the answer, and its decision is still in force when it does again.
-A No stored for a Member whose Ministries the submitted page did not ask about
-(named under `not_asked` in the response's
-[card answers](../data/spec.md#last-submit-wins)) changes nothing either: nobody
-gave it ([#3495](https://github.com/epiphany40223/parishkit/issues/3495), frozen migration
+A response that leaves the answer out changes no decision, and neither does a No
+that nobody gave (**Which answer counts**, above;
+[#3495](https://github.com/epiphany40223/parishkit/issues/3495), frozen migration
 0258).
 Every decision is checked against the row's version, the number of
 decisions recorded for that answer, as the page showed it; a row someone

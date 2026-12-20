@@ -23,7 +23,7 @@ from .census_changes import EVERY_STAGE, CensusQuery, census_changes
 from .census_worklist import worklist_page
 from .export_services import admit_campaign
 from .financial import share_cell
-from .hub_streams import frequency_words
+from .hub_streams import frequency_words, participate_label
 from .information_worklist import EVERY_STAGE as INFORMATION_EVERY
 from .information_worklist import SORTING as INFORMATION_SORTING
 from .information_worklist import WorklistQuery as InformationWorklist
@@ -107,13 +107,15 @@ def attach(row, items):
 
     The stage is then the worklist row's, so a hub row's chip always names
     the stage its icons act on (a refresh check's Conflict, for one). So is
-    the line about an entered value the Family withdrew (#3281).
+    the line about an entered value the Family withdrew (#3281). A Member
+    without a tab gets the name the worklist shows (#3497).
     """
     item = items.get(row.item_id) if row and row.item_id else None
     if item is None:
         return row
     note = row.note or item.get("entry_note", "")
-    return replace(row, item=item, placement=item["placement"], note=note)
+    label = participate_label(item["member_name"]) if row.unnamed else row.label
+    return replace(row, label=label, item=item, placement=item["placement"], note=note)
 
 
 def shown(worklist, rows):

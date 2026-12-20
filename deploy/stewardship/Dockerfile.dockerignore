@@ -288,6 +288,7 @@
 !src/parishkit/stewardship/schema/migrations/0256_nameless_new_member.sql
 !src/parishkit/stewardship/schema/migrations/0257_unseen_member_answer.sql
 !src/parishkit/stewardship/schema/migrations/0258_keep_limitation_decision.sql
+!src/parishkit/stewardship/schema/migrations/0259_limitation_answers_kept.sql
 !src/parishkit/stewardship/schema/due_work_health.sql
 !src/parishkit/stewardship/schema/family_dispatch.sql
 !src/parishkit/stewardship/schema/production.sql

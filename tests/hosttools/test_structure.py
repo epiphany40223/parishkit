@@ -299,6 +299,7 @@ DURABLE_CALLS = {
     "close": "log.close()\n",
     "open_read": "fd = disk.open_read(p)\n",
     "open_trusted": "fd = disk.open_trusted(p)\n",
+    "open_unowned": "fd = disk.open_unowned(p)\n",
     "walk_trusted": "fd, walked = disk.walk_trusted(p)\n",
     "open_trusted_file": "fd = disk.open_trusted_file(p)\n",
     "fstat": "found = disk.fstat(fd)\n",
