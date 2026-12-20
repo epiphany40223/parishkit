@@ -218,6 +218,7 @@ structural tests enforce.
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
 | `resolve` | the updater's: the release an update would install, found from GitHub's list and verified, with its image (HT-R-015); Sync's installer does not use it |
+| `policy` | the shared updater's policy file, its last good copy, and the timing decisions: the window, the deferral and the campaign hold (HT-R-029, P-4, P-6, P-9, P-17, P-21) |
 | `statefiles` | the shared updater's own `state.json`, `changing` and `handoff` records and status file, in Sync's field names |
 | `hooks` | the shared updater's hook contract: the hooks' table, a product's module and the check that refuses a defective one |
 | `handoff` | a hand-off's receiving side: the locks it passed on, checked, and its record compared with the run |
@@ -244,8 +245,8 @@ structural tests enforce.
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
 `durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
 `handoff`, `engine`, `entry`, `updater`, `selfupdate`, `download`,
-`cosign`, `jsondata`, `releases`, `resolve`, `workdir` and `platforms`
-are the modules every product's host tools will share
+`cosign`, `jsondata`, `releases`, `resolve`, `workdir`, `platforms` and
+`policy` are the modules every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

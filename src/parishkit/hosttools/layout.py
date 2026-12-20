@@ -6,8 +6,9 @@ The modules of this package, which every product's host tools share
 ``syscalls``, ``durable``, ``records``, ``statefiles``, ``locks``,
 ``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``entry``,
 ``updater``, ``selfupdate``, ``download``, ``cosign``, ``jsondata``,
-``releases``, ``resolve``, ``workdir`` and ``platforms``; #3469, #3216,
-#3521, #3526, #3527, #3528, #3551), import none of a product's modules: a test in
+``releases``, ``resolve``, ``workdir``, ``platforms`` and ``policy``;
+#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574), import none of
+a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
 as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)
@@ -84,8 +85,10 @@ class StateFiles:
     reads and writes: ``state.json`` (the running release, HT-R-033),
     the record of a change in progress (``changing``, HT-R-046), the
     hand-off record (``handoff``, HT-R-051) and the status file
-    (``update-status.json``, HT-R-031). Tier L points ``directory`` at a
-    fake host's; every product's is its own."""
+    (``update-status.json``, HT-R-031); and the last good copy of the
+    update policy (``update-policy.json``, P-9), which ``policy`` reads
+    and writes. Tier L points ``directory`` at a fake host's; every
+    product's is its own."""
 
     directory: PurePosixPath
 
@@ -110,11 +113,16 @@ class StateFiles:
         return self.directory / "update-status.json"
 
     @property
+    def policy(self):
+        """The last good copy of the update policy (P-9)."""
+        return self.directory / "update-policy.json"
+
+    @property
     def written(self):
         """Every file the shared updater writes here, atomically: the
         names its own sweep of an atomic write's leftovers will look for
         (R-DUR-26)."""
-        return (self.state, self.changing, self.handoff, self.status)
+        return (self.state, self.changing, self.handoff, self.status, self.policy)
 
 
 @dataclass(frozen=True)

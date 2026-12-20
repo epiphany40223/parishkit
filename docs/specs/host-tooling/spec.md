@@ -27,8 +27,9 @@ awaiting the Administrator. Everything else is the draft's design. On
 draft, as the updater plan's corrections change them (#3216); each
 marker becomes *Decided* in the pull request that writes its
 correction in, and so far only HT-R-047 (with its exception in
-Stewardship's operations spec), P-7's start order and HT-R-033's
-recovery tools have.
+Stewardship's operations spec), P-7's start order, HT-R-033's
+recovery tools, and the policy file's owners and the checks after the
+jitter ([Timer and policy](#timer-and-policy)) have.
 [Updating itself first](#updating-itself-first), written after that,
 is not among them.
 [Decisions](#decisions) lists every decision, and
@@ -1696,7 +1697,33 @@ the engine collects them, and each product only declares its own.
   ID (in `state.json`; Stewardship's is its deployment UUID), within
   the first half of the window (for an hourly cadence, of
   each hour), so installations do not all pull at once and a deferred
-  run has time to retry.
+  run has time to retry. *Decided (2026-12-19, #3216; written in
+  #3574):* from its offset on, the updater checks at every firing inside
+  the window, until it has installed one release.
+- **A turn.** *(Proposed, #3574; with the hourly cadence it changes the
+  Decided "until it has installed one release" above, pending the
+  Administrator's answer on the pull request)* At most one release is
+  installed in each window, or with the hourly cadence in each hour of
+  it counted from its opening, so that P-4's "as soon as possible" needs
+  no night's wait. A window's turn is named by the local date it opens
+  on (`2026-12-20`), and an hour's by the local time it opens at, with
+  the zone's offset then (`2026-12-20T03:00-05:00`), so the two readings
+  of a repeated hour are two turns, and moving the start by whole hours
+  keeps an hour's name. Any other change of the window or the cadence
+  may allow one more install that night, or skip one. A change that
+  started, however it ended, uses its turn up, and a deferral does not.
+  Two names are compared only for equality, so one written while the
+  clock was years ahead blocks nothing once it is right. With installing
+  off or held, a turn is a day's window whatever the cadence, since the
+  updater then checks once a day (P-21).
+- **The last look.** *(Proposed, #3574)* Just before `barrier_on`
+  ([A run](#a-run) stage 4), a timer run reads the policy file again and
+  decides again, as at its start. It goes on only if it may still
+  install, in the turn it began in; otherwise it ends as a deferral
+  does, having changed nothing, and says why. So a hold turned on, or
+  installing or checking turned off, while the run prepared (which can
+  take an hour) holds it (P-17, P-21), which a look at the clock alone
+  would miss.
 - **P-6, window and retries.** *Decided (2026-12-15, #3216):* the
   default window is 02:00 to 05:00 daily, stored as local times with the
   IANA time zone of the Administrator who set it (and shown in each
@@ -1713,6 +1740,30 @@ the engine collects them, and each product only declares its own.
   `/etc/localtime` links to, or UTC when it names none). A zone that
   cannot be loaded is a damaged policy: the last good copy, or else that
   default, is used, and Home names the zone.
+  - **The window at a change of the clocks.** *(Proposed, #3574)* It
+    opens the first time the zone's clocks reach the start, and closes
+    the first time after that they reach the end, which is how a person
+    reads a clock. So a start in the hour that spring skips opens as the
+    clocks jump; a window across the hour that autumn repeats is an hour
+    longer; one that lies wholly in a skipped hour does not open that
+    night.
+  - **No time-zone database.** *(Proposed, #3574)* On a host without one
+    the updater neither checks nor installs, and says to install
+    `tzdata`, since a window guessed in UTC could fall in the middle of
+    the day. Nor does it check once a day by UTC alone: the installer
+    installs `tzdata`, so only a person removes it, and a person must
+    put it back. The stall is the signal: the last successful check
+    stops moving and the alert for it tells the Administrator
+    ([HT-R-031](#logging-and-status)), where checks that went on would
+    keep that alert quiet while nothing could be installed.
+  - **A wrong clock.** *(Proposed, #3574)* A timer run whose clock
+    systemd does not call synchronized (as `--check-host` asks,
+    [HT-R-036](#checks-and-refusals)) neither checks nor installs, since
+    by a clock wrong by a minute or by years neither the window nor a
+    release's age can be told; the next firing asks again, and a clock
+    that stays so is noticed in the same way. A release
+    published later than the clock says it is now is never old enough,
+    even with a deferral of 0, since then the clock is slow.
 - **P-9, where the policy lives.** *Decided (2026-12-15, #3230):* each
   portal's settings (Stewardship: an Administrator-only System settings
   section; Sync: its Settings) write a small, non-secret policy file
@@ -1726,7 +1777,61 @@ the engine collects them, and each product only declares its own.
   account) and mode (not writable by group or others) it checks first,
   read up to a small size limit, with an empty or cut-short file
   counted as damaged, never as "no policy". The file chooses when,
-  never what: verification does not depend on it.
+  never what: verification does not depend on it. *Decided (2026-12-19,
+  #3216; written in #3574):* the directory and the file may be owned by
+  root or by the product's account, since a person writes the file until
+  the portal does.
+  - **The file.** *(Proposed, #3574)*
+    `/etc/parishkit-PRODUCT/policy/update-policy.json`, at most 4 KiB,
+    JSON like the tools' other files:
+
+    ```json
+    {
+      "format": 1,
+      "check": true,
+      "install": true,
+      "cadence": "daily",
+      "window": {
+        "start": "02:00",
+        "end": "05:00",
+        "time_zone": "America/New_York"
+      },
+      "deferral_days": 2,
+      "campaign_hold": false
+    }
+    ```
+
+    `cadence` is `hourly`, `daily` or `weekly`. `weekday` is a day's
+    English name in lower case, the day the window opens on: required
+    with `weekly`, and with another cadence left out or null, or a
+    day's name, which is then not used. `start` and `end` are `HH:MM`
+    from `00:00` to `23:59`. An end at or before the start is the next
+    day's, so equal ones span the whole day, and a window is at least an
+    hour, so that the jitter leaves two firings. `deferral_days` is a
+    whole number from 0 to 30. `campaign_hold` is only for a product
+    with campaigns. Every field but `weekday` is required, so a misspelt
+    name is never taken for a choice left out; it is passed over and
+    named as a field not known ([HT-R-031](#logging-and-status)), as one
+    inside `window` is (`window.NAME`).
+  - **The last good copy.** *(Proposed, #3574)*
+    `/var/lib/parishkit-PRODUCT/update-policy.json`, root's: the fields
+    of the file this updater knows, and no others. Every timer run,
+    whatever it then decides, and every `update --now` writes it, once
+    it holds the product's locks, when it has read a good file that
+    differs from it; `--check-host` never does. A copy that cannot be
+    written is logged and the run goes on. It also stands in for a file
+    that is missing, since a lost file must not turn updates back on.
+  - **A damaged file with no good copy.** *(Proposed, #3574; this
+    changes the Decided "or the default" of P-9 above and P-6's "or else
+    that default", pending the Administrator's answer on the pull
+    request)* The default then says when to check, but nothing is
+    installed until the file is put right, since nobody can tell whether
+    updates were on. So too when the file is missing and its copy is
+    damaged: nothing is installed until the file is written again. A
+    file that was never there, with no copy, gives the whole default.
+  - **What is said.** *(Proposed, #3574)* Whenever the file is not what
+    is used, the update log, the status file and `--check-host` say what
+    is, and what is wrong with the file.
 - **P-17, campaign hold.** *Decided (2026-12-15, #3216):* when the
   Administrator turns the hold on, it holds every release, security
   fixes included, for as long as it is on, and Home says so.
@@ -2277,10 +2382,24 @@ notices.
   updater, follows the same rule.
   - **Written whole.** *(Proposed)* The status file is a snapshot, not
     a record: each run writes it whole, carrying over from a file of
-    the same `format` only the last update (when the run made none) and
-    the last refusal notified (sent once while its cause repeats), and
-    reading nothing from one of a newer `format`, so no field outlives
-    the updater that meant it.
+    the same `format` only the last update (when the run made none),
+    the last successful check (likewise, #3574) and the last refusal
+    notified (sent once while its cause repeats), and reading nothing
+    from one of a newer `format`, so no field outlives the updater that
+    meant it.
+  - **The last successful check.** *(Proposed, #3574)* The last check
+    and its result are written by every run, a timer run that decided
+    to check nothing included, so they move every 15 minutes whatever
+    happens. A field of its own, `last_successful_check`, holds the
+    time and the turn ([Timer and policy](#timer-and-policy)) of the
+    last run whose resolution succeeded (the release list fetched and
+    verified, whatever it found), written only by such a run. The alert
+    for no successful check
+    ([#3553](https://github.com/epiphany40223/parishkit/issues/3553))
+    reads it, never the last check: after three days, or ten with the
+    weekly cadence, which checks once a week. So a server that stops
+    checking for any reason (a timer that no longer fires, a clock
+    never synchronized, no time-zone database) is noticed.
   - **Who reads it.** *(Proposed)* It is root's, mode 0640, with the
     product's account's group, which the module names (0644 while a
     module names none); nothing secret is in it, its messages scrubbed

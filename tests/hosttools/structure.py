@@ -222,6 +222,18 @@ SHARED_TABLE = {
     # Which release to install, and its record (#3526): pure logic; it
     # reads GitHub's publication time of each release.
     "releases": set(words("datetime.UTC datetime.datetime datetime.datetime.strptime")),
+    # The update policy and its timing (#3574): pure logic over the
+    # durable store and the time it is given; it reads a stat result's
+    # mode, and the host's time zone database through zoneinfo.
+    "policy": set(
+        words(
+            "import:datetime datetime.UTC datetime.datetime datetime.time "
+            "datetime.timedelta datetime.datetime.combine "
+            "datetime.datetime.fromtimestamp datetime.time.fromisoformat "
+            "import:stat stat.S_IMODE import:zoneinfo zoneinfo.ZoneInfo "
+            "zoneinfo.ZoneInfoNotFoundError"
+        )
+    ),
     # The release an update would install, found and verified (#3526):
     # pure logic over the run it is given; it removes a download it made
     # in its working directory whatever happened.
