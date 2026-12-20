@@ -99,6 +99,7 @@
 #   - starts no background service before web is healthy, and stops a web
 #     that is not, so that the maintenance page shows;
 #   - gives the backup and its off-site copy one limit of 45 minutes;
+#   - keeps a shell waiting beside it until its last call has ended;
 #   - leaves the updater's state and locks to the updater (next).
 #
 # On a server with the updater's state, and only there, a run the updater did
@@ -146,6 +147,21 @@ work=$(mktemp -d)
 # run, which would pull.
 under_update=0
 [ -z "${PARISHKIT_UPDATE_RUN_ID+set}" ] || under_update=1
+if [ "$under_update" = 1 ]; then
+    # The updater's lock holder keeps the locks until nothing in its process
+    # group runs (R-LCK-8), but each call's `timeout` leads a group of its own,
+    # so it would not see a call that goes on once this script is killed
+    # (#3561). This shell, in the holder's group, waits for them all: every
+    # command started from here on inherits descriptor 7, and the `read` ends
+    # with the last one that has it. So never close 7 for a command. It waits
+    # through a signal to the group, as the clean-up's calls do, and keeps
+    # nothing of the log's, whose tee would otherwise wait for it.
+    exec 7> >(
+        trap : HUP INT TERM
+        exec >/dev/null 2>&1 3>&-
+        while read -r _ || [ "$?" -gt 128 ]; do :; done
+    )
+fi
 # The contract of the progress file (HT-R-047). The updater reads this line
 # from its copy of the script before it runs it: a number, alone on its line.
 progress_contract=1
@@ -238,7 +254,8 @@ finish() {
     # Nothing cuts this clean-up short, which would leave services stopped: a
     # first signal during it is caught and only noted (PS-R-016), and a line
     # that cannot be printed, its reader gone with that signal, does not end
-    # it.
+    # it. Each limit of a call here counts towards the updater's grace: add a
+    # new one to test_no_call_of_the_host_half_outlasts_the_updaters_grace.
     trap 'echo "    a signal came during the clean-up, which goes on" >>"$log"' HUP INT TERM
     trap : PIPE
     set +e
@@ -305,8 +322,9 @@ finish() {
     # holds the copy of the pipe it keeps to restore when that call returns,
     # so the tee ends only once this shell has. It is given at most 5 s, and
     # waited for only once it has ended (a wait would never return). Its
-    # number came straight from $!, and kill -0 sends no signal.
-    exec >&- 2>&- 3>&-
+    # number came straight from $!, and kill -0 sends no signal. Closing 7 lets
+    # the shell that waits for the calls end meanwhile (under the updater).
+    exec >&- 2>&- 3>&- 7>&-
     tries=0
     while kill -0 "$tee_pid" 2>/dev/null; do
         [ "$tries" -lt 50 ] || exit "$rc"
