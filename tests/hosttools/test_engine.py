@@ -15,7 +15,7 @@ checked before the run goes on (HT-R-050, HT-R-051); the update log is
 JSON lines, one per step, rotated under the locks with no line lost
 (HT-R-030), and the status file is written
 whole with its ``format`` (HT-R-031). The real locks, and a real engine
-killed, are in the container tier (#3528 lists what is left there).
+killed, are tier P's (``tests/sync/host/process/test_engine.py``).
 """
 
 import errno
