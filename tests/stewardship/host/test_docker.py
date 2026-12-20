@@ -5,6 +5,8 @@ a change to this list. ``holds``, which the lock holder asks, accepts
 those and nothing else.
 """
 
+import re
+
 import pytest
 
 from parishkit.hosttools import timer
@@ -13,7 +15,9 @@ from parishkit.hosttools.supervise import Call
 from parishkit.stewardship import deployment
 from parishkit.stewardship.host import docker, paths, programs, release
 
-from .test_release import load
+from .test_release import ROOT, load
+
+PROJECT = "parish"
 
 OWN = f"{release.REPOSITORY}@sha256:{'a' * 64}"
 NEXT = f"{release.REPOSITORY}@sha256:{'b' * 64}"
@@ -25,6 +29,11 @@ COMPOSE = {"compose": "/srv/app/compose.json", "project": "parish"}
 COMPOSED = (D, "compose", "-f", "/srv/app/compose.json", "-p", "parish")
 IN_IMAGE = "/usr/local/share/parishkit-stewardship/host"
 LABEL = "label=com.docker.compose"
+ONE_OFFS = (
+    '"$1" ps --quiet --no-trunc --filter "label=com.docker.compose.project=$2" '
+    '--filter label=com.docker.compose.oneoff=True && "$1" ps --quiet --no-trunc '
+    '--filter "name=^.?$2-(upgrade|rollback)-[0-9]{8}T[0-9]{6}Z-"'
+)
 
 PINNED = {
     "find": (
@@ -43,6 +52,29 @@ PINNED = {
             *("--filter", f"{LABEL}.project=parish"),
             *("--filter", f"{LABEL}.service=worker"),
             *("--filter", f"{LABEL}.oneoff=False"),
+        ),
+    ),
+    # Compose's one-offs by label, and the host half's own by name, its
+    # plain ``docker run`` ones too (#3577).
+    "one-offs": (
+        {"project": "parish"},
+        ("/usr/bin/bash", "-c", ONE_OFFS, *("bash", D, "parish")),
+    ),
+    "wait": (
+        {"project": "parish"},
+        (
+            "/usr/bin/bash",
+            "-c",
+            f'while found=$({ONE_OFFS}) || exit 1; [ -n "$found" ]; do sleep 10; done',
+            *("bash", D, "parish"),
+        ),
+    ),
+    "health of": (
+        {"container": CONTAINER},
+        (
+            *(D, "inspect", "--format"),
+            "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+            CONTAINER,
         ),
     ),
     "fallbacks": (
@@ -94,6 +126,13 @@ PINNED = {
             *("--no-deps", "--pull", "never", "scheduler"),
         ),
     ),
+    "start all": (
+        COMPOSE,
+        (
+            *(*COMPOSED, "up", "--detach", "--wait", "--wait-timeout", "900"),
+            *("--no-recreate", "--pull", "never"),
+        ),
+    ),
     "sources": (
         {"container": CONTAINER, "root": "/srv/app"},
         (
@@ -132,6 +171,16 @@ PINNED = {
             "type=bind,source=/srv/d.yaml,target=/run/operator.yaml,readonly",
             *(OWN, "upgrade-check", "--config", "/run/operator.yaml"),
             *("--confirm-deployment", UUID),
+        ),
+    ),
+    "version": (
+        {"image": OWN},
+        (
+            *(D, "run", "--init", "--pull", "never", "--network", "none"),
+            *("--user", "10001:10001", "--read-only", "--cap-drop", "ALL"),
+            *("--security-opt", "no-new-privileges:true"),
+            *("--tmpfs", "/tmp:rw,nosuid,nodev,noexec,mode=1777"),
+            *("--name", "parishkit-stewardship-update", OWN, "--version"),
         ),
     ),
     "query": (
@@ -221,6 +270,36 @@ def test_the_names_kept_here_are_their_sources():
         deployment.FAMILY_MAIL_TRANSPORT_VARIABLE,
         deployment.MAIL_CONSUMERS_VARIABLE,
     )
+
+
+def test_the_one_off_names_waited_for_are_the_host_halfs_own():
+    # #3577, HT-R-047's "When to read it": the host half's plain
+    # ``docker run`` containers (the retarget, the static files) carry no
+    # Compose label, so they are found by the names it gives them.
+    script = (ROOT / "tools" / "stewardship-upgrade-host.sh").read_text()
+    prefix = 'oneoff_prefix="$project-$mode-$(date -u +%Y%m%dT%H%M%SZ)-$$"'
+    assert script.count(prefix) == 1
+    assert "upgrade) step" in script and "rollback) step" in script
+    # Every container it names is named after that prefix.
+    named = re.findall(r"--name (\S+)", script)
+    assert named and set(named) == {'"$oneoff_name"'}
+    given = set(re.findall(r"oneoff_name=(\S+)", script)) - {'""'}
+    assert given and all(each.startswith("$oneoff_prefix-") for each in given)
+    (expression,) = re.findall(r'name=(\S+)"', docker.ONE_OFFS)
+    found = re.compile(expression.replace("$2", PROJECT))
+    for name in (
+        f"/{PROJECT}-upgrade-20261220T031500Z-4242-retarget",
+        f"{PROJECT}-rollback-20261220T031500Z-17-collect-static",
+        f"{PROJECT}-upgrade-20261220T031500Z-4242-backup",
+    ):
+        assert found.search(name), name
+    for name in (
+        f"/{PROJECT}-web-1",
+        f"{PROJECT}-backup-worker-run-0123abcd",
+        docker.ONE_OFF,
+        "other-upgrade-20261220T031500Z-1-x",
+    ):
+        assert not found.search(name), name
 
 
 @pytest.mark.parametrize("name", PINNED)

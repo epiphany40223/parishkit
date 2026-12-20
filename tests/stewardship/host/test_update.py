@@ -721,9 +721,13 @@ def test_help_names_the_check_and_the_release_and_changes_nothing():
     status, out, errors = started(host, "--help")
     assert (status, errors) == (0, "")
     assert "       parishkit-stewardship-update --check\n" in out
-    assert "  --check       say what an update would install" in out
+    assert "  --check           say what an update would install" in out
     assert "       parishkit-stewardship-update --check-host\n" in out
-    assert "  --check-host  check that this server has what" in out
+    assert "  --check-host      check that this server has what" in out
+    # #3577's two runs, with the rest of the update run's own.
+    assert "       parishkit-stewardship-update --resume [--to TAG]\n" in out
+    assert "       parishkit-stewardship-update --record-running\n" in out
+    assert "  --record-running  by hand, record the release that runs" in out
     assert out.endswith("(parishkit-stewardship-update stewardship-v1.50.0)\n")
     assert host.calls == [] and host.stat(paths.UPDATE_LOG) is None
 

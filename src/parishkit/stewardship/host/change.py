@@ -5,9 +5,11 @@ release's own host half (``tools/stewardship-upgrade-host.sh``, taken out
 of its verified image) once, as one held call, reads how far that got
 from the file it reports in (HT-R-047, "How to read it"), and then starts
 and checks the new release's scheduler, which the host half leaves to the
-updater. ``rollback`` says what a person does next, since nothing goes
-back by itself yet. ``notify`` and ``schema_read`` have nothing to do it
-with yet, and say so in the log.
+updater. Before the host half, and before its file is judged when it
+ended without its own word, the project's one-off containers are waited
+for (``settled``, HT-R-047's "When to read it"). ``rollback`` says what a
+person does next, since nothing goes back by itself yet. ``notify`` and
+``schema_read`` have nothing to do it with yet, and say so in the log.
 
 How a run ends is the host half's own word, never its exit status, which
 is only logged:
@@ -15,12 +17,17 @@ is only logged:
 - ``done``: the new release runs and passed its checks;
 - ``abandoned``: everything it stopped runs again, on the old release, so
   the engine starts the scheduler and the update is put off;
-- ``failed``, or cut short with anything stopped: left for a person.
+- cut short in a phase that only stopped services (``STOPS``), nothing
+  retargeted: those are started again (``start all``), and it counts as
+  abandoned;
+- ``failed``, or cut short later: left for a person.
 
 A signal to the updater while the host half runs (Ctrl-C, a dropped
 session, TERM) stops it, and its clean-up runs to its end first
 (``cut_short``): the log then says how the site is left and what a person
-does next. Picking the run up from there is #3577's.
+does next. No call can be made then, so what only stopped is left for the
+next run's ``undo`` (#3577), which reads the same file after a run cut
+short at ``change`` and undoes what it can, as above, or says why not.
 """
 
 import re
@@ -51,41 +58,57 @@ STOPS = ("background", "stopped")
 PROGRESS_LIMIT = 1 << 16
 # A damaged file reads as one cut short past the point of no return.
 DAMAGED = {"phase": "offline"}
-# What ``change`` may take: the host half and its clean-up, then the
-# scheduler's start and the questions about it.
+# What ``change`` may take: the one-off containers waited for, before the
+# host half and after it, the host half and its clean-up, the services
+# started again, or the scheduler's start, and the questions about it.
+# ``undo`` (the next run's) waits, starts them again and asks.
 LIMITS = {
     "change": docker.HOST_HALF_LIMIT
     + docker.HOST_HALF_GRACE
+    + 2 * docker.ONE_OFF_WAIT
+    + docker.LIMITS["start all"]
     + docker.LIMITS["start new"]
-    + 10 * docker.QUERY,
+    + 25 * docker.QUERY,
     "rollback": docker.QUERY,
+    "undo": docker.ONE_OFF_WAIT + docker.LIMITS["start all"] + 5 * docker.QUERY,
 }
 COVERS = ("quiesce", "backup", "start", "health", "resume")
 BEGINS = (
     "The upgrade begins: a backup with its off-site copy, then the change itself, "
     "with the site down. It may take an hour or more. Follow it in the newest "
-    f"{paths.TRANSCRIPTS}. Let it end by itself: stopped from here, it leaves "
+    f"{paths.TRANSCRIPTS}. Let it end by itself: stopped from here, it may leave "
     "the site for a person."
 )
+WAITING = (
+    "A one-off container of the project still works: waiting until none is "
+    "left, up to {limit:.0f} minutes, before going on."
+)
 NEXT = (
-    "What to do next: read the last lines of the newest {transcripts}. Wait until "
-    "sudo docker ps shows no one-off container (run) of the project, since one "
-    "may still be working. Then, from the operators' computer, run the scripted "
-    "upgrade to {image} again with STEWARDSHIP_BESIDE_UPDATER=1, or the scripted "
-    "rollback (the deployment runbook, On a server with the updater). From here "
-    "on every update is refused, until the release that runs is recorded (the "
-    "same section)."
+    "What to do next: read the last lines of the newest {transcripts}. To go on "
+    "with the change: update --resume, or, to a newer release that carries a fix, "
+    "update --resume --to TAG. To go back instead: once sudo docker ps shows no "
+    "one-off container of the project (named PROJECT-upgrade-..., or with run in "
+    "its name), since one may still be working, the scripted rollback (the "
+    "deployment runbook, On a server with the updater), then update "
+    "--record-running. Until then every update is refused."
 )
-AGAIN = (
-    "No release was changed yet, so what was stopped can first be started again, "
-    "once sudo docker ps shows no one-off container (run) of the project: "
-    "sudo docker compose -f {compose} -p {project} up --detach --wait"
-)
+# What a signal left stopped, where nothing past the point of no return
+# changed (``cut_short``), and how it is started again: by the next run
+# (``undo``), or, behind a failed change's record, by a person.
 STOPPED = (
     "Nothing was changed: the old release runs as before, but its scheduler is "
-    "stopped, so scheduled sends and tasks wait. Start it with: sudo {start}. "
-    "Every update is refused until the change's record is settled (the deployment "
-    "runbook, On a server with the updater)."
+    "stopped, so scheduled sends and tasks wait. {then}"
+)
+CUT_EARLY = (
+    "Nothing past the point of no return changed, but what the host half stopped "
+    "is stopped still, so the site may be down. {then}"
+)
+THEN_NEXT = (
+    "The next run starts it again before anything else; to start it now, without "
+    "updating: update --record-running."
+)
+THEN_RESUME = (
+    "The failed change's record holds the site: update --resume runs the change again."
 )
 
 
@@ -128,13 +151,13 @@ def record(found):
     }
 
 
-def again(found, files):
-    """``AGAIN``, filled in, for a host half cut short with something
-    stopped and nothing retargeted, which the core does not start again
-    itself yet (HT-R-047, "Undoing a run cut short"; #3577); else None.
-    Not after its own ``outcome=``, nor where ``web`` was down before it."""
+def early(found):
+    """Whether a host half was cut short having only stopped services,
+    nothing retargeted (HT-R-047, "Undoing a run cut short"), so that
+    starting them again undoes it. Not after its own ``outcome=``, nor
+    where ``web`` was down before it (``resumed``)."""
     cut = not {"outcome", "resumed"} & set(found)
-    return AGAIN.format(**files) if cut and found.get("phase") in STOPS else None
+    return cut and found.get("phase") in STOPS
 
 
 def command(name, files):
@@ -144,31 +167,32 @@ def command(name, files):
 
 class Change:
     """The hooks, for one run. ``releases`` (``published.Releases``) has
-    the run's store, which reads the host half's file; ``again`` is how to
-    start again what a host half cut short early left stopped."""
+    the run's store, which reads the host half's file."""
 
     def __init__(self, releases):
         self.releases = releases
-        self.again = None
 
     def hooks(self):
         """The hooks, by name."""
-        mine = (self.change, self.rollback, self.schema_read, self.notify)
+        mine = (self.change, self.rollback, self.schema_read, self.notify, self.undo)
         return {hook.__name__: hook for hook in mine}
 
     def change(self, context, target, copy):
-        """Run the target's host half, then its scheduler."""
+        """Wait for the project's one-off containers, run the target's
+        host half, then judge how it ended (``judged``) and start its
+        scheduler."""
         files = None
         try:
             files = before.compose(context)
             call = self.host_half(context, target)
+            self.settled(context, files)
             context.note(BEGINS)
             ended = context.run(call)
         except HookFailed as why:  # the host half was not started
             raise HookFailed(str(why), ABANDONED) from None
         except Interrupted as interrupt:
             raise self.cut_short(context, files, interrupt) from None
-        found = progress(self.read())
+        found = self.judged(context, files)
         how, phase = outcome(found), found.get("phase", "nothing")
         context.note(
             f"The upgrade's host half ended after {ended.ended.elapsed:.0f} s "
@@ -179,36 +203,110 @@ class Change:
         if how == ABANDONED:
             said = "the upgrade stopped early, and the old release runs as before; "
             raise HookFailed(f"{said}{paths.TRANSCRIPTS} says why", ABANDONED)
+        if early(found):
+            self.start_all(context, files)
+            said = f"the upgrade was cut short in its phase {phase}, before anything "
+            said += "changed, and what it stopped runs again on the old release"
+            raise HookFailed(said, ABANDONED)
         context.report(**record(found))
         if how == FAILED:
-            self.again = again(found, files)
             raise HookFailed(f"the upgrade did not finish (its last phase: {phase})")
         self.scheduler(context, target, files)
+
+    def judged(self, context, files):
+        """The host half's file, once it can be judged: when the host half
+        wrote its contract but not its own word, a one-off container it
+        made may still be working, so they are waited for first."""
+        found = progress(self.read())
+        if found and "outcome" not in found:
+            self.settled(context, files)
+            found = progress(self.read())
+        return found
+
+    def settled(self, context, files):
+        """Wait until the project has no one-off container left (HT-R-047,
+        "When to read it"), saying so while it waits; at once when there is
+        none. A wait that ends otherwise fails the hook."""
+        run, project = context.run, files["project"]
+        what = "looking for the project's one-off containers"
+        if not docker.answer(run, "one-offs", what, project=project).split():
+            return
+        context.note(WAITING.format(limit=docker.ONE_OFF_WAIT / 60))
+        what = "waiting for the project's one-off containers to end"
+        docker.answer(run, "wait", what, project=project)
+        context.note("No one-off container of the project is left.")
+
+    def start_all(self, context, files):
+        """Start again every service the host half stopped, each in the
+        container it had (HT-R-047, "Undoing a run cut short")."""
+        what = "starting again what the upgrade stopped"
+        docker.answer(context.run, "start all", what, **files)
+        context.note("Everything the upgrade stopped runs again, on the old release.")
 
     def cut_short(self, context, files, interrupt):
         """The interrupt to raise again, once a signal ended the run while
         the host half ran or was about to. The supervisor stopped the host
         half and waited for its clean-up, so its file says how it ended
         (HT-R-047). This says how the site is left and what a person does
-        next, and reports the record's fields. Where nothing past the point
-        of no return changed, the interrupt is ``Unchanged``, so the engine
-        leaves the record unmarked, for the next run to undo; else the
-        engine marks it failed, for the recovery tools (#3550). Before the
-        Compose file is known nothing was started, and there is no command
-        to give: the runbook has it."""
-        if files is None:
-            return Unchanged(interrupt.signum)
-        found = progress(self.read())
+        next, and reports the record's fields. No call can be made now.
+        Where nothing past the point of no return changed (nothing begun,
+        abandoned, or cut short in ``STOPS``), the interrupt is
+        ``Unchanged``, so the engine leaves the record unmarked, for the
+        next run to undo (``undo``); else the engine marks it failed, for
+        the recovery tools (#3550)."""
+        found = progress(self.read()) if files is not None else {}
         how, phase = outcome(found), found.get("phase", "nothing")
-        said = f"Stopped while the upgrade's host half ran: {how}, its last phase "
-        context.note(f"{said}{phase}.")
+        if files is not None:
+            said = f"Stopped while the upgrade's host half ran: {how}, its last phase "
+            context.note(f"{said}{phase}.")
         if how == ABANDONED:
-            context.note(STOPPED.format(start=command("start", files)))
+            context.note(STOPPED.format(then=self.then(context, files, "start")))
+            return Unchanged(interrupt.signum)
+        if early(found):
+            then = self.then(context, files, "start all")
+            context.note(CUT_EARLY.format(then=then))
             return Unchanged(interrupt.signum)
         context.report(**record(found))
-        self.again = again(found, files)
         self.advise(context)
         return interrupt
+
+    def then(self, context, files, name):
+        """How what a signal left stopped is started again: by the next
+        run, or, behind a failed change's record (a resume's), by a person,
+        with the call ``name`` once the Compose file is known."""
+        if not context.record["failed"]:
+            return THEN_NEXT
+        start = f" To start it now: sudo {command(name, files)}" if files else ""
+        return THEN_RESUME + start
+
+    def undo(self, context):
+        """The next run's, for a run cut short at ``change`` whose record is
+        not marked failed (HT-R-046, *Proposed, #3577*): the host half's
+        file, judged once the one-off containers are gone, says whether the
+        change began. Return when it did not (nothing started, abandoned,
+        or cut short in ``STOPS``, whose services are started again), so the
+        engine undoes the rest as an abandonment; else report its fields
+        and fail, saying how far it got, so the engine marks it failed."""
+        files = before.compose(context)
+        found = self.judged(context, files)
+        how, phase = outcome(found), found.get("phase", "nothing")
+        said = f"The upgrade's host half cut short: {how}, its last phase {phase}."
+        context.note(said)
+        if how == ABANDONED:
+            return
+        if early(found):
+            self.start_all(context, files)
+            return
+        context.report(**record(found))
+        if how == DONE:
+            # The new scheduler was never started, so --record-running
+            # would find the site not serving; a resume starts and checks it.
+            raise HookFailed(
+                "the upgrade finished, but no run started its scheduler, checked "
+                "and recorded the new release: update --resume runs it again to "
+                "the end"
+            )
+        raise HookFailed(f"the upgrade did not finish (its last phase: {phase})")
 
     def host_half(self, context, target):
         """The call of the target's host half. Its record may not say
@@ -237,34 +335,15 @@ class Change:
             return b""
 
     def scheduler(self, context, target, files):
-        """Start the new release's scheduler and see that it is healthy
-        (Compose waits for that), that it and ``web`` run the target's
-        image, that debug logging is off, and that the database takes its
-        logins."""
-        run, starting = context.run, "starting the new release's scheduler"
-        docker.answer(run, "start new", starting, **files)
-        found = {name: before.container(context, name) for name in ("web", "scheduler")}
-        for service, container in found.items():
-            what = f"reading {service}'s image"
-            runs = docker.answer(run, "image of", what, container=container).strip()
-            if runs != target.image:
-                raise HookFailed(f"{service} runs {shown(runs)}, not {target.tag}")
-        scheduler = found["scheduler"]
-        what = "reading the scheduler's debug setting"
-        said = docker.answer(run, "debug", what, container=scheduler).strip()
-        if said not in ("", f"{docker.DEBUG}=0"):
-            raise HookFailed(f"the scheduler has {shown(said)}")
-        (root,) = before.site(context, "root")
-        what = "checking the scheduler's database logins"
-        docker.answer(run, "sources", what, container=scheduler, root=root)
+        """Start the new release's scheduler, made anew, then see that the
+        site serves as the target (``before.check_serving``)."""
+        starting = "starting the new release's scheduler"
+        docker.answer(context.run, "start new", starting, **files)
+        before.check_serving(context, target)
 
     def advise(self, context):
-        """Say what a person does next: ``again``, if anything can be
-        started again first, then ``NEXT``."""
-        then = NEXT.format(transcripts=paths.TRANSCRIPTS, image=context.target.image)
-        for text in (self.again, then):
-            if text:
-                context.note(text)
+        """Say what a person does next (``NEXT``)."""
+        context.note(NEXT.format(transcripts=paths.TRANSCRIPTS))
 
     def rollback(self, context, failure, report):
         """Nothing goes back by itself yet: say what a person does."""

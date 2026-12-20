@@ -207,6 +207,17 @@ def parts(version):
     return tuple(int(part) for part in version.split("."))
 
 
+def tag_parts(tag):
+    """The ``parts`` of the version a release tag ends in (``VERSION``),
+    or None for anything else: the engine compares two releases of one
+    product by their tags, as ``state.json`` and the ``changing`` record
+    keep them (#3577)."""
+    if not isinstance(tag, str):
+        return None
+    found = re.search(f"(?<![0-9.]){VERSION.pattern}$", tag)
+    return None if found is None else parts(found[0])
+
+
 def running_parts(running):
     """The running version's ``parts``; one that is not a whole version
     (``VERSION``, ASCII digits) is ``Refused``, never compared."""

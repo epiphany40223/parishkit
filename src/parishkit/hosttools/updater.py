@@ -35,13 +35,18 @@ says its help and refuses a mistake alike:
   *(Proposed, #3574)* Nothing at all is a usage mistake, not a timer
   run, so that a person who runs the bare command is shown the usage
   rather than a run started outside the unit's limits.
+- ``--resume [--now] [--to TAG]`` and ``--record-running`` alone
+  (``RUNS``, #3577): the engine's two runs after a change that did not
+  finish (``engine.RESUME``, ``engine.RECORD``), each a hand-run.
+  ``--resume`` skips the update policy as ``--now`` does;
+  ``--record-running``, which installs nothing, reads none.
 
 Any other arguments are a usage mistake: said on standard error with the
 usage, nothing touched, and status ``USAGE_STATUS`` (64, ``EX_USAGE``),
 which no outcome of a run gives (``engine.STATUS``). The hand-off's
-``handoff`` form, ``--record-running`` and ``--resume`` come with their
-slices, into this grammar. Tier P runs this with a fake product, two engines
-against real locks and an engine killed at each stage.
+``handoff`` form comes with its slice, into this grammar. Tier P runs this
+with a fake product, two engines against real locks and an engine killed
+at each stage.
 """
 
 import dataclasses
@@ -55,8 +60,12 @@ from .output import Output, shown
 # (2 is a failed run's, which may have left the site down).
 USAGE_STATUS = 64
 HELP = ("-h", "--help")
+# The runs besides an update that a person asks for by name (#3577), by
+# option, as the engine knows them; each is a hand-run. ``--record-running``
+# is given alone; ``--resume`` takes ``--to`` and ``--now``.
+RUNS = {"--resume": engine.RESUME, "--record-running": engine.RECORD}
 # The update run's own options, which no product's mode may take.
-OPTIONS = ("--now", "--to", timer.OPTION, locks.HOLD, *HELP)
+OPTIONS = ("--now", "--to", timer.OPTION, *RUNS, locks.HOLD, *HELP)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -117,12 +126,24 @@ def usage(parts):
     rows = [
         ("--now", by_hand),
         ("--to TAG", "update to the release TAG, not the eligible one"),
+        (
+            "--resume",
+            "by hand, go on with a change marked failed, to its target or with "
+            "--to to a newer release, running its change again",
+        ),
+        (
+            "--record-running",
+            "by hand, record the release that runs, and remove a failed "
+            "change's record once the site serves as it",
+        ),
         *((option, mode.help) for option, mode in parts.modes.items()),
         ("-h, --help", "show this help"),
     ]
     width = max(len(option) for option, _ in rows)
     lines = [f"usage: {name} --now [--to TAG]"]
-    lines += [f"       {name} {option}" for option in parts.modes]
+    lines += [f"       {name} --resume [--to TAG]"]
+    alone = ("--record-running", *parts.modes)
+    lines += [f"       {name} {option}" for option in alone]
     lines += [
         f"       {name} -h | --help",
         f"The timer runs {name} {timer.OPTION}: an update when the update "
@@ -154,12 +175,16 @@ def main(parts, arguments, launcher):
     except ValueError as error:
         out.error(f"{tool(parts)}: {error}.\n{usage(parts)}")
         return USAGE_STATUS
-    chosen = parts.modes.get(mode)
+    chosen, kind = parts.modes.get(mode), RUNS.get(mode)
     check = chosen.check if chosen and chosen.check else parts.check
     host, supervisor = entry.machine(check, parts.module.layout.held_programs)
     if chosen is not None:
         return chosen.run(host, supervisor)
-    timing = None if parts.policy is None else timer.Timing(parts.policy, not now)
+    timing = None
+    if parts.policy is not None and kind != engine.RECORD:
+        # A resume is a person's run, with ``--now`` or without it.
+        by_timer = not now and kind is None
+        timing = timer.Timing(parts.policy, by_timer, mode or "--now")
     run = engine.Update(
         parts.module,
         host,
@@ -168,7 +193,8 @@ def main(parts, arguments, launcher):
         parts.releases,
         host.token(),
         parts.updater,
-        now=now,
+        now=now or kind is not None,
+        kind=kind,
         timing=timing,
     )
     return run.perform(engine.Wanted(tag), None)
@@ -189,26 +215,31 @@ def self_test(parts, arguments, out):
 
 def options(arguments, modes=()):
     """Read the update tool's arguments (``-h``, ``hold`` and
-    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode
-    given alone (one of ``modes``), or None and an update run's ``--now``
-    and ``--to TAG`` (None for the eligible release); ``--timer`` alone
-    is ``(None, False, None)``. Anything else, nothing at all, either
-    option given twice, ``--to`` without ``--now``, a mode or
-    ``--timer`` with anything else, or a missing tag (``--to`` with
+    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode or
+    ``--record-running`` given alone (one of ``modes``), or ``--resume``
+    or None, and the run's ``--now`` and ``--to TAG`` (None for the
+    eligible release, or a resume's own target); ``--timer`` alone is
+    ``(None, False, None)``. Anything else, nothing at all, an option
+    given twice, ``--to`` with neither ``--now`` nor ``--resume``, a mode
+    or ``--timer`` with anything else, or a missing tag (``--to`` with
     nothing, or with an option, after it) is a ``ValueError`` saying
     which."""
-    if len(arguments) == 1 and arguments[0] in modes:
+    alone = (*modes, "--record-running")
+    if len(arguments) == 1 and arguments[0] in alone:
         return arguments[0], False, None
     if arguments == [timer.OPTION]:
         return None, False, None
     if not arguments:
-        raise ValueError(f"it needs --now, {timer.OPTION} or one of its modes")
-    now, tag, rest = False, None, list(arguments)
+        said = f"it needs --now, --resume, {timer.OPTION} or one of its modes"
+        raise ValueError(said)
+    now, tag, resume, rest = False, None, None, list(arguments)
     while rest:
         argument = rest.pop(0)
-        if argument in modes or argument == timer.OPTION:
+        if argument in (*alone, timer.OPTION):
             raise ValueError(f"{shown(argument)} takes no other argument")
-        if argument == "--now" and not now:
+        if argument == "--resume" and resume is None:
+            resume = argument
+        elif argument == "--now" and not now:
             now = True
         elif argument == "--to" and tag is None:
             if not rest or not rest[0] or rest[0].startswith("-"):
@@ -216,10 +247,10 @@ def options(arguments, modes=()):
             tag = rest.pop(0)
         else:
             raise ValueError(f"{shown(argument)} is not an argument it takes here")
-    if not now:
+    if not (now or resume):
         # The timer's run is to the eligible release alone.
-        raise ValueError("--to is for a run by hand, with --now")
-    return None, now, tag
+        raise ValueError("--to is for a run by hand, with --now or --resume")
+    return resume, now, tag
 
 
 def holder_mode(parts):

@@ -1398,7 +1398,12 @@ Everything below describes the run without it. On a server that has the
 updater's state, which none has before the updater is in use, the scripted
 upgrade refuses, and the scripted rollback and `pk-restore` first take the
 updater's locks
-([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). After an
+updater run that failed or was cut short, the updater's `--resume` goes on
+with the change, and its `--record-running` records the release that runs
+once one of those tools has gone back
+([HT-R-046](../../host-tooling/spec.md#host-state-and-locks); the runbook's
+[On a server with the updater](../../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade

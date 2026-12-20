@@ -1,4 +1,6 @@
-"""``parishkit-stewardship-update --now``, over a fake Docker (tier L).
+"""``parishkit-stewardship-update --now``, and the next run, ``--resume``
+and ``--record-running`` after a run cut short (#3577), over a fake
+Docker (tier L).
 
 Each run goes through the tool's own ``main``, the shared entry point and
 the shared engine, with Stewardship's real hooks and releases: GitHub's
@@ -25,12 +27,21 @@ from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome
 from hosttools.test_timer import systemd
 
-from parishkit.hosttools import cosign, hooks, statefiles
+from parishkit.hosttools import cosign, engine, hooks, statefiles
 from parishkit.hosttools.supervise import Interrupted
 from parishkit.stewardship.host import change, docker, paths, published, release
 
-from .fakedocker import APP, COMPOSE, FAILED, GOOD, PROJECT, SCRIPTS
-from .test_before import NEXT, OWN, PAIRED, RUNNING, STATE, TARGET, server
+from .fakedocker import FAILED, GOOD, PROJECT, SCRIPTS, Image
+from .test_before import (
+    NEXT,
+    OWN,
+    PAIRED,
+    RUNNING,
+    SERVED,
+    STATE,
+    TARGET,
+    server,
+)
 from .test_update import entry, listed, listing, publish, record, started
 
 SITE_UP = ("web", "scheduler", "worker", "mail-dispatch")
@@ -101,11 +112,14 @@ def test_an_update_by_hand_from_the_list_of_releases_to_the_new_scheduler(host):
     assert "scheduler" not in host.docker.env
     # The host half once, between the scheduler's stop and its start.
     done = host.docker.done
-    acts = [kind for kind in done if kind in ("compose stop", "host half", "pull")]
-    assert acts == ["pull", "pull", "pull", "pull", "compose stop", "host half"]
-    assert done[done.index("host half") + 1 :] == [
-        *("compose up", "ps", "ps", "inspect", "inspect", "debug", "sources"),
+    kinds = ("compose stop", "host half", "pull", "one-offs")
+    acts = [kind for kind in done if kind in kinds]
+    assert acts == [
+        *("pull", "pull", "pull", "pull", "compose stop", "one-offs", "host half")
     ]
+    # With no one-off container, nothing is waited for (HT-R-047).
+    assert "wait" not in done and not any("waiting" in t for t in said(host, "note"))
+    assert done[done.index("host half") + 1 :] == ["compose up", *SERVED]
     assert change.BEGINS in said(host, "note") and change.BEGINS in out
     checks = said(host, "check")
     assert (
@@ -237,17 +251,20 @@ def test_one_that_failed_is_left_for_a_person_with_the_next_command(
     assert {**kept, **HELD, **left} == kept
     assert "scheduler" not in host.docker.running
     assert read(host, paths.FILES.state)["failed"]["release"] == TARGET.tag
-    # The next command names the image, whole, and where the reason is.
+    # The next commands, and where the reason is (#3577).
     (note,) = [text for text in said(host, "note") if "What to do next" in text]
-    assert f"run the scripted upgrade to {NEXT} again with" in note
-    assert "STEWARDSHIP_BESIDE_UPDATER=1" in note and paths.TRANSCRIPTS in note
-    # HT-R-047: a killed script's one-off container may still be working.
-    assert "Wait until sudo docker ps shows no one-off container" in note
-    assert note in out and "first be started again" not in out
-    # And the next run refuses, changing nothing.
+    assert "update --resume, or" in note and "update --resume --to TAG" in note
+    assert "then update --record-running" in note and paths.TRANSCRIPTS in note
+    # HT-R-047: before the scripted rollback, a person waits for the one-off
+    # containers, which the updater waited for only if it judged the file.
+    assert "once sudo docker ps shows no one-off container" in note
+    assert note in out and "runs again, on the old release" not in out
+    # And the next run refuses, changing nothing, naming what to run.
     host.docker.done = []
     assert started(host, "--now")[0] == 1
-    assert "held for a person" in ended(host)["message"] and host.docker.done == []
+    message = ended(host)["message"]
+    assert "held for a person" in message and host.docker.done == []
+    assert "with --resume" in message and "with --record-running" in message
     assert read(host, paths.FILES.changing) == kept
 
 
@@ -260,14 +277,60 @@ def test_one_cut_short_that_found_web_down_starts_nothing(host):
 
 
 @pytest.mark.parametrize("lines", [3, 4])
-def test_one_cut_short_before_the_change_says_how_to_start_all_again(host, lines):
+def test_one_cut_short_before_the_change_starts_all_again_and_is_put_off(host, lines):
+    # HT-R-047, "Undoing a run cut short" (#3577): only stopped, nothing
+    # retargeted, so the updater starts it all again itself, once the
+    # one-off containers the killed script made are gone.
     host.docker.reports, host.docker.half = GOOD[:lines], Outcome(137)
+    real = host.docker.host_half
+
+    def host_half(argv, call):
+        host.docker.one_offs = ["e" * 64]
+        return real(argv, call)
+
+    host.docker.host_half = host_half
+    status, out, _ = started(host, "--now")
+    assert (status, ended(host)["outcome"]) == (1, "abandoned")
+    assert "what it stopped runs again on the old release" in ended(host)["message"]
+    done = host.docker.done
+    after = done[done.index("host half") :]
+    assert after[:4] == ["host half", "one-offs", "wait", "compose up all"]
+    assert any("waiting until none is left" in text for text in said(host, "note"))
+    assert "waiting until none is left, up to 60 minutes" in out
+    assert {host.docker.running[name] for name in SITE_UP} == {OWN}
+    assert host.read(paths.FILES.changing) is None
+    assert "failed" not in read(host, paths.FILES.state)
+    host.docker.reports, host.docker.half, host.docker.host_half = GOOD, None, real
+    assert started(host, "--now")[0] == 0
+
+
+def test_a_one_off_container_is_waited_for_before_the_host_half(host):
+    host.docker.one_offs = ["e" * 64]
+    assert started(host, "--now")[0] == 0
+    done = host.docker.done
+    assert done[done.index("one-offs") : done.index("host half")] == [
+        *("one-offs", "wait")
+    ]
+    assert "No one-off container of the project is left." in said(host, "note")
+    assert host.docker.limits["wait"] == (docker.ONE_OFF_WAIT, docker.GRACE)
+
+
+def test_a_wait_for_one_off_containers_that_fails_leaves_the_run_failed(host):
+    # Cut short with a migration begun, and the wait gives up: nothing is
+    # judged as undone.
+    host.docker.reports, host.docker.half = GOOD[:6], Outcome(137)
+    real = host.docker.host_half
+
+    def host_half(argv, call):
+        host.docker.one_offs = ["e" * 64]
+        host.docker.ends["wait"] = Outcome(timed_out=True)
+        return real(argv, call)
+
+    host.docker.host_half = host_half
     assert started(host, "--now")[0] == 2
-    (again,) = [text for text in said(host, "note") if "be started again" in text]
-    assert again.endswith(
-        f"sudo docker compose -f {APP}/config/services/compose.json -p {PROJECT} "
-        "up --detach --wait"
-    )
+    assert "waiting for the project's one-off containers" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is True
+    assert "compose up all" not in host.docker.done
 
 
 def test_a_host_half_that_hangs_is_stopped_at_its_limit_and_judged_by_its_file(host):
@@ -312,18 +375,13 @@ def test_a_host_half_that_never_started_puts_the_update_off(host):
 # half runs: the supervisor stops it, its clean-up runs, and the call
 # raises (#3549).
 SIGNAL = Outcome(raises=Interrupted(2))
-# How a person starts the scheduler again in the container it had.
-START = (
-    f"sudo {paths.DOCKER} compose -f {COMPOSE} -p {PROJECT} up --detach --wait "
-    "--wait-timeout 900 --no-recreate --no-deps --pull never scheduler"
-)
 
 
 UNDONE = (*GOOD[:3], "undone=yes", "outcome=abandoned")
 
 
 @pytest.mark.parametrize("reports", [None, UNDONE])
-def test_a_run_stopped_while_the_host_half_changed_nothing_says_how_to_start_all(
+def test_a_run_stopped_while_the_host_half_changed_nothing_is_undone_next(
     host, reports
 ):
     # Stopped before its first line, or after it started again all it had
@@ -337,19 +395,39 @@ def test_a_run_stopped_while_the_host_half_changed_nothing_says_how_to_start_all
     assert status != 0
     end = ended(host)
     assert (end["outcome"], end["step"]) == ("interrupted", "change")
-    assert end["message"] == "Interrupted at change; the records are left as they are."
+    assert end["message"].startswith(
+        "Interrupted at change; the records are left as they are. The change "
+        "had not begun: the next run, or --record-running, starts again"
+    )
     assert read(host, paths.FILES.changing)["failed"] is False
     found = read(host, paths.FILES.status)
     assert (found["held_for_person"], found["running"]) == (True, RUNNING.tag)
-    (note,) = [text for text in said(host, "note") if "Start it with" in text]
-    assert f"Start it with: {START}." in note and note in out
-    # The command starts it, in the container it had.
+    (note,) = [text for text in said(host, "note") if "scheduler is stopped" in text]
+    assert note.endswith(change.THEN_NEXT) and note in out
     assert "scheduler" not in host.docker.running
-    host.docker.up(tuple(START.split())[2:])
+    # The next run starts it again in the container it had, removes the
+    # record, says so, and goes on to update.
+    host.docker.ends.pop("host half", None)
+    host.docker.reports, host.docker.half = GOOD, None
+    assert started(host, "--now")[0] == 0
+    (undone,) = said(host, "undo")
+    assert undone == (
+        f"The change to {TARGET.tag} cut short at change had not begun: undone."
+    )
+    assert read(host, paths.FILES.state)["release"] == TARGET.tag
+    assert host.read(paths.FILES.changing) is None
+
+
+def test_record_running_starts_again_what_a_run_cut_short_stopped(host):
+    # Without updating: the record undone, the release that runs recorded.
+    host.docker.ends["host half"] = SIGNAL
+    started(host, "--now")
+    host.docker.versions[OWN] = "1.60.0"
+    assert started(host, "--record-running")[0] == 0
     assert host.docker.running["scheduler"] == OWN
-    # The next run refuses, as the runbook's refusal of that name says.
-    assert started(host, "--now")[0] == 1
-    assert "and is not marked failed: the site is held" in ended(host)["message"]
+    assert host.read(paths.FILES.changing) is None
+    assert ended(host)["message"] == f"Recorded {RUNNING.tag} as the release that runs."
+    assert read(host, paths.FILES.state)["release"] == RUNNING.tag
 
 
 def test_a_run_stopped_before_the_host_half_started_leaves_the_record_unmarked(host):
@@ -369,33 +447,62 @@ def test_a_run_stopped_before_the_host_half_started_leaves_the_record_unmarked(h
     assert read(host, paths.FILES.status)["running"] == RUNNING.tag
 
 
+@pytest.mark.parametrize("lines", [3, 4])
+def test_a_run_stopped_with_services_only_stopped_leaves_them_to_the_next(host, lines):
+    # Killed in its clean-up with only services stopped: no call can be
+    # made after the signal, so the next run starts them all (#3577).
+    host.docker.reports, host.docker.half = GOOD[:lines], SIGNAL
+    started(host, "--now")
+    assert ended(host)["outcome"] == "interrupted"
+    assert read(host, paths.FILES.changing)["failed"] is False
+    (note,) = [text for text in said(host, "note") if "stopped still" in text]
+    assert note.endswith(change.THEN_NEXT)
+    host.docker.reports, host.docker.half, host.docker.done = GOOD, None, []
+    assert started(host, "--now")[0] == 0
+    done = host.docker.done
+    assert done.index("compose up all") < done.index("compose stop")
+    assert said(host, "undo")
+
+
+def test_a_run_cut_short_that_finished_is_marked_failed_by_the_next(host):
+    # Killed outright once the host half had finished (its holder kept the
+    # locks until then): the new release was never checked nor recorded.
+    host.docker.reports = GOOD
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    statefiles.write_changing(host.durable(), paths.FILES, record | {"stage": "change"})
+    host.place(paths.PROGRESS, "".join(f"{x}\n" for x in GOOD).encode(), fresh=True)
+    host.docker.done = []
+    assert started(host, "--now")[0] == 1
+    message = ended(host)["message"]
+    # Its scheduler was never started, so the way on is a resume, which
+    # starts and checks it, not --record-running, which would find the
+    # site not serving.
+    said = "no run started its scheduler, checked and recorded the new release: "
+    assert f"{said}update --resume runs it again to the end" in message
+    assert "and is marked failed" in message and "This run marked it so" in message
+    kept = read(host, paths.FILES.changing)
+    assert (kept["failed"], kept["migrations"]) == (True, "finished")
+    assert "compose up" not in host.docker.done
+
+
 @pytest.mark.parametrize(
-    ("reports", "left", "again"),
+    ("reports", "left"),
     [
         # Its clean-up left the maintenance page up.
         (
             (*GOOD[:5], "outcome=failed"),
             {"migrations": "none", "background": False, "writers_stopped": True},
-            False,
-        ),
-        # Killed in its clean-up, with only the background services
-        # stopped: they can be started first.
-        (
-            GOOD[:3],
-            {"migrations": "none", "background": False, "writers_stopped": True},
-            True,
         ),
         # It had just finished, but the scheduler is neither started nor
         # checked.
         (
             GOOD,
             {"migrations": "finished", "background": True, "writers_stopped": False},
-            False,
         ),
     ],
 )
 def test_a_run_stopped_once_the_host_half_changed_the_site_is_marked_failed(
-    host, reports, left, again
+    host, reports, left
 ):
     # Marked failed, so that the recovery tools take it (#3550), with what
     # to do next in the log.
@@ -410,7 +517,6 @@ def test_a_run_stopped_once_the_host_half_changed_the_site_is_marked_failed(
     assert {**kept, **HELD, **left} == kept
     notes = said(host, "note")
     assert any(text.startswith("What to do next") for text in notes)
-    assert any("be started again" in text for text in notes) is again
     found = read(host, paths.FILES.status)
     assert (found["held_for_person"], found["running"]) == (True, None)
     assert "scheduler" not in host.docker.running
@@ -458,6 +564,262 @@ def test_the_debug_setting_checked_is_the_new_schedulers_own(host):
     host.docker.up = debugging
     assert started(host, "--now")[0] == 2
     assert "the scheduler has PARISHKIT_DEBUG_LOGGING=1" in ended(host)["message"]
+
+
+def failed_once(host, reports=(*GOOD[:6], "outcome=failed")):
+    """A first run whose host half failed past the point of no return,
+    left for a person (its record marked failed); then a good host half
+    and no calls yet."""
+    host.docker.reports = reports
+    assert started(host, "--now")[0] == 2
+    host.docker.reports, host.docker.done = GOOD, []
+    return read(host, paths.FILES.changing)
+
+
+def test_a_resume_runs_the_host_half_again_whole_to_the_same_target(host):
+    kept = failed_once(host)
+    assert (kept["failed"], kept["migrations"], kept["writers_stopped"]) == (
+        *(True, "partial", True),
+    )
+    status, out, errors = started(host, "--resume")
+    assert (status, errors) == (0, "")
+    assert ended(host)["outcome"] == "done"
+    state = read(host, paths.FILES.state)
+    assert state["release"] == TARGET.tag and "failed" not in state
+    assert host.read(paths.FILES.changing) is None
+    assert {host.docker.running[name] for name in SITE_UP} == {NEXT}
+    done = host.docker.done
+    # What runs is seen first (web is down, so the record says), then the
+    # busy checks and the barrier as in any run, whatever the record says
+    # of the writers (#3577): the worker still runs, so busy is asked;
+    # the scheduler was stopped, so nothing is stopped. The running
+    # release's upgrade check is not made, since the failed change began
+    # to migrate.
+    assert any("What runs cannot be read" in text for text in said(host, "check"))
+    assert done.count("busy") == 2 and "compose stop" not in done
+    assert "render" not in done and "check" not in done
+    assert "failed change's migrations began" in out
+    assert done.count("host half") == 1
+    assert not read(host, paths.FILES.status)["held_for_person"]
+
+
+def test_a_resume_that_fails_again_keeps_the_record_failed(host):
+    failed_once(host)
+    host.docker.reports = (*GOOD[:6], "outcome=failed")
+    assert started(host, "--resume")[0] == 2
+    message = ended(host)["message"]
+    assert "The change's record stays marked failed" in message
+    assert message.endswith(engine.HELD_NEXT)
+    assert read(host, paths.FILES.changing)["failed"] is True
+    assert any(t.startswith("What to do next") for t in said(host, "note"))
+
+
+def test_a_resume_cut_short_before_the_change_names_the_command_to_start_all(host):
+    # Behind a failed record no next run starts anything, so the note
+    # gives a person the command itself, whole.
+    failed_once(host)
+    host.docker.reports, host.docker.half = GOOD[:3], SIGNAL
+    assert started(host, "--resume")[0] != 0
+    (note,) = [text for text in said(host, "note") if "stopped still" in text]
+    assert change.THEN_RESUME in note and "{" not in note
+    assert note.endswith("--pull never")
+    assert read(host, paths.FILES.changing)["failed"] is True
+
+
+def test_a_resume_to_a_release_that_needs_a_newer_updater_is_refused(host):
+    failed_once(host)
+    three(host)
+    newer = f"{release.REPOSITORY}@sha256:{'8' * 64}"
+    script = SCRIPTS | {docker.HOST_HALF: b"progress_contract=2\n"}
+    host.docker.registry[newer] = Image(files=script, digests=(newer,))
+    status, out, _ = started(host, "--resume", "--to", "stewardship-v1.62.0")
+    assert status == 1
+    said = "needs a newer updater (the deployment runbook, On a server with the "
+    assert f"{said}updater)." in out and "(characters)" not in out
+    assert read(host, paths.FILES.changing)["failed"] is True
+    assert "host half" not in host.docker.done
+
+
+def test_record_running_after_a_scripted_rollback_settles_the_failed_change(host):
+    failed_once(host)
+    # The scripted rollback put 1.60.0 back, and the site serves as it.
+    host.docker.running = dict.fromkeys(SITE_UP, OWN)
+    host.docker.running["postgres"] = PAIRED["postgres_image"]
+    host.docker.down = {}
+    host.docker.versions[OWN] = "1.60.0"
+    status, out, _ = started(host, "--record-running")
+    assert status == 0
+    assert host.read(paths.FILES.changing) is None
+    state = read(host, paths.FILES.state)
+    assert (state["release"], state["stewardship_image"]) == (RUNNING.tag, OWN)
+    # The failed release stays marked: only its name tries it again.
+    assert state["failed"]["release"] == TARGET.tag
+    done = host.docker.done
+    # Named by the image itself, in the one-off, then seen to serve, and,
+    # since the failed change began to migrate, the database seen to be
+    # as that release expects (#3577).
+    assert "run" in done and host.docker.one_off is None
+    assert done.index("sources") < done.index("render") and done[-1] == "check"
+    assert "compose stop" not in done and "host half" not in done
+    host.docker.done = []
+    status, out, _ = started(host, "--now")
+    assert status == 1 and f"--now --to {TARGET.tag}" in out
+
+
+def test_record_running_marks_a_release_a_person_went_back_from(host):
+    assert started(host, "--now")[0] == 0
+    # The scripted rollback to 1.60.0, by hand.
+    host.docker.running = dict.fromkeys(SITE_UP, OWN)
+    host.docker.running["postgres"] = PAIRED["postgres_image"]
+    host.docker.versions[OWN] = "1.60.0"
+    assert started(host, "--now")[0] == 1
+    said = "Record the running one with update --record-running."
+    assert said in ended(host)["message"]
+    assert started(host, "--record-running")[0] == 0
+    state = read(host, paths.FILES.state)
+    assert state["release"] == RUNNING.tag
+    assert (state["failed"]["release"], state["failed"]["outcome"]) == (
+        TARGET.tag,
+        "rolled back from",
+    )
+    status, out, _ = started(host, "--now")
+    assert status == 1 and f"--now --to {TARGET.tag}" in out
+
+
+def rolled_back(host):
+    """The scripted rollback to 1.60.0, as the fake sees it: every service
+    runs the old release again."""
+    host.docker.running = dict.fromkeys(SITE_UP, OWN)
+    host.docker.running["postgres"] = PAIRED["postgres_image"]
+    host.docker.down = {}
+    host.docker.versions[OWN] = "1.60.0"
+
+
+def test_record_running_after_a_rollback_from_a_stopped_change_marks_its_target(host):
+    # #3577, the runbook's step 4: a run stopped past the point of no
+    # return marks only its record failed, and state.json still names the
+    # old release; once a person goes back, nothing may install the
+    # release left again by itself.
+    host.docker.reports, host.docker.half = GOOD[:6], SIGNAL
+    started(host, "--now")
+    assert read(host, paths.FILES.changing)["failed"] is True
+    assert "failed" not in read(host, paths.FILES.state)
+    rolled_back(host)
+    host.docker.half = None
+    assert started(host, "--record-running")[0] == 0
+    state = read(host, paths.FILES.state)
+    assert (state["release"], state["failed"]["release"]) == (RUNNING.tag, TARGET.tag)
+    assert state["failed"]["outcome"] == "rolled back from"
+    status, out, _ = started(host, "--now")
+    assert status == 1 and f"--now --to {TARGET.tag}" in out
+
+
+def test_a_resume_after_the_services_were_started_again_checks_busy_first(host):
+    # #3577: the failed change stopped the writers, then the scripted
+    # rollback started them again; a resume asks busy and puts up the
+    # barrier as any run does, and is put off while a send goes out.
+    failed_once(host)
+    rolled_back(host)
+    host.docker.blocking = "predeploy: blocking=1\n"
+    assert started(host, "--resume")[0] == 75
+    end = ended(host)
+    assert end["outcome"] == "deferred" and "The site is busy" in end["message"]
+    assert "host half" not in host.docker.done
+    assert read(host, paths.FILES.changing)["failed"] is True
+    # Once nothing is sent, the resume stops the scheduler before the host
+    # half, and goes on.
+    host.docker.blocking, host.docker.done = "predeploy: blocking=0\n", []
+    assert started(host, "--resume")[0] == 0
+    done = host.docker.done
+    assert done.index("busy") < done.index("compose stop") < done.index("host half")
+    assert read(host, paths.FILES.state)["release"] == TARGET.tag
+
+
+def test_a_resume_with_the_writers_still_stopped_asks_the_database_nothing(host):
+    # Stopped by the failed change's host half, which starts them again
+    # once it has done.
+    failed_once(host)
+    for service in ("worker", "mail-dispatch"):
+        host.docker.down[service] = host.docker.running.pop(service)
+    assert started(host, "--resume")[0] == 0
+    assert "busy" not in host.docker.done
+    assert any("nothing is busy" in text for text in said(host, "note"))
+
+
+def test_a_resume_refuses_a_site_another_tool_upgraded_since(host):
+    # #3577, HT-R-016: the scripted upgrade beside the updater put 1.62.0
+    # there; going on to 1.61.0 would take it back.
+    failed_once(host)
+    newer = f"{release.REPOSITORY}@sha256:{'8' * 64}"
+    host.docker.running = dict.fromkeys(SITE_UP, newer)
+    host.docker.running["postgres"] = PAIRED["postgres_image"]
+    assert started(host, "--resume")[0] == 1
+    message = ended(host)["message"]
+    assert f"{newer} runs, which the failed change neither went from nor to" in message
+    assert (
+        "host half" not in host.docker.done and "compose stop" not in host.docker.done
+    )
+    assert read(host, paths.FILES.changing)["failed"] is True
+
+
+def test_record_running_with_no_failed_record_records_only_a_site_that_serves(host):
+    # #3577: what serving checks is checked whatever the records say.
+    host.docker.versions[OWN] = "1.60.0"
+    host.docker.running.pop("mail-dispatch")
+    assert started(host, "--record-running")[0] == 1
+    assert "0 containers of mail-dispatch run" in ended(host)["message"]
+    assert read(host, paths.FILES.state) == STATE
+
+
+@pytest.mark.parametrize("ends", [None, Outcome(timed_out=True)])
+def test_the_next_run_waits_for_one_off_containers_before_it_undoes(host, ends):
+    # HT-R-047, "When to read it" (#3577): a run killed outright with only
+    # services stopped; the next run's undo waits for the one-off
+    # containers before it judges the file. A wait that ends with one left
+    # judges nothing: the record is marked failed and nothing is started.
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    statefiles.write_changing(host.durable(), paths.FILES, record | {"stage": "change"})
+    host.place(paths.PROGRESS, "".join(f"{x}\n" for x in GOOD[:4]).encode(), fresh=True)
+    host.docker.down["web"] = host.docker.running.pop("web")
+    host.docker.running.pop("scheduler")
+    host.docker.exited.add("scheduler")
+    host.docker.one_offs = ["e" * 64]
+    if ends is not None:
+        host.docker.ends["wait"] = ends
+    host.docker.done = []
+    status = started(host, "--now")[0]
+    done = host.docker.done
+    assert done[: done.index("wait") + 1][-2:] == ["one-offs", "wait"]
+    if ends is None:
+        assert status == 0
+        assert done.index("wait") < done.index("compose up all")
+        assert said(host, "undo")
+    else:
+        assert status == 1
+        assert "waiting for the project's one-off containers" in ended(host)["message"]
+        assert read(host, paths.FILES.changing)["failed"] is True
+        assert "compose up all" not in done and "host half" not in done
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        (lambda d: d.versions.update({OWN: "1.61.0"}), "whose verified record names"),
+        (lambda d: d.versions.update({OWN: "nonsense"}), "gave no version"),
+    ],
+)
+def test_record_running_records_only_the_release_the_image_is(host, change, why):
+    change(host.docker)
+    assert started(host, "--record-running")[0] == 1
+    assert why in ended(host)["message"]
+    assert read(host, paths.FILES.state) == STATE
+
+
+def test_record_running_refuses_an_image_nobody_signed(host):
+    del host.cosign.signed[OWN]
+    host.docker.versions[OWN] = "1.60.0"
+    status, out, _ = started(host, "--record-running")
+    assert status == 1 and "is not verified as signed" in out
 
 
 @pytest.mark.parametrize(
@@ -914,4 +1276,12 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     assert docker.HOST_HALF_GRACE >= 3600 > own["up_limit"] + 5 * own["query_limit"]
     # The engine fails a hook that overran: what comes after it has time.
     rest = change.LIMITS["change"] - docker.HOST_HALF_LIMIT - docker.HOST_HALF_GRACE
-    assert rest >= docker.LIMITS["start new"] + 8 * docker.QUERY
+    # Two waits for the one-off containers, a start of all or of the new
+    # scheduler, and the questions around them (#3577): the Compose file,
+    # and the site seen serving (``test_before.SERVED``).
+    waits = 2 * (docker.ONE_OFF_WAIT + docker.QUERY)
+    starts = docker.LIMITS["start all"] + docker.LIMITS["start new"]
+    assert rest >= waits + starts + (1 + len(SERVED)) * docker.QUERY
+    # The next run's undo: a wait, a start of all, and its questions.
+    undo = docker.ONE_OFF_WAIT + docker.LIMITS["start all"] + 3 * docker.QUERY
+    assert change.LIMITS["undo"] >= undo

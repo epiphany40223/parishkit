@@ -9,9 +9,12 @@ do, at these points of it:
 
 1. ``kept``, once the run holds the product's locks: the policy read
    (``policy.read``) and its last good copy kept (``policy.keep``), in
-   every timer run and every ``--now``, whatever it then decides.
-2. ``timed``, once the records are read and before anything is fetched
-   or asked of the product: the default, if that is what is used, read
+   every timer run, every ``--now`` and every ``--resume``, whatever it
+   then decides.
+2. ``timed``, once the records are read and any change cut short is
+   settled (HT-R-046: in every run, whatever the policy says), and before
+   anything is fetched, or asked of the product, for an update: the
+   default, if that is what is used, read
    again in the server's own zone, which ``timedatectl`` names (asked
    only now, so a run the records refuse asks nothing); then the
    timer's decision (``policy.decide``),
@@ -19,7 +22,7 @@ do, at these points of it:
    in ``state.json`` (the jitter), and from the status file the turn of
    the last successful check and the turn last used. A run that may not
    check ends with nothing to do, so no run outside its turn contacts
-   GitHub or Docker.
+   GitHub or Docker but to settle a change cut short.
 3. ``aged``, in the product's resolution: each newer release's age
    (``policy.too_new``), with no deferral while the running release is
    withdrawn. None old enough ends the timer's run deferred (``NotYet``).
@@ -34,7 +37,8 @@ do, at these points of it:
 cadence and the hold (``timed``, ``skips``) and the deferral (``aged``).
 It still keeps the copy and writes the last successful check. It asks
 systemd only for the server's zone, and only when the default policy is
-used.
+used. ``--resume``, a person's run too, does the same, its log naming
+it. ``--record-running``, which installs nothing, has no ``Timing``.
 
 ``units`` gives the timer's two systemd units, which each updater's
 zipapp carries (HT-R-048, The units). Installing them, and making them
@@ -83,12 +87,13 @@ def _text(value):
 class Timing:
     """The policy in one update run: ``where`` is the product's policy
     file (``policy.Place``), and ``timer`` whether the run is the
-    timer's (``--timer``) rather than a person's ``--now``. ``first`` is
+    timer's (``--timer``) rather than a person's, ``by_hand`` being that
+    one's option, which the log names. ``first`` is
     the timer's decision (``policy.Decision``) once made, and ``given``
     the keywords it was made with, which the last look uses again."""
 
-    def __init__(self, where, timer):
-        self.where, self.timer = where, timer
+    def __init__(self, where, timer, by_hand="--now"):
+        self.where, self.timer, self.by_hand = where, timer, by_hand
         self.loaded = self.first = None
         self.given = {}
 
@@ -192,7 +197,7 @@ class Timing:
         if barred is not None and barred not in (found.why or ""):
             skipped.append(barred)
         for why in skipped:
-            said = "--now skips the update policy, by which no update "
+            said = f"{self.by_hand} skips the update policy, by which no update "
             run.event(f"{said}would be installed now: {why}.", "policy", step="policy")
 
     def aged(self, run, listed, newer, running):
@@ -220,8 +225,8 @@ class Timing:
                 early.append((tag, why))
             else:
                 kept.append((tag, version))
-                said = f"--now skips the update policy's deferral for {tag}: {why}."
-                run.event(said, "policy", step="resolve")
+                said = f"{self.by_hand} skips the update policy's deferral for {tag}"
+                run.event(f"{said}: {why}.", "policy", step="resolve")
         if early and not kept:
             tag, why = early[-1]
             raise NotYet(tag, f"{tag} cannot be installed yet: {why}")

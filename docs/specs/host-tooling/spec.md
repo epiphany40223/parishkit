@@ -655,6 +655,10 @@ every updater that pins an older one.
   before the barrier (busy, disk, a manual prerequisite) is not a failure,
   nor is a run abandoned with the release unchanged
   ([HT-R-035](#the-engine-and-its-hooks)); either is tried again as usual.
+  *(Proposed, #3577)* That holds when undoing it fails too: a
+  `barrier_off` that fails after a deferral or an abandonment leaves
+  the site held for a person but marks no release, since its change
+  never began.
   - *Why:* without it a release that fails is still the newest eligible
     one, and every window would take the site down, take a pre-upgrade
     backup and fail again.
@@ -872,7 +876,15 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     - A release that a person rolled back from is not installed again by
       itself. HT-R-032 marks only an update that failed, so once
       `--record-running` has recorded the older release, the one just
-      left is the newest eligible one again.
+      left is the newest eligible one again. *(Proposed, #3577, met
+      there):* `--record-running` marks as failed (step
+      `record-running`, outcome `rolled back from`) the newest of the
+      release `state.json` named before it and the failed `changing`
+      record's target, if any, when that is newer than the one it
+      records, unless a mark already names it or a newer release. The
+      record's target counts since a change that failed or was cut short
+      past the point of no return leaves `state.json` naming the release
+      it went from. The first rule stays open.
   - **The scripted upgrade** refuses a host with the tools' state, naming
     `update --now`, before anything stops. *(Proposed, #3550)*
     `STEWARDSHIP_BESIDE_UPDATER=1` overrides that, as the way back while
@@ -920,6 +932,26 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     once HT-R-027's HTTPS check passes,
     and logs each change; it changes nothing else. Once the installer
     ships, its repair re-run (HT-R-013) does the same.
+    *(Proposed, #3577, as built):*
+    - It is given alone, and refuses a host without `state.json`: the
+      first one stays [P-12](#re-runs)'s step by hand until `--root` and
+      `--yaml` come with the installer's slice.
+    - It names the running image's release from the image itself (its
+      version) and that release's verified record, which must name the
+      image, then checks the image as HT-R-017 does. So a release the
+      backstop could not name is recorded too.
+    - In place of the HTTPS check, it records nothing until the
+      product's `serving` hook says the site serves as that release, with
+      a failed record or without one; then a failed record is removed.
+      Stewardship's checks every service of its image (`web`, `worker`,
+      `mail-dispatch`, the scheduler): their images and health, the
+      scheduler's debug setting and sources, and, after a failed change
+      whose migrations began, that release's upgrade check. Without the
+      hook it records the release only where no failed record is; behind
+      one it records nothing and keeps the record.
+    - It writes `updater` only once the product's updater identity has
+      its sha256 (Stewardship's has none yet), and it sends no notice.
+    - The failed mark is cleared, as on success (HT-R-032).
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
     failed and state it cannot read, goes on from a failed record, leaves
@@ -965,6 +997,34 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     says so at each check, and the portal's alert is repeated at most
     once a day ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)).
     No timer run, and no newer release, goes past it.
+    *(Proposed, #3577, as built):*
+    - A record whose target `state.json` already names is removed: its
+      run recorded the release and was cut short before it removed the
+      record.
+    - At `barrier` or `backup`, undoing is `barrier_off`, which starts
+      the scheduler even if the run had not stopped it yet: the record
+      does not say.
+    - At `change`, the product's `undo` hook decides. If it says the
+      change had not begun, the record is undone, logged; otherwise it
+      is marked failed. A module without `undo` has it marked failed.
+    - A run cut short before the change began says so, naming the next
+      run and `--record-running`.
+    - Under `--resume` an undone record leaves an ordinary update to the
+      record's target. `--record-running` undoes one too, then records.
+    - The refusal names `--resume`, `--resume --to TAG` and
+      `--record-running`, and says when this run marked the record.
+    - Not done yet: an undone record is logged, not notified. No notice
+      is sent of it, and the run's own notice, if it sends one, names
+      only how the run itself ended. It comes with the notices
+      (HT-R-026).
+    - A record left by an interrupt while the next run settles it holds
+      the site in the status file as any record does.
+    - *(Proposed, #3574)* The timer's run is such a next run at every
+      firing, also outside its window, with checking or installing off,
+      held, or with a clock not synchronized: it settles the record
+      first, and only then does its policy decide whether it goes on.
+      Undoing installs nothing, and what the cut-short run had stopped
+      must not wait for the next window.
   - **Going forward.** `update --now --resume` continues the recorded
     change to its target; `--resume --to X.Y.Z` continues it to a newer
     release (the fix) whose `min_from_version` the record's running
@@ -984,6 +1044,38 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     removes the record (HT-R-032 says when the mark clears); any other
     outcome (refused, busy, abandoned or failed) keeps it failed, never
     calls `barrier_off` and leaves the site as it was, logged as such.
+    *(Proposed, #3577, as built):*
+    - What runs is read from the site first (`running_release`): it must
+      be the image the record went from or the one it went to. Another
+      (one the scripted upgrade or a restore put there since) is refused
+      before anything changes, naming `--record-running`, since going on
+      would change it back, maybe to an older release (HT-R-016). A site
+      that answers nothing (the change left it down) is taken as the
+      record says, logged.
+    - The running release is then the one the record went from (its
+      image, named as HT-R-033's backstop names one), so the backstop
+      does not run. A resume writes no new record, takes no pre-change
+      copy and runs no `rollback`.
+    - A departure from the rule above, for the Administrator to confirm:
+      the busy checks and the barrier run in every resume, as in any
+      run, since the record's `writers_stopped` may be stale (a recovery
+      tool or a person may have started the writers again since). The
+      product's `busy` answers at once while nothing that writes runs
+      (Stewardship's does), so they still protect nothing only when
+      nothing can be in flight, and no database partly migrated is
+      asked.
+    - Nothing a resume did is undone when it does not finish, its own
+      barrier included; its last words say that what its barrier
+      stopped may still be stopped.
+    - A failure marks the release it tried as failed (HT-R-032).
+    - `--resume --to` refuses a release older than the record's target.
+    - Until the hand-off ([#3551](https://github.com/epiphany40223/parishkit/issues/3551)),
+      a target that needs a newer updater is refused before anything
+      stops. Stewardship's needs one when its host half speaks a
+      contract this updater does not know.
+    - Stewardship's preflight leaves out the running release's upgrade
+      check once `migrations` began, since the database is no longer
+      the running release's.
   - **Finishing by hand,** a person then runs `update --record-running`
     (above). **Going back** (the catastrophic path) is the scripted
     rollback or `pk-restore`, which go on from a failed record and leave
@@ -991,7 +1083,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   - *Why:* otherwise fail forward and the catastrophic restore start
     only by deleting the record by hand, and a run cut short after
     `barrier_on` leaves the scheduler stopped unseen.
-  - *Test:* a record at `barrier` is undone and the run goes on; one cut
+  - *Test:* a record at `barrier` is undone and the run goes on; a timer
+    run undoes it outside its window and with updates off too, and then
+    installs nothing; one cut
     short in the backup has every service running again before that; a
     resume that migrates nothing keeps a recorded `partial`; one at
     `change` is marked failed; a failed one refuses every timer run, a
@@ -1301,16 +1395,18 @@ TAG`, a hand-run to that release (a tag is never an option, so `--to
 usage mistake, not a timer run, so a person who types the bare command
 is shown the usage rather than starting a run outside its unit's
 limits; and `--to` is never the timer's, since the timer's run is to
-the eligible release alone: it needs `--now` (and, once built,
-`--resume`, as HT-R-046 keeps `--resume --to`). Then each of the
+the eligible release alone: it needs `--now` or `--resume` (HT-R-046).
+Then each of the
 product's own modes (`--check` and `--check-host`, and later
 `--check-schema`), given alone; and `-h` or `--help` alone, the usage
 on standard output, exit 0. *(Proposed, #3551)* `self-test FORM` is for an updater's own use
 ([HT-R-049](#updating-itself-first)), so the usage does not show it;
 any `FORM` but the one it answers in, or anything more, gives 64.
-Anything else is a usage mistake. The options of later slices
-(`--resume`, `--record-running`, the hand-off's own form) join the same
-grammar.
+Anything else is a usage mistake. *(Proposed, #3577)* `--resume`, a
+hand-run (with `--now` too, or not) that may take `--to TAG`, and
+`--record-running`, given alone like a mode; neither goes with a mode
+or with `--timer`.
+The hand-off's own form joins the same grammar later.
 
 *Decided (2026-12-14):* the fail-forward policy, the pre-upgrade backup
 and the busy check apply to every release, a major one included.
@@ -1622,6 +1718,8 @@ decision, *Proposed* until the Administrator approves them.
 | `start` | → the new release serving its health check, with no background work | yes | declared | failed | yes |
 | `resume` | → the barrier lifted on the new release | yes | declared | failed | yes |
 | `rollback` | the failure, `change`'s report → rolled back, or left for a person | yes | declared | left for a person | yes (left for a person) |
+| `undo` | *(Proposed, #3577)* → a `changing` record at `change`, not marked failed, undone because its change had not begun; or why it had | yes | declared | the record marked failed, refused (HT-R-046) | yes (marked failed) |
+| `serving` | *(Proposed, #3577)* release, with any failed `changing` record → serves as that release, or why not | no | short | `--record-running` records nothing, a failed record kept | yes (then nothing removes a failed record but `--resume`) |
 | `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
 
 *(Proposed, #3527)* Beside its hooks, a module declares its needs, as
@@ -1719,12 +1817,14 @@ the engine collects them, and each product only declares its own.
     with the policy obeyed. Once it holds the product's locks it reads
     the policy and keeps its last good copy (P-9). Once it has read the
     records that hold or refuse every run (a hand-off, a `changing`
-    record, HT-R-046), and before it fetches anything or asks the
-    product anything, it decides (P-6's wrong clock and time-zone
+    record, HT-R-046), and settled a change cut short as every next run
+    does, and before it fetches anything or asks the product anything
+    for an update, it decides (P-6's wrong clock and time-zone
     database, the jitter, the turn): a run that may not check ends with
     nothing to do (exit status 0), saying why and when its next turn
     begins, so a timer run outside its turn contacts neither GitHub nor
-    Docker. It decides under the locks rather than before them, so that
+    Docker, except to settle a change cut short (Docker, and GitHub only
+    if the updater's own copy of cosign is missing). It decides under the locks rather than before them, so that
     the turns it compares are ones no other run is writing, and its
     status file, which needs the locks, says why. A run that may only
     check (installing off or held) resolves, and ends deferred with the
@@ -1773,7 +1873,8 @@ the engine collects them, and each product only declares its own.
     and `poweroff.target` give the whole shutdown 30 minutes
     (`JobTimeoutSec=30min`) before forcing it, less than the host
     half's hour. A run cut short past the point of no return leaves
-    the site held for a person (HT-R-046), as any kill does. And
+    the site held for a person (HT-R-046), as any kill does; one cut
+    short earlier is undone at the next firing. And
     Ubuntu's `needrestart`, after an unattended upgrade of a library or
     of Python, may restart the service in the middle of a run, which
     the run takes as any stop (TERM, then its clean-up); the installer's
@@ -1787,6 +1888,9 @@ the engine collects them, and each product only declares its own.
     clock is synchronized: that is the person's to judge, and
     `--check-host` asks it. It asks systemd only for the server's zone,
     and only when the default policy is used, as the timer's run does.
+    `--resume`, a person's run too, does the same, its log naming
+    `--resume`. `--record-running`, which installs nothing, reads no
+    policy and keeps no copy.
 - **Jitter.** Each host checks at an offset derived from its install
   ID (in `state.json`; Stewardship's is its deployment UUID), within
   the first half of the window (for an hourly cadence, of
@@ -1928,7 +2032,8 @@ the engine collects them, and each product only declares its own.
   - **The last good copy.** *(Proposed, #3574)*
     `/var/lib/parishkit-PRODUCT/update-policy.json`, root's: the fields
     of the file this updater knows, and no others. Every timer run,
-    whatever it then decides, and every `update --now` writes it, once
+    whatever it then decides, and every `update --now` or `--resume`
+    writes it, once
     it holds the product's locks, when it has read a good file that
     differs from it; `--check-host` never does. A copy that cannot be
     written is logged and the run goes on. It also stands in for a file
@@ -2711,27 +2816,40 @@ from the timer or by hand with `update --now`
     schema comparisons (HT-R-042, HT-R-043), each logged as not made;
     `link_needs`; the extra locks' tests, which leaves a backup or an
     upload that runs to the host half's own wait; `rollback`'s own
-    work; `--record-running` and `--resume`; and any notice.
-  - Not done yet of [HT-R-047](#the-host-half-under-the-updater)'s
-    Decided rules, each a departure until the issue named does it:
-    - *When to read it.* The core does not look for the project's
-      one-off containers before it judges a run
-      ([#3577](https://github.com/epiphany40223/parishkit/issues/3577)).
-      A run cut short while still checking counts as abandoned without
-      that look, since those change nothing a site uses. After any other
-      failure, the log's next step says to wait until `docker ps` shows
-      none.
-    - *Undoing a run cut short.* The core does not start the online
-      services itself (#3577). The change stays failed, and the log gives
-      the `up` command that starts them.
-    - *The scheduler after an abandonment.* `barrier_off` starts its own
-      container again and checks only its health, not its image, debug
-      setting and database sources (#3577). It is the container that ran
-      before, unchanged.
+    work; and any notice.
+  - *(Proposed, [#3577](https://github.com/epiphany40223/parishkit/issues/3577))*
+    The `change` hook waits until none of the project's one-off
+    containers is left, before it runs the host half and before it
+    judges one (HT-R-047, *When to read it*). Those are Compose's
+    (`docker compose run`, by their labels) and every container the
+    host half names itself, its plain `docker run` ones too (the
+    retarget, the static files), by the name it gives them
+    (`PROJECT-upgrade-` or `PROJECT-rollback-`, a time, its process ID
+    and the step). It waits for an hour at most, the longest a
+    migration may plausibly run; a wait that ends with one left fails
+    the run. A run cut short before the change began starts every
+    online service again (`up`) and ends abandoned. The next run's
+    `undo` waits the same way, then reads the cut-short run's progress
+    file: no file, `outcome=abandoned`, or `phase=background` or
+    `phase=stopped` last without `resumed=yes`, is a change that had
+    not begun (the last two start every online service first); anything
+    else began. One that ended `outcome=done` names `--resume`, since
+    no run started its scheduler.
+  - *(Proposed, #3577)* `barrier_off`, and the `serving` hook, see that
+    the site serves as the release: one container of each service made
+    from its image (`web`, `worker`, `mail-dispatch` and the scheduler),
+    each of that image and healthy, and the scheduler with debug off and
+    the database sources the host half checks. After a failed change
+    whose migrations began, `serving` also asks that release's own
+    upgrade check, as `preflight` asks the running release's.
+  - *(Proposed, #3577)* `busy` asks nothing of the database while no
+    `worker`, `mail-dispatch` or scheduler container runs: nothing can
+    then be sent or run. A resume asks it of a site its failed change
+    may have left that way, with the database partly migrated.
 - **Before the site goes down** *(Proposed, #3549)*.
   `stewardship/host/before.py` has `running_release`, `preflight`,
-  `prune`, `disk_needs`, `images`, `busy`, `barrier_on` and
-  `barrier_off`:
+  `prune`, `disk_needs`, `images`, `busy`, `barrier_on`, `barrier_off`
+  and `serving` (#3577):
   - **Its calls** are one table (`docker.py`), each with its whole
     argument list: the hooks run no other, and the updater's lock holder
     accepts no other.
@@ -2760,7 +2878,8 @@ from the timer or by hand with `update --now`
   saying where to put it; the lines found are counted in the log, never
   copied, since a crontab is not the updater's to log. The host half
   still checks it too, once the scheduler is stopped; without this check
-  each firing of the timer would stop the scheduler to learn it again.
+  each firing of the timer would stop the scheduler to learn it again. A
+  `--resume` makes this check too, since it runs the host half again whole.
   *Proposed
   (#3549):* also the running release's own upgrade check, which must find
   the database as that release expects. The target's image is not on the
@@ -2896,8 +3015,9 @@ from the timer or by hand with `update --now`
     whole hours, so that only a script that hangs reaches it. With it go
     the 3,600 seconds of grace (HT-R-047). `change`'s own limit adds the
     start of the scheduler and its checks.
-  - **It ends as the progress file says,** with the departures from
-    HT-R-047 listed above.
+  - **It ends as the progress file says** (HT-R-047).
+    *(Proposed, #3577)* `change`'s limit adds two
+    waits for one-off containers and the start of every online service.
   - **The scheduler** is started after `outcome=done` alone; after an
     abandonment `barrier_off` starts it. If it fails its checks the
     change has failed, with `web` left up on the new release.
@@ -2905,15 +3025,18 @@ from the timer or by hand with `update --now`
     (Ctrl-C, a dropped session, TERM) stops the host half with its grace,
     and its clean-up runs to its end. `change` then reads the progress
     file and logs how the site is left and what to do next.
-    - If nothing was changed, the log gives the command that starts the
-      scheduler again. The record is left unmarked, for the next run to
-      undo (#3577).
+    - If nothing past the point of no return changed (abandoned, or cut
+      short with `phase=background` or `phase=stopped` last), the record
+      is left unmarked, for the next run to undo (#3577), and the log
+      says so: the next run starts again what is stopped, or
+      `--record-running` does at once without updating. Behind a resume's
+      failed record no run starts it, so the log gives the command.
     - Otherwise the record is marked failed, as HT-R-046's next run would
       mark it, so that the recovery tools take it
-      ([#3550](https://github.com/epiphany40223/parishkit/issues/3550)).
+      ([#3550](https://github.com/epiphany40223/parishkit/issues/3550)),
+      and the log names `--resume` and `--record-running`.
     - A signal before the host half starts leaves the scheduler stopped,
-      as one at the barrier does; the deployment runbook gives the
-      command.
+      as one at the barrier does, for the next run to start.
 - **`start`:** `web` and Caddy. **`resume`:** the background services,
   only after the HTTPS check (P-7).
 - **`rollback`:** P-7's rules, below. *Proposed (#3549):* until they are
