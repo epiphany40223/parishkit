@@ -213,6 +213,9 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 if household
                 else frozenset(),
                 held=held,
+                unasked=frozenset(payload["members"]) - set(sent["members"])
+                if onto
+                else frozenset(),
             )
 
         try:
@@ -243,9 +246,9 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 # The page's own answers: it shows the errors at their fields,
                 # and its form stays open, as this rolls the fresh one back.
                 raise
-            # Something the page never had needs an answer (a Member new in
-            # ParishSoft without a last name, a question that Testing turned
-            # on): nothing is saved, and the page shows the current form (#3371).
+            # Something the page never had needs an answer (a question that
+            # Testing turned on, say): nothing is saved, and the page shows the
+            # current form (#3371).
             return _refused(request, service, refreshed)
         mode = "test" if session.mode == "testing" else "live"
         sequence = (

@@ -800,6 +800,9 @@ FROZEN = {
     "0255_signin_alert_titles.sql": (
         "5f1d873a466f10b74cf374afa01134690f0f5fedef0892288433011ff536f499"
     ),
+    "0256_nameless_new_member.sql": (
+        "02d7746c6c747056cc420f7b685eda2c44173dae1e9ed51fa7b12438c1d27c14"
+    ),
 }
 
 

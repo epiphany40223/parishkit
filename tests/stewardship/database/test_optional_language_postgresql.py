@@ -45,6 +45,8 @@ OLDER = GUARD.search(
     (MIGRATIONS / "0231_testing_before_start.sql").read_text(encoding="utf-8")
 )[0]
 NEWER = GUARD.search(OPTIONAL)[0]
+# The guard as the schema has it now: 0256 (#3472) is the last to replace it.
+CURRENT = (MIGRATIONS / "0256_nameless_new_member.sql").read_text(encoding="utf-8")
 MISSING = object()
 
 
@@ -135,6 +137,7 @@ def test_an_upgrade_from_0239_admits_a_blank_and_keeps_earlier_answers(
     finally:
         with transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(OPTIONAL)
+            cursor.execute(CURRENT)
     assert Submission.objects.values().get() == earlier
     with web_login():
         form = revisit(harness)

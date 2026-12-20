@@ -1862,7 +1862,9 @@ the meaning of prior answers.
 
 The submission guard (`stewardship_submission_guard_v1`) checks a Member's
 answers again in SQL, for existing and proposed Members alike. First name,
-last name and gender are never blank. Every other Member field may be:
+last name and gender are never blank, but for a Member whom ParishSoft listed
+without them while the form was open ([below](#last-submit-wins)). Every other
+Member field may be:
 `null` where the parish record holds no value, `""` where it holds one that
 is blank or that the Family cleared (a birth date of Unknown is always
 `null`). The primary spoken language joined them with forward migration 0240
@@ -2889,9 +2891,23 @@ nothing it typed or chose for the parish is dropped silently:
 
 A record the Family left alone never makes its Submit fail. ParishSoft's newer
 value is stored as it is, also an email address that is not valid or a birth
-date it doesn't have. A response cannot hold a blank first or last name or
-gender, or a part of an address. In place of those it keeps what the page showed,
-and where that differs from ParishSoft, Staff see both as a change To review.
+date it doesn't have. A response cannot hold a part of an address, or a blank
+first or last name or gender for a Member the page showed. In place of those it
+keeps what the page showed, and where that differs from ParishSoft, Staff see
+both as a change To review.
+
+A Member new in ParishSoft, whom the page did not show, is stored as ParishSoft
+has them, also without a first name, last name or gender
+([#3472](https://github.com/epiphany40223/parishkit/issues/3472)). The page could
+not ask for it, so nothing is proposed, Staff have nothing To review, and the
+next form asks for it as for any blank required field. Staff screens name such a
+Member by what there is, or say "Name not recorded in ParishSoft".
+
+The submission guard (forward migration 0256) allows that blank only where it can
+see for itself that ParishSoft's value is blank, in the snapshot the response is
+checked against, and that the form this Submit replaced did not list the Member.
+That form is the one of the same session that ended in the same transaction.
+Which form was submitted is the application's word, as it is for every response.
 
 The result is then validated completely against the fresh baseline, as any
 Submit is. A value the Family entered that is not valid is marked at its field,
@@ -2906,9 +2922,10 @@ A Submit is refused, saving nothing, only when:
   its baseline is missing, ended or for another session (`reload_required`,
   below), or the session or campaign has ended;
 - the current form needs an answer the page did not ask for and nobody has
-  (`review_required`, with the current form): a Member new in ParishSoft has no
-  first name, last name or gender, or Testing turned on the pledge or took away
-  the only way to give the Family chose.
+  (`review_required`, with the current form). For example: Testing turned on a
+  question or took away the only way to give the Family chose; a Member the page
+  showed as moved or deceased is asked about again and has no gender in
+  ParishSoft; or a new Member's birth date there is in the future.
 
 On a refusal the page shows the current form and says why; the Family's unsent
 changes are lost. No server draft or browser-persistent storage holds them.
