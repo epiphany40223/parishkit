@@ -127,8 +127,8 @@ CASES = {
         "(docker exited with status 1: Cannot connect). Stewardship runs in Docker. "
         "Its log may say why: sudo journalctl --unit docker.service.",
     ),
-    # It has the fix, but cannot run the services (#3560).
-    "the Docker the host half still takes": (
+    # 23.0.11 has the fix, but cannot start the services (#3560).
+    "a Docker with the fix but without start_interval": (
         lambda host: says(host, paths.DOCKER, ENGINE, "23.0.11\n"),
         ["docker"],
         "docker is 23.0.11, but Docker Engine 26.0.0 or newer (or 25.0.5 or a later "
@@ -151,10 +151,10 @@ CASES = {
         ["docker compose"],
         "Install the docker-compose-plugin (with docker-ce) or docker-compose-v2",
     ),
-    "a Compose that cannot read start_interval": (
-        lambda host: says(host, paths.DOCKER, COMPOSE, "2.20.1\n"),
+    "a Compose that reads start_interval but drops it": (
+        lambda host: says(host, paths.DOCKER, COMPOSE, "2.23.3\n"),
         ["docker compose"],
-        "docker compose is 2.20.1, but Docker Compose 2.20.2 or newer is needed",
+        "docker compose is 2.23.3, but Docker Compose 2.24.0 or newer is needed",
     ),
     "an iptables that does not start": (
         lambda host: says(host, paths.IPTABLES, VERSION, "", 127),
@@ -223,14 +223,19 @@ def test_advice_to_change_dockers_version_says_that_it_stops_the_site():
     assert f"# {title}\n" in (ROOT / "docs/guides" / guide).read_text()
 
 
-def test_an_installed_server_with_ubuntus_compose_passes():
+@pytest.mark.parametrize(
+    ("answer", "version"),
+    # The oldest that will do, and Ubuntu's.
+    [("2.24.0", "2.24.0"), ("2.37.1+ds1-0ubuntu2~24.04.1", "2.37.1")],
+)
+def test_an_installed_server_with_a_good_compose_passes(answer, version):
     host = server()
     for directory in product_dirs("stewardship"):
         host.plant_dir(directory)
-    says(host, paths.DOCKER, COMPOSE, "2.37.1+ds1-0ubuntu2~24.04.1\n")
+    says(host, paths.DOCKER, COMPOSE, f"{answer}\n")
     status, found, _ = check_host(host)
     assert (status, found["Other products"][0]) == (0, "ok")
-    assert found["docker compose"] == ("ok", "docker compose 2.37.1")
+    assert found["docker compose"] == ("ok", f"docker compose {version}")
 
 
 def test_a_warning_alone_passes():
@@ -278,7 +283,7 @@ def test_no_other_mode_gains_a_program_by_it():
                 programs.check(Call("x", argv, 5, 1))
 
 
-def test_dockers_floors_are_the_host_halfs_but_23_and_its_form_of_a_version():
+def test_dockers_floors_and_form_of_a_version_are_the_host_halfs():
     # engine_fixed, read as text: its newest floor, each older series'
     # patch, and the form of a version it takes.
     body = HOST_HALF.split("\nengine_fixed() {\n")[1].split("\n}\n")[0]
@@ -287,10 +292,9 @@ def test_dockers_floors_are_the_host_halfs_but_23_and_its_form_of_a_version():
         r'(\d+)\) \[ "\$minor" -gt 0 \] \|\| \[ "\$patch" -ge (\d+) \]', body
     )
     floors = ((int(newest), 0, 0), *((int(m), 0, int(p)) for m, p in older))
-    # The one difference is #3560: the host half still takes 23.0.11, on
-    # which the services cannot start. When it drops that, drop this, and
-    # what needs, the spec and the case above say of it.
-    assert floors == (*needs.DOCKER_FLOORS, (23, 0, 11))
+    assert floors == needs.DOCKER_FLOORS
+    # It has no other case than those, but the one that refuses the rest.
+    assert body.count(";;") == len(older) + 1 and " *) return 1 ;;" in body
     (form,) = re.findall(r"\$1 =~ \^(\S+)\$ \]\]", body)
     ours = needs.DOCKER_VERSION
     assert re.sub(r"[()]|\?:", "", ours) == re.sub(r"[()]", "", form)
