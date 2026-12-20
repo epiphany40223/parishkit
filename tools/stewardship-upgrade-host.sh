@@ -1896,10 +1896,10 @@ else
 fi
 
 # The updater's status directory, which the Compose file of #3553 and later
-# mounts read-only into web (HT-R-031 of the host-tooling specification): made
-# here, while the site is up, with the owner, group and modes the updater gives
-# it (src/parishkit/stewardship/host/paths.py), so that web's group alone reads
-# it. Most servers have no updater yet, and it then stays empty. A rollback to
+# mounts read-only into web and worker (HT-R-031 of the host-tooling
+# specification): made here, while the site is up, with the owner, group and
+# modes the updater gives it (src/parishkit/stewardship/host/paths.py), so that
+# the application's group alone reads it. Most servers have no updater yet, and it then stays empty. A rollback to
 # a release that does not mount it leaves it there, unused.
 [ -d "$updater_dir" ] || install -d -o 0 -g 0 -m 0700 "$updater_dir"
 install -d -o 0 -g 10001 -m 0750 "$updater_dir/status"

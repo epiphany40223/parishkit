@@ -277,12 +277,13 @@ def _check_extra(
         return
     if (
         configuration.profile.behind_proxy
-        and role is ServiceRole.WEB
+        and role in {ServiceRole.WEB, ServiceRole.WORKER}
         and path == UPDATE_STATUS_DIRECTORY
         and mount.read_only
     ):
-        # What the server's updater last did, for Admin Home (#3553), mounted
-        # behind the site's proxy alone (runtime_topology._update_status).
+        # What the server's updater last did, for Admin Home and the worker's
+        # alerts (#3553), mounted behind the site's proxy alone
+        # (runtime_topology._update_status).
         return
     if (
         configuration.profile is DeploymentProfile.LOCAL

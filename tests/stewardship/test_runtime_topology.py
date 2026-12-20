@@ -306,8 +306,8 @@ def test_provider_modes_keep_service_identity_and_owned_mounts(tmp_path, mode):
 
 
 @pytest.mark.parametrize("production", [False, True])
-def test_web_alone_sees_the_updaters_status_directory(tmp_path, production):
-    """Only web mounts it, read-only and whole, and only behind the site's own
+def test_web_and_worker_alone_see_the_updaters_status_directory(tmp_path, production):
+    """Only they mount it, read-only and whole, and only behind the site's own
     proxy (#3553). Docker may make it, so a server that never had it starts."""
     compose, _ = render_runtime(
         configuration_at(tmp_path, production=production),
@@ -327,7 +327,8 @@ def test_web_alone_sees_the_updaters_status_directory(tmp_path, production):
         "read_only": True,
         "bind": {"create_host_path": True},
     }
-    assert found == ([("web", mount)] if production else [])
+    wanted = [(name, mount) for name in ("web", "worker")] if production else []
+    assert sorted(found, key=lambda pair: pair[0]) == wanted
 
 
 def test_initial_topology_is_the_configured_one(tmp_path):
