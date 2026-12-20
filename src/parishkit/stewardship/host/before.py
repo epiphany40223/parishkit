@@ -42,11 +42,11 @@ DISK_NEED = {"images": 2, "data": 1, "last backup": 2}
 # default); 4 is more than a release image is expected to unpack to.
 IMAGE_STORES = {"overlay2": (None, 1), "overlayfs": (paths.CONTAINERD, 4)}
 # The declared limit of each hook here that changes the host, in seconds:
-# its longest call's, then its questions'.
+# its longest calls', then its questions'.
 LIMITS = {
     "prune": docker.LIMITS["prune"] + 10 * docker.QUERY,
     "barrier_on": docker.LIMITS["stop"] + 5 * docker.QUERY,
-    "barrier_off": docker.LIMITS["start"] + 20 * docker.QUERY,
+    "barrier_off": docker.LIMITS["stop"] + docker.LIMITS["start"] + 20 * docker.QUERY,
 }
 # What an image says it is (``docker.CALLS["version"]``).
 VERSION = re.compile(r"pk-stewardship ([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})")
@@ -500,10 +500,12 @@ class Before:
 
     def barrier_on(self, context):
         """Stop the scheduler, so that no new work starts, and see that it
-        stopped. One that does not run is left as it is."""
+        stopped. One that does not run is left as it is, and the record
+        says so (``barrier``), for the next run's ``barrier_off``."""
         self.stopped = self.stopped or False
         files = compose(context)
         if not runs(context, "scheduler"):
+            context.report(barrier=False)
             return
         self.stopped = True
         docker.answer(context.run, "stop", "stopping the scheduler", **files)
@@ -517,10 +519,17 @@ class Before:
         the running release (``check_serving``). Its container is kept as
         it was, and made anew only if it is gone. The next run's, after a
         run cut short (``context.running`` from its record, #3577), starts
-        it whatever that run did, since its record does not say."""
+        it unless that record says none ran (``barrier``); a record that
+        does not say may be of a run that stopped it. It stops it first
+        (*Proposed, #3574*): the signal that run had sent may still be
+        taking effect, and a start would find the scheduler running."""
         if self.stopped is False:
             return
+        if self.stopped is None and (context.record or {}).get("barrier") is False:
+            return
         files = compose(context)
+        if self.stopped is None:
+            docker.answer(context.run, "stop", "stopping the scheduler", **files)
         docker.answer(context.run, "start", "starting the scheduler", **files)
         check_serving(context, context.running)
 

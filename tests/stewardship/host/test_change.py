@@ -901,7 +901,7 @@ def test_the_timer_undoes_its_change_cut_short_outside_its_window(host):
     assert (status, ended(host)["outcome"]) == (0, "none")
     assert "the update window is closed" in ended(host)["message"]
     assert "compose up all" in host.docker.done
-    assert not {"compose stop", "host half"} & set(host.docker.done)
+    assert "host half" not in host.docker.done
     assert {host.docker.running[name] for name in SITE_UP} == {OWN}
     assert len(host.curl.calls) == asked
     assert host.read(paths.FILES.changing) is None

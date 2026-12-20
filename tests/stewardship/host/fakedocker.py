@@ -105,6 +105,14 @@ class FakeDocker:
         # What the crontab block prints: the uploader's lines.
         self.uploader = f"5 * * * * docker compose -p {PROJECT} run backup-uploader\n"
         self.reports, self.given, self.half = GOOD, None, None
+        # What systemd says of Docker's unit, and a stopped scheduler's image.
+        self.unit, self.had = "active", None
+
+    def systemctl(self, argv, call):
+        """Whether Docker runs, which asks Docker itself nothing."""
+        assert tuple(argv[1:]) == ("is-active", "docker.service")
+        said = Outcome(0 if self.unit == "active" else 3, f"{self.unit}\n".encode())
+        return self.act("is-active", lambda: said, call)
 
     def act(self, kind, said, call):
         """End a call of ``kind``: as ``ends`` says, else with what
@@ -295,7 +303,7 @@ class FakeDocker:
 
     def stop(self, words):
         """Stop the scheduler; its container stays."""
-        self.running.pop("scheduler", None)
+        self.had = self.running.pop("scheduler", self.had)
         self.exited.add("scheduler")
 
     def up(self, words):
@@ -306,8 +314,9 @@ class FakeDocker:
         if "--no-recreate" not in words:
             self.env.pop("scheduler", None)
         self.exited.discard("scheduler")
-        # Of web's image; one that runs keeps its own without web.
-        self.running["scheduler"] = self.running.get("web") or self.running["scheduler"]
+        # Of web's image; without web, the one it has or had.
+        had = self.running.get("scheduler", self.had)
+        self.running["scheduler"] = self.running.get("web") or had
 
     def remove(self, words):
         """Remove the one-off; one that is not there is an error."""

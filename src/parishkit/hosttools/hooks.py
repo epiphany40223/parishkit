@@ -66,8 +66,10 @@ FAILED, DONE, NOTHING = "failed", "done", "none"
 LOGGED = "logged"
 # The short limit, in seconds, of a hook that does not change the host.
 SHORT = 300.0
-# The fields of the ``changing`` record a hook may report (HT-R-046).
-REPORTED = frozenset({"writers_stopped", "migrations", "background"})
+# The fields of the ``changing`` record a hook may report (HT-R-046);
+# ``barrier`` is false once ``barrier_on`` found nothing to stop, so that
+# the next run's ``barrier_off`` starts nothing (*Proposed, #3574*).
+REPORTED = frozenset({"writers_stopped", "migrations", "background", "barrier"})
 
 
 @dataclasses.dataclass(frozen=True)

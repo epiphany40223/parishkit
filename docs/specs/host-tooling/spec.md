@@ -980,10 +980,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     `change`), whether the writers are stopped (from `quiesce`, or the
     coarse hook's report), and from `change`'s report `migrations`
     (`none`, `partial` or `finished`; a kill in `change` with no report
-    is `partial`) and whether a background service started. Outside a
-    resume, a deferral or an abandonment removes it after `barrier_off`,
-    and success as the new release is recorded (HT-R-019); a failure
-    left for a person marks it failed and keeps it.
+    is `partial`) and whether a background service started; *(Proposed,
+    #3574)* and `barrier`, false once `barrier_on` found nothing to stop.
+    Outside a resume, a deferral or an abandonment removes it after
+    `barrier_off`, and success as the new release is recorded (HT-R-019);
+    a failure left for a person marks it failed and keeps it.
   - **The next run** reads it in stage 1 and again under the locks. A
     record whose change never started (a run cut short in the barrier
     or the backup) is undone as an abandonment, logged and notified, and
@@ -1003,7 +1004,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       record.
     - At `barrier` or `backup`, undoing is `barrier_off`, which starts
       the scheduler even if the run had not stopped it yet: the record
-      does not say.
+      does not say. *(Proposed, #3574)* But it starts nothing when the
+      record's `barrier` is false: `barrier_on` found nothing running to
+      stop, as when a person had stopped the scheduler. A record without
+      the field (an older updater's, or a run cut short before it
+      looked) cannot tell, and the scheduler is started.
     - At `change`, the product's `undo` hook decides. If it says the
       change had not begun, the record is undone, logged; otherwise it
       is marked failed. A module without `undo` has it marked failed.
@@ -2997,7 +3002,14 @@ from the timer or by hand with `update --now`
   start; `quiesce`'s stop grace lets it finish. *Proposed (#3549):* as
   in the scripted upgrade, a run that is put off or abandoned starts the
   scheduler only if it stopped it, and in the container it had, with what
-  that was started with.
+  that was started with. *(Proposed, #3574)* `barrier_on` reports
+  `barrier` as false when no scheduler runs, so that the run after one cut
+  short starts none either (HT-R-046). One exception: after a host half
+  cut short with services stopped, every online service is started, the
+  scheduler among them (HT-R-047), whoever had stopped it. When that run
+  does start the scheduler, it stops it first, which waits for one still
+  stopping from the cut-short run's signal; a start alone would find it
+  running and leave it to stop.
 - **`quiesce`:** stops the worker, mail-dispatch and the other
   background services, with their stop grace (up to 30 minutes), and
   logs any task or send the stop ended unfinished (how the worker

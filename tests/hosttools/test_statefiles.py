@@ -66,6 +66,8 @@ def test_a_hand_off_record_of_another_form_is_refused(changes, why):
         # A timer run's turn (#3574), when there is one, names a turn.
         ({"turn": ""}, "turn is missing or not text"),
         ({"turn": None}, "turn is missing or not text"),
+        # What ``barrier_on`` found (#3574), when it says.
+        ({"barrier": None}, "barrier is not true or false"),
     ],
 )
 def test_a_changing_record_of_another_form_is_never_written(changes, why):

@@ -14,8 +14,9 @@ names (HT-R-019), so Sync's own readers accept what the engine writes:
 - the ``changing`` record (HT-R-046): Sync's change-record fields (the
   release, version and image it goes from and to) and HT-R-046's: the
   run, the time, the stage, whether the writers are stopped, how far the
-  migrations got, whether a background service started, and whether it
-  was marked failed (``changing_record``);
+  migrations got, whether a background service started, whether it was
+  marked failed (``changing_record``), and, once ``barrier_on`` found
+  nothing to stop, ``barrier`` as false;
 - the ``handoff`` record (HT-R-051): its form, number 1, is the one
   interface between two releases' updaters;
 - the status file (HT-R-031): what the product's portal shows, with its
@@ -108,6 +109,8 @@ def _changing_problem(fields):
     for name in ("writers_stopped", "background", "failed"):
         if not isinstance(fields.get(name), bool):
             return f"{name} is not true or false"
+    if not isinstance(fields.get("barrier", True), bool):
+        return "barrier is not true or false"
     if "turn" in fields and (problem := _text(fields, "turn")):
         return problem
     return None
