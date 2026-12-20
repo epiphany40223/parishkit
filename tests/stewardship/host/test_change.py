@@ -15,6 +15,7 @@ silent call no output in tier P
 """
 
 import datetime
+import hashlib
 import json
 import math
 import re
@@ -840,6 +841,63 @@ def test_a_contract_this_updater_does_not_know_is_refused_with_the_site_up(
     assert words in out and "needs a newer updater" in out
     assert not {"compose stop", "host half"} & set(host.docker.done)
     assert host.read(paths.FILES.changing) is None
+
+
+ZIPAPP = b"PK the target's updater"
+
+
+def names_its_updater(host, carried=True):
+    """1.61.0 published again, its record naming its updater (#3582), which
+    its image holds unless not ``carried``; return the list of what each
+    copy of it out of the image wrote."""
+    updater = {
+        "path": str(paths.IMAGE_UPDATER),
+        "sha256": hashlib.sha256(ZIPAPP).hexdigest(),
+        "release": TARGET.tag,
+        "handoffs": [1],
+    }
+    release_of(host, "1.61.0", NEXT, updater=updater)
+    if carried:
+        host.docker.registry[NEXT].files = SCRIPTS | {updater["path"]: ZIPAPP}
+    copied, taken = host.docker.copied, []
+
+    def copy(words):
+        """The fake's copy, noting the updater's."""
+        ended = copied(words)
+        if words[2] == str(docker.UPDATER):
+            taken.append(host.read(docker.UPDATER))
+        return ended
+
+    host.docker.copied = copy
+    return taken
+
+
+@pytest.mark.parametrize("arguments", [("--now",), ("--timer",), ("--resume",)])
+def test_every_run_that_installs_takes_out_the_targets_updater(host, arguments):
+    # #3582, before anything stops; what proves and installs it is #3584's.
+    if arguments == ("--resume",):
+        failed_once(host)
+    taken = names_its_updater(host)
+    host.wall.now = datetime.datetime.fromisoformat(
+        "2027-01-15T04:00-05:00"
+    ).timestamp()
+    assert started(host, *arguments)[0] == 0
+    assert ended(host)["outcome"] == "done" and taken == [ZIPAPP]
+    done = host.docker.done
+    last = len(done) - 1 - done[::-1].index("cp")
+    assert "compose stop" not in done[:last] and last < done.index("host half")
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_an_image_without_the_updater_its_record_names_stops_nothing(host, resumed):
+    kept = failed_once(host) if resumed else None
+    taken = names_its_updater(host, carried=False)
+    status, out, _ = started(host, "--resume" if resumed else "--now")
+    assert (status, ended(host)["outcome"]) == (1, "refused")
+    assert f"does not carry its updater at {paths.IMAGE_UPDATER}" in out
+    assert taken == [None]
+    assert not {"compose stop", "host half"} & set(host.docker.done)
+    assert read(host, paths.FILES.changing) == kept
 
 
 def test_the_last_runs_report_is_gone_before_the_next_begins(host):
