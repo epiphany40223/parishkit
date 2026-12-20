@@ -924,8 +924,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
 - **HT-R-022 Not while busy.** *Decided (2026-12-14):* no update starts
   while the product is doing work an update would interrupt (for
   Stewardship a send, a task run or a message submission). The product's
-  `busy` hook answers "busy" or "idle", with the reasons, from a one-off of
-  the running image; busy defers the run.
+  `busy` hook answers "busy" or "idle", with the reasons, by the running
+  image's own check; busy defers the run. *(Proposed, #3549)* That it
+  need not be a one-off of that image, as this said before: Stewardship
+  asks its database's container, with the image's own query.
 - **HT-R-023 Block, check again, then stop writers.** Once idle, the
   product's `barrier_on` stops new work from starting (Sync's
   maintenance mode; Stewardship's scheduler stop,
@@ -2253,12 +2255,60 @@ from the timer or by hand with `update --now`
   `iptables`, GNU `timeout` and curl; its endpoints are GitHub's
   release list and downloads, GHCR and Sigstore's services, with the
   hosts GitHub's downloads and GHCR's blobs are redirected to.
-- **`preflight`:** on Production, P-8's off-site precondition.
+- **Before the site goes down** *(Proposed, #3549; in the code, though no
+  command reaches it yet)*. `stewardship/host/before.py` has
+  `running_release`, `preflight` (all but P-8's part), `prune`,
+  `disk_needs`, `images`, `busy`, `barrier_on` and `barrier_off`:
+  - **Its calls** are one table (`docker.py`), each with its whole
+    argument list: the hooks run no other, and the updater's lock holder
+    accepts no other.
+  - **The running release's own files.** The clean-up script and the busy
+    query come out of the running release's image
+    ([what it carries](../stewardship/operations/spec.md#compose-files-and-images)),
+    copied to the run's working directory from a container that is never
+    started. A running release too old to carry them is refused before
+    anything stops, and the message says to upgrade once with the scripted
+    upgrade. The target's host half is taken out of its verified image the
+    same way, with the pull, so that a target without one is refused with
+    the site up.
+  - **Where the installation is.** `state.json` records `root` and `yaml`
+    (P-13), `project` (the Compose project) and `install_id` (the
+    deployment UUID). The database's name and the backups directory come
+    from `web`'s rendered settings, and the Compose file from Compose's
+    own list.
+- **`preflight`:** on Production, P-8's off-site precondition. *Proposed
+  (#3549):* also the running release's own upgrade check, which must find
+  the database as that release expects. The target's image is not on the
+  host yet, so the target's check stays in its host half. Two things it
+  refuses first, since the run would otherwise stop the scheduler before
+  it met them: a Compose file that cannot be used, and a runtime fallback
+  (per-message mail transport, one mail consumer) on a container of
+  `worker`, `scheduler` or `mail-dispatch`, running or stopped, as the
+  scripted upgrade does.
 - **`running_release`:** the image `web`'s container was created from.
 - **`images`:** the application image and the PostgreSQL, Valkey and
   Caddy images it pins, each by digest.
-- **`prune`:** P-15's keep list. **`disk_needs`:** the new images and
-  the pre-upgrade backup.
+- **`prune`:** P-15's keep list. *Proposed (#3549):* by the running
+  image's own clean-up script (`stewardship-prune-images.sh --keep 2
+  --keep-build-cache`, with the running and target images protected).
+  - The two others are the release the running one replaced and one more:
+    nothing records the replaced one's image, and a target that was pulled
+    for an update then put off is newer than it. Two such targets would
+    still push it out.
+  - It never clears Docker's build cache, which may be another
+    application's.
+  - A clean-up that fails refuses the run, as the hook's row says. One
+    stopped at its limit may leave its `docker` call running, which ends
+    within that call's own limit of 600 seconds.
+- **`disk_needs`:** *Proposed (#3549):* in the running image's unpacked
+  size, twice that where Docker keeps images and once where it keeps the
+  rest of its data, added up where that is one filesystem; and twice the
+  size of the last whole backup where backups are kept. With Docker's
+  containerd image store, Docker reports a compressed size, which is
+  taken to unpack to four times as much, and images are taken to be in
+  `/var/lib/containerd`, containerd's default, since Docker does not say
+  where. A store the updater does not know, and a host with no whole
+  backup, are refused.
 - **`schema_read`:** `schema_inventory.py`'s `inventory()`, which
   already makes per-object digests for Stewardship's own
   `public.stewardship_*` objects, reused, not copied: the [schema
@@ -2326,13 +2376,18 @@ from the timer or by hand with `update --now`
   within its limit, as today.
 - **`busy`:** *Decided (2026-12-14):* busy while a Family send, a task
   run or a message submission is in flight (what `predeploy-check.sh`
-  checks today).
+  checks today). *Proposed (#3549):* the running image's `predeploy.sql`
+  counts them, run read-only in the database's container; a missing or
+  malformed count is no answer, so it counts as busy.
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
 - **`barrier_on` and `barrier_off`:** stop and start the scheduler
   ([HT-R-023](#maintenance-barrier)). `web` serves until `change`, so a
   task an Administrator queues before the worker's stop can still
-  start; `quiesce`'s stop grace lets it finish.
+  start; `quiesce`'s stop grace lets it finish. *Proposed (#3549):* as
+  in the scripted upgrade, a run that is put off or abandoned starts the
+  scheduler only if it stopped it, and in the container it had, with what
+  that was started with.
 - **`quiesce`:** stops the worker, mail-dispatch and the other
   background services, with their stop grace (up to 30 minutes), and
   logs any task or send the stop ended unfinished (how the worker
@@ -2458,7 +2513,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 | Schema and link checks | the version and the migration ledger; step 1's upgrade check, which proves read-only that the grants, the logins, the writer guard and the operators match the target image; each frozen file's own closing check; no comparison of the whole schema and no link check | the core, before anything stops (HT-R-041, HT-R-042); after the change, the host half, under [HT-R-043](#checks-before-and-after-a-change)'s contract |
 | Health and origin probe | step 6's checks, the origin through DNS | the host half, the origin through `--resolve`; the core does not repeat the HTTPS check and takes the child's result as `health` |
 | Rollback | a separate run of the scripted rollback | `rollback` runs the host half in its rollback mode, only when the child's report shows P-7's conditions hold; otherwise it fails forward |
-| Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with `prune`'s keep list (HT-R-020, P-15); the updater does not run that script |
+| Prune | the laptop half runs `stewardship-prune-images.sh` after the upgrade | the core prunes before the pull with P-15's keep list (HT-R-020); *Proposed (#3549):* by the running image's own prune script |
 | Logging | its own transcript, `/var/log/stewardship-upgrade-TIME.log` | kept; the core logs the run's events (HT-R-030), the child's start, end, outcome and limit among them, and names the transcript without copying it |
 
 Porting splits the coarse hook into the fine ones, in Python, one stage

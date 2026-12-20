@@ -22,7 +22,9 @@ PACKAGE_NAME = "parishkit.stewardship.host"
 # Stewardship's fake host, in this package, beside the shared fakes.
 HARNESS = Path(__file__).parent
 HARNESS_NAME = __package__
-HARNESS_MODULES = {f"{HARNESS_NAME}.stewardshiphost": HARNESS}
+HARNESS_MODULES = {
+    f"{HARNESS_NAME}.{name}": HARNESS for name in words("fakedocker stewardshiphost")
+}
 
 # What each of Stewardship's modules may use, as exact names, by its
 # short name.
@@ -37,6 +39,12 @@ TABLE = {
     "release": set(),
     # The check of every call: pure logic over the call it is given.
     "programs": set(),
+    # The hooks before the site goes down (#3549), and the table of the
+    # calls they make: pure logic over the run they are given.
+    "docker": set(),
+    "before": set(
+        words("import:contextlib contextlib.contextmanager contextlib.suppress")
+    ),
     # The updater's entry point: it reads its arguments, and the shared
     # one (updater, over entry) builds the real machine for it.
     "update": set(words("import:parishkit.hosttools.updater import:sys sys.argv")),
@@ -44,6 +52,12 @@ TABLE = {
 
 # What Stewardship's fake host may use, by its short name.
 HARNESS_TABLE = {
+    "fakedocker": set(
+        words(
+            "hosttools.fakeprogram.Outcome hosttools.fakeprogram.ended "
+            "relative1:stewardshiphost.StewardshipHost"
+        )
+    ),
     "stewardshiphost": set(
         words(
             "hosttools.fakecosign.FakeCosign hosttools.fakehost.FakeHost "
