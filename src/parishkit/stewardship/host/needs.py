@@ -19,12 +19,13 @@ from parishkit.hosttools.platforms import Program
 
 from . import paths
 
-# The Docker Engines that run this release: with the embedded-DNS fix
+# The Docker Engines an update accepts: with the embedded-DNS fix
 # (CVE-2024-29018), and 25 or later, since the health checks'
-# start_interval needs it (runtime_topology.PYTHON_HEALTHCHECK). The host
-# half's ``engine_fixed`` still takes 23.0.11 too, until #3560. The form
-# of a version is its: the only suffix is build metadata (``+``), so a
-# pre-release (``-rc1``, ``~rc1``) is refused.
+# start_interval needs it (runtime_topology.PYTHON_HEALTHCHECK): Compose
+# refuses to start the services on an older one (#3560). The floors and
+# the form of a version are those of the host half's ``engine_fixed``:
+# the only suffix is build metadata (``+``), so a pre-release (``-rc1``,
+# ``~rc1``) is refused.
 DOCKER_FLOORS = ((26, 0, 0), (25, 0, 5))
 DOCKER_VERSION = r"([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})(?:\+[0-9A-Za-z.+]*)?"
 # Docker's unit, in Docker's own packages and in Ubuntu's. Its socket
@@ -49,8 +50,10 @@ PROGRAMS = (
         'while: do it in a maintenance window, as "Upgrading Docker Engine" in '
         "docs/guides/stewardship-backup-runbook.md says.",
     ),
-    # The floor: the first Compose that reads start_interval (compose-go
-    # 1.17.0, in its release notes); ``up --wait-timeout`` is older (2.17.0).
+    # The floor: the first Compose that sends start_interval to Docker. One
+    # from 2.20.2 on reads it but drops it, so each service takes a minute
+    # to count as healthy, and Docker Engine 29.1.5 refuses its API version
+    # (tried in #3560). ``up --wait-timeout`` is older (2.17.0).
     # Compose says its version without asking Docker, but a docker command
     # that finds no plugin might ask, so it too waits for the service.
     Program(
@@ -59,10 +62,11 @@ PROGRAMS = (
         "An update stops and starts Stewardship's services with Docker Compose.",
         version=("compose", "version", "--short"),
         pattern=r"v?([0-9]+\.[0-9]+\.[0-9]+)(?:[+~-].*)?",
-        floors=((2, 20, 2),),
-        wanted="Docker Compose 2.20.2 or newer",
+        floors=((2, 24, 0),),
+        wanted="Docker Compose 2.24.0 or newer",
         name="docker compose",
         service=DOCKER_SERVICE,
+        note="Older versions start Stewardship slowly, or not at all.",
     ),
     Program(paths.JQ, "jq", "An update reads Docker's answers with it."),
     Program(

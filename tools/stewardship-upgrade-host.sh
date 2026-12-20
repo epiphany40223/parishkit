@@ -2068,7 +2068,8 @@ fi
 #   or copies would stop with this release. The lines are logged as
 #   evidence;
 # - Docker Engine has the embedded-DNS fix for internal networks
-#   (CVE-2024-29018: 26.0.0, 25.0.5 or 23.0.11 and later; any 24.x refused);
+#   (CVE-2024-29018) and the start_interval the services' health checks
+#   use, new in 25 (#3560): 26.0.0 or later, or 25.0.5 or a later 25;
 # - the host INPUT drop for runtime_network.offline is in place AHEAD of
 #   every rule that could admit that block (iptables -S INPUT), and its
 #   systemd unit (the backup runbook's one persistence procedure) is
@@ -2083,19 +2084,22 @@ fi
 # Every failure to ask refuses too. LOCAL (pk-local) has no off-site target
 # and no host firewall rule, so there the same checks only report.
 engine_fixed() {
-    # Whether Docker Engine version $1 has the CVE-2024-29018 fix: 26.0.0
-    # or later, 25.0.5 or a later 25, 23.0.11 or a later 23. Only a `+`
-    # suffix (build metadata, such as a distribution's `+dfsg1`) may follow
-    # the three numbers: a `-` suffix is a pre-release in semantic
-    # versioning (-rc1, -RC1, -beta.1, -dev) and `~` is how Debian packages
-    # spell one (~rc1, ~beta), so either refuses, whatever its case.
+    # Whether Docker Engine version $1 has the CVE-2024-29018 fix and the
+    # health checks' start_interval: 26.0.0 or later, or 25.0.5 or a later
+    # 25. 23.0.11 has the fix too, but not start_interval, so Compose
+    # refuses to start the services there (#3560). The updater's check of a
+    # host has the same floors (host/needs.py).
+    # Only a `+` suffix (build metadata, such as a distribution's `+dfsg1`)
+    # may follow the three numbers: a `-` suffix is a pre-release in
+    # semantic versioning (-rc1, -RC1, -beta.1, -dev) and `~` is how Debian
+    # packages spell one (~rc1, ~beta), so either refuses, whatever its
+    # case.
     local major minor patch
     [[ $1 =~ ^([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})(\+[0-9A-Za-z.+]*)?$ ]] || return 1
     major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]})) patch=$((10#${BASH_REMATCH[3]}))
     if [ "$major" -ge 26 ]; then return 0; fi
     case "$major" in
         25) [ "$minor" -gt 0 ] || [ "$patch" -ge 5 ] ;;
-        23) [ "$minor" -gt 0 ] || [ "$patch" -ge 11 ] ;;
         *) return 1 ;;
     esac
 }
@@ -2195,7 +2199,7 @@ if has_command "$new_commands" egress-probe; then
     if engine_fixed "$engine"; then
         echo "    Docker Engine ${engine} has the embedded-DNS fix for internal networks"
     else
-        contract_problems+=("Docker Engine '${engine:-unknown}' lacks the embedded-DNS fix for internal networks (CVE-2024-29018): upgrade it to 26.0.0 or later (or 25.0.5 / 23.0.11), with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
+        contract_problems+=("Docker Engine '${engine:-unknown}' will not do: 26.0.0 or later is needed (or 25.0.5 or a later 25), not a pre-release. An older one cannot start the site, or lets a container that should have no internet access send data out (CVE-2024-29018). Upgrade it, with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
     fi
     offline=$(jq -r '.deployment.runtime_network.offline // "172.29.242.0/24"' "$services/web.yaml")
     [[ $offline =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/(24|25)$ ]] ||

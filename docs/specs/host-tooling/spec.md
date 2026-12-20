@@ -2298,11 +2298,11 @@ from the timer or by hand with `update --now`
   targets or Docker Hub's hosts):
   - Docker Engine, running, 26.0.0 or later or 25.0.5 or a later 25: the
     host half's floor
-    ([Contract release](../../guides/stewardship-backup-runbook.md#upgrading-to-the-contract-release))
-    without its 23.0.11, since the services' health checks need 25
-    ([#3560](https://github.com/epiphany40223/parishkit/issues/3560)
-    moves the host half); and its Compose plugin, 2.20.2 or later, the
-    first that reads those health checks.
+    ([Contract release](../../guides/stewardship-backup-runbook.md#upgrading-to-the-contract-release)),
+    for the fix it names and because the services' health checks need 25
+    ([#3560](https://github.com/epiphany40223/parishkit/issues/3560));
+    and its Compose plugin, 2.24.0 or later, the first that sends their
+    `start_interval` to Docker.
   - What its host half runs that a supported release may lack: `jq`,
     `flock`, `iptables`, GNU `timeout`, curl, and `ss` and `ip`
     (iproute2).

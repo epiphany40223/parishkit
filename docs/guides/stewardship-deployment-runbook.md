@@ -24,12 +24,14 @@ gate.
 
 ## Before you start
 
-The host is one Linux virtual machine with a supported Docker Engine and the
-Compose plugin, reachable from the Internet on TCP 80 and 443 only. Everything
-else (SSH, the Docker socket, PostgreSQL, Valkey, the application's port 8000)
-stays closed at the host firewall; the rendered topology publishes no other
-port. Create the DNS `A` record for the public hostname before the proxy
-starts, because Caddy obtains its certificate from Let's Encrypt on first
+The host is one Linux virtual machine with a supported Docker Engine and
+Compose plugin (step 3 of the backup runbook's
+[list](stewardship-backup-runbook.md#upgrading-to-the-contract-release) names
+the oldest of each), reachable from the Internet on TCP 80 and 443 only.
+Everything else (SSH, the Docker socket, PostgreSQL, Valkey, the application's
+port 8000) stays closed at the host firewall; the rendered topology publishes
+no other port. Create the DNS `A` record for the public hostname before the
+proxy starts, because Caddy obtains its certificate from Let's Encrypt on first
 start and needs the name to resolve to this host. Publish no `AAAA` record:
 the rendered ingress network has no IPv6, so Docker would forward every IPv6
 visitor from one bridge address, and the per-address sign-in limits would
@@ -911,7 +913,7 @@ script only notes that it was set and continues on the bulk send. To clear
 the note first, recreate the services without the prefix.
 From the off-site uploader's contract release on it also refuses a backup
 profile with a route out, and on Production a host without the uploader's
-cron line, a fixed Docker Engine or the one-shot networks' `INPUT` drop
+cron line, a new enough Docker Engine or the one-shot networks' `INPUT` drop
 (backup runbook,
 [Upgrading to the contract release](stewardship-backup-runbook.md#upgrading-to-the-contract-release)).
 It then stops the background services and takes the required backup; a

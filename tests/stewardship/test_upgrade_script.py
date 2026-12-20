@@ -4953,17 +4953,27 @@ def test_an_image_without_egress_probe_runs_no_route_out_check(tmp_path):
         ),
         ({"crontab": "# " + UPLOADER_LINE}, "runs no off-site uploader line"),
         ({"crontab": ""}, "runs no off-site uploader line"),
-        ({"engine": "24.0.7"}, "Docker Engine '24.0.7' lacks the embedded-DNS fix"),
-        ({"engine": "25.0.4"}, "Docker Engine '25.0.4' lacks"),
-        ({"engine": "23.0.10"}, "Docker Engine '23.0.10' lacks"),
-        ({"engine": "20.10.24+dfsg1"}, "Docker Engine '20.10.24+dfsg1' lacks"),
-        ({"engine": "26.0.0-rc2"}, "Docker Engine '26.0.0-rc2' lacks"),
-        ({"engine": "26.1.0-RC1"}, "Docker Engine '26.1.0-RC1' lacks"),
-        ({"engine": "27.0.0-beta.1"}, "Docker Engine '27.0.0-beta.1' lacks"),
-        ({"engine": "25.0.5~rc1"}, "Docker Engine '25.0.5~rc1' lacks"),
-        ({"engine": "27.0.0~beta"}, "Docker Engine '27.0.0~beta' lacks"),
-        ({"engine": "not a version"}, "lacks the embedded-DNS fix"),
-        ({"engine_fail": "1"}, "Docker Engine 'unknown' lacks"),
+        ({"engine": "24.0.7"}, "Docker Engine '24.0.7' will not do: 26.0.0 or later"),
+        ({"engine": "25.0.4"}, "Docker Engine '25.0.4' will not do"),
+        ({"engine": "23.0.10"}, "Docker Engine '23.0.10' will not do"),
+        # It has the fix, but not the health checks' start_interval (#3560).
+        (
+            {"engine": "23.0.11"},
+            "Docker Engine '23.0.11' will not do: 26.0.0 or later is needed (or "
+            "25.0.5 or a later 25), not a pre-release. An older one cannot start the "
+            "site, or lets a container that should have no internet access send data "
+            "out (CVE-2024-29018). Upgrade it, with the Administrator's approval "
+            "(docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).",
+        ),
+        ({"engine": "23.1.0"}, "Docker Engine '23.1.0' will not do"),
+        ({"engine": "20.10.24+dfsg1"}, "Docker Engine '20.10.24+dfsg1' will not do"),
+        ({"engine": "26.0.0-rc2"}, "Docker Engine '26.0.0-rc2' will not do"),
+        ({"engine": "26.1.0-RC1"}, "Docker Engine '26.1.0-RC1' will not do"),
+        ({"engine": "27.0.0-beta.1"}, "Docker Engine '27.0.0-beta.1' will not do"),
+        ({"engine": "25.0.5~rc1"}, "Docker Engine '25.0.5~rc1' will not do"),
+        ({"engine": "27.0.0~beta"}, "Docker Engine '27.0.0~beta' will not do"),
+        ({"engine": "not a version"}, "Docker Engine 'not a version' will not do"),
+        ({"engine_fail": "1"}, "Docker Engine 'unknown' will not do"),
         (
             {"input": "-P INPUT ACCEPT\n-A INPUT -i lo -j ACCEPT"},
             "The host has no INPUT drop for the one-shot networks (172.29.242.0/24)",
@@ -5025,10 +5035,10 @@ def test_an_expired_probe_is_killed_logged_and_refuses(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "engine", ["26.0.0", "25.0.5", "25.0.10", "23.0.11", "28.1.1+dfsg1", "29.8.1"]
+    "engine", ["26.0.0", "25.0.5", "25.0.10", "28.1.1+dfsg1", "29.8.1"]
 )
 def test_every_fixed_engine_passes(tmp_path, engine):
-    """The CVE-2024-29018 floor: 26.0.0, or 25.0.5 / 23.0.11 and later."""
+    """The floor (CVE-2024-29018, #3560): 26.0.0 or later, or a 25 from 25.0.5."""
     _, output, _ = contract(tmp_path, engine=engine)
     assert f"Docker Engine {engine} has the embedded-DNS fix" in output
 
@@ -5088,7 +5098,7 @@ def test_a_rule_that_could_admit_the_block_ahead_of_the_drop_refuses(tmp_path, e
         (
             "Server.Version",
             "asking Docker Engine for its version",
-            "Docker Engine 'unknown' lacks",
+            "Docker Engine 'unknown' will not do",
         ),
         (
             "-S INPUT",

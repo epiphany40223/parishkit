@@ -983,11 +983,18 @@ this list:
    copies do not stop with this release. The upgrade prints the lines it
    recognized into its log.
 3. Check the Engine: `docker version --format '{{.Server.Version}}'` must
-   be 26.0.0 or later, or 25.0.5 / 23.0.11 or a later patch of those (24.x
-   and any pre-release, `-rc1` or `~rc1` alike, refuse): those carry the fix
+   be 26.0.0 or later, or 25.0.5 or a later 25 (24.x, anything older and
+   any pre-release, `-rc1` or `~rc1` alike, refuse): those carry the fix
    for CVE-2024-29018, which stops `dockerd`'s embedded DNS server
-   forwarding queries for containers on internal networks only. If it is
-   older, **Approval:** [upgrade Docker Engine](#upgrading-docker-engine)
+   forwarding queries for containers on internal networks only. An Engine
+   older than 25 also cannot start the services: their health checks use
+   `start_interval`, which is new in 25. Check Docker Compose too, since
+   the upgrade does not: `docker compose version --short` must be 2.24.0
+   or later, the first that sends `start_interval` to the Engine. With an
+   older one each service takes a minute to count as healthy, so an
+   upgrade's downtime is much longer, and some newer Engines refuse it
+   altogether. If either is older, **Approval:**
+   [upgrade Docker Engine](#upgrading-docker-engine), and Compose with it,
    in a maintenance window.
 4. **Approval:** install [the host's `INPUT` drop](#the-hosts-input-drop)
    for the one-shot networks, first in `INPUT` and kept by its unit.
@@ -1063,24 +1070,27 @@ file an issue rather than editing the rendered Compose file.
 #### Upgrading Docker Engine
 
 Upgrade only with the Administrator's approval and inside a maintenance
-window: restarting `dockerd` stops every container unless `live-restore`
-is on (`docker info --format '{{.LiveRestoreEnabled}}'`), so the public
-site is down until the services come back. Every long-running service has
-`restart: unless-stopped`, so Docker starts them again itself. On the host:
+window: restarting `dockerd` stops every container (`live-restore` does not
+cover a new major version), so the public site is down until the services
+come back. Every long-running service has `restart: unless-stopped`, so
+Docker starts them again itself. On the host:
 
 1. Record the version: `docker version --format '{{.Server.Version}}'`.
 2. Make sure no backup or upload is running: `docker ps` shows no
    `backup-worker` or `backup-uploader` container (wait for it to exit, as
    in [Stopping a running uploader](#stopping-a-running-uploader)), and no
    cron backup is due in the next half hour.
-3. Upgrade from the package source the host already uses. For Docker's own
-   repository: `sudo apt-get update`, then `sudo apt-get install
-   --only-upgrade docker-ce docker-ce-cli containerd.io
-   docker-buildx-plugin docker-compose-plugin`. For Ubuntu's own package,
-   `sudo apt-get install --only-upgrade docker.io` instead. Never install
-   a pre-release.
-4. Check the new version against the floor (above) with the same
-   `docker version` command, and that every service is back:
+3. Upgrade from the package source the host already uses. Run
+   `sudo apt-get update`, then, for Docker's own repository,
+   `sudo apt-get install --only-upgrade docker-ce docker-ce-cli
+   containerd.io docker-buildx-plugin docker-compose-plugin`, or, for
+   Ubuntu's own packages,
+   `sudo apt-get install --only-upgrade docker.io docker-compose-v2`.
+   Never install a pre-release.
+4. Check the new versions of Docker Engine and Compose against the floors
+   (above) with the commands given there. If one is still too old, stop:
+   its package is held or was not installed by apt; find out which before
+   the Stewardship upgrade. Check too that every service is back:
    `sudo docker compose -p PROJECT ps` lists each one running, and System
    health shows no new problem.
 5. Check that the `INPUT` drop is still first: `sudo iptables -S INPUT`
