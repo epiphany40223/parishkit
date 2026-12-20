@@ -648,8 +648,11 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .link-card-off { color: var(--text-muted); background: var(--surface-subtle); }
 .link-card-off .link-card-label { color: var(--text-muted); }
 .link-card-split { display: flex; flex-wrap: wrap; }
+/* Neither link of a split card keeps a lone link's height: 100%. The flex
+   line already stretches each beside the other, and where they wrap, a
+   link as tall as the whole card would end below it (#3568). */
 .link-card-split > a:first-child { flex: 1 1 auto; height: auto; }
-.link-card > a.link-card-other { display: flex; align-items: center; padding: var(--s2); border-inline-start: 1px solid var(--border); font-size: var(--text-sm); }
+.link-card > a.link-card-other { display: flex; align-items: center; height: auto; padding: var(--s2); border-inline-start: 1px solid var(--border); font-size: var(--text-sm); }
 
 /* ---- The export row (Downloaded files, Export actions) -------------------- */
 
