@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from hosttools.fakefs import PowerCut, token
 
-from parishkit.hosttools import durable
+from parishkit.hosttools import durable, jsondata
 from parishkit.sync.host import paths, state
 
 from .synchost import SyncHost
@@ -495,6 +495,31 @@ def test_nothing_is_written_that_a_reader_would_refuse(extra, why):
     with pytest.raises(ValueError, match=f"record would be refused: {why}"):
         state.write_record(store, {**UPGRADE, "added_later": extra})
     assert host.operations == []
+
+
+def test_a_value_too_deep_is_refused_before_json_writes_anything(monkeypatch):
+    # #3537: Python 3.14's json would write the levels out, indented into
+    # gigabytes, before the size check; the depth is refused first.
+    def written(*args, **kwargs):
+        raise AssertionError("json.dumps ran on a value nested too deeply")
+
+    monkeypatch.setattr(state.json, "dumps", written)
+    _, store = machine()
+    too_deep = deep(jsondata.DEPTH - 1)  # one level past the limit
+    with pytest.raises(ValueError, match=f"would be refused: {jsondata.DEEP}"):
+        state.write_state(store, {**CURRENT, "added_later": too_deep})
+
+
+def test_a_value_nested_to_the_readers_limit_is_written_and_read_back(monkeypatch):
+    # Read limit == write limit: what the reader accepts can be written back.
+    # Indented that deep a file is over the size limit, so lift that here.
+    monkeypatch.setattr(state, "LIMIT", 10_000_000)
+    # ``deep(n)`` is n + 1 lists and the object holding it is one more
+    # level, so n = DEPTH - 2 is exactly DEPTH levels.
+    host, store = machine()
+    fields = {**CURRENT, "added_later": deep(jsondata.DEPTH - 2)}
+    state.write_state(store, fields)
+    assert state.read_state(store)["added_later"] == fields["added_later"]
 
 
 # A missing state.json (R-REF-2).

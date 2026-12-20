@@ -213,7 +213,7 @@ structural tests enforce.
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
-| `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, nesting and numbers bounded |
+| `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |

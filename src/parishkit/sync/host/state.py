@@ -44,7 +44,7 @@ import re
 import stat
 
 from parishkit.hosttools.durable import leftover_of
-from parishkit.hosttools.jsondata import parsed
+from parishkit.hosttools.jsondata import DEEP, check_depth, parsed
 from parishkit.hosttools.output import reason
 
 from . import paths
@@ -314,12 +314,19 @@ def _dumped(fields, checked):
     infinity in a field no table checks, a value too large or nested too
     deeply. ``ValueError`` says why, also for what JSON cannot hold (a
     set, bytes, keys that are not all text), which ``json`` itself raises
-    as ``TypeError``, and for nesting too deep for it (``RecursionError``).
+    as ``TypeError``.
+
+    Nesting is checked before anything is written out (#3537): Python
+    3.14's ``json`` writes a hundred thousand levels, indented into
+    gigabytes, before the size could be checked.
     """
+    check_depth(fields)
     try:
         text = json.dumps(fields, indent=2, sort_keys=True, ensure_ascii=True)
     except RecursionError:
-        raise ValueError("it is nested too deeply") from None
+        # 3.12's indenting encoder recurses per level: a caller already
+        # deep in its stack could meet its limit within DEPTH.
+        raise ValueError(DEEP) from None
     except TypeError:
         raise ValueError("it holds a value JSON cannot hold") from None
     data = (text + "\n").encode("ascii")
