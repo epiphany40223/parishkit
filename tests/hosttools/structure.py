@@ -310,8 +310,9 @@ SHARED_TABLE = {
     "runtime": set(
         words(
             "import:importlib import:os import:sys importlib.import_module "
-            "open os.geteuid path:/ path:/proc sys.executable sys.exit sys.platform "
-            "sys.stderr.write sys.version_info"
+            "open os.geteuid path:/ path:/proc sys.dont_write_bytecode "
+            "sys.executable sys.exit sys.platform sys.stderr.write "
+            "sys.version_info"
         )
     ),
 }

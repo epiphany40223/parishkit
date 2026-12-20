@@ -155,8 +155,11 @@ def run(tool, needed, modules, entry, release, platform):
     This is what each zipapp's ``__main__.py`` calls, with the tool's
     ``platform`` stamped in. A refusal is written here, directly, because
     no module of the package (``output`` included) may be imported before
-    the checks pass.
+    the checks pass. First, Python is told to keep no compiled copy of a
+    module it loads: a tool writes only what it means to (the updater's
+    self-test nothing at all, HT-R-049).
     """
+    sys.dont_write_bytecode = True
     reason = refusal(needed, platform)
     if reason is not None:
         sys.stderr.write(tool + ": " + reason + "\n")

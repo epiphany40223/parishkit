@@ -179,3 +179,18 @@ def test_a_passing_host_imports_every_module_before_the_tool_runs(monkeypatch, e
     assert imported == [("textwrap", []), ("json", []), (ENTRY, []), ("string", [])]
     assert entry.calls == ["1.2.3"]
     assert stopped.value.code == 7
+
+
+def test_python_keeps_no_compiled_copy_of_what_a_tool_loads(monkeypatch, entry):
+    # Run as root, it would write one beside any standard module that has
+    # none; set before the checks, whose own imports could.
+    host(monkeypatch)
+    seen = []
+    monkeypatch.setattr(
+        runtime,
+        "refusal",
+        lambda *given: seen.append(runtime.sys.dont_write_bytecode),
+    )
+    with pytest.raises(SystemExit):
+        runtime.run("t", (), (ENTRY,), ENTRY, "1.2.3", PLATFORM)
+    assert seen == [True]
