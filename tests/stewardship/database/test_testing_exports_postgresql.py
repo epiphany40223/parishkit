@@ -131,7 +131,15 @@ ON_REQUEST = {
     "ministry_followup_export": ("stewardship-ministry-requests", b"Leave"),
     "pledges_to_enter_export": ("stewardship-pledges", b"$2,222.00"),
     "limitations_export": ("stewardship-limitations", b"Cannot attend Mass"),
+    # The rehearsal's answer leaves its one Ministry, so the file holds no
+    # row: its name and first row say Testing, and no live answer reaches it.
+    "memberships_to_renew_export": (
+        "stewardship-memberships-to-renew",
+        b"End date in ParishSoft",
+    ),
 }
+# The downloads whose form has no Stage.
+NO_STAGE = {"pledges_to_enter_export", "memberships_to_renew_export"}
 
 
 def whole_answer(harness):
@@ -278,7 +286,7 @@ def test_the_review_lists_download_the_rehearsals_answers(found, google):
     with task_login(ServiceRole.WEB, exact=True, reconnect=True):
         for name, (stem, words) in ON_REQUEST.items():
             form = {"stage": "all", "format": "csv"} | ZONE
-            if name == "pledges_to_enter_export":
+            if name in NO_STAGE:
                 form.pop("stage")
             response, body = search(admin, reverse(f"admin:{name}"), form)
             assert response.status_code == 200, (name, body)
@@ -313,9 +321,11 @@ def test_the_review_lists_download_the_rehearsals_answers(found, google):
         "ministry_followup_exported",
         "pledges_to_enter_exported",
         "talents_report_exported",
+        "memberships_to_renew_exported",
     ):
         assert contexts(action), action
     assert contexts("census_changes_exported")[0]["report_mode"] == "testing"
+    assert contexts("memberships_to_renew_exported")[0]["report_mode"] == "testing"
     # The refused one read nothing and is no download.
     assert [
         (row["outcome"], row.get("report_mode"))

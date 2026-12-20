@@ -105,6 +105,7 @@ TEMPLATES = {
     # by the view's ``page_name`` (#2393): see VIEW_NAMED.
     "ministry_followup_item": "ministry-followup.html",
     "family_directory": "directory.html",
+    "memberships_to_renew": "memberships-to-renew.html",
     "report_emails": "report-emails.html",
     "report_email_new": "report-email-entry.html",
     "report_email_send_item": "report-email-copy-item.html",
