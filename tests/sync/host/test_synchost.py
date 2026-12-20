@@ -282,7 +282,7 @@ def test_the_fake_systemctl_lists_jobs_one_a_line_and_nothing_for_none():
 def test_the_fake_hosts_harness_is_held_to_the_structural_rules():
     # Its modules are among those the structural tests read, under rules of
     # their own: none may hold a host path, write or reach the machine.
-    harness = {"harness.fakefs", "harness.fakehost", "harness.synchost"}
-    assert harness <= set(structure.modules())
-    assert structure.dotted("harness.fakehost") == FakeHost.__module__
-    assert structure.dotted("harness.synchost") == SyncHost.__module__
+    harness = {"hosttools.fakefs", FakeHost.__module__, SyncHost.__module__}
+    assert harness <= set(structure.SOURCES)
+    assert FakeHost.__module__ == "hosttools.fakehost"
+    assert SyncHost.__module__ == "sync.host.synchost"
