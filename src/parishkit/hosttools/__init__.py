@@ -1,7 +1,8 @@
 """The host modules every product's host tools share (#3216, #3521).
 
 Process control, locks, power-cut-safe files, bounded downloads, the
-checks a zipapp makes before anything else and the build of a zipapp,
+pinned cosign and its checks of a release's image (#3526), the checks a
+zipapp makes before anything else and the build of a zipapp,
 first written for Sync's installer and host command
 (docs/specs/sync/host-tooling/spec.md) and shared by every product's
 installer and updater (docs/specs/host-tooling/spec.md).

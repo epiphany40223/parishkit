@@ -205,14 +205,16 @@ ALLOWED = {
     "packages": set(),
     # Downloads: pure logic over the run and durable store it is given.
     "download": set(),
-    # release.json and cosign: pure logic over the run and durable store
-    # it is given; it reads a stat result's type (cosign's kept-check).
-    "release": set(
-        words(
-            "contextlib.suppress import:contextlib import:stat stat.S_ISDIR "
-            "stat.S_ISLNK stat.S_ISREG"
-        )
-    ),
+    # release.json: pure logic over the run and durable store it is given.
+    "release": set(words("contextlib.suppress import:contextlib")),
+    # cosign, every product's (#3526): pure logic over the run and durable
+    # store it is given; it reads a stat result's type (its kept-check).
+    "cosign": set(words("import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG")),
+    # JSON the tools did not write, read strictly (#3526): pure logic.
+    "jsondata": set(),
+    # Which release to install, and its record (#3526): pure logic; it
+    # reads GitHub's publication time of each release.
+    "releases": set(words("datetime.UTC datetime.datetime datetime.datetime.strptime")),
     # The installer's checks of the host itself: pure logic over durable
     # and the run's lookups it is given; ipaddress reads an address's form.
     "preflight": set(
@@ -783,8 +785,10 @@ def durable_write_targets(source, exempt=()):
     the first argument or ``path=``, names the target; anything else is
     None, however harmless, so a new call fails closed until it writes a
     name from ``paths``' table (R-DUR-26). ``exempt`` holds the exact
-    source (``ast.unparse``) of reviewed calls that are not durable's,
-    such as a zip file's ``zf.write(path, arcname)``.
+    source (``ast.unparse``) of reviewed calls: ones that are not
+    durable's, such as a zip file's ``zf.write(path, arcname)``, and
+    durable writes whose target a test holds to the table another way
+    (the shared cosign module's write of its layout's cosign).
     """
     tree = ast.parse(source)
     parents = {

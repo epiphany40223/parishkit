@@ -44,9 +44,10 @@ HERE = Path(__file__).parent
 # Paths relative to this directory: the shared host modules' tests.
 LOGIC = frozenset(
     words(
-        "test_build.py test_download.py test_durable.py test_fakefs.py "
+        "test_build.py test_cosign.py test_download.py test_durable.py "
+        "test_fakefs.py test_jsondata.py "
         "test_fakehost.py test_guard.py test_locks.py test_output.py "
-        "test_runtime.py test_supervise.py"
+        "test_releases.py test_runtime.py test_supervise.py"
     )
 )
 STRUCTURAL = frozenset(words("test_imports.py test_tiers.py"))
