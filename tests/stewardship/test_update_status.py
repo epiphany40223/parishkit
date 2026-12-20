@@ -193,7 +193,8 @@ LATER = "2055-01-01T00:00:00Z"
 def test_stale_counts_from_the_last_successful_check(answer, fields, since):
     """A timer's updater writes the last check every run, so that alone would
     never grow old: three days are counted from the last check that worked
-    (``since``; None here means the last check's own time)."""
+    (``since``; None here means the last check's own time). Only that time is
+    one Home may call a check that worked."""
     report = {**REPORT, **fields}
     if since is None:
         since = CHECKED
@@ -205,7 +206,8 @@ def test_stale_counts_from_the_last_successful_check(answer, fields, since):
     found = answer(report, edge)
     assert (found.since, found.trouble) == (since, None)
     found = answer(report, edge + timedelta(seconds=1))
-    assert (found.since, found.trouble) == (since, Trouble("stale", since))
+    stale = Trouble("stale", since, worked=since == SUCCEEDED)
+    assert (found.since, found.trouble) == (since, stale)
 
 
 def test_a_successful_check_in_the_future(answer):

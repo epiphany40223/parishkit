@@ -80,17 +80,18 @@ def test_the_portal_understands_an_update(run):
     for stop in ("preflight", "backup"):
         found = run(stop)
         assert (found.state, found.updated) == ("known", None)
-        assert found.trouble == ("stopped", found.checked, None, None)
+        assert found.trouble == ("stopped", found.checked, None, None, False)
     failed = run("health")
     assert (failed.updated, failed.done) == (failed.checked, False)
-    assert failed.trouble == ("failed", failed.checked, "1.1.0", "health")
+    assert failed.trouble == ("failed", failed.checked, "1.1.0", "health", False)
     for stops, options in (((), {"target": RUNNING}), (("barrier_on",), {})):
         found = run(*stops, **options)
         assert found.checked > failed.checked
         assert (found.updated, found.trouble) == (failed.updated, failed.trouble)
     # Home's line is then the refusal; the alert still sees the failure.
     found = run("preflight")
-    assert found.troubles == (("stopped", found.checked, None, None), failed.trouble)
+    stopped = ("stopped", found.checked, None, None, False)
+    assert found.troubles == (stopped, failed.trouble)
     found = run()
     assert (found.updated, found.done, found.trouble) == (found.checked, True, None)
 
@@ -100,5 +101,6 @@ def test_the_portal_understands_a_held_site(run):
     held = run("health", "rollback")
     later = run()
     for found in (held, later):
-        assert (found.trouble, found.done) == (("held", None, None, None), False)
+        held_trouble = ("held", None, None, None, False)
+        assert (found.trouble, found.done) == (held_trouble, False)
         assert found.updated == held.checked

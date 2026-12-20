@@ -434,7 +434,7 @@ BEGIN
       WHEN kind='web_unhealthy' THEN 'The web server has not answered three health checks in a row, a minute apart, so the Admin and Family portals may not be loading. Docker restarts web only if it stops running. Ask the server operator to restart web from the Compose directory of the deployment (docker compose ... restart web) and to check its log.'
       WHEN kind='family_submit_failed' THEN 'A Family pressed Submit and the system failed, so all or part of their response was not saved. Open System health, which names the Family and says what was lost. Check the latest review decisions on their requests, then report the problem to the server operator with the Family DUID and the time.'
       WHEN kind='update_failed' THEN 'The server tried to update Stewardship and could not. The site normally keeps working with the version it has; if it does not open, call your IT person at once. Otherwise open Home, which says what happened and what to do.'
-      WHEN kind='update_checks_stopped' THEN 'The last known check for updates was three days ago or more, or the report of the updater on the server cannot be used. The site itself keeps working, but newer versions, security fixes among them, may not be installed. Ask your IT person to look at the updater on the server.'
+      WHEN kind='update_checks_stopped' THEN 'No check for updates has worked for three days or more, or the report of the updater on the server cannot be used. The site itself keeps working, but newer versions, security fixes among them, may not be installed. Ask your IT person to look at the updater on the server.'
       ELSE 'Administrator attention is required. Review the operational log for details.' END;
     labels:=ARRAY['Status','Notification','Deployment mode','First observed',
       'Latest observation','Occurrences','Incident reference'];
@@ -471,7 +471,7 @@ BEGIN
         WHERE n.nspname='public' AND NOT p.prosecdef
           AND (p.proname, pg_get_function_identity_arguments(p.oid), p.provolatile::text, md5(p.prosrc)) IN (
             ('stewardship_safe_context_v1','schema_name text, payload jsonb','i','ee13fb40d898d0c3d272bea34370330c'),
-            ('stewardship_ops_content_v2','notice uuid, deployment_mode text, configuration uuid','s','d0586efc931334b40677fbeb54020705')
+            ('stewardship_ops_content_v2','notice uuid, deployment_mode text, configuration uuid','s','ad979b36c06b9d7008136f86957f87e1')
           ))<>2 THEN
         RAISE EXCEPTION 'Migration 0260 did not replace stewardship_safe_context_v1 and stewardship_ops_content_v2';
     END IF;

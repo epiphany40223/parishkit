@@ -234,8 +234,8 @@ INSTRUCTIONS = MappingProxyType(
             "what happened and what to do."
         ),
         IncidentKind.UPDATE_CHECKS_STOPPED: (
-            "The last known check for updates was three days ago or more, or "
-            "the report of the updater on the server cannot be used. The site "
+            "No check for updates has worked for three days or more, or the "
+            "report of the updater on the server cannot be used. The site "
             "itself keeps working, but newer versions, security fixes among "
             "them, may not be installed. Ask your IT person to look at the "
             "updater on the server."

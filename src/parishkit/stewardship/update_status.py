@@ -60,12 +60,15 @@ class Trouble(NamedTuple):
     updates when it last looked, ``STOPPED``), "failed" (an update did not
     work, and that release is not tried again by itself) or "unreadable".
     ``at`` is when, for all but "held" and "unreadable"; ``version`` and
-    ``step`` are a failed update's, None when the file does not say."""
+    ``step`` are a failed update's, None when the file does not say.
+    ``worked`` is True when a "stale" ``at`` is the last check that worked;
+    otherwise none is known to have worked since ``at`` (``_since``)."""
 
     kind: str
     at: datetime | None = None
     version: str | None = None
     step: str | None = None
+    worked: bool = False
 
 
 class Updates(NamedTuple):
@@ -134,7 +137,7 @@ def _updates(fields, now):
         raise ValueError("an unknown format")
     check = _typed(fields.get("last_check"), dict)
     checked, result = _when(check.get("time"), now), _typed(check.get("result"), str)
-    since = _since(fields, checked, now)
+    since, worked = _since(fields, checked, now)
     held = _typed(fields.get("held_for_person"), bool)
     update = _typed(fields.get("last_update") or {}, dict)
     updated = _time(update.get("time")) if update else None
@@ -145,7 +148,7 @@ def _updates(fields, now):
         # earlier one, since a run killed outright leaves no report.
         troubles.append(Trouble("held"))
     if now - since > STALE:
-        troubles.append(Trouble("stale", since))
+        troubles.append(Trouble("stale", since, worked=worked))
     if result in STOPPED or (result == "failed" and not failed):
         # An update that failed without a mark changed nothing that lasts.
         troubles.append(Trouble("stopped", checked))
@@ -157,7 +160,9 @@ def _updates(fields, now):
 
 
 def _since(fields, checked, now):
-    """When the count to ``STALE`` starts, given the last check's time.
+    """When the count to ``STALE`` starts, given the last check's time, and
+    whether a check is known to have worked then: Home names that time as
+    the last check that worked, and any other as one since which none has.
 
     An updater that runs from a timer writes the last check every run, a run
     that checked nothing included, so that time alone would never grow old.
@@ -171,14 +176,15 @@ def _since(fields, checked, now):
     cannot be used makes the whole file unusable (``ValueError``), as the
     last check does. Its ``turn`` means nothing here."""
     if "last_successful_check" not in fields:
-        return checked
+        # An older updater's last check may or may not have worked.
+        return checked, False
     succeeded = fields["last_successful_check"]
     if succeeded is not None:
-        return _when(_typed(succeeded, dict).get("time"), now)
+        return _when(_typed(succeeded, dict).get("time"), now), True
     try:
-        return _when(fields.get("first_written"), now)
+        return _when(fields.get("first_written"), now), False
     except ValueError:
-        return checked
+        return checked, False
 
 
 def _failed(mark):

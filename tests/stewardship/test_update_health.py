@@ -324,4 +324,4 @@ def test_a_report_that_cannot_be_used_alerts_after_a_day(site):
 def test_the_alert_says_three_days_as_home_does():
     """The words name the wait, so they and the constant move together."""
     assert update_status.STALE.days == 3
-    assert "three days ago or more" in INSTRUCTIONS[STOPPED]
+    assert "has worked for three days or more" in INSTRUCTIONS[STOPPED]

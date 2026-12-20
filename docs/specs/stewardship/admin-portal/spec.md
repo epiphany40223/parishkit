@@ -2041,7 +2041,9 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    person (the danger notice, naming no release, since the status file does
    not say which); then, as warnings, no successful check for more than
    three days (counted as its
-   [alert](../background-processing/spec.md#the-servers-updates) says); a
+   [alert](../background-processing/spec.md#the-servers-updates) says),
+   with the time of the last check that worked or, when the file names
+   none, the time since which none has; a
    server that could not install updates when it last looked, whether it
    could not look, was refused or undid what it began; and an update that
    failed, until that release or a newer one runs. A report that cannot be
