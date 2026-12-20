@@ -2164,7 +2164,9 @@ notices.
     the same `format` only the last update (when the run made none) and
     the last refusal notified (sent once while its cause repeats), and
     reading nothing from one of a newer `format`, so no field outlives
-    the updater that meant it.
+    the updater that meant it. A run refused, deferred or abandoned
+    ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
+    stayed as it was, and the date of the last real one must not be lost.
   - **Who reads it.** *(Proposed)* It is root's, mode 0640, with the
     product's account's group, which the module names (0644 while a
     module names none); nothing secret is in it, its messages scrubbed

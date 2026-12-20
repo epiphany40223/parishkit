@@ -888,19 +888,25 @@ def test_a_state_json_naming_another_release_is_notified():
 
 def test_the_status_file_is_written_whole_each_run():
     machine = Machine()
-    machine.product.raises["backup"] = engine.HookFailed("no room")
+    machine.product.raises["health"] = engine.HookFailed("no answer")
     machine.update()
     store = machine.host.durable()
     old = statefiles.read_status(store, FILES)
-    assert old["last_update"]["outcome"] == "abandoned"
+    assert old["last_update"]["outcome"] == "failed"
     statefiles.write_status(store, FILES, {**old, "stale": True})
-    machine.product.raises = {"preflight": engine.HookFailed("not now")}
-    machine.update()
-    found = status(machine.host)
-    assert "stale" not in found
-    # The last update is carried over by a run that made none.
-    assert found["last_update"] == old["last_update"]
-    assert found["last_check"]["result"] == "refused"
+    # The last update is carried over by a run that made none: refused before
+    # the barrier, or deferred or abandoned behind it, the release unchanged.
+    for hook, result in (
+        ("preflight", "refused"),
+        ("barrier_on", "deferred"),
+        ("backup", "abandoned"),
+    ):
+        machine.product.raises = {hook: engine.HookFailed("not now")}
+        machine.update()
+        found = status(machine.host)
+        assert "stale" not in found
+        assert found["last_update"] == old["last_update"]
+        assert found["last_check"]["result"] == result
 
 
 def test_a_newer_updaters_status_fields_are_not_carried_over():
