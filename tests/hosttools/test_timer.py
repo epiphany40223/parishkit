@@ -786,6 +786,11 @@ def test_the_turn_of_an_abandoned_change_is_kept_with_no_status():
     assert "an update already ran in this turn" in ended(world)["message"]
 
 
+def notices(world):
+    """The ``hooks.Notice`` of each call of ``notify`` so far."""
+    return [args[-1] for name, *args in world.product.calls if name == "notify"]
+
+
 def unmarked(world):
     """Whether the ``changing`` record is there and not marked failed."""
     return json.loads(world.host.read(FILES.changing))["failed"] is False
@@ -820,7 +825,13 @@ def test_a_failed_try_at_undoing_is_tried_again_at_the_next_firing(
         assert found["held_for_person"] is False and found["turn_used"] == DAY
         assert found["last_check"]["result"] == "refused"
         assert found["running"] == RUNNING.tag
-    assert "notify" not in world.product.names() and resolved(world) == 0
+    # Review C P2-2: what sends the alert may be stopped too, so a notice is
+    # asked for, once while it repeats, naming the change's release.
+    assert world.product.names().count("notify") == 1 and resolved(world) == 0
+    (notice,) = notices(world)
+    assert (notice.outcome, notice.step) == ("refused", failing)
+    assert (notice.target, notice.held_for_person) == (TARGET.tag, False)
+    assert status(world)["notified"] == {"cause": "undo", "release": TARGET.tag}
     del world.product.raises[failing]
     assert timed(world, f"{DAY}T13:00-05:00") == 0
     assert "cut short at change had not begun: undone." in said(world, "undo")[-1]
@@ -863,6 +874,9 @@ def test_the_timers_own_abandoned_change_is_undone_at_the_next_firing(failing):
     assert found["last_check"]["result"] == "abandoned"
     if failing != "barrier_off":
         return
+    # The next firing's failed try is the same trouble: one notice.
+    assert timed(world, f"{DAY}T02:40-05:00") == 1
+    assert [notice.outcome for notice in notices(world)] == ["abandoned"]
     world.product.raises.clear()
     assert timed(world, f"{DAY}T02:45-05:00") == 0
     assert undone(world) and world.host.read(FILES.changing) is None
@@ -898,6 +912,7 @@ def test_the_timer_undoes_nothing_while_the_container_runtime_is_stopped(by_time
         assert undone(world) and unit.calls == []
         return
     assert run() == 1
+    # No notice either: what sends one may start the runtime.
     assert world.product.names() == [] and unmarked(world)
     assert "exampled is not running" in ended(world)["message"]
     assert status(world)["held_for_person"] is False

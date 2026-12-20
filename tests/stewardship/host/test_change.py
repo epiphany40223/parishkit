@@ -1026,6 +1026,27 @@ def test_a_timer_run_in_its_turn_never_starts_docker_either(host):
     assert ended(host)["outcome"] == "done"
 
 
+def test_a_site_left_down_is_notified_once_from_the_host(host):
+    # Review C P2-2: cut short with web, the worker and the scheduler
+    # stopped, and nothing starts them: neither Home nor the worker's alert
+    # tells anyone. A notice needs Docker, so a stopped one is not asked.
+    cut_at_night(host)
+    host.place(str(paths.PROGRESS), "\n".join(GOOD[:4] + ("",)).encode(), fresh=True)
+    host.docker.ends["compose up all"] = FAILED
+    host.docker.unit = "inactive"
+    assert started(host, "--timer")[0] == 1
+    assert said(host, "notify") == [] and "notified" not in read(
+        host, paths.FILES.status
+    )
+    host.docker.unit = "active"
+    for _ in range(4):
+        host.wall.now += 900
+        assert started(host, "--timer")[0] == 1
+    assert len(said(host, "notify")) == 1
+    found = read(host, paths.FILES.status)
+    assert found["notified"] == {"cause": "undo", "release": TARGET.tag}
+
+
 def test_a_scheduler_a_person_stopped_stays_stopped_after_a_run_cut_short(host):
     # Review A P3-3: the record says the barrier found none to stop.
     host.docker.stop([])

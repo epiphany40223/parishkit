@@ -58,7 +58,8 @@ firing, before its policy decides whether the run goes on; the turn the
 change started in stays used. Its next run is another firing, not a
 person's (*Proposed, #3574*): so it marks a record failed only on
 ``undo``'s own word that the change began, and leaves one it merely could
-not undo for the next firing to try again, refused and logged each time.
+not undo for the next firing to try again, refused and logged each time and
+notified once.
 A failed record holds the site:
 every run refuses, but two a person asks for by name (``kind``):
 
@@ -175,7 +176,8 @@ class Ending(Exception):
     """What ends a run: its outcome, its plain message, the step, and for
     a refusal the spec has notified (HT-R-020's disk, HT-R-033's
     backstop, HT-R-042's schema, HT-R-046's held record, and *Proposed,
-    #3574*, ``preflight``'s) its ``cause``."""
+    #3574*, ``preflight``'s and a change the timer could not undo) its
+    ``cause``, which is notified once while it repeats."""
 
     def __init__(self, outcome, message, step=None, cause=None):
         super().__init__(message)
@@ -597,7 +599,8 @@ class Update(flow.Run):
         or a start that failed, as just after a reboot, may pass, so the run
         refuses and the next firing tries again (``put_off``). Nor does it
         ask anything of a container runtime that does not run
-        (``Timing.asleep``), since that would start it."""
+        (``Timing.asleep``), since that would start it; nor have a notice
+        sent then, which may need that runtime too."""
         if self.state["release"] == record["to_release"]:
             # The change finished and was recorded (HT-R-019); only its
             # record's removal was cut short.
@@ -606,13 +609,14 @@ class Update(flow.Run):
             said = f"The change to {shown(record['to_release'])} finished and was "
             self.event(f"{said}recorded: its record is removed.", "undo")
             return None
+        if self.by_timer and (why := self.timing.asleep(self)):
+            asleep = Ending(REFUSED, f"{why}.", "undo")
+            raise self.put_off(record, asleep, cause=None)
         # The hooks' context is the record's, for these calls only: however
         # they end (an interrupt too), the run's own is put back.
         given, self.changing = self.target, record
         self.running, self.target = _release(record, "from"), _release(record, "to")
         try:
-            if self.by_timer and (why := self.timing.asleep(self)):
-                raise Ending(REFUSED, f"{why}.", "undo")
             if record["stage"] == "change" and self.hook("undo", default=NONE) is NONE:
                 raise Ending(FAILED, "Nothing says whether it had begun.", "undo")
             self.hook("barrier_off")
@@ -640,17 +644,22 @@ class Update(flow.Run):
             statefiles.write_state(self.store, self.files, self.state)
         self.store.remove(self.files.changing)
 
-    def put_off(self, record, why):
+    def put_off(self, record, why, cause="undo"):
         """The refusal of a timer's run that could not undo the change cut
         short now (*Proposed, #3574*): its record is left unmarked. The site
         is not held for a person: refused, as the status file says, firing
-        after firing, it alerts as any update that cannot be installed."""
+        after firing, it alerts as any update that cannot be installed. But
+        what sends that alert may be among what the change had stopped, so
+        with its ``cause`` it is also notified, once while it repeats; the
+        release it names is the change's."""
+        self.wanted = record["to_release"]
         return Ending(
             REFUSED,
             f"{self.files.changing} records a change to "
             f"{shown(record['to_release'])} cut short at {record['stage']}, which "
             f"this run could not undo: {why.message} {TRIED_AGAIN}",
             why.step,
+            cause,
         )
 
     def marked(self, begun):
@@ -1284,10 +1293,12 @@ class Update(flow.Run):
         and with ``mark`` the release marked failed; each best-effort, so a
         write that fails is said, never raised. A timer's run whose change
         never began (no ``mark``) ends abandoned instead, the record left
-        unmarked for the next firing to undo (*Proposed, #3574*)."""
+        unmarked for the next firing to undo (*Proposed, #3574*), with the
+        cause that one has if it cannot either (``put_off``), so the two
+        are notified once."""
         if self.by_timer and not mark:
             said = f"{ending.message} Then {why} {TRIED_AGAIN}"
-            return Ending(ABANDONED, said, ending.step)
+            return Ending(ABANDONED, said, ending.step, "undo")
         self.held_for_person = self.record_there()
         said = f"{ending.message} Then {why}" + self.keep_failed()
         if mark:

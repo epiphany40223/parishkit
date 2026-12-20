@@ -3916,7 +3916,9 @@ need wake intake:
   - An update cut short whose services the timer cannot start again is
     refused at each firing
     ([HT-R-046](../../host-tooling/spec.md#host-state-and-locks)), so it
-    alerts 20 hours after the first.
+    alerts 20 hours after the first, if the general worker runs. When it is
+    among what stays stopped, only the updater's own notice, sent from the
+    host, can tell anyone.
   - An update only put off ("deferred") raises nothing.
   - It ends when the file shows no such trouble: the release or a newer one
     runs, the hold is over, or a check could install again.

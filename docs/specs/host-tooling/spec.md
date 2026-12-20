@@ -1047,16 +1047,26 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       - It does not go on for ever unseen. Each try is logged with what
         failed, and ends refused. The status file says so (its last
         check, HT-R-031), with the site not held for a person, since the
-        next firing needs none; the portal shows that at once and alerts
-        once it has lasted, as for any update the server cannot install
+        next firing needs none. A portal that runs shows that at once and
+        alerts once it has lasted, as for any update the server cannot
+        install
         ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates):
-        20 hours). Until then what the cut-short run had stopped may stay
-        stopped.
+        20 hours). But what shows it or sends that alert may be among what
+        the cut-short run had stopped, which stays stopped until a try
+        works. So the engine also calls `notify` (HT-R-026) at the first
+        failed try, and not again while the next ones fail too, whatever
+        fails in them; a timer run's own failed `barrier_off`, above, is
+        such a first try. With the site down that notice is the only word
+        of it, and until `notify` sends one
+        ([Stewardship's](#stewardship) does not yet) there is only the
+        log.
       - A run by hand marks the record failed as before: its next run is
         a person's, who sees it.
       - A container runtime that does not run is such a failed try: a
         timer run never starts one
-        ([Timer and policy](#timer-and-policy), The timer's run).
+        ([Timer and policy](#timer-and-policy), The timer's run). No
+        notice is asked for then, since sending it may start one; the
+        first failed try once it runs asks for it.
       - A timer run that a signal ends before its change began leaves the
         site held for nobody in the status file: the next firing undoes
         it.
