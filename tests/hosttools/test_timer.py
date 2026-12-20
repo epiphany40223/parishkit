@@ -1028,6 +1028,20 @@ def test_a_resume_skips_the_policy_says_so_and_keeps_the_changes_turn():
     assert found["last_successful_check"]["turn"] is None
 
 
+def test_a_resume_names_itself_when_it_skips_the_deferral():
+    # Review B P3-1: ``aged``'s line names the option the run was given.
+    young = datetime.datetime.fromisoformat(f"{DAY}T00:00-05:00")
+    world = machine(published=young)
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    timing = Timing(PLACE, False, "--resume")
+    by_name(world, f"{DAY}T12:00-05:00", engine.RESUME, timing)
+    early = [each for each in said(world) if "deferral for" in each]
+    assert len(early) == 1
+    assert early[0].startswith(
+        f"--resume skips the update policy's deferral for {TARGET.tag}: "
+    )
+
+
 def test_a_running_release_recorded_keeps_the_turn_of_the_change_it_settles():
     # A person went back from the release a timer's run was killed in: a
     # newer one is not installed in that same turn.
