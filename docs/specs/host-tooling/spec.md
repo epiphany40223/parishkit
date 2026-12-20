@@ -1021,10 +1021,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       record's target. `--record-running` undoes one too, then records.
     - The refusal names `--resume`, `--resume --to TAG` and
       `--record-running`, and says when this run marked the record.
-    - Not done yet: an undone record is logged, not notified. No notice
-      is sent of it, and the run's own notice, if it sends one, names
-      only how the run itself ended. It comes with the notices
-      (HT-R-026).
+    - *(Proposed, #3590)* An undone record is logged, not notified: what
+      was stopped runs again, so there is nothing for anybody to do, and a
+      product whose updates keep failing tells of that itself
+      ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)).
     - A record left by an interrupt while the next run settles it holds
       the site in the status file as any record does.
     - *(Proposed, #3574)* The timer's run is such a next run at every
@@ -1057,9 +1057,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
         failed try, and not again while the next ones fail too, whatever
         fails in them; a timer run's own failed `barrier_off`, above, is
         such a first try. With the site down that notice is the only word
-        of it, and until `notify` sends one
-        ([Stewardship's](#stewardship) does not yet) there is only the
-        log.
+        of it.
       - A run by hand marks the record failed as before: its next run is
         a person's, who sees it.
       - A container runtime that does not run is such a failed try: a
@@ -1211,9 +1209,21 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   logged and notified. *(Proposed)* A notice never depends on a
   service the run stopped: the core calls `notify`, which sends it from
   the host ([Stewardship](#stewardship) says how). One that cannot be
-  sent is logged at the journal's `crit` priority and marked undelivered
-  in the status file (Home shows it once the portal is back), and each
-  later run tries it again, at most hourly, until it is sent.
+  sent is logged at the journal's `crit` priority, and later runs try it
+  again, at most hourly, until it is sent. *(Proposed, #3590, as built):*
+  - **Who tries again.** The engine calls `notify` once for a trouble. At
+    the end of every other run that holds the locks it calls the product's
+    `renotify`, while a `changing` record is there or the product keeps a
+    notice in `notice.json`, root's alone in the state directory. So any
+    run of the timer tries again, also one outside its window or that only
+    refuses. `--record-running` calls neither (HT-R-033).
+  - **Nothing owed costs nothing:** the product then asks its container
+    runtime nothing. Nor does it ever start one that is stopped.
+  - **`crit`** is the field `priority` of the update log's event. In a
+    timer run the line to the journal has that priority too.
+  - Not in the status file, as first proposed: the portal has the notice's
+    own row to go by ([Stewardship](#stewardship)), and the failure itself
+    is on Home.
 - **HT-R-027 Health through HTTPS.** A change succeeds only when the new
   release answers through the host's own Caddy under the public HTTPS
   name, with the real certificate validated against the system's
@@ -1767,6 +1777,7 @@ decision, *Proposed* until the Administrator approves them.
 | `undo` | *(Proposed, #3577)* → a `changing` record at `change`, not marked failed, undone because its change had not begun; or why it had (`outcome=failed`), told apart from no answer | yes | declared | the record marked failed, refused; in a timer run with no answer, refused, the next firing's to undo (HT-R-046) | yes (marked failed) |
 | `serving` | *(Proposed, #3577)* release, with any failed `changing` record → serves as that release, or why not | no | short | `--record-running` records nothing, a failed record kept | yes (then nothing removes a failed record but `--resume`) |
 | `notify` | outcome → the notice sent from the host, without the services the run stopped (HT-R-026) | no | short | logged, retried (HT-R-026) | no |
+| `renotify` | *(Proposed, #3590)* the same, of a run that `notify` is not called for → an earlier notice that nobody got, tried again (HT-R-026) | no | short | logged | yes (then none is tried again) |
 
 *(Proposed, #3527)* Beside its hooks, a module declares its needs, as
 static data: the releases its tools support, its container runtime, the
@@ -3138,7 +3149,7 @@ from the timer or by hand with `update --now`
   one-off in the `mail-dispatch` service, so with that service's login
   (`pk_stewardship_mail_dispatch`), address, mounts and key, from the
   replaced release's image, or the target's once a migration started,
-  even partway (if that fails, `crit`, HT-R-026):
+  even partway:
   `docker compose run --rm --no-deps -T mail-dispatch update-notice
   --config FILE`. It needs PostgreSQL, which a failure leaves running,
   and the mail provider; not Valkey, `web` or `worker`. It does not check
@@ -3146,7 +3157,49 @@ from the timer or by hand with `update --now`
   an update that stopped between two migrations is one it must tell. The
   chosen image may still not fit such a database: it answers 3 where its own
   table is not there yet, or a table it reads has changed. So after a 3 the
-  hook tries the other release's image once.
+  hook tries the other release's image once. It does the same after a 2,
+  since the two may read the rendered settings differently, when the image
+  is too old to have the command, and when Docker cannot start it; never
+  after a 5, nor with under 90 seconds left.
+  - **What is told.** The site held for a person, or a change that a timer
+    run could not undo: a `changing` record that is still there says so. A
+    run refused, put off or abandoned that left no record left the site as it
+    was, so the server sends nothing. The portal runs and tells of those that
+    last, since one that the next night makes good must write to nobody.
+  - **`site_down`** is true when no `web` or no Caddy container runs, asked
+    anew at each try. Being held for a person says nothing of it: a site can
+    be held and still serve. The updater does not know whether a site that
+    runs also works, so that notice says "Running" and asks the reader to see
+    whether it opens.
+  - **Once for each trouble.** The notice names the run that left the
+    trouble, the one in the `changing` record, also when a later run sends
+    it. So it has that run's ID too when that run was cut off by a signal, a
+    kill or a power cut and could tell nobody. A resume that fails past the
+    point of no return is a trouble of its own, under its own ID, since it
+    may have left the site worse. `notice.json` holds these facts, when the
+    last try ended and whether another is due. It is written before anything
+    is asked, and goes with the trouble. If it is lost, the command still
+    knows the run.
+  - **Tried again** an hour or more after the last try ended: after a 3, or
+    an end that is not the command's, until it is told or the trouble is
+    over; after a 5, for a day. After 0 or 4, or when both images answered 2
+    or are too old, no more.
+  - **While Docker is stopped** (`systemctl is-active docker.service`)
+    nothing is asked of it. That nobody is told is logged once, and the
+    first run that finds it running tells.
+  - **While `mail-dispatch` runs** the command runs inside it, with
+    `docker exec`, and no one-off is made: Docker gives the service's fixed
+    address to one container at a time, and PostgreSQL takes this login from
+    that address alone. No other image can then be asked, and Slack is left
+    out, since its credential is not there. Without this, a site whose
+    scheduler alone stayed stopped would be told of by the portal 20 hours
+    later.
+  - **How the one-off is given its image and Slack's credential.** Compose
+    has no option for either, so a second Compose file names them,
+    `/run/parishkit-stewardship-notice-service.json`. The facts are in
+    `/run/parishkit-stewardship-notice.json`, which bash opens as the
+    command's standard input. Both are root's alone, written for each try,
+    and in `/run`, so that a full disk does not keep a notice from going.
   - **What it is given** comes on standard input, never in the arguments:
     one JSON object of exactly `run` (the run ID), `outcome` (HT-R-035's
     words, "done" and "none" excepted, and "interrupted"), `running` and
@@ -3159,7 +3212,8 @@ from the timer or by hand with `update --now`
     [the other operational alerts](../stewardship/background-processing/spec.md#critical-errors-and-notification)
     reach, in Testing too, and one Slack message without the cause, where
     Slack is set up. `mail-dispatch` does not mount the Slack credential,
-    so the hook adds its directory, read-only and for this one-off alone;
+    so the hook adds its directory (`slack` in the credentials directory
+    that service's settings name), read-only and for this one-off alone;
     without it Slack is left out and the log says so. Slack goes straight
     after the first email, and the emails stop after three in a row that
     could not be sent or had no certain answer, so that a mail provider that
@@ -3208,21 +3262,17 @@ from the timer or by hand with `update --now`
     | 4 | `already told` | told before, also by the portal's own email, or being told now |
     | 5 | `unconfirmed` | a message may have arrived, but nobody is known to have been told; a later try may send again within the limits above |
 
-    Only 0 and 4 count as told; the hook logs any other at `crit`. That also
-    holds for an answer that is not the command's: Docker refuses to start
-    the one-off while the service itself runs, since both take the same fixed
-    address, with a status and a message of its own. The worker mostly runs
-    then too, and the portal tells. A later try (HT-R-026) gives the run ID
-    of the run that failed, not its own. The whole command is limited to four
-    minutes, each message to 30 seconds, and a limit reached is logged.
-    `--rm` removes the container's log with it, so the hook keeps the
+    Only 0 and 4 count as told; the hook logs any other at `crit`, also an
+    answer that is not the command's, such as Docker's own. It takes a
+    status only with its word, since an image without the command ends with
+    2 as well. The whole command is limited to four
+    minutes, each message to 30 seconds, and a limit reached is logged; the
+    hook's own limit on it is 270 seconds.
+    `--rm` removes the container's log with it, so the update log keeps the
     command's standard error: it alone says why a notice failed.
 
   The portal reads the row, so one failure sends
   [one alert](../stewardship/background-processing/spec.md#the-servers-updates).
-  The hook that starts the command is not built yet: until it is, the
-  portal's own alert is the only one, and a site left down sends it once it
-  runs again.
 - **The policy directory.** *(Proposed)* The release that adds its
   Compose mount (slice 6) also has the host half, as root, make
   `/etc/parishkit-stewardship/policy/` with P-9's owner and mode

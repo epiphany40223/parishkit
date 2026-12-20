@@ -2532,6 +2532,22 @@ site for a person. It ends in one of these ways:
     scheduler may be stopped. The next run, or `--record-running`, starts
     it again, as above.
 
+**When an update leaves the site held, or down,** the server itself emails
+the Administrators at once, and Slack where that is set up, also when a person
+ran the update. It needs Docker, PostgreSQL and the mail provider, but not the
+site. Each trouble is told once. If nobody could be told, a later run of the
+updater tries again, at most once an hour. The update log says what became of
+each try: `sudo grep notify /var/log/parishkit/stewardship-update.log`.
+
+- **"Nobody is known to have been told":** tell the Administrators yourself,
+  then read the lines before it, which hold the command's own words. "Docker
+  is not known to run" means that nothing is sent until Docker runs again.
+  With "too old to have the command" nothing is tried again.
+- **"no Slack message goes":** only email was sent.
+- **Nothing to do:** the updater's `notice.json` in its state directory and
+  its two files in `/run` (`parishkit-stewardship-notice*.json`) are its own.
+  Leave them.
+
 1. **Keep the updater from starting by itself.** *(Later release: the one
    that brings its timer gives the command here.)* Otherwise it could update
    the site between the steps below, or after a tool that failed part-way.
