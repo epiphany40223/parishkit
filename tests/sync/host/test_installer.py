@@ -915,8 +915,9 @@ class Recorded:
 def recorded(monkeypatch):
     """main's machine and flows replaced by recorders."""
     seen = Recorded()
-    monkeypatch.setattr(tool, "standard_descriptors", seen("descriptors"))
-    monkeypatch.setattr(tool, "report_stream", seen("stream", "STREAM"))
+    # The shared entry builds the machine for main (#3528).
+    monkeypatch.setattr(tool.entry, "standard_descriptors", seen("descriptors"))
+    monkeypatch.setattr(tool.entry, "report_stream", seen("stream", "STREAM"))
     monkeypatch.setattr(tool, "hold", seen("hold", 7))
     monkeypatch.setattr(tool, "run", seen("run", 5))
     return seen

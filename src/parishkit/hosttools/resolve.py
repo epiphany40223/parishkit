@@ -5,9 +5,9 @@ found and verified (host-tooling spec, Resolution and Verification;
 Every product's updater finds its target the same way, so the walk is
 here, given the product's values (``Source``) and the run it is part of
 (a ``flow.Run``: its host, durable store, calls, messages and step).
-Stewardship's ``update --check`` calls it and prints what it found; the
-engine's decide stage is to call the same (slice 8 of #3216), and pass
-the chosen release on as its target.
+Stewardship's ``update --check`` calls it and prints what it found. The
+engine takes its target from its product's ``releases.resolve``, and
+Stewardship's is to call this walk (slice 9 of #3216).
 
 ``Resolver``, made once the run holds the product's locks, has made its
 working directory (``workdir``) and holds cosign open (``cosign.kept``):

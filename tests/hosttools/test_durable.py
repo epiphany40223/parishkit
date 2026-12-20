@@ -937,6 +937,154 @@ def test_another_services_log_in_a_directory_renamed_into_place_is_left_alone():
     assert fs.read(LOG) == b"theirs\n"
 
 
+def rotated(name, number):
+    """The ``number``th earlier file of the log ``name``."""
+    return name.with_name(f"{name.name}.{number}")
+
+
+def full_log(fs, disk, *earlier):
+    """An install log of 10 bytes, open, with ``earlier`` files beside it,
+    each ``(number, content)``."""
+    fs.plant_dir(LOG_DIR, mode=0o700)
+    fs.plant(LOG, b"0123456789")
+    for number, content in earlier:
+        fs.plant(rotated(LOG, number), content)
+    return disk.open_log(LOG, *OWNER)
+
+
+def test_a_log_below_its_cap_is_not_rotated():
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    before = len(fs.operations)
+    assert disk.rotate_log(log, LOG, *OWNER, cap=11, kept=2) is None
+    assert fs.names(LOG_DIR) == [LOG.name]
+    assert fs.operation_names()[before:] == ["fs_fstat"]
+
+
+def test_a_full_log_moves_up_one_name_and_a_new_one_starts():
+    # HT-R-030: the oldest kept file is replaced by the one below it, the
+    # log becomes NAME.1, and a new log, root's alone, starts at NAME. A
+    # line written through the earlier descriptor lands in NAME.1.
+    fs, disk = logging()
+    log = full_log(fs, disk, (1, b"one"), (2, b"two"))
+    fresh, rotated_here = disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert rotated_here is True
+    log("late\n")
+    fresh("new\n")
+    assert fs.read(rotated(LOG, 2)) == b"one"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789late\n"
+    assert fs.read(LOG) == b"new\n"
+    assert fs.stat(LOG) == ("file", 0o600, 0, 0)
+    assert fs.names(LOG_DIR) == [LOG.name, f"{LOG.name}.1", f"{LOG.name}.2"]
+    renames = [op[2:] for op in fs.operations if op[0] == "fs_rename_at"]
+    assert renames == [
+        (f"{LOG.name}.1", f"{LOG.name}.2"),
+        (LOG.name, f"{LOG.name}.1"),
+    ]
+
+
+def test_a_gap_among_the_earlier_files_is_passed_over():
+    fs, disk = logging()
+    log = full_log(fs, disk, (2, b"two"))
+    disk.rotate_log(log, LOG, *OWNER, cap=10, kept=3)
+    assert fs.read(rotated(LOG, 3)) == b"two"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789"
+    assert fs.read(rotated(LOG, 2)) is None
+
+
+def test_a_rotation_that_fails_keeps_every_line_and_no_descriptor():
+    fs, disk = logging()
+    # The log's own rename fails, after NAME.1 moved up: the log is still
+    # at NAME, written to through the descriptor the run has, and the
+    # directory's descriptor is closed.
+    log = full_log(fs, disk, (1, b"one"))
+    open_before = set(fs._handles)
+    real = fs.fs_rename_at
+
+    def rename(at, old, new):
+        if old == LOG.name:
+            raise OSError(errno.EIO, "Input/output error")
+        real(at, old, new)
+
+    fs.fs_rename_at = rename
+    with pytest.raises(OSError):
+        disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert set(fs._handles) == open_before
+    log("still\n")
+    assert fs.read(LOG) == b"0123456789still\n"
+    assert fs.read(rotated(LOG, 2)) == b"one"
+
+
+def test_a_log_another_run_rotated_is_not_rotated_again():
+    # Review of #3528's second part, A1: a run that opened the log before
+    # another run rotated it holds a descriptor on what is now NAME.1.
+    # Rotating through it again would move the other run's new, nearly
+    # empty log up a number and drop the oldest kept file early; instead
+    # nothing is renamed and the run switches to the log now at NAME.
+    fs, disk = logging()
+    first = full_log(fs, disk, (1, b"one"), (2, b"two"))
+    second = disk.open_log(LOG, *OWNER)
+    fresh, _ = disk.rotate_log(first, LOG, *OWNER, cap=10, kept=2)
+    fresh("tiny\n")
+    renames = fs.operation_names().count("fs_rename_at")
+    switched, rotated_here = disk.rotate_log(second, LOG, *OWNER, cap=10, kept=2)
+    assert rotated_here is False
+    assert fs.operation_names().count("fs_rename_at") == renames
+    switched("next\n")
+    second("late\n")
+    assert fs.read(LOG) == b"tiny\nnext\n"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789late\n"
+    assert fs.read(rotated(LOG, 2)) == b"one"
+
+
+def test_a_log_gone_from_its_name_is_not_rotated_but_started_again():
+    # A run killed between the log's rename and the new log's open leaves
+    # nothing at NAME: a run still on the old file starts NAME afresh.
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    fs.fs_rename(LOG, rotated(LOG, 1))
+    switched, rotated_here = disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert rotated_here is False
+    switched("new\n")
+    assert fs.read(LOG) == b"new\n"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789"
+    assert fs.read(rotated(LOG, 2)) is None
+
+
+@pytest.mark.parametrize("switching", [False, True])
+def test_a_new_log_that_cannot_be_opened_says_where_the_run_writes(switching):
+    # Review A2: once the log's own rename is done (or the log was already
+    # rotated by another run), a new log that cannot be opened is
+    # NotReopened, naming whether this rotation moved the log, so the run
+    # can say it writes on to NAME.1, not that nothing was rotated.
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    if switching:
+        fs.fs_rename(LOG, rotated(LOG, 1))
+    open_before = set(fs._handles)
+
+    def append_at(at, name, mode, uid, gid):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    fs.fs_append_at = append_at
+    with pytest.raises(durable.NotReopened) as caught:
+        disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert caught.value.rotated is not switching
+    assert caught.value.error.errno == errno.ENOSPC
+    assert set(fs._handles) == open_before
+    log("still\n")
+    assert fs.read(rotated(LOG, 1)) == b"0123456789still\n"
+    assert fs.read(LOG) is None
+
+
+def test_a_rotated_log_keeps_at_least_one_earlier_file():
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    with pytest.raises(ValueError):
+        disk.rotate_log(log, LOG, *OWNER, cap=10, kept=0)
+    assert fs.names(LOG_DIR) == [LOG.name]
+
+
 def test_a_bounded_copy_copies_in_chunks_and_flushes():
     fs, disk = machine()
     disk.copy_bounded(NAME, STATE / "copy.partial", limit=60, what="copying", chunk=8)

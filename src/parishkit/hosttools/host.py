@@ -391,6 +391,9 @@ class Disk(Filesystem):
     def fs_rmdir_at(self, at, name):
         os.rmdir(name, dir_fd=at)
 
+    def fs_rename_at(self, at, old, new):
+        os.rename(old, new, src_dir_fd=at, dst_dir_fd=at)
+
     def fs_list_dir(self, fd):
         """List a directory through its descriptor (``os.listdir`` reads a
         duplicate of it, so ``fd`` stays as it was)."""

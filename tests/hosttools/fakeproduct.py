@@ -35,6 +35,9 @@ UPDATER = {"release": "example-v1.1.0", "sha256": "c" * 64}
 # ``change`` and ``rollback`` leave it: what ``running_release`` answers.
 RUNS = PurePosixPath("/srv/example/runs")
 LAUNCHER = ("/usr/bin/python3", "-IS", "/usr/local/sbin/example-update")
+# The one call the fake product's hooks run held, when a test has them
+# run one.
+HELD = ("/usr/bin/true",)
 # Each host-changing hook's declared limit, in seconds.
 LIMITS = {name: 600.0 for name, hook in hooks.HOOKS.items() if hook.changes}
 # The group /var/log is writable by on stock Ubuntu (syslog's).
@@ -91,13 +94,30 @@ class FakeProduct:
         """The hooks called, in order, without their inputs."""
         return [call[0] for call in self.calls]
 
-    def module(self, without=(), limits=None, covers=None, gid=None):
-        """The module with every hook but ``without``."""
+    def module(self, without=(), limits=None, covers=None, gid=None, **held):
+        """The module with every hook but ``without``; its hooks hold
+        ``HELD`` alone, unless ``held`` gives other ``programs`` and
+        ``holds``."""
         given = {name: self.hook(name) for name in hooks.HOOKS if name not in without}
         limits = LIMITS if limits is None else limits
+        held = {"programs": (HELD[0],), "holds": holds_only(HELD)} | held
         return hooks.Module(
-            "example", EXAMPLE, FILES, given, "example_image", limits, covers or {}, gid
+            "example",
+            EXAMPLE,
+            FILES,
+            given,
+            "example_image",
+            limits,
+            covers or {},
+            gid,
+            **held,
         )
+
+
+def holds_only(*calls):
+    """A module's check of its held calls (``hooks.Module.holds``) that
+    holds exactly ``calls``."""
+    return lambda argv, store: tuple(argv) in calls
 
 
 class FakeReleases:
@@ -128,6 +148,16 @@ class FakeReleases:
         """Compare a schema's fingerprint with a release's."""
         self._act("check_schema", release, fingerprint)
 
+    def resolve(self, tag, running):
+        """The release a tag names, the target for None (the eligible
+        one), given the running release; ``ValueError`` for any other
+        (the engine's, under the locks)."""
+        self._act("resolve", tag, running.tag)
+        found = {None: TARGET, TARGET.tag: TARGET, RUNNING.tag: RUNNING}
+        if tag not in found:
+            raise ValueError(f"no release {tag}")
+        return found[tag]
+
 
 def installed(release=RUNNING):
     """A fake host with the example product installed, running
@@ -154,7 +184,9 @@ class Machine:
         self.runs = 0
 
     def update(self, target=TARGET, handoff=None, run_id=None, now=False, **module):
-        """Run the engine once; return the run and its exit status."""
+        """Run the engine once, to ``target`` (a ``hooks.Release``, or an
+        ``engine.Wanted`` tag it resolves); return the run and its exit
+        status."""
         self.runs += 1
         supervisor = Supervisor(self.fake, None, held=())
         run = engine.Update(

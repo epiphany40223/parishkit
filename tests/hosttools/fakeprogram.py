@@ -9,7 +9,6 @@ This module is part of the fake host's harness: the structural tests hold
 it to the package's rules, so it reaches nothing of the real machine.
 """
 
-from collections.abc import Callable
 from dataclasses import dataclass
 
 from parishkit.hosttools.supervise import Ended, Result
@@ -19,21 +18,16 @@ from parishkit.hosttools.supervise import Ended, Result
 class Outcome:
     """How a call ends: its status and output, or ``timed_out`` (stopped
     at its limit) or ``overflowed`` (stopped for writing more than
-    ``supervise.OUTPUT_LIMIT``), or ``raises`` (what its call raises instead of ending:
-    an interrupt, a call that could not be watched). For Podman's ``run``,
-    ``leaves`` keeps the container after its client ends (the client was
-    killed, and conmon keeps the container running), and ``acts``, given
-    the container's options and command, does what the container does to
-    the host before it ends (writes a backup into a mounted directory),
-    through the fake host's harness, as another program would."""
+    ``supervise.OUTPUT_LIMIT``), or ``raises`` (what its call raises
+    instead of ending: an interrupt, a call that could not be watched).
+    A product's fake of a program with more to model extends it (Sync's
+    Podman, whose container may outlive its client)."""
 
     status: int = 0
     output: bytes = b""
     timed_out: bool = False
     overflowed: bool = False
     raises: BaseException | None = None
-    leaves: bool = False
-    acts: Callable[[dict, tuple], None] | None = None
 
 
 def ended(outcome, call):

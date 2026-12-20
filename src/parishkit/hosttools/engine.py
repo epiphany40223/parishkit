@@ -39,14 +39,22 @@ change is recorded as begun (``migrations`` "partial") before ``change``
 is called. The end event, the status file and ``notify`` are reached on
 every other way out.
 
+The target is resolved inside the run, once it holds the locks and has
+read the records (``resolve``): a run put off at the server-wide lock
+fetches nothing.
+
 Left to later slices of #3216: resolving and verifying the target (the
-engine is given it, and a ``releases`` object that names the running
-release from its digest, fetches the target's images and compares
-schema fingerprints), the policy and window, the extra locks, the link
+engine is given a ``releases`` object that names the target, names the
+running release from its digest, fetches the target's images and
+compares schema fingerprints), the policy and window, the extra locks, the link
 and HTTPS checks (HT-R-041, HT-R-027), the next run's handling of a
 ``changing`` or ``handoff`` record (here each is a refusal that changes
-nothing), the hand-off's sending side and cosign, notices retried, and
-the log's rotation.
+nothing), the hand-off's sending side and cosign, and notices retried.
+
+The update log is rotated under the locks, once it holds
+``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
+(``flow.Run.rotate``, HT-R-030): the lines this run wrote before go with
+the earlier file, never lost.
 """
 
 import dataclasses
@@ -69,6 +77,8 @@ from .hooks import (
     Failure,
     HookFailed,
     Notice,
+    Release,
+    accepts,
     defects,
 )
 from .layout import SERVER_LOCK
@@ -117,6 +127,16 @@ class Ending(Exception):
         self.cause = cause
 
 
+@dataclasses.dataclass(frozen=True)
+class Wanted:
+    """The release an update run is to, not yet resolved: ``tag``, or the
+    eligible release for None. The run resolves it under the locks
+    (``Update.resolve``); a run given a ``hooks.Release`` instead (a
+    test, or a hand-off's already resolved target) resolves nothing."""
+
+    tag: object = None
+
+
 class Stuck(Exception):
     """A hook's call that could not be stopped (``supervise.Unfinished``,
     R-PROC-19): it may still act, so the run stops at once."""
@@ -128,11 +148,13 @@ class Stuck(Exception):
 
 class Update(flow.Run):
     """One update run of ``module`` (``hooks.Module``) to a target
-    (``go``, a ``hooks.Release``). ``releases`` names the running release
-    from its image digest (``identify``, a ``hooks.Release``), verifies
-    and pulls the target's images (``fetch``) and compares a schema
-    fingerprint with a release's (``check_schema``); each raises an
-    exception saying what is wrong. ``updater`` is this updater's
+    (``go``: a ``Wanted`` tag, resolved under the locks, or a
+    ``hooks.Release``). ``releases`` names the running release from its
+    image digest (``identify``, a ``hooks.Release``), names the target
+    (``resolve(tag, running)``, the eligible release for a tag of None),
+    verifies and pulls the target's images (``fetch``) and compares a
+    schema fingerprint with a release's (``check_schema``); each raises
+    an exception saying what is wrong. ``updater`` is this updater's
     identity (its release and sha256); ``now`` says the run is a hand-run
     ``--now``, which waits briefly for the server-wide lock instead of
     deferring; ``options`` are ``flow.Run``'s ``terminal`` and
@@ -157,6 +179,9 @@ class Update(flow.Run):
         # backup's output and ``made`` change's report.
         self.target = self.running = self.state = self.changing = None
         self.deadline = self.saved = self.made = None
+        # The tag the run is to, as asked (None: the eligible release),
+        # until the target is resolved.
+        self.wanted = None
         # The release that runs, as far as the run knows (the status file's
         # ``running``): the running one's tag, the target's once healthy.
         self.serving = None
@@ -188,18 +213,28 @@ class Update(flow.Run):
             self.supervisor.report_failures.append((text, error))
 
     def holder_keeps(self):
-        """A held call's holder keeps the deployment lock alone (the
-        server-wide lock too is Proposed, and needs the holder's side)."""
-        return self.held[2:]
+        """A held call's holder keeps the deployment lock and the
+        server-wide lock (HT-R-018, Proposed): killed, the run leaves no
+        other product's run free to start, nor an installer or host
+        command of its own, while the call may still act. Never the intent
+        lock (``locks.Locks.held``)."""
+        server, _, deployment = self.held
+        return deployment, server
 
     def go(self, target, given=None):
-        """Run every stage to ``target``; report the outcome and return
+        """Run every stage to ``target`` (a ``Wanted`` tag, resolved under
+        the locks, or a ``hooks.Release``); report the outcome and return
         the exit status. ``given`` is a hand-off's ``handoff.Handoff``. A
         signal ends the run as ``flow.Run`` says, the records left as they
         are, once the end event and the status file are written."""
-        self.target = target
-        self.out.fields["to"] = target.tag
-        self.event(f"Update run {self.run_id} to {target.tag} begins.", "start")
+        if isinstance(target, Release):
+            self.target = target
+        self.wanted = target.tag
+        if self.wanted is None:
+            self.event(f"Update run {self.run_id} begins.", "start")
+        else:
+            self.out.fields["to"] = self.wanted
+            self.event(f"Update run {self.run_id} to {self.wanted} begins.", "start")
         try:
             ending = self.attempt(given)
         except Interrupted:
@@ -217,7 +252,10 @@ class Update(flow.Run):
             if found := defects(self.module):
                 raise Ending(REFUSED, "Defect of this release: " + "; ".join(found))
             self.take_locks(given)
+            self.rotate()
             self.records(given)
+            if self.target is None:
+                self.resolve()
             if self.running.tag == self.target.tag:
                 said = f"{shown(self.target.tag)} already runs; nothing to do."
                 raise Ending(NOTHING, said)
@@ -274,6 +312,11 @@ class Update(flow.Run):
             self.held += self.locks.for_installer()
         except locks.LockRefused as error:
             raise Ending(REFUSED, str(error)) from None
+
+    def said_of_log(self, text):
+        """What the log's rotation did (``flow.Run.rotate``), as its own
+        event."""
+        self.event(text, "rotate")
 
     def load(self, reader, path, cause=None):
         """A state file as ``reader`` reads it; a damaged one is refused."""
@@ -334,6 +377,41 @@ class Update(flow.Run):
             )
         self.out.fields["from"] = self.serving = self.running.tag
 
+    def resolve(self):
+        """Stage 1's resolution (Proposed, "A run"), once the run holds the
+        locks and has read the records, so a run put off or refused at
+        the locks, or by an unfinished change, has fetched nothing: the
+        release ``releases.resolve`` names for the tag wanted (the
+        eligible one for None), given the running release (HT-R-015 walks
+        the releases newer than it). Like any check of the core it runs
+        with the run's signal handlers in place, within the short limit
+        of a step that changes nothing (``hooks.SHORT``, its calls each
+        bounded by their own limits): its failure, or an answer after
+        the limit, refuses the run, logged."""
+        self.stage = "resolve"
+        begun = self.supervisor.syscalls.now()
+        try:
+            target = self.releases.resolve(self.wanted, self.running)
+        except Interrupted:
+            raise
+        except Exception as error:
+            why = f"The target cannot be named: {_why(error)}."
+            raise Ending(REFUSED, why, "resolve") from None
+        elapsed = self.supervisor.syscalls.now() - begun
+        if elapsed > SHORT:
+            why = "Resolving the target overran its limit of "
+            why += f"{SHORT:g} s ({elapsed:g} s)"
+            self.event(why, "limit", step="resolve", limit=SHORT, elapsed=elapsed)
+            raise Ending(REFUSED, f"{why}.", "resolve")
+        self.target, self.wanted = target, target.tag
+        self.out.fields["to"] = target.tag
+        self.event(f"The target is {shown(target.tag)}.", "check", step="resolve")
+
+    def wanted_tag(self):
+        """The tag the run is to, for its report: the target's once
+        resolved, else as asked (None for the eligible release)."""
+        return self.wanted if self.target is None else self.target.tag
+
     def handed(self, given):
         """The hand-off record, read and checked to name this run before
         anything else is read (HT-R-050); anything else is a refusal that
@@ -346,7 +424,7 @@ class Update(flow.Run):
         except ValueError as error:
             raise Ending(REFUSED, f"{path} cannot be used: {error}.") from None
         wrong = handoff.differences(
-            found, self.run_id, self.host.pid(), self.updater, self.target.tag, given
+            found, self.run_id, self.host.pid(), self.updater, self.wanted, given
         )
         if wrong:
             said = f"{path} is not this run's: its {', '.join(wrong)} differ."
@@ -611,7 +689,16 @@ class Update(flow.Run):
         return FAILED if self.changed else HOOKS[name].failure
 
     def hook_call(self, call):
-        """Run a hook's call held, within what is left of its limit."""
+        """Run a hook's call held, within what is left of its limit, once
+        it is one the module's holder accepts (``hooks.accepts``): one it
+        would refuse fails the hook here, nothing started, in every tier
+        alike, rather than only at its holder on a real host."""
+        if not accepts(self.module, call.argv, self.store):
+            program = shown(str(call.argv[0])) if call.argv else "nothing"
+            raise HookFailed(
+                f"{shown(call.what)} runs {program} as no call "
+                f"{self.module.name}'s holder accepts"
+            )
         left = self.deadline - self.supervisor.syscalls.now()
         if left <= 0:
             raise HookFailed("its time limit has run out")
@@ -739,7 +826,7 @@ class Update(flow.Run):
         last = statefiles.carried(self.store, self.files)
         cause = "held" if self.held_for_person else ending.cause
         notified = (
-            None if cause is None else {"cause": cause, "release": self.target.tag}
+            None if cause is None else {"cause": cause, "release": self.wanted_tag()}
         )
         try:
             status = self.status(ending, last, notified)
@@ -766,7 +853,7 @@ class Update(flow.Run):
         status["last_check"] = {"time": now, "result": ending.outcome}
         if ending.outcome in (REFUSED, DEFERRED, ABANDONED):
             status["waiting"] = {
-                "release": self.target.tag,
+                "release": self.wanted_tag(),
                 "why": scrub(ending.message),
             }
         if self.changing is not None:  # the run reached the barrier
@@ -787,7 +874,7 @@ class Update(flow.Run):
             self.out.scrub(ending.message),
             ending.step,
             self.running.tag if self.running else None,
-            self.target.tag,
+            self.wanted_tag(),
             self.held_for_person,
         )
         try:

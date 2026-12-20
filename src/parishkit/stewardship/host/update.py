@@ -1,17 +1,26 @@
 """Stewardship's updater, ``parishkit-stewardship-update`` (#3216, #3526).
 
 The shared host-tooling spec (docs/specs/host-tooling/spec.md). For now
-it has one mode, ``--check``, which finds the release the updater would
-install, verifies it, and says what it would do, changing nothing but
-the updater's pinned cosign (Order of work, slice 6). The update run
-itself, ``--now`` and the rest, comes with the engine (#3528); the
-platform checks, ``--check-host``, with #3527.
+it does one thing, ``--check``, which finds the release the updater
+would install, verifies it, and says what it would do, changing nothing
+but the updater's pinned cosign and its log ("What an update would
+install"). The platform checks, ``--check-host``, come with #3527.
 
-``--check``, as one ``flow.Run`` under the update log:
+``main`` gives the shared entry point (``updater.main``) Stewardship's
+parts (``parts``). The arguments, the help, a usage mistake, the real
+machine and the holder mode are all its, as every product's are;
+``--check`` is a mode of Stewardship's own. Stewardship's hooks and its
+``releases`` come with slice 9 of #3216. Until then its module has no
+hooks, so the engine refuses any update run, a timer's or ``--now``, as
+a defect of the release, before it takes a lock: logged, status 1.
+
+``--check``, as one ``flow.Run`` whose messages the update log takes as
+JSON events, as an update run's (HT-R-030):
 
 1. The intent and deployment locks (``Locks.for_installer``), so no
    other run of the updater uses the working directory or cosign at the
-   same time.
+   same time; then the update log rotated if it is full
+   (``flow.Run.rotate``, HT-R-030), as an update run does.
 2. The working directory in ``/run`` (``workdir``), made fresh.
 3. cosign: kept if it hashes to this machine's pin, else downloaded
    (``cosign.install``); then opened, and every check runs through that
@@ -22,35 +31,47 @@ platform checks, ``--check-host``, with #3527.
 5. What it would install, or why nothing.
 
 This module holds only what is Stewardship's: its values, its words and
-the mode. The walk is the shared one, which the engine will call too.
+the mode. The walk is the shared one, which Stewardship's ``releases``
+will call too (slice 9 of #3216).
 
 The running release is this updater's own: the updater is installed
 from the release that runs, and replaces itself first with a newer one
 (HT-R-049). That can differ from the release the host runs (an update
 the new updater then refused), so ``--check`` says it assumes it.
-Reading it from the host's ``state.json`` and the runtime comes with the
-engine (#3528), as do the update policy's deferral and the releases
-marked failed on this host (HT-R-015, HT-R-032): with neither on the
-host yet, ``--check`` applies neither, and says so.
+Reading it from the host's ``state.json`` and the runtime comes with
+Stewardship's hooks (slice 9 of #3216), as do the update policy's
+deferral and the releases marked failed on this host (HT-R-015,
+HT-R-032): with neither on the host yet, ``--check`` applies neither,
+and says so.
 
-Exit status: 0 when it would install a release, or none newer is
-published; 1 when it would not (a newer release cannot be verified, or
-none newer can be installed over the running one) or anything else
-stops it; 2 for a usage mistake.
+``--check``'s exit status: 0 when it would install a release, or none
+newer is published; 1 when it would not (a newer release cannot be
+verified, or none newer can be installed over the running one) or
+anything else stops it. A usage mistake is the shared entry point's
+(``updater.USAGE_STATUS``, 64).
 """
 
 import sys
 
-from parishkit.hosttools import cosign, flow, output, releases, resolve, workdir
-from parishkit.hosttools.host import Host, standard_descriptors
-from parishkit.hosttools.supervise import Supervisor
-from parishkit.hosttools.syscalls import Syscalls
+from parishkit.hosttools import (
+    cosign,
+    flow,
+    hooks,
+    output,
+    releases,
+    resolve,
+    updater,
+    workdir,
+)
 
 from . import paths, programs, release
 
-TOOL = "parishkit-stewardship-update"
-HELP = (["-h"], ["--help"])
-MODES = (["--check"],)
+# ``--check``'s line in the usage.
+CHECK_HELP = (
+    "say what an update would install over this updater's own release, "
+    "verified, or why nothing; it changes nothing but the updater's own "
+    "copy of cosign and its log"
+)
 # Stewardship's releases, as the shared resolution reads them.
 SOURCE = resolve.Source(
     product=release.PRODUCT, pinned=release.PINNED, report=release.REPORT
@@ -66,48 +87,36 @@ class Refusal(Exception):
     """The check cannot go on: the message says why."""
 
 
-def usage(version):
-    """The usage, naming the release this updater is."""
-    return (
-        f"usage: sudo {TOOL} --check\n"
-        "Finds the newest Stewardship release this host would update to, "
-        "verifies it and its image, and says what an update would install, "
-        "or why nothing; it changes nothing but the updater's own copy of "
-        "cosign. It takes the running release to be this updater's own.\n"
-        "  --check     find and verify the release an update would install\n"
-        "  -h, --help  show this help\n"
-        f"({TOOL} {version})"
-    )
-
-
 def main(version):
-    """The zipapp's entry point; return the exit status.
-
-    Standard input, output and error are made sure of first, before
-    anything opens a file. The updater makes no held call yet, so it has
-    no holder mode: ``locks.HOLD`` is a usage mistake like any other.
-    """
-    standard_descriptors()
-    # The one program a call may run through a held descriptor (cosign),
-    # and the updater's check of every call, reach the host and the
-    # supervisor here.
-    supervisor = Supervisor(Syscalls(), None, held=paths.LAYOUT.held_programs)
-    return run(sys.argv[1:], Host(programs.check, supervisor), supervisor, version)
+    """The zipapp's entry point; return the exit status: the shared one
+    (``updater.main``) given Stewardship's parts. The updater makes no
+    held call until it has hooks (slice 9 of #3216), so it gives no
+    launcher for a lock holder, and its holder mode refuses every call."""
+    return updater.main(parts(version), sys.argv[1:], ())
 
 
-def run(arguments, host, supervisor, version, terminal=None, errors=None):
-    """Run the updater over ``host`` and a supervisor not yet prepared;
-    return the exit status. ``terminal`` and ``errors`` are standard
-    output and error unless a test gives others."""
-    out = output.Output(host.now, terminal=terminal, errors=errors)
-    if arguments in HELP:
-        out.say(usage(version))
-        return 0
-    if arguments not in MODES:
-        given = output.shown(" ".join(arguments)) or "nothing"
-        out.say(f"{TOOL} takes --check, not {given}.\n{usage(version)}")
-        return flow.USAGE_STATUS
-    return Updater(host, supervisor, version, terminal, errors).perform()
+def parts(version):
+    """Stewardship's parts of the shared entry point, for the updater of
+    release ``version``: its module, with no hooks, and no ``releases``,
+    until slice 9 of #3216 gives it both (the engine refuses an update
+    run before it would use either); its check of every call; and
+    ``--check``. The identity's sha256 comes with the hand-off (slice 11
+    of #3216)."""
+
+    def run_check(host, supervisor):
+        """``--check``, over the real machine the entry point built."""
+        return Updater(host, supervisor, version).perform()
+
+    product = release.PRODUCT
+    return updater.Parts(
+        module=hooks.Module(
+            product.name, paths.LAYOUT, paths.FILES, {}, product.image_field
+        ),
+        releases=None,
+        updater={"release": f"{release.TAG}{version}"},
+        check=programs.check,
+        modes={"--check": updater.Mode(run_check, CHECK_HELP)},
+    )
 
 
 class Updater(flow.Run):
@@ -123,19 +132,33 @@ class Updater(flow.Run):
         *flow.Run.REFUSALS,
     )
 
-    def __init__(self, host, supervisor, version, terminal=None, errors=None):
+    def __init__(self, host, supervisor, version):
         """A run of the updater over Stewardship's layout; it makes no held
         call, so it needs no launcher."""
-        super().__init__(paths.LAYOUT, host, supervisor, (), terminal, errors)
+        super().__init__(paths.LAYOUT, host, supervisor, ())
         self.running = version
         self.workdir = workdir.WorkDir(paths.LAYOUT, "updater", Refusal)
         self.cosign_fd = None
         self.did = []
 
+    def output(self):
+        """The update log's JSON events, as the engine's, which writes the
+        same log (HT-R-030): the product and a run ID of this check's own.
+        The terminal gets each plain message."""
+        return output.Events(
+            self.host.now,
+            self.log,
+            {"product": release.PRODUCT.name, "run": self.host.token()},
+            terminal=self.terminal,
+            errors=self.errors,
+            log_name=self.layout.log_name,
+        )
+
     def go(self):
         """``--check``: the module's steps 1 to 5; return the exit status."""
         self.step = "taking the locks"
         self.held = self.locks.for_installer()
+        self.rotate()
         self.step = "making the updater's working directory"
         self.workdir.make(self.store, self.record)
         self.cosign()

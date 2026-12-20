@@ -164,6 +164,11 @@ class Output:
             self._write(text + "\n")
         self.record(text)
 
+    def use_log(self, log):
+        """Write the log's lines to ``log`` from now on: a rotated log's
+        new file (``durable.Durable.rotate_log``), under the same name."""
+        self._log = log
+
     def record(self, text):
         """Write a message to the install log alone, scrubbed: what the
         terminal was shown some other way (a question, which the host

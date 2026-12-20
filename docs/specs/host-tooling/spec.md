@@ -246,12 +246,13 @@ real image in the platform-layer PR, which updates this table.
   layout: it takes the product's intent and deployment locks, since it
   uses the updater's working directory (HT-R-018) and keeps the pinned
   cosign, which it may download, the one change it makes; and it writes
-  the update log. It exits 0 when it would install a release or none
-  newer is published, 1 when it would not or anything else stops it,
-  and 2 for a usage mistake. Until the engine reads the host's state
-  (slice 6), it takes the running release to be the updater's own and
-  applies neither the deferral nor the failed marks (HT-R-015,
-  HT-R-032), and says so.
+  the update log, rotating it when full (HT-R-030). It exits 0 when it
+  would install a release or none newer is published, 1 when it would
+  not or anything else stops it, and 64 for a usage mistake, as every
+  run of the update tool does ([A run](#a-run), Exit status). Until
+  Stewardship's update hooks exist (slice 6), it takes the running
+  release to be the updater's own and applies neither the deferral nor
+  the failed marks (HT-R-015, HT-R-032), and says so.
   - *Why:* an operator, and a release's own tests, can see what the
     timer would install, verified as it would be, without installing it.
   - *Test:* with fakes, the walk's choices and every refusal, a valid
@@ -724,7 +725,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   seconds, then refuses, naming `fuser`. A killed updater's lock holder
   keeps the server-wide lock with the deployment lock (Sync's
   [R-LCK-8](../sync/host-tooling/spec.md#locking)), so no other
-  product's run starts while a held call may still act.
+  product's run starts while a held call may still act: the deployment
+  lock at the holder's first descriptor and the server-wide lock at the
+  next, where a host command's holder has its own lock, and never the
+  intent lock. The updater's holder mode, as Sync's, proves it holds
+  both, exclusively, before it starts anything.
 - **HT-R-019 One protocol.** The installer and the updater change a
   host under one protocol, the one Sync's
   [Updater](../sync/deployment/spec.md#updater) gives as "the
@@ -1077,6 +1082,12 @@ steps:
    ([Resolution](#resolution)), verifying each `release.json`
    ([Verification](#verification) step 3) before any of its fields is
    used; later stages and `--check-schema` use only that verified copy.
+   *(Proposed)* An update run resolves once it holds the locks and has
+   read the records and the running release (stage 3's first reads,
+   made first), within the short limit of a step that changes nothing,
+   so a run put off at the server-wide lock, or refused for an
+   unfinished change, has fetched nothing; a target that cannot be
+   named refuses the run, logged.
 2. **Decide:** nothing to do, refused (a manual prerequisite not yet
    supplied, P-16, or `preflight`), deferred (outside the window,
    held, or a first, cheap `busy` that spares a busy site stage 3's
@@ -1129,9 +1140,22 @@ steps:
 (`EX_TEMPFAIL`) for deferred, which the timer's unit counts as success
 (`SuccessExitStatus=75`), so a deferral never marks it failed while a
 caller of `--now` sees it; 1 for refused or abandoned; 2 for failed (the
-site may be held or down). A usage mistake gives 2 as well today (the
-tools' shared usage status); the update log's end event tells them
-apart.
+site may be held or down). A usage mistake gives 64 (`EX_USAGE`), which
+no outcome gives, so no caller takes a misspelt option for a failed
+run: it is said on standard error with the usage, and nothing is
+written to the update log or the status file. A lock holder (`hold`,
+for the tool's own use) that refuses gives 64 too.
+
+*(Proposed)* **Arguments.** Every product's update tool reads its
+arguments through one shared grammar: with no option, a timer run (put
+off at once if another install or update holds the server); `--now`, a
+hand-run; `--to TAG`, a run to that release (a tag is never an option,
+so `--to --now` is a usage mistake); each of the product's own modes
+(`--check`, and later `--check-host` and `--check-schema`), given
+alone; and `-h` or `--help` alone, the usage on standard output, exit
+0. Anything else is a usage mistake. The options of later slices
+(`--resume`, `--record-running`, the hand-off's own form) join the same
+grammar.
 
 *Decided (2026-12-14):* the fail-forward policy, the pre-upgrade backup
 and the busy check apply to every release, a major one included.
@@ -2051,7 +2075,23 @@ notices.
   what, limit and time taken), the message last; `product` is the
   machine name (`PRODUCT`, [HT-R-018](#host-state-and-locks)). Each
   hook and each check of the core is an event when it runs, so a run
-  killed in a step shows which.
+  killed in a step shows which. *(Proposed)* Each run of the updater
+  that writes its update log (an update run, and each of its modes
+  that writes the log) rotates it at the start, once it holds the
+  product's intent and deployment locks, so two runs never rotate it
+  at once: a log of 4 MiB or more becomes `NAME.1`, each earlier file
+  moves up one number and four are kept, the oldest replaced. Each
+  step is a rename in the log's directory, so no line is lost: what the
+  run wrote before, and what a run refused at the locks writes to the
+  file it opened, lands in `NAME.1`. A run whose log was rotated by
+  another run since it opened it does not rotate it again; it writes
+  on to the new log at `NAME`. A rotation that fails is logged, and
+  the run writes on to its file, saying which: `NAME.1` once the log
+  was renamed but no new one could be opened. A timer run, every 15
+  minutes, with nothing to do logs under 2 KiB, so each file holds
+  about three weeks and the five some three to four months, in about
+  20 MiB plus one run's events (the cap is checked only at a run's
+  start).
 - **HT-R-031 The status file.** The updater keeps
   `/var/lib/parishkit-PRODUCT/update-status.json`, readable by the
   product's account: the running release, the updater's own release
@@ -2598,9 +2638,11 @@ slices this draft proposes:
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
    lock. *(Proposed)* Sync's tools, built from the shared core since
-   slice 2, take that lock from their next build on, as HT-R-018 says
-   of every product's: it is a lock file on `/run` and changes nothing
-   on disk, so it need not wait for slice 11.
+   slice 2, take that lock from their first build once Sync's work
+   resumes (it is paused, and the builds made meanwhile, which carry
+   the shared entry point, do not take it), as HT-R-018 says of every
+   product's: it is a lock file on `/run` and changes nothing on disk,
+   so it need not wait for slice 11.
 4. The runtime interface and its Docker adapter.
 5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
    manual prerequisites reuse at the terminal and through
