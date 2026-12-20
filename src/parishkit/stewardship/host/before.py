@@ -46,10 +46,17 @@ IMAGE_STORES = {"overlay2": (None, 1), "overlayfs": (paths.CONTAINERD, 4)}
 LIMITS = {
     "prune": docker.LIMITS["prune"] + 10 * docker.QUERY,
     "barrier_on": docker.LIMITS["stop"] + 5 * docker.QUERY,
-    "barrier_off": docker.LIMITS["start"] + 5 * docker.QUERY,
+    "barrier_off": docker.LIMITS["start"] + 20 * docker.QUERY,
 }
+# What an image says it is (``docker.CALLS["version"]``).
+VERSION = re.compile(r"pk-stewardship ([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})")
 # The images Stewardship's record pins beside its own.
 PAIRED = release.PRODUCT.paired
+# The services made from the product's own image that run while the site
+# serves, each with its health check; the last three are the writers, whose
+# work an update would interrupt (``busy``).
+WRITERS = ("worker", "mail-dispatch", "scheduler")
+SERVING = ("web", *WRITERS)
 BLOCKING = re.compile(r"predeploy: blocking=([0-9]{1,9})")
 # A backup set's name (``backup.SET_NAME``), and the file that ends one.
 BACKUP_SET = re.compile("[0-9]{8}T[0-9]{6}Z")
@@ -223,6 +230,47 @@ def pull(run, reference):
         )
 
 
+def check_serving(context, release_of):
+    """See that the site serves as ``release_of`` (a ``hooks.Release``),
+    as far as Docker can tell (HT-R-047, "The scheduler after an
+    abandonment"; *Proposed, #3577*): one container runs of each service
+    made from the product's image (``SERVING``), each of the release's own
+    image and healthy, the scheduler without debug logging, and the
+    database takes the scheduler's logins. ``HookFailed`` says what is not
+    so."""
+    run = context.run
+    found = {name: container(context, name) for name in SERVING}
+    for service, one in found.items():
+        what = f"reading {service}'s image"
+        runs_now = docker.answer(run, "image of", what, container=one).strip()
+        if runs_now != release_of.image:
+            raise HookFailed(f"{service} runs {shown(runs_now)}, not {release_of.tag}")
+        what = f"reading {service}'s health"
+        health = docker.answer(run, "health of", what, container=one).strip()
+        if health != "healthy":
+            raise HookFailed(f"{service} is not healthy: {shown(health)}")
+    scheduler = found["scheduler"]
+    what = "reading the scheduler's debug setting"
+    said = docker.answer(run, "debug", what, container=scheduler).strip()
+    if said not in ("", f"{docker.DEBUG}=0"):
+        raise HookFailed(f"the scheduler has {shown(said)}")
+    (root,) = site(context, "root")
+    what = "checking the scheduler's database logins"
+    docker.answer(run, "sources", what, container=scheduler, root=root)
+
+
+def version_of(run, image):
+    """The version ``image`` says it is, run with nothing of the host in
+    the one-off container (``docker.CALLS["version"]``)."""
+    what = "asking the running image which release it is"
+    with one_off(run):
+        said = docker.answer(run, "version", what, image=image).strip()
+    found = VERSION.fullmatch(said)
+    if found is None:
+        raise HookFailed(f"{what} gave no version: {shown(said)}")
+    return found[1]
+
+
 class Before:
     """The hooks, for one run: ``taken`` is whether the running release's
     host files are in the working directory yet. An updater that hands
@@ -241,7 +289,7 @@ class Before:
             for hook in (
                 *(self.running_release, self.preflight, self.prune),
                 *(self.disk_needs, self.images),
-                *(self.busy, self.barrier_on, self.barrier_off),
+                *(self.busy, self.barrier_on, self.barrier_off, self.serving),
             )
         }
 
@@ -277,7 +325,8 @@ class Before:
         stopped: a Compose file that cannot be used, a runtime fallback,
         and no off-site copies (P-8). Then refuse a running release without
         its host files, and a database that is not as the running release's
-        own upgrade check expects: only the answer ``t`` will do."""
+        own upgrade check expects: only the answer ``t`` will do. A resume
+        whose failed change began to migrate skips that check."""
         what, files = "reading the Compose file", compose(context)
         listed = docker.answer(context.run, "services", what, **files)
         if "scheduler" not in listed.split():
@@ -294,21 +343,34 @@ class Before:
                 "without one (the backup runbook, Off-site copies to Google Drive)"
             ]
         self.own_files(context)
+        failed = context.record
+        if failed is not None and failed["migrations"] != "none":
+            # A resume past a migration (HT-R-046): the database is no
+            # longer as the running release expects, by design.
+            said = "The running release's upgrade check: not made, since the "
+            context.note(f"{said}failed change's migrations began.")
+            return []
+        return self.upgrade_check(context, context.running, "the running release")
+
+    def upgrade_check(self, context, release_of, whose):
+        """Whether the database is as ``release_of``'s own upgrade check
+        expects (its ``upgrade-check``, rendered with its image, then run
+        read-only): only the answer ``t`` will do. A list of reasons, empty
+        when it is."""
         root, yaml, uuid = site(context, "root", "yaml", "install_id")
-        image, what = context.running.image, "rendering the running release's check"
+        what = f"rendering {whose}'s check"
         with one_off(context.run):
             docker.answer(
                 *(context.run, "render", what),
-                **{"root": root, "yaml": yaml, "uuid": uuid, "image": image},
+                **{"root": root, "yaml": yaml, "uuid": uuid},
+                image=release_of.image,
             )
-        what = "the running release's upgrade check"
+        what = f"{whose}'s upgrade check"
         found = self.query(context, docker.UPGRADE_CHECK, what)
         if found == ["t"]:
             return []
         said = shown(found[0]) if found else "nothing"
-        return [
-            f"the database is not as the running release expects: {what} says {said}"
-        ]
+        return [f"the database is not as {whose} expects: {what} says {said}"]
 
     def offsite(self, context):
         """Whether off-site copies are set up (P-8), as the database says.
@@ -390,7 +452,13 @@ class Before:
         """What an update would interrupt, as the running release's
         ``predeploy.sql`` counts it; no whole count is no answer. Its
         failure defers, so ``preflight`` must come first: it refuses a
-        release too old to have the file."""
+        release too old to have the file. With none of the ``WRITERS``
+        running nothing is being sent or run, so it is not asked: a resume
+        asks this of a site its failed change may have left with them
+        stopped and the database partly migrated (*Proposed, #3577*)."""
+        if not any(runs(context, service) for service in WRITERS):
+            context.note("No worker, mail-dispatch or scheduler runs: nothing is busy.")
+            return []
         self.own_files(context)
         what = "asking what is being sent or run"
         lines = self.query(context, f"{docker.RUNNING}-{docker.BUSY}", what)
@@ -417,9 +485,27 @@ class Before:
     def barrier_off(self, context):
         """Start the scheduler again, unless this run's ``barrier_on`` did
         not stop it (the scripted upgrade, too, starts only what it
-        stopped), and wait until it is healthy. Its container is kept as it
-        was, and made anew only if it is gone."""
+        stopped), wait until it is healthy, and see that the site serves as
+        the running release (``check_serving``). Its container is kept as
+        it was, and made anew only if it is gone. The next run's, after a
+        run cut short (``context.running`` from its record, #3577), starts
+        it whatever that run did, since its record does not say."""
         if self.stopped is False:
             return
         files = compose(context)
         docker.answer(context.run, "start", "starting the scheduler", **files)
+        check_serving(context, context.running)
+
+    def serving(self, context, release_of):
+        """Whether the site serves as ``release_of``, before
+        ``--record-running`` records it: a stand-in, until HT-R-027's HTTPS
+        check, for that check (*Proposed, #3577*). After a failed change
+        whose migrations began (``context.record``), the database must also
+        be as ``release_of``'s own upgrade check expects, as ``preflight``
+        asks it of the running release. Its reasons, or ``HookFailed``
+        saying why."""
+        check_serving(context, release_of)
+        failed = context.record
+        if failed is None or failed["migrations"] == "none":
+            return []
+        return self.upgrade_check(context, release_of, release_of.tag)

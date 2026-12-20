@@ -2497,28 +2497,38 @@ site for a person. It ends in one of these ways:
   last lines say why. Run it again once the cause is gone.
 - **Done:** the new release runs.
 - **Failed:** the site is held for a person, and every later update is
-  refused. The last lines name the transcript to read and what to run next:
-  the scripted upgrade to the same image with `STEWARDSHIP_BESIDE_UPDATER=1`,
-  or the [scripted rollback](#scripted-rollback). Wait until `sudo docker ps`
-  shows no one-off container (`run` in its name) of the project, since one
-  may still be working. Then run the command the last lines name, and follow
-  steps 1 to 6, with that command at step 2.
+  refused. The last lines name the transcript to read and what to run next.
+  Read it, then either:
+  - **Go on with the change,** once its cause is gone:
+    `sudo parishkit-stewardship-update --resume` runs the upgrade again to
+    the same release, and `--resume --to stewardship-vX.Y.Z` to a newer
+    release that carries a fix. It ends in the same ways as `--now`, and
+    waits for a send in progress as `--now` does; a failure leaves the site
+    held again. It refuses, changing nothing, if another release runs than
+    the one the change went from or to.
+  - **Go back:** wait until `sudo docker ps` shows no one-off container of
+    the project (one named `PROJECT-upgrade-…`, or with `run` in its name),
+    since one may still be working. Then follow steps 1 to 6, with the
+    [scripted rollback](#scripted-rollback) at step 2.
 - **Stopped part-way** (Ctrl-C, a dropped session, or the updater stopped):
   the upgrade is stopped too, and given up to an hour to clean up first. Let
   the command end. If the session dropped, wait until
   `sudo fuser -v /run/parishkit-server.lock` names no process. Then read the
   update log's last lines: `sudo tail -n 40 /var/log/parishkit/stewardship-update.log`.
-  - **"Nothing was changed":** the old release runs, but its scheduler is
-    stopped, so scheduled sends and tasks wait. Start it with the command
-    those lines give. Later updates are then refused with "is not marked
-    failed" (below).
+  - **"Nothing was changed"** or **"Nothing past the point of no return
+    changed":** the old release runs, but what the run stopped (the
+    scheduler at least) is stopped still, so the site may be down until it
+    is started. The next `sudo parishkit-stewardship-update --now` starts it
+    again before anything else, then goes on with the update;
+    `sudo parishkit-stewardship-update --record-running` starts it now,
+    without updating. After a `--resume`, the same words say instead that
+    the failed change's record holds the site, and give the command that
+    starts what is stopped: run that, then `--resume` again.
   - **"What to do next":** as **Failed**. The change's record is marked
-    failed, so the scripts take it.
+    failed, so `--resume` and the scripts take it.
   - **Neither:** the run stopped before the upgrade began, and the
-    scheduler may be stopped. `sudo docker compose ls` names the project and
-    its Compose file; start the scheduler with
-    `sudo docker compose -f FILE -p PROJECT up --detach --wait --no-recreate --no-deps --pull never scheduler`.
-    If a later update is refused with "is not marked failed", see below.
+    scheduler may be stopped. The next run, or `--record-running`, starts
+    it again, as above.
 
 1. **Keep the updater from starting by itself.** *(Later release: the one
    that brings its timer gives the command here.)* Otherwise it could update
@@ -2534,13 +2544,17 @@ site for a person. It ends in one of these ways:
    ([A one-off container that does not end](#a-one-off-container-that-does-not-end)).
 3. **After a restore,** settle and release the Restore review (backup
    runbook, step 8).
-4. **After a rollback,** wait for a release with the fix: once step 5 is
-   done, the updater would install the release you left again.
+4. **After a rollback,** step 5 leaves the release you left marked failed
+   (as rolled back from, unless the failed update marked it already), so
+   the updater installs it again only when it is named with `--to`.
 5. **Record the release that runs:**
-   `sudo parishkit-stewardship-update --record-running`. *(Later release: if
-   `sudo parishkit-stewardship-update --help` does not list the option, stop
-   here and leave the updater as it is.)* After a rollback, go straight on to
-   the release with the fix:
+   `sudo parishkit-stewardship-update --record-running`. Before it records
+   anything it checks that the site serves as that release: one healthy
+   container each of `web`, `worker`, `mail-dispatch` and the scheduler, of
+   that release's image, and, after an update whose migrations began, the
+   database as that release expects. If it does not, nothing changes and
+   its last lines say why. Then it removes a failed change's record. After
+   a rollback, go on to the release with the fix once there is one:
    `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
 6. **Let the updater start by itself again.** *(Later release, as step 1.)*
 
@@ -2551,12 +2565,12 @@ When a tool refuses because of the updater, it has changed nothing:
   the lock the message names (a killed tool's call shows as `timeout`,
   sometimes with the tool itself beside it), let it finish, and repeat.
   Never delete a lock file.
-- **"is not marked failed":** an update was cut short. If the scheduler is
-  stopped, start it first, as **Stopped part-way** above says. Run
-  `sudo parishkit-stewardship-update --now`. It undoes the change or marks it
-  failed, and may then go on and install the update. Then repeat. *(Later
-  release: this release's only refuses then, with these same words, so it
-  cannot settle the change; go on with the next point.)*
+- **"is not marked failed":** an update was cut short. Run
+  `sudo parishkit-stewardship-update --now`, or `--record-running` to settle
+  it without updating. Either starts again what the cut-short run stopped
+  and undoes the change, or marks it failed and refuses, and `--now` may then
+  go on and install the update. Then repeat. If it was marked failed, see the
+  next point.
 - **"is marked failed"** (from the updater): an update failed or was
   stopped part-way, and the site is held. Read the update log's last lines,
   as **Stopped part-way** above says, and do as **Failed** says.
@@ -2575,10 +2589,13 @@ When a tool refuses because of the updater, it has changed nothing:
   6. Step 5 then needs the runtime root (`/opt/parishkit`, unless yours
      differs) and the deployment YAML's path as well:
      `sudo parishkit-stewardship-update --record-running --root ROOT --yaml YAML`.
+     *(Later release: this release's `--record-running` refuses a server
+     without `state.json`, so skip step 5 and leave the updater as it is.)*
 - **The [scripted upgrade](#scripted-upgrade) refuses,** since the updater
   upgrades the server: `sudo parishkit-stewardship-update --now`. Only if the
-  updater cannot, set `STEWARDSHIP_BESIDE_UPDATER=1` for that one command,
-  and follow steps 1, 2, 5 and 6 for the upgrade too.
+  updater cannot (it says a release "needs a newer updater"), set
+  `STEWARDSHIP_BESIDE_UPDATER=1` for that one command, and follow steps 1, 2,
+  5 and 6 for the upgrade too.
 
 The image clean-up (`tools/stewardship-prune-images.sh`) and the
 [development deploy](#pre-launch-fast-deploys) take the same locks and refuse

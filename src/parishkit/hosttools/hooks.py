@@ -29,7 +29,23 @@ Each hook is called with a ``Context`` and the inputs its row names:
   which ``rollback(failure, report)`` is given with the ``Failure``;
 - ``rollback`` returns when it rolled back and raises ``HookFailed`` when
   it leaves the site for a person;
-- ``notify(notice)`` is given a ``Notice``; its failure is logged only.
+- ``notify(notice)`` is given a ``Notice``; its failure is logged only;
+- ``undo()`` (*Proposed, #3577*), given the next run's context with an
+  unfinished ``changing`` record at ``change`` that is not marked failed
+  (the record's running and target releases as the context's), starts
+  again what that change, cut short, had stopped, and returns when
+  nothing past the point of no return had changed; it raises
+  ``HookFailed`` when the change had begun or cannot be judged, having
+  reported how far it got (HT-R-046);
+- ``serving(release)`` (*Proposed, #3577*) returns a list of reasons the
+  site does not serve as ``release``, empty when it does:
+  ``--record-running`` asks it before it records anything, with the
+  failed ``changing`` record it would remove, if any, as the context's.
+
+``running_release`` is asked in a resume too, whose failure there means
+only that nothing answers as running (the failed change left the site
+down); ``busy`` is asked in a resume whatever the failed change stopped,
+so it answers at once when nothing that could be busy runs.
 
 Any hook may raise ``HookFailed`` with its plain reason, which gives its
 row's outcome; a coarse hook that covers a stage before the point of no
@@ -88,6 +104,11 @@ HOOKS = {
         Hook("resume", True, FAILED, True),
         Hook("rollback", True, FAILED, True),
         Hook("notify", False, LOGGED, False),
+        # The next run's (#3577): a run cut short at ``change`` undone (else
+        # its record is marked failed), and the check before
+        # ``--record-running`` records the release that runs.
+        Hook("undo", True, REFUSED, True),
+        Hook("serving", False, REFUSED, True),
     )
 }
 # The stages each coarse hook may cover (HT-R-035, P-11): Stewardship's

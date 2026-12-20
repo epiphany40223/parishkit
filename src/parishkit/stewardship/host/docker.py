@@ -51,13 +51,19 @@ FALLBACK_SERVICES = ("mail-dispatch", "worker", "scheduler")
 # may stop first, then waits for health.
 QUERY = 60.0
 HEALTHY = 900
+# How long a run waits for the project's one-off containers to end before
+# it judges a host half cut short (HT-R-047, "When to read it";
+# *Proposed, #3577*): an hour, the longest a migration is expected to
+# take; longer, and the run gives up waiting, as a failure.
+ONE_OFF_WAIT = 3600.0
 LIMITS = {
     "render": 120.0,
     "query": 120.0,
     "stop": 2100.0,
-    **dict.fromkeys(("start", "start new"), 2100.0 + HEALTHY),
+    **dict.fromkeys(("start", "start new", "start all"), 2100.0 + HEALTHY),
     "prune": 1200.0,
     "pull": 3600.0,
+    "wait": ONE_OFF_WAIT,
 }
 # Between a call's TERM and its KILL.
 GRACE = 10.0
@@ -73,6 +79,23 @@ HOST_HALF_GRACE = 3600.0
 
 READ = 'exec "${@:2}" <"$1"'
 WRITE = 'exec "${@:2}" >"$1"'
+# The project's running one-off containers (HT-R-047, "When to read it"),
+# in two lists, since Docker joins filters of two kinds with "and":
+# Compose's (``docker compose run``) by their labels, and every one the
+# host half names itself, its plain ``docker run`` ones too (the retarget,
+# the static files), which have no Compose label. It names them
+# "<project>-<mode>-<time>-<pid>-<step>" (its ``oneoff_prefix``). Docker
+# keeps a name with a leading slash, and matches the filter's expression
+# with it or without, so ``^.?`` takes either.
+ONE_OFFS = (
+    '"$1" ps --quiet --no-trunc --filter "label=com.docker.compose.project=$2" '
+    "--filter label=com.docker.compose.oneoff=True && "
+    '"$1" ps --quiet --no-trunc '
+    '--filter "name=^.?$2-(upgrade|rollback)-[0-9]{8}T[0-9]{6}Z-"'
+)
+# Ask Docker every ten seconds until the project has no one-off container
+# left; a question Docker does not answer ends it.
+WAIT = f'while found=$({ONE_OFFS}) || exit 1; [ -n "$found" ]; do sleep 10; done'
 # The session a query runs in: it can change nothing, and the server ends
 # it even if its client was killed.
 READ_ONLY = "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=100s"
@@ -131,7 +154,16 @@ CALLS = {
     # has.
     "find": (_DOCKER, "ps", "--quiet", "--no-trunc", *_OF_SERVICE),
     "find all": (_DOCKER, "ps", "--all", "--quiet", "--no-trunc", *_OF_SERVICE),
+    # The project's running one-off containers (``ONE_OFFS``), and the wait
+    # until none is left.
+    "one-offs": (str(paths.BASH), "-c", ONE_OFFS, "bash", _DOCKER, "<project>"),
+    "wait": (str(paths.BASH), "-c", WAIT, "bash", _DOCKER, "<project>"),
     "image of": (_DOCKER, "inspect", "--format", "{{.Config.Image}}", "<container>"),
+    "health of": (
+        *(_DOCKER, "inspect", "--format"),
+        "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+        "<container>",
+    ),
     # Of a container's environment, only ``FALLBACKS``.
     "fallbacks": (
         *(_DOCKER, "inspect", "--format", _of_environment(*FALLBACKS)),
@@ -161,6 +193,14 @@ CALLS = {
         *(*_COMPOSE, "up", "--detach", "--wait", "--wait-timeout", str(HEALTHY)),
         *("--no-deps", "--pull", "never", "scheduler"),
     ),
+    # Every service of the Compose file the old release ran under, each in
+    # the container it had, as ``start`` starts the scheduler: what a host
+    # half cut short before its point of no return had stopped (HT-R-047,
+    # "Undoing a run cut short").
+    "start all": (
+        *(*_COMPOSE, "up", "--detach", "--wait", "--wait-timeout", str(HEALTHY)),
+        *("--no-recreate", "--pull", "never"),
+    ),
     # Whether the database takes the scheduler's logins where it now runs
     # (its settings have one path, on the host and in the container).
     "sources": (
@@ -187,6 +227,15 @@ CALLS = {
         *("--mount", f"type=bind,source=<yaml>,target={paths.IMAGE_YAML},readonly"),
         *("<image>", "upgrade-check", "--config", str(paths.IMAGE_YAML)),
         *("--confirm-deployment", "<uuid>"),
+    ),
+    # What an image says it is ("pk-stewardship X.Y.Z", as the release
+    # workflow's smoke test asks it), run as ``render`` runs one, with
+    # nothing of the host.
+    "version": (
+        *(_DOCKER, "run", "--init", "--pull", "never", "--network", "none"),
+        *("--user", "10001:10001", "--read-only", "--cap-drop", "ALL"),
+        *("--security-opt", "no-new-privileges:true", "--tmpfs", paths.IMAGE_TMP),
+        *("--name", ONE_OFF, "<image>", "--version"),
     ),
     "query": (
         *(str(paths.BASH), "-c", READ, "bash", str(_WORK / "<sql>")),

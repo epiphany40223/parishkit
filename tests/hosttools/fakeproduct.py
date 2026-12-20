@@ -30,6 +30,11 @@ RUNNING = hooks.Release(
 TARGET = hooks.Release(
     "example-v1.1.0", "1.1.0", IMAGE + "b" * 64, {"proxy_image": PROXY + "2" * 64}
 )
+# A release newer than the target, which only a tag names (a fix that
+# ``--resume --to`` goes on to, #3577).
+NEWER = hooks.Release(
+    "example-v1.2.0", "1.2.0", IMAGE + "e" * 64, {"proxy_image": PROXY + "3" * 64}
+)
 UPDATER = {"release": "example-v1.1.0", "sha256": "c" * 64}
 # Where the fake keeps the image its containers run, on the disk, as
 # ``change`` and ``rollback`` leave it: what ``running_release`` answers.
@@ -49,7 +54,7 @@ class FakeProduct:
     doing what the test scripts by its name: ``during`` (run first, given
     the context), ``takes`` (seconds on ``fake``'s clock), ``raises`` (an
     exception) and ``returns`` (the value; None if not set). The image
-    that runs is ``host``'s ``RUNS``: ``change`` puts the target's there,
+    that runs is ``host``'s ``RUNS``: ``change`` puts its target's there,
     ``rollback`` the running one's, and ``running_release`` answers it
     (the running one's while there is none)."""
 
@@ -65,6 +70,7 @@ class FakeProduct:
             "disk_needs": {},
             "busy": [],
             "health": [],
+            "serving": [],
             "schema_read": "fingerprint",
             "backup": "the copy",
             "change": "the report",
@@ -82,7 +88,7 @@ class FakeProduct:
             if name in self.raises:
                 raise self.raises[name]
             if name in ("change", "rollback"):
-                image = TARGET.image if name == "change" else RUNNING.image
+                image = inputs[0].image if name == "change" else RUNNING.image
                 self.host.plant(RUNS, image.encode())
             if name == "running_release" and self.host.read(RUNS) is not None:
                 return self.host.read(RUNS).decode()
@@ -152,7 +158,13 @@ class FakeReleases:
     def identify(self, digest):
         """The release whose image the digest is."""
         self._act("identify", digest)
-        return {DIGEST: RUNNING, TARGET.image: TARGET}[digest]
+        return {each.image: each for each in (RUNNING, TARGET, NEWER)}[digest]
+
+    def named(self, digest):
+        """The release whose image the digest is, named by the image
+        itself (``--record-running``)."""
+        self._act("named", digest)
+        return {each.image: each for each in (RUNNING, TARGET, NEWER)}[digest]
 
     def fetch(self, target, digests):
         """Verify and pull the target's images."""
@@ -167,7 +179,7 @@ class FakeReleases:
         one), given the running release; ``ValueError`` for any other
         (the engine's, under the locks)."""
         self._act("resolve", tag, running.tag)
-        found = {None: TARGET, TARGET.tag: TARGET, RUNNING.tag: RUNNING}
+        found = {None: TARGET, **{each.tag: each for each in (RUNNING, TARGET, NEWER)}}
         if tag not in found:
             raise ValueError(f"no release {tag}")
         return found[tag]
@@ -197,10 +209,13 @@ class Machine:
         self.releases = FakeReleases()
         self.runs = 0
 
-    def update(self, target=TARGET, handoff=None, run_id=None, now=False, **module):
+    def update(
+        self, target=TARGET, handoff=None, run_id=None, now=False, kind=None, **module
+    ):
         """Run the engine once, to ``target`` (a ``hooks.Release``, or an
-        ``engine.Wanted`` tag it resolves); return the run and its exit
-        status."""
+        ``engine.Wanted`` tag it resolves), as a run of ``kind`` (None, or
+        ``engine.RESUME`` or ``engine.RECORD``); return the run and its
+        exit status."""
         self.runs += 1
         supervisor = Supervisor(self.fake, None, held=())
         run = engine.Update(
@@ -212,6 +227,7 @@ class Machine:
             run_id or f"run-{self.runs}",
             UPDATER,
             now=now,
+            kind=kind,
             terminal=io.StringIO(),
             errors=io.StringIO(),
         )
