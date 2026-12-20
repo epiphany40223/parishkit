@@ -165,7 +165,29 @@ RULES = (
         ("tools/*", "scripts/*", "tests/test_*.py"),
         frozenset({"operational"}),
     ),
+    # Host tooling (#3216, #3526): the shared host modules, Stewardship's
+    # host package and their tests, standard-library code a host runs as a
+    # zipapp, which no database or browser test loads (test_quality_paths
+    # holds both closures free of them). validate's non-database suite runs
+    # their tests; compose-core still sees the source through
+    # compose_inputs (the image ships src/). Revisit the operational
+    # scenarios once an image or installer carries the updater.
+    (
+        (
+            "src/parishkit/hosttools/*",
+            "src/parishkit/stewardship/host/*",
+            "tests/hosttools/*",
+            "tests/stewardship/host/*",
+            # A release recorded for the shared tier P (#3526).
+            "tests/fixtures/hosttools/*",
+        ),
+        frozenset(),
+    ),
 )
+
+# The host tooling's paths (the rule above), which no database or browser
+# test may load.
+HOST_TOOLING = RULES[-1][0]
 
 # Top-level test modules. Other test code may import one by its bare name
 # (pytest puts tests/ on the path), so one a database or browser test can

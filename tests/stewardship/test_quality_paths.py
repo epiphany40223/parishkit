@@ -1058,6 +1058,14 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
             STATIC,
         ),
         (["tests/stewardship/browser/a.py", "deploy/stewardship/compose.yaml"], ALL),
+        # Host tooling (#3526): no database or browser test loads it, so
+        # its tests need only validate, and its source compose-core, which
+        # builds the image from src/.
+        (["tests/hosttools/test_durable.py", "tests/hosttools/guard.py"], NONE),
+        (["tests/stewardship/host/test_update.py"], NONE),
+        (["tests/fixtures/hosttools/stewardship-v1.52.0/release.json"], NONE),
+        (["src/parishkit/hosttools/cosign.py"], COMPOSE),
+        (["src/parishkit/stewardship/host/update.py"], COMPOSE),
         # An empty diff is suspicious, never a free pass.
         ([], ALL),
         ([""], ALL),
@@ -1066,6 +1074,21 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
 def test_classify(changed, expected):
     """Skip a group only when no changed path needs it."""
     assert paths.classify(changed, REACHABLE, inputs(), database=DATABASE) == expected
+
+
+def test_no_database_or_browser_test_loads_host_tooling():
+    """The host tooling rule (#3526) runs neither the PostgreSQL group nor
+    the browser engines for the shared host modules, Stewardship's host
+    package or their tests: right only while neither group's tests can load
+    any of them. A test that comes to import host code fails here, and the
+    rule must then give that group back."""
+    for closure in (database(), reachable()):
+        loaded = sorted(
+            path for path in closure if paths._matches(path, paths.HOST_TOOLING)
+        )
+        assert loaded == []
+    # Mutation check: a closure holding one is caught.
+    assert paths._matches("tests/hosttools/fakehost.py", paths.HOST_TOOLING)
 
 
 def test_unknown_closures_run_their_group_for_top_level_tests():

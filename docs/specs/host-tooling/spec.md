@@ -237,6 +237,26 @@ real image in the platform-layer PR, which updates this table.
   - *Test:* on fake hosts that pass and fail each check,
     `--check-host` reports the same verdicts as an install would and
     records no host operation.
+- *(Proposed, #3526)* **What an update would install.**
+  `parishkit-PRODUCT-update --check` finds the release an update would
+  install ([Resolution](#resolution)), verifies its record and its image
+  ([Verification](#verification), steps 3 and 4), and says what it would
+  install, or why nothing. It never replaces the updater and takes no
+  server-wide lock. Unlike `--check-host`, it needs the product's
+  layout: it takes the product's intent and deployment locks, since it
+  uses the updater's working directory (HT-R-018) and keeps the pinned
+  cosign, which it may download, the one change it makes; and it writes
+  the update log. It exits 0 when it would install a release or none
+  newer is published, 1 when it would not or anything else stops it,
+  and 2 for a usage mistake. Until the engine reads the host's state
+  (slice 6), it takes the running release to be the updater's own and
+  applies neither the deferral nor the failed marks (HT-R-015,
+  HT-R-032), and says so.
+  - *Why:* an operator, and a release's own tests, can see what the
+    timer would install, verified as it would be, without installing it.
+  - *Test:* with fakes, the walk's choices and every refusal, a valid
+    signature of another tag, another workflow and another repository
+    among them; in CI, real cosign against a recorded release, offline.
 
 ### Distribution layer
 
@@ -643,6 +663,13 @@ that do it, in the order a host meets them:
    provenance bundle with the pinned cosign against the exact release
    identity, before any field of it is used; the images it names are
    still verified on their own (step 4).
+   *(Proposed, #3526: in place of the first clause, `release.json` is
+   checked by its provenance bundle alone, with the pinned cosign
+   against the exact release identity. The bundle binds the file's own
+   sha256 to that identity, and `SHA256SUMS` would add nothing unless
+   its own bundle were verified too, so the host does not read it;
+   `SHA256SUMS` stays a release asset for people and other tools. See
+   [Rejected approaches](#rejected-approaches).)*
 4. **The images** are verified with cosign, then pulled and run by
    digest only (HT-R-017, below).
 5. **The updater and Stewardship's host half** come out of that
@@ -650,7 +677,8 @@ that do it, in the order a host meets them:
    is also checked against `release.json`'s sha256 and tried before it
    replaces the running one ([HT-R-049](#updating-itself-first)).
 6. **The schema fingerprint** is checked as `release.json` is (step 3)
-   ([HT-R-045](#the-schema-fingerprint)).
+   ([HT-R-045](#the-schema-fingerprint)). *(Proposed, #3526, with step
+   3: by its provenance bundle alone, not against `SHA256SUMS`.)*
 
 A failed check stops the run with nothing installed or run. The same
 chain applies to the timer's runs and to a hand-run `update --now`.
@@ -680,6 +708,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   | Server-wide update lock (every product) | `/run/parishkit-server.lock` |
   | Logs | `/var/log/parishkit/PRODUCT-install.log`, `/var/log/parishkit/PRODUCT-update.log` |
   | *(Proposed)* Library: the pinned cosign | `/usr/local/lib/parishkit-PRODUCT/` |
+  | *(Proposed)* The tools' working directories: downloads, cosign's `HOME` | `/run/parishkit-PRODUCT-install/` (installer), `/run/parishkit-PRODUCT-update/` (updater), each made fresh by each run and removed at its end |
 
   Sync's tools today have this form for their state, configuration,
   locks and library, but not for their log (Sync's
@@ -1548,7 +1577,8 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
     way out. Updating only when a contract number changes is in
     [Rejected approaches](#rejected-approaches), as proposed.
   - **No self-update.** A run that only checks or reports (checking on
-    and installing off, `--check-host`, `--check-schema`), a run
+    and installing off, `--check-host`, `--check-schema`, *(Proposed)*
+    `--check`), a run
     deferred by timing (the window, the cadence, the deferral, the
     hold) or by stage 2's first, cheap `busy`, and a run with nothing to
     install never replace the updater. A run the new updater then
@@ -2643,6 +2673,11 @@ on #3216 (with #3230 for 2026-12-15):
 
 - **Two installers or two updaters,** one per product: rejected by the
   Administrator (2026-12-14, #3216).
+- **Checking `release.json` against `SHA256SUMS` on the host**
+  *(proposed rejection, #3526)*: its provenance bundle already binds the
+  file's sha256 to the release's exact identity, and a `SHA256SUMS`
+  check adds nothing unless `SHA256SUMS`'s own bundle is verified too,
+  a second cosign call per release for the same assurance.
 - **A shared core of helpers under each product's own run,** each
   product ordering and re-implementing the stages: replaced by one
   engine with product hooks (the Administrator's direction,

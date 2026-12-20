@@ -6,7 +6,6 @@ hold the same words through Sync's files.
 """
 
 import sys
-from pathlib import Path
 
 import pytest
 
@@ -121,13 +120,6 @@ def test_the_depth_check_does_not_recurse():
             jsondata.check_depth(wrapped(jsondata.DEPTH + 1, WRAPS["list"]))
     finally:
         sys.setrecursionlimit(saved)
-
-
-def test_the_host_tooling_spec_names_the_readers_depth():
-    # The spec's module table copies the number; this keeps it from drifting.
-    spec = Path(__file__).resolve().parents[2]
-    spec = spec / "docs/specs/sync/host-tooling/spec.md"
-    assert f"nested at most {jsondata.DEPTH} deep" in spec.read_text()
 
 
 def test_the_checker_sees_only_what_parsed_and_its_answer_refuses():

@@ -413,30 +413,75 @@ def opened_unkept(pinned, store, found, pin):
             raise Refused(pinned.is_directory) from None
         return NOT_A_FILE[error.errno]
     try:
-        try:
-            opened = store.fstat(fd)
-        except OSError as error:
-            raise Refused(
-                f"{pinned.path} {STAGES['opened']} ({reason(error)}){pinned.unchecked}"
-            ) from None
-        faults = (
-            (
-                (opened.st_dev, opened.st_ino) != (found.st_dev, found.st_ino),
-                "it changed as it was opened",
-            ),
-            (opened.st_uid != 0, "it is not root's"),
-            (opened.st_nlink != 1, "it has another name too"),
-            (opened.st_mode & 0o7000, "it has a setuid, setgid or sticky bit"),
-            (opened.st_mode & 0o022, "its group or others may write it"),
-            (not opened.st_mode & 0o100, "it is not executable"),
-            (opened.st_size > LIMIT, f"it is larger than {LIMIT} bytes"),
-        )
-        why = next((why for fault, why in faults if fault), None)
-        if why is None and sha256(pinned, store, fd) != pin:
-            why = f"its sha256 is not {pinned.name}'s"
-        return why
+        return fault(pinned, store, fd, found, pin)
     finally:
         store.close(fd)
+
+
+def fault(pinned, store, fd, found, pin):
+    """Why the cosign open at ``fd``, which ``lstat`` described as
+    ``found``, is not the one to keep and run, or None: the same file
+    (device and inode), root's, with one name, no setuid, setgid or
+    sticky bit, writable by neither its group nor others, executable by
+    its owner, within ``LIMIT``, and its sha256 the pin. An fstat of the
+    descriptor that fails refuses (``Refused``); a hash that cannot be
+    read, or read in time, raises as ``sha256`` does."""
+    try:
+        opened = store.fstat(fd)
+    except OSError as error:
+        raise Refused(
+            f"{pinned.path} {STAGES['opened']} ({reason(error)}){pinned.unchecked}"
+        ) from None
+    faults = (
+        (
+            (opened.st_dev, opened.st_ino) != (found.st_dev, found.st_ino),
+            "it changed as it was opened",
+        ),
+        (opened.st_uid != 0, "it is not root's"),
+        (opened.st_nlink != 1, "it has another name too"),
+        (opened.st_mode & 0o7000, "it has a setuid, setgid or sticky bit"),
+        (opened.st_mode & 0o022, "its group or others may write it"),
+        (not opened.st_mode & 0o100, "it is not executable"),
+        (opened.st_size > LIMIT, f"it is larger than {LIMIT} bytes"),
+    )
+    why = next((why for fault, why in faults if fault), None)
+    if why is None and sha256(pinned, store, fd) != pin:
+        why = f"its sha256 is not {pinned.name}'s"
+    return why
+
+
+def kept(pinned, store, pin):
+    """The kept cosign, open, to run each check through
+    (``Call.program_fd``): ``pinned.path`` looked at and opened with no
+    link followed, and held, through that descriptor, to all ``unkept``
+    keeps (``fault``), so what runs is the file this check read, whatever
+    its name holds by then. ``pin`` is this machine's, as ``install``'s.
+    The caller closes the descriptor. Anything else, a file gone or
+    changed since ``install`` kept or wrote it included, is ``Refused``,
+    naming what a person runs again, and nothing is left open."""
+    path = pinned.path
+    again = f"Run {pinned.rerun} again, which downloads it anew."
+    try:
+        found = store.lstat(path)
+        if not stat.S_ISREG(found.st_mode):
+            raise Refused(f"{path} is not a regular file now. {again}")
+        fd = store.open_read(path)
+    except OSError as error:
+        raise Refused(
+            f"{path} could not be opened ({reason(error)}). {again}"
+        ) from None
+    try:
+        why = fault(pinned, store, fd, found, pin)
+    except (OSError, durable.TooLarge, durable.TimedOut) as error:
+        store.close(fd)
+        raise Refused(f"{unread(error, path)}{pinned.unchecked}") from None
+    except BaseException:
+        store.close(fd)
+        raise
+    if why is not None:
+        store.close(fd)
+        raise Refused(f"{path} cannot be run: {why}. {again}")
+    return fd
 
 
 def sha256(pinned, store, fd):

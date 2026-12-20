@@ -31,6 +31,7 @@ from .imports import (
 # host package and its host tests, by their paths under the repository.
 HOST_PACKAGES = {
     "sync": ("src/parishkit/sync/host", "tests/sync/host"),
+    "stewardship": ("src/parishkit/stewardship/host", "tests/stewardship/host"),
 }
 # A product's host package, for the examples: no real product's, built
 # rather than written out (see imports.TOP).

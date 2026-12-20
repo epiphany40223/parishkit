@@ -435,31 +435,49 @@ def test_syncs_own_documentation_skips_stewardship():
     }
 
 
-def test_the_shared_host_tests_run_sync_and_skip_stewardship():
+def test_the_shared_host_tests_run_both_products_tests():
     """The shared host modules' tests (tests/hosttools, #3521) are shared
-    code's by the import boundary, but only Sync's run collects them, so
-    they run Sync's tests and nothing of Stewardship's; product_of and
-    affects, which release evidence reads, are unchanged. The shared host
-    package itself still runs both products' jobs, and Sync's image,
-    whose host command it builds."""
+    code's, and both products' runs collect them (tests/conftest.py,
+    #3526), so they run Sync's tests and Stewardship's validate steps, but
+    neither image: nothing in either image runs them. The shared host
+    package itself runs both products' jobs too, and Sync's image, whose
+    host command it builds. No database or browser test loads host
+    tooling (quality_paths' host tooling rule), so neither runs Stewardship's
+    heavy groups but compose-core, which builds its image from src/."""
     tests = ["tests/hosttools/test_durable.py", "tests/hosttools/guard.py"]
     for path in tests:
         assert affected.product_of(path) == "shared", path
         assert affected.affects("stewardship", path), path
-        assert not affected.stewardship_needs(path), path
+        assert affected.stewardship_needs(path), path
     assert affected.decide_paths(tests, ROOT) == {
-        **SKIP_STEWARDSHIP,
+        **pinned.NONE,
+        "stewardship": True,
+        "baseline": True,
+        "statements": False,
         "sync": True,
         "sync_browser": False,
         "sync_image": False,
     }
-    # Names that merely start like it are not its.
-    assert affected.stewardship_needs("tests/hosttools_other.py")
     source = ["src/parishkit/hosttools/durable.py"]
     assert affected.stewardship_needs(source[0])
     decision = affected.decide_paths(source, ROOT)
     assert decision["stewardship"] and decision["sync"] and decision["sync_image"]
     assert not decision["sync_browser"]
+    assert stewardship_part(decision) == {**pinned.NONE, "compose": True}
+
+
+def test_stewardships_host_tooling_runs_only_validate_and_compose_for_src():
+    """Stewardship's host package and its tests (#3526) are Stewardship's
+    alone, and no database or browser test loads them: validate, and
+    compose-core for the source the image is built from."""
+    for path, compose in (
+        ("tests/stewardship/host/test_update.py", False),
+        ("src/parishkit/stewardship/host/update.py", True),
+    ):
+        decision = affected.decide_paths([path], ROOT)
+        assert decision["stewardship"] and decision["baseline"], path
+        assert not any(decision[name] for name in SYNC_OUTPUTS), path
+        assert stewardship_part(decision) == {**pinned.NONE, "compose": compose}
 
 
 def test_a_shared_host_module_nothing_imports_still_runs_syncs_tests(tmp_path):
@@ -564,16 +582,13 @@ def test_every_file_naming_a_docs_root_is_reviewed():
 
 def non_sync_python():
     """Yield (relative, path) for each Python file of the checkout's code,
-    tests, tools and scripts outside Sync's own trees and the shared host
-    modules' tests, which only Sync's run collects and whose changes run
-    no Stewardship step (affected.SHARED_HOST_TESTS, #3521)."""
+    tests, tools and scripts outside Sync's own trees."""
     for tree in ("src", "tests", "tools", "scripts"):
         for path in sorted((ROOT / tree).rglob("*.py")):
             relative = path.relative_to(ROOT).as_posix()
             if (
                 "node_modules" not in path.parts
                 and affected.product_of(relative) != "sync"
-                and not affected.matches(relative, affected.SHARED_HOST_TESTS)
             ):
                 yield relative, path
 
@@ -850,8 +865,7 @@ def release_readers(root=ROOT, versions=None, named=None):
     version file, the manifest or a changelog in its text. A helper module
     or conftest.py that does so is no test: it stands for the test files
     that import it, or for every test file below a conftest, through
-    helpers of helpers too. Sync's tests, and the shared host modules'
-    (affected.SHARED_HOST_TESTS, #3521), are Sync's run, which a release
+    helpers of helpers too. Sync's tests are Sync's run, which a release
     pull request does not start; the database and browser tests are groups
     it does not run.
 
@@ -874,16 +888,12 @@ def release_readers(root=ROOT, versions=None, named=None):
     imports, found = {}, set()
     for path in (root / "tests").rglob("*.py"):
         relative = path.relative_to(root).as_posix()
-        if (
-            "node_modules" in path.parts
-            or affected.matches(relative, affected.SHARED_HOST_TESTS)
-            or relative.startswith(
-                (
-                    "tests/sync/",
-                    "tests/statements/",
-                    "tests/stewardship/database/",
-                    "tests/stewardship/browser/",
-                )
+        if "node_modules" in path.parts or relative.startswith(
+            (
+                "tests/sync/",
+                "tests/statements/",
+                "tests/stewardship/database/",
+                "tests/stewardship/browser/",
             )
         ):
             continue
@@ -1001,7 +1011,6 @@ def test_a_helper_that_reads_a_release_file_stands_for_its_tests(tmp_path):
         "tests/stewardship/test_other.py": "import os\n",
         # Not this run's.
         "tests/sync/test_sync.py": "from parishkit.sync.version import V\n",
-        "tests/hosttools/test_shared.py": "from parishkit.sync.version import V\n",
     }
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
@@ -1703,6 +1712,8 @@ def test_sync_tests_are_their_own_job_outside_validate():
 
 
 SYNC_PROCESS_GATE = "PARISHKIT_RUN_SYNC_PROCESS_TESTS"
+# The shared host modules' own tier P (tests/hosttools/process, #3526).
+HOST_PROCESS_GATE = "PARISHKIT_RUN_HOST_PROCESS_TESTS"
 SYNC_PODMAN_GATE = "PARISHKIT_RUN_SYNC_PODMAN_TESTS"
 
 
@@ -1733,7 +1744,9 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     output in a file a leftover process cannot hold open, and the log,
     results and leftovers kept whatever the end; then it checks the
     process tests and the guard's were collected. Only the sync aggregate
-    needs it.
+    needs it. It also runs the shared host modules' tier P, real cosign
+    on a recorded release (#3526), under a gate of its own that nothing
+    else sets, with the cosign the hosts pin installed by its sha256.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -1746,8 +1759,9 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     image = job["container"]["image"]
     assert image.startswith("mirror.gcr.io/library/ubuntu:24.04@sha256:")
     assert job["container"]["options"].split() == ["--init", "--pids-limit", "512"]
-    assert job["env"] == {SYNC_PROCESS_GATE: "1"}
+    assert job["env"] == {SYNC_PROCESS_GATE: "1", HOST_PROCESS_GATE: "1"}
     assert not process_gate_elsewhere(workflow)
+    assert not gate_elsewhere(workflow, HOST_PROCESS_GATE, "sync-process")
     # Mutation check: a workflow-level env, which every job inherits, is caught.
     assert process_gate_elsewhere({**workflow, "env": {SYNC_PROCESS_GATE: "1"}})
     steps = {step["name"]: step for step in job["steps"]}
@@ -1811,8 +1825,32 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     }
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
+    assert 'classname="tests.hosttools.process.test_recorded_release"' in check
     assert 'classname="tests.hosttools.test_guard"' in check
     assert needed_by(jobs, "sync-process") == ["sync"]
+
+
+def test_sync_process_installs_the_cosign_the_hosts_pin():
+    """The shared tier P runs real cosign (tests/hosttools/process, #3526):
+    sync-process installs the release and amd64 sha256 every product's host
+    tools pin, checks the download against that sha256 before keeping it,
+    and does so before the tests run."""
+    from test_host_cosign_pins import pinned
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["sync-process"]["steps"]
+    names = [step["name"] for step in steps]
+    install = steps[names.index("Install the pinned cosign")]
+    assert names.index("Install the pinned cosign") < names.index(
+        "Sync host tests, process tests included"
+    )
+    for product in ("sync", "stewardship"):
+        version, pins = pinned(product)
+        assert install["env"]["COSIGN_VERSION"] == version
+        assert install["env"]["COSIGN_SHA256"] == pins["x86_64"][1]
+    run = install["run"]
+    assert "--proto =https" in run and "/cosign-linux-amd64" in run
+    assert run.index("sha256sum -c") < run.index("/usr/local/bin/cosign")
 
 
 def test_sync_podman_runs_only_the_podman_fact_on_the_runner():

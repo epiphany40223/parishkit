@@ -1,0 +1,67 @@
+"""Every host path Stewardship's updater uses, in one table, and its
+``LAYOUT``.
+
+These are the host's layout, the shared host-tooling spec's fixed paths
+(HT-R-018), not settings: no environment variable or option moves them,
+so a published tool cannot be pointed somewhere else (R-REF-7). Tests
+never touch them; they run against a fake host. A structural test keeps
+every other absolute path out of the package (but ``layout``'s, the
+paths every host has, which this table takes from there). ``LAYOUT``,
+at the end, is what the shared modules are given of Stewardship's own
+(``layout.Layout``). Each later pull request adds the paths its flow
+uses.
+"""
+
+from pathlib import PurePosixPath
+
+from parishkit.hosttools import layout
+
+# The updater's log, which every message also reaches (HT-R-018's
+# /var/log/parishkit/PRODUCT-update.log).
+LOG_DIR = PurePosixPath("/var/log/parishkit")
+UPDATE_LOG = LOG_DIR / "stewardship-update.log"
+
+# The deployment, intent and host-command locks (HT-R-018). They live on
+# /run, a tmpfs a reboot empties, and are opened in place, never
+# replaced, so none is in the table of files written atomically below.
+DEPLOYMENT_LOCK = PurePosixPath("/run/parishkit-stewardship-install.lock")
+INTENT_LOCK = PurePosixPath("/run/parishkit-stewardship-install.intent")
+COMMAND_LOCK = PurePosixPath("/run/parishkit-stewardship-command.lock")
+
+# Downloads (``download``, R-OTH-8): curl, and the system's certificate
+# authorities alone (``layout``'s, every host's). Each download but
+# cosign's is written into the updater's working directory in /run,
+# which ``download`` holds to 16 MiB a file there.
+CURL = layout.CURL
+WORK_DIR = PurePosixPath("/run/parishkit-stewardship-update")
+# The pinned cosign the updater verifies a release with (HT-R-018's
+# library directory): written atomically, its temporary file downloaded
+# by curl into its own directory on disk, never into /run
+# (``download.COSIGN_LIMIT``).
+LIB_DIR = PurePosixPath("/usr/local/lib/parishkit-stewardship")
+COSIGN = LIB_DIR / "cosign"
+# cosign's HOME while it verifies: a directory of root's, 0700, under
+# the working directory, so what cosign keeps there (sigstore's trust
+# root) goes with it, and no file of the host's is read for it.
+COSIGN_HOME = WORK_DIR / "home"
+
+# Every file the updater writes atomically (``durable``'s ``write`` and
+# ``write_by``): a power cut mid-write can leave ``.NAME.TOKEN.tmp``
+# beside one, which a later run removes by exactly those names (R-DUR-26,
+# with the engine, #3528). A structural test holds every such write to a
+# name in this table.
+WRITTEN_ATOMICALLY = frozenset({COSIGN})
+
+# What the shared modules are given of Stewardship's own
+# (``layout.Layout``): its name in messages, the update log and what
+# messages call it, the three locks, and where its downloads and its
+# pinned cosign go.
+LAYOUT = layout.Layout(
+    product="Stewardship",
+    log=UPDATE_LOG,
+    log_label="update log",
+    locks=layout.LockFiles(DEPLOYMENT_LOCK, INTENT_LOCK, COMMAND_LOCK),
+    work_dir=WORK_DIR,
+    lib_dir=LIB_DIR,
+    cosign=COSIGN,
+)

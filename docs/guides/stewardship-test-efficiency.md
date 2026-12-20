@@ -67,6 +67,7 @@ output per group:
 | Database tests (`tests/stewardship/database/`) | `postgresql`, `operational` |
 | `tests/test_*.py` the database or browser tests can load (see below) | `operational` and that group |
 | `tools/`, `scripts/`, other `tests/test_*.py` | `operational` |
+| Host tooling: `src/parishkit/hosttools/`, `src/parishkit/stewardship/host/` and their tests (see below) | none, `validate` only; `compose` for `src/` |
 | Shared UI component checks (`tests/shared_ui/`) no database test reaches (see below) | all but `postgresql` |
 | `ci.yml` changed only in Sync's jobs (see below) | all but `postgresql` |
 | CI, deployment and test infrastructure (see below) | all |
@@ -282,18 +283,20 @@ wraps `quality_paths` for the two server products. Each path is
 from `quality_paths` over every path except Sync's own (`src/parishkit/sync/`,
 `tests/sync/`, `deploy/sync/`, `requirements/sync.txt` and
 `requirements/sync-build.*`), Sync's documentation (`docs/specs/sync/`,
-`docs/plans/sync/` and `docs/guides/sync-*`, #2860) and the shared host
-modules' tests (`tests/hosttools/`, which only Sync's run collects, #3521),
-so a change with none of them gets exactly the groups described above. The
-one test Stewardship's run collects that reads Sync's documentation,
-`tests/test_prototypes.py`, Sync's run collects too. Sync's documentation is
-still infrastructure, and those tests still shared, to release evidence,
-which reads `product_of` and `affects`. Six more outputs decide the
-rest:
+`docs/plans/sync/` and `docs/guides/sync-*`, #2860), so a change with
+none of them gets exactly the groups described above. The shared host
+modules' tests (`tests/hosttools/`, #3521) are not left out: both runs
+collect them (#3526). No database or browser test loads the host tooling
+(the shared host modules, Stewardship's host package and their tests,
+which `test_quality_paths.py` checks), so a change to it runs `validate`'s
+non-database suite and, for its source, compose-core, which builds the
+image from `src/`. The one test Stewardship's run collects that reads
+Sync's documentation, `tests/test_prototypes.py`, Sync's run collects too.
+Sync's documentation is still infrastructure to release evidence, which
+reads `product_of` and `affects`. Six more outputs decide the rest:
 
 - `stewardship` is false only for a change to Sync's or Statements' own
-  paths, Sync's documentation, the shared host modules' tests, or
-  Statements' release files (its version
+  paths, Sync's documentation, or Statements' release files (its version
   file and changelog, with the manifest or not), alone, which then skips
   `validate`'s fast contracts, complete non-database suite and migration
   drift check as well as every heavy group and the pull request

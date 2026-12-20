@@ -522,6 +522,15 @@ def test_a_value_nested_to_the_readers_limit_is_written_and_read_back(monkeypatc
     assert state.read_state(store)["added_later"] == fields["added_later"]
 
 
+def test_the_spec_names_the_readers_depth():
+    # The spec's module table copies the number; this keeps it from
+    # drifting. Here, not beside the shared reader's tests: only Sync's
+    # tests may read Sync's documentation (tests/test_ci_affected.py).
+    spec = Path(__file__).resolve().parents[3]
+    spec = spec / "docs/specs/sync/host-tooling/spec.md"
+    assert f"nested at most {jsondata.DEPTH} deep" in spec.read_text()
+
+
 # A missing state.json (R-REF-2).
 
 

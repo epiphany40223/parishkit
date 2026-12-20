@@ -1,0 +1,81 @@
+"""Stewardship's table for the structural tests' harness
+(``hosttools.structure``).
+
+The shared harness holds the rules and the shared modules' table; this
+module gives it Stewardship's host package and fake host: which
+sensitive names each of their modules may use (``OWN``), keyed by full
+dotted name, and which of Stewardship's modules own which kinds of name
+(``OWNERS``). ``SOURCES``, ``ALLOWED`` and ``RULES`` are what
+Stewardship's structural tests check: its modules, its fake and the
+shared modules its tool carries, against the shared table and this one.
+"""
+
+from pathlib import Path
+
+from hosttools import structure
+from hosttools.structure import named
+
+from . import words
+
+PACKAGE = structure.SOURCE / "parishkit" / "stewardship" / "host"
+PACKAGE_NAME = "parishkit.stewardship.host"
+# Stewardship's fake host, in this package, beside the shared fakes.
+HARNESS = Path(__file__).parent
+HARNESS_NAME = __package__
+HARNESS_MODULES = {f"{HARNESS_NAME}.stewardshiphost": HARNESS}
+
+# What each of Stewardship's modules may use, as exact names, by its
+# short name.
+TABLE = {
+    "__init__": set(),
+    # Stewardship's tools, for the shared build: a command run by
+    # developers and CI, never in a zipapp, as build is.
+    "tools": set(words("SystemExit")),
+    # Stewardship's table of every host path its tools use.
+    "paths": set(words("path:/ pathlib.PurePosixPath")),
+    # Its releases: pure logic over the shared modules' values.
+    "release": set(),
+    # The check of every call: pure logic over the call it is given.
+    "programs": set(),
+    # The updater's entry point: it builds the real machine (the host,
+    # its syscalls) and reads its arguments.
+    "update": set(
+        words(
+            "import:parishkit.hosttools.host import:parishkit.hosttools.syscalls "
+            "import:sys sys.argv"
+        )
+    ),
+}
+
+# What Stewardship's fake host may use, by its short name.
+HARNESS_TABLE = {
+    "stewardshiphost": set(
+        words(
+            "hosttools.fakecosign.FakeCosign hosttools.fakehost.FakeHost "
+            "hosttools.fakehost.HARNESS_ONLY"
+        )
+    ),
+}
+
+# Both, by full dotted name. A module missing here fails, and so does a
+# declared name the module no longer uses.
+OWN = {**named(PACKAGE_NAME, TABLE), **named(HARNESS_NAME, HARNESS_TABLE)}
+
+
+# Which of Stewardship's modules own which kinds of name, beside the
+# shared owners (``structure.RULES``).
+OWNERS = {
+    # Stewardship's tools, the command that runs build.
+    "exiting": {f"{PACKAGE_NAME}.tools"},
+    # Stewardship's table of every host path its tools use.
+    "holding a host path": {f"{PACKAGE_NAME}.paths"},
+    # The real machine is built only by the tool's entry point.
+    "building the real machine": {f"{PACKAGE_NAME}.update"},
+}
+
+SOURCES = structure.modules(
+    {PACKAGE_NAME: PACKAGE, **structure.PACKAGES},
+    {**structure.HARNESS_MODULES, **HARNESS_MODULES},
+)
+ALLOWED = {**structure.ALLOWED, **OWN}
+RULES = structure.rules(OWNERS)

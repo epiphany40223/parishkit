@@ -787,6 +787,11 @@ jobs:
   # on. tests/sync/host/tiers.py collects tier P only where
   # PARISHKIT_RUN_SYNC_PROCESS_TESTS=1, which no other job sets; the last
   # step checks they were collected. Only the sync aggregate needs it.
+  # The shared host modules' own tier P (tests/hosttools/process, #3526),
+  # real cosign verifying a recorded release offline, runs here too:
+  # tests/hosttools/tiers.py collects it only where
+  # PARISHKIT_RUN_HOST_PROCESS_TESTS=1, which no other job sets either,
+  # and the job installs the cosign the hosts pin, checked by its sha256.
   sync-process:
     needs: decide
     if: ${{ github.event_name != 'push' && needs.decide.outputs.sync != 'false' }}
@@ -799,6 +804,7 @@ jobs:
       options: --init --pids-limit 512
     env:
       PARISHKIT_RUN_SYNC_PROCESS_TESTS: "1"
+      PARISHKIT_RUN_HOST_PROCESS_TESTS: "1"
     defaults:
       run:
         shell: bash
@@ -820,6 +826,20 @@ jobs:
         run: |
           tools/ci-pip-install.sh -r requirements/stewardship-build.txt
           tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
+
+      - name: Install the pinned cosign
+        # For the shared tier P (tests/hosttools/process, #3526): the
+        # release and amd64 sha256 the hosts pin (each product's
+        # host/release.py; tests/test_ci_affected.py holds these to them),
+        # checked before it is kept.
+        env:
+          COSIGN_VERSION: v3.1.6
+          COSIGN_SHA256: 318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6
+        run: |
+          curl -q -fsSL --proto =https --proto-redir =https --max-time 300 -o /tmp/cosign "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64"
+          echo "${COSIGN_SHA256}  /tmp/cosign" | sha256sum -c -
+          install -m 0755 /tmp/cosign /usr/local/bin/cosign
+          rm -f /tmp/cosign
 
       - name: Sync host tests, process tests included
         # bash, said here as well as in the job's defaults: $SECONDS is
@@ -891,6 +911,7 @@ jobs:
         run: |
           grep -q 'classname="tests.sync.host.process.test_syscalls"' test-results/sync-process.xml
           grep -q 'classname="tests.hosttools.test_guard"' test-results/sync-process.xml
+          grep -q 'classname="tests.hosttools.process.test_recorded_release"' test-results/sync-process.xml
 
   # The Podman fact (#2225; host-tooling spec, Tiers): conmon and
   # aardvark-dns leave the Podman client's process group, on the runner's

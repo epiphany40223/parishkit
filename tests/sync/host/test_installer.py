@@ -28,6 +28,7 @@ import signal
 from pathlib import Path, PurePosixPath
 
 import pytest
+from hosttools import fakecosign
 from hosttools.fakecurl import scripted
 from hosttools.test_locks import HolderFake
 from hosttools.test_supervise import START, Fake, Process
@@ -47,7 +48,6 @@ from parishkit.sync.host import (
 from parishkit.sync.host import command as host_command
 from parishkit.sync.host import installer as tool
 
-from . import fakecosign
 from .test_command import IMAGE, LEFT, holding, installed, widened
 from .test_command import holder_arguments as command_holder_arguments
 

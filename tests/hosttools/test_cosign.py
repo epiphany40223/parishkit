@@ -216,3 +216,39 @@ def test_an_assets_check_refuses_what_its_flow_should_never_give(
 ):
     with pytest.raises(ValueError):
         cosign.verify_blob_call(PINNED, SIGNER, path, bundle, version, fd)
+
+
+# The kept cosign, open, to run each check through (#3526).
+
+
+def test_the_kept_cosign_is_open_through_a_descriptor_the_checks_run_by():
+    host = FakeHost()
+    host.plant(EXAMPLE.cosign, BINARY, mode=0o755)
+    store = host.durable()
+    fd = cosign.kept(PINNED, store, PIN[1])
+    call = cosign.verify_calls(PINNED, SIGNER, IMAGE, WHO, fd)[0]
+    assert host.executed(call) == BINARY
+    store.close(fd)
+    assert not host._handles
+
+
+@pytest.mark.parametrize(
+    ("plant", "why"),
+    [
+        (lambda host: None, "could not be opened"),
+        (lambda host: host.plant_link(EXAMPLE.cosign, "/bin/true"), "regular file"),
+        (lambda host: host.plant(EXAMPLE.cosign, b"other", mode=0o755), "sha256"),
+        (lambda host: host.plant(EXAMPLE.cosign, BINARY, mode=0o775), "others may"),
+        (lambda host: host.plant(EXAMPLE.cosign, BINARY, uid=5, mode=0o755), "root"),
+        (lambda host: host.plant(EXAMPLE.cosign, BINARY, mode=0o644), "executable"),
+    ],
+)
+def test_a_cosign_not_as_kept_is_refused_with_nothing_left_open(plant, why):
+    host = FakeHost()
+    host.plant_dir(EXAMPLE.lib_dir)
+    plant(host)
+    with pytest.raises(cosign.Refused) as refused:
+        cosign.kept(PINNED, host.durable(), PIN[1])
+    assert why in str(refused.value) and str(EXAMPLE.cosign) in str(refused.value)
+    assert "run the updater again" in str(refused.value).lower()
+    assert not host._handles

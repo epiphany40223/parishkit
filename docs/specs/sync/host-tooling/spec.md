@@ -107,8 +107,8 @@ else of ParishKit is on the host; a later change should not "fix" them:
   direction, including that the package files the zipapps carry
   (`parishkit/__init__.py`, `parishkit/sync/__init__.py` and each
   package's own) stay standard-library only. The shared modules' tests,
-  the fake host and the guard are in `tests/hosttools/`, which only
-  Sync's test run collects for now.
+  the fake host and the guard are in `tests/hosttools/`, which both
+  Sync's and Stewardship's test runs collect.
 - **Zipapps:** the build tool composes one zipapp per tool from a named
   list of modules, with its entry point and the release stamped in (the
   installer refuses to install any release but its own). The packages stay
@@ -221,6 +221,7 @@ structural tests enforce.
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
+| `workdir` | a tool's working directory in `/run` (R-PROC-11): made fresh after removing what a killed run left at its name, and removed at cleanup only if it is the one this run made |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `packages` | the packages Sync needs (Podman, netavark, aardvark-dns, the CA certificates, curl): dpkg's answer read strictly, and apt-get's held calls with their bounded wait for apt's locks (see [The installer](#the-installer)) |
@@ -231,8 +232,8 @@ structural tests enforce.
 | `tools` | Sync's tools (`tools.TOOLS`): each zipapp's modules and entry point, and the command that builds them |
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
-`durable`, `locks`, `host`, `flow`, `download`, `cosign`, `jsondata` and
-`releases` are the modules every product's host tools will share
+`durable`, `locks`, `host`, `flow`, `download`, `cosign`, `jsondata`,
+`releases` and `workdir` are the modules every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

@@ -45,21 +45,30 @@ HERE = Path(__file__).parent
 LOGIC = frozenset(
     words(
         "test_build.py test_cosign.py test_download.py test_durable.py "
-        "test_fakefs.py test_jsondata.py "
+        "test_fakecosign.py test_fakefs.py test_jsondata.py "
         "test_fakehost.py test_guard.py test_locks.py test_output.py "
-        "test_releases.py test_runtime.py test_supervise.py"
+        "test_releases.py test_resolve.py test_runtime.py test_supervise.py "
+        "test_workdir.py"
     )
 )
-STRUCTURAL = frozenset(words("test_imports.py test_tiers.py"))
+STRUCTURAL = frozenset(words("test_imports.py test_structure.py test_tiers.py"))
 # Python files here that are not test modules. The examples are collected
 # only by the guard's own tests, in pytest runs of their own.
 HELPERS = frozenset(
     words(
-        "__init__.py conftest.py fakecurl.py fakefs.py fakehost.py "
+        "__init__.py conftest.py fakecosign.py fakecurl.py fakefs.py fakehost.py "
         "fakeprogram.py guard.py guard_examples.py guard_stack_examples.py "
-        "guarded.py imports.py nested.py neutral.py tiers.py"
+        "guarded.py imports.py nested.py neutral.py structure.py tiers.py"
     )
 )
+
+# The shared modules' own tier P (#3526): their calls against real
+# programs (real cosign on a recorded release), collected only on Linux
+# with its variable set, which only the sync-process CI job sets; that
+# job's container installs what they run. Every module there calls
+# ``require`` first, and the guard leaves the directory alone.
+PROCESS = "PARISHKIT_RUN_HOST_PROCESS_TESTS"
+GATED = ((PurePosixPath("process"), PROCESS, "tier P (process)"),)
 
 
 def allowed(variable, platform, environ, ci_only=frozenset()):

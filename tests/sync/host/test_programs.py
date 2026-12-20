@@ -28,9 +28,10 @@ only their CI jobs or a container collect them.
 from fnmatch import fnmatchcase
 
 import pytest
+from hosttools import structure
 from hosttools import tiers as shared_tiers
 
-from . import structure, tiers
+from . import tiers
 
 # The guard's files, and the names each may use: they quote or make the
 # calls the guard refuses, on purpose.
@@ -43,7 +44,7 @@ GUARDS = {
     # Examples run under the guard, and a quoted name.
     "hosttools/test_guard.py": {"os.kill"},
     # A standard callable re-exported by a fake module of ours.
-    "sync/host/test_structure.py": {"os.kill"},
+    "hosttools/test_structure.py": {"os.kill"},
 }
 
 TESTS = tiers.HERE.parents[1]
@@ -103,4 +104,4 @@ def test_each_guard_exception_is_still_needed():
     ],
 )
 def test_a_file_that_would_start_a_program_fails_the_rule(source):
-    assert starts(source, f"{structure.HARNESS_NAME}.test_example")
+    assert starts(source, f"{tiers.__package__}.test_example")
