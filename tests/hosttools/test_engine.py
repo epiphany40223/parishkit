@@ -917,6 +917,24 @@ def test_the_status_file_is_readable_by_the_products_group_when_named():
     machine = Machine()
     machine.update(gid=33)
     assert machine.host.stat(FILES.status)[1:] == (0o640, 0, 33)
+    assert machine.host.stat(FILES.status_dir)[1:] == (0o750, 0, 33)
+
+
+def test_the_status_files_directory_is_made_once_and_never_replaced():
+    """A portal's mount holds the directory it started with (HT-R-031): one
+    that is there, as a product's own setup made it, stays as it is."""
+    machine = Machine()
+    machine.update(target=RUNNING)
+    made = machine.host.stat(FILES.status_dir)
+    assert made[1:] == (0o755, 0, 0)
+    machine.update()
+    assert machine.host.stat(FILES.status_dir) == made
+    machine = Machine()
+    machine.host.plant_dir(FILES.status_dir, mode=0o700, gid=33)
+    made = machine.host.stat(FILES.status_dir)
+    machine.update(gid=33)
+    assert machine.host.stat(FILES.status_dir) == made
+    assert status(machine.host)["last_update"]["outcome"] == "done"
 
 
 def test_a_hook_reports_its_progress_into_the_record():
