@@ -982,20 +982,21 @@ this list:
    uncommented, in the form and one of the places that section gives, so
    copies do not stop with this release. The upgrade prints the lines it
    recognized into its log.
-3. Check the Engine: `docker version --format '{{.Server.Version}}'` must
-   be 26.0.0 or later, or 25.0.5 or a later 25 (24.x, anything older and
-   any pre-release, `-rc1` or `~rc1` alike, refuse): those carry the fix
-   for CVE-2024-29018, which stops `dockerd`'s embedded DNS server
-   forwarding queries for containers on internal networks only. An Engine
+3. Check Docker Engine and Docker Compose.
+   `docker version --format '{{.Server.Version}}'` must be 26.0.0 or later,
+   or 25.0.5 or a later 25 (24.x, anything older and any pre-release,
+   `-rc1` or `~rc1` alike, refuse): those carry the fix for
+   CVE-2024-29018, which stops `dockerd`'s embedded DNS server forwarding
+   queries for containers on internal networks only. An Engine
    older than 25 also cannot start the services: their health checks use
-   `start_interval`, which is new in 25. Check Docker Compose too, since
-   the upgrade does not: `docker compose version --short` must be 2.24.0
-   or later, the first that sends `start_interval` to the Engine. With an
-   older one each service takes a minute to count as healthy, so an
-   upgrade's downtime is much longer, and some newer Engines refuse it
-   altogether. If either is older, **Approval:**
-   [upgrade Docker Engine](#upgrading-docker-engine), and Compose with it,
-   in a maintenance window.
+   `start_interval`, which is new in 25. `docker compose version --short`
+   must be 2.24.0 or later, the first that sends `start_interval` to the
+   Engine. With an older one each service takes a minute to count as
+   healthy, so an upgrade's downtime is much longer, and some newer
+   Engines refuse it altogether. If the Engine is older, **Approval:**
+   [upgrade it](#upgrading-docker-engine), and Compose with it, in a
+   maintenance window. If only Compose is older, **Approval:** upgrade
+   [its package alone](#upgrading-docker-engine), at any time.
 4. **Approval:** install [the host's `INPUT` drop](#the-hosts-input-drop)
    for the one-shot networks, first in `INPUT` and kept by its unit.
 5. **Approval:** run the contract upgrade itself, as above. Before anything
@@ -1097,6 +1098,13 @@ Docker starts them again itself. On the host:
    (below). `dockerd` rewrites only its own chains, but a package upgrade
    that also reloads ufw can put ufw's rules ahead of it; restart the
    drop's unit if so.
+
+If only Docker Compose is too old, upgrade its package alone. It holds
+nothing but the plugin, so Docker does not restart and the site stays up.
+Run `sudo apt-get update`, then
+`sudo apt-get install --only-upgrade docker-compose-plugin` (Docker's own
+repository) or `sudo apt-get install --only-upgrade docker-compose-v2`
+(Ubuntu's own packages), and check `docker compose version --short`.
 
 #### The host's INPUT drop
 

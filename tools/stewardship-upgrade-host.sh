@@ -26,8 +26,9 @@
 #   - the backup is still required, but LOCAL has no off-host target, so
 #     an off-site state of not_configured is accepted alongside uploaded;
 #   - the off-site uploader's contract checks (#235: the backup profile's
-#     route out, the Engine version, the INPUT drop, the uploader's cron
-#     line, a running release with `upload`) only report, never refuse;
+#     route out, the Engine and Compose versions, the INPUT drop, the
+#     uploader's cron line, a running release with `upload`) only report,
+#     never refuse;
 #   - the services keep the deployment's clock mode (the faketime override
 #     is added when the marker says fake, and the derived fake-clock image
 #     of the new application image is built after the retarget);
@@ -2070,6 +2071,8 @@ fi
 # - Docker Engine has the embedded-DNS fix for internal networks
 #   (CVE-2024-29018) and the start_interval the services' health checks
 #   use, new in 25 (#3560): 26.0.0 or later, or 25.0.5 or a later 25;
+# - Docker Compose sends that start_interval to the Engine: 2.24.0 or later
+#   (#3572);
 # - the host INPUT drop for runtime_network.offline is in place AHEAD of
 #   every rule that could admit that block (iptables -S INPUT), and its
 #   systemd unit (the backup runbook's one persistence procedure) is
@@ -2102,6 +2105,17 @@ engine_fixed() {
         25) [ "$minor" -gt 0 ] || [ "$patch" -ge 5 ] ;;
         *) return 1 ;;
     esac
+}
+compose_new_enough() {
+    # Whether Docker Compose version $1 is 2.24.0 or later, the first that
+    # sends start_interval to the Engine (#3560). The floor and the form of
+    # a version are those of the updater's check of a host (host/needs.py).
+    # Any suffix may follow the three numbers, so a pre-release counts as
+    # its release: distributions' own suffixes start with the same signs
+    # (+ds1, -0ubuntu1), and no security fix depends on this one.
+    [[ $1 =~ ^v?([0-9]+)\.([0-9]+)\.[0-9]+([+~-].*)?$ ]] || return 1
+    [ "${BASH_REMATCH[1]}" -gt 2 ] ||
+        { [ "${BASH_REMATCH[1]}" -eq 2 ] && [ "${BASH_REMATCH[2]}" -ge 24 ]; }
 }
 input_drop_unit=stewardship-offline-input-drop.service
 input_drop_first() {
@@ -2200,6 +2214,13 @@ if has_command "$new_commands" egress-probe; then
         echo "    Docker Engine ${engine} has the embedded-DNS fix for internal networks"
     else
         contract_problems+=("Docker Engine '${engine:-unknown}' will not do: 26.0.0 or later is needed (or 25.0.5 or a later 25), not a pre-release. An older one cannot start the site, or lets a container that should have no internet access send data out (CVE-2024-29018). Upgrade it, with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
+    fi
+    compose_version=$(layout_limited 30 "asking Docker Compose for its version" \
+        docker compose version --short) || compose_version=""
+    if compose_new_enough "$compose_version"; then
+        echo "    Docker Compose ${compose_version} is new enough for the services' health checks"
+    else
+        contract_problems+=("Docker Compose '${compose_version:-unknown}' will not do: 2.24.0 or later is needed. With an older one each service takes a minute to count as healthy, so the upgrade's downtime is much longer. Upgrade it, with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
     fi
     offline=$(jq -r '.deployment.runtime_network.offline // "172.29.242.0/24"' "$services/web.yaml")
     [[ $offline =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/(24|25)$ ]] ||

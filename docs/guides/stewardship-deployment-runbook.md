@@ -913,8 +913,8 @@ script only notes that it was set and continues on the bulk send. To clear
 the note first, recreate the services without the prefix.
 From the off-site uploader's contract release on it also refuses a backup
 profile with a route out, and on Production a host without the uploader's
-cron line, a new enough Docker Engine or the one-shot networks' `INPUT` drop
-(backup runbook,
+cron line, a new enough Docker Engine and Compose or the one-shot networks'
+`INPUT` drop (backup runbook,
 [Upgrading to the contract release](stewardship-backup-runbook.md#upgrading-to-the-contract-release)).
 It then stops the background services and takes the required backup; a
 backup without a recorded off-host copy abandons the upgrade and restarts
