@@ -2039,7 +2039,9 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
    The first of these that applies is said: an update that waits for a
    person (the danger notice, naming no release, since the status file does
-   not say which); then, as warnings, no check for more than three days; a
+   not say which); then, as warnings, no successful check for more than
+   three days (counted as its
+   [alert](../background-processing/spec.md#the-servers-updates) says); a
    server that could not install updates when it last looked, whether it
    could not look, was refused or undid what it began; and an update that
    failed, until that release or a newer one runs. A report that cannot be

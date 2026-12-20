@@ -171,10 +171,10 @@ if you use it:
   could not install updates for a day. See whether the site opens. If it
   doesn't, call your IT person at once. If it does, read the line about
   updates on [Home](page:index), which says what to do.
-- “The server may have stopped looking for updates”: the last known check was
-  three days ago or more, or its report can't be used. The site keeps working,
-  but newer versions, security fixes among them, may not be installed. Ask
-  your IT person to look at the updater on the server.
+- “The server may have stopped looking for updates”: no check for updates has
+  worked for three days or more, or its report can't be used. The site keeps
+  working, but newer versions, security fixes among them, may not be
+  installed. Ask your IT person to look at the updater on the server.
 
 An alert comes again once a day while somebody must act on it. A version that
 failed is told once, since the server then waits for a newer one. If it then

@@ -37,12 +37,13 @@ FILE = DIRECTORY / "update-status.json"
 FORMAT = 1
 # The most that is read: far more than the fields of this form take.
 LIMIT = 64 * 1024
-# How long without a check is too long: the updater checks at least daily.
-# The update settings (HT-R-029), once there are any, can turn checks off or
-# make them weekly; this must then follow them.
+# How long without a successful check is too long: the updater checks at least
+# daily. The update settings (HT-R-029), once there are any, can turn checks
+# off or make them weekly; this must then follow them.
 STALE = timedelta(days=3)
-# How far ahead a check may be: the clocks are one server's, so a time beyond
-# this is no time at all, and would hide for years that the checks stopped.
+# How far ahead a check, or the time ``STALE`` counts from, may be: the clocks
+# are one server's, so a time beyond this is no time at all, and would hide for
+# years that the checks stopped.
 AHEAD = timedelta(minutes=10)
 # The results that mean the server could not install updates, and may need a
 # person. "deferred" (the site was busy) is ordinary, and tried again.
@@ -54,7 +55,8 @@ STEP = re.compile(r"[a-z_]{1,40}", re.ASCII)
 class Trouble(NamedTuple):
     """What an Administrator should know or do about updates: ``kind`` is
     "held" (an update stopped part-way; nothing goes on until a person acts),
-    "stale" (no check for ``STALE``), "stopped" (the server could not install
+    "stale" (no successful check for ``STALE``, counted from
+    ``Updates.since``, which is its ``at``), "stopped" (the server could not install
     updates when it last looked, ``STOPPED``), "failed" (an update did not
     work, and that release is not tried again by itself) or "unreadable".
     ``at`` is when, for all but "held" and "unreadable"; ``version`` and
@@ -72,7 +74,8 @@ class Updates(NamedTuple):
     ``version`` is its release, or None) or "known", when the other fields
     say the last check, the last update, whether it was installed (``done``)
     and any ``trouble``, the one Home says. ``troubles`` are all that hold at
-    once, ``trouble`` first, for the alerts (``jobs.update_health``)."""
+    once, ``trouble`` first, for the alerts (``jobs.update_health``).
+    ``since`` is when the count to ``STALE`` starts (``_since``)."""
 
     state: str
     version: str | None = None
@@ -81,6 +84,7 @@ class Updates(NamedTuple):
     done: bool = False
     trouble: Trouble | None = None
     troubles: tuple[Trouble, ...] = ()
+    since: datetime | None = None
 
 
 def read(now, path=None):
@@ -129,9 +133,8 @@ def _updates(fields, now):
     if number != FORMAT:
         raise ValueError("an unknown format")
     check = _typed(fields.get("last_check"), dict)
-    checked, result = _time(check.get("time")), _typed(check.get("result"), str)
-    if checked - now > AHEAD:
-        raise ValueError("a check in the future")
+    checked, result = _when(check.get("time"), now), _typed(check.get("result"), str)
+    since = _since(fields, checked, now)
     held = _typed(fields.get("held_for_person"), bool)
     update = _typed(fields.get("last_update") or {}, dict)
     updated = _time(update.get("time")) if update else None
@@ -141,8 +144,8 @@ def _updates(fields, now):
         # The file does not say which update: the last one it has may be an
         # earlier one, since a run killed outright leaves no report.
         troubles.append(Trouble("held"))
-    if now - checked > STALE:
-        troubles.append(Trouble("stale", checked))
+    if now - since > STALE:
+        troubles.append(Trouble("stale", since))
     if result in STOPPED or (result == "failed" and not failed):
         # An update that failed without a mark changed nothing that lasts.
         troubles.append(Trouble("stopped", checked))
@@ -150,7 +153,32 @@ def _updates(fields, now):
         troubles.append(failed)
     first = troubles[0] if troubles else None
     done = update.get("outcome") == "done"
-    return Updates("known", None, checked, updated, done, first, tuple(troubles))
+    return Updates("known", None, checked, updated, done, first, tuple(troubles), since)
+
+
+def _since(fields, checked, now):
+    """When the count to ``STALE`` starts, given the last check's time.
+
+    An updater that runs from a timer writes the last check every run, a run
+    that checked nothing included, so that time alone would never grow old.
+    It also writes ``last_successful_check`` (the host-tooling spec, #3574):
+    the time of the last run that fetched and verified the release list, or
+    null until one has. While it is null the count starts at
+    ``first_written``, when the updater first wrote the file, so a server
+    that never manages a check is noticed too. An updater from before then
+    writes neither, and the last check is all there is; so it is too when
+    ``first_written`` is missing or cannot be used. A successful check that
+    cannot be used makes the whole file unusable (``ValueError``), as the
+    last check does. Its ``turn`` means nothing here."""
+    if "last_successful_check" not in fields:
+        return checked
+    succeeded = fields["last_successful_check"]
+    if succeeded is not None:
+        return _when(_typed(succeeded, dict).get("time"), now)
+    try:
+        return _when(fields.get("first_written"), now)
+    except ValueError:
+        return checked
 
 
 def _failed(mark):
@@ -178,6 +206,15 @@ def _time(value):
     """A time as the updater writes it, in UTC to the second."""
     moment = datetime.strptime(_typed(value, str), "%Y-%m-%dT%H:%M:%SZ")
     return moment.replace(tzinfo=UTC)
+
+
+def _when(value, now):
+    """``_time`` of ``value``, refused (``ValueError``) when it is more than
+    ``AHEAD`` after ``now``."""
+    moment = _time(value)
+    if moment - now > AHEAD:
+        raise ValueError("a time in the future")
+    return moment
 
 
 def _version(name):

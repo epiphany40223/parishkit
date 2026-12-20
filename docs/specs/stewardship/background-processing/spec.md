@@ -3911,12 +3911,21 @@ need wake intake:
   - It ends when the file shows no such trouble: the release or a newer one
     runs, the hold is over, or a check could install again.
 - **`update_checks_stopped`**, "The server may have stopped looking for
-  updates": the last check is three days old, the age at which Home says so
-  too, or the file could not be used for a day. It is the only sign of a
-  timer that no longer runs. It ends at the next check. If the site itself
-  was down for more than six hours, its worker must first have seen the old
-  check for a day, so that coming back alerts nobody before the updater has
-  had its turn.
+  updates": the last successful check is three days old, the age at which
+  Home says so too, or the file could not be used for a day. It is the only
+  sign of a timer that no longer runs. The three days count from the
+  status file's last successful check
+  ([HT-R-031](../../host-tooling/spec.md#logging-and-status),
+  [#3574](https://github.com/epiphany40223/parishkit/issues/3574)), since
+  a timer's updater writes the last check every run, whether or not it
+  could check; while no check has succeeded, from when the file was first
+  written; and from the last check when the file has neither field (an
+  older updater) or its first-written time cannot be used. A successful
+  check more than ten minutes ahead of the server's clock makes the file
+  one that cannot be used, as the last check does. It ends at the next
+  successful check. If the site itself was down for more than six hours,
+  its worker must first have seen the old check for a day, so that coming
+  back alerts nobody before the updater has had its turn.
 
 Three answers of the file decide nothing more. With no file, automatic
 updates are not set up: neither incident opens, and an open one ends. A

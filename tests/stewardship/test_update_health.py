@@ -204,6 +204,24 @@ def test_checks_that_stopped_alert_after_three_days(site):
     assert site.work(DAY) == [(STOPPED, "resolved", site.now - DAY)]
 
 
+@pytest.mark.parametrize("succeeded", [True, False], ids=["then-not", "never"])
+def test_checks_that_do_not_succeed_alert_after_three_days(site, succeeded):
+    """A timer's updater writes the last check every run, so the three days
+    count from the last check that worked, or, before any has, from when the
+    file was first written (#3574). Over once a check works."""
+    start, first = site.now, site.now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    kept = {"time": first, "turn": None} if succeeded else None
+    fields = {"last_successful_check": kept, "first_written": first}
+    for _ in range(3):
+        site.report(**fields)
+        assert site.work(DAY) == []
+    site.report(**fields)
+    assert site.work(DAY) == [(STOPPED, "escalated", start + 3 * DAY)]
+    worked = {"time": site.now.strftime("%Y-%m-%dT%H:%M:%SZ"), "turn": None}
+    site.report(**fields | {"last_successful_check": worked})
+    assert site.work(DAY) == [(STOPPED, "resolved", site.now - DAY)]
+
+
 @pytest.mark.parametrize("before", [timedelta(minutes=1), 2.5 * DAY])
 def test_a_site_that_was_down_has_a_day_for_its_updater(site, before):
     """Down for days, with or without an episode open: coming back alerts

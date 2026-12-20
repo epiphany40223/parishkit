@@ -9,9 +9,10 @@ other:
   failed, or that waits for a person, alerts at once. A check that was refused
   or undone alerts only when a later one, ``NEXT_DAY`` on, could not install
   either, so that one the next check makes good writes to nobody at night.
-- ``update_checks_stopped``: no check for ``update_status.STALE``, or a report
-  that cannot be used for a day. It is the only sign of a dead timer, since
-  an updater that never runs reports nothing.
+- ``update_checks_stopped``: no successful check for ``update_status.STALE``
+  (counted from ``Updates.since``), or a report that cannot be used for a day.
+  It is the only sign of a dead timer, since an updater that never runs
+  reports nothing.
 
 Where a trouble must last, its episode starts as a WARNING, which notifies
 nobody and remembers when it was first seen. An alert somebody can act on is
@@ -113,9 +114,12 @@ def _observe_failure(kind, found, now, row):
 
 def _observe_checks(kind, found, now, row):
     """``update_checks_stopped``. The WARNING opens PATIENCE before STALE, so
-    the alert comes at STALE, or a day after the site itself came back."""
+    the alert comes at STALE, or a day after the site itself came back. It
+    counts from ``since``, as Home's "stale" line does, not from the last
+    check, which a timer's updater writes every run, whether or not it could
+    check."""
     late = found.state == "unreadable" or (
-        found.state == "known" and now - found.checked >= update_status.STALE - PATIENCE
+        found.state == "known" and now - found.since >= update_status.STALE - PATIENCE
     )
     away = row and row.level == IncidentLevel.WARNING and now - row.last_seen > AWAY
     if away or not late:
