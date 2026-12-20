@@ -593,6 +593,31 @@ Caddy images it pins, each by digest) and every product adds:
   path in the image and its sha256, which the self-update checks
   ([HT-R-049](#updating-itself-first)). CI computes the sha256 from the
   zipapp copied out of the pushed image by its digest, as a host does.
+  *(Proposed, #3582)* It also names the zipapp's `release`, which is
+  always the record's own release (a host refuses a record that names
+  another), and its `handoffs`, the hand-off numbers it accepts
+  ([HT-R-050](#updating-itself-first)), a non-empty list of whole
+  numbers from 1, so that an updater can tell, before it copies
+  anything, whether the new one takes its hand-off. A host holds the
+  list to that form when it reads the record; the comparison with the
+  hand-off numbers the running updater can give comes with the hand-off
+  ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
+  Before it names the sha256, CI holds the copy out of the pushed image
+  to a rebuild of the zipapp from the tagged commit, and names the
+  sha256 of that copy, so the image never vouches for its own updater.
+  A host notes and ignores a field of `updater` it does not know, as it
+  does one at the top level or in `upgrade`.
+
+*(Proposed, #3582)* A record without `updater` of a release no newer
+than the running updater's own names no newer updater: a run does not
+update itself for that release ([HT-R-048](#updating-itself-first)).
+Every record from before the first release whose image carries the
+updater is one, and records are never rewritten, so this reading stays.
+A record without `updater` of a newer release is a defect, since every
+release from that first one on names its updater: the run refuses it
+rather than let the running updater run a release it does not know.
+That check compares the releases, so it comes with the hand-off
+([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
 
 *(Proposed)* The fields an updater reads to choose a release and update
 itself keep their names and meanings in every later release, since an

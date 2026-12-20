@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the host files in a Stewardship image with this checkout's (#3473).
 
-    release_host_files.py IMAGE
+    release_host_files.py IMAGE [--output FILE]
 
 A host will run these files as root, out of an image it has verified, and the
 signature only says that the release workflow built that image. So release.yml
@@ -15,8 +15,10 @@ files and images"). compose-core asks the same of the image it builds
 The zipapp is rebuilt as the Dockerfile builds it: this checkout's build tool
 run by the Python that runs this script (the runner's, 3.12, as the image's
 is), with this checkout's Stewardship version (version.py) and the build
-tool's fixed earliest time. Its sha256, which the release record names
-(host-tooling spec, "The release record"), is printed last.
+tool's fixed earliest time. The sha256 of the image's copy, which the
+release record names (host-tooling spec, "The release record"), is printed
+last and, given --output (release.yml's $GITHUB_OUTPUT), appended to FILE
+as ``updater_sha256=SHA256``, once every check has passed.
 
 Nothing in the image runs, as whatever changed a file could also change the
 programs that would check it: the container is created, never started, and
@@ -162,8 +164,11 @@ def differences(found, updater):
 
 def main(arguments):
     """Check the one image named; return the exit status."""
-    if len(arguments) != 1:
-        print("usage: release_host_files.py IMAGE", file=sys.stderr)
+    output = None
+    if len(arguments) == 3 and arguments[1] == "--output":
+        arguments, output = arguments[:1], arguments[2]
+    if len(arguments) != 1 or arguments[0].startswith("-"):
+        print("usage: release_host_files.py IMAGE [--output FILE]", file=sys.stderr)
         return 2
     try:
         updater = rebuilt()
@@ -175,7 +180,8 @@ def main(arguments):
         )
         return 1
     try:
-        wrong = list(differences(shipped(arguments[0]), updater))
+        found = shipped(arguments[0])
+        wrong = list(differences(found, updater))
     except DockerFailed as error:
         print(
             f"::error::The image's host files could not be read: {error}. Unless "
@@ -191,10 +197,17 @@ def main(arguments):
             "unchanged, so find out what changed them before building again."
         )
         return 1
+    # Of the copy taken out of the image, the bytes a host takes and checks
+    # (HT-R-049), not of the rebuild: they are equal only because the check
+    # above held them so.
+    sha256 = hashlib.sha256(found[DIRECTORY / "host" / UPDATER][3]).hexdigest()
     print(
         f"The image's {len(HOST_FILES)} host files and its updater are this "
-        f"checkout's; the updater's sha256 is {hashlib.sha256(updater).hexdigest()}."
+        f"checkout's; the updater's sha256 is {sha256}."
     )
+    if output is not None:
+        with open(output, "a", encoding="ascii") as stream:
+            stream.write(f"updater_sha256={sha256}\n")
     return 0
 
 

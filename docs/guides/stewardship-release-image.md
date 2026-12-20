@@ -168,9 +168,12 @@ the schema fingerprint, `schema-fingerprint.json`, and `SHA256SUMS` of those
 two, each with its own build-provenance attestation kept as a Sigstore bundle
 (the file's name with `.sigstore.json` after it).
 The record names the image the image job pushed, the PostgreSQL, Valkey and
-Caddy images that image pins (asked of it as the upgrade asks it), and the
-previous release as the oldest it upgrades from. `check-tag` refuses the
-release before anything is built unless that previous release is a lower
+Caddy images that image pins (asked of it as the upgrade asks it), the
+previous release as the oldest it upgrades from, and the updater's zipapp
+that image carries (#3582): its path there, the sha256 of the copy
+`release_host_files.py` took out of it and held to a rebuild, its release
+(the record's own) and the hand-off numbers it accepts. `check-tag` refuses
+the release before anything is built unless that previous release is a lower
 version, published and not a prerelease, since the record can never be
 corrected. The signing job then checks all of it as a host will
 ([Verification](../specs/host-tooling/spec.md#verification), steps 3, 4 and

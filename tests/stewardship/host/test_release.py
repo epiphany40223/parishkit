@@ -18,8 +18,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-from parishkit.hosttools import cosign, releases
-from parishkit.stewardship.host import release
+from parishkit.hosttools import cosign, releases, selfupdate
+from parishkit.stewardship.host import paths, release
 
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = yaml.safe_load((ROOT / ".github/workflows/release.yml").read_text())
@@ -55,11 +55,16 @@ def test_the_image_and_fields_are_the_records_writers():
     assert release.TAG == TAGS.TAG_PREFIX
     product = release.PRODUCT
     assert product.name == RECORD.PRODUCT
-    written = (product.image_field, *product.paired, "upgrade")
+    written = (product.image_field, *product.paired, "upgrade", "updater")
     assert ("product", "version", *written) == RECORD.FIELDS
     assert releases.UPGRADE == RECORD.UPGRADE
     assert releases.RECORD == RECORD.NAME
     assert releases.RECORD_LIMIT == RECORD.LIMIT
+    # The updater the image carries (#3582): where the Dockerfile puts it,
+    # and the hand-offs the updater of this checkout accepts (HT-R-050).
+    assert releases.UPDATER == RECORD.UPDATER
+    assert str(paths.IMAGE_UPDATER) == RECORD.UPDATER_PATH
+    assert RECORD.UPDATER_HANDOFFS == selfupdate.HANDOFFS
 
 
 def test_the_bundle_is_the_one_the_workflow_keeps_beside_the_record():
@@ -86,6 +91,12 @@ def test_a_record_as_the_writer_makes_it_is_read_as_it_is(tmp_path):
         "stewardship_image": image,
         **RECORD.service_images(tmp_path / "services.json"),
         "upgrade": {"min_from_version": "1.51.0", "manual_prerequisites": []},
+        "updater": {
+            "path": RECORD.UPDATER_PATH,
+            "sha256": "d" * 64,
+            "release": "stewardship-v1.52.0",
+            "handoffs": list(RECORD.UPDATER_HANDOFFS),
+        },
     }
     assert RECORD.problem(fields, "1.52.0") is None
     data = (json.dumps(fields, indent=2) + "\n").encode()
@@ -96,7 +107,9 @@ def test_a_record_as_the_writer_makes_it_is_read_as_it_is(tmp_path):
         "valkey_image": services["valkey"],
         "caddy_image": services["caddy"],
     }
-    assert read.prerequisites == () and read.unknown == () and read.updater is None
+    assert read.prerequisites == () and read.unknown == ()
+    # The target the self-update proves (HT-R-049), as it is.
+    assert read.updater == fields["updater"]
 
 
 @pytest.mark.parametrize(
