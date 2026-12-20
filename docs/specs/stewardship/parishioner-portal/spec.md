@@ -557,19 +557,21 @@ its mark (Updated, awaiting parish review, added by the parish), and asks
 "Are these details right?". The answer is
 [required](#answering-each-card). **Change details** shows the fields below,
 after the card; **All correct** hides them and keeps every edit, which the
-card then lists. The card opens on Change details when the home address or
-the opt-out holds an earlier answer, awaits parish review, was added by the
-parish or must be completed, and when the server refused one of them. It
-opens quietly: an address part to complete shows its error by the usual
-rules, after Next or a refusal, and clears as it is filled. Under All
-correct, a field with an error is listed with it on the card, shown in the
-field yet or not, and Next opens Change details on that field; while Change
-details shows the fields, they say it and the card does not.
+card then lists. The card opens on the answer an earlier visit gave it, when
+that [carries over](#answering-each-card). Without one it asks, as a Member's
+does, also when the home address or the opt-out holds an earlier answer,
+awaits parish review or was added by the parish: the card lists that value
+with its mark. It always opens on Change details when the address must be
+completed or the server refused either one. It opens quietly: an address part
+to complete shows its error by the usual rules, after Next or a refusal, and
+clears as it is filled. Under All correct, a field with an error is listed
+with it on the card, shown in the field yet or not, and Next opens Change
+details on that field; while Change details shows the fields, they say it and
+the card does not.
 
-How the household's card was answered is not sent or stored, unlike a
-Member's: what the Family submits is the same either way. So a later visit
-asks it again, unless an earlier change opens it on Change details. Within a
-visit, All correct is cleared when a refresh changes a fact the card lists.
+How the household's card was answered is sent and stored like a Member's
+([#3376](https://github.com/epiphany40223/parishkit/issues/3376);
+Administrator, 2026-12-17), and changes nothing else that the Family submits.
 
 The registration date
 is ParishSoft's, read in each refresh
@@ -895,7 +897,7 @@ page without a card asks nothing more.
   move, repeats it for screen readers only. Either answer clears it.
 - Stopping on a card never opens its details.
 
-The Members' answers are sent beside the form's answers and stored with the
+The cards' answers are sent beside the form's answers and stored with the
 response, apart from them ([Response records](../data/spec.md#submission)).
 The server refuses a malformed entry, or one for a card the form did not
 draw, as other malformed input. It accepts a missing one: the browser asks,
@@ -916,6 +918,11 @@ decides this:
   it. Nor does a ParishSoft change to a field the Family also changed while
   the form still shows the Family's value, as it does until the parish has
   decided.
+- **Family information.** The same, for the home address and the parish emails
+  answer. The address is compared as one
+  [entered in ParishSoft](../review-pipeline/spec.md#refresh-checks) is,
+  ignoring the country and a ZIP+4 suffix. The envelope number and the
+  registration date, which a Family cannot change, are not compared.
 - **Ministries.** The Ministries the Member ends up in must be the same: the
   current ones, less the stops, plus the joins. So the Family's own join or
   stop, made in ParishSoft, does not ask again, nor does a Ministry's new

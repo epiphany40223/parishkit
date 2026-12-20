@@ -187,9 +187,9 @@ class Submission(ImmutableRecord):
     # response's form showed after the baseline itself is gone.
     reviewed_view = models.BooleanField(default=False, db_default=False)
     shown_items = models.JSONField(null=True)
-    # How each existing Member's cards were answered, All correct or Change
-    # details (#3319, migration 0247; ``card_answers``), or None from a form
-    # opened before that. Only the Family's next form reads it.
+    # How each existing Member's cards (#3319) and the household's (#3376) were
+    # answered, All correct or Change details (migration 0247; ``card_answers``),
+    # or None from a form opened before that. Only the Family's next form reads it.
     card_answers = models.JSONField(null=True)
 
     class Meta:

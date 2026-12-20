@@ -79,10 +79,11 @@
   const setAside = new Map();
   // Per existing Member (#2668): each summary card's answer ("ok" for All
   // correct, "edit" for Change details), by the Member's id for the census
-  // card and by id + "-ministry" for the Ministry card (#2998), and whether
-  // More name fields is open, kept outside the markup so a rebuilt form
-  // draws them the same. The answers are sent beside the form's own (#3319),
-  // so a later visit starts with them; More name fields never is.
+  // card and by id + "-ministry" for the Ministry card (#2998), and Family
+  // information's by HOUSEHOLD (#3376); and whether More name fields is
+  // open, kept outside the markup so a rebuilt form draws them the same. The
+  // answers are sent beside the form's own (#3319), so a later visit starts
+  // with them; More name fields never is.
   const cardChoices = new Map(), moreOpen = new Map();
   // The cards whose answer is an earlier visit's, until they are drawn.
   const earlierChoices = new Set();
@@ -547,6 +548,10 @@
         earlierChoices.add(id + suffix);
       });
     });
+    if (next.card_answers?.household) {
+      cardChoices.set(HOUSEHOLD, next.card_answers.household);
+      earlierChoices.add(HOUSEHOLD);
+    }
     edit();
   }
   function focusTop(element) {
@@ -2570,10 +2575,9 @@
     // the next page, so that an address to complete opens the panels.
     const check = () => validators.forEach((validate) => validate());
     check();
-    // So does anything an earlier response, a review or the parish put there:
-    // it is seen before it is confirmed.
-    card.settle({open: form.household.fields.some((field) =>
-      field.changed || field.conflict || field.added || field.incomplete)});
+    // Anything else an earlier response, a review or the parish put there is
+    // listed on the card, which asks about it as a Member's does (#3376).
+    card.settle();
     return () => {
       reviewRequested = true;
       check();
@@ -3268,6 +3272,11 @@
       .filter(([, rows]) => rows.length);
   }
   function cardAnswers(payload) {
+    // How every card was answered, as the server keeps it: the Members' and
+    // Family information's (#3376), which a form without that card leaves out.
+    return {...memberCardAnswers(payload), household: cardChoices.get(HOUSEHOLD)};
+  }
+  function memberCardAnswers(payload) {
     // How each Member's cards were answered (#3319), for the Members whose
     // page has that card: not a proposed Member, nor one who moved out or
     // died. The server keeps them with the response, apart from ``payload``.
