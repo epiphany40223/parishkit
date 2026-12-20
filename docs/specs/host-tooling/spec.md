@@ -93,6 +93,13 @@ real image in the platform-layer PR, which updates this table.
 | Rocky Linux 10 | 2030-05-31 (active support) | 3.12 | 9.9 | as RHEL 10 |
 | AlmaLinux 10 | 2030-05-31 (active support) | 3.12 | 9.9 | as RHEL 10 |
 
+Ubuntu 26.04's `timeout` is uutils', which may leave part of a call running
+past its limit; Stewardship's host scripts run GNU's `gnutimeout` there, so
+for their limits that release is settled
+([#3563](https://github.com/epiphany40223/parishkit/issues/3563)). The check
+of [Stewardship's needs](#stewardship) still wants `timeout` itself to be
+GNU's, which must change before the tools support that release.
+
 - **P-2a, the version table.** *Decided (2026-12-15, #3216):* the six
   releases above: Ubuntu 24.04 and 26.04, Debian 13, and RHEL, Rocky
   Linux and AlmaLinux 10. Ubuntu 22.04 (Python 3.10) and Debian 12

@@ -83,7 +83,10 @@ if ! [[ $call_limit =~ ^[1-9][0-9]{0,4}$ ]] || [ "$call_limit" -gt 86400 ]; then
     exit 2
 fi
 timeout_cmd=""
-for t in timeout gtimeout; do
+# GNU's first. Where `timeout` is uutils' (Ubuntu 26.04), GNU's is
+# `gnutimeout`: the KILL of uutils' reaches only its own child, so what that
+# started may go on, and $(...) would wait for it past the limit (#3563).
+for t in gnutimeout timeout gtimeout; do
     if command -v "$t" >/dev/null 2>&1; then
         timeout_cmd=$t
         break

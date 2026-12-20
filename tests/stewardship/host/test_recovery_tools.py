@@ -37,10 +37,35 @@ def test_every_timed_call_leaves_the_locks_with_its_timeout():
     through = '${without_locks[@]+"${without_locks[@]}"} '
     for script in (HOST, RESTORE):
         text = script.read_text()
-        calls = re.findall(r'timeout --kill-after=\d+ (?:\d+|"[^"]*") (.*)', text)
-        assert len(calls) == text.count("timeout --kill-after") > 1
+        calls = re.findall(
+            r'"\$timeout_cmd" --kill-after=\d+ (?:\d+|"[^"]*") (.*)', text
+        )
+        assert len(calls) == len(re.findall(r" --kill-after=\d", text)) > 1
         assert [call for call in calls if not call.startswith(through)] == []
         assert "4<&-" not in text.replace(block(script), "")
+
+
+def test_each_script_prefers_gnus_timeout():
+    """GNU's `gnutimeout` where there is one, else `timeout` (#3563). Read as
+    text, never run. Every line that names the variable other than to use it
+    is listed, so nothing can set it again later."""
+    line = "timeout_cmd=$(command -v gnutimeout || echo timeout)"
+    loop = (
+        "\nfor t in gnutimeout timeout gtimeout; do\n"
+        '    if command -v "$t" >/dev/null 2>&1; then\n'
+        "        timeout_cmd=$t\n"
+        "        break\n"
+        "    fi\n"
+        "done\n"
+    )
+    assert loop in PRUNE.read_text()
+    for script, choice in (
+        (HOST, [line]),
+        (RESTORE, [line]),
+        (PRUNE, ['timeout_cmd=""', "        timeout_cmd=$t"]),
+    ):
+        named = re.findall(r"^.*(?<!\$)\btimeout_cmd\b.*$", script.read_text(), re.M)
+        assert named == choice
 
 
 def test_every_command_of_the_host_half_has_the_waiting_shells_pipe():
@@ -73,9 +98,9 @@ def test_no_call_of_the_host_half_outlasts_the_updaters_grace():
     unused = {"pull_limit", "backup_limit", "uploader_limit"}
     assert unused < set(limits)
     longest = [most(name) for name in limits.keys() - unused]
-    plain = re.findall(r"(?:limited|timeout --kill-after=\d+) (\d+) ", text)
+    plain = re.findall(r"(?:limited| --kill-after=\d+) (\d+) ", text)
     assert max([*longest, *(30 + int(number) for number in plain)]) <= 3600
-    assert set(re.findall(r"timeout --kill-after=(\d+)", text)) == {"10", "30"}
+    assert set(re.findall(r" --kill-after=(\d+)", text)) == {"10", "30"}
     # The one-off killed and removed, its client stopped (5 s), the services
     # started again, two lines or a question and one, and the log's tee (5 s).
     clean_up = 2 * question + 5 + most("up_limit") + 2 * flush + 5

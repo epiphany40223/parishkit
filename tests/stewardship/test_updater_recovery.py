@@ -373,9 +373,10 @@ def server(tmp_path, monkeypatch):
 def real_flock(monkeypatch):
     """Let the host half's stand-in flock take the locks as well.
 
-    The tests run the host's own `timeout` too, GNU's or another's (uutils' on
-    Ubuntu 26.04): each supported server's keeps what it inherits, leads a
-    group of its own and waits for its command, which is all they need."""
+    The tests run a real `timeout` too: the host half's is GNU's where the
+    host has one (`gnutimeout` on Ubuntu 26.04), the restore's always the
+    host's own (uutils' there). Each keeps what it inherits, leads a group of
+    its own and waits for its command, which is all they need."""
     real = shutil.which("flock")
     if real is None or shutil.which("timeout") is None:
         if os.environ.get("GITHUB_ACTIONS") == "true":
