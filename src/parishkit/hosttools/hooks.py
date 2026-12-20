@@ -33,13 +33,15 @@ Each hook is called with a ``Context`` and the inputs its row names:
 
 Any hook may raise ``HookFailed`` with its plain reason, which gives its
 row's outcome; a coarse hook that covers a stage before the point of no
-return may say ``outcome=ABANDONED`` (HT-R-047's ``outcome=abandoned``).
+return may say ``outcome=ABANDONED`` (HT-R-047's ``outcome=abandoned``),
+and, interrupted, that nothing changed (``Unchanged``).
 """
 
 import dataclasses
 import math
 
 from .layout import ROOT
+from .supervise import Interrupted
 
 REFUSED, DEFERRED, ABANDONED = "refused", "deferred", "abandoned"
 FAILED, DONE, NOTHING = "failed", "done", "none"
@@ -252,6 +254,15 @@ class HookFailed(Exception):
         self.outcome = outcome
 
 
+class Unchanged(Interrupted):
+    """A signal that came while a coarse hook covering a stage before the
+    point of no return ran, which found that nothing past it changed
+    (HT-R-047's abandonment, cut short; *Proposed, #3549*). The run ends
+    as any interrupted run does, but its change counts as not begun, so
+    its ``changing`` record is left unmarked, for the next run to undo
+    (HT-R-046)."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Failure:
     """What ``rollback`` is told of the failure: the step, its outcome and
@@ -281,8 +292,9 @@ class Context:
     """What a hook is given (HT-R-035): the run, the running and target
     ``Release``, copies of ``state.json`` and the ``changing`` record,
     ``run`` (a call held under the deployment lock within the hook's
-    limit) and ``report`` (the ``REPORTED`` fields of the record, set by
-    keyword)."""
+    limit), ``report`` (the ``REPORTED`` fields of the record, set by
+    keyword) and ``note`` (say a message of the hook's own words, which
+    the engine logs as an event of this step)."""
 
     run_id: str
     running: object
@@ -291,3 +303,4 @@ class Context:
     record: object
     run: object
     report: object
+    note: object = None

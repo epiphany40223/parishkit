@@ -42,11 +42,12 @@ TOOLS: dict[str, build.Tool] = {
     "parishkit-stewardship-update": build.Tool(
         "parishkit-stewardship-update",
         named(
-            *("cosign", "download", "durable", "engine", "entry", "flow"),
-            *("handoff", "hooks", "host", "jsondata", "layout", "locks"),
-            *("needs", "output", "paths", "platforms", "programs", "records"),
-            *("release", "releases", "resolve", "selfupdate", "statefiles"),
-            *("supervise", "syscalls", "update", "updater", "workdir"),
+            *("before", "change", "cosign", "docker", "download", "durable"),
+            *("engine", "entry", "flow", "handoff", "hooks", "host"),
+            *("jsondata", "layout", "locks", "needs", "output", "paths"),
+            *("platforms", "programs", "published", "records", "release"),
+            *("releases", "resolve", "selfupdate", "statefiles", "supervise"),
+            *("syscalls", "update", "updater", "workdir"),
         ),
         f"{HOST}.update",
         platform=PLATFORM,

@@ -1109,6 +1109,9 @@ needs at each standard step.
     product's paths) and returns ok with its outputs, or a refusal or
     failure with a plain reason, which the core logs and shows
     (HT-R-002, HT-R-030).
+  - **A hook's own words.** *(Proposed, #3549)* A hook may give the core
+    a message to log as it runs (`note`), since a step of an hour must say
+    what it does, and a reason is cut to one short line.
   - **Time limit:** *short* is 5 minutes, for a hook that changes
     nothing; *declared* is a limit the module sets beside the hook,
     above the step's worst case on a slow host. The core enforces it
@@ -2298,6 +2301,13 @@ notices.
     with the same group (0755 while a module names none). The updater
     makes it when it is absent and never replaces it, since a running
     container keeps the directory it started with.
+  - **What runs.** *(Proposed, #3549)* `running` is null once a change
+    has begun and the run did not end knowing what serves: past the
+    point of no return, failed without a rollback or interrupted. The
+    old release, the new one or the maintenance page may serve then.
+    `state.json` keeps the release before it (HT-R-019) until a person
+    records the one that runs; `held_for_person` and the last update
+    say why.
   - **What the portal trusts.** *(Proposed)* Nothing: a file that is
     missing, not a plain file, over 64 KiB, not JSON, or with a field of
     the wrong type is an answer in words, never an error, and no text of
@@ -2428,10 +2438,50 @@ from the timer or by hand with `update --now`
     an exception to HT-R-036's rule: Docker chooses and changes them, so
     naming one could refuse a server that can pull. The mode's help says
     so.
-- **Before the site goes down** *(Proposed, #3549; in the code, though no
-  command reaches it yet)*. `stewardship/host/before.py` has
-  `running_release`, `preflight` (all but P-8's part), `prune`,
-  `disk_needs`, `images`, `busy`, `barrier_on` and `barrier_off`:
+- **What `--now` does, and not yet** *(Proposed, #3549)*. A person runs
+  `parishkit-stewardship-update --now` on a server whose `state.json` is
+  there, with `--to` or without it. The run takes the newest release that
+  fits the recorded one, each verified as `--check` verifies it.
+  - Without `--now` it is refused, since no policy says yet when an update
+    may start by itself ([HT-R-029](#timer-and-policy)).
+  - The running release is the one `state.json` names. If `web` runs
+    another image than that release's record gives, the run is refused,
+    naming both.
+  - A release marked failed is tried again only by its name, since only a
+    person knows whether the cause is gone.
+  - Not there yet: the hand-off
+    ([HT-R-048](#updating-itself-first)), so a target whose host half
+    speaks an unknown contract is refused before anything stops; the
+    schema comparisons (HT-R-042, HT-R-043), each logged as not made;
+    `link_needs`; the extra locks' tests, which leaves a backup or an
+    upload that runs to the host half's own wait; `rollback`'s own
+    work; `--record-running` and `--resume`; and any notice.
+  - Not done yet of [HT-R-047](#the-host-half-under-the-updater)'s
+    Decided rules, each a departure until the issue named does it:
+    - *When to read it.* The core does not look for the project's
+      one-off containers before it judges a run
+      ([#3577](https://github.com/epiphany40223/parishkit/issues/3577)).
+      A run cut short while still checking counts as abandoned without
+      that look, since those change nothing a site uses. After any other
+      failure, the log's next step says to wait until `docker ps` shows
+      none.
+    - *Undoing a run cut short.* The core does not start the online
+      services itself (#3577). The change stays failed, and the log gives
+      the `up` command that starts them.
+    - *The scheduler after an abandonment.* `barrier_off` starts its own
+      container again and checks only its health, not its image, debug
+      setting and database sources (#3577). It is the container that ran
+      before, unchanged.
+    - *The uploader's cron line.* The core does not look for it
+      ([#3574](https://github.com/epiphany40223/parishkit/issues/3574),
+      whose timer runs nobody watches). The host half's first phase does,
+      in root's crontab and the system's, since the updater gives it no
+      `SUDO_USER`. A line only in another user's crontab abandons the
+      run, with the scheduler started again.
+- **Before the site goes down** *(Proposed, #3549)*.
+  `stewardship/host/before.py` has `running_release`, `preflight`,
+  `prune`, `disk_needs`, `images`, `busy`, `barrier_on` and
+  `barrier_off`:
   - **Its calls** are one table (`docker.py`), each with its whole
     argument list: the hooks run no other, and the updater's lock holder
     accepts no other.
@@ -2450,6 +2500,11 @@ from the timer or by hand with `update --now`
     from `web`'s rendered settings, and the Compose file from Compose's
     own list.
 - **`preflight`:** on Production, P-8's off-site precondition. *Proposed
+  (#3549):* it asks the database whether off-site copies are set up (a
+  folder and a sender), with the function the uploader itself reads them
+  by; the uploader's cron line is left to the host half, whose first
+  phase checks it with nothing stopped but the scheduler (not yet as
+  HT-R-047 decides; see above). *Proposed
   (#3549):* also the running release's own upgrade check, which must find
   the database as that release expects. The target's image is not on the
   host yet, so the target's check stays in its host half. Two things it
@@ -2569,10 +2624,44 @@ from the timer or by hand with `update --now`
   then the off-site copy lock (#235), held to the end of the change.
 - **`change`:** stops `web` (Caddy serves the maintenance page),
   retargets the images, runs the migrations and refreshes the static
-  files.
+  files. *Proposed (#3549),* for the host half that does it
+  (`stewardship/host/change.py`):
+  - **Its arguments.** The repository is given as `-`, since the script
+    uses it for nothing; the schema argument is 1, which permits a
+    migration, unless the release's record says the schema does not
+    change, since a record need not say.
+  - **Its progress file** is `change-progress` in the state directory, on
+    disk, so that it outlives a reboot. The last run's is removed while
+    the next one fetches, before anything stops.
+  - **Its limit is 17 hours:** the sum of the script's own limits, each
+    taken as often as a run can meet it and each with its call's 30 or 10
+    seconds between TERM and KILL (about 58,200 seconds), rounded up to
+    whole hours, so that only a script that hangs reaches it. With it go
+    the 3,600 seconds of grace (HT-R-047). `change`'s own limit adds the
+    start of the scheduler and its checks.
+  - **It ends as the progress file says,** with the departures from
+    HT-R-047 listed above.
+  - **The scheduler** is started after `outcome=done` alone; after an
+    abandonment `barrier_off` starts it. If it fails its checks the
+    change has failed, with `web` left up on the new release.
+  - **Stopped part-way.** A signal to the updater while the host half runs
+    (Ctrl-C, a dropped session, TERM) stops the host half with its grace,
+    and its clean-up runs to its end. `change` then reads the progress
+    file and logs how the site is left and what to do next.
+    - If nothing was changed, the log gives the command that starts the
+      scheduler again. The record is left unmarked, for the next run to
+      undo (#3577).
+    - Otherwise the record is marked failed, as HT-R-046's next run would
+      mark it, so that the recovery tools take it
+      ([#3550](https://github.com/epiphany40223/parishkit/issues/3550)).
+    - A signal before the host half starts leaves the scheduler stopped,
+      as one at the barrier does; the deployment runbook gives the
+      command.
 - **`start`:** `web` and Caddy. **`resume`:** the background services,
   only after the HTTPS check (P-7).
-- **`rollback`:** P-7's rules, below.
+- **`rollback`:** P-7's rules, below. *Proposed (#3549):* until they are
+  written it undoes nothing. It logs what a person does next, with the
+  command, and leaves the site held, since a guess could lose data.
 - **`notify`:** *(Proposed)* a one-off with mail-dispatch's login
   (`pk_stewardship_mail_dispatch`), from the replaced release's image,
   or the target's once a migration started, even partway (if that fails,
@@ -2772,6 +2861,8 @@ is shown.
       transcript of its own: a call that writes too much to one gets KILL
       without any grace (Sync's
       [R-PROC-22](../sync/host-tooling/spec.md#process-and-signal-safety)).
+      *(Proposed, #3549)* Such a call is *silent*: its output goes to
+      `/dev/null`, and only a call the product names may be.
     - It sees that the uploader's cron line is in root's crontab or the
       system's: a run that nobody started with `sudo` reads no other
       user's, and would refuse every release that checks that line.

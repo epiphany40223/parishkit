@@ -117,6 +117,12 @@ def hook(name):
 
 
 class Releases:
+    def begin(self, run):
+        pass
+
+    def end(self):
+        pass
+
     def identify(self, digest):
         return {RUNNING.image: RUNNING, TARGET.image: TARGET}[digest]
 

@@ -55,6 +55,16 @@ PINNED = {
             CONTAINER,
         ),
     ),
+    "debug": (
+        {"container": CONTAINER},
+        (
+            *(D, "inspect", "--format"),
+            "{{range .Config.Env}}{{if or "
+            '(eq (index (split . "=") 0) "PARISHKIT_DEBUG_LOGGING")'
+            "}}{{println .}}{{end}}{{end}}",
+            CONTAINER,
+        ),
+    ),
     "services": (COMPOSE, (*COMPOSED, "config", "--services")),
     "image of": (
         {"container": CONTAINER},
@@ -74,6 +84,20 @@ PINNED = {
         (
             *(*COMPOSED, "up", "--detach", "--wait", "--wait-timeout", "900"),
             *("--no-recreate", "--no-deps", "--pull", "never", "scheduler"),
+        ),
+    ),
+    "start new": (
+        COMPOSE,
+        (
+            *(*COMPOSED, "up", "--detach", "--wait", "--wait-timeout", "900"),
+            *("--no-deps", "--pull", "never", "scheduler"),
+        ),
+    ),
+    "sources": (
+        {"container": CONTAINER, "root": "/srv/app"},
+        (
+            *(D, "exec", CONTAINER, "pk-stewardship", "database-sources"),
+            *("--config", "/srv/app/config/services/scheduler.yaml"),
         ),
     ),
     "remove": ({}, (D, "rm", "--force", "parishkit-stewardship-update")),
@@ -120,6 +144,17 @@ PINNED = {
             *("-d", "db", "-v", "ON_ERROR_STOP=1", "-v", "tz=UTC", "-f", "-"),
         ),
     ),
+    "offsite": (
+        {"container": CONTAINER, "database": "db"},
+        (
+            *(D, "exec", "--env"),
+            "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=100s",
+            *(CONTAINER, "psql", "-X", "-q", "-At", "-U", "pk_stewardship_operator"),
+            *("-d", "db", "-v", "ON_ERROR_STOP=1", "-c"),
+            "SELECT backup_target IS NOT NULL AND delegated_email IS NOT NULL "
+            "FROM public.stewardship_backup_destination_v1()",
+        ),
+    ),
     "prune": (
         {"image": OWN, "other": NEXT},
         (
@@ -145,7 +180,22 @@ PINNED = {
         ),
     ),
     "pull": ({"pinned": POSTGRES}, (D, "pull", "--quiet", POSTGRES)),
+    "host half": (
+        {
+            **{"image": NEXT, "root": "/srv/app", "project": "parish"},
+            **{"yaml": "/srv/d.yaml", "uuid": UUID, "schema": "1"},
+        },
+        (
+            *("/usr/bin/bash", f"{WORK}/target-stewardship-upgrade-host.sh", "-"),
+            *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "1", "upgrade"),
+        ),
+    ),
 }
+# What goes with the host half's call, and with no other.
+ENV = (
+    ("PARISHKIT_UPDATE_RUN_ID", "run-1"),
+    ("PARISHKIT_UPDATE_PROGRESS_FILE", "/x"),
+)
 
 
 def test_every_call_is_pinned_here():
@@ -168,7 +218,13 @@ def test_each_call_is_exactly_this_and_is_one_the_holder_accepts(name):
     fields, expected = PINNED[name]
     assert docker.argv(name, **fields) == expected
     assert docker.holds(expected)
-    docker.check(Call("x", expected, 5, 1))
+    ours = {"env": ENV, "silent": True} if name == "host half" else {}
+    docker.check(Call("x", expected, 5, 1, **ours))
+    # Neither without what goes with it, nor with anything else.
+    others = ({"env": ENV[:1]}, {"silent": True}, {"env": ENV}, {})
+    for other in (other for other in others if other != ours):
+        with pytest.raises(programs.Unsafe, match="not as the updater makes"):
+            docker.check(Call("x", expected, 5, 1, **other))
     # Anything more, or anything less, is another call.
     assert not docker.holds((*expected, "--force"))
     assert not docker.holds(expected[:-1])
@@ -187,6 +243,9 @@ def test_each_call_is_exactly_this_and_is_one_the_holder_accepts(name):
             part.replace("target=/srv/app", "target=/etc")
             for part in PINNED["render"][1]
         ),
+        # The host half as a rollback, and as the running release's copy.
+        (*PINNED["host half"][1][:-1], "rollback"),
+        (D, *PINNED["host half"][1][1:]),
         # The clean-up without the option that spares the build cache.
         PINNED["prune"][1][:-1],
     ],
@@ -195,6 +254,15 @@ def test_any_other_call_is_refused(argv):
     assert not docker.holds(argv)
     with pytest.raises(programs.Unsafe):
         docker.check(Call("x", argv, 5, 1))
+
+
+def test_no_call_but_the_host_half_may_be_silent():
+    # A call outside the table, which programs.check alone would let run,
+    # loses no output either (HT-R-047, #3549).
+    argv = (str(paths.CURL), "-s", "https://example.org")
+    docker.check(Call("x", argv, 5, 1))
+    with pytest.raises(programs.Unsafe, match="not as the updater makes"):
+        docker.check(Call("x", argv, 5, 1, silent=True))
 
 
 def test_no_call_of_the_table_runs_through_a_held_descriptor():

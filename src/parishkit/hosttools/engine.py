@@ -36,20 +36,22 @@ image is pulled (HT-R-048). Every hook and every check of the core logs
 one event; a signal (``flow.Run`` says it) or a kill leaves the records
 as they are: the ``changing`` record names the stage reached, and the
 change is recorded as begun (``migrations`` "partial") before ``change``
-is called. The end event, the status file and ``notify`` are reached on
-every other way out.
+is called. Only a signal past the point of no return marks that record
+failed (``interrupted``). The end event, the status file and ``notify``
+are reached on every other way out.
 
 The target is resolved inside the run, once it holds the locks and has
 read the records (``resolve``): a run put off at the server-wide lock
 fetches nothing.
 
 Left to later slices of #3216: resolving and verifying the target (the
-engine is given a ``releases`` object that names the target, names the
-running release from its digest, fetches the target's images and
-compares schema fingerprints), the policy and window, the extra locks, the link
-and HTTPS checks (HT-R-041, HT-R-027), the next run's handling of a
-``changing`` or ``handoff`` record (here each is a refusal that changes
-nothing), the hand-off's sending side and cosign, and notices retried.
+engine is given a ``releases`` object that makes itself ready, names the
+target, names the running release from its digest, fetches the target's
+images and compares schema fingerprints), the policy and window, the
+extra locks, the link and HTTPS checks (HT-R-041, HT-R-027), the next
+run's handling of a ``changing`` or ``handoff`` record (here each is a
+refusal that changes nothing), the hand-off's sending side and cosign,
+and notices retried.
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
@@ -78,6 +80,7 @@ from .hooks import (
     HookFailed,
     Notice,
     Release,
+    Unchanged,
     accepts,
     defects,
 )
@@ -149,12 +152,16 @@ class Stuck(Exception):
 class Update(flow.Run):
     """One update run of ``module`` (``hooks.Module``) to a target
     (``go``: a ``Wanted`` tag, resolved under the locks, or a
-    ``hooks.Release``). ``releases`` names the running release from its
-    image digest (``identify``, a ``hooks.Release``), names the target
-    (``resolve(tag, running)``, the eligible release for a tag of None),
-    verifies and pulls the target's images (``fetch``) and compares a
-    schema fingerprint with a release's (``check_schema``); each raises
-    an exception saying what is wrong. ``updater`` is this updater's
+    ``hooks.Release``). ``releases`` is given this run once its records
+    are read (``begin``, for what it downloads into and its calls, held
+    by ``held_call``) and undoes that at cleanup (``end``); it names the
+    running release from its image digest (``identify``, a
+    ``hooks.Release``), names the target (``resolve(tag, running)``, the
+    eligible release for a tag of None), verifies and pulls the target's
+    images (``fetch``) and compares a schema fingerprint with a release's
+    (``check_schema``); each raises an exception saying what is wrong, and
+    may return words to log in place of "checked" (a comparison it did
+    not make). ``updater`` is this updater's
     identity (its release and sha256); ``now`` says the run is a hand-run
     ``--now``, which waits briefly for the server-wide lock instead of
     deferring; ``options`` are ``flow.Run``'s ``terminal`` and
@@ -183,7 +190,8 @@ class Update(flow.Run):
         # until the target is resolved.
         self.wanted = None
         # The release that runs, as far as the run knows (the status file's
-        # ``running``): the running one's tag, the target's once healthy.
+        # ``running``): the running one's tag, None from the change until
+        # the run knows again, the target's once healthy.
         self.serving = None
         # The engine's own step (a hook's name, or "record", "mark",
         # "finish"), for messages and marks: ``flow.Run.step`` is a call's.
@@ -191,6 +199,8 @@ class Update(flow.Run):
         # Whether a record may be on disk, whether ``barrier_on`` was
         # called, whether the change began, and whether the site is held.
         self.recorded = self.barrier = self.changed = self.held_for_person = False
+        # Whether ``releases`` was given this run, so cleanup ends it.
+        self.begun = False
 
     def output(self):
         """The update log's JSON events, naming the product and run."""
@@ -225,8 +235,8 @@ class Update(flow.Run):
         """Run every stage to ``target`` (a ``Wanted`` tag, resolved under
         the locks, or a ``hooks.Release``); report the outcome and return
         the exit status. ``given`` is a hand-off's ``handoff.Handoff``. A
-        signal ends the run as ``flow.Run`` says, the records left as they
-        are, once the end event and the status file are written."""
+        signal ends the run as ``flow.Run`` says, once the end event and
+        the status file are written (``interrupted``)."""
         if isinstance(target, Release):
             self.target = target
         self.wanted = target.tag
@@ -237,13 +247,32 @@ class Update(flow.Run):
             self.event(f"Update run {self.run_id} to {self.wanted} begins.", "start")
         try:
             ending = self.attempt(given)
-        except Interrupted:
-            self.held_for_person = self.recorded and self.record_there()
-            said = f"Interrupted at {self.stage}; the records are left as they are."
-            self.report(Ending(INTERRUPTED, said, self.stage), notify=False)
+        except Interrupted as interrupt:
+            self.report(self.interrupted(interrupt), notify=False)
             raise
         self.report(ending)
         return STATUS[ending.outcome]
+
+    def interrupted(self, interrupt):
+        """How a run a signal ended is reported. Its records are left as
+        they are, but for one thing (*Proposed, #3549*): past the point of
+        no return the ``changing`` record is marked failed, as the next run
+        would mark it (HT-R-046), so that the recovery tools take it now
+        (#3550). A coarse hook that found nothing past that point changed
+        (``Unchanged``) leaves it unmarked, for the next run to undo."""
+        stage = self.stage
+        if isinstance(interrupt, Unchanged):
+            # As a coarse hook's abandonment: the change counts as not
+            # begun only where that hook may say so.
+            self.outcome_of(stage, ABANDONED)
+        self.held_for_person = self.recorded and self.record_there()
+        if not (self.changed and self.held_for_person):
+            said = f"Interrupted at {stage}; the records are left as they are."
+            return Ending(INTERRUPTED, said, stage)
+        said = f"Interrupted at {stage}, past the point of no return: the site is "
+        said += "held for a person."
+        said += self.keep_failed() or " The change's record is marked failed."
+        return Ending(INTERRUPTED, said, stage)
 
     def attempt(self, given):
         """The stages, in order; return how the run ended, undone as its
@@ -356,13 +385,20 @@ class Update(flow.Run):
             # A record there, readable or not, holds the site (HT-R-046).
             self.held_for_person = True
             record = self.load(statefiles.read_changing, files.changing, "held")
+            # In the recovery tools' words (#3550), which the runbook's
+            # refusals are listed by.
+            marked = "is marked" if record["failed"] else "is not marked"
             raise Ending(
                 REFUSED,
                 f"{files.changing} records a change to "
                 f"{shown(record['to_release'])} that did not finish (at "
-                f"{record['stage']}): the site is held for a person.",
+                f"{record['stage']}) and {marked} failed: the site is held for "
+                "a person.",
                 cause="held",
             )
+        # Only now: a run refused above has fetched nothing.
+        self.stage, self.begun = "records", True
+        self.checked("The updater's own tools", self.releases.begin, self)
         digest = self.hook("running_release")
         self.running = self.checked(
             "The running release", self.releases.identify, digest
@@ -481,8 +517,9 @@ class Update(flow.Run):
         )
 
     def checked(self, what, function, *arguments, cause=None):
-        """Run one of ``releases``' checks, logged with its result; any
-        failure ends the run refused before the change, failed after."""
+        """Run one of ``releases``' checks, logged with its result (the
+        words it returns, if any); any failure ends the run refused before
+        the change, failed after."""
         try:
             result = function(*arguments)
         except Interrupted:
@@ -491,7 +528,8 @@ class Update(flow.Run):
             outcome = FAILED if self.changed else REFUSED
             said = f"{what}: {_why(error)}."
             raise Ending(outcome, said, self.stage, cause) from None
-        self.event(f"{what}: checked.", "check", step=self.stage)
+        said = result if isinstance(result, str) else "checked"
+        self.event(f"{what}: {said}.", "check", step=self.stage)
         return result
 
     def answered(self, name, reasons, outcome, said):
@@ -557,7 +595,10 @@ class Update(flow.Run):
         the target and the copy), the schema compared with the target's,
         ``start``, ``health`` and ``resume``."""
         self.progress(stage="change", migrations="partial")
-        self.changed = True
+        # What serves is not known again until the run ends knowing it
+        # (``finish``, a rollback): the old release, the new one or the
+        # maintenance page (HT-R-047, "The site").
+        self.changed, self.serving = True, None
         self.made = self.hook("change", self.target, self.saved)
         self.schema(self.target)
         self.hook("start")
@@ -659,6 +700,7 @@ class Update(flow.Run):
             _copied(self.changing),
             self.hook_call,
             self.reported,
+            self.noted,
         )
         given = None
         try:
@@ -690,21 +732,35 @@ class Update(flow.Run):
             return ABANDONED
         return FAILED if self.changed else HOOKS[name].failure
 
+    def noted(self, text):
+        """Say a hook's own message, as an event of its step."""
+        self.event(text, "note", step=self.stage)
+
     def hook_call(self, call):
-        """Run a hook's call held, within what is left of its limit, once
-        it is one the module's holder accepts (``hooks.accepts``): one it
-        would refuse fails the hook here, nothing started, in every tier
-        alike, rather than only at its holder on a real host."""
+        """Run a hook's call held (``held_call``), within what is left of
+        its limit."""
+        left = self.deadline - self.supervisor.syscalls.now()
+        if left <= 0:
+            raise HookFailed("its time limit has run out")
+        return self.held_call(dataclasses.replace(call, limit=min(call.limit, left)))
+
+    def held_call(self, call):
+        """Run a call held, a hook's or ``releases``', once it is one the
+        module's holder accepts (``hooks.accepts``): one it would refuse
+        fails here, nothing started, in every tier alike, rather than only
+        at its holder on a real host."""
         if not accepts(self.module, call.argv, self.store):
             program = shown(str(call.argv[0])) if call.argv else "nothing"
             raise HookFailed(
                 f"{shown(call.what)} runs {program} as no call "
                 f"{self.module.name}'s holder accepts"
             )
-        left = self.deadline - self.supervisor.syscalls.now()
-        if left <= 0:
-            raise HookFailed("its time limit has run out")
-        return self.held_run(dataclasses.replace(call, limit=min(call.limit, left)))
+        return self.held_run(call)
+
+    def cleanup_steps(self):
+        """Cleanup's steps: what ``releases`` made ready, then the locks."""
+        ending = [self.releases.end] if self.begun else []
+        return [*ending, *super().cleanup_steps()]
 
     def undone(self, ending):
         """Undo what the run did (``undo``); any failure while undoing
@@ -752,6 +808,7 @@ class Update(flow.Run):
         except Ending as undoing:
             return self.left(ending, undoing.message, mark=True)
         self.mark(ending, "rolled back")
+        self.serving = self.running.tag
         self.stage = "record"
         self.store.remove(self.files.changing)
         self.recorded = self.barrier = False
@@ -848,10 +905,17 @@ class Update(flow.Run):
         none. A run refused, deferred or abandoned left the release as it
         was, even one undone behind the barrier, so it is no update: the
         date of the last real one stays. Every message is scrubbed as a log
-        line is."""
+        line is. ``running`` is null once a change began and the run did
+        not end knowing what serves (*Proposed, #3549*): ``state.json``
+        keeps the release before it until a person records the one that
+        runs (HT-R-019), but the status file must not name a release that
+        may no longer run; ``held_for_person`` and ``last_update`` say
+        why."""
         scrub, now = self.out.scrub, timestamp(self.host.now())
         state = self.state or {}
         running = self.serving or state.get("release")
+        if self.changed and self.serving is None:
+            running = None
         status = {"product": self.module.name, "updater": self.updater}
         status |= {"running": running, "held_for_person": self.held_for_person}
         status |= {"failed": state.get("failed"), "waiting": None}

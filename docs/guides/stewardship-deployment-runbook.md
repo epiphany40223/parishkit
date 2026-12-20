@@ -2487,7 +2487,40 @@ On a server that has one of those files, use the scripts, never the manual
 steps above, which take no lock
 ([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). Steps
 marked *later release* cannot be done yet: this release's updater has no
-timer and refuses every update, so it installs nothing by itself.
+timer, so it installs nothing by itself.
+
+**To update by hand,** run `sudo parishkit-stewardship-update --now` (with
+`--to stewardship-vX.Y.Z` for a release other than the newest that fits). It
+may take an hour or more, with the site down for part of it. Keep the session
+open (use `tmux`): stopped with Ctrl-C while the upgrade runs, it leaves the
+site for a person. It ends in one of these ways:
+
+- **Refused, deferred or abandoned:** the old release runs as before, and the
+  last lines say why. Run it again once the cause is gone.
+- **Done:** the new release runs.
+- **Failed:** the site is held for a person, and every later update is
+  refused. The last lines name the transcript to read and what to run next:
+  the scripted upgrade to the same image with `STEWARDSHIP_BESIDE_UPDATER=1`,
+  or the [scripted rollback](#scripted-rollback). Wait until `sudo docker ps`
+  shows no one-off container (`run` in its name) of the project, since one
+  may still be working. Then run the command the last lines name, and follow
+  steps 1 to 6, with that command at step 2.
+- **Stopped part-way** (Ctrl-C, a dropped session, or the updater stopped):
+  the upgrade is stopped too, and given up to an hour to clean up first. Let
+  the command end. If the session dropped, wait until
+  `sudo fuser -v /run/parishkit-server.lock` names no process. Then read the
+  update log's last lines: `sudo tail -n 40 /var/log/parishkit/stewardship-update.log`.
+  - **"Nothing was changed":** the old release runs, but its scheduler is
+    stopped, so scheduled sends and tasks wait. Start it with the command
+    those lines give. Later updates are then refused with "is not marked
+    failed" (below).
+  - **"What to do next":** as **Failed**. The change's record is marked
+    failed, so the scripts take it.
+  - **Neither:** the run stopped before the upgrade began, and the
+    scheduler may be stopped. `sudo docker compose ls` names the project and
+    its Compose file; start the scheduler with
+    `sudo docker compose -f FILE -p PROJECT up --detach --wait --no-recreate --no-deps --pull never scheduler`.
+    If a later update is refused with "is not marked failed", see below.
 
 1. **Keep the updater from starting by itself.** *(Later release: the one
    that brings its timer gives the command here.)* Otherwise it could update
@@ -2520,11 +2553,15 @@ When a tool refuses because of the updater, it has changed nothing:
   the lock the message names (a killed tool's call shows as `timeout`,
   sometimes with the tool itself beside it), let it finish, and repeat.
   Never delete a lock file.
-- **"is not marked failed":** an update was cut short. Run
+- **"is not marked failed":** an update was cut short. If the scheduler is
+  stopped, start it first, as **Stopped part-way** above says. Run
   `sudo parishkit-stewardship-update --now`. It undoes the change or marks it
   failed, and may then go on and install the update. Then repeat. *(Later
-  release: if it only refuses, as this release's does, it cannot settle the
-  change; go on with the next point.)*
+  release: this release's only refuses then, with these same words, so it
+  cannot settle the change; go on with the next point.)*
+- **"is marked failed"** (from the updater): an update failed or was
+  stopped part-way, and the site is held. Read the update log's last lines,
+  as **Stopped part-way** above says, and do as **Failed** says.
 - **"missing, damaged or not root's alone":** the updater's files cannot say
   whether an update is unfinished. Set them aside:
   1. See that no update runs: `sudo fuser -v /run/parishkit-server.lock`

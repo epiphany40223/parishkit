@@ -672,6 +672,15 @@ def test_a_holders_program_is_neither_quiet_nor_run_through_a_descriptor(fs, pro
         tool.locks.held(program, LAUNCHER, deployment)
 
 
+def test_a_silent_call_stays_silent_under_its_holder(fs):
+    # Its output is /dev/null's, so no amount of it stops the call.
+    tool = run(fs)
+    _, deployment = tool.locks.for_installer()
+    held = tool.locks.held(podman(silent=True), LAUNCHER, deployment)
+    assert (held.silent, held.output) == (True, None)
+    assert not tool.locks.held(podman(), LAUNCHER, deployment).silent
+
+
 # The decision (R-LCK-8): every KILL of a held call goes to the holder's
 # group, on every path, timeouts included; nothing goes to the holder alone.
 

@@ -72,8 +72,9 @@ class Mode:
 class Parts:
     """A product's update tool's parts: its ``module`` (with the programs
     and calls its hooks run held, ``hooks.Module.programs`` and
-    ``holds``); its ``releases``, which also name the target
-    (``resolve(tag, running)``, the eligible release for a tag of None);
+    ``holds``); its ``releases``, as ``engine.Update`` takes them, which
+    also name the target (``resolve(tag, running)``, the eligible release
+    for a tag of None);
     this updater's identity, ``updater``; its ``check`` of every call
     (``host.Host``'s); its own ``modes``, by option (``Mode``), each
     starting ``--`` and none the update run's own; and the cosign it

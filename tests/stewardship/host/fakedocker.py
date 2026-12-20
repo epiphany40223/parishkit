@@ -7,7 +7,10 @@ server has: the images (``Image``), the registry's, the running
 containers by service, those stopped, what each was started with
 (``env``) and the one-off; ``ends`` scripts how a kind of call ends
 instead (an ``Outcome``), ``done`` lists the kinds called and ``limits``
-each kind's limit and grace.
+each kind's limit and grace. The upgrade's host half is a fake too: it
+writes ``reports`` in its progress file (none for None), the services
+then run as its last phase and outcome say, and it ends as ``half`` says,
+or by its outcome.
 It shows what the hooks ask and how they read the answers; that the real
 Docker, bash and psql take these calls is a container's to show.
 
@@ -40,6 +43,12 @@ SCRIPTS = {
     docker.BUSY: BUSY_SQL,
 }
 FAILED = Outcome(1, b"Cannot connect to the Docker daemon\n")
+# What the host half reports of a good upgrade (HT-R-047).
+GOOD = (
+    *("contract=1", "phase=prepare", "phase=background", "phase=stopped"),
+    *("phase=offline", "migrations=started", "migrations=finished"),
+    *("phase=online", "background=started", "outcome=done"),
+)
 
 
 @dataclass
@@ -87,6 +96,8 @@ class FakeDocker:
         )
         self.blocking = "now|then\npredeploy: blocking=0\n"
         self.checked = "t\n"
+        self.offsite = "t\n"
+        self.reports, self.given, self.half = GOOD, None, None
 
     def act(self, kind, said, call):
         """End a call of ``kind``: as ``ends`` says, else with what
@@ -111,6 +122,8 @@ class FakeDocker:
     def bash(self, argv, call):
         """The clean-up script, or a Docker call whose input or output is
         a file of the working directory."""
+        if argv[1].endswith(docker.HOST_HALF):
+            return self.act("host half", lambda: self.host_half(argv, call), call)
         if argv[1] != "-c":
             assert self.host.read(argv[1]) == SCRIPTS[docker.PRUNE]
             return self.act("prune", lambda: self.prune(argv[2:]), call)
@@ -120,6 +133,27 @@ class FakeDocker:
             return self.query(argv[5:], self.host.read(path), call)
         assert script == 'exec "${@:2}" >"$1"'
         return self.act("render", lambda: self.render(argv[5:], path), call)
+
+    def host_half(self, argv, call):
+        """The upgrade's host half, which refuses a scheduler that runs and
+        a progress file that is there."""
+        assert "scheduler" not in self.running
+        self.given = (argv, call)
+        said = self.reports
+        if said is None:
+            return Outcome(2)
+        path = dict(call.env)["PARISHKIT_UPDATE_PROGRESS_FILE"]
+        assert self.host.read(path) is None
+        written = said if isinstance(said, str) else "".join(f"{x}\n" for x in said)
+        self.host.place(path, written.encode(), fresh=True)
+        if "outcome=done" in said:
+            self.running = {
+                name: argv[3] if name != "postgres" else image
+                for name, image in self.running.items()
+            }
+        elif "outcome=abandoned" not in said and "phase=stopped" in said:
+            self.running.pop("web", None)
+        return self.half or Outcome(0 if "outcome=done" in said else 1)
 
     def prune(self, arguments):
         """Keep the options the clean-up script was given."""
@@ -151,12 +185,17 @@ class FakeDocker:
             kind = "compose " + next(w for w in words if w in verbs)
         elif kind == "image":
             kind = "size" if "{{.Size}}" in words else "digests"
+        elif kind == "exec":
+            kind = "offsite" if "psql" in words else "sources"
         elif ".Config.Env" in argv[3]:
-            kind = "env"
+            kind = "debug" if "DEBUG_LOGGING" in argv[3] else "env"
         does = {
             "ps": self.ps,
             "inspect": self.inspect,
             "env": self.environment,
+            "debug": self.environment,
+            "offsite": self.asked,
+            "sources": lambda words: assert_sources(words),
             "compose ls": lambda words: json.dumps(self.projects),
             "compose config": lambda words: SERVICES,
             "compose stop": self.stop,
@@ -189,6 +228,12 @@ class FakeDocker:
         """What the format names of a container's environment."""
         (found,) = [e for s, e in self.env.items() if identity(s) == words[-1]] or [{}]
         return "".join(f"{k}={v}\n" for k, v in found.items() if f'"{k}"' in words[2])
+
+    def asked(self, words):
+        """Whether off-site copies are set up, as psql answers it."""
+        assert identity("postgres") in words and "ON_ERROR_STOP=1" in words
+        assert "stewardship_backup_destination_v1()" in words[-1]
+        return self.offsite
 
     def stop(self, words):
         """Stop the scheduler; its container stays."""
@@ -241,6 +286,12 @@ class FakeDocker:
     def pull(self, words):
         """Fetch an image from the registry."""
         self.images[words[-1]] = self.registry[words[-1]]
+
+
+def assert_sources(words):
+    """The scheduler's own check of its database logins says nothing."""
+    assert words[1] == identity("scheduler") and words[3] == "database-sources"
+    assert words[-1] == str(APP / "config" / "services" / "scheduler.yaml")
 
 
 class DockerHost(StewardshipHost):

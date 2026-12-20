@@ -187,8 +187,9 @@ def test_every_log_line_is_one_json_event_naming_the_run_and_each_step():
     steps = [event["step"] for event in found if event["event"] == "step"]
     assert steps == machine.product.names()
     checks = [event["step"] for event in found if event["event"] == "check"]
-    assert checks == ["running_release", "disk_needs", "images", "schema_read"] + [
-        "schema_read"
+    assert checks == [
+        *("records", "running_release", "disk_needs", "images"),
+        *("schema_read", "schema_read"),
     ]
     assert (ended(machine.host)["from"], ended(machine.host)["to"]) == (
         RUNNING.tag,
@@ -872,6 +873,58 @@ def test_too_little_disk_is_refused_before_any_pull_and_notified_once():
     assert notices(machine) == []
 
 
+def test_releases_make_ready_after_the_records_and_clean_up_under_the_locks():
+    machine = Machine()
+    machine.update()
+    assert machine.releases.ready == [("begin", "records", 3), ("end", "notify", 3)]
+
+
+@pytest.mark.parametrize("left", ["changing", "state"])
+def test_a_run_refused_by_its_records_makes_nothing_ready(left):
+    machine = Machine()
+    if left == "changing":
+        machine.host.plant(FILES.changing, b"{}")
+    else:
+        machine.host.durable().remove(FILES.state)
+    assert machine.update()[1] == 1
+    assert machine.releases.ready == []
+
+
+def test_releases_that_cannot_make_ready_refuse_and_are_still_cleaned_up():
+    machine = Machine()
+    machine.releases.refuse["begin"] = "no cosign"
+    assert machine.update()[1] == 1
+    assert ended(machine.host)["message"] == "The updater's own tools: no cosign."
+    assert machine.product.names() == []
+    assert [act[0] for act in machine.releases.ready] == ["begin", "end"]
+
+
+def test_a_check_that_compared_nothing_is_logged_in_its_own_words():
+    machine = Machine()
+    machine.releases.check_schema = lambda *_: "not compared"
+    machine.update()
+    said = [e["message"] for e in events(machine.host) if e["event"] == "check"]
+    words = [text for text in said if "fingerprint" in text]
+    assert len(words) == 2 and all(t.endswith(": not compared.") for t in words)
+
+
+def test_a_hook_says_a_message_as_an_event_of_its_step():
+    machine = Machine()
+    machine.product.during["change"] = lambda context: context.note("Half-way.")
+    machine.update()
+    (note,) = [e for e in events(machine.host) if e["event"] == "note"]
+    assert (note["step"], note["message"]) == ("change", "Half-way.")
+
+
+def test_releases_calls_are_held_to_what_the_module_holds():
+    machine = Machine()
+    call = Call("another", ("/usr/bin/false",), 5, 1)
+    machine.releases.fetch = lambda *_: machine.releases.run.held_call(call)
+    assert machine.update()[1] == 1
+    assert "as no call example's holder accepts" in ended(machine.host)["message"]
+    assert machine.host.calls == []
+
+
 @pytest.mark.parametrize(
     ("which", "notified"),
     [("identify", False), ("fetch", False), ("check_schema", True)],
@@ -1094,6 +1147,75 @@ def test_an_interrupt_behind_the_barrier_still_reports_the_site_held():
     assert found["last_check"]["result"] == "interrupted"
     assert record(machine.host)["stage"] == "barrier"
     assert "barrier_off" not in machine.product.names()
+    assert record(machine.host)["failed"] is False
+    assert status(machine.host)["running"] == RUNNING.tag
+    # The next run refuses in the recovery tools' words (#3550).
+    machine.update()
+    said = "that did not finish (at barrier) and is not marked failed: the site is "
+    assert said in ended(machine.host)["message"]
+
+
+@pytest.mark.parametrize("hook", ["change", "resume"])
+def test_an_interrupt_past_the_point_of_no_return_marks_the_record_failed(hook):
+    # #3549: as the next run would (HT-R-046), so that the recovery tools
+    # take it now (#3550). What serves is not known: the status file names
+    # no release, while state.json keeps the one before.
+    machine = Machine()
+
+    def interrupt(context):
+        raise Interrupted(15)
+
+    machine.product.during[hook] = interrupt
+    machine.update()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", hook)
+    assert end["message"].endswith(
+        "past the point of no return: the site is held for a person. The "
+        "change's record is marked failed."
+    )
+    assert record(machine.host)["failed"] is True
+    found = status(machine.host)
+    assert (found["held_for_person"], found["running"]) == (True, None)
+    assert state(machine.host)["release"] == RUNNING.tag
+    machine.update()
+    said = f"to {TARGET.tag} that did not finish (at change) and is marked failed"
+    assert said in ended(machine.host)["message"]
+
+
+@pytest.mark.parametrize(
+    ("covers", "failed"), [(("quiesce", "backup"), False), ((), True)]
+)
+def test_an_interrupt_a_coarse_hook_found_changed_nothing_leaves_it_unmarked(
+    covers, failed
+):
+    # Only a coarse hook covering a stage before the point of no return may
+    # say so (HT-R-047), as for its abandonment.
+    machine = Machine()
+
+    def unchanged(context):
+        raise hooks.Unchanged(2)
+
+    machine.product.during["change"] = unchanged
+    machine.update(without=covers, covers={"change": covers} if covers else None)
+    assert ended(machine.host)["outcome"] == "interrupted"
+    assert record(machine.host)["failed"] is failed
+    running = status(machine.host)["running"]
+    assert running == (None if failed else RUNNING.tag)
+    assert "barrier_off" not in machine.product.names()
+
+
+@pytest.mark.parametrize(
+    ("rolls_back", "running"), [(True, RUNNING.tag), (False, None)]
+)
+def test_a_failed_change_names_the_running_release_only_once_rolled_back(
+    rolls_back, running
+):
+    machine = Machine()
+    machine.product.raises["health"] = engine.HookFailed("down")
+    if not rolls_back:
+        machine.product.raises["rollback"] = engine.HookFailed("cannot")
+    assert machine.update()[1] == 2
+    assert status(machine.host)["running"] == running
 
 
 @pytest.mark.parametrize("hook", ["prune", "backup", "change"])
