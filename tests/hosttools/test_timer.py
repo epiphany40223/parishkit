@@ -1,0 +1,1207 @@
+"""The update policy in an update run, over the fake product (tier L,
+#3574): the timer's run (``--timer``) and ``--now``, through the shared
+engine, each moment given on the fake host's wall clock.
+
+The policy's own rules (the window, the turn, the copy, the age) are
+``test_policy``'s; these tests hold the engine's side of them: where a
+run reads, keeps and decides, what it ends with, what the status file
+keeps for the next run, and the last look before ``barrier_on``.
+"""
+
+import datetime
+import json
+import signal
+from pathlib import PurePosixPath
+
+import pytest
+
+from parishkit.hosttools import engine, hooks, platforms, policy, statefiles, timer
+from parishkit.hosttools.layout import TIMEDATECTL
+from parishkit.hosttools.releases import Listed
+from parishkit.hosttools.supervise import Interrupted
+from parishkit.hosttools.timer import CALLS, NotYet, Timing
+
+from .fakefs import Clock
+from .fakeproduct import FILES, NEWER, RUNNING, TARGET, FakeReleases, Machine
+from .neutral import EXAMPLE
+from .test_platforms import Answers, answer
+from .test_policy import PLACE, content
+from .test_policy import host as policy_host
+
+NEW_YORK = "America/New_York"
+# A day in the default window, 02:00 to 05:00 in New York (EST, -05:00).
+DAY = "2027-01-15"
+# Published long enough ago for any deferral the tests give.
+LONG_AGO = datetime.datetime(2026, 12, 1, tzinfo=datetime.UTC)
+
+
+def moment(text):
+    """An ISO time with its offset, as the wall clock's seconds."""
+    return datetime.datetime.fromisoformat(text).timestamp()
+
+
+def systemd(host, synchronized="yes", zone=NEW_YORK):
+    """Put ``timedatectl`` on ``host``, answering the update policy's two
+    questions (``timer.CALLS``): whether the clock is synchronized, and
+    the server's time zone. A product's tests use it too."""
+    asked = {
+        tuple(platforms.CLOCK_ASKED): answer(f"{synchronized}\n"),
+        ("show", "--property=Timezone", "--value"): answer(f"{zone}\n"),
+    }
+    host.plant(TIMEDATECTL, b"\x7fELF", mode=0o755)
+    host.programs[str(TIMEDATECTL)] = found = Answers(asked)
+    return found
+
+
+class Aged(FakeReleases):
+    """The fake releases, whose resolution walks only the releases the
+    run's policy finds old enough (``timer.Timing.aged``), as a
+    product's does: the target published at ``published``, and the
+    running release withdrawn if ``withdrawn``."""
+
+    def __init__(self, published=LONG_AGO, withdrawn=False):
+        super().__init__()
+        self.published, self.withdrawn = published, withdrawn
+
+    def resolve(self, tag, running):
+        """The target if it is old enough, else the running release; a
+        run with no newer release old enough raises ``NotYet``."""
+        self._act("resolve", tag, running.tag)
+        listed = [
+            Listed(TARGET.tag, False, False, self.published),
+            Listed(RUNNING.tag, False, self.withdrawn, LONG_AGO),
+        ]
+        newer = [(TARGET.tag, TARGET.version)]
+        newer = self.run.timing.aged(self.run, listed, newer, running.tag)
+        return TARGET if newer else RUNNING
+
+
+def machine(data=b"", copy=None, synchronized="yes", zone=NEW_YORK, **releases):
+    """The fake product's host with the policy file (``content()`` by
+    default; None for none), its copy if given, and systemd answering."""
+    host = policy_host(content() if data == b"" else data, copy)
+    found = Machine(host)
+    found.systemd = systemd(host, synchronized, zone)
+    found.releases = Aged(**releases)
+    return found
+
+
+def timed(world, when, timer=True, where=PLACE, **module):
+    """One run at ``when`` (an ISO time): the timer's, or ``--now``; return
+    its exit status."""
+    world.host.wall = Clock(moment(when))
+    timing = Timing(where, timer)
+    _, status = world.update(
+        engine.Wanted(None), now=not timer, timing=timing, **module
+    )
+    return status
+
+
+def events(world):
+    """The update log's events."""
+    return [json.loads(line) for line in world.host.read(EXAMPLE.log).splitlines()]
+
+
+def ended(world):
+    """The last run's end event."""
+    return [event for event in events(world) if event["event"] == "end"][-1]
+
+
+def said(world, kind="policy"):
+    """The messages of one kind of event."""
+    return [event["message"] for event in events(world) if event["event"] == kind]
+
+
+def status(world):
+    """The status file."""
+    return json.loads(world.host.read(FILES.status))
+
+
+def resolved(world):
+    """How many times the run's releases were asked to resolve."""
+    return sum(seen[0] == "resolve" for seen in world.releases.seen)
+
+
+def test_outside_the_window_the_timer_asks_nothing_and_says_when():
+    world = machine()
+    assert timed(world, f"{DAY}T01:59-05:00") == 0
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("none", "policy")
+    assert end["message"] == (
+        "Nothing to do now: the update window is closed; this server's next turn "
+        f"begins at {DAY} 02:00 EST ({NEW_YORK})."
+    )
+    # Nothing fetched, nothing asked of the product: its own tools were
+    # never made ready.
+    assert world.releases.seen == [] and world.releases.ready == []
+    assert world.product.names() == []
+    found = status(world)
+    assert found["last_check"]["result"] == "none"
+    # No check has succeeded yet: null, never left out, so a reader tells
+    # it from a file an older updater wrote (#3553).
+    assert found["last_successful_check"] is None and "turn_used" not in found
+    assert found["first_written"] == "2027-01-15T06:59:00Z"
+    assert found["policy"] == {"source": "file", "said": None}
+    # The copy is kept whatever the run decides.
+    assert json.loads(world.host.read(FILES.policy))["cadence"] == "daily"
+
+
+def test_a_server_that_never_checks_keeps_a_null_check_from_its_first_status():
+    # Review A P1: a clock never synchronized checks nothing, night after
+    # night. The check stays null and the first status's time stays put,
+    # so the alert counts from it (#3553). The last check is the first
+    # status's own: the later runs checked nothing.
+    world = machine(synchronized="no")
+    for night in ("2027-01-15", "2027-01-16", "2027-01-17", "2027-01-18"):
+        timed(world, f"{night}T03:00-05:00")
+    found = status(world)
+    assert found["last_successful_check"] is None
+    assert found["first_written"] == "2027-01-15T08:00:00Z"
+    assert found["last_check"]["time"] == "2027-01-15T08:00:00Z"
+    # Once a check succeeds it is kept, and so is the first status's time.
+    world.systemd.answers[tuple(platforms.CLOCK_ASKED)] = answer("yes\n")
+    timed(world, "2027-01-19T03:00-05:00")
+    timed(world, "2027-01-19T12:00-05:00")
+    found = status(world)
+    assert found["last_successful_check"]["time"] == "2027-01-19T08:00:00Z"
+    assert found["first_written"] == "2027-01-15T08:00:00Z"
+
+
+def test_a_run_that_checks_nothing_keeps_the_last_checks_time_and_result():
+    # Reviews A P2-2, B P2-1: else the next firing would hide a refused
+    # night from the alert, which needs it to last (#3553).
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    timed(world, f"{DAY}T04:45-05:00")
+    refused = {"time": "2027-01-15T09:45:00Z", "result": "refused"}
+    assert status(world)["last_check"] == refused
+    for when in (f"{DAY}T05:00", f"{DAY}T23:45", "2027-01-16T01:45"):
+        assert timed(world, f"{when}-05:00") == 0
+        assert ended(world)["outcome"] == "none"
+        assert status(world)["last_check"] == refused
+    # The next check is its own, whatever it finds.
+    timed(world, "2027-01-16T02:30-05:00")
+    later = {"time": "2027-01-16T07:30:00Z", "result": "refused"}
+    assert status(world)["last_check"] == later
+
+
+@pytest.mark.parametrize("busy", ["busy", "barrier_on"])
+@pytest.mark.parametrize(
+    ("last", "keeps"),
+    [
+        *((result, True) for result in engine.TROUBLES),
+        *((result, False) for result in ("done", "none", "deferred", ["x"], None)),
+    ],
+)
+def test_a_busy_site_keeps_a_last_check_that_was_a_trouble(last, keeps, busy):
+    # Review C P2-3: a run put off does not show the trouble to be over.
+    world = machine()
+    kept = {"time": "2027-01-14T07:30:00Z", "result": last}
+    store = world.host.durable()
+    statefiles.write_status(store, FILES, {"last_check": kept}, None)
+    if busy == "busy":
+        world.product.returns["busy"] = ["a send"]
+    else:
+        world.product.raises["barrier_on"] = hooks.HookFailed("it did not stop")
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    own = {"time": "2027-01-15T07:30:00Z", "result": "deferred"}
+    assert status(world)["last_check"] == (kept if keeps else own)
+
+
+@pytest.mark.parametrize("changes", [{"install": False}, {"campaign_hold": True}])
+def test_a_check_that_worked_ends_a_trouble_though_it_installs_nothing(changes):
+    world = machine(content(**changes))
+    kept = {"time": "2027-01-14T07:30:00Z", "result": "refused"}
+    statefiles.write_status(world.host.durable(), FILES, {"last_check": kept}, None)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    assert status(world)["last_check"]["result"] == "deferred"
+
+
+@pytest.mark.parametrize(
+    ("changes", "kept"),
+    [
+        # Checking turned off: no later check would end what it says.
+        ({"check": False}, {"time": "2027-01-15T07:30:00Z", "result": "refused"}),
+        # From a clock once wrong, or in no form: the portal refuses it.
+        ({}, {"time": "2028-01-15T07:30:00Z", "result": "refused"}),
+        ({}, {"time": 5, "result": "refused"}),
+        ({}, "refused"),
+    ],
+)
+def test_a_last_check_that_could_never_end_or_be_read_is_not_kept(changes, kept):
+    world = machine(content(**changes))
+    statefiles.write_status(world.host.durable(), FILES, {"last_check": kept})
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    own = {"time": "2027-01-15T17:00:00Z", "result": "none"}
+    assert status(world)["last_check"] == own
+
+
+@pytest.mark.parametrize("slow", [False, True])
+def test_a_resolution_that_fails_is_no_successful_check(slow):
+    # Review B P2-2: GitHub unreachable, the list not verified, or an
+    # answer after the short limit: the earlier check is kept as it was.
+    world = machine(content(install=False))
+    timed(world, f"{DAY}T02:30-05:00")
+    before = status(world)["last_successful_check"]
+    assert before["turn"] == DAY
+    resolve = world.releases.resolve
+
+    def late(tag, running):
+        world.fake.clock += hooks.SHORT + 1
+        return resolve(tag, running)
+
+    if slow:
+        world.releases.resolve = late
+    else:
+        world.releases.refuse["resolve"] = "GitHub did not answer"
+    assert timed(world, "2027-01-16T02:30-05:00") == 1
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("refused", "resolve")
+    found = status(world)
+    assert found["last_successful_check"] == before
+    assert found["last_check"]["time"] == "2027-01-16T07:30:00Z"
+
+
+def test_in_its_turn_the_timer_installs_once_and_records_the_turn():
+    world = machine()
+    assert timed(world, f"{DAY}T02:00-05:00") == 0
+    assert ended(world)["outcome"] == "done"
+    found = status(world)
+    assert found["turn_used"] == DAY
+    assert found["last_successful_check"] == {
+        "time": "2027-01-15T07:00:00Z",
+        "turn": DAY,
+    }
+    # Its next firing in the same window: the turn is used.
+    assert timed(world, f"{DAY}T02:15-05:00") == 0
+    end = ended(world)
+    assert end["outcome"] == "none"
+    assert (
+        "an update already ran in this turn; the next turn begins at "
+        in (end["message"])
+    )
+    assert resolved(world) == 1
+    # The fields stay for the run after, which made neither.
+    assert status(world)["turn_used"] == DAY
+    assert status(world)["last_successful_check"]["turn"] == DAY
+    # The next night's window is a new turn.
+    timed(world, "2027-01-16T02:30-05:00")
+    assert resolved(world) == 2
+
+
+def test_the_jitter_puts_each_server_at_its_own_minute():
+    world = machine()
+    store = world.host.durable()
+    state = statefiles.read_state(store, FILES)
+    statefiles.write_state(store, FILES, {**state, "install_id": "x"})
+    loaded = policy.read(world.host.durable(), PLACE, FILES)
+    begins = policy.turn(loaded, moment(f"{DAY}T02:00-05:00")).begins("x")
+    minute = int((begins.timestamp() - moment(f"{DAY}T02:00-05:00")) // 60)
+    assert 0 < minute < 90
+    assert timed(world, f"{DAY}T02:00-05:00") == 0
+    opened = "the update window is open, but this server's turn"
+    assert opened in ended(world)["message"]
+    timed(world, begins.isoformat())
+    assert ended(world)["outcome"] == "done"
+
+
+def test_checking_off_contacts_nothing():
+    world = machine(content(check=False))
+    assert timed(world, f"{DAY}T03:00-05:00") == 0
+    assert ended(world)["message"] == (
+        "Nothing to do now: checking for new releases is off."
+    )
+    assert world.releases.ready == []
+
+
+@pytest.mark.parametrize(
+    ("changes", "why"),
+    [
+        ({"install": False}, "installing updates automatically is off"),
+        ({"campaign_hold": True}, "the campaign hold is on, and it holds every"),
+    ],
+)
+def test_installing_off_or_held_checks_once_a_turn_and_installs_nothing(changes, why):
+    world = machine(content(**changes))
+    assert timed(world, f"{DAY}T02:00-05:00") == 75
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("deferred", "policy")
+    assert end["message"].startswith(f"{TARGET.tag} is published; it is not ")
+    assert why in end["message"]
+    checks = "This run checks for a new release and installs none: "
+    assert any(each.startswith(checks) for each in said(world))
+    found = status(world)
+    assert found["waiting"]["release"] == TARGET.tag
+    assert found["last_successful_check"]["turn"] == DAY
+    assert "turn_used" not in found
+    assert world.product.names() == ["running_release"]
+    # Once a turn: the next firing checks nothing.
+    assert timed(world, f"{DAY}T02:15-05:00") == 0
+    assert "today's check is done, and " in ended(world)["message"]
+    assert resolved(world) == 1
+
+
+@pytest.mark.parametrize("answered", ["no", "maybe"])
+def test_a_clock_not_synchronized_decides_nothing_and_says_what_to_do(answered):
+    world = machine(synchronized=answered)
+    assert timed(world, f"{DAY}T03:00-05:00") == 0
+    assert ended(world)["message"] == (
+        "Nothing to do now: the server's clock is not synchronized, so the time "
+        "cannot be trusted."
+    )
+    assert any("sudo timedatectl set-ntp true" in each for each in said(world))
+    assert world.releases.ready == []
+
+
+def test_with_no_file_the_default_window_is_in_the_servers_own_zone():
+    world = machine(None, zone="Asia/Tokyo")
+    # 02:30 in New York is 16:30 in Tokyo: outside its window.
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert "begins at 2027-01-16 02:00 JST (Asia/Tokyo)" in ended(world)["message"]
+    assert ("show", "--property=Timezone", "--value") in world.systemd.calls
+    timed(world, "2027-01-16T02:30+09:00")
+    assert ended(world)["outcome"] == "done"
+
+
+@pytest.mark.parametrize(("zone", "status"), [("", 0), ("Asia/Tokyo", 1)])
+def test_a_zone_systemd_cannot_name_gives_the_default_in_utc(zone, status):
+    world = machine(None, zone=zone)
+    asked = ("show", "--property=Timezone", "--value")
+    world.systemd.answers[asked] = answer(f"{zone}\n", status)
+    timed(world, "2027-01-16T02:30+00:00")
+    assert ended(world)["outcome"] == "done"
+
+
+def test_a_damaged_file_with_no_copy_checks_by_the_default_and_installs_nothing():
+    world = machine(b"{")
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    assert "nothing is installed until the file is put right" in ended(world)["message"]
+    assert f"The update policy: {PLACE.path} cannot be used: " in said(world)[0]
+    # Review A P3-4: the status file says it too (P-9, What is said),
+    # whether or not a release is waiting.
+    timed(world, f"{DAY}T12:00-05:00")
+    found = status(world)["policy"]
+    assert found["source"] == policy.DEFAULT
+    assert found["said"].startswith(f"{PLACE.path} cannot be used: ")
+
+
+def test_the_copy_stands_in_for_a_file_that_is_gone():
+    world = machine(content(install=False))
+    timed(world, "2027-01-14T23:00-05:00")
+    world.host.durable().remove(PLACE.path)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    assert any("its last good copy is used" in each for each in said(world))
+
+
+def test_a_copy_that_cannot_be_written_is_logged_and_the_run_goes_on():
+    world = machine()
+    world.host.plant_dir(FILES.policy)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert ended(world)["outcome"] == "done"
+    assert any("last good copy was not written" in each for each in said(world))
+
+
+@pytest.mark.parametrize(
+    ("during", "why"),
+    [
+        (
+            lambda world: world.host.plant(
+                PLACE.path, content(campaign_hold=True), mode=0o644
+            ),
+            "the campaign hold is on",
+        ),
+        (
+            lambda world: world.host.plant(
+                PLACE.path, content(check=False), mode=0o644
+            ),
+            "checking for new releases is off",
+        ),
+        (
+            lambda world: setattr(world.host.wall, "now", moment(f"{DAY}T05:00-05:00")),
+            "the update window is closed",
+        ),
+        # Review B P2-3: the clock asked again, not only the policy read.
+        (
+            lambda world: world.systemd.answers.update(
+                {tuple(platforms.CLOCK_ASKED): answer("no\n")}
+            ),
+            "the server's clock is not synchronized",
+        ),
+    ],
+)
+@pytest.mark.parametrize("hook", ["link_needs", "busy"])
+def test_the_last_look_before_the_barrier_stops_a_run_the_policy_no_longer_lets(
+    during, why, hook
+):
+    # P-17, P-21: a hold, or checking off, written while the run prepared,
+    # or its turn ended, stops it before anything is stopped; so too
+    # while the first busy check ran (review A P3-1), which may take
+    # minutes: the last look comes after it.
+    world = machine()
+    world.product.during[hook] = lambda context: during(world)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("deferred", "policy")
+    assert end["message"].startswith("Not now: ") and why in end["message"]
+    assert "barrier_on" not in world.product.names()
+    assert world.host.read(FILES.changing) is None
+    assert "turn_used" not in status(world)
+
+
+@pytest.mark.parametrize("after_barrier", [False, True])
+def test_a_deferral_at_the_barrier_leaves_the_turn_for_the_next_firing(
+    after_barrier,
+):
+    # Busy before the record, or after barrier_on (the record written,
+    # then removed): either way the change did not start.
+    world = machine()
+
+    def busy(context):
+        world.product.returns["busy"] = ["a backup runs"]
+
+    if after_barrier:
+        world.product.during["barrier_on"] = busy
+    else:
+        busy(None)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    assert ("barrier_off" in world.product.names()) is after_barrier
+    assert "turn_used" not in status(world)
+    world.product.during.clear()
+    world.product.returns["busy"] = []
+    timed(world, f"{DAY}T02:45-05:00")
+    assert ended(world)["outcome"] == "done"
+
+
+@pytest.mark.parametrize(("hook", "exit_status"), [("change", 2), ("backup", 1)])
+def test_a_change_that_failed_or_was_abandoned_uses_its_turn(hook, exit_status):
+    # A failed change, and one abandoned behind the barrier (a backup that
+    # failed): P-11's first phase retries an abandonment in the next
+    # window, not every 15 minutes, so the scheduler is not stopped
+    # and the notice not sent at each firing.
+    world = machine()
+    world.product.raises[hook] = RuntimeError("broke")
+    assert timed(world, f"{DAY}T02:30-05:00") == exit_status
+    assert status(world)["turn_used"] == DAY
+
+
+def test_the_turn_is_kept_with_the_change_when_the_status_is_not_written():
+    # Review A P3-2: the change itself records its turn (its record, then
+    # state.json), so a status file not written after an install (here
+    # one that cannot be written; a kill would do the same) still leaves
+    # the turn used, and the next firing installs nothing more.
+    world = machine()
+    records = []
+    world.product.during["barrier_on"] = lambda context: records.append(
+        json.loads(world.host.read(FILES.changing))
+    )
+    world.host.plant_dir(FILES.status)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert ended(world)["outcome"] == "done"
+    assert records[0]["turn"] == DAY
+    state = statefiles.read_state(world.host.durable(), FILES)
+    assert state["turn_used"] == DAY
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert "an update already ran in this turn" in ended(world)["message"]
+    assert resolved(world) == 1
+
+
+def test_a_now_records_no_turn_with_its_change():
+    world = machine()
+    records = []
+    world.product.during["barrier_on"] = lambda context: records.append(
+        json.loads(world.host.read(FILES.changing))
+    )
+    assert timed(world, f"{DAY}T12:00-05:00", timer=False) == 0
+    assert "turn" not in records[0]
+    assert "turn_used" not in statefiles.read_state(world.host.durable(), FILES)
+
+
+def test_a_preflight_refusal_is_notified_once_while_it_repeats():
+    # Review A P3-3: a product's refusal before anything stops (such as
+    # Stewardship's missing uploader line) uses no turn, so it meets
+    # every firing in the window: it is notified once, not each time.
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    for minute in ("30", "45"):
+        assert timed(world, f"{DAY}T02:{minute}-05:00") == 1
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    assert world.product.names().count("notify") == 1
+    assert status(world)["notified"] == {"cause": "preflight", "release": TARGET.tag}
+
+
+def test_a_release_not_yet_old_enough_is_waited_for():
+    published = datetime.datetime(2027, 1, 14, 12, tzinfo=datetime.UTC)
+    world = machine(published=published)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("deferred", "resolve")
+    assert end["message"] == (
+        f"{TARGET.tag} cannot be installed yet: it is not yet 2 days old; it will "
+        f"be at 2027-01-16 07:00 EST ({NEW_YORK})."
+    )
+    found = status(world)
+    # The list was read: a check that succeeded.
+    assert found["last_successful_check"]["turn"] == DAY
+    assert found["waiting"]["release"] == TARGET.tag
+    assert "turn_used" not in found
+
+
+def test_a_withdrawn_running_release_waits_for_no_deferral():
+    published = datetime.datetime(2027, 1, 15, 7, tzinfo=datetime.UTC)
+    world = machine(published=published, withdrawn=True)
+    timed(world, f"{DAY}T02:30-05:00")
+    assert ended(world)["outcome"] == "done"
+
+
+def test_the_oldest_young_release_is_named_and_an_old_one_still_goes():
+    world = machine()
+    timing = Timing(PLACE, True)
+    timing.loaded = policy.read(world.host.durable(), PLACE, FILES)
+    world.host.wall = Clock(moment(f"{DAY}T02:30-05:00"))
+    tags = [f"example-v1.{minor}.0" for minor in (3, 2, 1)]
+    days = [datetime.datetime(2027, 1, day, tzinfo=datetime.UTC) for day in (15, 14)]
+    young = [
+        Listed(tag, False, False, day) for tag, day in zip(tags, days, strict=False)
+    ]
+    young.append(Listed(tags[2], False, False, None))
+    newer = [(tag, tag.removeprefix("example-v")) for tag in tags]
+    noted = []
+
+    class Run:
+        """What ``aged`` uses of a run: its host's clock and its log."""
+
+        host = world.host
+
+        @staticmethod
+        def event(text, *kind, **details):
+            noted.append(text)
+
+    with pytest.raises(NotYet) as raised:
+        timing.aged(Run, young, newer, RUNNING.tag)
+    assert raised.value.tag == "example-v1.1.0"
+    assert "GitHub's list gives no time it was published" in str(raised.value)
+    old = [*young[:2], Listed(tags[2], False, False, LONG_AGO)]
+    assert timing.aged(Run, old, newer, RUNNING.tag) == [newer[2]]
+    assert [each.split(":")[0] for each in noted] == [
+        "Not yet example-v1.3.0",
+        "Not yet example-v1.2.0",
+    ]
+
+
+def test_now_skips_the_policy_and_says_what_it_skips():
+    published = datetime.datetime(2027, 1, 15, 7, tzinfo=datetime.UTC)
+    world = machine(content(install=False), published=published)
+    # Installing off, in the window, the release a day old.
+    assert timed(world, f"{DAY}T02:00-05:00", timer=False) == 0
+    assert ended(world)["outcome"] == "done"
+    skips = [each for each in said(world) if each.startswith("--now skips")]
+    assert skips == [
+        "--now skips the update policy, by which no update would be installed "
+        "now: installing updates automatically is off.",
+        f"--now skips the update policy's deferral for {TARGET.tag}: it is not yet "
+        f"2 days old; it will be at 2027-01-17 02:00 EST ({NEW_YORK}).",
+    ]
+    found = status(world)
+    # A check that succeeded, in no turn of the timer's; no turn used.
+    assert found["last_successful_check"] == {
+        "time": "2027-01-15T07:00:00Z",
+        "turn": None,
+    }
+    assert "turn_used" not in found
+    # --now asks systemd nothing here: its clock is not the policy's to
+    # judge, and the file names the zone.
+    assert world.systemd.calls == []
+
+
+def test_now_with_no_file_asks_systemd_only_for_the_zone():
+    # The default window is in the server's zone, which only systemd
+    # names; whether the clock is synchronized --now does not ask.
+    world = machine(None)
+    timed(world, f"{DAY}T12:00-05:00", timer=False)
+    assert world.systemd.calls == [("show", "--property=Timezone", "--value")]
+
+
+@pytest.mark.parametrize(
+    ("changes", "barred"),
+    [
+        ({"campaign_hold": True}, "the campaign hold is on, and it holds every"),
+        ({"install": False}, "installing updates automatically is off"),
+    ],
+)
+@pytest.mark.parametrize("when", ["12:00", "02:00"])
+def test_now_says_it_skips_the_hold_whatever_it_names_first(changes, barred, when):
+    # Review B P2-4, P-21: each skip is logged. Outside the window the
+    # policy's first reason is the window; the hold is said as well.
+    world = machine(content(**changes))
+    assert timed(world, f"{DAY}T{when}-05:00", timer=False) == 0
+    skips = [each for each in said(world) if each.startswith("--now skips")]
+    assert sum(barred in each for each in skips) == 1, skips
+    window = any("the update window is closed" in each for each in skips)
+    assert window is (when == "12:00")
+
+
+def test_now_keeps_the_copy_and_needs_no_time_zone_database(monkeypatch):
+    world = machine()
+    timed(world, f"{DAY}T12:00-05:00", timer=False)
+    assert world.host.read(FILES.policy) is not None
+    monkeypatch.setattr(policy, "_zone", lambda name: None)
+    timed(world, f"{DAY}T12:00-05:00", timer=False)
+    assert ended(world)["outcome"] == "none"  # it already runs: no refusal
+    assert policy.NO_ZONES in said(world)[-1]
+
+
+def test_with_no_time_zone_database_the_timer_neither_checks_nor_installs(
+    monkeypatch,
+):
+    world = machine()
+    monkeypatch.setattr(policy, "_zone", lambda name: None)
+    assert timed(world, f"{DAY}T03:00-05:00") == 0
+    assert ended(world)["message"] == f"Nothing to do now: {policy.NO_ZONES}."
+    assert world.releases.ready == []
+
+
+def test_a_held_site_is_still_refused_before_the_timer_decides():
+    # Home must still learn the site is held, outside the window too.
+    world = machine()
+    names = ("release", "version", "image")
+    record = {
+        "run": "x",
+        "time": "t",
+        **{f"{side}_{name}": "v" for side in ("from", "to") for name in names},
+        "stage": "change",
+        "migrations": "partial",
+        "writers_stopped": True,
+        "background": False,
+        "failed": True,
+    }
+    world.host.plant(FILES.changing, json.dumps(record).encode())
+    assert timed(world, f"{DAY}T12:00-05:00") == 1
+    assert status(world)["held_for_person"] is True
+
+
+# A change cut short that the timer's run finds (HT-R-046, #3577).
+
+
+def cut_short(world, stage="backup", turn=None, **fields):
+    """Leave ``world`` with the record of a change to the target that was
+    killed at ``stage``, its status file never written: a timer run's in
+    ``turn``, or a hand-run's for None."""
+    record = statefiles.changing_record("killed", RUNNING, TARGET, "t", turn)
+    record |= {"stage": stage, "writers_stopped": True, **fields}
+    statefiles.write_changing(world.host.durable(), FILES, record)
+
+
+def undone(world):
+    """Whether the runs so far undid a change cut short at the backup."""
+    words = f"The change to {TARGET.tag} cut short at backup had not begun: undone."
+    return words in said(world, "undo")
+
+
+@pytest.mark.parametrize(
+    ("changes", "when", "why"),
+    [
+        ({}, "12:00", "the update window is closed"),
+        ({"check": False}, "02:30", "checking for new releases is off"),
+        ({"check": False}, "12:00", "checking for new releases is off"),
+        ({"install": False}, "12:00", "the update window is closed"),
+        ({"campaign_hold": True}, "12:00", "the update window is closed"),
+    ],
+)
+def test_a_change_cut_short_is_undone_when_the_timer_may_not_even_check(
+    changes, when, why
+):
+    # HT-R-046's next run is any run: what the cut-short one had stopped
+    # runs again at the next firing, not at the next window (or never,
+    # with updates off). The policy then decides about updates alone.
+    world = machine(content(**changes))
+    cut_short(world)
+    assert timed(world, f"{DAY}T{when}-05:00") == 0
+    assert undone(world)
+    assert world.product.names() == ["barrier_off"]
+    assert world.host.read(FILES.changing) is None
+    end = ended(world)
+    assert end["outcome"] == "none" and why in end["message"]
+    # Nothing is asked of GitHub: the updater's tools alone were readied.
+    assert world.releases.seen == [] and len(world.releases.ready) == 2
+    found = status(world)
+    assert found["held_for_person"] is False and found["waiting"] is None
+    assert found["running"] == RUNNING.tag
+    assert found["last_successful_check"] is None and "last_update" not in found
+    # The copy was kept before the record was read.
+    assert world.host.read(FILES.policy) is not None
+
+
+def test_a_change_cut_short_is_undone_by_a_clock_that_cannot_be_trusted():
+    world = machine(synchronized="no")
+    cut_short(world)
+    assert timed(world, f"{DAY}T03:00-05:00") == 0
+    assert undone(world) and world.product.names() == ["barrier_off"]
+    assert "clock is not synchronized" in ended(world)["message"]
+
+
+@pytest.mark.parametrize("changes", [{"install": False}, {"campaign_hold": True}])
+def test_with_installing_off_or_held_it_is_undone_and_the_release_waits(changes):
+    world = machine(content(**changes))
+    cut_short(world)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    assert undone(world)
+    assert world.product.names() == ["barrier_off", "running_release"]
+    # The updater's tools are made ready once, though both steps need them.
+    assert [each[0] for each in world.releases.ready] == ["begin", "end"]
+    # What waits is the release the check found, and why: not the undoing.
+    waiting = status(world)["waiting"]
+    assert waiting["release"] == TARGET.tag
+    assert waiting["why"].startswith(f"{TARGET.tag} is published; it is not installed")
+
+
+@pytest.mark.parametrize("turn", [None, "2027-01-14"])
+def test_in_its_turn_the_timer_undoes_a_change_cut_short_and_installs(turn):
+    # One of a person's, or of an earlier night's: this night's turn is
+    # unused, so the run goes on.
+    world = machine()
+    cut_short(world, turn=turn)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert undone(world) and ended(world)["outcome"] == "done"
+    names = world.product.names()
+    assert names[:2] == ["barrier_off", "running_release"]
+    assert "change" in names
+    assert status(world)["turn_used"] == DAY
+    assert world.host.read(FILES.changing) is None
+
+
+def test_a_change_cut_short_in_this_turn_is_undone_and_tried_the_next_night():
+    # A change given up uses its night's turn. Killed, its run wrote the
+    # turn in its record alone, so the run that undoes it must keep it.
+    world = machine()
+    cut_short(world, turn=DAY)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert undone(world) and world.product.names() == ["barrier_off"]
+    used = "an update already ran in this turn"
+    assert used in ended(world)["message"]
+    assert status(world)["turn_used"] == DAY
+    # The record is gone, and the status file says it from now on.
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert used in ended(world)["message"] and resolved(world) == 0
+    timed(world, "2027-01-16T02:30-05:00")
+    assert ended(world)["outcome"] == "done"
+
+
+def test_a_hand_run_that_undoes_the_timers_change_leaves_its_turn_used():
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.product.returns["busy"] = ["a send"]
+    assert timed(world, f"{DAY}T02:30-05:00", timer=False) == 75
+    assert undone(world) and status(world)["turn_used"] == DAY
+    assert status(world)["waiting"]["release"] == TARGET.tag
+
+
+def test_the_turn_is_kept_when_the_run_that_undoes_writes_no_status():
+    # Review A P3-1: state.json names the turn before the record goes.
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.host.plant_dir(FILES.status)
+    assert timed(world, f"{DAY}T02:30-05:00") == 0
+    assert undone(world) and world.host.read(FILES.changing) is None
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert "an update already ran in this turn" in ended(world)["message"]
+    assert resolved(world) == 0
+
+
+def test_the_turn_of_an_abandoned_change_is_kept_with_no_status():
+    world = machine()
+    world.host.plant_dir(FILES.status)
+    world.product.raises["backup"] = RuntimeError("no space left")
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert world.product.names().count("barrier_on") == 1
+    assert "an update already ran in this turn" in ended(world)["message"]
+
+
+def notices(world):
+    """The ``hooks.Notice`` of each call of ``notify`` so far."""
+    return [args[-1] for name, *args in world.product.calls if name == "notify"]
+
+
+def unmarked(world):
+    """Whether the ``changing`` record is there and not marked failed."""
+    return json.loads(world.host.read(FILES.changing))["failed"] is False
+
+
+@pytest.mark.parametrize("when", ["02:30", "12:00"])
+@pytest.mark.parametrize(
+    ("failing", "error"),
+    [
+        ("undo", hooks.HookFailed("Docker gave no answer")),
+        ("undo", RuntimeError("broke")),
+        ("barrier_off", hooks.HookFailed("web is not healthy")),
+    ],
+)
+def test_a_failed_try_at_undoing_is_tried_again_at_the_next_firing(
+    when, failing, error
+):
+    # Review A P2-1: just after a reboot, say. The site is not held for
+    # good: the record stays as it was, and each try is logged and shows
+    # as a refused check, which alerts if it lasts.
+    world = machine()
+    cut_short(world, "change", DAY, migrations="partial")
+    world.product.raises[failing] = error
+    for at in (when, when[:3] + "45"):
+        assert timed(world, f"{DAY}T{at}-05:00") == 1
+        end = ended(world)
+        assert (end["outcome"], end["step"]) == ("refused", failing)
+        assert "cut short at change, which this run could not undo" in end["message"]
+        assert end["message"].endswith(engine.TRIED_AGAIN)
+        assert unmarked(world)
+        found = status(world)
+        assert found["held_for_person"] is False and found["turn_used"] == DAY
+        assert found["last_check"]["result"] == "refused"
+        assert found["running"] == RUNNING.tag
+    # Review C P2-2: what sends the alert may be stopped too, so a notice is
+    # asked for, once while it repeats, naming the change's release.
+    assert world.product.names().count("notify") == 1 and resolved(world) == 0
+    (notice,) = notices(world)
+    assert (notice.outcome, notice.step) == ("refused", failing)
+    assert (notice.target, notice.held_for_person) == (TARGET.tag, False)
+    assert status(world)["notified"] == {"cause": "undo", "release": TARGET.tag}
+    del world.product.raises[failing]
+    assert timed(world, f"{DAY}T13:00-05:00") == 0
+    assert "cut short at change had not begun: undone." in said(world, "undo")[-1]
+    assert world.host.read(FILES.changing) is None
+
+
+def test_a_run_by_hand_that_cannot_undo_marks_the_record():
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.product.raises["barrier_off"] = hooks.HookFailed("web is not healthy")
+    assert timed(world, f"{DAY}T12:00-05:00", timer=False) == 1
+    assert "This run marked it so" in ended(world)["message"]
+    assert not unmarked(world) and status(world)["held_for_person"] is True
+
+
+@pytest.mark.parametrize("failing", ["barrier_off", "state.json"])
+def test_the_timers_own_abandoned_change_is_undone_at_the_next_firing(failing):
+    # The same, when the run that stopped the scheduler cannot start it
+    # again, or cannot keep its turn: not marked failed, not held.
+    world = machine()
+    world.product.raises["backup"] = RuntimeError("no space left")
+    if failing == "barrier_off":
+        world.product.raises[failing] = hooks.HookFailed("it did not start")
+    else:
+
+        def unwritable(context):
+            """A directory where ``state.json`` was."""
+            world.host.durable().remove(FILES.state)
+            world.host.plant_dir(FILES.state)
+
+        world.product.during["barrier_off"] = unwritable
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    end = ended(world)
+    assert (end["outcome"], end["step"]) == ("abandoned", "backup")
+    assert "no space left" in end["message"]
+    assert end["message"].endswith(engine.TRIED_AGAIN)
+    assert unmarked(world)
+    found = status(world)
+    assert (found["held_for_person"], found["turn_used"]) == (False, DAY)
+    assert found["last_check"]["result"] == "abandoned"
+    if failing != "barrier_off":
+        return
+    # The next firing's failed try is the same trouble: one notice.
+    assert timed(world, f"{DAY}T02:40-05:00") == 1
+    assert [notice.outcome for notice in notices(world)] == ["abandoned"]
+    world.product.raises.clear()
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert undone(world) and world.host.read(FILES.changing) is None
+
+
+# A container runtime and its service, as ``Timing``'s ``runtime``.
+RUNTIME = platforms.Program(
+    PurePosixPath("/usr/bin/exampled"),
+    "exampled",
+    "The example runs in it.",
+    service=(PurePosixPath("/usr/bin/systemctl"), "exampled.service"),
+)
+
+
+@pytest.mark.parametrize("by_timer", [True, False])
+def test_the_timer_undoes_nothing_while_the_container_runtime_is_stopped(by_timer):
+    # Review A P3-3: asking a stopped one anything would start it. A
+    # person's run is free to.
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.host.plant(RUNTIME.service[0], b"\x7fELF", mode=0o755)
+    unit = Answers({("is-active", "exampled.service"): answer("inactive\n", 3)})
+    world.host.programs[str(RUNTIME.service[0])] = unit
+    world.host.wall = Clock(moment(f"{DAY}T12:00-05:00"))
+
+    def run():
+        """One run with the runtime; return its exit status."""
+        timing = Timing(PLACE, by_timer, runtime=RUNTIME)
+        return world.update(engine.Wanted(None), now=not by_timer, timing=timing)[1]
+
+    if not by_timer:
+        run()
+        assert undone(world) and unit.calls == []
+        return
+    assert run() == 1
+    # No notice either: what sends one may start the runtime.
+    assert world.product.names() == [] and unmarked(world)
+    assert "exampled is not running" in ended(world)["message"]
+    assert status(world)["held_for_person"] is False
+    unit.answers[("is-active", "exampled.service")] = answer("active\n")
+    assert run() == 0
+    assert undone(world)
+
+
+@pytest.mark.parametrize(
+    ("by_timer", "held"), [(True, False), (False, True)], ids=["timer", "by hand"]
+)
+def test_an_interrupted_run_holds_the_site_unless_the_timer_undoes_it(by_timer, held):
+    # Review A P3-4: no CRITICAL alert for what the next firing undoes.
+    world = machine()
+    world.product.raises["backup"] = Interrupted(signal.SIGTERM)
+    timed(world, f"{DAY}T02:30-05:00", timer=by_timer)
+    end = ended(world)
+    assert end["outcome"] == "interrupted"
+    assert "starts again what it stopped" in end["message"]
+    assert unmarked(world)
+    found = status(world)
+    assert found["held_for_person"] is held
+    assert found["last_check"]["result"] == "interrupted"
+
+
+def test_a_timer_run_interrupted_past_the_change_holds_the_site():
+    world = machine()
+    world.product.raises["start"] = Interrupted(signal.SIGTERM)
+    timed(world, f"{DAY}T02:30-05:00")
+    assert not unmarked(world) and status(world)["held_for_person"] is True
+
+
+@pytest.mark.parametrize("failed", [True, False])
+def test_what_runs_stays_unknown_after_a_failed_change(failed):
+    # Review A P3-5: HT-R-031, until a person records it; also when the
+    # run that failed was killed before it marked its record.
+    world = machine()
+    cut_short(world, "change", DAY, failed=failed, migrations="partial")
+    world.product.raises["undo"] = hooks.HookFailed("it began", hooks.FAILED)
+    for when in ("02:30", "02:45"):
+        assert timed(world, f"{DAY}T{when}-05:00") == 1
+        assert status(world)["running"] is None
+    assert by_name(world, f"{DAY}T12:00-05:00", engine.RECORD) == 0
+    assert status(world)["running"] == RUNNING.tag
+
+
+def test_a_change_marked_failed_before_it_began_leaves_the_old_release_running():
+    world = machine()
+    cut_short(world, "backup", DAY, failed=True)
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert status(world)["running"] == RUNNING.tag
+
+
+@pytest.mark.parametrize("state", [b"{", None])
+def test_a_run_refused_before_the_record_still_says_the_site_is_held(state):
+    # Review A P3-6: state.json damaged or gone, so no firing can undo.
+    world = machine()
+    cut_short(world, turn=DAY)
+    if state is None:
+        world.host.durable().remove(FILES.state)
+    else:
+        world.host.plant(FILES.state, state)
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert unmarked(world) and status(world)["held_for_person"] is True
+
+
+@pytest.mark.parametrize("when", ["02:30", "12:00"])
+def test_a_change_the_timer_finds_begun_is_marked_failed_whatever_the_time(when):
+    # The records that hold or refuse every run come before the policy.
+    world = machine()
+    cut_short(world, "change", DAY, migrations="partial")
+    world.product.raises["undo"] = hooks.HookFailed("it began", hooks.FAILED)
+    assert timed(world, f"{DAY}T{when}-05:00") == 1
+    end = ended(world)
+    assert end["outcome"] == "refused"
+    assert "This run marked it so" in end["message"]
+    assert end["message"].endswith(engine.HELD_NEXT)
+    assert json.loads(world.host.read(FILES.changing))["failed"] is True
+    found = status(world)
+    assert found["held_for_person"] is True and found["turn_used"] == DAY
+    # Each later firing refuses, asks the product nothing but its notice,
+    # and repeats no notice.
+    world.product.calls.clear()
+    assert timed(world, "2027-01-16T02:30-05:00") == 1
+    assert world.product.names() == [] and resolved(world) == 0
+
+
+def test_a_record_left_by_a_finished_change_goes_outside_the_window_too():
+    world = machine()
+    store = world.host.durable()
+    state = statefiles.read_state(store, FILES)
+    statefiles.write_state(store, FILES, {**state, "release": TARGET.tag})
+    cut_short(world, "change", DAY)
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert "finished and was recorded" in said(world, "undo")[0]
+    assert world.product.names() == []
+    found = status(world)
+    assert (found["held_for_person"], found["turn_used"]) == (False, DAY)
+    assert statefiles.read_state(store, FILES)["turn_used"] == DAY
+
+
+def by_name(world, when, kind, timing=None, tag=None):
+    """One of the runs a person asks for by name (``kind``) at ``when``,
+    as the entry point starts it; return its exit status."""
+    world.host.wall = Clock(moment(when))
+    _, status = world.update(engine.Wanted(tag), now=True, kind=kind, timing=timing)
+    return status
+
+
+def test_a_resume_skips_the_policy_says_so_and_keeps_the_changes_turn():
+    # A resume is a person's run (P-21): it goes on at noon, with the hold
+    # on, and its last look stops nothing. The turn stays the one its
+    # change started in, so the timer installs nothing more that night.
+    world = machine(content(campaign_hold=True))
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    timing = Timing(PLACE, False, "--resume")
+    world.releases = FakeReleases()
+    assert by_name(world, f"{DAY}T12:00-05:00", engine.RESUME, timing) == 0
+    assert ended(world)["outcome"] == "done"
+    skips = [each for each in said(world) if " skips the update policy" in each]
+    assert skips and all(each.startswith("--resume skips") for each in skips)
+    assert any("the campaign hold is on" in each for each in skips)
+    assert world.host.read(FILES.policy) is not None
+    state = statefiles.read_state(world.host.durable(), FILES)
+    assert (state["release"], state["turn_used"]) == (TARGET.tag, DAY)
+    found = status(world)
+    assert found["turn_used"] == DAY and found["held_for_person"] is False
+    assert found["last_successful_check"]["turn"] is None
+
+
+def test_a_resume_names_itself_when_it_skips_the_deferral():
+    # Review B P3-1: ``aged``'s line names the option the run was given.
+    young = datetime.datetime.fromisoformat(f"{DAY}T00:00-05:00")
+    world = machine(published=young)
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    timing = Timing(PLACE, False, "--resume")
+    by_name(world, f"{DAY}T12:00-05:00", engine.RESUME, timing)
+    early = [each for each in said(world) if "deferral for" in each]
+    assert len(early) == 1
+    assert early[0].startswith(
+        f"--resume skips the update policy's deferral for {TARGET.tag}: "
+    )
+
+
+def test_a_running_release_recorded_keeps_the_turn_of_the_change_it_settles():
+    # A person went back from the release a timer's run was killed in: a
+    # newer one is not installed in that same turn.
+    world = machine()
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    assert by_name(world, f"{DAY}T02:30-05:00", engine.RECORD) == 0
+    assert status(world)["turn_used"] == DAY
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert "an update already ran in this turn" in ended(world)["message"]
+
+
+def test_a_resume_in_a_later_turn_leaves_that_one_unused():
+    world = machine()
+    cut_short(world, "change", "2027-01-14", failed=True, migrations="partial")
+    world.releases = FakeReleases()
+    timing = Timing(PLACE, False, "--resume")
+    when = f"{DAY}T02:30-05:00"
+    assert by_name(world, when, engine.RESUME, timing, NEWER.tag) == 0
+    assert status(world)["turn_used"] == "2027-01-14"
+
+
+# Both changes of the clock in New York, 2027: on 14 March 02:00 EST
+# becomes 03:00 EDT; on 7 November 02:00 EDT becomes 01:00 EST again.
+@pytest.mark.parametrize(
+    ("start", "end", "first", "again"),
+    [
+        # Spring: a window from 02:30, in the hour the clocks skip, opens
+        # as they jump to 03:00 EDT, so its first firing installs; 03:30
+        # EDT, half an hour later, is the same night's turn. The zone
+        # merely attached to 02:30 that night gives 03:30 EDT, which
+        # would open the window half an hour after this first firing.
+        ("02:30", "05:00", "2027-03-14T03:00-04:00", "2027-03-14T03:30-04:00"),
+        # Autumn: the window across the repeated hour is an hour longer,
+        # and 01:20 EST is the same night's turn as 01:20 EDT.
+        ("00:30", "02:30", "2027-11-07T01:20-04:00", "2027-11-07T01:20-05:00"),
+    ],
+)
+def test_the_timer_installs_once_a_night_across_both_changes_of_the_clock(
+    start, end, first, again
+):
+    world = machine(content(start=start, end=end))
+    timed(world, first)
+    assert ended(world)["outcome"] == "done"
+    assert timed(world, again) == 0
+    assert "an update already ran in this turn" in ended(world)["message"]
+    assert resolved(world) == 1
+
+
+def test_hourly_turns_tell_the_two_readings_of_a_repeated_hour_apart():
+    world = machine(content(cadence="hourly", start="00:00", end="04:00"))
+    timed(world, "2027-11-07T01:05-04:00")
+    assert status(world)["turn_used"] == "2027-11-07T01:00-04:00"
+    # The same local hour again, an hour later: its own turn, which
+    # checks again (and finds the target already running).
+    timed(world, "2027-11-07T01:05-05:00")
+    assert resolved(world) == 2
+    assert ended(world)["message"] == f"{TARGET.tag} already runs; nothing to do."
+
+
+def test_the_two_questions_of_systemd_are_the_calls_a_product_allows():
+    asked = {
+        (str(TIMEDATECTL), "show", "--property=NTPSynchronized", "--value"),
+        (str(TIMEDATECTL), "show", "--property=Timezone", "--value"),
+    }
+    assert asked == CALLS
+
+
+# The service's text, whole, so that each key is held in its own section
+# (systemd ignores a key in the wrong one). No start-up limit: a run that
+# installs may take hours, and each step has its own limit. TERM to the
+# run alone, which stops its children each within its grace. SIGPIPE not
+# ignored, as the plan asks. No TZ or other environment: the policy's
+# zone is the run's to read. No [Install]: only the timer starts it.
+SERVICE = """[Unit]
+Description=ParishKit example updater: one run of the update timer
+Documentation=https://github.com/epiphany40223/parishkit/blob/main/docs/specs/host-tooling/spec.md#timer-and-policy
+Wants=network-online.target
+After=network-online.target{after}
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/parishkit-example-update --timer
+TimeoutStartSec=infinity
+TimeoutStopSec=4500
+KillMode=mixed
+IgnoreSIGPIPE=no
+SuccessExitStatus=75
+"""
+TIMER = """[Unit]
+Description=ParishKit example updater: every 15 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/15:00 UTC
+Persistent=false
+
+[Install]
+WantedBy=timers.target
+"""
+
+
+def test_the_units_run_the_installed_tool_by_the_timer_every_quarter_hour():
+    name = "parishkit-example-update"
+    assert timer.units("example", 4500.0) == {
+        f"{name}.service": SERVICE.format(after=""),
+        f"{name}.timer": TIMER,
+    }
+    assert engine.STATUS["deferred"] == timer.DEFERRED_STATUS == 75
+
+
+def test_the_service_is_ordered_after_the_units_a_product_names():
+    # Review A P2-1: so at a shutdown systemd stops the run, and the
+    # clean-up its hooks make, before those units; it neither wants nor
+    # requires them, so a firing starts none a person stopped.
+    after = ("docker.service", "containerd.service")
+    service = timer.units("example", 4500, after)["parishkit-example-update.service"]
+    assert service == SERVICE.format(after=" docker.service containerd.service")

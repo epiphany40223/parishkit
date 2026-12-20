@@ -35,8 +35,9 @@ Each hook is called with a ``Context`` and the inputs its row names:
   (the record's running and target releases as the context's), starts
   again what that change, cut short, had stopped, and returns when
   nothing past the point of no return had changed; it raises
-  ``HookFailed`` when the change had begun or cannot be judged, having
-  reported how far it got (HT-R-046);
+  ``HookFailed`` with ``outcome=FAILED`` when the change had begun, having
+  reported how far it got (HT-R-046), and with no outcome when it got no
+  answer, which a timer's run asks again at its next firing (#3574);
 - ``serving(release)`` (*Proposed, #3577*) returns a list of reasons the
   site does not serve as ``release``, empty when it does:
   ``--record-running`` asks it before it records anything, with the
@@ -66,8 +67,10 @@ FAILED, DONE, NOTHING = "failed", "done", "none"
 LOGGED = "logged"
 # The short limit, in seconds, of a hook that does not change the host.
 SHORT = 300.0
-# The fields of the ``changing`` record a hook may report (HT-R-046).
-REPORTED = frozenset({"writers_stopped", "migrations", "background"})
+# The fields of the ``changing`` record a hook may report (HT-R-046);
+# ``barrier`` is false once ``barrier_on`` found nothing to stop, so that
+# the next run's ``barrier_off`` starts nothing (*Proposed, #3574*).
+REPORTED = frozenset({"writers_stopped", "migrations", "background", "barrier"})
 
 
 @dataclasses.dataclass(frozen=True)

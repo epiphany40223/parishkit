@@ -13,6 +13,7 @@ the change itself and whole runs.
 import dataclasses
 import io
 import json
+from pathlib import Path
 
 import pytest
 from hosttools.fakeprogram import Outcome
@@ -48,6 +49,9 @@ STATE = {
     "yaml": "/srv/app/config/deployment.yaml",
     "install_id": "0f5e3c1a-1111-4222-8333-123456789abc",
 }
+# The first and last lines of the scripts' shared crontab block (#235).
+BLOCK_BEGIN = "# BEGIN host crontab collection"
+BLOCK_END = "# END host crontab collection"
 # The calls that see the site serve as a release (``before.check_serving``):
 # web, worker, mail-dispatch and the scheduler found, each one's image and
 # health read, then the scheduler's debug setting and database logins.
@@ -91,14 +95,21 @@ def host():
 
 def context(host, record=None, **state):
     """What the engine gives a hook, its ``run`` refusing a call the
-    module does not hold, with the ``changing`` record ``record``."""
+    module does not hold, with the ``changing`` record ``record``, which
+    the hook's reports go into."""
 
     def run(call):
         assert docker.holds(call.argv), call.argv
         return host.run(call)
 
+    def report(**fields):
+        """The engine's, into the test's own record if it gave one."""
+        ({} if record is None else record).update(fields)
+
     state = {k: v for k, v in (STATE | state).items() if v is not None}
-    return hooks.Context("run-1", RUNNING, TARGET, state, record, run, None)
+    return hooks.Context(
+        "run-1", RUNNING, TARGET, state, record, run, report, lambda text: None
+    )
 
 
 def call(host, name, hooked=None, **state):
@@ -158,6 +169,58 @@ def test_a_site_without_off_site_copies_is_refused_with_nothing_stopped(host, sa
     assert (end["outcome"], end["step"]) == ("refused", "preflight")
     assert "off-site backup copies are not set up" in end["message"]
     assert "compose stop" not in host.docker.done
+
+
+def test_a_cron_with_no_uploader_where_an_update_reads_is_refused_up_front(host):
+    # HT-R-047, #3574: the host half would refuse it too, but only once the
+    # scheduler was stopped, and the timer would stop it again each firing.
+    host.docker.uploader = ""
+    end = updated(host)
+    assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    assert before.NO_UPLOADER in end["message"]
+    assert "compose stop" not in host.docker.done and "render" not in host.docker.done
+
+
+def test_a_resume_past_a_migration_still_needs_the_uploaders_line(host):
+    # #3574 and #3577: the host half a resume runs again looks for the line
+    # too (HT-R-047); only the running release's upgrade check is left out.
+    hooked = before.Before().hooks()["preflight"]
+    found = context(host, record=failed_record("partial"))
+    assert hooked(found, TARGET) == []
+    done = host.docker.done
+    assert "uploader" in done and "render" not in done
+    host.docker.uploader = ""
+    assert hooked(found, TARGET) == [before.NO_UPLOADER]
+
+
+def test_the_uploaders_lines_are_counted_never_logged(host):
+    host.docker.uploader += "0 * * * * root docker compose run backup-uploader\n"
+    noted = []
+    hooked = before.Before().hooks()["preflight"]
+    found = dataclasses.replace(context(host), note=noted.append)
+    assert hooked(found, TARGET) == []
+    assert noted == [
+        "This server's cron runs the off-site uploader (2 line(s) in root's "
+        "crontab or the system's)."
+    ]
+    # Asked of the running release's own copy, after it was taken.
+    done = host.docker.done
+    assert done.index("cp") < done.index("uploader") < done.index("render")
+
+
+def test_the_uploader_call_runs_the_host_halfs_own_crontab_block():
+    # The block the call takes out of the script, by its first and last
+    # lines, defines the function it then runs; that the real crontabs are
+    # read as cron reads them is test_database_layout's to show.
+    text = (Path(__file__).parents[3] / "tools" / docker.HOST_HALF).read_text()
+    lines = text.splitlines()
+    begins = [n for n, line in enumerate(lines) if line.startswith(BLOCK_BEGIN)]
+    ends = [n for n, line in enumerate(lines) if line.startswith(BLOCK_END)]
+    assert len(begins) == len(ends) == 1 and begins[0] < ends[0]
+    assert "uploader_cron_lines() {" in lines[begins[0] : ends[0]]
+    assert f"\\%^{BLOCK_BEGIN}%," in docker.UPLOADER
+    assert f"\\%^{BLOCK_END}%p" in docker.UPLOADER
+    assert docker.UPLOADER.endswith(' "$1")" && uploader_cron_lines')
 
 
 @pytest.mark.parametrize("service", ["mail-dispatch", "worker", "scheduler"])
@@ -245,6 +308,48 @@ def test_the_barrier_stops_the_scheduler_and_its_undo_starts_it(host):
     call(host, "barrier_off")
     call(host, "barrier_on")
     call(host, "barrier_on")
+
+
+@pytest.mark.parametrize("ran", [True, False])
+def test_the_next_runs_undo_starts_only_a_scheduler_the_barrier_stopped(host, ran):
+    # #3574: a scheduler a person had stopped stays stopped, as after an
+    # abandoned update, though the run that found it so was cut short.
+    if not ran:
+        host.docker.stop([])
+    record = {}
+    before.Before().barrier_on(context(host, record=record))
+    assert record == ({} if ran else {"barrier": False})
+    before.Before().barrier_off(context(host, record=record))
+    assert ("scheduler" in host.docker.running) is ran
+
+
+@pytest.mark.parametrize(
+    ("began", "stops"),
+    [
+        ("2026-12-20T02:00:00.5Z", 1),  # since before the record
+        ("2026-12-20T03:00:00.5Z", 1),  # in its own second, so perhaps before
+        ("2026-12-20T03:15:00Z", 0),  # by a try before this one, or a reboot
+        ("", 1),
+    ],
+)
+def test_the_next_runs_undo_stops_only_a_scheduler_that_may_be_stopping(
+    host, began, stops
+):
+    # #3574: the signal the cut-short run sent may still be stopping it,
+    # when a start alone would do nothing: it is stopped first. One started
+    # since is left to run.
+    host.docker.began["scheduler"] = began
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    before.Before().barrier_off(context(host, record=record))
+    acts = [kind for kind in host.docker.done if kind.startswith("compose ")]
+    assert acts == ["compose ls", *["compose stop"] * stops, "compose up"]
+
+
+def test_a_runs_own_undo_stops_nothing_again(host):
+    hooked = before.Before()
+    call(host, "barrier_on", hooked)
+    call(host, "barrier_off", hooked)
+    assert host.docker.done.count("compose stop") == 1
 
 
 def test_the_barriers_undo_keeps_what_the_scheduler_was_started_with(host):
@@ -369,7 +474,9 @@ def test_a_scheduler_that_did_not_run_is_not_started_by_a_run_put_off(host):
 CALL_LIMITS = {
     **dict.fromkeys(("ps", "inspect", "env", "jq", "info", "size", "find"), 60.0),
     **dict.fromkeys(("compose ls", "compose config", "digests", "offsite"), 60.0),
+    "uploader": 60.0,
     **dict.fromkeys(("rm", "create", "cp", "health", "debug", "sources"), 60.0),
+    "started": 60.0,
     **dict.fromkeys(("render", "check", "busy"), 120.0),
     "compose stop": 2100.0,
     "compose up": 3000.0,
@@ -383,6 +490,10 @@ def test_every_call_has_its_limit_and_each_hook_time_for_its_calls(host):
     for name in before.Before().hooks():
         # Each starts anew, as after a hand-off, so it makes all its calls.
         hooked.taken, host.docker.done = False, []
+        if name == "barrier_off":
+            # The next run's makes more than this run's own: it stops a
+            # scheduler that still runs first.
+            hooked.stopped, host.docker.running["scheduler"] = None, OWN
         call(host, name, hooked)
         least[name] = sum(CALL_LIMITS[kind] for kind in host.docker.done)
     before.fetch(context(host).run, TARGET, [NEXT])
@@ -399,13 +510,16 @@ RESTS_ON = {
     "running_release": ("ps", "inspect"),
     "preflight": (
         *("compose ls", "compose config", "ps", "env", "offsite"),
-        *("create", "cp", "render", "jq", "check"),
+        *("create", "cp", "uploader", "render", "jq", "check"),
     ),
     "prune": ("create", "cp", "prune"),
     "disk_needs": ("info", "size", "jq", "find"),
     "busy": ("create", "cp", "jq", "ps", "busy"),
     "barrier_on": ("compose ls", "compose stop", "ps"),
-    "barrier_off": ("compose ls", "compose up", *dict.fromkeys(SERVED)),
+    "barrier_off": (
+        *("compose ls", "started", "compose stop", "compose up"),
+        *dict.fromkeys(SERVED),
+    ),
     "serving": tuple(dict.fromkeys(SERVED)),
 }
 

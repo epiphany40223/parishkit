@@ -114,8 +114,10 @@ class Resolver:
         """The product's releases newer than the running one (step 1),
         newest first, as (tag, version); GitHub's list read a page at a
         time up to the first page that reaches the running release, every
-        entry of each page read in order; more than ``PAGES`` refuses."""
-        found = []
+        entry of each page read in order; more than ``PAGES`` refuses.
+        Every entry read is kept as ``listed`` (``releases.Listed``), for
+        the update policy's deferral (``timer.Timing.aged``)."""
+        found = self.listed = []
         for page in range(1, PAGES + 1):
             what = f"page {page} of GitHub's list of releases"
             self.in_time(f"reading {what}")

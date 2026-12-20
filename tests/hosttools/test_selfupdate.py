@@ -27,7 +27,15 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import build, cosign, durable, selfupdate, statefiles, updater
+from parishkit.hosttools import (
+    build,
+    cosign,
+    durable,
+    policy,
+    selfupdate,
+    statefiles,
+    updater,
+)
 from parishkit.hosttools.supervise import (
     Interrupted,
     Result,
@@ -691,6 +699,34 @@ def test_a_missing_state_file_fails_the_self_test(machine, capsys):
     machine.host.fs_unlink(FILES.state)
     status, _, err = self_tested(machine, capsys)
     assert status == 1 and err.endswith(f"{FILES.state} is missing.\n")
+
+
+@pytest.mark.parametrize("data", [None, b"{", b'{"format": 1}\n'])
+def test_the_self_test_reads_the_policy_file_whatever_it_holds(machine, capsys, data):
+    # HT-R-049, #3574: read as a run reads it, which a damaged or missing
+    # file does not fail (a run uses its copy or the default), and with
+    # nothing written.
+    where = policy.place("example")
+    machine.host.plant_dir(where.path.parent)
+    if data is not None:
+        machine.host.plant(where.path, data, mode=0o644)
+    before = machine.host.snapshot()
+    status, out, err = self_tested(machine, capsys, policy=where)
+    assert (status, err) == (0, "") and json.loads(out) == ANSWER
+    assert machine.host.snapshot() == before
+
+
+def test_a_policy_reader_that_breaks_fails_the_self_test(machine, capsys, monkeypatch):
+    def broken(*arguments):
+        raise KeyError("window")
+
+    monkeypatch.setattr(policy, "read", broken)
+    where = policy.place("example")
+    status, out, err = self_tested(machine, capsys, policy=where)
+    assert (status, out) == (1, "")
+    assert err == (
+        f"The updater's self-test failed: {where.path} could not be read ('window').\n"
+    )
 
 
 def test_an_interrupted_self_test_says_no_line(machine, capsys):
