@@ -64,6 +64,8 @@ def test_each_kind_of_name_is_declared_only_by_its_owners():
         ("update", ".write_text", "writing files"),
         ("update", "sys.exit", "exiting"),
         ("tools", "import:parishkit.hosttools.syscalls", "building the real machine"),
+        # The shared entry builds it for the updater's entry point too.
+        ("update", "import:parishkit.hosttools.host", "building the real machine"),
     ],
 )
 def test_a_misowned_declaration_of_stewardships_fails_on_its_rule(module, name, what):

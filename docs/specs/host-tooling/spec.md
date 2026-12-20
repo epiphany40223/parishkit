@@ -246,12 +246,13 @@ real image in the platform-layer PR, which updates this table.
   layout: it takes the product's intent and deployment locks, since it
   uses the updater's working directory (HT-R-018) and keeps the pinned
   cosign, which it may download, the one change it makes; and it writes
-  the update log. It exits 0 when it would install a release or none
-  newer is published, 1 when it would not or anything else stops it,
-  and 2 for a usage mistake. Until the engine reads the host's state
-  (slice 6), it takes the running release to be the updater's own and
-  applies neither the deferral nor the failed marks (HT-R-015,
-  HT-R-032), and says so.
+  the update log, rotating it when full (HT-R-030). It exits 0 when it
+  would install a release or none newer is published, 1 when it would
+  not or anything else stops it, and 64 for a usage mistake, as every
+  run of the update tool does ([A run](#a-run), Exit status). Until
+  Stewardship's update hooks exist (slice 6), it takes the running
+  release to be the updater's own and applies neither the deferral nor
+  the failed marks (HT-R-015, HT-R-032), and says so.
   - *Why:* an operator, and a release's own tests, can see what the
     timer would install, verified as it would be, without installing it.
   - *Test:* with fakes, the walk's choices and every refusal, a valid

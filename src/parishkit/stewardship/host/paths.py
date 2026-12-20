@@ -21,6 +21,12 @@ from parishkit.hosttools import layout
 LOG_DIR = PurePosixPath("/var/log/parishkit")
 UPDATE_LOG = LOG_DIR / "stewardship-update.log"
 
+# The state directory and the shared updater's own files in it
+# (HT-R-018's /var/lib/parishkit-PRODUCT): state.json, the records of a
+# change and of a hand-off, and the status file.
+STATE_DIR = PurePosixPath("/var/lib/parishkit-stewardship")
+FILES = layout.StateFiles(STATE_DIR)
+
 # The deployment, intent and host-command locks (HT-R-018). They live on
 # /run, a tmpfs a reboot empties, and are opened in place, never
 # replaced, so none is in the table of files written atomically below.
@@ -47,9 +53,11 @@ COSIGN_HOME = WORK_DIR / "home"
 
 # Every file the updater writes atomically (``durable``'s ``write`` and
 # ``write_by``): a power cut mid-write can leave ``.NAME.TOKEN.tmp``
-# beside one, which a later run removes by exactly those names (R-DUR-26,
-# with the engine, #3528). A structural test holds every such write to a
-# name in this table.
+# beside one, which a later run is to remove by exactly those names
+# (R-DUR-26; the sweep comes with a run cut short, slice 10 of #3216). A
+# structural test holds every such write to a name in this table. The
+# shared updater's own files are not here: they are ``FILES.written``,
+# which that sweep is to add.
 WRITTEN_ATOMICALLY = frozenset({COSIGN})
 
 # What the shared modules are given of Stewardship's own

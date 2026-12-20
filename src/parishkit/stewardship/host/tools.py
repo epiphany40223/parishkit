@@ -19,9 +19,10 @@ SHARED = "parishkit.hosttools"
 # The shared package's modules Stewardship's tools carry; every other
 # name in a tool's list is this package's.
 FROM_SHARED = frozenset(
-    {"cosign", "download", "durable", "flow", "host", "jsondata", "layout"}
-    | {"locks", "output", "releases", "resolve", "supervise", "syscalls"}
-    | {"workdir"}
+    {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
+    | {"hooks", "host", "jsondata", "layout", "locks", "output", "records"}
+    | {"releases", "resolve", "statefiles", "supervise", "syscalls"}
+    | {"updater", "workdir"}
 )
 
 
@@ -36,10 +37,11 @@ TOOLS: dict[str, build.Tool] = {
     "parishkit-stewardship-update": build.Tool(
         "parishkit-stewardship-update",
         named(
-            *("cosign", "download", "durable", "flow", "host", "jsondata"),
-            *("layout", "locks", "output", "paths", "programs", "release"),
-            *("releases", "resolve", "supervise", "syscalls", "update"),
-            "workdir",
+            *("cosign", "download", "durable", "engine", "entry", "flow"),
+            *("handoff", "hooks", "host", "jsondata", "layout", "locks"),
+            *("output", "paths", "programs", "records", "release"),
+            *("releases", "resolve", "statefiles", "supervise", "syscalls"),
+            *("update", "updater", "workdir"),
         ),
         f"{HOST}.update",
     ),
