@@ -176,9 +176,9 @@ if you use it:
   working, but newer versions, security fixes among them, may not be
   installed. Ask your IT person to look at the updater on the server.
 
-An alert comes again once a day while somebody must act on it. A version that
-failed is told once, since the server then waits for a newer one. If it then
-can't install any update, the alert comes again.
+An alert comes again, once a day at most, while somebody must act on it. A
+version that failed is told once, since the server then waits for a newer one.
+If it then can't install any update, the alert comes again.
 
 When the server no longer reports the problem, one more alert says RESOLVED.
 An update put off because the site was busy sends nothing.

@@ -423,8 +423,15 @@ def _kernel_mask(mount, path, mounts, is_empty):
     return False
 
 
+def _refuse_root():
+    """Refuse a process that runs as root, before any mount is read."""
+    if os.geteuid() == 0:
+        raise ConfigError("Online application services cannot run as root.")
+
+
 def admit_online_service(configuration):
     """Entry-point admission cannot substitute supplied data for kernel evidence."""
+    _refuse_root()
     return _admit(configuration, kernel_mounts())
 
 
@@ -438,6 +445,7 @@ def admit_update_notice(configuration):
     """
     from .runtime_paths import RuntimeLayout
 
+    _refuse_root()
     path = RuntimeLayout(configuration).credential("slack")
     mounts = kernel_mounts()
     others = tuple(
@@ -452,8 +460,6 @@ def admit_update_notice(configuration):
 
 def _admit(configuration, mounts):
     """Admit this process as its online service with ``mounts``; its role."""
-    if os.geteuid() == 0:
-        raise ConfigError("Online application services cannot run as root.")
     role = validate_mounts(configuration, mounts)
     if role is ServiceRole.CREDENTIAL_INSTALLER:
         from .runtime_paths import admit_credential_directory
