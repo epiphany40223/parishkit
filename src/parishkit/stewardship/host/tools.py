@@ -7,9 +7,10 @@ on a host, and is never put in a zipapp. Usage (with ``SOURCE_DATE_EPOCH``
 set): ``python -m parishkit.stewardship.host.tools TOOL --release X.Y.Z
 --out FILE``.
 
-The updater is built here only: it is not in Stewardship's image or a
-release asset yet. The release that first ships it adds it to both
-(HT-R-049: the image carries it, and the release record names it).
+The updater is built here, and by Stewardship's image build
+(deploy/stewardship/Dockerfile), which carries it at
+``paths.IMAGE_UPDATER`` for a running updater to take out of a verified
+image (HT-R-049, #3582). It is no release asset of its own.
 """
 
 from parishkit.hosttools import build, platforms

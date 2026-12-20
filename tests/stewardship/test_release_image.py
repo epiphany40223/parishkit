@@ -1,5 +1,6 @@
 """The release tag publishes the immutable image the runtime admits, and only then."""
 
+import functools
 import hashlib
 import importlib.util
 import io
@@ -234,11 +235,29 @@ TOP = "parishkit-stewardship"
 HOST_HALF = f"{TOP}/host/stewardship-upgrade-host.sh"
 PRUNE = f"{TOP}/host/stewardship-prune-images.sh"
 QUERY = f"{TOP}/host/predeploy.sql"
+UPDATER = f"{TOP}/host/parishkit-stewardship-update"
 READ_AND_REMOVED = [
     f"create {PUSHED}",
     f"cp c0ffee:/usr/local/share/{TOP} -",
     "rm c0ffee",
 ]
+
+
+def host_files_tool():
+    """tools/ci/release_host_files.py, loaded by its path."""
+    spec = importlib.util.spec_from_file_location(
+        "ci_release_host_files", ROOT / "tools" / "ci" / "release_host_files.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@functools.cache
+def zipapp():
+    """The updater's zipapp as the step rebuilds it (#3582), which
+    tests/stewardship/host/test_tools.py holds to the Dockerfile's build."""
+    return host_files_tool().rebuilt()
 
 
 def image_files():
@@ -259,6 +278,7 @@ def image_files():
             path: [tarfile.REGTYPE, 0o555, 0, 0, (tools / Path(path).name).read_bytes()]
             for path in (PRUNE, HOST_HALF)
         },
+        UPDATER: [tarfile.REGTYPE, 0o555, 0, 0, zipapp()],
     }
 
 
@@ -278,6 +298,11 @@ def check_host_files(tmp_path, files, cut=None, **env):
     docker = tmp_path / "docker"
     docker.write_text(FAKE_DOCKER)
     docker.chmod(0o755)
+    # The runner's python3 is 3.12, as the rebuild of the updater needs;
+    # the one on this machine's PATH may be older.
+    python = tmp_path / "python3"
+    python.write_text(f'#!/bin/sh\nexec {shlex.quote(sys.executable)} "$@"\n')
+    python.chmod(0o755)
     calls = tmp_path / "calls"
     step = steps_of(release()["jobs"]["publish-image"])[
         "Compare the image's host files with the checkout's"
@@ -314,6 +339,9 @@ def test_the_pushed_images_host_files_are_compared_before_anything_is_signed(tmp
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::" not in result.stdout
     assert calls == READ_AND_REMOVED
+    # The sha256 the release record names (#3582), of the bytes compared.
+    sha256 = hashlib.sha256(zipapp()).hexdigest()
+    assert result.stdout.rstrip().endswith(f"the updater's sha256 is {sha256}.")
 
 
 def test_the_file_types_bits_in_a_mode_are_no_difference(tmp_path):
@@ -343,6 +371,15 @@ FOURTH = f"{TOP}/host/x\n::set-output::y"
         (HOST_HALF, {MODE: 0o4555}, "has mode 4555, not 0555"),
         (f"{TOP}/host", {MODE: 0o777}, "host has mode 0777, not 0755"),
         (QUERY, {TYPE: tarfile.SYMTYPE, CONTENT: b""}, "predeploy.sql is not a file"),
+        # The updater's zipapp (#3582): one byte changed is not the
+        # rebuild's.
+        (UPDATER, None, "host/parishkit-stewardship-update is missing"),
+        (
+            UPDATER,
+            {CONTENT: lambda found: found[:-1] + bytes([found[-1] ^ 1])},
+            "does not have the content of a rebuild from the checkout",
+        ),
+        (UPDATER, {MODE: 0o755}, "has mode 0755, not 0555"),
     ],
 )
 def test_a_host_file_that_differs_stops_the_release(tmp_path, path, change, said):
@@ -353,7 +390,8 @@ def test_a_host_file_that_differs_stops_the_release(tmp_path, path, change, said
     else:
         entry = files.setdefault(path, [tarfile.REGTYPE, 0o444, 0, 0, b""])
         for field, value in change.items():
-            entry[field] = value
+            # A function changes what is there.
+            entry[field] = value(entry[field]) if callable(value) else value
     result, calls = check_host_files(tmp_path, files)
     assert result.returncode == 1
     (error,) = [line for line in result.stdout.splitlines() if line.startswith("::")]
@@ -392,6 +430,23 @@ def test_a_container_left_behind_does_not_stop_the_release(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::warning::docker rm failed (exit 125" in result.stdout
     assert calls == READ_AND_REMOVED
+
+
+def test_an_updater_that_cannot_be_rebuilt_stops_the_release_first(
+    tmp_path, monkeypatch, capsys
+):
+    """Before the image is asked anything (#3582), and not blamed on it: a
+    version the build tool refuses stands for any failed rebuild."""
+    check = host_files_tool()
+    version = tmp_path / "version.py"
+    version.write_text('VERSION = "1.2"\n')
+    monkeypatch.setattr(check, "VERSION_FILE", version)
+    monkeypatch.setattr(check, "docker", lambda *a: pytest.fail(f"docker {a}"))
+    assert check.main([PUSHED]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("::error::The updater could not be rebuilt from this")
+    assert "the build tool failed (exit 2;" in out
+    assert "Nothing was asked of the image." in out
 
 
 # The signed release (#3216; host-tooling spec, HT-R-007, "The release record"

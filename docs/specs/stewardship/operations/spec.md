@@ -45,12 +45,17 @@ The image also carries three host files in
 `/usr/local/share/parishkit-stewardship/host/`: the upgrade's host half
 (`stewardship-upgrade-host.sh`), the image clean-up script
 (`stewardship-prune-images.sh`) and the read-only "is anything running" query
-(`predeploy.sql`), each byte for byte the checkout's. They are owned by root
-and writable by nobody; the scripts have mode 0555 and the query 0444. The
+(`predeploy.sql`), each byte for byte the checkout's. Beside them is the
+updater's zipapp (`parishkit-stewardship-update`), built in the image build
+from the same source with its Stewardship version stamped in, the same bytes
+as a rebuild from the checkout (#3582). They are owned by root and writable
+by nobody; the scripts and the zipapp have mode 0555 and the query 0444. The
 image's signature covers them, so a host that has verified the image can take
 them from it instead of from a checkout. No command uses these copies yet
 (#3473): the scripted upgrade still uploads its own, and the shared
-updater's hooks that read them (#3549) are not reached by any command. The
+updater's hooks that read them (#3549), and its update of itself
+([HT-R-049](../../host-tooling/spec.md#updating-itself-first)), are not
+reached by any command. The
 [host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
 shared updater takes from the image.
 
@@ -61,9 +66,10 @@ records the pushed digest in the GitHub Release, since the deployment names
 the image by digest. Before the digest is recorded, the workflow pulls the
 pushed digest back, runs it offline (its version, `collect-static` and the
 bundled `pg_dump`) and compares its host files with the tagged checkout's,
-since a host will run them as root: exactly those three, with the same bytes
-and the owner and modes above, read without running anything in the image
-(#3473). It then makes and proves the digest's schema fingerprint
+since a host will run them as root: exactly those three and the updater, with
+the same bytes (the updater's those of a rebuild from the checkout) and the
+owner and modes above, read without running anything in the image (#3473
+and #3582). It then makes and proves the digest's schema fingerprint
 ([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint), #3496), signs
 the digest and attests its build provenance and SBOM,
 and writes, attests and verifies the release record, as the host-tooling

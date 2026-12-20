@@ -71,9 +71,11 @@ BASH = PurePosixPath("/usr/bin/bash")
 FIND = PurePosixPath("/usr/bin/find")
 # Where containerd keeps its data, if not set up otherwise.
 CONTAINERD = "/var/lib/containerd"
-# Where an image carries the host files (#3473), and where a one-off of
-# it sees the deployment YAML.
+# Where an image carries the host files (#3473) and, beside them, the
+# updater's zipapp (#3582, HT-R-049), and where a one-off of it sees the
+# deployment YAML.
 IMAGE_FILES = PurePosixPath("/usr/local/share/parishkit-stewardship/host")
+IMAGE_UPDATER = IMAGE_FILES / "parishkit-stewardship-update"
 IMAGE_YAML = PurePosixPath("/run/operator.yaml")
 IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 # The web service's rendered settings, under the runtime root.
