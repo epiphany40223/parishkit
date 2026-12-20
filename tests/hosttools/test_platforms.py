@@ -1,10 +1,737 @@
-"""The supported-platform table (tier L): its rows and the words each
-tool's runtime checks say of a product's releases."""
+"""The supported-platform table and the platform checks (tier L).
 
-from parishkit.hosttools import platforms
+Every check against the fake host, passing and failing; each failing
+case changes one fact of a healthy host, so it also shows that every
+other check still runs and passes (no stop at the first failure). The
+product is no real one: its ``Needs`` name a program of no real package
+and an endpoint at example.org. The real machine's answers (Ubuntu
+24.04's os-release, uname, a GNU program's version) are the tier P
+test's, in the CI job's container (tests/sync/host/process).
+"""
+
+import io
+from pathlib import PurePosixPath
+
+import pytest
+
+from parishkit.hosttools import layout, platforms
+from parishkit.hosttools.layout import (
+    OS_RELEASE,
+    OS_RELEASE_FALLBACK,
+    SELINUX_ENFORCE,
+    SSH,
+    SSHD,
+    SYSTEMD_BOOTED,
+    TIMEDATECTL,
+)
+from parishkit.hosttools.platforms import PASS, REFUSE, WARN, Needs, Program
+from parishkit.hosttools.supervise import Interrupted, Supervisor, Unfinished
+
+from .fakecurl import scripted
+from .fakefs import Clock
+from .fakehost import FakeHost
+from .fakeprogram import Outcome, ended
+from .test_supervise import Fake
 
 # Releases of no real distribution, for the words of a set of several.
 OTHER = platforms.Release("examplix", "9", "Examplix", "2031-01-31", "debian")
+
+UBUNTU = b'PRETTY_NAME="Ubuntu 24.04.1 LTS"\nID=ubuntu\nVERSION_ID="24.04"\n'
+# 2026-12-19T12:00:00Z, far from Ubuntu 24.04's end.
+NOW = 1_797_681_600
+DAY = 86_400
+# What a current OpenSSH says: the client's key exchanges, one a line, and
+# the server's effective configuration, one key and its value a line.
+CLIENT_KEX = "curve25519-sha256\nmlkem768x25519-sha256\nsntrup761x25519-sha512\n"
+SERVER = (
+    "port 22\n"
+    "kexalgorithms mlkem768x25519-sha256,curve25519-sha256\n"
+    "pubkeyauthentication yes\n"
+)
+
+# Docker Engine's floors for CVE-2024-29018: fixed in 26.0.0, and
+# backported to 25.0.5 and 23.0.11 (24 never had the fix).
+DOCKER_FLOORS = ((26, 0, 0), (25, 0, 5), (23, 0, 11))
+# The product's programs: one whose version is asked, with backported
+# floors, and one that need only be there. A distribution's suffix
+# (Ubuntu's "+ds1-0ubuntu1~24.04.1") is outside the version's group.
+TOOL = Program(
+    PurePosixPath("/usr/bin/exampled"),
+    "exampled-ce",
+    "The product runs its services with it.",
+    version=("version", "--short"),
+    pattern=r"([0-9]+\.[0-9]+\.[0-9]+)(?:[+~-][0-9A-Za-z.+~-]*)?",
+    floors=DOCKER_FLOORS,
+    wanted="exampled 26.0.0 or newer (or 25.0.5 or a later 25, or 23.0.11 or "
+    "a later 23)",
+)
+PLAIN = Program(
+    PurePosixPath("/usr/bin/examplejq"),
+    "examplejq",
+    "The product's upgrade reads its record with it.",
+)
+WORDED = Program(
+    PurePosixPath("/usr/bin/exampletimeout"),
+    "coreutils",
+    "Its limits need GNU's.",
+    version=("--version",),
+    pattern=r"exampletimeout \(GNU coreutils\) .*",
+    wanted="GNU's exampletimeout",
+)
+URL = "https://releases.example.org/"
+NEEDS = Needs("example", "docker", platforms.SUPPORTED, (TOOL, PLAIN, WORDED), (URL,))
+
+
+class Answers:
+    """A fake program answering each argument list with its ``Outcome``;
+    one with no answer fails the test."""
+
+    def __init__(self, answers):
+        self.answers = dict(answers)
+        self.calls = []
+
+    def __call__(self, argv, call):
+        """Answer one call."""
+        arguments = tuple(argv[1:])
+        self.calls.append(arguments)
+        if arguments not in self.answers:
+            raise AssertionError(f"no answer for {argv[0]} {arguments}")
+        return ended(self.answers[arguments], call)
+
+
+def answer(text, status=0):
+    """A program's end: its status and what it wrote."""
+    return Outcome(status, text.encode())
+
+
+def healthy():
+    """A host every check passes: Ubuntu 24.04 (its os-release a link to
+    the fallback, as there), started by systemd, no SELinux, OpenSSH with
+    a post-quantum key exchange both ways, a synchronized clock, the
+    product's programs, and its endpoint answering."""
+    host = FakeHost()
+    host.wall = Clock(NOW)
+    host.plant_dir(SYSTEMD_BOOTED)
+    host.plant(OS_RELEASE_FALLBACK, UBUNTU, mode=0o644)
+    host.plant_link(OS_RELEASE, "../usr/lib/os-release")
+    programs = {
+        SSH: {("-Q", "kex"): answer(CLIENT_KEX)},
+        SSHD: {("-T",): answer(SERVER)},
+        TIMEDATECTL: {
+            ("show", "--property=NTPSynchronized", "--value"): answer("yes\n")
+        },
+        TOOL.path: {TOOL.version: answer("27.4.1\n")},
+        PLAIN.path: {},
+        WORDED.path: {
+            WORDED.version: answer("exampletimeout (GNU coreutils) 9.4\nmore\n")
+        },
+    }
+    for path, answers in programs.items():
+        host.plant(path, b"\x7fELF", mode=0o755)
+        host.programs[str(path)] = Answers(answers)
+    host.curl.defaults[URL] = scripted(code=b"200")
+    return host
+
+
+def findings(host, needs=NEEDS, now=NOW):
+    """Every check's finding on ``host``, by check name."""
+    found = platforms.findings(host.durable(), host.run, now, host.machine(), needs)
+    names = [finding.check for finding in found]
+    assert len(names) == len(set(names))
+    return {finding.check: finding for finding in found}
+
+
+def verdicts(found):
+    """Each check's verdict."""
+    return {check: finding.verdict for check, finding in found.items()}
+
+
+CHECKS = [
+    "Linux, Python, root",
+    "Machine",
+    "systemd",
+    "Release",
+    "End of support",
+    "SELinux",
+    "Post-quantum SSH",
+    "Other products",
+    "exampled",
+    "examplejq",
+    "exampletimeout",
+    "Clock",
+    URL,
+]
+
+
+def test_a_healthy_host_passes_every_check_in_order_and_changes_nothing():
+    host = healthy()
+    before = host.snapshot()
+    found = findings(host)
+    assert list(found) == CHECKS
+    assert set(verdicts(found).values()) == {PASS}
+    assert found["Release"].text == "Ubuntu 24.04"
+    assert found["exampled"].text == "exampled 27.4.1"
+    assert found[URL].text == "answered HTTP 200"
+    # Read-only: the tree is as it was, and nothing but looks was tried.
+    assert host.snapshot() == before
+    assert set(host.operation_names()) <= {
+        "fs_lstat",
+        "fs_open_read",
+        "fs_read",
+        "fs_close",
+    }
+    # The endpoint was asked for its headers alone, keeping nothing.
+    ((*_, url),) = host.curl.calls
+    assert url == URL and "--head" in host.curl.calls[0]
+    assert host.curl.calls[0][host.curl.calls[0].index("-o") + 1] == "/dev/null"
+
+
+def change(host, path, content=None, mode=0o644):
+    """Replace what is at ``path`` (a file of ``content``, or nothing)."""
+    host.durable().remove(path)
+    if content is not None:
+        host.plant(path, content, mode=mode)
+
+
+def kex(host, program, text, status=0):
+    """Make an OpenSSH program answer its question otherwise."""
+    (arguments,) = host.programs[str(program)].answers
+    host.programs[str(program)].answers[arguments] = answer(text, status)
+
+
+def version(host, text, status=0):
+    """Make the product's versioned program answer otherwise."""
+    host.programs[str(TOOL.path)].answers[TOOL.version] = answer(text, status)
+
+
+def synchronized(host, text, status=0):
+    """Make timedatectl answer otherwise."""
+    (arguments,) = host.programs[str(TIMEDATECTL)].answers
+    host.programs[str(TIMEDATECTL)].answers[arguments] = answer(text, status)
+
+
+def gone(host, path):
+    """Remove a program."""
+    host.durable().remove(path)
+
+
+# Each case: what it changes on a healthy host, the one check that then
+# fails, its verdict, and words its text must have.
+CASES = {
+    "an arm64 machine": (
+        lambda host: setattr(host, "architecture", "aarch64"),
+        "Machine",
+        REFUSE,
+        ["This host is aarch64", "x86_64 only", "#2958"],
+    ),
+    "no systemd": (
+        lambda host: host.plant(SYSTEMD_BOOTED, b""),
+        "systemd",
+        REFUSE,
+        ["not started by systemd", f"{SYSTEMD_BOOTED} is not a directory"],
+    ),
+    "SELinux enforcing": (
+        lambda host: host.plant(SELINUX_ENFORCE, b"1\n", mode=0o644),
+        "SELinux",
+        REFUSE,
+        ["SELinux is enforcing", "SELINUX=disabled in /etc/selinux/config"],
+    ),
+    "SELinux permissive": (
+        lambda host: host.plant(SELINUX_ENFORCE, b"0", mode=0o644),
+        "SELinux",
+        WARN,
+        ["permissive mode", "(P-2b)", "SELINUX=disabled"],
+    ),
+    "SELinux's mode unreadable": (
+        lambda host: host.plant_fifo(SELINUX_ENFORCE),
+        "SELinux",
+        REFUSE,
+        [f"{SELINUX_ENFORCE} could not be read"],
+    ),
+    "SELinux's mode unknown": (
+        lambda host: host.plant(SELINUX_ENFORCE, b"2\x1b", mode=0o644),
+        "SELinux",
+        REFUSE,
+        ["SELinux's mode could not be read (2\\x1b)"],
+    ),
+    "no ssh": (
+        lambda host: gone(host, SSH),
+        "Post-quantum SSH",
+        REFUSE,
+        ["/usr/bin/ssh is not installed", "openssh-client"],
+    ),
+    "a classical ssh": (
+        lambda host: kex(host, SSH, "curve25519-sha256\n"),
+        "Post-quantum SSH",
+        REFUSE,
+        ["ssh -Q kex lists none of mlkem768x25519-sha256", "OpenSSH 8.9"],
+    ),
+    "a server whose policy removed them": (
+        lambda host: kex(host, SSHD, "kexalgorithms curve25519-sha256\n"),
+        "Post-quantum SSH",
+        REFUSE,
+        ["sshd -T lists none of", "KexAlgorithms"],
+    ),
+    "a server that cannot say": (
+        lambda host: kex(host, SSHD, "Missing privilege separation directory", 255),
+        "Post-quantum SSH",
+        REFUSE,
+        [
+            "sshd -T failed (sshd exited with status 255: Missing privilege",
+            "/run/sshd",
+            "start the SSH server (sudo systemctl start ssh), then run the check",
+        ],
+    ),
+    "another product on Docker": (
+        lambda host: host.plant_dir("/var/lib/parishkit-stewardship"),
+        "Other products",
+        WARN,
+        ["Stewardship's tools (/var/lib/parishkit-stewardship)", "advised"],
+    ),
+    "another product on Podman": (
+        lambda host: host.plant_dir("/etc/parishkit-sync"),
+        "Other products",
+        REFUSE,
+        ["Sync's tools (/etc/parishkit-sync)", "Sync runs on podman", "#3231"],
+    ),
+    "the program missing": (
+        lambda host: gone(host, TOOL.path),
+        "exampled",
+        REFUSE,
+        ["/usr/bin/exampled is not installed", "runs its services", "exampled-ce"],
+    ),
+    "a plain program missing": (
+        lambda host: gone(host, PLAIN.path),
+        "examplejq",
+        REFUSE,
+        ["/usr/bin/examplejq is not installed", "Install the examplejq package"],
+    ),
+    "a directory where a program belongs": (
+        lambda host: (gone(host, PLAIN.path), host.plant_dir(PLAIN.path)),
+        "examplejq",
+        REFUSE,
+        ["/usr/bin/examplejq is not a program"],
+    ),
+    "the program too old": (
+        lambda host: version(host, "25.0.4\n"),
+        "exampled",
+        REFUSE,
+        ["exampled is 25.0.4; exampled 26.0.0 or newer", "Upgrade the exampled-ce"],
+    ),
+    "a series the fix never reached": (
+        lambda host: version(host, "24.9.9\n"),
+        "exampled",
+        REFUSE,
+        ["exampled is 24.9.9"],
+    ),
+    "its version unreadable": (
+        lambda host: version(host, "exampled version 27\n"),
+        "exampled",
+        REFUSE,
+        ["exampled's version could not be read (it answered exampled version 27)"],
+    ),
+    "its version not given": (
+        lambda host: version(host, "Cannot connect to the daemon\n", 1),
+        "exampled",
+        REFUSE,
+        ["could not be read (exampled exited with status 1: Cannot connect"],
+    ),
+    "a version said by a program that failed": (
+        lambda host: version(host, "27.4.1\n", 1),
+        "exampled",
+        REFUSE,
+        ["could not be read (exampled exited with status 1: 27.4.1)"],
+    ),
+    "a series the fix never reached, at its newest": (
+        lambda host: version(host, "24.0.9\n"),
+        "exampled",
+        REFUSE,
+        ["exampled is 24.0.9", "or 23.0.11 or a later 23"],
+    ),
+    "not GNU's": (
+        lambda host: host.programs[str(WORDED.path)].answers.update(
+            {WORDED.version: answer("exampletimeout (BusyBox) 1.36\n")}
+        ),
+        "exampletimeout",
+        REFUSE,
+        ["GNU's exampletimeout is needed"],
+    ),
+    "the clock not synchronized": (
+        lambda host: synchronized(host, "no\n"),
+        "Clock",
+        REFUSE,
+        ["The clock is not synchronized", "rtcsync", "timedatectl set-ntp true"],
+    ),
+    "the clock's answer empty": (
+        lambda host: synchronized(host, ""),
+        "Clock",
+        REFUSE,
+        ["could not be told (it answered nothing)"],
+    ),
+    "the clock's answer not the value alone": (
+        lambda host: synchronized(host, "NTPSynchronized=yes\n"),
+        "Clock",
+        REFUSE,
+        ["could not be told (it answered NTPSynchronized=yes)"],
+    ),
+    "the clock's state unknown": (
+        lambda host: synchronized(host, "Failed to connect to bus\n", 1),
+        "Clock",
+        REFUSE,
+        ["could not be told (timedatectl exited with status 1: Failed"],
+    ),
+    "no timedatectl": (
+        lambda host: gone(host, TIMEDATECTL),
+        "Clock",
+        REFUSE,
+        ["/usr/bin/timedatectl is not installed"],
+    ),
+    "the endpoint unresolved": (
+        lambda host: host.curl.scripted.append(
+            scripted(6, b"curl: (6) Could not resolve host\n", b"000")
+        ),
+        URL,
+        REFUSE,
+        ["could not resolve its name", "DNS"],
+    ),
+    "the endpoint unconnected": (
+        lambda host: host.curl.scripted.append(scripted(7, b"", b"000")),
+        URL,
+        REFUSE,
+        ["could not connect", "no proxy"],
+    ),
+    "the endpoint slow": (
+        lambda host: host.curl.scripted.append(scripted(28, b"", b"000")),
+        URL,
+        REFUSE,
+        ["did not answer within 20 s"],
+    ),
+    "the endpoint's certificate untrusted": (
+        lambda host: host.curl.scripted.append(scripted(60, b"", b"000")),
+        URL,
+        REFUSE,
+        ["secure (TLS) connection failed", "intercepts HTTPS"],
+    ),
+    "curl ended well with no HTTP answer": (
+        lambda host: host.curl.scripted.append(scripted(0, b"", b"000")),
+        URL,
+        REFUSE,
+        ["it gave no answer (curl exited with status 0: 000)"],
+    ),
+    "curl stopped at its limit": (
+        lambda host: host.curl.scripted.append(scripted(timed_out=True, code=b"")),
+        URL,
+        REFUSE,
+        ["it gave no answer (it did not finish within its limit)"],
+    ),
+}
+
+
+@pytest.mark.parametrize("case", CASES)
+def test_each_check_fails_alone_and_every_other_still_runs(case):
+    make, check, verdict, words = CASES[case]
+    host = healthy()
+    make(host)
+    found = findings(host)
+    assert list(found) == CHECKS
+    expected = dict.fromkeys(CHECKS, PASS) | {check: verdict}
+    assert verdicts(found) == expected
+    for word in words:
+        assert word in found[check].text
+
+
+def test_any_http_answer_counts_as_reached():
+    host = healthy()
+    host.curl.scripted.append(scripted(code=b"401"))
+    assert findings(host)[URL].text == "answered HTTP 401"
+
+
+@pytest.mark.parametrize(
+    ("said", "seen"),
+    [
+        ("25.0.5+dfsg1\n", "exampled 25.0.5"),
+        ("23.0.11\n", "exampled 23.0.11"),
+        # Ubuntu's own build's suffix stays outside the version.
+        ("24.0.7-0ubuntu4.1\n", None),
+        ("26.1.3+ds1-0ubuntu1~24.04.1\n", "exampled 26.1.3"),
+    ],
+)
+def test_a_backported_fix_is_accepted_and_a_suffix_is_no_version(said, seen):
+    host = healthy()
+    version(host, said)
+    found = findings(host)["exampled"]
+    if seen is None:
+        assert found.verdict == REFUSE and "exampled is 24.0.7;" in found.text
+    else:
+        assert (found.verdict, found.text) == (PASS, seen)
+
+
+# A program whose pattern's group is wider than a version, and whose
+# floor has three parts though it says two (as jq says "jq-1.7").
+WIDE = Program(
+    PurePosixPath("/usr/bin/examplewide"),
+    "examplewide",
+    "The product reads with it.",
+    version=("--version",),
+    pattern=r"examplewide-(.+)",
+    floors=((1, 7, 0),),
+    wanted="examplewide 1.7 or newer",
+)
+
+
+@pytest.mark.parametrize(
+    ("said", "verdict", "words"),
+    [
+        # Two parts at a three-part floor: 1.7 is 1.7.0.
+        ("examplewide-1.7", PASS, "examplewide 1.7"),
+        ("examplewide-1.6.9", REFUSE, "examplewide is 1.6.9;"),
+        # What the group caught is no version: refused, never an error.
+        ("examplewide-1.7.1+ds1", REFUSE, "could not be read (it answered"),
+        ("examplewide-1.2.", REFUSE, "could not be read (it answered"),
+    ],
+)
+def test_a_version_of_another_form_is_compared_or_refused(said, verdict, words):
+    host = healthy()
+    host.plant(WIDE.path, b"\x7fELF", mode=0o755)
+    host.programs[str(WIDE.path)] = Answers({WIDE.version: answer(said + "\n")})
+    needs = Needs("example", "docker", platforms.SUPPORTED, (WIDE,))
+    found = findings(host, needs)["examplewide"]
+    assert found.verdict == verdict
+    assert words in found.text
+
+
+@pytest.mark.parametrize("floors", [((1, "7"),), ("1.7",), ((),), ((1, True),)])
+def test_a_floor_is_a_tuple_of_ints(floors):
+    with pytest.raises(TypeError, match="a floor is a tuple of ints"):
+        Program(PurePosixPath("/usr/bin/x"), "x", "Why.", floors=floors)
+
+
+def test_an_error_in_one_check_is_its_refusal_and_the_rest_still_run():
+    host = healthy()
+    host.programs[str(TOOL.path)].answers[TOOL.version] = Outcome(
+        raises=RuntimeError("its output could not be read back")
+    )
+    needs = Needs(
+        "example",
+        "docker",
+        platforms.SUPPORTED,
+        (TOOL, PLAIN, WORDED),
+        (URL, "http://releases.example.org/"),
+    )
+    found = findings(host, needs)
+    assert list(found) == [*CHECKS, "http://releases.example.org/"]
+    refused = {check for check, verdict in verdicts(found).items() if verdict == REFUSE}
+    assert refused == {"exampled", "http://releases.example.org/"}
+    assert found["exampled"].text.startswith(
+        "The check could not be made (its output could not be read back)"
+    )
+    assert "not a URL curl may be given" in found["http://releases.example.org/"].text
+
+
+def test_a_lookup_left_running_ends_the_run():
+    host = healthy()
+    host.programs[str(SSHD)].answers[("-T",)] = Outcome(raises=Unfinished("sshd"))
+    with pytest.raises(Unfinished):
+        findings(host)
+
+
+def test_every_failure_is_reported_at_once():
+    host = healthy()
+    host.architecture = "aarch64"
+    host.plant(SYSTEMD_BOOTED, b"")
+    gone(host, SSH)
+    synchronized(host, "no\n")
+    found = findings(host)
+    assert [c for c, v in verdicts(found).items() if v == REFUSE] == [
+        "Machine",
+        "systemd",
+        "Post-quantum SSH",
+        "Clock",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("content", "seen"),
+    [
+        (b"ID=debian\nVERSION_ID=12\n", "This host is debian 12."),
+        (b'ID=ubuntu\nVERSION_ID="22.04"\n', "This host is ubuntu 22.04."),
+        # Only ID counts, never ID_LIKE (HT-R-001).
+        (b"ID=examplix\nID_LIKE=ubuntu\nVERSION_ID=24.04\n", "examplix 24.04"),
+        (b"NAME=x\n", "an unnamed system (no version)"),
+    ],
+)
+def test_another_release_is_refused_and_its_end_is_not_asked(content, seen):
+    host = healthy()
+    change(host, OS_RELEASE_FALLBACK, content)
+    found = findings(host)
+    assert "End of support" not in found
+    assert found["Release"].verdict == REFUSE
+    assert seen in found["Release"].text
+    assert "built and tested for Ubuntu 24.04 only" in found["Release"].text
+    # SELinux is still checked, with every family's steps.
+    assert found["SELinux"].verdict == PASS
+
+
+def test_os_release_is_read_as_the_file_first():
+    host = healthy()
+    change(host, OS_RELEASE, b"ID=examplix\nVERSION_ID=9\n")
+    assert "examplix 9" in findings(host)["Release"].text
+
+
+@pytest.mark.parametrize(
+    "plant",
+    [
+        lambda host: host.durable().remove(OS_RELEASE_FALLBACK),
+        lambda host: change(host, OS_RELEASE_FALLBACK, b"x" * (64 * 1024 + 1)),
+    ],
+)
+def test_an_unidentified_system_is_refused(plant):
+    host = healthy()
+    plant(host)
+    found = findings(host)["Release"]
+    assert found.verdict == REFUSE
+    assert "a system that could not be identified" in found.text
+
+
+@pytest.mark.parametrize(
+    ("days", "verdict", "words"),
+    [
+        (91, PASS, "Ubuntu 24.04 until 2029-05-31"),
+        (90, WARN, "ends on 2029-05-31, in 90 days"),
+        (0, WARN, "ends on 2029-05-31, in 0 days"),
+        (-1, WARN, "ended on 2029-05-31"),
+    ],
+)
+def test_the_end_is_warned_of_from_90_days_and_never_refused(days, verdict, words):
+    # 2029-05-31T00:00:00Z less ``days``, at noon (P-2d).
+    now = 1_874_880_000 - days * DAY + DAY // 2
+    found = findings(healthy(), now=now)["End of support"]
+    assert (found.verdict, words in found.text) == (verdict, True)
+
+
+def test_an_interrupt_during_a_lookup_goes_on():
+    host = healthy()
+    host.programs[str(SSH)].answers[("-Q", "kex")] = Outcome(raises=Interrupted(15))
+    with pytest.raises(Interrupted):
+        findings(host)
+
+
+def test_a_needs_endpoint_must_be_https():
+    with pytest.raises(ValueError, match="not a URL curl may be given"):
+        platforms.reach(healthy().run, "http://releases.example.org/")
+
+
+@pytest.mark.parametrize(
+    ("version", "floors", "accepted"),
+    [
+        ((26, 0, 0), DOCKER_FLOORS, True),
+        ((29, 1, 0), DOCKER_FLOORS, True),
+        ((25, 0, 5), DOCKER_FLOORS, True),
+        ((25, 1, 0), DOCKER_FLOORS, True),
+        ((25, 0, 4), DOCKER_FLOORS, False),
+        # A series between two floors that the fix never reached: the
+        # same-major rule alone accepts a backport, and the newest floor,
+        # not the oldest, is the one any series meets.
+        ((24, 0, 9), DOCKER_FLOORS, False),
+        ((24, 9, 9), DOCKER_FLOORS, False),
+        ((23, 0, 11), DOCKER_FLOORS, True),
+        ((23, 0, 10), DOCKER_FLOORS, False),
+        ((22, 9, 9), DOCKER_FLOORS, False),
+        # Different lengths compare as if padded with zeros.
+        ((1, 7), ((1, 7, 0),), True),
+        ((1, 7, 0), ((1, 7),), True),
+        ((1, 6, 9), ((1, 7),), False),
+        ((1, 0, 0), (), True),
+    ],
+)
+def test_a_version_is_accepted_from_the_newest_floor_or_its_own_series(
+    version, floors, accepted
+):
+    assert platforms.accepted(version, floors) is accepted
+
+
+def test_the_report_names_each_check_and_the_supported_set():
+    host = healthy()
+    host.architecture = "aarch64"
+    lines, status = platforms.report(findings(host).values(), platforms.SUPPORTED)
+    assert status == 1
+    assert lines[0] == (
+        "ok: Linux, Python, root: checked before this tool started "
+        "(Python 3.12 or newer)"
+    )
+    assert lines[1].startswith("refused: Machine: This host is aarch64.")
+    # HT-R-002: the refusal's last line names the supported set.
+    assert lines[-1] == (
+        "1 of 13 checks refused this host. ParishKit's host tools support "
+        "Ubuntu 24.04 (supported until 2029-05-31), on x86_64, booted with "
+        "systemd, with SELinux not enforcing, and with an OpenSSH that "
+        "offers a post-quantum key exchange. Nothing was changed."
+    )
+
+
+def test_a_report_with_warnings_alone_passes():
+    host = healthy()
+    host.plant(SELINUX_ENFORCE, b"0", mode=0o644)
+    lines, status = platforms.report(findings(host).values(), platforms.SUPPORTED)
+    assert (status, lines[-1]) == (
+        0,
+        "Every check passed, 1 with a warning. Nothing was changed.",
+    )
+
+
+LAYOUT = layout.Layout(
+    product="Example",
+    log=PurePosixPath("/var/log/parishkit/example-update.log"),
+    log_label="update log",
+    locks=layout.LockFiles(
+        PurePosixPath("/run/parishkit-example-install.lock"),
+        PurePosixPath("/run/parishkit-example-install.intent"),
+        PurePosixPath("/run/parishkit-example-command.lock"),
+    ),
+    work_dir=PurePosixPath("/run/parishkit-example-update"),
+    lib_dir=PurePosixPath("/usr/local/lib/parishkit-example"),
+    cosign=PurePosixPath("/usr/local/lib/parishkit-example/cosign"),
+)
+
+
+def check_host(host):
+    """Run ``--check-host`` on ``host``; return its status and output."""
+    out, errors = io.StringIO(), io.StringIO()
+    run = platforms.CheckHost(
+        LAYOUT,
+        host,
+        Supervisor(Fake(), None, held=()),
+        ("/usr/bin/python3", "-IS", "/usr/local/sbin/parishkit-example-update"),
+        NEEDS,
+        terminal=out,
+        errors=errors,
+    )
+    return run.perform(), out.getvalue(), errors.getvalue()
+
+
+def test_check_host_says_every_result_and_writes_nothing():
+    host = healthy()
+    host.plant_dir("/var/log")
+    host.plant_dir("/run")
+    before = host.snapshot()
+    status, out, errors = check_host(host)
+    assert (status, errors) == (0, "")
+    lines = out.splitlines()
+    assert len(lines) == len(CHECKS) + 1
+    assert lines[-1] == "Every check passed. Nothing was changed."
+    # No log, no lock file, nothing else.
+    assert host.snapshot() == before
+
+
+def test_check_host_exits_1_when_a_check_refuses():
+    host = healthy()
+    gone(host, SSHD)
+    status, out, _ = check_host(host)
+    assert status == 1
+    assert "refused: Post-quantum SSH: /usr/sbin/sshd is not installed" in out
+    # A server not installed is to be installed, not started.
+    assert "openssh-server packages" in out and "systemctl start" not in out
+    assert "checks refused this host" in out.splitlines()[-1]
 
 
 def test_the_first_version_supports_ubuntu_2404_alone():

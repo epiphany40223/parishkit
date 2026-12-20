@@ -41,6 +41,35 @@ CURL = PurePosixPath("/usr/bin/curl")
 CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
 NO_CA_DIR = DEV_NULL / "nonexistent"
 
+# What the platform checks read and ask (``platforms``, HT-R-001 to
+# HT-R-004): os-release, the file first, else its fallback (os-release(5));
+# the directory that is there only when systemd is PID 1 (sd_booted(3));
+# SELinux's mode, whose file is there only when SELinux is enabled, and
+# the configuration that turns it off; the programs asked, OpenSSH's
+# client and server and systemd's timedatectl; and the SSH server's
+# privilege separation directory, which its service makes when it
+# starts, and without which ``sshd -T`` will not answer.
+OS_RELEASE = PurePosixPath("/etc/os-release")
+OS_RELEASE_FALLBACK = PurePosixPath("/usr/lib/os-release")
+SYSTEMD_BOOTED = PurePosixPath("/run/systemd/system")
+SELINUX_ENFORCE = PurePosixPath("/sys/fs/selinux/enforce")
+SELINUX_CONFIG = PurePosixPath("/etc/selinux/config")
+SSH = PurePosixPath("/usr/bin/ssh")
+SSHD = PurePosixPath("/usr/sbin/sshd")
+SSHD_RUN = PurePosixPath("/run/sshd")
+TIMEDATECTL = PurePosixPath("/usr/bin/timedatectl")
+# Where each product's tools keep their state and their configuration
+# (HT-R-018), by which another product's tools are found on a host (P-14).
+STATE_ROOT = PurePosixPath("/var/lib")
+CONFIG_ROOT = PurePosixPath("/etc")
+
+
+def product_dirs(product):
+    """The state and configuration directories of ``product``'s tools,
+    as HT-R-018 names them (``/var/lib/parishkit-PRODUCT``,
+    ``/etc/parishkit-PRODUCT``)."""
+    return tuple(root / f"parishkit-{product}" for root in (STATE_ROOT, CONFIG_ROOT))
+
 
 # The server-wide update lock (HT-R-018, P-14): every run that changes a
 # product takes it first, before the product's own locks, so two
