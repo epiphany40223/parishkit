@@ -36,6 +36,8 @@ hand.
 - [Financial stewardship](page:financial_report): what was pledged.
 - [Campaign comparison](page:campaign_comparison): this campaign beside past
   ones.
+- [Memberships to renew](page:memberships_to_renew): the Ministry memberships
+  Families kept, to renew in ParishSoft.
 
 ## Keep a copy {#keep roles=administrator}
 

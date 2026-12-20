@@ -68,7 +68,10 @@
     <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>
   <div id="family-flow-message" class="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
-  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}" data-parish-phone="{{ parish_phone|phone }}">
+  {% comment %}The stops texts are the Ministry card's line under a ticked
+  "cannot participate" box (#3459): one Ministry, and more than one, which
+  other languages word differently.{% endcomment %}
+  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}" data-parish-phone="{{ parish_phone|phone }}" data-stops-one-text="{% translate "{ministries} will stop." context "one ministry" %}" data-stops-more-text="{% translate "{ministries} will stop." context "more than one ministry" %}">
     {% comment %}There is no entry page in either mode: family-v1.js loads the
     form as soon as the page opens (#466). This panel is only the fallback it
     reveals when that load fails or the site is closed for maintenance: the

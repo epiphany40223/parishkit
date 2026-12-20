@@ -2,14 +2,22 @@
 
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
 from parishkit.hosttools import runtime
 
+# A product's platform words, as its tools are stamped with them
+# (``build.Tool.platform``): no product's, so a message that still named
+# one distribution of its own would fail here.
+SUPPORTED = "Examplix 9"
+INSTALL = "On Examplix, install them with: exm add python3-stdlib"
+PLATFORM = (SUPPORTED, INSTALL)
+
 
 def test_linux_by_both_the_interpreter_and_the_kernel_passes():
-    assert runtime.platform_refusal("linux", "Linux") is None
+    assert runtime.platform_refusal("linux", "Linux", SUPPORTED) is None
 
 
 @pytest.mark.parametrize(
@@ -17,29 +25,36 @@ def test_linux_by_both_the_interpreter_and_the_kernel_passes():
     [("darwin", None), ("linux", None), ("linux", "Darwin"), ("darwin", "Linux")],
 )
 def test_anything_else_is_refused_naming_what_it_found(platform, ostype):
-    reason = runtime.platform_refusal(platform, ostype)
-    assert "only on Linux" in reason
+    reason = runtime.platform_refusal(platform, ostype, SUPPORTED)
+    assert "only on Linux (Examplix 9)" in reason
     assert repr(platform) in reason and repr(ostype) in reason
 
 
 def test_python_3_12_and_newer_pass():
-    assert runtime.version_refusal((3, 12, 3), "/usr/bin/python3") is None
-    assert runtime.version_refusal((3, 13, 0), "/usr/bin/python3") is None
-    assert runtime.version_refusal((4, 0), "/usr/bin/python3") is None
+    for version in ((3, 12, 3), (3, 13, 0), (4, 0)):
+        assert runtime.version_refusal(version, "/usr/bin/python3", SUPPORTED) is None
 
 
 def test_an_older_python_is_refused_naming_both_versions():
     # It names the interpreter running: sudo may have found another one.
-    reason = runtime.version_refusal((3, 10, 12), "/usr/local/bin/python3")
+    reason = runtime.version_refusal((3, 10, 12), "/usr/local/bin/python3", SUPPORTED)
     assert "/usr/local/bin/python3 is Python 3.10" in reason
-    assert "/usr/bin/python3" in reason
+    assert "/usr/bin/python3 (Examplix 9's is new enough)" in reason
     assert "Python 3.12 or newer" in reason
 
 
 def test_missing_standard_modules_are_named():
-    assert runtime.modules_refusal([]) is None
-    reason = runtime.modules_refusal(["ssl", "sqlite3"])
-    assert "ssl, sqlite3" in reason and "apt-get install" in reason
+    assert runtime.modules_refusal([], INSTALL) is None
+    reason = runtime.modules_refusal(["ssl", "sqlite3"], INSTALL)
+    assert reason == (
+        "Python's standard modules ssl, sqlite3 are not installed. " + INSTALL
+    )
+
+
+def test_no_refusal_names_a_distribution_of_its_own():
+    # Each names the product's words (#3527), never Sync's Ubuntu.
+    source = (Path(runtime.__file__)).read_text(encoding="utf-8")
+    assert "Ubuntu" not in source.split('"""', 2)[2]
 
 
 def test_only_root_passes():
@@ -101,24 +116,27 @@ def test_the_checks_run_in_order_and_stop_at_the_first_refusal(monkeypatch):
         later.setattr(runtime, "version_refusal", never)
         later.setattr(runtime, "missing_modules", never)
         later.setattr(runtime.os, "geteuid", never)
-        assert "only on Linux" in runtime.refusal(["parishkit_sync_no_such_module"])
+        assert "only on Linux" in runtime.refusal(
+            ["parishkit_sync_no_such_module"], PLATFORM
+        )
     # Linux by the interpreter but not by the kernel (an emulation layer):
     # the kernel's own name is what counts.
     host(monkeypatch, ostype="Darwin")
-    assert "only on Linux" in runtime.refusal([])
+    assert "only on Linux (Examplix 9)" in runtime.refusal([], PLATFORM)
     host(monkeypatch, version=(3, 9), euid=501)
-    assert "Python 3.12" in runtime.refusal(["parishkit_sync_no_such_module"])
+    assert "Python 3.12" in runtime.refusal(["parishkit_sync_no_such_module"], PLATFORM)
     host(monkeypatch, euid=501)
-    assert "not installed" in runtime.refusal(["parishkit_sync_no_such_module"])
-    assert "as root" in runtime.refusal(["json"])
+    reason = runtime.refusal(["parishkit_sync_no_such_module"], PLATFORM)
+    assert "not installed" in reason and INSTALL in reason
+    assert "as root" in runtime.refusal(["json"], PLATFORM)
     host(monkeypatch)
-    assert runtime.refusal(["json"]) is None
+    assert runtime.refusal(["json"], PLATFORM) is None
 
 
 def test_a_refused_run_says_why_and_exits_1(monkeypatch, capsys):
     host(monkeypatch, euid=1000)
     with pytest.raises(SystemExit) as stopped:
-        runtime.run("parishkit-sync", (), ("json",), "json", "1.2.3")
+        runtime.run("parishkit-sync", (), ("json",), "json", "1.2.3", PLATFORM)
     assert stopped.value.code == 1
     assert capsys.readouterr().err == (
         "parishkit-sync: This tool must run as root, and this is user ID 1000: "
@@ -153,9 +171,26 @@ def test_a_passing_host_imports_every_module_before_the_tool_runs(monkeypatch, e
     )
     host(monkeypatch)
     with pytest.raises(SystemExit) as stopped:
-        runtime.run("t", ("textwrap",), ("json", ENTRY, "string"), ENTRY, "1.2.3")
+        runtime.run(
+            "t", ("textwrap",), ("json", ENTRY, "string"), ENTRY, "1.2.3", PLATFORM
+        )
     # The needed standard module is imported by the checks first; then every
     # module of the tool, all before main ran; main's status is the exit.
     assert imported == [("textwrap", []), ("json", []), (ENTRY, []), ("string", [])]
     assert entry.calls == ["1.2.3"]
     assert stopped.value.code == 7
+
+
+def test_python_keeps_no_compiled_copy_of_what_a_tool_loads(monkeypatch, entry):
+    # Run as root, it would write one beside any standard module that has
+    # none; set before the checks, whose own imports could.
+    host(monkeypatch)
+    seen = []
+    monkeypatch.setattr(
+        runtime,
+        "refusal",
+        lambda *given: seen.append(runtime.sys.dont_write_bytecode),
+    )
+    with pytest.raises(SystemExit):
+        runtime.run("t", (), (ENTRY,), ENTRY, "1.2.3", PLATFORM)
+    assert seen == [True]

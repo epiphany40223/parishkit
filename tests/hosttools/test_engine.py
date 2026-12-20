@@ -1,0 +1,2235 @@
+"""The shared updater's engine, driven by a fake product (tier L).
+
+``engine.Update`` runs the stages of the host-tooling spec's "A run" and
+calls the product's hooks (HT-R-034, HT-R-035): for each hook, a fake
+that refuses, fails, overruns its limit or is left out gives the outcome
+its row names; a module with a defect is refused before any lock is
+taken (HT-R-039); two engines at once (the second deferred or refused at
+the server-wide lock, HT-R-018); an engine killed at each stage, and cut
+off at every filesystem operation, leaves the ``changing`` record
+(HT-R-046) and ``state.json`` as the next run must find them, and that
+run undoes a record whose change had not begun and refuses, holding the
+site, when it cannot (#3577); ``--resume`` and ``--record-running`` go
+on from a failed record; a failure while finishing,
+undoing or reporting still reports, never rolls back a healthy release,
+and holds the site when it must; a hand-off's locks and record are
+checked before the run goes on (HT-R-050, HT-R-051); the update log is
+JSON lines, one per step, rotated under the locks with no line lost
+(HT-R-030), and the status file is written
+whole with its ``format`` (HT-R-031). The real locks, and a real engine
+killed, are tier P's (``tests/sync/host/process/test_engine.py``).
+"""
+
+import errno
+import json
+import os
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+
+import pytest
+
+from parishkit.hosttools import engine, flow, handoff, hooks, statefiles
+from parishkit.hosttools.layout import SERVER_LOCK
+from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
+
+from .fakefs import BLOCK, PowerCut
+from .fakehost import PID
+from .fakeproduct import (
+    DIGEST,
+    FILES,
+    IMAGE,
+    LIMITS,
+    NEWER,
+    RUNNING,
+    TARGET,
+    UPDATER,
+    Machine,
+    holds_only,
+    installed,
+)
+from .neutral import EXAMPLE
+from .test_supervise import Fake
+
+# The hooks a whole run calls, in order: prune and the disk check before
+# the images are pulled (HT-R-020).
+WHOLE = [
+    *("running_release", "preflight", "prune", "disk_needs", "images"),
+    *("schema_read", "link_needs", "busy", "barrier_on", "busy", "quiesce"),
+    *("backup", "change", "schema_read", "start", "health", "resume"),
+    "notify",
+]
+
+
+class Killed(BaseException):
+    """A kill: nothing the engine does catches it."""
+
+
+def events(host):
+    """The update log's events, each a JSON line's fields."""
+    return [json.loads(line) for line in host.read(EXAMPLE.log).splitlines()]
+
+
+def ended(host):
+    """The last run's end event."""
+    return [event for event in events(host) if event["event"] == "end"][-1]
+
+
+def state(host):
+    """``state.json`` as the running system sees it."""
+    return json.loads(host.read(FILES.state))
+
+
+def record(host):
+    """The ``changing`` record, or None."""
+    data = host.read(FILES.changing)
+    return None if data is None else json.loads(data)
+
+
+def status(host):
+    """The status file."""
+    return json.loads(host.read(FILES.status))
+
+
+def notices(machine):
+    """The notices ``notify`` was given."""
+    return [call[1] for call in machine.product.calls if call[0] == "notify"]
+
+
+def test_a_whole_run_goes_through_every_stage_and_records_the_release():
+    machine = Machine()
+    run, code = machine.update()
+    assert code == 0
+    assert machine.product.names() == WHOLE
+    # HT-R-019: the release, version and image fields from the verified
+    # record, in Sync's names, every other field kept.
+    assert state(machine.host) == {
+        "release": TARGET.tag,
+        "version": TARGET.version,
+        "example_image": TARGET.image,
+        "proxy_image": TARGET.paired["proxy_image"],
+        "extra": 1,
+    }
+    assert record(machine.host) is None
+    assert ended(machine.host)["outcome"] == "done"
+    found = status(machine.host)
+    assert found["format"] == statefiles.STATUS_FORMAT
+    assert found["running"] == TARGET.tag and found["updater"] == UPDATER
+    assert found["last_update"]["outcome"] == "done" and found["waiting"] is None
+    assert (found["last_update"]["from"], found["last_update"]["to"]) == (
+        RUNNING.tag,
+        TARGET.tag,
+    )
+    assert machine.host.stat(FILES.status)[1] == 0o644
+    # The schema is compared with the running release's, then the target's.
+    assert machine.releases.seen[1:] == [
+        ("fetch", TARGET, [TARGET.image]),
+        ("check_schema", RUNNING, "fingerprint"),
+        ("check_schema", TARGET, "fingerprint"),
+    ]
+    (notice,) = notices(machine)
+    assert (notice.outcome, notice.running, notice.target) == (
+        "done",
+        RUNNING.tag,
+        TARGET.tag,
+    )
+    assert notice.held_for_person is False
+
+
+def test_each_hook_is_given_the_inputs_its_row_names():
+    machine = Machine()
+    machine.product.raises["health"] = engine.HookFailed("down")
+    machine.update()
+    calls = {call[0]: call[1:] for call in machine.product.calls}
+    assert calls["images"] == calls["preflight"] == (TARGET,)
+    assert calls["prune"] == (RUNNING, TARGET)
+    assert calls["disk_needs"] == calls["link_needs"] == (TARGET,)
+    # backup's copy goes to change, and change's report to rollback.
+    assert calls["change"] == (TARGET, "the copy")
+    failure, report = calls["rollback"]
+    assert report == "the report"
+    assert (failure.step, failure.outcome) == ("health", "failed")
+    assert "health: down." in failure.message
+    context = machine.product.contexts["change"]
+    assert (context.running, context.target) == (RUNNING, TARGET)
+    assert context.running.record == "record 1"
+
+
+def test_a_hook_cannot_change_the_engines_records_through_its_context():
+    machine = Machine()
+
+    def meddle(context):
+        context.state["release"] = "x"
+        context.record["failed"] = True
+
+    machine.product.during["backup"] = meddle
+    _, code = machine.update()
+    assert code == 0
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def test_a_run_to_the_running_release_does_nothing():
+    machine = Machine()
+    _, code = machine.update(target=RUNNING)
+    assert code == 0
+    assert machine.product.names() == ["running_release"]
+    assert ended(machine.host)["outcome"] == "none"
+    assert status(machine.host)["last_check"]["result"] == "none"
+    assert "last_update" not in status(machine.host)
+    assert notices(machine) == []
+
+
+def test_every_log_line_is_one_json_event_naming_the_run_and_each_step():
+    machine = Machine()
+    machine.update(run_id="run-x")
+    found = events(machine.host)
+    for event in found:
+        assert list(event)[:8] == [
+            *("time", "product", "run", "event", "step", "outcome", "from", "to")
+        ]
+        assert list(event)[-1] == "message"
+        assert (event["product"], event["run"]) == ("example", "run-x")
+    steps = [event["step"] for event in found if event["event"] == "step"]
+    assert steps == machine.product.names()
+    checks = [event["step"] for event in found if event["event"] == "check"]
+    assert checks == [
+        *("records", "running_release", "disk_needs", "images"),
+        *("schema_read", "schema_read"),
+    ]
+    assert (ended(machine.host)["from"], ended(machine.host)["to"]) == (
+        RUNNING.tag,
+        TARGET.tag,
+    )
+
+
+def earlier(number):
+    """The update log's ``number``th earlier file."""
+    return EXAMPLE.log.with_name(f"{EXAMPLE.log.name}.{number}")
+
+
+def full_log(machine, monkeypatch):
+    """A host whose update log is past a small cap, with the oldest file
+    the engine keeps beside it."""
+    monkeypatch.setattr(flow, "LOG_CAP", 11)
+    machine.host.plant_dir(EXAMPLE.log.parent, mode=0o700)
+    machine.host.plant(EXAMPLE.log, b'{"old": 1}\n')
+    machine.host.plant(earlier(flow.LOG_KEPT - 1), b"next oldest\n")
+    machine.host.plant(earlier(flow.LOG_KEPT), b"oldest\n")
+
+
+def test_a_full_update_log_is_rotated_under_the_locks_losing_no_line(monkeypatch):
+    # HT-R-030: once the run holds the locks, a log past its cap becomes
+    # NAME.1, the oldest kept file replaced; this run's lines before the
+    # rotation stay with the earlier file, the rest go to the new one.
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    _, code = machine.update()
+    assert code == 0
+    first = machine.host.read(earlier(1)).splitlines()
+    assert first[0] == b'{"old": 1}'
+    assert [json.loads(line)["event"] for line in first[1:]] == ["start"]
+    after = events(machine.host)
+    assert after[0]["event"] == "rotate"
+    assert ended(machine.host)["outcome"] == "done"
+    assert machine.host.read(earlier(flow.LOG_KEPT)) == b"next oldest\n"
+    names = machine.host.operation_names()
+    assert names.index("fs_flock") < names.index("fs_rename_at")
+    assert machine.host.stat(EXAMPLE.log) == ("file", 0o600, 0, 0)
+
+
+def test_a_rotation_that_fails_is_logged_and_the_run_goes_on(monkeypatch):
+    machine = Machine()
+    full_log(machine, monkeypatch)
+
+    def rename(at, old, new):
+        raise OSError(errno.EIO, "Input/output error")
+
+    machine.host.fs_rename_at = rename
+    _, code = machine.update()
+    assert code == 0
+    found = events(machine.host)
+    (said,) = [event for event in found if event.get("event") == "rotate"]
+    assert said["message"] == "The update log was not rotated: Input/output error."
+    (end,) = [event for event in found if event.get("event") == "end"]
+    assert end["outcome"] == "done"
+
+
+def test_a_wanted_target_is_resolved_under_the_locks_after_the_records():
+    # Reviews A5 and B4: the target is resolved inside the run, once it
+    # holds the locks and has identified the running release, which
+    # resolve is given.
+    machine = Machine()
+    _, code = machine.update(target=engine.Wanted())
+    assert code == 0
+    assert machine.releases.seen[:2] == [
+        ("identify", DIGEST),
+        ("resolve", None, RUNNING.tag),
+    ]
+    found = events(machine.host)
+    assert found[0]["message"] == "Update run run-1 begins."
+    assert found[0]["to"] is None
+    (said,) = [event for event in found if event.get("step") == "resolve"]
+    assert said["message"] == f"The target is {TARGET.tag}."
+    assert ended(machine.host)["to"] == TARGET.tag
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def test_a_run_put_off_at_the_server_lock_resolves_nothing():
+    machine = Machine()
+    seconds = []
+
+    def second(context):
+        other = Machine(machine.host)
+        seconds.append((other, other.update(target=engine.Wanted())[1]))
+
+    machine.product.during["backup"] = second
+    machine.update()
+    ((other, code),) = seconds
+    assert code == 75
+    assert other.releases.seen == []
+
+
+def test_a_held_site_is_refused_before_anything_is_resolved():
+    # "A run", stage 1: a failed changing record ends the run before the
+    # target is resolved.
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("broken")
+    machine.update(without=("rollback",))
+    assert record(machine.host) is not None
+    again = Machine(machine.host)
+    _, code = again.update(target=engine.Wanted())
+    assert code == 1
+    assert not [seen for seen in again.releases.seen if seen[0] == "resolve"]
+    assert status(machine.host)["waiting"]["release"] is None
+
+
+def test_a_target_that_cannot_be_named_refuses_the_run_logged():
+    machine = Machine()
+    _, code = machine.update(target=engine.Wanted("example-v9.9.9"))
+    assert code == 1
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("refused", "resolve")
+    assert end["message"] == "The target cannot be named: no release example-v9.9.9."
+    assert status(machine.host)["waiting"]["release"] == "example-v9.9.9"
+    assert state(machine.host)["release"] == RUNNING.tag
+
+
+def test_a_resolution_past_its_limit_refuses_the_run():
+    machine = Machine()
+    resolve = machine.releases.resolve
+
+    def slow(tag, running):
+        machine.fake.clock += hooks.SHORT + 1
+        return resolve(tag, running)
+
+    machine.releases.resolve = slow
+    _, code = machine.update(target=engine.Wanted())
+    assert code == 1
+    found = events(machine.host)
+    (limit,) = [event for event in found if event["event"] == "limit"]
+    assert (limit["step"], limit["limit"]) == ("resolve", hooks.SHORT)
+    assert ended(machine.host)["step"] == "resolve"
+    assert machine.product.names() == ["running_release"]
+
+
+def test_a_run_refused_at_the_server_lock_never_rotates(monkeypatch):
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    seconds = []
+    machine.product.during["backup"] = lambda context: seconds.append(
+        Machine(machine.host).update()
+    )
+    machine.update()
+    (_, second_code), *_ = seconds
+    assert second_code == 75
+    # One rotation alone, the first run's.
+    assert machine.host.operation_names().count("fs_rename_at") == flow.LOG_KEPT
+
+
+def test_a_log_another_run_rotated_since_this_one_opened_it_is_not_rotated_again(
+    monkeypatch,
+):
+    # Review A1: another run rotates the log after this one opened it and
+    # before this one holds the locks. This run switches to the new log,
+    # renaming nothing, so the oldest kept file stays.
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    real = engine.Update.take_locks
+
+    def take_locks(run, given):
+        store = machine.host.durable()
+        other = store.open_log(EXAMPLE.log, EXAMPLE.product, EXAMPLE.log_label)
+        fresh, _ = store.rotate_log(
+            other, EXAMPLE.log, EXAMPLE.product, EXAMPLE.log_label, 11, flow.LOG_KEPT
+        )
+        fresh('{"other": 1}\n')
+        other.close()
+        fresh.close()
+        real(run, given)
+
+    monkeypatch.setattr(engine.Update, "take_locks", take_locks)
+    _, code = machine.update()
+    assert code == 0
+    assert machine.host.operation_names().count("fs_rename_at") == flow.LOG_KEPT
+    assert machine.host.read(earlier(flow.LOG_KEPT)) == b"next oldest\n"
+    first = machine.host.read(earlier(1)).splitlines()
+    assert first[0] == b'{"old": 1}'
+    assert [json.loads(line)["event"] for line in first[1:]] == ["start"]
+    after = events(machine.host)
+    assert after[0] == {"other": 1}
+    assert after[1]["event"] == "rotate"
+    assert after[1]["message"] == (
+        "The update log was rotated by another run since this one opened it: "
+        "this run's earlier lines are in an earlier file, and it writes on to "
+        f"{EXAMPLE.log}."
+    )
+    assert after[-1]["event"] == "step" and after[-1]["step"] == "notify"
+    (end,) = [event for event in after[1:] if event["event"] == "end"]
+    assert end["outcome"] == "done"
+
+
+def test_a_rotation_whose_new_log_cannot_be_opened_says_where_the_run_writes(
+    monkeypatch,
+):
+    # Review A2: the log moved to NAME.1, but no new log could be opened:
+    # the run says so, and writes on to NAME.1, where its end event is.
+    machine = Machine()
+    full_log(machine, monkeypatch)
+    real_append, real_rename = machine.host.fs_append_at, machine.host.fs_rename_at
+    renamed = []
+
+    def rename(at, old, new):
+        renamed.append(old)
+        real_rename(at, old, new)
+
+    def append_at(at, name, mode, uid, gid):
+        if renamed:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_append(at, name, mode, uid, gid)
+
+    machine.host.fs_rename_at = rename
+    machine.host.fs_append_at = append_at
+    _, code = machine.update()
+    assert code == 0
+    assert machine.host.read(EXAMPLE.log) is None
+    lines = machine.host.read(earlier(1)).splitlines()[1:]
+    found = [json.loads(line) for line in lines]
+    (end,) = [event for event in found if event["event"] == "end"]
+    assert end["outcome"] == "done"
+    (said,) = [event for event in found if event["event"] == "rotate"]
+    assert said["message"] == (
+        f"The update log was rotated to {EXAMPLE.log}.1, but a new one could not "
+        f"be opened at {EXAMPLE.log} (No space left on device): this run writes "
+        f"on to {EXAMPLE.log}.1."
+    )
+
+
+# Each hook's failure: (hook, outcome, exit status, what runs after it).
+FAILURES = [
+    ("running_release", "refused", 1, []),
+    ("preflight", "refused", 1, []),
+    ("prune", "refused", 1, []),
+    ("disk_needs", "refused", 1, []),
+    ("images", "refused", 1, []),
+    ("link_needs", "refused", 1, []),
+    ("barrier_on", "deferred", 75, ["barrier_off", "notify"]),
+    ("quiesce", "abandoned", 1, ["barrier_off", "notify"]),
+    ("backup", "abandoned", 1, ["barrier_off", "notify"]),
+    ("change", "failed", 2, ["rollback", "barrier_off", "notify"]),
+    ("start", "failed", 2, ["rollback", "barrier_off", "notify"]),
+    ("health", "failed", 2, ["rollback", "barrier_off", "notify"]),
+    ("resume", "failed", 2, ["rollback", "barrier_off", "notify"]),
+]
+
+
+def check_failure(machine, code, hook, outcome, status_code, after):
+    """Check a run that ended with ``hook``'s failure."""
+    assert code == status_code
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == (outcome, hook)
+    names = machine.product.names()
+    assert names[names.index(hook) + 1 :] == after
+    assert record(machine.host) is None
+    assert state(machine.host)["release"] == RUNNING.tag
+    marked = state(machine.host).get("failed")
+    if outcome == "failed":
+        assert marked["release"] == TARGET.tag and marked["step"] == hook
+        assert marked["outcome"] == "rolled back"
+    else:
+        assert marked is None
+        assert status(machine.host)["waiting"]["release"] == TARGET.tag
+
+
+@pytest.mark.parametrize(("hook", "outcome", "code", "after"), FAILURES)
+def test_a_hook_that_fails_gives_its_rows_outcome(hook, outcome, code, after):
+    machine = Machine()
+    machine.product.raises[hook] = engine.HookFailed("it could not")
+    _, status_code = machine.update()
+    check_failure(machine, status_code, hook, outcome, code, after)
+    assert f"{hook}: it could not." in ended(machine.host)["message"]
+
+
+@pytest.mark.parametrize(("hook", "outcome", "code", "after"), FAILURES)
+def test_a_hook_that_overruns_its_limit_gives_its_rows_outcome(
+    hook, outcome, code, after
+):
+    machine = Machine()
+    limit = LIMITS.get(hook, hooks.SHORT)
+    machine.product.takes[hook] = limit + 1
+    _, status_code = machine.update()
+    check_failure(machine, status_code, hook, outcome, code, after)
+    (over,) = [event for event in events(machine.host) if event["event"] == "limit"]
+    assert (over["step"], over["limit"], over["elapsed"]) == (hook, limit, limit + 1)
+
+
+@pytest.mark.parametrize(
+    ("hook", "answer", "outcome"),
+    [
+        ("preflight", ["no off-site copy"], "refused"),
+        ("preflight", None, "refused"),
+        ("health", ["the sign-in page fails"], "failed"),
+        ("health", "fine", "failed"),
+    ],
+)
+def test_a_check_hooks_reasons_or_no_answer_end_the_run(hook, answer, outcome):
+    machine = Machine()
+    machine.product.returns[hook] = answer
+    machine.update()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == (outcome, hook)
+    why = "no answer" if not isinstance(answer, list) else answer[0]
+    assert why in end["message"]
+
+
+def test_a_schema_that_cannot_be_read_after_the_change_is_a_failure():
+    # schema_read's row: refused before the barrier, failed after change.
+    machine = Machine()
+
+    def after_change(context):
+        if context.record is not None and context.record["stage"] == "change":
+            raise engine.HookFailed("the database is down")
+
+    machine.product.during["schema_read"] = after_change
+    _, code = machine.update()
+    assert code == 2
+    assert ended(machine.host)["outcome"] == "failed"
+    assert state(machine.host)["failed"]["step"] == "schema_read"
+    assert machine.product.names()[-3:] == ["rollback", "barrier_off", "notify"]
+
+
+def test_a_notice_that_cannot_be_sent_is_logged_and_changes_nothing():
+    machine = Machine()
+    machine.product.raises["notify"] = engine.HookFailed("no mail")
+    _, code = machine.update()
+    assert code == 0
+    assert state(machine.host)["release"] == TARGET.tag
+    (unsent,) = [event for event in events(machine.host) if event["event"] == "notify"]
+    assert "notify: no mail." in unsent["message"]
+
+
+def told(machine, **module):
+    """The hooks of a notice that the next update calls, ``renotify`` given."""
+    machine.product.calls.clear()
+    machine.update(renotify=True, **module)
+    return [name for name in machine.product.names() if "notify" in name]
+
+
+def test_a_later_run_may_try_again_while_the_trouble_or_a_notice_is_there():
+    # HT-R-026 (#3590): ``notify`` is for a run's own news; ``renotify`` for
+    # every other run while something may still be untold, and no other.
+    machine = Machine()
+    assert told(machine) == ["notify"]  # a good update's
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    assert told(machine, without=("rollback",)) == ["notify"]
+    for _ in range(2):
+        assert told(machine) == ["renotify"]
+    # The trouble over, a notice kept is still given to its product.
+    machine.host.durable().remove(FILES.changing)
+    machine.product.raises.clear()
+    machine.product.returns["busy"] = ["a send"]
+    assert told(machine) == []
+    machine.host.plant(FILES.notice, b"{}\n")
+    assert told(machine) == ["renotify"]
+    assert notices(machine) == []
+
+
+def test_record_running_sends_no_notice():
+    # HT-R-033, also while the site is held.
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    machine.update(without=("rollback",))
+    machine.host.plant(FILES.notice, b"{}\n")
+    machine.product.returns["serving"] = ["web is not healthy"]
+    assert told(machine, kind=engine.RECORD, now=True) == []
+
+
+def test_a_notice_nobody_got_is_crit_in_the_log():
+    machine = Machine()
+    machine.product.raises["notify"] = engine.HookFailed("no mail")
+    machine.update()
+    (line,) = [each for each in events(machine.host) if "priority" in each]
+    assert (line["event"], line["priority"]) == ("notify", "crit")
+    assert line["message"] == "Nobody is known to have been told: notify: no mail."
+
+
+def test_a_hook_is_given_the_runs_store_and_clock():
+    machine = Machine()
+    run, _ = machine.update()
+    context = machine.product.contexts["notify"]
+    assert context.store is run.store and context.clock() == machine.host.now()
+
+
+def test_an_unexpected_error_in_a_hook_is_its_failure():
+    machine = Machine()
+    machine.product.raises["preflight"] = KeyError("x")
+    _, code = machine.update()
+    assert code == 1
+    assert "preflight: failed unexpectedly" in ended(machine.host)["message"]
+
+
+@pytest.mark.parametrize(
+    ("answer", "why"), [(None, "no answer"), (["a backup runs"], "a backup runs")]
+)
+def test_a_busy_site_defers_before_the_barrier(answer, why):
+    machine = Machine()
+    machine.product.returns["busy"] = answer
+    _, code = machine.update()
+    assert code == 75
+    assert machine.product.names()[-2:] == ["link_needs", "busy"]
+    assert ended(machine.host)["outcome"] == "deferred"
+    assert why in ended(machine.host)["message"]
+    assert record(machine.host) is None
+
+
+def test_a_site_busy_behind_the_barrier_takes_it_down_and_defers():
+    machine = Machine()
+
+    def busy_once_up(context):
+        if context.record is not None:
+            machine.product.returns["busy"] = ["a sign-in"]
+
+    machine.product.during["busy"] = busy_once_up
+    _, code = machine.update()
+    assert code == 75
+    assert machine.product.names()[-4:] == [
+        "barrier_on",
+        "busy",
+        "barrier_off",
+        "notify",
+    ]
+    assert ended(machine.host)["outcome"] == "deferred"
+    assert record(machine.host) is None
+
+
+@pytest.mark.parametrize("why", ["abandoned", "deferred"])
+def test_a_barrier_that_will_not_come_down_is_left_for_a_person(why):
+    machine = Machine()
+    if why == "abandoned":
+        machine.product.raises["quiesce"] = engine.HookFailed("stuck")
+    else:
+        busy_behind(machine)
+    machine.product.raises["barrier_off"] = engine.HookFailed("no")
+    _, code = machine.update()
+    assert code == 2
+    left = record(machine.host)
+    assert left["failed"] is True and left["stage"] == "barrier"
+    # Held, but no release is marked failed: the change never began
+    # (HT-R-032; #3577).
+    assert "failed" not in state(machine.host)
+    assert status(machine.host)["held_for_person"] is True
+    assert notices(machine)[-1].held_for_person is True
+
+
+@pytest.mark.parametrize("rollback", ["fails", "missing"])
+def test_a_change_that_cannot_be_rolled_back_is_left_for_a_person(rollback):
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    if rollback == "fails":
+        machine.product.raises["rollback"] = engine.HookFailed("no copy")
+    without = ("rollback",) if rollback == "missing" else ()
+    _, code = machine.update(without=without)
+    assert code == 2
+    left = record(machine.host)
+    assert (left["stage"], left["migrations"], left["failed"]) == (
+        "change",
+        "partial",
+        True,
+    )
+    assert "barrier_off" not in machine.product.names()
+    assert state(machine.host)["release"] == RUNNING.tag
+    assert state(machine.host)["failed"]["outcome"] == "left for a person"
+    assert "held for a person" in ended(machine.host)["message"]
+
+
+@pytest.mark.parametrize(
+    "hook", [name for name, row in hooks.HOOKS.items() if row.optional]
+)
+def test_a_hook_that_may_be_empty_may_be_left_out(hook):
+    machine = Machine()
+    _, code = machine.update(without=(hook,))
+    assert code == 0
+    assert hook not in machine.product.names()
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+@pytest.mark.parametrize(
+    "hook", [name for name, row in hooks.HOOKS.items() if not row.optional]
+)
+def test_a_required_hook_left_out_is_refused_before_any_lock(hook):
+    machine = Machine()
+    _, code = machine.update(without=(hook,))
+    assert code == 1
+    assert machine.product.names() == []
+    assert f"the required hook {hook} is missing" in ended(machine.host)["message"]
+    assert machine.host.names("/run") == []
+    assert machine.host.read(FILES.status) is None
+
+
+def module_with(without=(), extra=None, limits=None, covers=None, **held):
+    """The fake module with hooks ``without`` left out, ``extra`` hooks
+    added, ``limits`` changed (a value of None removes one), ``covers``
+    and ``held``, its held calls' ``programs`` and ``holds``."""
+    module = Machine().product.module(without=without)
+    given = {**module.hooks, **(extra or {})}
+    changed = {**LIMITS, **(limits or {})}
+    changed = {name: limit for name, limit in changed.items() if limit is not None}
+    return hooks.Module(
+        "example", EXAMPLE, FILES, given, "example_image", changed, covers or {}, **held
+    )
+
+
+TOGETHER = "its held calls' programs and check are not given together"
+
+
+@pytest.mark.parametrize(
+    ("module", "found"),
+    [
+        (module_with(("busy",)), ["the required hook busy is missing"]),
+        (module_with(limits={"barrier_on": None}), ["barrier_on declares no limit"]),
+        (
+            module_with(limits={"change": 0}),
+            ["change's limit is not a number of seconds"],
+        ),
+        (
+            module_with(limits={"prune": True}),
+            ["prune's limit is not a number of seconds"],
+        ),
+        (
+            module_with(limits={"resume": float("nan")}),
+            ["resume's limit is not a number of seconds"],
+        ),
+        (
+            module_with(limits={"busy": 99999}),
+            ["busy changes nothing, so it takes the short limit"],
+        ),
+        (module_with(limits={"nohook": 5}), ["a limit names nohook, which is no hook"]),
+        # A misspelt optional hook would pass as left out.
+        (module_with(extra={"quiese": len}), ["quiese is no hook"]),
+        (module_with(extra={"start": "x"}), ["start is not a function"]),
+        (module_with(covers={"change": ["change"]}), ["change covers itself"]),
+        (
+            module_with(("backup",), covers={"bigchange": ["backup"]}),
+            [
+                "bigchange may cover no other stage",
+                "its coarse hook bigchange is missing",
+            ],
+        ),
+        (
+            module_with(("notify",), covers={"change": ["notify"]}),
+            ["change may not cover notify"],
+        ),
+        (
+            module_with(("barrier_off",), covers={"change": ["barrier_off"]}),
+            ["change may not cover barrier_off"],
+        ),
+        (
+            module_with(covers={"change": ["health"]}),
+            ["health is both given and covered"],
+        ),
+        (
+            module_with(("health",), covers={"change": ["health", "health"]}),
+            ["a coarse hook covers a stage twice"],
+        ),
+        (
+            module_with(covers={"change": ["nothing"]}),
+            ["nothing is covered but is no hook"],
+        ),
+        # What the hooks run held is one declaration with what the holder
+        # accepts (review B5): programs and their check come together.
+        (module_with(programs=("/usr/bin/true",)), [TOGETHER]),
+        (module_with(holds=holds_only(("/usr/bin/true",))), [TOGETHER]),
+        (
+            module_with(programs=("/usr/bin/true",), holds="x"),
+            ["its check of held calls is not a function"],
+        ),
+        (
+            module_with(programs=("true",), holds=holds_only(("true",))),
+            ["its held program true is not an absolute path"],
+        ),
+    ],
+)
+def test_the_contract_check_names_every_defect(module, found):
+    assert hooks.defects(module) == found
+
+
+def test_the_contract_check_passes_a_whole_module_and_p11s_coarse_change():
+    assert hooks.defects(module_with()) == []
+    covered = ("quiesce", "backup", "start", "health", "resume")
+    coarse = module_with(covered, covers={"change": covered})
+    assert hooks.defects(coarse) == []
+
+
+def test_a_coarse_hook_runs_in_place_of_the_stages_it_covers():
+    machine = Machine()
+    covers = {"change": ("quiesce", "backup", "health")}
+    _, code = machine.update(without=covers["change"], covers=covers)
+    assert code == 0
+    names = machine.product.names()
+    assert not {"quiesce", "backup", "health"} & set(names)
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def test_a_coarse_change_that_undid_itself_ends_abandoned():
+    # HT-R-047: a coarse change covering the backup that ends abandoned
+    # gives the abandonment's row: barrier_off, no failed mark.
+    machine = Machine()
+    covers = {"change": ("quiesce", "backup")}
+    machine.product.raises["change"] = engine.HookFailed(
+        "no backup", outcome=hooks.ABANDONED
+    )
+    _, code = machine.update(without=covers["change"], covers=covers)
+    assert code == 1
+    assert ended(machine.host)["outcome"] == "abandoned"
+    assert machine.product.names()[-2:] == ["barrier_off", "notify"]
+    assert record(machine.host) is None
+    assert "failed" not in state(machine.host)
+
+
+def test_a_change_that_covers_nothing_before_it_cannot_say_abandoned():
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed(
+        "half done", outcome=hooks.ABANDONED
+    )
+    _, code = machine.update()
+    assert code == 2
+    assert ended(machine.host)["outcome"] == "failed"
+    assert "rollback" in machine.product.names()
+
+
+def test_a_timer_run_defers_while_another_run_changes_the_server():
+    machine = Machine()
+    seconds = []
+
+    def another(context):
+        other = Machine(machine.host)
+        seconds.append(other.update())
+        seconds.append(other)
+
+    machine.product.during["backup"] = another
+    _, code = machine.update()
+    assert code == 0
+    (_, second_code), other = seconds
+    assert second_code == 75 and other.product.names() == []
+    second_end = [e for e in events(machine.host) if e["event"] == "end"][0]
+    assert second_end["outcome"] == "deferred"
+    assert str(SERVER_LOCK) in second_end["message"]
+    # HT-R-033: a scripted rollback or a restore holds this lock too.
+    assert "update or recovery tool is changing" in second_end["message"]
+
+
+def test_a_hand_run_waits_briefly_for_the_server_then_refuses():
+    machine = Machine()
+    seconds = []
+
+    def another(context):
+        other = Machine(machine.host)
+        start = other.fake.clock
+        seconds.append(other.update(now=True))
+        seconds.append(other.fake.clock - start)
+
+    machine.product.during["backup"] = another
+    machine.update()
+    (_, second_code), waited = seconds
+    assert second_code == 1
+    assert waited == pytest.approx(engine.SERVER_WAIT, abs=1)
+
+
+def test_a_run_that_finds_an_unfinished_change_refuses_holds_and_says_so_once():
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    machine.update(without=("rollback",))
+    before = record(machine.host)
+    for _ in range(2):
+        machine.product.calls.clear()
+        _, code = machine.update()
+        assert code == 1
+        # The failed run notified; the held refusals after it do not.
+        assert machine.product.names() == []
+    assert record(machine.host) == before
+    assert status(machine.host)["held_for_person"] is True
+    assert "held for a person" in ended(machine.host)["message"]
+
+
+def test_a_damaged_changing_record_holds_the_site_too():
+    machine = Machine()
+    machine.host.plant(FILES.changing, b"{")
+    _, code = machine.update()
+    assert code == 1
+    assert status(machine.host)["held_for_person"] is True
+    assert "cannot be used" in ended(machine.host)["message"]
+    (notice,) = notices(machine)
+    assert notice.held_for_person is True
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        (lambda host: host.fs_unlink(FILES.state), "is missing"),
+        (lambda host: host.plant(FILES.state, b"{"), "cannot be used"),
+        (
+            lambda host: statefiles.write_state(
+                host.durable(), FILES, {"release": "example-v0.9.0"}
+            ),
+            "update --record-running",
+        ),
+        (lambda host: host.plant(FILES.handoff, b"{}\n"), "unfinished hand-off"),
+    ],
+)
+def test_state_that_does_not_match_is_refused_with_nothing_changed(change, why):
+    machine = Machine()
+    change(machine.host)
+    before = machine.host.read(FILES.state)
+    _, code = machine.update()
+    assert code == 1
+    assert "barrier_on" not in machine.product.names()
+    assert why in ended(machine.host)["message"]
+    assert machine.host.read(FILES.state) == before
+
+
+def test_the_disk_is_asked_at_a_directory_of_the_products_own_account():
+    machine = Machine()
+    data = PurePosixPath("/srv/data")
+    machine.host.plant_dir(data, mode=0o700, uid=10001, gid=10001)
+    machine.product.returns["disk_needs"] = {data: BLOCK}
+    _, code = machine.update()
+    assert code == 0
+
+
+def test_too_little_disk_is_refused_before_any_pull_and_notified_once():
+    machine = Machine()
+    srv = PurePosixPath("/srv")
+    machine.host.mount(srv, BLOCK)
+    machine.host.plant_dir(srv / "images")
+    machine.product.returns["disk_needs"] = {srv: BLOCK, srv / "images": BLOCK}
+    _, code = machine.update()
+    assert code == 1
+    said = ended(machine.host)["message"]
+    assert f"Not enough disk space: /srv needs {2 * BLOCK} bytes, and {BLOCK} " in said
+    assert "images" not in machine.product.names()
+    assert not [seen for seen in machine.releases.seen if seen[0] == "fetch"]
+    (notice,) = notices(machine)
+    assert notice.outcome == "refused"
+    assert status(machine.host)["notified"] == {"cause": "disk", "release": TARGET.tag}
+    # The same refusal again is not notified again.
+    machine.product.calls.clear()
+    machine.update()
+    assert notices(machine) == []
+
+
+def test_releases_make_ready_after_the_records_and_clean_up_under_the_locks():
+    machine = Machine()
+    machine.update()
+    assert machine.releases.ready == [("begin", "records", 3), ("end", "notify", 3)]
+
+
+@pytest.mark.parametrize("left", ["changing", "state"])
+def test_a_run_refused_by_its_records_makes_nothing_ready(left):
+    machine = Machine()
+    if left == "changing":
+        machine.host.plant(FILES.changing, b"{}")
+    else:
+        machine.host.durable().remove(FILES.state)
+    assert machine.update()[1] == 1
+    assert machine.releases.ready == []
+
+
+def test_releases_that_cannot_make_ready_refuse_and_are_still_cleaned_up():
+    machine = Machine()
+    machine.releases.refuse["begin"] = "no cosign"
+    assert machine.update()[1] == 1
+    assert ended(machine.host)["message"] == "The updater's own tools: no cosign."
+    assert machine.product.names() == []
+    assert [act[0] for act in machine.releases.ready] == ["begin", "end"]
+
+
+def test_a_check_that_compared_nothing_is_logged_in_its_own_words():
+    machine = Machine()
+    machine.releases.check_schema = lambda *_: "not compared"
+    machine.update()
+    said = [e["message"] for e in events(machine.host) if e["event"] == "check"]
+    words = [text for text in said if "fingerprint" in text]
+    assert len(words) == 2 and all(t.endswith(": not compared.") for t in words)
+
+
+def test_a_hook_says_a_message_as_an_event_of_its_step():
+    machine = Machine()
+    machine.product.during["change"] = lambda context: context.note("Half-way.")
+    machine.update()
+    (note,) = [e for e in events(machine.host) if e["event"] == "note"]
+    assert (note["step"], note["message"]) == ("change", "Half-way.")
+
+
+def test_releases_calls_are_held_to_what_the_module_holds():
+    machine = Machine()
+    call = Call("another", ("/usr/bin/false",), 5, 1)
+    machine.releases.fetch = lambda *_: machine.releases.run.held_call(call)
+    assert machine.update()[1] == 1
+    assert "as no call example's holder accepts" in ended(machine.host)["message"]
+    assert machine.host.calls == []
+
+
+@pytest.mark.parametrize(
+    ("which", "notified"),
+    [("identify", False), ("fetch", False), ("check_schema", True)],
+)
+def test_a_release_that_cannot_be_checked_is_refused(which, notified):
+    machine = Machine()
+    machine.releases.refuse[which] = "not verified"
+    _, code = machine.update()
+    assert code == 1
+    assert "barrier_on" not in machine.product.names()
+    assert "not verified" in ended(machine.host)["message"]
+    assert bool(notices(machine)) == notified
+
+
+def test_a_state_json_naming_another_release_is_notified():
+    machine = Machine()
+    statefiles.write_state(machine.host.durable(), FILES, {"release": "example-v0.9.0"})
+    machine.update()
+    (notice,) = notices(machine)
+    assert "example-v0.9.0" in notice.message
+    assert status(machine.host)["notified"]["cause"] == "backstop"
+
+
+def test_the_status_file_is_written_whole_each_run():
+    machine = Machine()
+    machine.product.raises["health"] = engine.HookFailed("no answer")
+    machine.update()
+    store = machine.host.durable()
+    old = statefiles.read_status(store, FILES)
+    assert old["last_update"]["outcome"] == "failed"
+    statefiles.write_status(store, FILES, {**old, "stale": True})
+    # The last update is carried over by a run that made none: refused before
+    # the barrier, or deferred or abandoned behind it, the release unchanged.
+    for hook, result in (
+        ("preflight", "refused"),
+        ("barrier_on", "deferred"),
+        ("backup", "abandoned"),
+    ):
+        machine.product.raises = {hook: engine.HookFailed("not now")}
+        machine.update()
+        found = status(machine.host)
+        assert "stale" not in found
+        assert found["last_update"] == old["last_update"]
+        assert found["last_check"]["result"] == result
+
+
+def test_a_newer_updaters_status_fields_are_not_carried_over():
+    machine = Machine()
+    newer = {"format": 2, "last_update": {"outcome": "x"}, "selfupdate": "failed"}
+    machine.host.plant(FILES.status, json.dumps(newer).encode() + b"\n")
+    machine.update(target=RUNNING)
+    found = status(machine.host)
+    assert found["format"] == 1
+    assert "selfupdate" not in found and "last_update" not in found
+
+
+def test_the_status_file_is_readable_by_the_products_group_when_named():
+    machine = Machine()
+    machine.update(gid=33)
+    assert machine.host.stat(FILES.status)[1:] == (0o640, 0, 33)
+    assert machine.host.stat(FILES.status_dir)[1:] == (0o750, 0, 33)
+
+
+def test_the_status_files_directory_is_made_once_and_never_replaced():
+    """A portal's mount holds the directory it started with (HT-R-031): one
+    that is there, as a product's own setup made it, stays as it is."""
+    machine = Machine()
+    machine.update(target=RUNNING)
+    made = machine.host.stat(FILES.status_dir)
+    assert made[1:] == (0o755, 0, 0)
+    machine.update()
+    assert machine.host.stat(FILES.status_dir) == made
+    machine = Machine()
+    machine.host.plant_dir(FILES.status_dir, mode=0o700, gid=33)
+    made = machine.host.stat(FILES.status_dir)
+    machine.update(gid=33)
+    assert machine.host.stat(FILES.status_dir) == made
+    assert status(machine.host)["last_update"]["outcome"] == "done"
+
+
+def test_a_hook_reports_its_progress_into_the_record():
+    machine = Machine()
+    seen = {}
+    machine.product.during["change"] = lambda c: c.report(migrations="finished")
+    machine.product.during["start"] = lambda c: seen.update(c.record)
+    machine.update()
+    assert seen["migrations"] == "finished"
+
+
+def test_a_hook_may_report_only_its_fields():
+    machine = Machine()
+    machine.product.during["change"] = lambda c: c.report(stage="barrier")
+    _, code = machine.update()
+    assert code == 2
+    assert "change: failed unexpectedly" in ended(machine.host)["message"]
+
+
+def test_a_hooks_calls_are_held_within_what_is_left_of_its_limit(monkeypatch):
+    machine = Machine()
+    held = []
+
+    def calls(context):
+        machine.fake.clock += 590
+        context.run(Call("a step", ("/usr/bin/true",), limit=3600, grace=5))
+
+    machine.product.during["backup"] = calls
+    monkeypatch.setattr(engine.Update, "held_run", lambda run, call: held.append(call))
+    machine.update()
+    (call,) = held
+    assert call.limit == pytest.approx(10)
+
+
+def test_a_hooks_holder_keeps_the_deployment_and_server_wide_locks(monkeypatch):
+    # HT-R-018 (Proposed): a killed run's holder keeps the server-wide
+    # lock with the deployment lock, so no other product's run starts
+    # while its call may act; the intent lock it never keeps.
+    machine = Machine()
+    kept = []
+    machine.product.during["backup"] = lambda context: context.run(
+        Call("a step", ("/usr/bin/true",), limit=60, grace=5)
+    )
+
+    def held_run(run, call):
+        kept.append([lock.path for lock in run.holder_keeps()])
+
+    monkeypatch.setattr(engine.Update, "held_run", held_run)
+    machine.update()
+    assert kept == [[EXAMPLE.locks.deployment, SERVER_LOCK]]
+
+
+@pytest.mark.parametrize(
+    "argv", [("/usr/bin/false",), ("/usr/bin/true", "--more"), ("true",)]
+)
+def test_a_hooks_held_call_its_holder_would_refuse_fails_before_it_runs(
+    monkeypatch, argv
+):
+    # Review B5: the engine asks the module's own check of its held calls
+    # (hooks.accepts, what the update tool's holder mode accepts) before
+    # each call, so a hook whose call the holder would refuse fails here,
+    # in tier L, with nothing started.
+    machine = Machine()
+    held = []
+    machine.product.during["backup"] = lambda context: context.run(
+        Call("a step", argv, limit=60, grace=5)
+    )
+    monkeypatch.setattr(engine.Update, "held_run", lambda run, call: held.append(call))
+    _, code = machine.update()
+    assert held == []
+    assert code == 1
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("abandoned", "backup")
+    said = f"a step runs {argv[0]} as no call example's holder accepts"
+    assert said in end["message"]
+
+
+# Where a kill at each hook leaves the record: None before the barrier,
+# else (stage, migrations, writers stopped).
+KILLED = {
+    "busy": None,
+    "barrier_on": ("barrier", "none", False),
+    "quiesce": ("barrier", "none", False),
+    "backup": ("backup", "none", True),
+    "change": ("change", "partial", True),
+    "resume": ("change", "partial", True),
+}
+
+
+@pytest.mark.parametrize(("hook", "left"), KILLED.items())
+def test_an_engine_killed_at_each_stage_leaves_the_record_the_next_run_needs(
+    hook, left
+):
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during[hook] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    found = record(machine.host)
+    if left is None:
+        assert found is None
+    else:
+        stopped = (found["stage"], found["migrations"], found["writers_stopped"])
+        assert stopped == left and found["failed"] is False
+        assert (found["from_release"], found["to_release"]) == (RUNNING.tag, TARGET.tag)
+        assert (found["from_image"], found["to_image"]) == (RUNNING.image, TARGET.image)
+    assert state(machine.host)["release"] == RUNNING.tag
+    # The next run goes on: a record at the barrier or the backup is undone
+    # first (#3577). One at change is undone only as ``undo`` says; here it
+    # says the change began, so the record is marked failed and the run
+    # refused, holding the site.
+    machine.product.during.clear()
+    machine.product.raises["undo"] = engine.HookFailed("it began")
+    _, code = machine.update()
+    began = left is not None and left[0] == "change"
+    assert code == (1 if began else 0)
+    names = machine.product.names()
+    assert ("barrier_off" in names) is (left is not None and not began)
+    assert ("undo" in names) is began
+    if began:
+        assert record(machine.host)["failed"] is True
+        message = ended(machine.host)["message"]
+        assert "This run marked it so: undo: it began." in message
+    else:
+        assert record(machine.host) is None
+
+
+def test_a_change_cut_short_that_undo_finds_unbegun_is_undone_and_goes_on():
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["change"] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    machine.product.during.clear()
+    _, code = machine.update()
+    assert code == 0
+    names = machine.product.names()
+    first = names.index("undo")
+    # undo, given the record's releases, then barrier_off, then the run.
+    assert names[first : first + 3] == ["undo", "barrier_off", "running_release"]
+    context = machine.product.contexts["undo"]
+    assert (context.running.tag, context.target.tag) == (RUNNING.tag, TARGET.tag)
+    assert context.record["stage"] == "change"
+    undone = [line for line in events(machine.host) if line["event"] == "undo"]
+    assert undone[0]["message"] == (
+        f"The change to {TARGET.tag} cut short at change had not begun: undone."
+    )
+    assert record(machine.host) is None and state(machine.host)["release"] == TARGET.tag
+
+
+@pytest.mark.parametrize(
+    ("module", "said"),
+    [
+        ({"without": ("undo",)}, "Nothing says whether it had begun."),
+        ({"raises": "barrier_off"}, "barrier_off: it cannot."),
+    ],
+)
+def test_a_record_that_cannot_be_undone_is_marked_failed_and_refused(module, said):
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["change"] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    machine.product.during.clear()
+    if "raises" in module:
+        machine.product.raises["barrier_off"] = engine.HookFailed("it cannot")
+    code = machine.update(**{k: v for k, v in module.items() if k != "raises"})[1]
+    assert code == 1
+    end = ended(machine.host)
+    assert end["outcome"] == "refused" and said in end["message"]
+    assert "and is marked failed: the site is held for a person." in end["message"]
+    assert end["message"].endswith(engine.HELD_NEXT)
+    assert record(machine.host)["failed"] is True
+    assert status(machine.host)["held_for_person"] is True
+    # The run after refuses, changing nothing.
+    machine.product.calls.clear()
+    machine.update()
+    assert machine.product.names() == []
+
+
+def test_writers_left_running_by_a_missing_quiesce_are_not_recorded_stopped():
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["backup"] = kill
+    with pytest.raises(Killed):
+        machine.update(without=("quiesce",))
+    assert record(machine.host)["writers_stopped"] is False
+
+
+def test_an_interrupt_behind_the_barrier_still_reports_the_site_held():
+    machine = Machine()
+    machine.update(target=RUNNING)
+
+    def interrupt(context):
+        raise Interrupted(15)
+
+    machine.product.during["quiesce"] = interrupt
+    machine.update()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", "quiesce")
+    found = status(machine.host)
+    assert found["held_for_person"] is True
+    assert found["last_check"]["result"] == "interrupted"
+    assert record(machine.host)["stage"] == "barrier"
+    assert "barrier_off" not in machine.product.names()
+    assert record(machine.host)["failed"] is False
+    assert status(machine.host)["running"] == RUNNING.tag
+    assert end["message"].endswith(
+        "The change had not begun: the next run, or --record-running, starts "
+        "again what it stopped."
+    )
+    # The next run undoes it and goes on (#3577).
+    machine.product.during.clear()
+    assert machine.update()[1] == 0
+    assert record(machine.host) is None
+
+
+@pytest.mark.parametrize("hook", ["undo", "barrier_off"])
+def test_an_interrupt_while_settling_a_record_still_reports_the_site_held(hook):
+    # #3577: the record this run found, not one it wrote, holds the site;
+    # and it is not this run's to say how it is undone.
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["change"] = kill
+    with pytest.raises(Killed):
+        machine.update()
+
+    def interrupt(context):
+        raise Interrupted(2)
+
+    machine.product.during = {hook: interrupt}
+    machine.update()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", hook)
+    assert end["message"] == f"Interrupted at {hook}; the records are left as they are."
+    assert status(machine.host)["held_for_person"] is True
+    assert (record(machine.host)["failed"], record(machine.host)["stage"]) == (
+        *(False, "change"),
+    )
+
+
+def test_an_interrupt_in_record_running_behind_a_failed_record_reports_it_held():
+    machine = Machine()
+    failed_change(machine)
+
+    def interrupt(context):
+        raise Interrupted(2)
+
+    machine.product.during["serving"] = interrupt
+    machine.update(target=EARLIER, kind=engine.RECORD)
+    assert ended(machine.host)["outcome"] == "interrupted"
+    assert status(machine.host)["held_for_person"] is True
+    assert record(machine.host)["failed"] is True
+
+
+def test_a_record_that_damaged_holds_the_site_in_every_run():
+    machine = Machine()
+    machine.host.plant(FILES.changing, b"{")
+    for kind in (None, engine.RESUME, engine.RECORD):
+        _, code = machine.update(kind=kind)
+        assert code == 1
+        assert f"{FILES.changing} cannot be used" in ended(machine.host)["message"]
+        assert status(machine.host)["held_for_person"] is True
+    # Nothing but the one notice: the refusal is not repeated (HT-R-032).
+    assert machine.product.names() == ["notify"]
+
+
+@pytest.mark.parametrize("hook", ["change", "resume"])
+def test_an_interrupt_past_the_point_of_no_return_marks_the_record_failed(hook):
+    # #3549: as the next run would (HT-R-046), so that the recovery tools
+    # take it now (#3550). What serves is not known: the status file names
+    # no release, while state.json keeps the one before.
+    machine = Machine()
+
+    def interrupt(context):
+        raise Interrupted(15)
+
+    machine.product.during[hook] = interrupt
+    machine.update()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", hook)
+    assert end["message"].endswith(
+        "past the point of no return: the site is held for a person. The "
+        "change's record is marked failed."
+    )
+    assert record(machine.host)["failed"] is True
+    found = status(machine.host)
+    assert (found["held_for_person"], found["running"]) == (True, None)
+    assert state(machine.host)["release"] == RUNNING.tag
+    machine.update()
+    said = f"to {TARGET.tag} that did not finish (at change) and is marked failed"
+    assert said in ended(machine.host)["message"]
+
+
+@pytest.mark.parametrize(
+    ("covers", "failed"), [(("quiesce", "backup"), False), ((), True)]
+)
+def test_an_interrupt_a_coarse_hook_found_changed_nothing_leaves_it_unmarked(
+    covers, failed
+):
+    # Only a coarse hook covering a stage before the point of no return may
+    # say so (HT-R-047), as for its abandonment.
+    machine = Machine()
+
+    def unchanged(context):
+        raise hooks.Unchanged(2)
+
+    machine.product.during["change"] = unchanged
+    machine.update(without=covers, covers={"change": covers} if covers else None)
+    assert ended(machine.host)["outcome"] == "interrupted"
+    assert record(machine.host)["failed"] is failed
+    running = status(machine.host)["running"]
+    assert running == (None if failed else RUNNING.tag)
+    assert "barrier_off" not in machine.product.names()
+
+
+@pytest.mark.parametrize(
+    ("rolls_back", "running"), [(True, RUNNING.tag), (False, None)]
+)
+def test_a_failed_change_names_the_running_release_only_once_rolled_back(
+    rolls_back, running
+):
+    machine = Machine()
+    machine.product.raises["health"] = engine.HookFailed("down")
+    if not rolls_back:
+        machine.product.raises["rollback"] = engine.HookFailed("cannot")
+    assert machine.update()[1] == 2
+    assert status(machine.host)["running"] == running
+
+
+@pytest.mark.parametrize("hook", ["prune", "backup", "change"])
+def test_a_call_that_could_not_be_stopped_ends_the_run_held(hook):
+    # R-PROC-19: the call may still act, so no other host-changing hook.
+    machine = Machine()
+    machine.product.raises[hook] = Unfinished("a step")
+    _, code = machine.update()
+    assert code == 2
+    names = machine.product.names()
+    assert names[names.index(hook) + 1 :] == ["notify"]
+    assert status(machine.host)["held_for_person"] is True
+    found = record(machine.host)
+    if hook == "prune":
+        assert found is None
+    else:
+        assert found["failed"] is True
+    marked = state(machine.host).get("failed")
+    assert (marked is not None) == (hook == "change")
+
+
+def operation(script, matches, nth=-1):
+    """Where, counted from a fresh machine's first, the ``nth`` operation
+    ``matches`` accepts comes in a run that ``script`` sets up."""
+    machine = Machine()
+    script(machine)
+    base = len(machine.host.operations)
+    machine.update()
+    found = [
+        index - base
+        for index, op in enumerate(machine.host.operations)
+        if index >= base and matches(op)
+    ]
+    return found[nth]
+
+
+def failing(script, index):
+    """A machine set up by ``script`` whose operation ``index`` (counted
+    from its first) fails with EIO; and its run's exit status."""
+    machine = Machine()
+    script(machine)
+    error = OSError(errno.EIO, os.strerror(errno.EIO))
+    machine.host.failures[len(machine.host.operations) + index] = error
+    _, code = machine.update()
+    return machine, code
+
+
+def renamed_onto(path):
+    """Whether an operation renames a file onto ``path``."""
+    return lambda op: op[0] == "fs_rename" and str(op[-1]) == str(path)
+
+
+def unlinked(path):
+    """Whether an operation unlinks ``path``."""
+    return lambda op: op[0] == "fs_unlink" and str(op[1]) == str(path)
+
+
+def made_beside(path):
+    """Whether an operation makes an atomic write's temporary for ``path``."""
+    return lambda op: op[0] == "fs_create" and f".{path.name}." in str(op[1])
+
+
+def nothing(machine):
+    """No script: a whole run."""
+
+
+@pytest.mark.parametrize(
+    ("matches", "after", "outcome", "release", "held"),
+    [
+        # state.json not written: the record kept, marked failed.
+        (renamed_onto(FILES.state), 0, "failed", RUNNING, True),
+        # written, but its directory not flushed.
+        (renamed_onto(FILES.state), 1, "failed", TARGET, True),
+        # the record not removed: done, and every run holds until it goes.
+        (unlinked(FILES.changing), 0, "done", TARGET, True),
+        # removed, but not flushed: done.
+        (unlinked(FILES.changing), 1, "done", TARGET, False),
+    ],
+)
+def test_a_failure_after_a_healthy_resume_never_rolls_back(
+    matches, after, outcome, release, held
+):
+    machine, code = failing(nothing, operation(nothing, matches) + after)
+    assert code == {"done": 0, "failed": 2}[outcome]
+    names = machine.product.names()
+    assert names[names.index("resume") + 1 :] == ["notify"]
+    assert ended(machine.host)["outcome"] == outcome
+    assert ended(machine.host)["step"] == "finish"
+    assert state(machine.host)["release"] == release.tag
+    assert "failed" not in state(machine.host)
+    assert status(machine.host)["held_for_person"] is held
+    assert (record(machine.host) is not None) == held
+    if outcome == "failed":
+        assert record(machine.host)["failed"] is True
+    # The next run holds exactly when a failed record is left; one left by
+    # a run done but for its removal goes, logged (#3577).
+    machine.product.calls.clear()
+    _, next_code = machine.update()
+    assert next_code == (1 if held and outcome == "failed" else 0)
+    if held and outcome == "done":
+        assert record(machine.host) is None
+        assert "undo" not in machine.product.names()
+        logged = events(machine.host)
+        (removed,) = [e["message"] for e in logged if e["event"] == "undo"]
+        assert removed.startswith(f"The change to {TARGET.tag} finished and was")
+        assert status(machine.host)["held_for_person"] is False
+
+
+def test_a_status_file_that_cannot_be_flushed_still_notifies():
+    index = operation(nothing, renamed_onto(FILES.status)) + 1
+    machine, code = failing(nothing, index)
+    assert code == 0
+    assert ended(machine.host)["outcome"] == "done"
+    assert any(event["event"] == "status" for event in events(machine.host))
+    assert notices(machine)[-1].outcome == "done"
+
+
+def stuck_barrier(machine):
+    """quiesce and then barrier_off fail: the site is left for a person."""
+    machine.product.raises["quiesce"] = engine.HookFailed("stuck")
+    machine.product.raises["barrier_off"] = engine.HookFailed("no")
+
+
+def test_a_record_that_cannot_be_marked_failed_still_reports_the_site_held():
+    index = operation(stuck_barrier, made_beside(FILES.changing))
+    machine, code = failing(stuck_barrier, index)
+    assert code == 2
+    end = ended(machine.host)
+    assert end["outcome"] == "failed" and end["step"] == "quiesce"
+    assert "could not be marked failed" in end["message"]
+    assert "barrier_off: no." in end["message"]
+    assert status(machine.host)["held_for_person"] is True
+    assert notices(machine)[-1].held_for_person is True
+    assert record(machine.host)["stage"] == "barrier"
+    assert "failed" not in state(machine.host)
+
+
+def busy_behind(machine):
+    """Busy once the barrier is up: a deferral."""
+
+    def busy_once_up(context):
+        if context.record is not None:
+            machine.product.returns["busy"] = ["a sign-in"]
+
+    machine.product.during["busy"] = busy_once_up
+
+
+def test_a_record_that_cannot_be_removed_after_a_deferral_holds_the_site():
+    machine, code = failing(
+        busy_behind, operation(busy_behind, unlinked(FILES.changing))
+    )
+    assert code == 2
+    end = ended(machine.host)
+    assert end["outcome"] == "failed" and "record failed" in end["message"]
+    assert status(machine.host)["held_for_person"] is True
+    # A deferral is no failed release (HT-R-032).
+    assert "failed" not in state(machine.host)
+    assert notices(machine)[-1].held_for_person is True
+
+
+def test_a_first_record_that_cannot_be_flushed_is_removed_and_refused():
+    index = operation(nothing, renamed_onto(FILES.changing), nth=0) + 1
+    machine, code = failing(nothing, index)
+    assert code == 1
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("refused", "record")
+    assert "barrier_on" not in machine.product.names()
+    assert record(machine.host) is None
+    assert status(machine.host)["held_for_person"] is False
+    machine.product.calls.clear()
+    _, next_code = machine.update()
+    assert next_code == 0
+
+
+def test_the_updater_writes_only_its_own_files_in_the_state_directory():
+    machine = Machine()
+    base = len(machine.host.operations)
+    stuck_barrier(machine)
+    machine.update()
+    targets = {
+        PurePosixPath(op[-1])
+        for op in machine.host.operations[base:]
+        if op[0] == "fs_rename" and PurePosixPath(op[-1]).parent == FILES.directory
+    }
+    assert targets and targets <= set(FILES.written)
+
+
+# Scripts of each way a run goes, for the power-cut sweep.
+SWEPT = {
+    "done": nothing,
+    "deferred behind the barrier": busy_behind,
+    "abandoned": lambda m: m.product.raises.update(backup=engine.HookFailed("no")),
+    "rolled back": lambda m: m.product.raises.update(health=engine.HookFailed("no")),
+    "left for a person": stuck_barrier,
+}
+
+
+@pytest.mark.parametrize("script", SWEPT.values(), ids=SWEPT)
+def test_an_engine_cut_off_at_every_operation_leaves_consistent_records(script):
+    whole = Machine()
+    script(whole)
+    base = len(whole.host.operations)
+    whole.update()
+    count = len(whole.host.operations) - base
+    assert count > 50
+    for index in range(count):
+        machine = Machine()
+        script(machine)
+        machine.host.cut_at = len(machine.host.operations) + index
+        with pytest.raises(PowerCut):
+            machine.update()
+        names = machine.product.names()
+        killed = machine.host.killed()
+        found = record(killed)
+        release = state(killed)["release"]
+        assert release in (RUNNING.tag, TARGET.tag), index
+        if found is None:
+            # Gone only once nothing was stopped, the barrier was undone,
+            # or the new release was recorded.
+            undone = "barrier_on" not in names or "barrier_off" in names
+            assert release == TARGET.tag or undone, index
+        else:
+            # The change is recorded as begun before ``change`` runs.
+            begun = found["stage"] == "change"
+            assert begun == (found["migrations"] == "partial"), index
+            assert begun or "change" not in names, index
+            assert found["from_release"] == RUNNING.tag, index
+        # The next run refuses, holding the site, exactly when a record is
+        # there that it cannot undo (#3577): one marked failed, or one at
+        # change whose undo says it began, unless state.json names its
+        # target (done but for its removal); otherwise it goes on.
+        after = Machine(killed)
+        after.product.raises["undo"] = engine.HookFailed("it began")
+        held = found is not None and (
+            found["failed"]
+            or (found["stage"] == "change" and release != found["to_release"])
+        )
+        _, code = after.update()
+        assert code == (1 if held else 0), index
+        assert status(killed)["held_for_person"] is held, index
+
+
+@dataclass
+class Handed(Fake):
+    """The supervisor's fake, with the descriptors a hand-off passed on:
+    each ``(fstat, its flocks)``; any other is closed."""
+
+    inherited: dict = field(default_factory=dict)
+
+    def inherited_lock(self, fd):
+        if fd not in self.inherited:
+            raise OSError(errno.EBADF, os.strerror(errno.EBADF))
+        return self.inherited[fd]
+
+
+HANDED = (3, 4, 5)
+START_TIME = 777
+
+
+def handed_over(kind="exclusive", **changes):
+    """A machine whose engine was handed the run ``run-h`` over: the lock
+    files made by an earlier run, each descriptor holding its lock
+    (``kind``), and the hand-off record (with ``changes``)."""
+    host = installed()
+    Machine(host).update(target=RUNNING)
+    store = host.durable()
+    fake = Handed()
+    paths = (SERVER_LOCK, EXAMPLE.locks.intent, EXAMPLE.locks.deployment)
+    for fd, path in zip(HANDED, paths, strict=True):
+        fake.inherited[fd] = (store.lstat(path), frozenset({kind}))
+    fields = {"run": "run-h", "time": "2026-12-19T03:00:00Z", "options": {}}
+    fields |= {"target": {"release": TARGET.tag, "sha256": "d" * 64}}
+    fields |= {"from": {"release": RUNNING.tag, "sha256": "e" * 64}, "to": UPDATER}
+    fields |= {"pid": PID, "start_time": START_TIME, "locks": list(HANDED)}
+    statefiles.write_handoff(store, FILES, {**fields, **changes})
+    return Machine(host, fake)
+
+
+def test_a_handed_over_run_takes_over_and_goes_on():
+    machine = handed_over()
+    given = handoff.Handoff(HANDED, START_TIME)
+    _, code = machine.update(run_id="run-h", handoff=given)
+    assert code == 0
+    assert state(machine.host)["updater"] == UPDATER
+    assert state(machine.host)["release"] == TARGET.tag
+    assert machine.host.read(FILES.handoff) is None
+    assert any(event["event"] == "handoff" for event in events(machine.host))
+
+
+@pytest.mark.parametrize(
+    ("changes", "fds", "why"),
+    [
+        ({"pid": PID + 1}, HANDED, "its pid differ"),
+        ({"start_time": 1}, HANDED, "its start_time differ"),
+        ({"run": "run-other"}, HANDED, "its run differ"),
+        ({"to": {"release": "x", "sha256": "f" * 64}}, HANDED, "its to differ"),
+        (
+            {"target": {"release": "example-v9.9.9", "sha256": "d" * 64}},
+            HANDED,
+            "its target differ",
+        ),
+        ({}, (3, 4, 6), "descriptor 6 is not an open lock"),
+        ({}, (4, 3, 5), "descriptor 4 is not"),
+        ({"kind": "shared"}, HANDED, "descriptor 3 does not hold"),
+    ],
+)
+def test_a_hand_off_that_is_not_this_runs_is_refused_leaving_the_record(
+    changes, fds, why
+):
+    machine = handed_over(**changes)
+    before = machine.host.read(FILES.handoff)
+    given = handoff.Handoff(fds, START_TIME)
+    _, code = machine.update(run_id="run-h", handoff=given)
+    assert code == 1
+    assert machine.product.names() == []
+    assert why in ended(machine.host)["message"]
+    assert machine.host.read(FILES.handoff) == before
+    assert "updater" not in state(machine.host)
+
+
+def test_a_hand_offs_record_is_checked_before_state_json_is_read():
+    machine = handed_over(pid=PID + 1)
+    machine.host.plant(FILES.state, b"{")
+    given = handoff.Handoff(HANDED, START_TIME)
+    machine.update(run_id="run-h", handoff=given)
+    assert "its pid differ" in ended(machine.host)["message"]
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [("3,4,5", True), ("3,4", False), ("3,4,5,6", False), ("2,4,5", False)]
+    + [("3,,5", False), ("a,4,5", False), ("3,4,-5", False)],
+)
+def test_the_locks_argument_names_three_descriptors(text, ok):
+    if ok:
+        assert handoff.parse_locks(text) == (3, 4, 5)
+    else:
+        with pytest.raises(ValueError, match="--locks takes three descriptors"):
+            handoff.parse_locks(text)
+
+
+def test_the_running_releases_digest_is_what_running_release_answered():
+    machine = Machine()
+    machine.update()
+    assert machine.releases.seen[0] == ("identify", DIGEST)
+
+
+# ``--resume`` and ``--record-running`` (#3577).
+EARLIER = engine.Wanted(None)
+
+
+def failed_change(machine, **record_fields):
+    """Leave ``machine`` with a change that failed past the point of no
+    return and could not be rolled back: its record marked failed, the
+    target marked failed in state.json; then ``record_fields`` changed."""
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    machine.product.raises["rollback"] = engine.HookFailed("no copy")
+    assert machine.update()[1] == 2
+    machine.product.raises.clear()
+    machine.product.calls.clear()
+    machine.releases.seen.clear()
+    if record_fields:
+        found = record(machine.host) | record_fields
+        statefiles.write_changing(machine.host.durable(), FILES, found)
+    return record(machine.host)
+
+
+def test_a_resume_with_nothing_unfinished_is_refused():
+    machine = Machine()
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 1
+    end = ended(machine.host)
+    assert end["message"] == "No change is unfinished, so there is nothing to resume."
+    assert machine.product.names() == []
+
+
+def test_a_resume_goes_on_to_the_failed_changes_target():
+    machine = Machine()
+    failed_change(machine)
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 0
+    # What runs is read from the site first; the busy checks and the
+    # barrier as in any run, though the record says the writers stopped
+    # (#3577); no backup: the failed change's copy is kept.
+    assert machine.product.names() == [
+        *("running_release", "preflight", "prune", "disk_needs", "images"),
+        *("link_needs", "busy", "barrier_on", "busy", "quiesce"),
+        *("change", "schema_read", "start", "health", "resume", "notify"),
+    ]
+    # The running release is the record's, by its image; the target too.
+    assert ("identify", RUNNING.image) in machine.releases.seen
+    assert ("resolve", TARGET.tag, RUNNING.tag) in machine.releases.seen
+    found = state(machine.host)
+    assert found["release"] == TARGET.tag and "failed" not in found
+    assert record(machine.host) is None
+    assert status(machine.host)["held_for_person"] is False
+    # Partly migrated: no comparison before the change, said so.
+    checks = [e["message"] for e in events(machine.host) if e["event"] == "check"]
+    assert any("not compared, since the failed change's" in text for text in checks)
+    start = [e for e in events(machine.host) if e["event"] == "start"][-1]
+    assert "(--resume)" in start["message"]
+
+
+def test_a_resume_after_finished_migrations_compares_with_the_target():
+    machine = Machine()
+    failed_change(machine, migrations="finished")
+    machine.update(target=EARLIER, kind=engine.RESUME)
+    compared = [seen[1] for seen in machine.releases.seen if seen[0] == "check_schema"]
+    assert [release.tag for release in compared] == [TARGET.tag, TARGET.tag]
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_a_resume_checks_busy_and_puts_up_the_barrier_whatever_the_record_says(
+    stopped,
+):
+    # #3577: a recovery tool, or a person, may have started the writers
+    # again since the record said they were stopped.
+    machine = Machine()
+    failed_change(machine, writers_stopped=stopped)
+    machine.product.raises["health"] = engine.HookFailed("down")
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 2
+    names = machine.product.names()
+    assert names[names.index("link_needs") + 1 : names.index("change")] == [
+        *("busy", "barrier_on", "busy", "quiesce")
+    ]
+    assert "backup" not in names
+    # Failed again: no rollback, no barrier_off, the record kept failed
+    # and the release it tried marked failed (HT-R-032, HT-R-046).
+    assert "rollback" not in names and "barrier_off" not in names
+    kept = record(machine.host)
+    assert (kept["failed"], kept["writers_stopped"]) == (True, True)
+    assert state(machine.host)["failed"]["release"] == TARGET.tag
+    message = ended(machine.host)["message"]
+    assert (
+        "nothing of this run is undone: what its barrier_on stopped may still be "
+        "stopped." in message
+    )
+    assert message.endswith(engine.HELD_NEXT)
+    assert status(machine.host)["held_for_person"] is True
+    assert status(machine.host)["running"] is None
+
+
+@pytest.mark.parametrize(
+    ("hook", "outcome"), [("preflight", "refused"), ("busy", "deferred")]
+)
+def test_a_resume_that_does_not_get_far_keeps_the_record_failed(hook, outcome):
+    # The record says the writers stopped; busy is asked all the same.
+    machine = Machine()
+    kept = failed_change(machine)
+    assert kept["writers_stopped"] is True
+    machine.product.returns[hook] = ["not now"]
+    machine.update(target=EARLIER, kind=engine.RESUME)
+    end = ended(machine.host)
+    assert end["outcome"] == outcome
+    assert "The change's record stays marked failed" in end["message"]
+    assert record(machine.host) == kept
+    assert "barrier_off" not in machine.product.names()
+
+
+def test_a_resume_that_reports_no_migration_keeps_what_the_record_says():
+    machine = Machine()
+    failed_change(machine)
+
+    def report(context):
+        context.report(migrations="none", background=True)
+        raise engine.HookFailed("again")
+
+    machine.product.during["change"] = report
+    machine.update(target=EARLIER, kind=engine.RESUME)
+    kept = record(machine.host)
+    assert (kept["migrations"], kept["background"]) == ("partial", True)
+
+
+@pytest.mark.parametrize(
+    ("fields", "to", "said"),
+    [
+        ({}, RUNNING.tag, "never to example-v1.0.0"),
+        # A tag that ends in no version is never compared, so refused.
+        ({"to_release": "example-latest"}, TARGET.tag, "never to example-v1.1.0"),
+    ],
+)
+def test_a_resume_never_goes_back_behind_the_failed_target(fields, to, said):
+    machine = Machine()
+    kept = failed_change(machine, **fields)
+    _, code = machine.update(target=engine.Wanted(to), kind=engine.RESUME)
+    assert code == 1
+    assert said in ended(machine.host)["message"]
+    assert record(machine.host) == kept
+    assert "change" not in machine.product.names()
+
+
+@pytest.mark.parametrize("runs", [NEWER.image, IMAGE + "f" * 64])
+def test_a_resume_refuses_a_site_that_runs_another_release(runs):
+    # #3577, HT-R-016: the scripted upgrade to a newer release, beside the
+    # updater, or a restore of another; going on would change it back.
+    machine = Machine()
+    kept = failed_change(machine)
+    machine.product.returns["running_release"] = runs
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 1
+    message = ended(machine.host)["message"]
+    assert f"{runs} runs, which the failed change neither went from nor to" in message
+    assert "record the release that runs with --record-running." in message
+    assert machine.product.names() == ["running_release", "notify"]
+    assert record(machine.host) == kept
+    assert status(machine.host)["held_for_person"] is True
+
+
+def test_a_resume_goes_on_where_the_site_runs_the_failed_target():
+    # The change got as far as the new release's containers.
+    machine = Machine()
+    failed_change(machine)
+    machine.product.returns["running_release"] = TARGET.image
+    assert machine.update(target=EARLIER, kind=engine.RESUME)[1] == 0
+    # It goes on from the release the record went from, all the same.
+    assert ("identify", RUNNING.image) in machine.releases.seen
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def test_a_resume_where_nothing_answers_what_runs_takes_the_record():
+    machine = Machine()
+    failed_change(machine)
+    machine.product.raises["running_release"] = engine.HookFailed("web is down")
+    assert machine.update(target=EARLIER, kind=engine.RESUME)[1] == 0
+    checks = [e["message"] for e in events(machine.host) if e["event"] == "check"]
+    assert (
+        "What runs cannot be read (running_release: web is down.), so the failed "
+        f"change's record names it: {RUNNING.tag}." in checks
+    )
+
+
+def test_a_resume_whose_record_names_another_image_is_refused():
+    machine = Machine()
+    failed_change(machine, from_image=TARGET.image)
+    machine.product.raises["running_release"] = engine.HookFailed("web is down")
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 1
+    message = ended(machine.host)["message"]
+    assert "The failed change went from example-v1.0.0" in message
+    assert "change" not in machine.product.names()
+
+
+def test_a_resume_to_a_newer_release_installs_it():
+    machine = Machine()
+    failed_change(machine)
+    _, code = machine.update(target=engine.Wanted(NEWER.tag), kind=engine.RESUME)
+    assert code == 0
+    assert ("change", NEWER, None) in machine.product.calls
+    found = state(machine.host)
+    # The first target's mark stays: only that release running clears it
+    # (HT-R-032).
+    assert found["release"] == NEWER.tag and found["failed"]["release"] == TARGET.tag
+    assert record(machine.host) is None
+    assert (
+        ended(machine.host)["message"] == f"Updated from {RUNNING.tag} to {NEWER.tag}."
+    )
+
+
+def test_a_resume_to_a_newer_release_that_fails_names_it_in_the_record():
+    # HT-R-046: the record names the release the resume tried, and that
+    # release is marked failed (HT-R-032), not the one the change began.
+    machine = Machine()
+    failed_change(machine)
+    machine.product.raises["health"] = engine.HookFailed("down")
+    _, code = machine.update(target=engine.Wanted(NEWER.tag), kind=engine.RESUME)
+    assert code == 2
+    kept = record(machine.host)
+    assert (kept["to_release"], kept["to_version"], kept["to_image"]) == (
+        *(NEWER.tag, NEWER.version, NEWER.image),
+    )
+    assert (kept["from_release"], kept["failed"]) == (RUNNING.tag, True)
+    mark = state(machine.host)["failed"]
+    assert (mark["release"], mark["outcome"]) == (NEWER.tag, "left for a person")
+    # And the next resume goes on to it, not back to the first target.
+    machine.product.raises.clear()
+    machine.releases.seen.clear()
+    assert machine.update(target=EARLIER, kind=engine.RESUME)[1] == 0
+    assert ("resolve", NEWER.tag, RUNNING.tag) in machine.releases.seen
+    assert state(machine.host)["release"] == NEWER.tag
+
+
+def test_a_resume_of_a_record_not_marked_failed_settles_it_first():
+    # Undone: the resume is an update to the change's target.
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["backup"] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    machine.product.during.clear()
+    machine.product.calls.clear()
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 0
+    names = machine.product.names()
+    assert names.index("barrier_off") < names.index("running_release")
+    assert ("resolve", TARGET.tag, RUNNING.tag) in machine.releases.seen
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def test_an_unmarked_record_that_began_is_marked_and_then_resumed():
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["change"] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    machine.product.during.clear()
+    machine.product.raises["undo"] = engine.HookFailed("it began")
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 0
+    marks = [e["message"] for e in events(machine.host) if e["event"] == "mark"]
+    said = "This run marked it so: undo: it began."
+    assert any(text.startswith(said) for text in marks)
+    assert record(machine.host) is None
+
+
+def test_record_running_records_the_release_that_runs_and_nothing_else():
+    machine = Machine(installed(TARGET))
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 0
+    # Seen to serve as that release before it is recorded, with or without
+    # a failed record (#3577).
+    assert machine.product.names() == ["running_release", "serving"]
+    assert machine.product.contexts["serving"].record is None
+    assert ("named", DIGEST) in machine.releases.seen
+    found = state(machine.host)
+    assert (found["release"], found["example_image"], found["extra"]) == (
+        RUNNING.tag,
+        RUNNING.image,
+        1,
+    )
+    # HT-R-033's second rule: the release a person went back from is
+    # marked, so nothing installs it again by itself.
+    assert found["failed"]["release"] == TARGET.tag
+    assert found["failed"]["outcome"] == "rolled back from"
+    assert "updater" not in found
+    end = ended(machine.host)
+    assert end["message"] == (
+        f"Recorded {RUNNING.tag} as the release that runs. {TARGET.tag} is marked "
+        "as rolled back from."
+    )
+    assert status(machine.host)["running"] == RUNNING.tag
+
+
+@pytest.mark.parametrize("marked", [TARGET.tag, NEWER.tag])
+def test_record_running_keeps_a_mark_of_the_same_or_a_newer_release(marked):
+    machine = Machine(installed(TARGET))
+    mark = {"release": marked, "time": "t", "step": "s", "outcome": "o"}
+    statefiles.write_state(
+        machine.host.durable(), FILES, state(machine.host) | {"failed": mark}
+    )
+    machine.update(target=EARLIER, kind=engine.RECORD)
+    assert state(machine.host)["failed"] == mark
+
+
+def test_record_running_without_a_failed_record_records_nothing_that_does_not_serve():
+    # #3577: after pk-restore, say, with no failed record at all.
+    machine = Machine(installed(TARGET))
+    before = state(machine.host)
+    machine.product.returns["serving"] = ["mail-dispatch is down"]
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 1
+    assert ended(machine.host)["message"] == (
+        "It does not serve, so nothing is recorded (mail-dispatch is down)."
+    )
+    assert state(machine.host) == before
+
+
+def test_record_running_without_serving_or_a_failed_record_records_all_the_same():
+    machine = Machine(installed(TARGET))
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD, without=("serving",))
+    assert code == 0
+    assert state(machine.host)["release"] == RUNNING.tag
+
+
+def killed_in_change(machine):
+    """A run killed outright past the point of no return, then the next
+    run, which marks its record failed (``undo`` says it began)."""
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["change"] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    machine.product.during.clear()
+    machine.product.raises["undo"] = engine.HookFailed("it began")
+    assert machine.update()[1] == 1
+    machine.product.raises.clear()
+    machine.product.calls.clear()
+
+
+def test_record_running_after_a_rollback_marks_the_target_it_went_back_from():
+    # #3577, HT-R-033's second rule: a change killed past the point of no
+    # return, marked failed by the next run, then the scripted rollback (the
+    # fake runs the old release) and --record-running. state.json still
+    # names the old release, so only the record names the one gone back
+    # from; nothing may install it again by itself.
+    machine = Machine()
+    killed_in_change(machine)
+    assert "failed" not in state(machine.host)
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 0
+    mark = state(machine.host)["failed"]
+    assert (mark["release"], mark["step"], mark["outcome"]) == (
+        *(TARGET.tag, "record-running", "rolled back from"),
+    )
+    assert record(machine.host) is None
+    assert ended(machine.host)["message"] == (
+        f"Recorded {RUNNING.tag} as the release that runs. {TARGET.tag} is marked "
+        f"as rolled back from. The failed change's record, {FILES.changing}, is "
+        "removed."
+    )
+
+
+def test_record_running_marks_the_newer_target_of_a_resume_cut_short():
+    machine = Machine()
+    killed_in_change(machine)
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["change"] = kill
+    with pytest.raises(Killed):
+        machine.update(target=engine.Wanted(NEWER.tag), kind=engine.RESUME)
+    machine.product.during.clear()
+    assert record(machine.host)["to_release"] == NEWER.tag
+    assert machine.update(target=EARLIER, kind=engine.RECORD)[1] == 0
+    assert state(machine.host)["failed"]["release"] == NEWER.tag
+
+
+def test_record_running_gives_serving_the_failed_record():
+    machine = Machine()
+    kept = failed_change(machine)
+    machine.update(target=EARLIER, kind=engine.RECORD)
+    assert machine.product.contexts["serving"].record == kept
+
+
+def test_record_running_clears_the_mark_of_the_release_it_records():
+    machine = Machine()
+    mark = {"release": RUNNING.tag, "time": "t", "step": "s", "outcome": "o"}
+    statefiles.write_state(
+        machine.host.durable(), FILES, state(machine.host) | {"failed": mark}
+    )
+    machine.update(target=EARLIER, kind=engine.RECORD)
+    assert "failed" not in state(machine.host)
+    assert "Its failed mark is cleared." in ended(machine.host)["message"]
+
+
+def test_record_running_removes_a_failed_record_once_the_site_serves():
+    machine = Machine()
+    failed_change(machine)
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 0
+    assert machine.product.names() == ["running_release", "serving"]
+    assert machine.product.calls[1] == ("serving", RUNNING)
+    assert record(machine.host) is None
+    assert status(machine.host)["held_for_person"] is False
+    assert "The failed change's record" in ended(machine.host)["message"]
+    assert machine.update()[1] == 0
+
+
+@pytest.mark.parametrize(
+    ("module", "said"),
+    [
+        ({"returns": ["web is down"]}, "It does not serve, so"),
+        ({"returns": None}, "no answer"),
+        ({"without": ("serving",)}, "Nothing checks that the site serves as"),
+    ],
+)
+def test_record_running_keeps_a_failed_record_while_the_site_does_not_serve(
+    module, said
+):
+    machine = Machine()
+    kept = failed_change(machine)
+    before = state(machine.host)
+    if "returns" in module:
+        machine.product.returns["serving"] = module["returns"]
+    without = module.get("without", ())
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD, without=without)
+    assert code == 1
+    assert said in ended(machine.host)["message"]
+    assert record(machine.host) == kept and state(machine.host) == before
+    assert status(machine.host)["held_for_person"] is True
+
+
+def test_record_running_refuses_a_release_it_cannot_verify():
+    machine = Machine(installed(TARGET))
+    machine.releases.refuse["named"] = "not signed"
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 1
+    assert ended(machine.host)["message"] == "The release that runs: not signed."
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def test_record_running_needs_a_state_json_to_record_in():
+    machine = Machine()
+    machine.host.durable().remove(FILES.state)
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 1
+    assert "records the running release only in one" in ended(machine.host)["message"]
+    assert machine.releases.seen == []
+
+
+def test_record_running_first_undoes_a_change_cut_short_before_it_began():
+    machine = Machine()
+
+    def kill(context):
+        raise Killed
+
+    machine.product.during["quiesce"] = kill
+    with pytest.raises(Killed):
+        machine.update()
+    machine.product.during.clear()
+    machine.product.calls.clear()
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 0
+    assert machine.product.names() == ["barrier_off", "running_release", "serving"]
+    assert record(machine.host) is None

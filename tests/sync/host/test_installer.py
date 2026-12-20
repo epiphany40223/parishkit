@@ -28,6 +28,7 @@ import signal
 from pathlib import Path, PurePosixPath
 
 import pytest
+from hosttools import fakecosign
 from hosttools.fakecurl import scripted
 from hosttools.test_locks import HolderFake
 from hosttools.test_supervise import START, Fake, Process
@@ -47,7 +48,6 @@ from parishkit.sync.host import (
 from parishkit.sync.host import command as host_command
 from parishkit.sync.host import installer as tool
 
-from . import fakecosign
 from .test_command import IMAGE, LEFT, holding, installed, widened
 from .test_command import holder_arguments as command_holder_arguments
 
@@ -915,8 +915,9 @@ class Recorded:
 def recorded(monkeypatch):
     """main's machine and flows replaced by recorders."""
     seen = Recorded()
-    monkeypatch.setattr(tool, "standard_descriptors", seen("descriptors"))
-    monkeypatch.setattr(tool, "report_stream", seen("stream", "STREAM"))
+    # The shared entry builds the machine for main (#3528).
+    monkeypatch.setattr(tool.entry, "standard_descriptors", seen("descriptors"))
+    monkeypatch.setattr(tool.entry, "report_stream", seen("stream", "STREAM"))
     monkeypatch.setattr(tool, "hold", seen("hold", 7))
     monkeypatch.setattr(tool, "run", seen("run", 5))
     return seen

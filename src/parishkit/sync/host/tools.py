@@ -8,16 +8,22 @@ set): ``python -m parishkit.sync.host.tools TOOL --release X.Y.Z --out
 FILE``.
 """
 
-from parishkit.hosttools import build
+from parishkit.hosttools import build, platforms
 
 HOST = "parishkit.sync.host"
 SHARED = "parishkit.hosttools"
 # The shared package's modules Sync's tools carry; every other name in a
 # tool's list is this package's.
 FROM_SHARED = frozenset(
-    {"cosign", "download", "durable", "flow", "host", "jsondata", "layout"}
-    | {"locks", "output", "supervise", "syscalls"}
+    {"cosign", "download", "durable", "entry", "flow", "host", "jsondata"}
+    | {"layout", "locks", "output", "records", "supervise", "syscalls"}
+    | {"workdir"}
 )
+
+
+# What each tool's runtime checks say of the systems it is for: Sync's
+# tools support Ubuntu 24.04 alone (the installer's preflight.SYSTEM).
+PLATFORM = platforms.runtime_words((platforms.UBUNTU_2404,))
 
 
 def named(*names):
@@ -37,21 +43,23 @@ TOOLS: dict[str, build.Tool] = {
     "parishkit-sync": build.Tool(
         "parishkit-sync",
         named(
-            *("backup", "command", "durable", "flow", "host", "jsondata"),
-            *("layout", "locks", "oneoff", "output", "paths", "state"),
-            *("supervise", "syscalls"),
+            *("backup", "command", "durable", "entry", "flow", "host"),
+            *("jsondata", "layout", "locks", "oneoff", "output", "paths"),
+            *("records", "state", "supervise", "syscalls"),
         ),
         f"{HOST}.command",
+        platform=PLATFORM,
     ),
     "parishkit-sync-install": build.Tool(
         "parishkit-sync-install",
         named(
-            *("backup", "cosign", "download", "durable", "flow", "host"),
-            *("installer", "jsondata", "layout", "locks", "oneoff", "output"),
-            *("packages", "paths", "preflight", "release", "state", "supervise"),
-            *("syscalls",),
+            *("backup", "cosign", "download", "durable", "entry", "flow"),
+            *("host", "installer", "jsondata", "layout", "locks", "oneoff"),
+            *("output", "packages", "paths", "preflight", "records"),
+            *("release", "state", "supervise", "syscalls", "workdir"),
         ),
         f"{HOST}.installer",
+        platform=PLATFORM,
     ),
 }
 

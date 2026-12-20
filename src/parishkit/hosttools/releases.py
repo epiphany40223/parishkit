@@ -64,6 +64,10 @@ RECORD = "release.json"
 BUNDLE = "release.json.sigstore.json"
 RECORD_LIMIT = 64 * 1024
 BUNDLE_LIMIT = 256 * 1024
+# A page of 100 releases: each lists about six assets of about 2 KB
+# each (with their uploader) and its notes, a few KB, so about 1 to 3 MB
+# a page; 8 MiB leaves about three times that, below the working
+# directory's 16 MiB a file (download).
 PAGE_LIMIT = 8 * 1024 * 1024
 # A version, X.Y.Z, as the release tools write it (no leading zero),
 # each part at most nine ASCII digits, more than any release will reach.
@@ -203,6 +207,17 @@ def parts(version):
     return tuple(int(part) for part in version.split("."))
 
 
+def tag_parts(tag):
+    """The ``parts`` of the version a release tag ends in (``VERSION``),
+    or None for anything else: the engine compares two releases of one
+    product by their tags, as ``state.json`` and the ``changing`` record
+    keep them (#3577)."""
+    if not isinstance(tag, str):
+        return None
+    found = re.search(f"(?<![0-9.]){VERSION.pattern}$", tag)
+    return None if found is None else parts(found[0])
+
+
 def running_parts(running):
     """The running version's ``parts``; one that is not a whole version
     (``VERSION``, ASCII digits) is ``Refused``, never compared."""
@@ -219,6 +234,11 @@ def list_url(page):
 def asset_url(tag, name):
     """Where release ``tag``'s asset ``name`` is downloaded from."""
     return ASSET_URL.format(tag=tag, name=name)
+
+
+def page_url(tag):
+    """Where release ``tag``'s page is, for a person to look at."""
+    return PAGE.format(tag=tag)
 
 
 def published(value):

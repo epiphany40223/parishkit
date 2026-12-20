@@ -2,6 +2,7 @@
 
 import errno
 import io
+import json
 import secrets
 import sys
 
@@ -299,3 +300,50 @@ def test_standard_error_that_cannot_encode_or_has_gone_is_let_go():
     assert raw.getvalue().splitlines()[0] == b"caf\\xe9"
     errors.close()
     out.repeat([("after", OSError("full"))])  # closed: nothing raised
+
+
+def test_the_updaters_events_are_json_lines_scrubbed_with_their_fields():
+    # HT-R-030: one JSON line per event, the terminal (the journal) given
+    # the message as it is.
+    lines, terminal = [], io.StringIO()
+    code = secrets.token_urlsafe(TOKEN_BYTES)
+    fields = {"product": "example", "run": "r1"}
+    out = output.Events(lambda: NOON, lines.append, fields, terminal, None, LOG_NAME)
+    out.say(f"code {code}", "end", step="change", outcome="failed")
+    out.record("only logged", limit=5)
+    out.fields["to"] = "example-v2"
+    out.say("plain")
+    assert terminal.getvalue() == f"code {code}\nplain\n"
+    assert [line.endswith("\n") for line in lines] == [True, True, True]
+    first, second, third = (json.loads(line) for line in lines)
+    assert first == {
+        "time": "2026-12-04T12:00:00Z",
+        "product": "example",
+        "run": "r1",
+        "event": "end",
+        "step": "change",
+        "outcome": "failed",
+        "from": None,
+        "to": None,
+        "message": f"code {output.SCRUBBED}",
+    }
+    # Every event has every key, in one order, its own details and then
+    # the message last.
+    assert list(second) == [*output.EVENT_KEYS, "limit", "message"]
+    assert (second["event"], second["message"]) == ("message", "only logged")
+    assert third["to"] == "example-v2"
+
+
+def test_a_crit_event_is_marked_for_the_journal_alone():
+    # HT-R-026: systemd reads the mark at a line's start and takes it off;
+    # a person's terminal would show it.
+    for journal, start in ((True, "<2>"), (False, "")):
+        lines, terminal = [], io.StringIO()
+        out = output.Events(
+            lambda: NOON, lines.append, {}, terminal, None, LOG_NAME, journal
+        )
+        out.say("nobody knows", "notify", priority=output.CRIT)
+        out.say("plain")
+        assert terminal.getvalue() == f"{start}nobody knows\nplain\n"
+        first = json.loads(lines[0])
+        assert (first["priority"], first["message"]) == ("crit", "nobody knows")

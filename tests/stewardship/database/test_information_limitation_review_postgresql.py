@@ -1102,7 +1102,8 @@ def test_a_no_nobody_gave_ends_no_decision(response_service, live):
     handled = decide_on(Action.HANDLED, member, 1)
     decide_on(Action.IGNORE, whole, 0)
     submit_unasked(home)
-    assert listed() == {}
+    # The Member's answer stays listed (#3497); the Family said that it can attend.
+    assert listed() == {"member": ("handled", True, 2)}
     home.submit(says(True))
     assert listed() == {"member": ("handled", True, 2), "family": ("ignored", False, 1)}
     assert limitation_stage(handled).stage is Stage.HANDLED

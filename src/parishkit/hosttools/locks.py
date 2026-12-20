@@ -36,7 +36,9 @@ started in holder mode (``held`` builds its call, ``holder_call`` reads it
 back). The holder is a call like any other, in a group of its own that
 it leads, given the deployment lock's descriptor (and a host command's
 holder the host-command lock's too, so R-LCK-16 holds while a killed
-host command's call still runs) and no other; it starts the program in
+host command's call still runs, or an update's the server-wide lock's,
+so no other product's run starts meanwhile) and no other; it starts the
+program in
 that same group, without them. The tool signals only that group, so one
 KILL reaches the holder and the program together, and the locks go only
 when the holder dies. Killed outright, the tool leaves ``Holder`` to keep
@@ -56,6 +58,7 @@ import stat
 from dataclasses import dataclass
 
 from .durable import PRIVATE, ROOT
+from .layout import SERVER_LOCK
 from .layout import LockFiles as Files
 from .output import shown
 from .supervise import OUTPUT_LIMIT, POLL, Call, Child, Interrupts, Refused
@@ -298,27 +301,31 @@ class Locks:
         (``python3 -I``): the holder's environment is the program's
         (R-PROC-21), and no ``PYTHON*`` name a program needs may change how
         the holder itself starts. The holder's call has the program's
-        limit, grace, environment, output and terminal, and the kept locks'
-        descriptors, and no other (R-LCK-11): the deployment lock's always,
-        at ``syscalls.HELD``, and a host command's own lock too, if it
-        passes it, just above, so no second host command starts while its
-        call may still act (R-LCK-16). The intent lock is never kept: a
-        later installer then waits for the deployment lock and refuses, as
-        for a running host command. ``syscalls`` gives the holder the
-        tool's standard error too, at ``syscalls.REPORT``, for the
-        holder's own messages (see ``Holder``).
+        limit, grace, environment, output (or none) and terminal, and the
+        kept locks' descriptors, and no other (R-LCK-11): the deployment lock's always,
+        at ``syscalls.HELD``, and one more just above, if the tool passes
+        it: a host command's own lock, so no second host command starts
+        while its call may still act (R-LCK-16), or the updater's
+        server-wide lock (``layout.SERVER_LOCK``), so no other product's
+        run starts while it may (HT-R-018, Proposed). The intent lock is
+        never kept: a later installer then waits for the deployment lock
+        and refuses, as for a running host command. ``syscalls`` gives the
+        holder the tool's standard error too, at ``syscalls.REPORT``, for
+        the holder's own messages (see ``Holder``).
         """
         # The deployment lock first, whatever order the caller passed: the
         # holder's descriptors are the spec's, 3 and then 4.
         kept = sorted(kept, key=lambda lock: lock.path != self.files.deployment)
-        names = [lock.path for lock in kept]
-        if self.files.deployment not in names or not set(names) <= {
-            self.files.deployment,
-            self.files.command,
-        }:
+        names = set(lock.path for lock in kept)
+        second = {self.files.command, SERVER_LOCK}
+        if (
+            self.files.deployment not in names
+            or not names <= {self.files.deployment, *second}
+            or second <= names
+        ):
             raise ValueError(
                 f"{call.what}: a holder keeps the deployment lock, and the "
-                "host-command lock with it or none other"
+                "host-command lock or the server-wide lock with it, or none other"
             )
         if call.locks:
             raise ValueError(f"{call.what}: a holder's program gets no lock")
@@ -339,6 +346,7 @@ class Locks:
             call.output,
             call.terminal,
             tuple(lock.fd for lock in kept),
+            silent=call.silent,
         )
 
     def _open(self, path):

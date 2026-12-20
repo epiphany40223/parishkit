@@ -634,6 +634,25 @@ class FakeFilesystem(durable.Filesystem):
         del parent.entries[name]
         parent.pending.append((f"rmdir {name}", (("drop", name),)))
 
+    def fs_rename_at(self, at, old, new):
+        """Rename a name in an open directory to another there, replacing
+        a file (not a directory) at ``new``; one operation there."""
+        self._operation("fs_rename_at", at, old, new)
+        parent = self._dir(at)
+        node = parent.entries.get(old)
+        if node is None:
+            raise error(errno.ENOENT, old)
+        there = parent.entries.get(new)
+        if there is node:
+            return
+        if node.kind == "dir" or (there is not None and there.kind == "dir"):
+            # The tools rename only files so; the fake models no more.
+            raise NotImplementedError(f"{old}: the fake renames files only here")
+        del parent.entries[old]
+        parent.entries[new] = node
+        effects = (("drop", old), ("set", new, node))
+        parent.pending.append((f"rename {old} {new}", effects))
+
     def fs_list_dir(self, fd):
         """The names in an open directory."""
         self._operation("fs_list_dir", fd)
@@ -699,6 +718,15 @@ class FakeFilesystem(durable.Filesystem):
                 )
                 found.setdefault(rebooted.snapshot(), rebooted)
         return list(found.values())
+
+    def killed(self):
+        """What the next run finds once this one is killed: everything the
+        kernel holds, flushed or not, with no descriptor or lock carried
+        over; a fake of this one's kind, as a reboot that kept it all."""
+        nodes = self._nodes()
+        kept = {node: len(node.pending) for node in nodes if node.kind == "dir"}
+        chosen = {node: node.content for node in nodes if node.kind == "file"}
+        return self._rebuilt(kept, chosen, {node: node.meta() for node in nodes})
 
     def _outcomes(self, node):
         """What an unflushed file may come back as: its old content, its

@@ -20,12 +20,16 @@ others to that). The rules it keeps:
   line saying the log is incomplete (PS-R-014); a log that cannot be
   closed is said there too (``unclosed``).
 
+The shared updater's log takes the same messages as JSON lines, one per
+event (``Events``, HT-R-030).
+
 ``runtime`` writes its own refusal, since it runs before this module may
 be imported; it is the one exception.
 """
 
 import datetime
 import errno
+import json
 import re
 import sys
 
@@ -160,6 +164,11 @@ class Output:
             self._write(text + "\n")
         self.record(text)
 
+    def use_log(self, log):
+        """Write the log's lines to ``log`` from now on: a rotated log's
+        new file (``durable.Durable.rotate_log``), under the same name."""
+        self._log = log
+
     def record(self, text):
         """Write a message to the install log alone, scrubbed: what the
         terminal was shown some other way (a question, which the host
@@ -261,3 +270,57 @@ class Output:
         if self._terminal is sys.stdout:
             sys.stdout = None
         self._terminal = None
+
+
+# The keys every event of the update log has, in this order, each null
+# when unknown (HT-R-030); an event's own details follow, the message last,
+# so a person reading the file sees it at the end of the line.
+EVENT_KEYS = ("time", "product", "run", "event", "step", "outcome", "from", "to")
+# An event's ``priority`` when nobody may know of a trouble (HT-R-026), and
+# what systemd reads at the start of a line as the journal's priority of
+# that name (sd-daemon(3)), taking it off.
+CRIT = "crit"
+JOURNAL_CRIT = "<2>"
+
+
+class Events(Output):
+    """An output whose log takes one JSON line per event (HT-R-030): the
+    ``EVENT_KEYS`` (the UTC time, ``fields``: the product's machine name,
+    the run ID and, once known, the releases from and to; the event, its
+    step and outcome), any details of its own, and the plain message,
+    scrubbed as every log line is.
+
+    ``say`` writes the message to the terminal (the journal, under the
+    updater's unit) as it is, and the event to the log; ``record`` the
+    event to the log alone. A plain message is the event ``message``. One
+    whose ``priority`` is ``CRIT`` goes to the journal at that priority
+    (HT-R-026), where the terminal is the journal (``journal``).
+    """
+
+    def __init__(
+        self,
+        clock,
+        log,
+        fields,
+        terminal=None,
+        errors=None,
+        log_name=None,
+        journal=False,
+    ):
+        super().__init__(clock, log, terminal, errors, log_name)
+        self.fields, self.journal = dict(fields), journal
+
+    def say(self, text, event="message", **details):
+        """Write a message to the terminal and its event to the log."""
+        if self._terminal is not None:
+            crit = self.journal and details.get("priority") == CRIT
+            self._write((JOURNAL_CRIT if crit else "") + text + "\n")
+        self.record(text, event, **details)
+
+    def record(self, text, event="message", **details):
+        """Write an event, with its message, to the log alone."""
+        if self._log is not None:
+            line = dict.fromkeys(EVENT_KEYS)
+            line |= {"time": timestamp(self._clock()), **self.fields, **details}
+            line |= {"event": event, "message": self.scrub(text)}
+            self._log(json.dumps(line, ensure_ascii=True) + "\n")

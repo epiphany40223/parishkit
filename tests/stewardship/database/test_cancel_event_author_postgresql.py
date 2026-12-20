@@ -17,6 +17,8 @@ from django.db import DatabaseError, connection, transaction
 
 from parishkit.stewardship.audit.schemas import ContextKind, sanitize
 
+from .earlier_guards import definition_before
+
 pytestmark = pytest.mark.django_db(transaction=True)
 
 MIGRATIONS = (
@@ -194,15 +196,15 @@ def test_the_do_block_refuses_a_body_that_loosens_the_author(old, new):
 
 
 def test_the_installed_body_keeps_the_author_rule():
-    """The migrated database runs the newest file's body (0251's, #3307,
-    which keeps this one's author rule), which
-    the fresh-install baseline matches (test_schema_migration_files)."""
+    """The migrated database runs the newest file's body, which keeps this
+    one's author rule and which the fresh-install baseline matches
+    (test_schema_migration_files)."""
     with connection.cursor() as cursor:
         cursor.execute(
             "SELECT prosrc FROM pg_proc WHERE oid="
             "to_regprocedure('public.stewardship_safe_context_v1(text,jsonb)')"
         )
         installed = cursor.fetchone()[0]
-    statement = body("0251_ignored_member_requests.sql")
+    statement = definition_before("9999", "stewardship_safe_context_v1")
     assert installed == statement[statement.index("AS $_$") + 6 : -len("$_$;")]
     assert "            'author_id',\n" in installed

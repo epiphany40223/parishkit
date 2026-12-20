@@ -6,7 +6,8 @@ shared ``fakehost.FakeHost`` given Sync's check of every call
 fake programs, each arriving with the flows that first run it (Podman,
 ``fakepodman``, with the host command; getent and systemctl,
 ``fakegetent`` and ``fakesystemctl``, with the installer; apt-get and
-dpkg-query, ``fakeapt``, with its packages; cosign, ``fakecosign``, with
+dpkg-query, ``fakeapt``, with its packages; cosign, the shared
+``fakecosign``, with
 its checks), beside the shared fake's curl. ``HARNESS_ONLY`` adds their
 names to the shared fake's.
 
@@ -21,13 +22,13 @@ This module is part of the fake host's harness, held to the structural
 rules.
 """
 
+from hosttools.fakecosign import FakeCosign
 from hosttools.fakehost import HARNESS_ONLY as SHARED_HARNESS_ONLY
 from hosttools.fakehost import FakeHost
 
 from parishkit.sync.host import oneoff, paths
 
 from .fakeapt import FakeApt
-from .fakecosign import FakeCosign
 from .fakegetent import FakeGetent
 from .fakepodman import Container, FakePodman
 from .fakesystemctl import FakeSystemctl

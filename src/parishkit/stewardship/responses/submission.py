@@ -232,7 +232,9 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 # would send (#3371): it never refuses the Submit, if the page
                 # or ParishSoft has a value the response can hold.
                 held = onto and {
-                    path for path in error.fields if not as_sent(path, sent, payload)
+                    path
+                    for path in error.fields
+                    if not as_sent(path, sent, payload, shown)
                 }
                 if not held:
                     raise
@@ -247,14 +249,14 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             cards = validate_card_answers(card_answers, answers)
         except InvalidAnswers as error:
             if onto is None or all(
-                as_sent(path, sent, payload) for path in error.fields
+                as_sent(path, sent, payload, shown) for path in error.fields
             ):
                 # The page's own answers: it shows the errors at their fields,
                 # and its form stays open, as this rolls the fresh one back.
                 raise
             # Something the page never had needs an answer (a question that
-            # Testing turned on, say): nothing is saved, and the page shows the
-            # current form (#3371).
+            # Testing turned on, or the first way to give, say): nothing is
+            # saved, and the page shows the current form (#3371).
             return _refused(request, service, refreshed)
         mode = "test" if session.mode == "testing" else "live"
         sequence = (

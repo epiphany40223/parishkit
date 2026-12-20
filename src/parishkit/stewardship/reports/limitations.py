@@ -2,7 +2,9 @@
 
 The live responses, or, while the site is in Testing mode, the current
 rehearsal's (the answers that count now, #3151), through the selection's
-scoped twin ``stewardship_limitations_report_v3`` (migration 0234).
+scoped twin ``stewardship_limitations_report_v3`` (migration 0234). A Member's
+answer is the one in the Family's latest response that answers for them, which can
+be an earlier one (#3497, migration 0259).
 
 Lists Members who cannot participate in ministries, and Families who cannot
 attend Mass or prayer services. The report was "Talents and limitations"

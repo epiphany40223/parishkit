@@ -391,6 +391,9 @@ class Disk(Filesystem):
     def fs_rmdir_at(self, at, name):
         os.rmdir(name, dir_fd=at)
 
+    def fs_rename_at(self, at, old, new):
+        os.rename(old, new, src_dir_fd=at, dst_dir_fd=at)
+
     def fs_list_dir(self, fd):
         """List a directory through its descriptor (``os.listdir`` reads a
         duplicate of it, so ``fd`` stays as it was)."""
@@ -432,12 +435,12 @@ class Host(Disk):
         child writing to a pipe nobody reads), read back once it has
         ended, bounded (``read_all``; the supervisor stops a call that
         writes past the bound, R-PROC-22); a quiet call's holds its
-        standard error alone. Whatever ``supervise``
-        raises (an interrupt, a call that could not be watched) goes on,
-        its output dropped.
+        standard error alone, and a silent call has none. Whatever
+        ``supervise`` raises (an interrupt, a call that could not be
+        watched) goes on, its output dropped.
         """
         self.call_check(call)
-        if call.terminal:
+        if call.terminal or call.silent:
             return Result(self.supervisor.run(call), None)
         fd = os.open(layout.OUTPUT_DIR, os.O_TMPFILE | os.O_RDWR | os.O_CLOEXEC, 0o600)
         try:

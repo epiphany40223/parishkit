@@ -1277,8 +1277,10 @@ committed.
   limits, each leaving its timeout entry; the route's POST-only rule, its
   refusal of a missing or oversize `Content-Length`, a missing role and a
   missing CSRF header before the body is read (asserting the body stream
-  is untouched), the one-at-a-time lock, and one file per request. A synthetic workbook saved again by LibreOffice in CI passes the
-  allowlist.
+  is untouched), the one-at-a-time lock, and one file per request. A
+  synthetic workbook saved again by LibreOffice passes the allowlist: CI
+  checks this whenever a pull request changes the archive's code or the
+  lock that pins openpyxl (`.github/workflows/archive-libreoffice.yml`).
 - **Cell types:** whole-valued float integers accepted and digit text
   refused; numeric cells in text columns; money with three decimals refused
   and binary-inexact two-decimal values accepted exactly; boolean cells and

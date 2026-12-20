@@ -1,11 +1,16 @@
-"""The fake cosign: what ``SyncHost.run`` answers a cosign call with.
+"""The fake cosign: what a product's fake host answers a cosign call with.
 
 The host-tooling spec's Testing (The host boundary). It models the three
-checks the installer makes of a release's image, the release workflow's
-own (``release.verify_calls``), and nothing else: any other argument list
-fails the test. ``signed`` holds what each image is signed and attested
-with, as ``(kind, identity, issuer)``: ``SIGNATURE``, or an attestation's
-type. Each call, in this order:
+checks a tool makes of a release's image, the release workflow's own
+(``cosign.verify_calls``), and its check of a release asset against its
+build-provenance bundle (``cosign.verify_blob_call``, #3526), and nothing
+else: any other argument list fails the test. ``signed`` holds what each
+image is signed and attested with, as ``(kind, identity, issuer)``:
+``SIGNATURE``, or an attestation's type. An asset's bundle is a fake one
+(``bundle``): the asset's sha256 and the identity and issuer it attests,
+which the check reads back from the files at the paths it is given
+(``read``, the fake host's) and compares, as cosign compares a real
+bundle's subject and certificate. Each call, in this order:
 
 - the bytes it runs (``SyncHost.executed``: the held descriptor's file)
   must be ``binary``, the fakes' cosign, or it ends with 126, as a
@@ -24,17 +29,21 @@ type. Each call, in this order:
   cosign's directories being 0700;
 - a call that is not quiet is stopped for its output, as an SBOM's
   would stop it (R-PROC-22);
-- a check that ``signed`` holds ends with 0, else with 1, each with
-  cosign's words on standard error, the only output a quiet call keeps.
+- a check that ``signed`` holds, or an asset whose bundle attests its
+  sha256 for that identity and issuer, ends with 0, else with 1, each
+  with cosign's words on standard error, the only output a quiet call
+  keeps.
 
 A reboot keeps nothing of it. Part of the fake host's harness, held to
 the structural rules.
 """
 
+import hashlib
+import json
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
-from hosttools.fakeprogram import Outcome, ended
+from .fakeprogram import Outcome, ended
 
 # The fakes' cosign: the bytes a run plants, downloads and pins.
 BINARY = b"\x7fELF the fakes' cosign v3.1.6"
@@ -47,10 +56,45 @@ TYPES = ("https://slsa.dev/provenance/v1", "https://spdx.dev/Document/v2.3")
 CACHE = (".sigstore", "root", "tuf-repo-cdn.sigstore.dev", "root.json")
 
 
+# The kind an asset's check is held as.
+BLOB = "blob"
+
+
+def bundle(asset, identity, issuer="https://token.actions.githubusercontent.com"):
+    """A fake build-provenance bundle of the bytes ``asset``, attested
+    for ``identity`` and ``issuer`` (GitHub Actions' by default)."""
+    fields = {
+        "sha256": hashlib.sha256(asset).hexdigest(),
+        "identity": identity,
+        "issuer": issuer,
+    }
+    return json.dumps(fields).encode()
+
+
+def blob_of(argv):
+    """The bundle's path, identity, issuer and asset's path of an asset's
+    check, as ``cosign.verify_blob_call`` makes it; ``AssertionError`` for
+    any other argument list of that command."""
+    rest = tuple(argv[1:])
+    if not (
+        len(rest) == 10
+        and rest[:2] == ("verify-blob-attestation", "--bundle")
+        and rest[3:5] == ("--type", TYPES[0])
+        and rest[5] == "--certificate-identity"
+        and rest[7] == "--certificate-oidc-issuer"
+    ):
+        raise AssertionError(f"the fake cosign does not model: cosign {rest}")
+    return rest[2], rest[6], rest[8], rest[9]
+
+
 def check_of(argv):
     """The kind, identity, issuer and image of one of the three checks'
-    argument lists; ``AssertionError`` for any other."""
+    argument lists, or of an asset's check (``BLOB``, its asset's path
+    for the image); ``AssertionError`` for any other."""
     rest, kind = tuple(argv[1:]), None
+    if rest[:1] == ("verify-blob-attestation",):
+        _, identity, issuer, asset = blob_of(argv)
+        return BLOB, identity, issuer, asset
     if rest[:1] == ("verify",):
         kind, rest = SIGNATURE, rest[1:]
     elif (
@@ -71,13 +115,14 @@ def check_of(argv):
 @dataclass
 class FakeCosign:
     """What each image is signed with, the scripted ends, the calls made,
-    and the fake host's ``look`` (its ``stat``), ``place``, ``place_dir``
-    and ``executed``."""
+    and the fake host's ``look`` (its ``stat``), ``place``, ``place_dir``,
+    ``executed`` and ``read`` (only an asset's check reads a file)."""
 
     look: object
     place: object
     place_dir: object
     executed: object
+    read: object = None
     binary: bytes = BINARY
     signed: dict = field(default_factory=dict)
     scripted: list = field(default_factory=list)
@@ -100,6 +145,8 @@ class FakeCosign:
         self.write_cache(PurePosixPath(home))
         if not call.quiet:
             return ended(Outcome(overflowed=True), call)
+        if kind == BLOB:
+            return ended(self.blob(argv), call)
         if (kind, identity, issuer) in self.signed.get(image, set()):
             said = (
                 f"\nVerification for {image} --\nThe following checks were "
@@ -111,6 +158,28 @@ class FakeCosign:
         why = f"no matching {found}: none of the expected identities matched"
         said = f"Error: {why}\nmain.go:74: error during command execution: {why}\n"
         return ended(Outcome(1, said.encode()), call)
+
+    def blob(self, argv):
+        """An asset's check: 0 when its bundle (``bundle``) attests the
+        asset's sha256 for the identity and issuer asked for, else 1 in
+        cosign's words; a file that is not there is cosign's error too."""
+        bundled, identity, issuer, asset = blob_of(argv)
+        found, data = self.read(PurePosixPath(bundled)), self.read(PurePosixPath(asset))
+        try:
+            attested = json.loads(found) if found is not None else None
+        except ValueError:
+            attested = None
+        if not isinstance(attested, dict) or data is None:
+            said = f"Error: could not read the bundle {bundled} or the asset {asset}\n"
+            return Outcome(1, said.encode())
+        if attested.get("sha256") != hashlib.sha256(data).hexdigest():
+            why = "none of the attestations matched the subject's digest"
+        elif (attested.get("identity"), attested.get("issuer")) != (identity, issuer):
+            why = "no matching attestations: none of the expected identities matched"
+        else:
+            return Outcome(0, b"Verified OK\n")
+        said = f"Error: {why}\nmain.go:74: error during command execution: {why}\n"
+        return Outcome(1, said.encode())
 
     def write_cache(self, home):
         """Write sigstore's trust root under ``home``, as cosign does: its

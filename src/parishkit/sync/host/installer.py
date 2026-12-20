@@ -5,9 +5,10 @@ Sync X.Y.Z (the release stamped in), or upgrades Sync to it; with
 ``--rollback BACKUP`` it goes back to it from a newer release, restoring
 BACKUP (the deployment spec's Installer). This module is the zipapp's
 entry point: ``main`` is what ``runtime`` launches, and the only place
-the real machine (``host.Host``, ``syscalls.Syscalls``) is built.
-Everything else is ``run``'s flow, over a host and a supervisor it is
-given, so tier L drives it against the fake host.
+the real machine (``host.Host``, ``syscalls.Syscalls``) is built,
+through the shared ``entry``. Everything else is ``run``'s flow, over a
+host and a supervisor it is given, so tier L drives it against the fake
+host.
 
 The run, in order (tasks 7.1a to 7.2d2; the rest of 7.2 to 7.6 add
 the change itself):
@@ -163,7 +164,8 @@ out (``ways_out``, R-REF-13, B-29), but for the refusals of
 their own; any other ``state.Refused`` gets them.
 
 Holder mode (5.5): ``hold`` arguments run ``locks.Holder`` with the
-environment ``main`` reads (the only place it reads it, R-OTH-17), its
+environment ``main`` reads through ``entry.holder`` (the only place it
+is read, R-OTH-17), its
 messages written to ``syscalls.REPORT``, the tool's standard error,
 never to the call's output. Anyone who may run the installer may give
 it ``hold`` arguments, as root, so before it starts anything
@@ -180,26 +182,20 @@ host command's holder mode refuses all of these, and this one a host
 command's calls and locks (B-4).
 """
 
-import errno
-import os
 import posixpath
 import re
 import shlex
-import stat
 import sys
 
-from parishkit.hosttools import durable, flow, locks, output
-from parishkit.hosttools.host import Host, report_stream, standard_descriptors
+from parishkit.hosttools import durable, entry, flow, locks, output, workdir
+from parishkit.hosttools.entry import FIRST_LOCK
 from parishkit.hosttools.supervise import (
     BadAnswer,
     NoTerminal,
-    Supervisor,
     Unanswered,
     Unfinished,
     Unwatched,
 )
-from parishkit.hosttools.syscalls import HELD as FIRST_LOCK
-from parishkit.hosttools.syscalls import REPORT, Syscalls
 
 from . import backup, oneoff, packages, paths, preflight, state
 from . import release as release_json
@@ -319,18 +315,12 @@ CHECK = (
 # --preserve-root=all refuses the argument itself on another filesystem
 # than its parent: --one-file-system alone judges each entry by the
 # argument's own device, so it would empty a filesystem mounted there.
-REMOVE_WORK = f"sudo rm -rf --one-file-system --preserve-root=all {paths.WORK_DIR}"
+# The working directory itself is the shared ``workdir``'s (#3526).
+REMOVE_WORK = workdir.remove_command(paths.WORK_DIR)
 # What a mount at the working directory's very name is told: no rm.
-MOUNTED = (
-    f"Something is mounted at {paths.WORK_DIR}; unmount it (sudo umount "
-    f"{paths.WORK_DIR}), then run the installer again."
-)
+MOUNTED = workdir.mounted(paths.WORK_DIR, "installer")
 # What a leftover directory not as the installer makes it is told.
-NOT_OURS = (
-    f"{paths.WORK_DIR}, an earlier run's working directory, is not root's "
-    "own 0700 directory: look at what it holds and remove it yourself, then "
-    "run the installer again."
-)
+NOT_OURS = workdir.not_ours(paths.WORK_DIR, "installer")
 # The longest path --rollback takes: Linux's own bound (PATH_MAX).
 PATH_LIMIT = 4096
 # How a backup becomes one root may read: root's own copy, in a directory
@@ -356,13 +346,6 @@ NO_REHEARSAL = (
 # An image by digest that stands in for any, to find where a restore's
 # call names its image (``is_restore``).
 SHAPE = "example.org/shape@sha256:" + "0" * 64
-
-# The trust check's words for a file it could not open (B-1).
-UNOPENED = {
-    errno.ELOOP: "is a link, which is never followed",
-    durable.NOT_REGULAR: "is not a regular file",
-    errno.ENOENT: "does not exist",
-}
 
 
 class Refusal(Exception):
@@ -503,25 +486,17 @@ def main(release):
     anything opens a file. Arguments starting with ``locks.HOLD`` make
     this a lock holder; any others are an installer's run.
     """
-    standard_descriptors()
+    entry.start()
     arguments = sys.argv[1:]
     if arguments[:1] == [locks.HOLD]:
-        # The environment is read here, and only here: it is the one the
-        # tool built for the held program (R-PROC-21, R-OTH-17).
-        return hold(
-            arguments,
-            Syscalls(),
-            Host(oneoff.check).durable(),
-            dict(os.environ),
-            lambda: report_stream(REPORT),
-        )
+        # entry reads the environment, and only for this: it is the one
+        # the tool built for the held program (R-PROC-21, R-OTH-17).
+        return entry.holder(arguments, hold, oneoff.check)
     # Sync's own check of every call, and the one program a call may run
     # through a held descriptor (cosign), reach the shared host and
     # supervisor here.
-    supervisor = Supervisor(Syscalls(), None, held=paths.LAYOUT.held_programs)
-    return run(
-        arguments, Host(oneoff.check, supervisor), supervisor, sys.argv[0], release
-    )
+    host, supervisor = entry.machine(oneoff.check, paths.LAYOUT.held_programs)
+    return run(arguments, host, supervisor, sys.argv[0], release)
 
 
 def run(arguments, host, supervisor, zipapp, release, terminal=None, errors=None):
@@ -653,14 +628,12 @@ def trusted_zipapp(store, zipapp):
 
     ``zipapp`` is the path Python was started by and imports from. It
     must hold no ``..`` (a link before one would reach elsewhere than its
-    text says); made absolute against the working directory, its
-    directory is walked to from ``/`` (``Durable.open_trusted``: no link
-    at any component, each root's and writable by no one else), so the
-    path has no link in it and names the file the lock holder's launcher
-    starts. The file is opened in that directory with no link followed,
-    and must be root's, with one name (another could be in a directory
-    someone else can change), writable by neither its group nor others.
-    Only root can then change what this run reads again.
+    text says); made absolute against the working directory, it is
+    opened as the shared check opens one (``Durable.open_trusted_file``:
+    no link at any component, and the file and each directory root's and
+    writable by no one else), so the path has no link in it and names the
+    file the lock holder's launcher starts. Only root can then change
+    what this run reads again.
     """
     if not zipapp or ".." in zipapp.split(str(paths.ROOT)):
         raise durable.Untrusted(zipapp, zipapp, "is not a plain path to a file")
@@ -676,32 +649,7 @@ def trusted_zipapp(store, zipapp):
         ) from None
     if path == paths.ROOT:
         raise durable.Untrusted(path, path, "is not a file")
-    try:
-        directory = store.open_trusted(path.parent)
-    except durable.Untrusted as refusal:
-        # Said of the zipapp, naming the directory on the way that fails.
-        raise durable.Untrusted(path, refusal.component, refusal.why) from None
-    try:
-        try:
-            fd = store.open_read_at(directory, path.name)
-        except OSError as error:
-            why = UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
-            raise durable.Untrusted(path, path, why) from None
-        try:
-            found = store.fstat(fd)
-        finally:
-            store.close(fd)
-    finally:
-        store.close(directory)
-    if found.st_uid != durable.ROOT:
-        raise durable.Untrusted(path, path, f"belongs to user {found.st_uid}, not root")
-    if found.st_nlink != 1:
-        raise durable.Untrusted(path, path, "has another name too")
-    if found.st_mode & durable.OTHERS_WRITE:
-        mode = found.st_mode & 0o7777
-        raise durable.Untrusted(
-            path, path, f"is writable by others than root (mode {mode:04o})"
-        )
+    store.close(store.open_trusted_file(path))
     return path
 
 
@@ -1112,7 +1060,7 @@ def rollback_file(store, given):
         try:
             fd = store.open_read_at(directory, path.name)
         except OSError as error:
-            why = UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
+            why = durable.unopened_file(error)
             raise Refusal(
                 f"--rollback's backup {said} {why}: it must be a plain file, a "
                 "backup of Sync's database. Nothing was changed."
@@ -1141,17 +1089,9 @@ def rollback_file(store, given):
 
 
 def unremoved(error):
-    """Why a tree in ``/run`` could not be removed, in words: where the
-    walk stopped (names read from the disk, shown bounded and plain) and
-    why (``durable.NotRemoved``), or the system's reason."""
-    if isinstance(error, durable.NotRemoved):
-        stopped = paths.WORK_DIR.parent
-        for name in error.way:
-            stopped /= name  # each one name from a listing: no "/" in it
-        return f"{output.shown(str(stopped))} {error.why}"
-    if error.errno == errno.EPERM:
-        return f"{output.reason(error)}; it may be immutable (lsattr, then chattr -i)"
-    return output.reason(error)
+    """Why a tree in ``/run`` could not be removed, in words
+    (``workdir.unremoved``, of the working directory's parent)."""
+    return workdir.unremoved(paths.WORK_DIR, error)
 
 
 def listed(found):
@@ -1272,14 +1212,14 @@ class Installer(flow.Run):
     did = ()
     # Whether an apt-get call was stopped before its end (``apt_run``).
     stopped_apt = False
-    # The working directory (``work``): its parent's descriptor and its
-    # own, and its device and inode as made; then ``release.json``'s
-    # fields, for the verification and pulls (7.2d on).
-    work_at = work_fd = work_made = published = None
+    # ``release.json``'s fields, for the verification and pulls (7.2d on).
+    published = None
 
     def __init__(self, host, supervisor, launcher, terminal=None, errors=None):
-        """A run of Sync's installer: ``flow.Run`` over Sync's layout."""
+        """A run of Sync's installer: ``flow.Run`` over Sync's layout, and
+        its working directory (``work``), not yet made."""
         super().__init__(paths.LAYOUT, host, supervisor, launcher, terminal, errors)
+        self.workdir = workdir.WorkDir(paths.LAYOUT, "installer", Refusal)
 
     def go(self, options, version):
         """Take the locks and check the host (the module's steps 4 to
@@ -1345,7 +1285,9 @@ class Installer(flow.Run):
         self.work()
         self.step = f"downloading {release_json.NAME}"
         version = self.target.removeprefix(state.TAG)
-        fields = release_json.fetched(self.plain_run, self.store, self.work_fd, version)
+        fields = release_json.fetched(
+            self.plain_run, self.store, self.workdir.fd, version
+        )
         release_json.compare(fields["sync_image"], self.target, installed, record)
         self.published = fields
 
@@ -1370,66 +1312,12 @@ class Installer(flow.Run):
         self.did = (*(self.did[:-1] if replace else self.did), *changes)
 
     def work(self):
-        """Make the working directory (R-PROC-11), ``paths.WORK_DIR``, in
-        ``/run`` (walked to from ``/``, ``Durable.open_trusted``):
-        whatever an earlier run killed outright left at its name removed
-        first, by that name alone (``Durable.remove_tree_at``), and the
-        removal written to the install log, a trace of that run (no
-        change of this run's portal, so not in ``did``); then a fresh
-        directory made, root's 0700, its descriptor and its device and
-        inode kept for cleanup (``remove_work``). A ``/run`` the walk
-        refuses refuses in the walk's words; a leftover that cannot be
-        removed, or a directory that cannot be made, refuses naming the
-        command that removes what is there."""
+        """Make the working directory (R-PROC-11), ``paths.WORK_DIR``:
+        ``workdir.WorkDir.make``, whatever an earlier run killed outright
+        left there removed first and written to the install log, a trace
+        of that run (no change of this run's portal, so not in ``did``)."""
         self.step = "making the installer's working directory"
-        where, name = paths.WORK_DIR, paths.WORK_DIR.name
-        try:
-            self.work_at = self.store.open_trusted(where.parent)
-        except durable.Untrusted as refusal:
-            # The walk's own words: it names / or /run, paths of ours.
-            raise Refusal(
-                f"The installer's working directory {where} cannot be made: "
-                f"{refusal.component} {refusal.why}."
-            ) from None
-        try:
-            self.leftover()
-            gone = self.store.remove_tree_at(self.work_at, name)
-        except (durable.NotRemoved, OSError) as error:
-            raise Refusal(
-                f"{where}, an earlier run's working directory, could not be "
-                f"removed: {unremoved(error)}. Remove it ({REMOVE_WORK}), then "
-                "run the installer again."
-            ) from None
-        if gone:
-            self.record(f"Removed {where}, which an earlier run killed outright left.")
-        try:
-            self.work_fd = self.store.make_dir_at(self.work_at, name, 0o700, 0, 0)
-        except OSError as error:
-            raise Refusal(
-                f"{where} could not be made ({output.reason(error)}). Remove "
-                f"whatever is there ({REMOVE_WORK}), then run the installer again."
-            ) from None
-        made = self.store.fstat(self.work_fd)
-        self.work_made = (made.st_dev, made.st_ino)
-
-    def leftover(self):
-        """Refuse a directory at the working directory's name that the
-        walk is not to remove: one on another filesystem, a mount at the
-        name itself, which is told to unmount it (``MOUNTED``: no ``rm``,
-        which would empty that filesystem); and one that is not root's
-        own 0700 directory, as ``work`` makes it (``NOT_OURS``: another
-        account able to write in it could rename what it likes into it
-        while root empties it). Anything else there is the walk's."""
-        try:
-            found = self.store.stat_at(self.work_at, paths.WORK_DIR.name)
-        except FileNotFoundError:
-            return
-        if not stat.S_ISDIR(found.st_mode):
-            return
-        if found.st_dev != self.store.fstat(self.work_at).st_dev:
-            raise Refusal(MOUNTED)
-        if (found.st_uid, found.st_gid, stat.S_IMODE(found.st_mode)) != (0, 0, 0o700):
-            raise Refusal(NOT_OURS)
+        self.workdir.make(self.store, self.record)
 
     def cleanup_steps(self):
         """Cleanup's steps: the working directory's removal, then the
@@ -1437,54 +1325,9 @@ class Installer(flow.Run):
         return [self.remove_work, *super().cleanup_steps()]
 
     def remove_work(self):
-        """Cleanup's removal of the working directory (R-PROC-11), by its
-        exact name, while its own descriptor stays open (so its inode
-        cannot be reused), and only as the walk proves, on the very
-        descriptors it opens, that it is the one ``work`` made (its
-        device and inode, ``remove_tree_at``'s ``expected``). Without
-        that identity (its ``fstat`` failed) nothing is removed: the
-        directory is left, and said. Then both descriptors are closed: a
-        close that fails is cleanup's own failure, never said as a
-        removal's."""
-        at, fd, self.work_at, self.work_fd = self.work_at, self.work_fd, None, None
-        if at is None:
-            return
-        try:
-            if fd is not None and self.work_made is None:
-                # Made, but its identity never read: never removed blind.
-                self.say(
-                    f"Ownership of {paths.WORK_DIR} could not be established, "
-                    "so it was left."
-                )
-            elif fd is not None:
-                self.remove_made(at)
-        finally:
-            try:
-                if fd is not None:
-                    self.store.close(fd)
-            finally:
-                self.store.close(at)
-
-    def remove_made(self, at):
-        """Remove the working directory this run made, in ``/run`` open at
-        ``at``: anything else at its name is left, and said; nothing there
-        is said, since this run did not remove it; a removal that fails
-        is said, naming the command that removes it (the next run removes
-        it too)."""
-        where = paths.WORK_DIR
-        try:
-            gone = self.store.remove_tree_at(at, where.name, expected=self.work_made)
-        except (durable.NotRemoved, OSError) as error:
-            if isinstance(error, durable.Replaced) and len(error.way) == 1:
-                self.say(f"Left {where} as it is: it is not the one this run made.")
-            else:
-                self.say(
-                    f"Could not remove {where} ({unremoved(error)}): the next "
-                    f"run removes it, or {REMOVE_WORK}."
-                )
-            return
-        if not gone:
-            self.say(f"{where} was gone already: this run did not remove it.")
+        """Cleanup's removal of the working directory this run made, and
+        nothing else (``workdir.WorkDir.remove``)."""
+        self.workdir.remove(self.store, self.say)
 
     def acquire(self):
         """Acquisition (task 7.2b on), after the sweep: ``looking`` is

@@ -10,6 +10,7 @@ import array
 import errno
 import io
 import os
+import re
 import stat
 from pathlib import PurePosixPath
 
@@ -152,6 +153,30 @@ def test_a_write_takes_a_typed_view_a_few_bytes_at_a_time():
     data = array.array("H", range(40))
     disk.write(NAME, memoryview(data))
     assert fs.read(NAME) == data.tobytes()
+
+
+def test_a_file_written_beside_its_name_is_a_leftover_until_it_is_put_in_place():
+    # A new updater is tried under its temporary name (HT-R-049).
+    fs, disk = machine()
+    temp = disk.write_beside(NAME, NEW, mode=0o755)
+    assert temp == TEMP and durable.leftover_of(temp.name) == NAME.name
+    assert fs.stat(temp) == ("file", 0o755, 0, 0)
+    assert (fs.read(temp), fs.read(NAME)) == (NEW, OLD)
+    assert "fs_rename" not in fs.operation_names()
+    # Whatever a reboot then finds at the temporary name is whole.
+    assert {found.read(temp) for found in fs.reboots()} == {None, NEW}
+    disk.put_in_place(temp, NAME)
+    assert (fs.read(temp), fs.read(NAME)) == (None, NEW)
+    assert {found.read(NAME) for found in fs.reboots()} == {NEW}
+
+
+def test_a_file_that_cannot_be_put_in_place_is_removed():
+    fs, disk = machine()
+    temp = disk.write_beside(NAME, NEW)
+    fs.failures[len(fs.operations)] = OSError(errno.EIO, "Input/output error")
+    with pytest.raises(OSError, match="Input/output"):
+        disk.put_in_place(temp, NAME)
+    assert fs.names(STATE) == [NAME.name] and fs.read(NAME) == OLD
 
 
 def test_the_install_log_escapes_what_it_cannot_encode():
@@ -937,6 +962,154 @@ def test_another_services_log_in_a_directory_renamed_into_place_is_left_alone():
     assert fs.read(LOG) == b"theirs\n"
 
 
+def rotated(name, number):
+    """The ``number``th earlier file of the log ``name``."""
+    return name.with_name(f"{name.name}.{number}")
+
+
+def full_log(fs, disk, *earlier):
+    """An install log of 10 bytes, open, with ``earlier`` files beside it,
+    each ``(number, content)``."""
+    fs.plant_dir(LOG_DIR, mode=0o700)
+    fs.plant(LOG, b"0123456789")
+    for number, content in earlier:
+        fs.plant(rotated(LOG, number), content)
+    return disk.open_log(LOG, *OWNER)
+
+
+def test_a_log_below_its_cap_is_not_rotated():
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    before = len(fs.operations)
+    assert disk.rotate_log(log, LOG, *OWNER, cap=11, kept=2) is None
+    assert fs.names(LOG_DIR) == [LOG.name]
+    assert fs.operation_names()[before:] == ["fs_fstat"]
+
+
+def test_a_full_log_moves_up_one_name_and_a_new_one_starts():
+    # HT-R-030: the oldest kept file is replaced by the one below it, the
+    # log becomes NAME.1, and a new log, root's alone, starts at NAME. A
+    # line written through the earlier descriptor lands in NAME.1.
+    fs, disk = logging()
+    log = full_log(fs, disk, (1, b"one"), (2, b"two"))
+    fresh, rotated_here = disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert rotated_here is True
+    log("late\n")
+    fresh("new\n")
+    assert fs.read(rotated(LOG, 2)) == b"one"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789late\n"
+    assert fs.read(LOG) == b"new\n"
+    assert fs.stat(LOG) == ("file", 0o600, 0, 0)
+    assert fs.names(LOG_DIR) == [LOG.name, f"{LOG.name}.1", f"{LOG.name}.2"]
+    renames = [op[2:] for op in fs.operations if op[0] == "fs_rename_at"]
+    assert renames == [
+        (f"{LOG.name}.1", f"{LOG.name}.2"),
+        (LOG.name, f"{LOG.name}.1"),
+    ]
+
+
+def test_a_gap_among_the_earlier_files_is_passed_over():
+    fs, disk = logging()
+    log = full_log(fs, disk, (2, b"two"))
+    disk.rotate_log(log, LOG, *OWNER, cap=10, kept=3)
+    assert fs.read(rotated(LOG, 3)) == b"two"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789"
+    assert fs.read(rotated(LOG, 2)) is None
+
+
+def test_a_rotation_that_fails_keeps_every_line_and_no_descriptor():
+    fs, disk = logging()
+    # The log's own rename fails, after NAME.1 moved up: the log is still
+    # at NAME, written to through the descriptor the run has, and the
+    # directory's descriptor is closed.
+    log = full_log(fs, disk, (1, b"one"))
+    open_before = set(fs._handles)
+    real = fs.fs_rename_at
+
+    def rename(at, old, new):
+        if old == LOG.name:
+            raise OSError(errno.EIO, "Input/output error")
+        real(at, old, new)
+
+    fs.fs_rename_at = rename
+    with pytest.raises(OSError):
+        disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert set(fs._handles) == open_before
+    log("still\n")
+    assert fs.read(LOG) == b"0123456789still\n"
+    assert fs.read(rotated(LOG, 2)) == b"one"
+
+
+def test_a_log_another_run_rotated_is_not_rotated_again():
+    # Review of #3528's second part, A1: a run that opened the log before
+    # another run rotated it holds a descriptor on what is now NAME.1.
+    # Rotating through it again would move the other run's new, nearly
+    # empty log up a number and drop the oldest kept file early; instead
+    # nothing is renamed and the run switches to the log now at NAME.
+    fs, disk = logging()
+    first = full_log(fs, disk, (1, b"one"), (2, b"two"))
+    second = disk.open_log(LOG, *OWNER)
+    fresh, _ = disk.rotate_log(first, LOG, *OWNER, cap=10, kept=2)
+    fresh("tiny\n")
+    renames = fs.operation_names().count("fs_rename_at")
+    switched, rotated_here = disk.rotate_log(second, LOG, *OWNER, cap=10, kept=2)
+    assert rotated_here is False
+    assert fs.operation_names().count("fs_rename_at") == renames
+    switched("next\n")
+    second("late\n")
+    assert fs.read(LOG) == b"tiny\nnext\n"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789late\n"
+    assert fs.read(rotated(LOG, 2)) == b"one"
+
+
+def test_a_log_gone_from_its_name_is_not_rotated_but_started_again():
+    # A run killed between the log's rename and the new log's open leaves
+    # nothing at NAME: a run still on the old file starts NAME afresh.
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    fs.fs_rename(LOG, rotated(LOG, 1))
+    switched, rotated_here = disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert rotated_here is False
+    switched("new\n")
+    assert fs.read(LOG) == b"new\n"
+    assert fs.read(rotated(LOG, 1)) == b"0123456789"
+    assert fs.read(rotated(LOG, 2)) is None
+
+
+@pytest.mark.parametrize("switching", [False, True])
+def test_a_new_log_that_cannot_be_opened_says_where_the_run_writes(switching):
+    # Review A2: once the log's own rename is done (or the log was already
+    # rotated by another run), a new log that cannot be opened is
+    # NotReopened, naming whether this rotation moved the log, so the run
+    # can say it writes on to NAME.1, not that nothing was rotated.
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    if switching:
+        fs.fs_rename(LOG, rotated(LOG, 1))
+    open_before = set(fs._handles)
+
+    def append_at(at, name, mode, uid, gid):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    fs.fs_append_at = append_at
+    with pytest.raises(durable.NotReopened) as caught:
+        disk.rotate_log(log, LOG, *OWNER, cap=10, kept=2)
+    assert caught.value.rotated is not switching
+    assert caught.value.error.errno == errno.ENOSPC
+    assert set(fs._handles) == open_before
+    log("still\n")
+    assert fs.read(rotated(LOG, 1)) == b"0123456789still\n"
+    assert fs.read(LOG) is None
+
+
+def test_a_rotated_log_keeps_at_least_one_earlier_file():
+    fs, disk = logging()
+    log = full_log(fs, disk)
+    with pytest.raises(ValueError):
+        disk.rotate_log(log, LOG, *OWNER, cap=10, kept=0)
+    assert fs.names(LOG_DIR) == [LOG.name]
+
+
 def test_a_bounded_copy_copies_in_chunks_and_flushes():
     fs, disk = machine()
     disk.copy_bounded(NAME, STATE / "copy.partial", limit=60, what="copying", chunk=8)
@@ -1343,6 +1516,22 @@ def test_the_root_itself_must_be_trusted():
     with pytest.raises(durable.Untrusted) as refused:
         disk.open_trusted(TRUSTED)
     assert refused.value.component == PurePosixPath("/")
+
+
+@pytest.mark.parametrize("at", ["/srv", "/srv/backups", "/srv/backups/sync"])
+def test_an_unowned_walk_takes_anyones_directory_but_still_no_link(at):
+    # What the engine asks a product's own directory for: its room.
+    fs, disk = trusted()
+    node = fs._lookup(PurePosixPath(at))
+    node.uid, node.mode = 10001, 0o777
+    fd = disk.open_unowned(TRUSTED)
+    assert fs.fs_fstat(fd).st_ino == fs._lookup(TRUSTED).inode
+    disk.close(fd)
+    del fs._lookup(PurePosixPath(at).parent).entries[PurePosixPath(at).name]
+    fs.plant_link(at, "/elsewhere")
+    with pytest.raises(durable.Untrusted, match="is a link, which is never followed"):
+        disk.open_unowned(TRUSTED)
+    assert fs._handles == {}
 
 
 @pytest.mark.parametrize("at", ["/srv", "/srv/backups", "/srv/backups/sync"])
@@ -1986,3 +2175,82 @@ def test_a_refusals_names_are_kept_raw_and_said_bounded():
     text = str(refused.value)
     assert text == f"{output.shown(f'work/{odd}')} is on another filesystem"
     assert "\x1b" not in text and "y" * 300 not in text
+
+
+# A file only root can change (``open_trusted_file``): what a tool's own
+# zipapp must be.
+
+ZIPAPP = PurePosixPath("/usr/local/sbin/tool")
+
+
+def sbin(mode=0o755, **meta):
+    """A fake with a tool at ``ZIPAPP`` as the system keeps one."""
+    fs, disk = machine(existing=False)
+    for directory in ("/usr", "/usr/local"):
+        fs.plant_dir(directory)
+    fs.plant_dir(ZIPAPP.parent)
+    fs.plant(ZIPAPP, b"PK zipapp", mode=mode, **meta)
+    return fs, disk
+
+
+def test_a_trusted_file_is_opened_with_nothing_else_left_open():
+    fs, disk = sbin()
+    fd = disk.open_trusted_file(ZIPAPP)
+    assert disk.read_open(fd, 100) == b"PK zipapp"
+    disk.close(fd)
+    assert not fs._handles
+
+
+def linked_file(fs):
+    """A link at the tool's name."""
+    fs.plant("/usr/other", b"PK zipapp", mode=0o755)
+    fs.fs_unlink(ZIPAPP)
+    fs.plant_link(ZIPAPP, "/usr/other")
+
+
+def shared_directory(fs):
+    """A directory others may write, on the way to the tool."""
+    fs.plant_dir("/usr/local").mode = 0o775
+
+
+@pytest.mark.parametrize(
+    ("change", "component", "why"),
+    [
+        (linked_file, ZIPAPP, "is a link, which is never followed"),
+        (lambda fs: fs.fs_unlink(ZIPAPP), ZIPAPP, "does not exist"),
+        (
+            lambda fs: fs.fs_link(ZIPAPP, PurePosixPath("/usr/x")),
+            ZIPAPP,
+            "has another name too",
+        ),
+        (
+            shared_directory,
+            PurePosixPath("/usr/local"),
+            "is writable by others than root (mode 0775)",
+        ),
+    ],
+    ids=["link", "missing", "second-name", "directory"],
+)
+def test_a_file_others_could_change_is_refused(change, component, why):
+    fs, disk = sbin()
+    change(fs)
+    with pytest.raises(durable.Untrusted) as refused:
+        disk.open_trusted_file(ZIPAPP)
+    assert (refused.value.path, refused.value.component) == (ZIPAPP, component)
+    assert refused.value.why == why
+    assert not fs._handles
+
+
+@pytest.mark.parametrize(
+    ("meta", "why"),
+    [
+        ({"uid": 1000}, "belongs to user 1000, not root"),
+        ({"mode": 0o775}, "is writable by others than root (mode 0775)"),
+        ({"mode": 0o757}, "is writable by others than root (mode 0757)"),
+    ],
+)
+def test_a_file_of_another_owner_or_mode_is_refused(meta, why):
+    fs, disk = sbin(**meta)
+    with pytest.raises(durable.Untrusted, match=re.escape(why)):
+        disk.open_trusted_file(ZIPAPP)
+    assert not fs._handles

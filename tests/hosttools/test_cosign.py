@@ -216,3 +216,70 @@ def test_an_assets_check_refuses_what_its_flow_should_never_give(
 ):
     with pytest.raises(ValueError):
         cosign.verify_blob_call(PINNED, SIGNER, path, bundle, version, fd)
+
+
+# The kept cosign, open, to run each check through (#3526).
+
+
+def test_the_kept_cosign_is_open_through_a_descriptor_the_checks_run_by():
+    host = FakeHost()
+    host.plant(EXAMPLE.cosign, BINARY, mode=0o755)
+    store = host.durable()
+    fd = cosign.kept(PINNED, store, PIN[1])
+    call = cosign.verify_calls(PINNED, SIGNER, IMAGE, WHO, fd)[0]
+    assert host.executed(call) == BINARY
+    store.close(fd)
+    assert not host._handles
+
+
+@pytest.mark.parametrize(
+    ("plant", "why"),
+    [
+        (lambda host: None, "could not be opened"),
+        (lambda host: host.plant_link(EXAMPLE.cosign, "/bin/true"), "regular file"),
+        (lambda host: host.plant(EXAMPLE.cosign, b"other", mode=0o755), "sha256"),
+        (lambda host: host.plant(EXAMPLE.cosign, BINARY, mode=0o775), "others may"),
+        (lambda host: host.plant(EXAMPLE.cosign, BINARY, uid=5, mode=0o755), "root"),
+        (lambda host: host.plant(EXAMPLE.cosign, BINARY, mode=0o644), "executable"),
+    ],
+)
+def test_a_cosign_not_as_kept_is_refused_with_nothing_left_open(plant, why):
+    host = FakeHost()
+    host.plant_dir(EXAMPLE.lib_dir)
+    plant(host)
+    with pytest.raises(cosign.Refused) as refused:
+        cosign.kept(PINNED, host.durable(), PIN[1])
+    assert why in str(refused.value) and str(EXAMPLE.cosign) in str(refused.value)
+    assert "run the updater again" in str(refused.value).lower()
+    assert not host._handles
+
+
+# The installed cosign, whatever its version (#3551): a new updater that
+# moves the pin starts the old one's once (HT-R-049).
+
+
+@pytest.mark.parametrize(
+    ("binary", "is_pin"), [(BINARY, True), (b"\x7fELF another version", False)]
+)
+def test_the_installed_cosign_is_open_and_told_from_its_pin(binary, is_pin):
+    host = FakeHost()
+    host.plant(EXAMPLE.cosign, binary, mode=0o755)
+    store = host.durable()
+    fd, found = cosign.installed(PINNED, store, PIN[1])
+    assert found is is_pin
+    call = cosign.start_call(PINNED, fd)
+    assert call.argv == (str(EXAMPLE.cosign), "version")
+    # Run through the descriptor that was checked, never by its name.
+    assert call.program_fd == fd and host.executed(call) == binary
+    # Nothing of it is kept, and it has no HOME to write to.
+    assert (call.env, call.output, call.locks) == ((), None, ())
+    store.close(fd)
+    assert not host._handles
+
+
+def test_an_installed_cosign_others_may_change_is_never_open():
+    host = FakeHost()
+    host.plant(EXAMPLE.cosign, b"\x7fELF another version", mode=0o775)
+    with pytest.raises(cosign.Refused, match="others may write it"):
+        cosign.installed(PINNED, host.durable(), PIN[1])
+    assert not host._handles

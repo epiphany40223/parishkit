@@ -394,6 +394,7 @@ FAST_TESTS = {
         "tests/test_no_aria_element_reflection.py",
         "tests/test_ui_irreversible_caution.py",
         "tests/test_ui_duid_wording.py",
+        "tests/test_host_cosign_pins.py",
         "-p",
         "no:cacheprovider",
         "--require-no-skips",

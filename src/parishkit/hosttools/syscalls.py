@@ -456,7 +456,8 @@ STANDARD = ((0, "standard input"), (1, "standard output"), (2, "standard error")
 
 # The descriptor a lock holder finds its first lock at (R-LCK-8); a second
 # is at HELD + 1. A holder keeps at most two locks (the deployment lock
-# and a host command's own), so REPORT, just above, is always free.
+# and a host command's own, or an update's server-wide lock), so REPORT,
+# just above, is always free.
 HELD = 3
 
 # The descriptor a lock holder writes its own messages to: the tool's

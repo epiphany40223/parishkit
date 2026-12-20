@@ -3239,6 +3239,15 @@
      "source": "/opt/parishkit/run/startup.lock",
      "target": "/opt/parishkit/run/startup.lock",
      "type": "bind"
+    },
+    {
+     "bind": {
+      "create_host_path": true
+     },
+     "read_only": true,
+     "source": "/var/lib/parishkit-stewardship/status",
+     "target": "/var/lib/parishkit-stewardship/status",
+     "type": "bind"
     }
    ]
   },
@@ -3404,6 +3413,15 @@
      "read_only": true,
      "source": "/opt/parishkit/run/startup.lock",
      "target": "/opt/parishkit/run/startup.lock",
+     "type": "bind"
+    },
+    {
+     "bind": {
+      "create_host_path": true
+     },
+     "read_only": true,
+     "source": "/var/lib/parishkit-stewardship/status",
+     "target": "/var/lib/parishkit-stewardship/status",
      "type": "bind"
     }
    ]

@@ -48,7 +48,7 @@ STRUCTURAL = frozenset(
 # Python files here that are not test modules.
 HELPERS = frozenset(
     words(
-        "__init__.py conftest.py fakeapt.py fakecosign.py fakegetent.py "
+        "__init__.py conftest.py fakeapt.py fakegetent.py "
         "fakepodman.py fakesystemctl.py structure.py synchost.py tiers.py"
     )
 )

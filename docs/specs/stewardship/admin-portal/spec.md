@@ -1665,6 +1665,7 @@ these groups, each listing the entries the viewer's role may open:
 | Reports and queries | Campaign comparison | `/admin/reports/comparison/` | Administrator, Staff | No current campaign |
 | Reports and queries | Financial stewardship | `/admin/reports/financial/` | Administrator, Staff | The campaign has no financial module |
 | Reports and queries | Campaign Family directory | `/admin/reports/families/` | Administrator, Staff | No current campaign, or ParishSoft data has not been downloaded yet |
+| Reports and queries | Memberships to renew | `/admin/reports/memberships-to-renew/` | Administrator, Staff | The campaign has no Ministry module |
 | Parish data | Parish settings | `/admin/parish/settings/` | Administrator | Never |
 | Parish data | Parish logos | `/admin/parish/logos/` | Administrator | Never |
 | Parish data | Ministries | `/admin/parish/ministries/` | Administrator | ParishSoft data has not been downloaded yet |
@@ -2027,6 +2028,32 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
 8. The **Ministry catalog changes** notice, when there is one: detail, so
    it comes after the overview.
+9. *(Proposed, [#3553](https://github.com/epiphany40223/parishkit/issues/3553))*
+   The **updates line**: the installed version, the updater's last check
+   for updates and its last update, one muted row of facts, last because
+   nobody works from it
+   ([HT-R-031](../../host-tooling/spec.md#logging-and-status)). It says
+   instead that automatic updates are not set up (no status file), that the
+   updater is newer than this site, or that its report cannot be used.
+   Nothing in the row asks anybody to act: when something is wrong, Needs
+   attention has one line too, which keeps its own sentences since no page
+   lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
+   The first of these that applies is said: an update that waits for a
+   person (the danger notice, naming no release, since the status file does
+   not say which); then, as warnings, no successful check for more than
+   three days (counted as its
+   [alert](../background-processing/spec.md#the-servers-updates) says),
+   with the time of the last check that worked or, when the file names
+   none, the time since which none has; a
+   server that could not install updates when it last looked, whether it
+   could not look, was refused or undid what it began; and an update that
+   failed, until that release or a newer one runs. A report that cannot be
+   used is a warning as well. Each says what happened, when if that is
+   known, and what to do. It is
+   [alerted](../background-processing/spec.md#the-servers-updates) too, at
+   once or once it lasts, since nobody may open Home for days. All of it is
+   for Administrators alone, as Home is: it reports on the server, which
+   Staff and Ministry leaders can neither see nor act on.
 
 Getting started and Next steps come before Review work, the orientation
 boxes first, as the Administrator decided
@@ -2391,6 +2418,7 @@ which the access gate shows; "setup stepper" pages are the wizard's;
 | `ministry_followup_item` | Follow-up request | Ministry requests | Administrator, Staff, Ministry leader | Ministry follow-up (one request) | `/admin/reports/ministries/follow-up/<request>/` | (same) | Return to the queue keeps its filters and page. Status, notes and outcome only; no Assign to (#552). Shows the Member's contact details (#1157). A resolved join or leave's Entered in ParishSoft tick posts to `follow-up/<request>/roster/` (#528). |
 | `ministry_roster` | (retired) | (retired) | Administrator, Staff | Roster changes to enter (#528, #1660) | `/admin/reports/ministries/follow-up/roster/` | (retired; 404) | Folded into Ministry requests with no redirect (R39 finding 2): its rows are Ministry requests' Stages To enter by hand and Entered by hand ([roster entry](#roster-entry-on-ministry-requests)). |
 | `family_directory` | Campaign Family directory | Menu: Campaign Family directory | Administrator, Staff | (same) | `/admin/reports/families/` | (same) |  |
+| `memberships_to_renew` | Memberships to renew | Menu: Memberships to renew | Administrator, Staff | (new, [#3361](https://github.com/epiphany40223/parishkit/issues/3361)) | `/admin/reports/memberships-to-renew/` | (same) | The Ministry memberships Families kept ([Memberships to renew](../reports/spec.md#memberships-to-renew)); its CSV/XLSX/PDF download (`memberships-to-renew/exports/`) is a non-page action. |
 | `timeline` | Timeline | Campaign Family directory | Administrator, Staff | (new, #477; renamed from Family timeline, #1570) | `/admin/reports/families/<family>/` | (same) | One Family's [Timeline](../reports/spec.md#timeline); opened from every Family name the shared `family_link` helper draws (directory rows, Find a Family, NAV-19, and every other Admin table that names a Family; see the [Timeline](../reports/spec.md#timeline) for the list); `<family>` is the opaque campaign record id. Staff see the full timeline too (#1774) and export it (#1799). It is the Family's [information hub](#family-information-hub): a header strip above tabs (`?tab=`), on this one address. |
 | `emailed_reports` | (retired) | (retired) | Administrator, Staff | Emailed reports | `/admin/reports/emailed/` | (retired; 404) | Was the list of daily and weekly reports (decision 7, ADM-12.17). Retired with no redirect by [Report emails](../report-emails/spec.md#delivery-plan) delivery PR 5 (#1786, #864): Report emails lists every report's past sends. |
 | `weekly_digest_manual` | (retired) | (retired) | Administrator | Send a weekly report now; Request a manual information report; Manual information report | `/admin/reports/emailed/weekly/new/` | (retired; 404) | Retired with no redirect by [Report emails](../report-emails/spec.md#delivery-plan) delivery PR 5 (#1786, #864): its successor is each report's [Send now](../report-emails/spec.md#send-now). |
@@ -12577,10 +12605,10 @@ them; nothing new is audited.
 2026-10-19), shows the answers of the
 [cannot participate](../review-pipeline/spec.md#cannot-participate-stream)
 and [Additional information](../review-pipeline/spec.md#additional-information-stream)
-streams from the Family's effective live response, the response the
+streams, the same ones that the
 [Limitations](../reports/spec.md#limitations) and
 [Additional information](../reports/spec.md#additional-information) pages
-read:
+list for the Family:
 
 - **Cannot attend Mass or prayer services**, the Family's welcome-page
   answer, and, in a campaign with Ministry stewardship, **Cannot participate
@@ -12592,7 +12620,11 @@ read:
   A No stored for somebody whose Ministries the submitted page did not ask about
   (`not_asked` in the response's
   [card answers](../data/spec.md#last-submit-wins)) is nobody's answer and is left
-  out ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)).
+  out ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). An earlier
+  Yes that [still counts](../reports/spec.md#limitations) shows in its place,
+  also for a Member the current response leaves out, with "From an earlier
+  response." after its stage. A Member without a tab has the name that Limitations
+  shows, here and in Review one at a time.
 - In a campaign with Additional information, the Family's current item (its
   newest current, actionable one), with its text as the Family's answer,
   staged by `pipeline.information_placement` from its follow-up needed and
@@ -12610,8 +12642,9 @@ campaign without Additional information never mentions it on this tab. A
 Family with no response yet says so.
 
 **Reads.** Only this tab reads them: one statement for the effective live
-response's answers and the Family's current Additional information item.
-Member names come from the census read the page already makes. The page's
+response's answers, the earlier ones that still count and the Family's current
+Additional information item. Member names come from the census read the page already
+makes, or from the Limitations row whose actions the answer has. The page's
 one audited view covers them; nothing new is audited.
 
 ## System health
@@ -14708,11 +14741,14 @@ running. A core service (web, worker, scheduler or mail dispatch) with no
 row at all "has not reported", which is a problem; the installers are shown
 only when they report.
 
-The record is for display: no sending, refresh or backup decision reads it,
-so a lost write can only make the page out of date. The one action check
-that reads it, "a consumer reports Halted" for **Clear the halt**, is safe
-even when the record is out of date, because a consumer acts only on a
-clear signal that names its current halt.
+The record is for display: no refresh or backup decision reads it, and one
+sending decision does. The
+[server's own notice](../../host-tooling/spec.md#stewardship) of a failed
+update (`notify`, #3590) is not sent while mail dispatch last reported its
+sender halted or paused. Otherwise a lost write can only make the page out of
+date. The one action check that reads it, "a consumer reports Halted" for
+**Clear the halt**, is safe even when the record is out of date, because a
+consumer acts only on a clear signal that names its current halt.
 
 ### Runbook steps the page replaces
 
