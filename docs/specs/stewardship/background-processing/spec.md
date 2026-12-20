@@ -3949,11 +3949,38 @@ goes on.
 
 The words are fixed, as every alert's are, and say what happened, whether the
 site still works and whom to ask. They name no release, step or time from the
-file, and no server: Home shows those that can be checked. The alert the
-updater itself is to send when it leaves a site down (`notify`, in
-[Stewardship's module](../../host-tooling/spec.md#stewardship)) is not built
-yet. When it is, it must be this `update_failed` incident's notice, so that
-one failure sends one alert.
+file, and no server: Home shows those that can be checked.
+
+*(Proposed, [#3590](https://github.com/epiphany40223/parishkit/issues/3590))*
+When an update leaves the site down, the server tells Administrators itself,
+with the one-off command of the updater's
+[`notify` hook](../../host-tooling/spec.md#stewardship), which says how the
+update ended, why, and the versions. One failure still sends one alert.
+`update_failed` looks for the notice of the run that left the trouble, the
+first since that run wrote its failure into the status file:
+
+- **Told:** it counts as this incident's last notice. A failed release is not
+  told again, and a site held for a person is only told again a day later.
+- **Being told:** the incident waits, five minutes at most.
+- **Not told, or perhaps not:** the incident alerts as it does without one.
+
+The notice is not this incident's own, since the command may not open one. So
+when the trouble is over, a RESOLVED message goes only if the portal alerted
+too.
+
+In four rare cases the same failure is told twice, or the portal waits a day.
+Each is accepted:
+
+- A message that had no certain answer may have arrived, and the portal tells
+  it too.
+- The worker still runs after the failure and looks in the few seconds between
+  the status file and the notice's row: the portal and the server both tell.
+- A backup from before the update is restored, which takes the row with it,
+  while the status file still names the failure: the portal tells it again.
+- An update is killed outright (a power cut), so it writes no failure of its
+  own, and the next one, which finds the site held, could not tell. The portal
+  then goes by the last failure in the file. Where the server told that one,
+  the portal stays silent until a day after it.
 
 ### Late work during a bulk Family send
 

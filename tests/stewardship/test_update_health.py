@@ -32,6 +32,8 @@ class Site:
 
     def __init__(self, path):
         self.path, self.now, self.rows, self.notices = path, NIGHT, {}, []
+        # The server's own notices: when each began, its state and since when.
+        self.server = []
 
     def report(self, result="none", **fields):
         """The updater finishes a check now."""
@@ -50,6 +52,11 @@ class Site:
         if kind in self.rows:
             self._keep(kind, resolve_incident(self.rows[kind], self.now))
             del self.rows[kind]
+
+    def first_notice(self, since):
+        """``_first_notice`` over ``server``, which is in order."""
+        rows = [row for row in self.server if since is None or row[0] >= since]
+        return rows[0][1:] if rows else (None, None)
 
     def _keep(self, kind, decision):
         self.rows[kind] = decision.state
@@ -80,6 +87,7 @@ def site(tmp_path, monkeypatch):
         "record_observation": site.observe,
         "record_recovery": site.recover,
         "_open": site.rows.get,
+        "_first_notice": site.first_notice,
     }.items():
         monkeypatch.setattr(update_health, name, double)
     site.report()
@@ -111,6 +119,67 @@ def test_a_failed_update_alerts_at_once(site, fields, again):
     site.report("done")
     assert site.work(DAY) == [(FAILED, "resolved", site.now - DAY)]
     assert not site.rows
+
+
+UPDATE = {"time": MARK["time"], "outcome": "failed"}
+HELD = {"held_for_person": True, "failed": MARK, "last_update": UPDATE}
+
+
+@pytest.mark.parametrize("fields", [{"failed": MARK}, HELD], ids=["failed", "held"])
+def test_a_failure_the_server_told_itself_is_not_told_again(site, fields):
+    """(#3590) The site was down, and comes back an hour later. A day on, only
+    what somebody must act on is repeated."""
+    site.server = [(site.now, "sent", site.now)]
+    site.report("failed", **fields)
+    site.now += timedelta(hours=1)
+    assert site.work(timedelta(hours=23)) == []
+    told = site.work(DAY)
+    assert [notice[:2] for notice in told] == (
+        [(FAILED, "opened")] if fields is HELD else []
+    )
+
+
+@pytest.mark.parametrize("state", ["undelivered", "unknown", "sending"])
+def test_a_failure_the_server_could_not_tell_is_told(site, state):
+    """(#3590) At once, or once a command that still sends, or was killed
+    outright, has had its five minutes."""
+    site.server = [(site.now, state, site.now)]
+    site.report("failed", **HELD)
+    assert len(site.work()) == (state != "sending")
+    assert len(site.work(DAY)) == (state == "sending")
+
+
+def test_a_notice_at_a_time_still_to_come_does_not_hold_the_alert(site):
+    """(#3590) Its command was killed while the clock ran hours ahead, which
+    was then put right: the five minutes are over."""
+    ahead = site.now + timedelta(hours=3)
+    site.server = [(ahead, "sending", ahead)]
+    site.report("failed", **HELD)
+    assert [notice[:2] for notice in site.work()] == [(FAILED, "opened")]
+
+
+def test_only_the_failed_runs_own_notice_counts(site):
+    """(#3590) One of an earlier run says nothing of this failure, and one of a
+    later run nothing of whether this one was told."""
+    earlier, later = site.now - timedelta(hours=1), site.now + timedelta(hours=1)
+    site.server = [(earlier, "sent", earlier)]
+    site.report("failed", **HELD)
+    assert [notice[:2] for notice in site.work()] == [(FAILED, "opened")]
+    site.rows.clear()
+    site.server += [(site.now, "undelivered", site.now), (later, "sent", later)]
+    site.now = later
+    assert [notice[:2] for notice in site.work()] == [(FAILED, "opened")]
+
+
+def test_a_later_failure_is_told_though_the_server_told_one(site):
+    """(#3590) With the site up this time, so that the portal tells it."""
+    site.server = [(site.now, "sent", site.now)]
+    site.report("failed", **HELD)
+    assert site.work(timedelta(hours=3)) == []
+    again = site.now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    later = {"failed": MARK | {"time": again}, "last_update": UPDATE | {"time": again}}
+    site.report("failed", **(HELD | later))
+    assert [notice[:2] for notice in site.work()] == [(FAILED, "opened")]
 
 
 def test_a_refusal_hours_after_a_failure_is_not_told(site):

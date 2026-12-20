@@ -15,6 +15,8 @@ from uuid import UUID
 
 from parishkit.stewardship.campaigns.domain import SystemMode
 
+from .update_facts import OUTCOMES, REFUSED_DOWN, UpdateFacts
+
 
 class IncidentKind(StrEnum):
     """Reviewed conditions; later-phase producers do not activate by naming one."""
@@ -270,6 +272,16 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
 )
 
 
+# What the server's own notice says when an update left the site down (#3590;
+# update_notice). Never sent by the portal, so it has no SQL twin.
+UPDATE_DOWN_TITLE = "Stewardship is not working after an update"
+UPDATE_DOWN_INSTRUCTION = (
+    "The server tried to update Stewardship, could not, and left the site not "
+    "working. Nobody can use it until somebody who can sign in to the server "
+    "has put it right. Call your IT person at once."
+)
+
+
 def parish_clock_valid(timezone, date_format):
     """Whether an alert's zone and date format are the exact catalog values.
 
@@ -321,6 +333,9 @@ class OperationalAlert:
     # times use (#967); stored times stay UTC.
     timezone: str
     date_format: str
+    # What the server's own notice of a failed update adds (#3590); None in
+    # every alert of the portal's.
+    update: UpdateFacts | None = None
 
     def __post_init__(self):
         """Reject untyped/free-text values and impossible counters or UTC times."""
@@ -345,6 +360,12 @@ class OperationalAlert:
             and self.level is not IncidentLevel.CRITICAL
         ):
             raise ValueError("Invalid operational alert state.")
+        if self.update is not None and not (
+            isinstance(self.update, UpdateFacts)
+            and self.kind is IncidentKind.UPDATE_FAILED
+            and self.phase is AlertPhase.OPENED
+        ):
+            raise ValueError("Only an update that failed has update facts.")
 
 
 @dataclass(frozen=True)
@@ -360,7 +381,8 @@ def render_alert(alert):
     """Render one fixed-content alert; mode is visible but never changes routing."""
     if not isinstance(alert, OperationalAlert):
         raise TypeError("Typed operational alert facts are required.")
-    title = TITLES[alert.kind]
+    down = alert.update is not None and alert.update.site_down
+    title = UPDATE_DOWN_TITLE if down else TITLES[alert.kind]
     status = "RESOLVED" if alert.phase is AlertPhase.RESOLVED else alert.level.value
     subject = f"[{alert.mode.value.upper()}] {status}: {title}"
     instruction = (
@@ -376,14 +398,12 @@ def render_alert(alert):
             "Review the operational log for details.",
         )
     )
+    if down:
+        instruction = UPDATE_DOWN_INSTRUCTION
     rows = (
-        ("Status", status),
-        ("Notification", alert.phase.value),
-        ("Deployment mode", alert.mode.value.title()),
-        ("First observed", alert_time(alert, alert.first_seen)),
-        ("Latest observation", alert_time(alert, alert.observed_at)),
-        ("Occurrences", f"{alert.occurrences:,}"),
-        ("Incident reference", str(alert.incident_id)),
+        _update_rows(alert, status)
+        if alert.update is not None
+        else _incident_rows(alert, status)
     )
     text = title + "\n\n" + instruction + "\n\n"
     text += "\n".join(f"{label}: {value}" for label, value in rows)
@@ -392,3 +412,34 @@ def render_alert(alert):
         f"<dt>{escape(label)}</dt><dd>{escape(value)}</dd>" for label, value in rows
     )
     return OperationalContent(subject, html + "</dl>", text)
+
+
+def _incident_rows(alert, status):
+    """The facts of an alert of the portal's, as its SQL twin has them."""
+    return (
+        ("Status", status),
+        ("Notification", alert.phase.value),
+        ("Deployment mode", alert.mode.value.title()),
+        ("First observed", alert_time(alert, alert.first_seen)),
+        ("Latest observation", alert_time(alert, alert.observed_at)),
+        ("Occurrences", f"{alert.occurrences:,}"),
+        ("Incident reference", str(alert.incident_id)),
+    )
+
+
+def _update_rows(alert, status):
+    """The facts of the server's own notice; what is not known is left out."""
+    update = alert.update
+    earlier = update.site_down and update.outcome == "refused"
+    rows = (
+        ("Status", status),
+        ("Deployment mode", alert.mode.value.title()),
+        ("Site", "Not working" if update.site_down else "Working"),
+        ("What happened", REFUSED_DOWN if earlier else OUTCOMES[update.outcome]),
+        ("Cause", update.cause),
+        ("Version before", update.running),
+        ("Version to install", update.target),
+        ("Time", alert_time(alert, alert.observed_at)),
+        ("Update run", update.run),
+    )
+    return tuple(row for row in rows if row[1] is not None)
