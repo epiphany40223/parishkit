@@ -40,6 +40,7 @@ from .fakeproduct import (
     TARGET,
     UPDATER,
     Machine,
+    holds_only,
     installed,
 )
 from .neutral import EXAMPLE
@@ -245,6 +246,84 @@ def test_a_rotation_that_fails_is_logged_and_the_run_goes_on(monkeypatch):
     assert said["message"] == "The update log was not rotated: Input/output error."
     (end,) = [event for event in found if event.get("event") == "end"]
     assert end["outcome"] == "done"
+
+
+def test_a_wanted_target_is_resolved_under_the_locks_after_the_records():
+    # Reviews A5 and B4: the target is resolved inside the run, once it
+    # holds the locks and has identified the running release, which
+    # resolve is given.
+    machine = Machine()
+    _, code = machine.update(target=engine.Wanted())
+    assert code == 0
+    assert machine.releases.seen[:2] == [
+        ("identify", DIGEST),
+        ("resolve", None, RUNNING.tag),
+    ]
+    found = events(machine.host)
+    assert found[0]["message"] == "Update run run-1 begins."
+    assert found[0]["to"] is None
+    (said,) = [event for event in found if event.get("step") == "resolve"]
+    assert said["message"] == f"The target is {TARGET.tag}."
+    assert ended(machine.host)["to"] == TARGET.tag
+    assert state(machine.host)["release"] == TARGET.tag
+
+
+def test_a_run_put_off_at_the_server_lock_resolves_nothing():
+    machine = Machine()
+    seconds = []
+
+    def second(context):
+        other = Machine(machine.host)
+        seconds.append((other, other.update(target=engine.Wanted())[1]))
+
+    machine.product.during["backup"] = second
+    machine.update()
+    ((other, code),) = seconds
+    assert code == 75
+    assert other.releases.seen == []
+
+
+def test_a_held_site_is_refused_before_anything_is_resolved():
+    # "A run", stage 1: a failed changing record ends the run before the
+    # target is resolved.
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("broken")
+    machine.update(without=("rollback",))
+    assert record(machine.host) is not None
+    again = Machine(machine.host)
+    _, code = again.update(target=engine.Wanted())
+    assert code == 1
+    assert not [seen for seen in again.releases.seen if seen[0] == "resolve"]
+    assert status(machine.host)["waiting"]["release"] is None
+
+
+def test_a_target_that_cannot_be_named_refuses_the_run_logged():
+    machine = Machine()
+    _, code = machine.update(target=engine.Wanted("example-v9.9.9"))
+    assert code == 1
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("refused", "resolve")
+    assert end["message"] == "The target cannot be named: no release example-v9.9.9."
+    assert status(machine.host)["waiting"]["release"] == "example-v9.9.9"
+    assert state(machine.host)["release"] == RUNNING.tag
+
+
+def test_a_resolution_past_its_limit_refuses_the_run():
+    machine = Machine()
+    resolve = machine.releases.resolve
+
+    def slow(tag, running):
+        machine.fake.clock += hooks.SHORT + 1
+        return resolve(tag, running)
+
+    machine.releases.resolve = slow
+    _, code = machine.update(target=engine.Wanted())
+    assert code == 1
+    found = events(machine.host)
+    (limit,) = [event for event in found if event["event"] == "limit"]
+    assert (limit["step"], limit["limit"]) == ("resolve", hooks.SHORT)
+    assert ended(machine.host)["step"] == "resolve"
+    assert machine.product.names() == ["running_release"]
 
 
 def test_a_run_refused_at_the_server_lock_never_rotates(monkeypatch):
@@ -542,17 +621,20 @@ def test_a_required_hook_left_out_is_refused_before_any_lock(hook):
     assert machine.host.read(FILES.status) is None
 
 
-def module_with(without=(), extra=None, limits=None, covers=None):
+def module_with(without=(), extra=None, limits=None, covers=None, **held):
     """The fake module with hooks ``without`` left out, ``extra`` hooks
-    added, ``limits`` changed (a value of None removes one) and
-    ``covers``."""
+    added, ``limits`` changed (a value of None removes one), ``covers``
+    and ``held``, its held calls' ``programs`` and ``holds``."""
     module = Machine().product.module(without=without)
     given = {**module.hooks, **(extra or {})}
     changed = {**LIMITS, **(limits or {})}
     changed = {name: limit for name, limit in changed.items() if limit is not None}
     return hooks.Module(
-        "example", EXAMPLE, FILES, given, "example_image", changed, covers or {}
+        "example", EXAMPLE, FILES, given, "example_image", changed, covers or {}, **held
     )
+
+
+TOGETHER = "its held calls' programs and check are not given together"
 
 
 @pytest.mark.parametrize(
@@ -607,6 +689,18 @@ def module_with(without=(), extra=None, limits=None, covers=None):
         (
             module_with(covers={"change": ["nothing"]}),
             ["nothing is covered but is no hook"],
+        ),
+        # What the hooks run held is one declaration with what the holder
+        # accepts (review B5): programs and their check come together.
+        (module_with(programs=("/usr/bin/true",)), [TOGETHER]),
+        (module_with(holds=holds_only(("/usr/bin/true",))), [TOGETHER]),
+        (
+            module_with(programs=("/usr/bin/true",), holds="x"),
+            ["its check of held calls is not a function"],
+        ),
+        (
+            module_with(programs=("true",), holds=holds_only(("true",))),
+            ["its held program true is not an absolute path"],
         ),
     ],
 )
@@ -871,6 +965,31 @@ def test_a_hooks_holder_keeps_the_deployment_and_server_wide_locks(monkeypatch):
     monkeypatch.setattr(engine.Update, "held_run", held_run)
     machine.update()
     assert kept == [[EXAMPLE.locks.deployment, SERVER_LOCK]]
+
+
+@pytest.mark.parametrize(
+    "argv", [("/usr/bin/false",), ("/usr/bin/true", "--more"), ("true",)]
+)
+def test_a_hooks_held_call_its_holder_would_refuse_fails_before_it_runs(
+    monkeypatch, argv
+):
+    # Review B5: the engine asks the module's own check of its held calls
+    # (hooks.accepts, what the update tool's holder mode accepts) before
+    # each call, so a hook whose call the holder would refuse fails here,
+    # in tier L, with nothing started.
+    machine = Machine()
+    held = []
+    machine.product.during["backup"] = lambda context: context.run(
+        Call("a step", argv, limit=60, grace=5)
+    )
+    monkeypatch.setattr(engine.Update, "held_run", lambda run, call: held.append(call))
+    _, code = machine.update()
+    assert held == []
+    assert code == 1
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("abandoned", "backup")
+    said = f"a step runs {argv[0]} as no call example's holder accepts"
+    assert said in end["message"]
 
 
 # Where a kill at each hook leaves the record: None before the barrier,

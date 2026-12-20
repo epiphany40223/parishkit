@@ -1,0 +1,210 @@
+"""The shared updater's entry point: what a product's update tool runs.
+
+A product's update tool (its zipapp comes with slice 11) calls ``main``
+with its parts (``Parts``): its module (``hooks.Module``, which names
+what its hooks run held), its ``releases`` (as ``engine.Update`` takes
+them), this updater's identity (its release and sha256), its check of
+every call, and its own modes (``Mode``). ``main`` owns the tool's one
+argument grammar, so every product's update tool reads its arguments,
+says its help and refuses a mistake alike:
+
+- ``hold ...`` (``locks.HOLD``): a lock holder for one held call of an
+  update run. Before it starts anything it proves that it inherited
+  the deployment lock at ``syscalls.HELD`` and the server-wide lock just
+  above, both exclusive, as the engine's holder keeps them
+  (``engine.Update.holder_keeps``), that its program is one of the
+  module's and that the call is one the module holds (``flow.held_call``);
+  anything else is refused on standard error with nothing run.
+- ``-h`` or ``--help`` alone: the usage on standard output, status 0.
+- A product's mode alone (``Parts.modes``, such as Stewardship's
+  ``--check``): that mode, run over the real machine.
+- Nothing, or ``[--now] [--to TAG]``: an update run (``engine.Update``)
+  under a fresh run ID, to the release ``releases.resolve`` names for
+  ``TAG`` (the eligible one when no tag is given), resolved inside the
+  run once it holds the locks. With no option it is a timer run, which
+  defers at once if another product's install or update holds the
+  server-wide lock; ``--now`` is a hand-run, which waits briefly for it
+  and then refuses.
+
+Any other arguments are a usage mistake: said on standard error with the
+usage, nothing touched, and status ``USAGE_STATUS`` (64, ``EX_USAGE``),
+which no outcome of a run gives (``engine.STATUS``). The hand-off's
+``handoff`` form, ``--record-running`` and ``--resume`` come with their
+slices, into this grammar. Tier P runs this with a fake product, two engines
+against real locks and an engine killed at each stage.
+"""
+
+import dataclasses
+
+from . import engine, entry, flow, locks
+from .layout import SERVER_LOCK
+from .output import Output, shown
+
+# A usage mistake's status, and a holder mode's refusal's (Proposed, "A
+# run"): EX_USAGE, so that no caller mistakes one for a run's outcome
+# (2 is a failed run's, which may have left the site down).
+USAGE_STATUS = 64
+HELP = ("-h", "--help")
+# The update run's own options, which no product's mode may take.
+OPTIONS = ("--now", "--to", locks.HOLD, *HELP)
+
+
+@dataclasses.dataclass(frozen=True)
+class Mode:
+    """A product's own mode of its update tool, given alone (``--check``):
+    ``run(host, supervisor)``, given the real machine (``entry.machine``,
+    the supervisor not yet prepared), returns the exit status; ``help``
+    is its line in the usage."""
+
+    run: object
+    help: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Parts:
+    """A product's update tool's parts: its ``module`` (with the programs
+    and calls its hooks run held, ``hooks.Module.programs`` and
+    ``holds``); its ``releases``, which also name the target
+    (``resolve(tag, running)``, the eligible release for a tag of None);
+    this updater's identity, ``updater``; its ``check`` of every call
+    (``host.Host``'s); and its own ``modes``, by option (``Mode``), each
+    starting ``--`` and none the update run's own."""
+
+    module: object
+    releases: object
+    updater: dict
+    check: object
+    modes: dict = dataclasses.field(default_factory=dict)
+
+    def __post_init__(self):
+        for option in self.modes:
+            if not option.startswith("--") or option in OPTIONS:
+                raise ValueError(f"{option} cannot be a mode of the update tool")
+
+
+def tool(parts):
+    """The update tool's name: ``parishkit-PRODUCT-update``."""
+    return f"parishkit-{parts.module.name}-update"
+
+
+def usage(parts):
+    """The update tool's usage: its forms, the update run's options, the
+    product's modes and the release this updater is."""
+    name = tool(parts)
+    lines = [f"usage: {name} [--now] [--to TAG]"]
+    lines += [f"       {name} {option}" for option in parts.modes]
+    lines += [
+        f"       {name} -h | --help",
+        "With no option, a timer run: an update to the eligible release, put "
+        "off at once if another install or update is changing this server.",
+        "  --now       a run by hand: wait briefly for another install or "
+        "update, then refuse",
+        "  --to TAG    update to the release TAG, not the eligible one",
+    ]
+    lines += [f"  {option:<10}  {mode.help}" for option, mode in parts.modes.items()]
+    lines += [
+        "  -h, --help  show this help",
+        f"({name} {parts.updater.get('release')})",
+    ]
+    return "\n".join(lines)
+
+
+def main(parts, arguments, launcher):
+    """Run the update tool with ``arguments`` (its own, after its name);
+    return the exit status. ``launcher`` is the argument list that starts
+    the tool again, as its lock holder (``locks.Locks.held``)."""
+    entry.start()
+    if arguments[:1] == [locks.HOLD]:
+        return entry.holder(arguments, holder_mode(parts), parts.check)
+    out = Output(None)
+    if len(arguments) == 1 and arguments[0] in HELP:
+        out.say(usage(parts))
+        return 0
+    try:
+        mode, now, tag = options(arguments, parts.modes)
+    except ValueError as error:
+        out.error(f"{tool(parts)}: {error}.\n{usage(parts)}")
+        return USAGE_STATUS
+    host, supervisor = entry.machine(parts.check, parts.module.layout.held_programs)
+    if mode is not None:
+        return parts.modes[mode].run(host, supervisor)
+    run = engine.Update(
+        parts.module,
+        host,
+        supervisor,
+        launcher,
+        parts.releases,
+        host.token(),
+        parts.updater,
+        now=now,
+    )
+    return run.perform(engine.Wanted(tag), None)
+
+
+def options(arguments, modes=()):
+    """Read the update tool's arguments (``-h`` and ``hold`` aside):
+    return ``(mode, now, tag)``, a product's mode given alone (one of
+    ``modes``), or None and an update run's ``--now`` and ``--to TAG``
+    (None for the eligible release). Anything else, either option given
+    twice, a mode with anything else, or a missing tag (``--to`` with
+    nothing, or with an option, after it) is a ``ValueError`` saying
+    which."""
+    if len(arguments) == 1 and arguments[0] in modes:
+        return arguments[0], False, None
+    now, tag, rest = False, None, list(arguments)
+    while rest:
+        argument = rest.pop(0)
+        if argument in modes:
+            raise ValueError(f"{shown(argument)} takes no other argument")
+        if argument == "--now" and not now:
+            now = True
+        elif argument == "--to" and tag is None:
+            if not rest or not rest[0] or rest[0].startswith("-"):
+                raise ValueError("--to needs a release's tag after it")
+            tag = rest.pop(0)
+        else:
+            raise ValueError(f"{shown(argument)} is not an argument it takes here")
+    return None, now, tag
+
+
+def holder_mode(parts):
+    """The update tool's ``flow.hold``, over its holder mode's checks: the
+    deployment and server-wide locks inherited, exclusive, at the
+    holder's first two descriptors, then the module's programs and
+    calls (``flow.held_call``, over ``hooks.Module.programs`` and
+    ``holds``: what the engine checks each held call against before it
+    runs one, ``hooks.accepts``)."""
+    module = parts.module
+    inherited = (
+        (entry.FIRST_LOCK, module.layout.locks.deployment, True),
+        (entry.FIRST_LOCK + 1, SERVER_LOCK, True),
+    )
+
+    def holds(argv, store):
+        """Whether ``argv`` is a call the module's hooks hold."""
+        return module.holds is not None and module.holds(argv, store)
+
+    def held_call(arguments, syscalls, store):
+        """The call a holder's ``arguments`` name, once proved one an
+        update run holds."""
+        return flow.held_call(
+            arguments, syscalls, store, inherited, holds, module.programs
+        )
+
+    def hold(arguments, syscalls, store, environment, stream, errors=None):
+        """Run the holder once its checks pass (``flow.hold``); a refusal
+        is a usage mistake (``USAGE_STATUS``)."""
+        whose = f"{tool(parts)} {locks.HOLD} is for its own use"
+        return flow.hold(
+            whose,
+            held_call,
+            arguments,
+            syscalls,
+            store,
+            environment,
+            stream,
+            errors,
+            refused=USAGE_STATUS,
+        )
+
+    return hold

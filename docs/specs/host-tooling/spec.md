@@ -727,7 +727,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   product's run starts while a held call may still act: the deployment
   lock at the holder's first descriptor and the server-wide lock at the
   next, where a host command's holder has its own lock, and never the
-  intent lock.
+  intent lock. The updater's holder mode, as Sync's, proves it holds
+  both, exclusively, before it starts anything.
 - **HT-R-019 One protocol.** The installer and the updater change a
   host under one protocol, the one Sync's
   [Updater](../sync/deployment/spec.md#updater) gives as "the
@@ -1080,6 +1081,12 @@ steps:
    ([Resolution](#resolution)), verifying each `release.json`
    ([Verification](#verification) step 3) before any of its fields is
    used; later stages and `--check-schema` use only that verified copy.
+   *(Proposed)* An update run resolves once it holds the locks and has
+   read the records and the running release (stage 3's first reads,
+   made first), within the short limit of a step that changes nothing,
+   so a run put off at the server-wide lock, or refused for an
+   unfinished change, has fetched nothing; a target that cannot be
+   named refuses the run, logged.
 2. **Decide:** nothing to do, refused (a manual prerequisite not yet
    supplied, P-16, or `preflight`), deferred (outside the window,
    held, or a first, cheap `busy` that spares a busy site stage 3's
@@ -1132,9 +1139,22 @@ steps:
 (`EX_TEMPFAIL`) for deferred, which the timer's unit counts as success
 (`SuccessExitStatus=75`), so a deferral never marks it failed while a
 caller of `--now` sees it; 1 for refused or abandoned; 2 for failed (the
-site may be held or down). A usage mistake gives 2 as well today (the
-tools' shared usage status); the update log's end event tells them
-apart.
+site may be held or down). A usage mistake gives 64 (`EX_USAGE`), which
+no outcome gives, so no caller takes a misspelt option for a failed
+run: it is said on standard error with the usage, and nothing is
+written to the update log or the status file. A lock holder (`hold`,
+for the tool's own use) that refuses gives 64 too.
+
+*(Proposed)* **Arguments.** Every product's update tool reads its
+arguments through one shared grammar: with no option, a timer run (put
+off at once if another install or update holds the server); `--now`, a
+hand-run; `--to TAG`, a run to that release (a tag is never an option,
+so `--to --now` is a usage mistake); each of the product's own modes
+(`--check`, and later `--check-host` and `--check-schema`), given
+alone; and `-h` or `--help` alone, the usage on standard output, exit
+0. Anything else is a usage mistake. The options of later slices
+(`--resume`, `--record-running`, the hand-off's own form) join the same
+grammar.
 
 *Decided (2026-12-14):* the fail-forward policy, the pre-upgrade backup
 and the busy check apply to every release, a major one included.

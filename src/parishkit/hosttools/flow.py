@@ -44,7 +44,8 @@ from .durable import NotReopened
 from .layout import ROOT, Layout
 from .supervise import Interrupted, NoTerminal, Unfinished, Unwatched
 
-# A holder mode's refusal, and a usage mistake's, status.
+# A holder mode's refusal, and a usage mistake's, status: Sync's tools'
+# (the updater's is EX_USAGE, ``updater.USAGE_STATUS``).
 USAGE_STATUS = 2
 # The update log's rotation (Proposed, HT-R-030; ``Run.rotate``): at the
 # start of a run that holds its product's locks, a log of this many bytes
@@ -306,13 +307,24 @@ class Run:
         self.held = ()
 
 
-def hold(whose, check, arguments, syscalls, store, environment, stream, errors=None):
+def hold(
+    whose,
+    check,
+    arguments,
+    syscalls,
+    store,
+    environment,
+    stream,
+    errors=None,
+    refused=USAGE_STATUS,
+):
     """Run a lock holder for the call ``arguments`` name, once ``check``
     (the tool's ``held_call``) passes; return its exit status.
 
     A refusal is said on standard error (``errors`` in a test), starting
     with ``whose`` (whose use holder mode is for), starting nothing, and
-    the status is ``USAGE_STATUS``:
+    the status is ``refused``, the tool's usage mistake's (Sync's tools'
+    ``USAGE_STATUS``; the updater's is its own, ``updater.USAGE_STATUS``):
     ``hold`` is no command for an administrator. Otherwise the holder's
     messages go to the stream ``stream()`` opens (the tool's standard
     error, at ``syscalls.REPORT``), never to its own standard output or
@@ -325,7 +337,7 @@ def hold(whose, check, arguments, syscalls, store, environment, stream, errors=N
         output.Output(None, errors=errors).error(
             f"{whose}, and refuses: {refusal}. Nothing was run."
         )
-        return USAGE_STATUS
+        return refused
     report = output.Output(None, terminal=stream()).say
     return locks.Holder(syscalls, report, environment).run(call)
 
@@ -350,6 +362,7 @@ def held_call(arguments, syscalls, store, inherited, holds, programs):
     call = locks.holder_call(arguments)
     if call.argv[0] not in [str(program) for program in programs]:
         named = " or ".join(str(program) for program in programs)
+        named = named or "a program it holds"  # none: a module with no hooks
         raise ValueError(f"{output.shown(call.argv[0])} is not {named}")
     if not holds(call.argv, store):
         # The program by its name alone: its path was just proved.

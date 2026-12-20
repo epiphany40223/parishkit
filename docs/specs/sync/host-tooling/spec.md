@@ -221,6 +221,8 @@ structural tests enforce.
 | `hooks` | the shared updater's hook contract: the hooks' table, a product's module and the check that refuses a defective one |
 | `handoff` | a hand-off's receiving side: the locks it passed on, checked, and its record compared with the run |
 | `engine` | the shared updater's run of the stages and its product's hooks (the [host-tooling spec](../../host-tooling/spec.md)'s "A run") |
+| `entry` | what every tool's entry point shares: its first act, the real machine it builds and its holder mode's start |
+| `updater` | the shared updater's entry point: the update tool's one argument grammar (an update run's options, a product's own modes, its help), and its holder mode's check of the deployment and server-wide locks |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
@@ -239,8 +241,9 @@ structural tests enforce.
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
 `durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
-`handoff`, `engine`, `download`, `cosign`, `jsondata`, `releases`,
-`resolve` and `workdir` are the modules every product's host tools will share
+`handoff`, `engine`, `entry`, `updater`, `download`, `cosign`,
+`jsondata`, `releases`, `resolve` and `workdir` are the modules every
+product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

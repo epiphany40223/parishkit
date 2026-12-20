@@ -5,8 +5,9 @@ check that a module is complete.
 A product module (``Module``) is its layout, its state files, its hooks
 by name, the declared limit of each hook that changes the host, any
 coarse hook with the stages it covers, and some static data: its
-machine name, the ``state.json`` field naming its own image, and the
-group that may read its status file. ``HOOKS`` is the spec's hooks table
+machine name, the ``state.json`` field naming its own image, the
+group that may read its status file, and the programs and calls its
+hooks run held (``accepts``). ``HOOKS`` is the spec's hooks table
 (its update rows, and ``validate_prerequisite``; the install rows come
 with the installer), and ``defects`` the one contract check the engine
 makes at its start and each product's CI makes over its registered
@@ -37,6 +38,8 @@ return may say ``outcome=ABANDONED`` (HT-R-047's ``outcome=abandoned``).
 
 import dataclasses
 import math
+
+from .layout import ROOT
 
 REFUSED, DEFERRED, ABANDONED = "refused", "deferred", "abandoned"
 FAILED, DONE, NOTHING = "failed", "done", "none"
@@ -118,8 +121,15 @@ class Module:
     with a ``Context``; ``image_field``, the ``state.json`` field naming
     its own image (Sync's ``sync_image``, HT-R-019); the limit in seconds
     of each hook that changes the host; its coarse hooks, each naming the
-    stages it covers; and ``status_gid``, the group of the product's
-    account that may read the status file, or None."""
+    stages it covers; ``status_gid``, the group of the product's
+    account that may read the status file, or None; and what its hooks
+    run held (``Context.run``): ``programs``, their absolute paths, and
+    ``holds(argv, store)``, whether a program's arguments are exactly a
+    call its hooks hold. The update tool's holder mode accepts only
+    those (``updater.holder_mode``), and the engine refuses any other
+    before it is run (``accepts``), so what the hooks call and what the
+    holder accepts are one declaration. A module whose hooks hold no
+    call gives neither."""
 
     name: str
     layout: object
@@ -129,6 +139,8 @@ class Module:
     limits: dict = dataclasses.field(default_factory=dict)
     covers: dict = dataclasses.field(default_factory=dict)
     status_gid: object = None
+    programs: tuple = ()
+    holds: object = None
 
     def covered(self):
         """The stages a coarse hook covers, each once if declared right."""
@@ -175,14 +187,41 @@ def _coverage_problems(module):
     return found
 
 
+def _held_problems(module):
+    """What is wrong with what a module's hooks run held: a check of the
+    calls without programs, or programs without a check, a check that is
+    not a function, or a program that is not an absolute path."""
+    found = []
+    if bool(module.programs) != (module.holds is not None):
+        found.append("its held calls' programs and check are not given together")
+    if module.holds is not None and not callable(module.holds):
+        found.append("its check of held calls is not a function")
+    for program in module.programs:
+        if not str(program).startswith(str(ROOT)):
+            found.append(f"its held program {program} is not an absolute path")
+    return found
+
+
+def accepts(module, argv, store):
+    """Whether the module's holder accepts the call ``argv``: its program
+    one of ``module.programs`` and the call one ``module.holds`` holds,
+    as the update tool's holder mode checks it (``flow.held_call``). The
+    engine asks before each held call, so a hook whose call its holder
+    would refuse fails in every tier, not only on a real host."""
+    if module.holds is None or not argv:
+        return False
+    programs = [str(program) for program in module.programs]
+    return str(argv[0]) in programs and bool(module.holds(tuple(argv), store))
+
+
 def defects(module):
     """What is wrong with a module's hooks (HT-R-039), sorted: a hook or
     limit of a name that is no hook (a misspelt optional hook would pass
     as left out), a required hook missing and not covered, a host-changing
-    hook without its limit or a limit on one that changes nothing, and
-    any wrong coverage. The shared contract test and the engine's start
-    both use it."""
-    found = _coverage_problems(module)
+    hook without its limit or a limit on one that changes nothing, any
+    wrong coverage, and held calls declared wrong (``_held_problems``).
+    The shared contract test and the engine's start both use it."""
+    found = _coverage_problems(module) + _held_problems(module)
     for name, function in module.hooks.items():
         if name not in HOOKS:
             found.append(f"{name} is no hook")

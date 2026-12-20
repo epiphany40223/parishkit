@@ -189,6 +189,17 @@ SHARED_TABLE = {
     # The shared updater's engine: its hooks, locks and records, through
     # flow, locks and statefiles.
     "engine": set(),
+    # What every tool's entry point shares (#3528): it builds the real
+    # machine, and reads the environment for holder mode only.
+    "entry": set(
+        words(
+            "import:os import:parishkit.hosttools.host "
+            "import:parishkit.hosttools.syscalls os.environ"
+        )
+    ),
+    # The shared updater's entry point: its arguments, and the run built
+    # over entry's machine.
+    "updater": set(),
     # A tool's working directory (#3526): pure logic over the durable
     # store it is given; it reads a stat result's type and mode.
     "workdir": set(words("import:stat stat.S_ISDIR stat.S_IMODE")),
@@ -447,7 +458,7 @@ RULES = (
     ),
     # And each entry point, which reads it for its holder mode only, as
     # the program's environment (R-PROC-21).
-    ("reading the environment", ENVIRONMENT, shared("host", "build")),
+    ("reading the environment", ENVIRONMENT, shared("host", "build", "entry")),
     ("taking locks", ("import:fcntl", "fcntl*"), shared("host")),
     # The tool signals nothing but a child's group: only the lock holder
     # starts a member of its own group, signals one child, looks at its own
@@ -461,9 +472,9 @@ RULES = (
     # syscalls reads a group's members, for supervise.
     ("reading /proc", ("path:/proc",), shared("host", "runtime", "syscalls")),
     # The real machine is built only by each tool's entry point, a
-    # product's; every other module works over what it is given
-    # (supervise over a Syscalls).
-    ("building the real machine", REAL_MACHINE_IMPORTS, frozenset()),
+    # product's or the shared entry; every other module works over what
+    # it is given (supervise over a Syscalls).
+    ("building the real machine", REAL_MACHINE_IMPORTS, shared("entry")),
     ("importing by name", ("importlib.import_module",), shared("runtime")),
     ("reaching the network", NETWORK, frozenset()),
     ("reaching names indirectly", INDIRECT, frozenset()),
