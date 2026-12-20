@@ -155,6 +155,15 @@ PINNED = {
             "FROM public.stewardship_backup_destination_v1()",
         ),
     ),
+    "uploader": (
+        {},
+        (
+            *("/usr/bin/bash", "-c"),
+            'eval "$(sed -n "\\%^# BEGIN host crontab collection%,'
+            '\\%^# END host crontab collection%p" "$1")" && uploader_cron_lines',
+            *("bash", f"{WORK}/running-stewardship-upgrade-host.sh"),
+        ),
+    ),
     "prune": (
         {"image": OWN, "other": NEXT},
         (

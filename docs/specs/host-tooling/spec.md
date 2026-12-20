@@ -2565,12 +2565,6 @@ from the timer or by hand with `update --now`
       container again and checks only its health, not its image, debug
       setting and database sources (#3577). It is the container that ran
       before, unchanged.
-    - *The uploader's cron line.* The core does not look for it
-      ([#3574](https://github.com/epiphany40223/parishkit/issues/3574),
-      whose timer runs nobody watches). The host half's first phase does,
-      in root's crontab and the system's, since the updater gives it no
-      `SUDO_USER`. A line only in another user's crontab abandons the
-      run, with the scheduler started again.
 - **Before the site goes down** *(Proposed, #3549)*.
   `stewardship/host/before.py` has `running_release`, `preflight`,
   `prune`, `disk_needs`, `images`, `busy`, `barrier_on` and
@@ -2595,9 +2589,16 @@ from the timer or by hand with `update --now`
 - **`preflight`:** on Production, P-8's off-site precondition. *Proposed
   (#3549):* it asks the database whether off-site copies are set up (a
   folder and a sender), with the function the uploader itself reads them
-  by; the uploader's cron line is left to the host half, whose first
-  phase checks it with nothing stopped but the scheduler (not yet as
-  HT-R-047 decides; see above). *Proposed
+  by. *Proposed (#3574):* then the uploader's cron line, as HT-R-047
+  decides: the running release's host half's own crontab block (the one
+  the scripts keep identical, taken out of its copy by its first and last
+  lines) is run alone with no `SUDO_USER`, so it reads root's crontab and
+  the system's, as the host half run by the updater does. No line refuses,
+  saying where to put it; the lines found are counted in the log, never
+  copied, since a crontab is not the updater's to log. The host half
+  still checks it too, once the scheduler is stopped; without this check
+  each firing of the timer would stop the scheduler to learn it again.
+  *Proposed
   (#3549):* also the running release's own upgrade check, which must find
   the database as that release expects. The target's image is not on the
   host yet, so the target's check stays in its host half. Two things it

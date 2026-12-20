@@ -126,6 +126,17 @@ OFFSITE = (
 # Production, as the rendered Compose file gives it.
 DEBUG = "PARISHKIT_DEBUG_LOGGING"
 _HOST_HALF_COPY = str(_WORK / f"{TARGET}-{HOST_HALF}")
+# The cron lines that run the off-site uploader (HT-R-047, #3574), found
+# as the host half finds them: its own block of the crontab collection
+# (``# BEGIN host crontab collection``, kept identical in the scripts),
+# taken out of the running release's copy and run alone. Like the host
+# half under the updater it runs with no ``SUDO_USER`` (the base
+# environment), so it reads root's crontab and the system's alone. sed's
+# addresses are between ``%``s, as a slash would start a path here.
+UPLOADER = (
+    'eval "$(sed -n "\\%^# BEGIN host crontab collection%,'
+    '\\%^# END host crontab collection%p" "$1")" && uploader_cron_lines'
+)
 CALLS = {
     # The running containers of one service, never a one-off, and all it
     # has.
@@ -196,6 +207,10 @@ CALLS = {
     "offsite": (
         *(_DOCKER, "exec", "--env", READ_ONLY, "<container>"),
         *(*_PSQL, "-v", "ON_ERROR_STOP=1", "-c", OFFSITE),
+    ),
+    "uploader": (
+        *(str(paths.BASH), "-c", UPLOADER, "bash"),
+        str(_WORK / f"{RUNNING}-{HOST_HALF}"),
     ),
     # Two others stay: the release the running one replaced, and one more
     # (P-15), since nothing here knows the replaced one's name and an image

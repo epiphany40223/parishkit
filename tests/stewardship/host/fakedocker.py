@@ -97,6 +97,8 @@ class FakeDocker:
         self.blocking = "now|then\npredeploy: blocking=0\n"
         self.checked = "t\n"
         self.offsite = "t\n"
+        # What the crontab block prints: the uploader's lines.
+        self.uploader = f"5 * * * * docker compose -p {PROJECT} run backup-uploader\n"
         self.reports, self.given, self.half = GOOD, None, None
 
     def act(self, kind, said, call):
@@ -129,6 +131,11 @@ class FakeDocker:
             return self.act("prune", lambda: self.prune(argv[2:]), call)
         script, name, path = argv[2:5]
         assert name == "bash"
+        if script.endswith(" && uploader_cron_lines"):
+            # The running release's own copy, with its crontab block.
+            assert path == str(paths.WORK_DIR / f"running-{docker.HOST_HALF}")
+            assert self.host.read(path) == SCRIPTS[docker.HOST_HALF]
+            return self.act("uploader", lambda: self.uploader, call)
         if script == 'exec "${@:2}" <"$1"':
             return self.query(argv[5:], self.host.read(path), call)
         assert script == 'exec "${@:2}" >"$1"'

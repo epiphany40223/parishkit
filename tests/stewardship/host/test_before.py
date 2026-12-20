@@ -10,8 +10,10 @@ before the change has the scheduler running again. ``test_change`` has
 the change itself and whole runs.
 """
 
+import dataclasses
 import io
 import json
+from pathlib import Path
 
 import pytest
 from hosttools.fakeprogram import Outcome
@@ -47,6 +49,9 @@ STATE = {
     "yaml": "/srv/app/config/deployment.yaml",
     "install_id": "0f5e3c1a-1111-4222-8333-123456789abc",
 }
+# The first and last lines of the scripts' shared crontab block (#235).
+BLOCK_BEGIN = "# BEGIN host crontab collection"
+BLOCK_END = "# END host crontab collection"
 INPUTS = {
     "preflight": (TARGET,),
     "prune": (RUNNING, TARGET),
@@ -92,7 +97,9 @@ def context(host, **state):
         return host.run(call)
 
     state = {k: v for k, v in (STATE | state).items() if v is not None}
-    return hooks.Context("run-1", RUNNING, TARGET, state, None, run, None)
+    return hooks.Context(
+        "run-1", RUNNING, TARGET, state, None, run, None, lambda text: None
+    )
 
 
 def call(host, name, hooked=None, **state):
@@ -152,6 +159,46 @@ def test_a_site_without_off_site_copies_is_refused_with_nothing_stopped(host, sa
     assert (end["outcome"], end["step"]) == ("refused", "preflight")
     assert "off-site backup copies are not set up" in end["message"]
     assert "compose stop" not in host.docker.done
+
+
+def test_a_cron_with_no_uploader_where_an_update_reads_is_refused_up_front(host):
+    # HT-R-047, #3574: the host half would refuse it too, but only once the
+    # scheduler was stopped, and the timer would stop it again each firing.
+    host.docker.uploader = ""
+    end = updated(host)
+    assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    assert before.NO_UPLOADER in end["message"]
+    assert "compose stop" not in host.docker.done and "render" not in host.docker.done
+
+
+def test_the_uploaders_lines_are_counted_never_logged(host):
+    host.docker.uploader += "0 * * * * root docker compose run backup-uploader\n"
+    noted = []
+    hooked = before.Before().hooks()["preflight"]
+    found = dataclasses.replace(context(host), note=noted.append)
+    assert hooked(found, TARGET) == []
+    assert noted == [
+        "This server's cron runs the off-site uploader (2 line(s) in root's "
+        "crontab or the system's)."
+    ]
+    # Asked of the running release's own copy, after it was taken.
+    done = host.docker.done
+    assert done.index("cp") < done.index("uploader") < done.index("render")
+
+
+def test_the_uploader_call_runs_the_host_halfs_own_crontab_block():
+    # The block the call takes out of the script, by its first and last
+    # lines, defines the function it then runs; that the real crontabs are
+    # read as cron reads them is test_database_layout's to show.
+    text = (Path(__file__).parents[3] / "tools" / docker.HOST_HALF).read_text()
+    lines = text.splitlines()
+    begins = [n for n, line in enumerate(lines) if line.startswith(BLOCK_BEGIN)]
+    ends = [n for n, line in enumerate(lines) if line.startswith(BLOCK_END)]
+    assert len(begins) == len(ends) == 1 and begins[0] < ends[0]
+    assert "uploader_cron_lines() {" in lines[begins[0] : ends[0]]
+    assert f"\\%^{BLOCK_BEGIN}%," in docker.UPLOADER
+    assert f"\\%^{BLOCK_END}%p" in docker.UPLOADER
+    assert docker.UPLOADER.endswith(' "$1")" && uploader_cron_lines')
 
 
 @pytest.mark.parametrize("service", ["mail-dispatch", "worker", "scheduler"])
@@ -266,6 +313,7 @@ def test_a_scheduler_that_did_not_run_is_not_started_by_a_run_put_off(host):
 CALL_LIMITS = {
     **dict.fromkeys(("ps", "inspect", "env", "jq", "info", "size", "find"), 60.0),
     **dict.fromkeys(("compose ls", "compose config", "digests", "offsite"), 60.0),
+    "uploader": 60.0,
     **dict.fromkeys(("rm", "create", "cp"), 60.0),
     **dict.fromkeys(("render", "check", "busy"), 120.0),
     "compose stop": 2100.0,
@@ -296,7 +344,7 @@ RESTS_ON = {
     "running_release": ("ps", "inspect"),
     "preflight": (
         *("compose ls", "compose config", "ps", "env", "offsite"),
-        *("create", "cp", "render", "jq", "check"),
+        *("create", "cp", "uploader", "render", "jq", "check"),
     ),
     "prune": ("create", "cp", "prune"),
     "disk_needs": ("info", "size", "jq", "find"),

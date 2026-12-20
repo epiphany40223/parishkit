@@ -56,6 +56,13 @@ BACKUP_SET = re.compile("[0-9]{8}T[0-9]{6}Z")
 MANIFEST = "manifest.json"
 # Docker's words for a file its ``cp`` did not find, old and new.
 NO_FILE = re.compile("Could not find the file|No such container:path")
+# What a server whose cron runs no uploader where an update looks is told
+# (each reason is cut at ``output.SHOWN_LIMIT`` characters).
+NO_UPLOADER = (
+    "no off-site uploader line is in root's crontab or the system's, the only "
+    "ones an update reads: put it there as the backup runbook says (The "
+    "uploader's cron line)"
+)
 # What a running release without them is told.
 TOO_OLD = (
     ": this release is too old for the updater. Upgrade it once with the "
@@ -276,8 +283,10 @@ class Before:
         """Refuse what would otherwise be found once the scheduler was
         stopped: a Compose file that cannot be used, a runtime fallback,
         and no off-site copies (P-8). Then refuse a running release without
-        its host files, and a database that is not as the running release's
-        own upgrade check expects: only the answer ``t`` will do."""
+        its host files, a cron that runs no uploader where the host half
+        looks (``uploader``), and a database that is not as the running
+        release's own upgrade check expects: only the answer ``t`` will
+        do."""
         what, files = "reading the Compose file", compose(context)
         listed = docker.answer(context.run, "services", what, **files)
         if "scheduler" not in listed.split():
@@ -294,6 +303,8 @@ class Before:
                 "without one (the backup runbook, Off-site copies to Google Drive)"
             ]
         self.own_files(context)
+        if not self.uploader(context):
+            return [NO_UPLOADER]
         root, yaml, uuid = site(context, "root", "yaml", "install_id")
         image, what = context.running.image, "rendering the running release's check"
         with one_off(context.run):
@@ -310,10 +321,26 @@ class Before:
             f"the database is not as the running release expects: {what} says {said}"
         ]
 
+    def uploader(self, context):
+        """How many cron lines run the off-site uploader where the host
+        half, run by the updater, looks for them: root's crontab and the
+        system's (``docker.UPLOADER``, with the running release's own
+        block). The host half refuses without one, but only once the
+        scheduler is stopped, which every firing of the timer would do
+        again (HT-R-047, #3574). The lines are counted, not logged: a
+        crontab is not the updater's to copy into its log."""
+        what = "looking for the off-site uploader's cron line"
+        found = docker.answer(context.run, "uploader", what).splitlines()
+        if found:
+            context.note(
+                f"This server's cron runs the off-site uploader ({len(found)} "
+                "line(s) in root's crontab or the system's)."
+            )
+        return len(found)
+
     def offsite(self, context):
         """Whether off-site copies are set up (P-8), as the database says.
-        Whether the host's cron runs the uploader is the host half's own
-        first check."""
+        Whether the host's cron runs the uploader is ``uploader``'s."""
         database, _ = settings(context)
         said = docker.answer(
             *(context.run, "offsite", "asking whether off-site copies are set up"),
