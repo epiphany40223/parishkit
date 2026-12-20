@@ -1494,6 +1494,22 @@ def test_the_root_itself_must_be_trusted():
 
 
 @pytest.mark.parametrize("at", ["/srv", "/srv/backups", "/srv/backups/sync"])
+def test_an_unowned_walk_takes_anyones_directory_but_still_no_link(at):
+    # What the engine asks a product's own directory for: its room.
+    fs, disk = trusted()
+    node = fs._lookup(PurePosixPath(at))
+    node.uid, node.mode = 10001, 0o777
+    fd = disk.open_unowned(TRUSTED)
+    assert fs.fs_fstat(fd).st_ino == fs._lookup(TRUSTED).inode
+    disk.close(fd)
+    del fs._lookup(PurePosixPath(at).parent).entries[PurePosixPath(at).name]
+    fs.plant_link(at, "/elsewhere")
+    with pytest.raises(durable.Untrusted, match="is a link, which is never followed"):
+        disk.open_unowned(TRUSTED)
+    assert fs._handles == {}
+
+
+@pytest.mark.parametrize("at", ["/srv", "/srv/backups", "/srv/backups/sync"])
 def test_a_link_at_any_component_is_refused_never_followed(at):
     fs, disk = trusted()
     # The link points at a trusted directory too: what is refused is the

@@ -48,8 +48,9 @@ The image also carries three host files in
 (`predeploy.sql`), each byte for byte the checkout's. They are owned by root
 and writable by nobody; the scripts have mode 0555 and the query 0444. The
 image's signature covers them, so a host that has verified the image can take
-them from it instead of from a checkout. Nothing uses these copies yet
-(#3473): the scripted upgrade still uploads its own. The
+them from it instead of from a checkout. No command uses these copies yet
+(#3473): the scripted upgrade still uploads its own, and the shared
+updater's hooks that read them (#3549) are not reached by any command. The
 [host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
 shared updater takes from the image.
 
