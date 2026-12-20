@@ -58,7 +58,8 @@ firing, before its policy decides whether the run goes on; the turn the
 change started in stays used. Its next run is another firing, not a
 person's (*Proposed, #3574*): so it marks a record failed only on
 ``undo``'s own word that the change began, and leaves one it merely could
-not undo for the next firing to try again, refused and logged each time.
+not undo for the next firing to try again, refused and logged each time and
+notified once.
 A failed record holds the site:
 every run refuses, but two a person asks for by name (``kind``):
 
@@ -124,6 +125,11 @@ STATUS = {NOTHING: 0, DONE: 0, DEFERRED: 75, REFUSED: 1, ABANDONED: 1, FAILED: 2
 # An interrupted run's outcome, in the log and the status file only (the
 # exit status is the signal's).
 INTERRUPTED = "interrupted"
+# How a run put off because the site is busy ends (its outcome and step),
+# and the last check's results that the portal may alert on, which such a
+# run keeps (``last_check``).
+BUSY = ((DEFERRED, "busy"), (DEFERRED, "barrier_on"))
+TROUBLES = (REFUSED, ABANDONED, FAILED, INTERRUPTED)
 # How long --now waits, in seconds, for another run to let the server go;
 # a timer run defers at once (Proposed, HT-R-018).
 SERVER_WAIT = 5.0
@@ -175,7 +181,8 @@ class Ending(Exception):
     """What ends a run: its outcome, its plain message, the step, and for
     a refusal the spec has notified (HT-R-020's disk, HT-R-033's
     backstop, HT-R-042's schema, HT-R-046's held record, and *Proposed,
-    #3574*, ``preflight``'s) its ``cause``."""
+    #3574*, ``preflight``'s and a change the timer could not undo) its
+    ``cause``, which is notified once while it repeats."""
 
     def __init__(self, outcome, message, step=None, cause=None):
         super().__init__(message)
@@ -599,7 +606,8 @@ class Update(flow.Run):
         or a start that failed, as just after a reboot, may pass, so the run
         refuses and the next firing tries again (``put_off``). Nor does it
         ask anything of a container runtime that does not run
-        (``Timing.asleep``), since that would start it."""
+        (``Timing.asleep``), since that would start it; nor have a notice
+        sent then, which may need that runtime too."""
         if self.state["release"] == record["to_release"]:
             # The change finished and was recorded (HT-R-019); only its
             # record's removal was cut short.
@@ -608,13 +616,14 @@ class Update(flow.Run):
             said = f"The change to {shown(record['to_release'])} finished and was "
             self.event(f"{said}recorded: its record is removed.", "undo")
             return None
+        if self.by_timer and (why := self.timing.asleep(self)):
+            asleep = Ending(REFUSED, f"{why}.", "undo")
+            raise self.put_off(record, asleep, cause=None)
         # The hooks' context is the record's, for these calls only: however
         # they end (an interrupt too), the run's own is put back.
         given, self.changing = self.target, record
         self.running, self.target = _release(record, "from"), _release(record, "to")
         try:
-            if self.by_timer and (why := self.timing.asleep(self)):
-                raise Ending(REFUSED, f"{why}.", "undo")
             if record["stage"] == "change" and self.hook("undo", default=NONE) is NONE:
                 raise Ending(FAILED, "Nothing says whether it had begun.", "undo")
             self.hook("barrier_off")
@@ -642,17 +651,22 @@ class Update(flow.Run):
             statefiles.write_state(self.store, self.files, self.state)
         self.store.remove(self.files.changing)
 
-    def put_off(self, record, why):
+    def put_off(self, record, why, cause="undo"):
         """The refusal of a timer's run that could not undo the change cut
         short now (*Proposed, #3574*): its record is left unmarked. The site
         is not held for a person: refused, as the status file says, firing
-        after firing, it alerts as any update that cannot be installed."""
+        after firing, it alerts as any update that cannot be installed. But
+        what sends that alert may be among what the change had stopped, so
+        with its ``cause`` it is also notified, once while it repeats; the
+        release it names is the change's."""
+        self.wanted = record["to_release"]
         return Ending(
             REFUSED,
             f"{self.files.changing} records a change to "
             f"{shown(record['to_release'])} cut short at {record['stage']}, which "
             f"this run could not undo: {why.message} {TRIED_AGAIN}",
             why.step,
+            cause,
         )
 
     def marked(self, begun):
@@ -1288,10 +1302,12 @@ class Update(flow.Run):
         and with ``mark`` the release marked failed; each best-effort, so a
         write that fails is said, never raised. A timer's run whose change
         never began (no ``mark``) ends abandoned instead, the record left
-        unmarked for the next firing to undo (*Proposed, #3574*)."""
+        unmarked for the next firing to undo (*Proposed, #3574*), with the
+        cause that one has if it cannot either (``put_off``), so the two
+        are notified once."""
         if self.by_timer and not mark:
             said = f"{ending.message} Then {why} {TRIED_AGAIN}"
-            return Ending(ABANDONED, said, ending.step)
+            return Ending(ABANDONED, said, ending.step, "undo")
         self.held_for_person = self.record_there()
         said = f"{ending.message} Then {why}" + self.keep_failed()
         if mark:
@@ -1427,13 +1443,19 @@ class Update(flow.Run):
         keeps the last one as it was, its own time too. Else the firing a
         quarter hour after a refused or abandoned update would read as a
         check that found nothing wrong, and no such trouble would ever last
-        long enough to alert (#3553). Not so with checking turned off, when
+        long enough to alert (#3553). So does a run put off because the site
+        is busy, but only if the last one was a trouble, which it does not
+        show to be over: one busy firing a night must not hide an update
+        that then fails each night. Not so with checking turned off, when
         no later check would ever end the trouble; nor is a time still to
         come kept, which the portal refuses."""
-        idle = (ending.outcome, ending.step) == (NOTHING, "policy")
         kept = last.get("last_check")
-        then = kept.get("time") if isinstance(kept, dict) else None
-        if idle and not self.timing.off() and isinstance(then, str) and then <= now:
+        kept = kept if isinstance(kept, dict) else {}
+        then, how = kept.get("time"), (ending.outcome, ending.step)
+        keeps = how == (NOTHING, "policy")
+        if self.timing is not None and how in BUSY:
+            keeps = kept.get("result") in TROUBLES
+        if keeps and not self.timing.off() and isinstance(then, str) and then <= now:
             return kept
         return {"time": now, "result": ending.outcome}
 

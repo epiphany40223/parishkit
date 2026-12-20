@@ -185,6 +185,40 @@ def test_one_bad_night_before_a_good_one_writes_to_nobody(nights, how):
     assert nights.pass_by() == [] and not nights.site.rows
 
 
+def test_a_busy_firing_each_night_does_not_hide_updates_that_fail(nights):
+    """Review C P2-3: busy at 02:00, and the update then undone at 02:15."""
+    product = nights.world.product
+
+    def first(context):
+        """The site busy at each window's first firing alone."""
+        at = nights.site.now - timedelta(hours=5)
+        product.returns["busy"] = ["a task"] if at.minute == 0 else []
+
+    product.during["busy"] = first
+    stop(nights.world, "abandoned")
+    assert nights.pass_by() == []
+    assert nights.troubles() == ["stopped"]
+    assert nights.pass_by(2) == [
+        (FAILED, "escalated", "16 02:15"),
+        (FAILED, "repeated", "17 02:15"),
+    ]
+
+
+def test_a_weekly_server_alerts_once_of_what_was_put_right(nights):
+    """Review C P3-1: cut short on a Thursday and not undone until Friday
+    noon, the alert is not repeated each day until the next Friday's check."""
+    place, host = test_timer.PLACE, nights.world.host
+    host.plant(
+        place.path, test_timer.content(cadence="weekly", weekday="friday"), mode=0o644
+    )
+    test_timer.cut_short(nights.world)
+    nights.world.product.raises["barrier_off"] = engine.HookFailed("no start")
+    assert nights.pass_by() == [(FAILED, "escalated", "15 08:00")]
+    nights.world.product.raises.clear()
+    # The alert for checks that stopped does not follow the cadence yet.
+    assert {kind for kind, *_ in nights.pass_by(6)} == {STOPPED}
+
+
 @pytest.mark.parametrize("how", [None, "refused"])
 def test_checks_that_stop_alert_whatever_the_last_one_found(nights, how):
     """The last check kept from run to run neither hides nor hurries the

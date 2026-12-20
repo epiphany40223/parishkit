@@ -1047,16 +1047,26 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       - It does not go on for ever unseen. Each try is logged with what
         failed, and ends refused. The status file says so (its last
         check, HT-R-031), with the site not held for a person, since the
-        next firing needs none; the portal shows that at once and alerts
-        once it has lasted, as for any update the server cannot install
+        next firing needs none. A portal that runs shows that at once and
+        alerts once it has lasted, as for any update the server cannot
+        install
         ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates):
-        20 hours). Until then what the cut-short run had stopped may stay
-        stopped.
+        20 hours). But what shows it or sends that alert may be among what
+        the cut-short run had stopped, which stays stopped until a try
+        works. So the engine also calls `notify` (HT-R-026) at the first
+        failed try, and not again while the next ones fail too, whatever
+        fails in them; a timer run's own failed `barrier_off`, above, is
+        such a first try. With the site down that notice is the only word
+        of it, and until `notify` sends one
+        ([Stewardship's](#stewardship) does not yet) there is only the
+        log.
       - A run by hand marks the record failed as before: its next run is
         a person's, who sees it.
       - A container runtime that does not run is such a failed try: a
         timer run never starts one
-        ([Timer and policy](#timer-and-policy), The timer's run).
+        ([Timer and policy](#timer-and-policy), The timer's run). No
+        notice is asked for then, since sending it may start one; the
+        first failed try once it runs asks for it.
       - A timer run that a signal ends before its change began leaves the
         site held for nobody in the status file: the next firing undoes
         it.
@@ -1954,7 +1964,7 @@ the engine collects them, and each product only declares its own.
   *(Proposed, #3574)* A change started means a timer run that wrote the
   `changing` record and did not end deferred: the status file keeps that
   turn's name as `turn_used` ([HT-R-031](#logging-and-status)), and
-  `state.json` keeps it too once the change succeeds
+  `state.json` keeps it too once the change succeeds or is undone
   ([HT-R-019](#host-state-and-locks)); the turn is used if either
   names it. So is the turn named by the `changing` record of a change
   that was cut short, whose run may have written neither: the run that
@@ -2648,7 +2658,7 @@ notices.
   - **Written whole.** *(Proposed)* The status file is a snapshot, not
     a record: each run writes it whole, carrying over from a file of
     the same `format` only the last update (when the run made none),
-    the last check (when its policy let the run check nothing, #3574),
+    the last check (as the next point says, #3574),
     the last successful check, the time it was first written and the
     turn last used (likewise, #3574) and the last refusal notified
     (sent once while its cause repeats), and reading nothing from one
@@ -2663,11 +2673,15 @@ notices.
     own time; it writes its own only when there is none, or one it cannot
     use. Otherwise the firing 15 minutes after a refused or abandoned
     update would read as a check that found nothing wrong, and a portal
-    that alerts on a trouble that lasts never would. So a trouble that has
-    passed (a person put a damaged file right) shows until the next check,
-    a day at most with the daily cadence, or until a `--now`. With checking
-    turned off (P-21) each run writes its own, since no later check would
-    end an old trouble.
+    that alerts on a trouble that lasts never would. For the same reason
+    a run deferred because the site is busy (by `busy` or `barrier_on`)
+    carries over one that was a trouble (refused, abandoned, failed or
+    interrupted), which it does not show to be over; after any other it
+    writes its own. So a trouble that has passed (a person put a damaged
+    file right) shows until the next check that finds the site not busy, as
+    a rule a day at most with the daily cadence, or until a `--now`. With
+    checking turned off (P-21) each run writes its own, since no later check
+    would end an old trouble.
   - **The last successful check.** *(Proposed, #3574)* The last check may
     be a refusal, a new one every 15 minutes, so its time alone does not
     say that checks work. A field of its own, `last_successful_check`,
@@ -2696,7 +2710,7 @@ notices.
     in that turn installs nothing. It is written only by such a run, or
     by one that finds the `changing` record such a run left (HT-R-046),
     and carried over otherwise; `state.json` keeps it too once that change
-    succeeds.
+    succeeds or is undone.
   - **The policy used.** *(Proposed, #3574)* `policy` says, for a run
     that read the update policy, which it used (`source`: `file`,
     `last good copy` or `default`, or null with no time-zone database)
@@ -2893,8 +2907,11 @@ from the timer or by hand with `update --now`
     migration may plausibly run; a wait that ends with one left fails
     the run. A run cut short before the change began starts every
     online service again (`up`) and ends abandoned. The next run's
-    `undo` waits the same way, then reads the cut-short run's progress
-    file: no file, `outcome=abandoned`, or `phase=background` or
+    `undo` reads the cut-short run's progress file. *(Proposed, #3574)*
+    One that says the change began is believed at once, before anything
+    is asked of Docker, since a wait that failed would leave the record
+    unmarked (HT-R-046); else `undo` waits the same way and judges the
+    file then: no file, `outcome=abandoned`, or `phase=background` or
     `phase=stopped` last without `resumed=yes`, is a change that had
     not begun (the last two start every online service first); anything
     else began. One that ended `outcome=done` names `--resume`, since
@@ -3060,9 +3077,12 @@ from the timer or by hand with `update --now`
   short starts none either (HT-R-046). One exception: after a host half
   cut short with services stopped, every online service is started, the
   scheduler among them (HT-R-047), whoever had stopped it. When that run
-  does start the scheduler, it stops it first, which waits for one still
+  finds the scheduler running since before the `changing` record was
+  written, it stops it before it starts it, which waits for one still
   stopping from the cut-short run's signal; a start alone would find it
-  running and leave it to stop.
+  running and leave it to stop. One started since (by a try before, say)
+  is not stopped, so a change that cannot be undone for another reason
+  does not restart it at every firing.
 - **`quiesce`:** stops the worker, mail-dispatch and the other
   background services, with their stop grace (up to 30 minutes), and
   logs any task or send the stop ended unfinished (how the worker
@@ -3422,7 +3442,11 @@ is shown.
     because it now holds the deployment lock. A killed script's one-off
     container (the backup, the retarget or a migration) may still be
     working. The core judges the run only when none of the project's
-    one-off containers is left.
+    one-off containers is left. *(Proposed, #3574)* One exception: in the
+    next run, a file that says the change began is final, so that run
+    marks the change failed without waiting (HT-R-046). A container may
+    then still be working, as after a signal: a resume waits for it, and
+    the log tells a person to look before a rollback.
   - **How to read it.** The core reads this file alone, never the
     transcript's last line, and the exit status only to log it.
     - *No file, or none with a complete `contract=` line:* the script did

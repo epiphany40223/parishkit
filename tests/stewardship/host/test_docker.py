@@ -102,6 +102,10 @@ PINNED = {
         ),
     ),
     "services": (COMPOSE, (*COMPOSED, "config", "--services")),
+    "started": (
+        {"container": CONTAINER},
+        (D, "inspect", "--format", "{{.State.StartedAt}}", CONTAINER),
+    ),
     "image of": (
         {"container": CONTAINER},
         (D, "inspect", "--format", "{{.Config.Image}}", CONTAINER),

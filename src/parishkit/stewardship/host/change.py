@@ -289,9 +289,18 @@ class Change:
         engine undoes the rest as an abandonment; else report its fields
         and fail with ``FAILED``, saying how far it got, so the engine marks
         it failed. A question or a start that failed has no outcome: it
-        says nothing of the change (#3574)."""
-        files = before.compose(context)
-        found = self.judged(context, files)
+        says nothing of the change (#3574).
+
+        So a file that already says the change began is believed at once,
+        before Docker is asked or waited for: the host half has ended (this
+        run holds its locks), so no container left can change what it says,
+        and a wait that failed would leave the record unmarked, firing after
+        firing, with the recovery tools locked out (#3574). One may still be
+        working then, which ``advise`` says to look for."""
+        found = progress(self.read())
+        if outcome(found) == ABANDONED or early(found):
+            files = before.compose(context)
+            found = self.judged(context, files)
         how, phase = outcome(found), found.get("phase", "nothing")
         said = f"The upgrade's host half cut short: {how}, its last phase {phase}."
         context.note(said)
@@ -301,6 +310,7 @@ class Change:
             self.start_all(context, files)
             return
         context.report(**record(found))
+        self.advise(context)
         if how == DONE:
             # The new scheduler was never started, so --record-running
             # would find the site not serving; a resume starts and checks it.

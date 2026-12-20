@@ -5,15 +5,16 @@ jq and find of ``docker.CALLS``, each call's argument list read here in
 its own words, not through that table. ``FakeDocker`` holds what the
 server has: the images (``Image``), the registry's, the running
 containers by service, those stopped, what each was started with
-(``env``), each one's health (``health``, healthy if not named), the
-one-off, the project's one-off containers (``one_offs``, until a wait
-ends them) and what each image says it is (``versions``); ``ends``
-scripts how a kind of call ends instead (an ``Outcome``), ``done`` lists
-the kinds called and ``limits`` each kind's limit and grace. The
-upgrade's host half is a fake too: it writes ``reports`` in its progress
-file (none for None), the services then run as its last phase and
-outcome say (``web`` stopped is kept in ``down``, which ``start all``
-starts again), and it ends as ``half`` says, or by its outcome.
+(``env``) and when, if by a call here (``began``), each one's health
+(``health``, healthy if not named), the one-off, the project's one-off
+containers (``one_offs``, until a wait ends them) and what each image
+says it is (``versions``); ``ends`` scripts how a kind of call ends
+instead (an ``Outcome``), ``done`` lists the kinds called and ``limits``
+each kind's limit and grace. The upgrade's host half is a fake too: it
+writes ``reports`` in its progress file (none for None), the services
+then run as its last phase and outcome say (``web`` stopped is kept in
+``down``, which ``start all`` starts again), and it ends as ``half``
+says, or by its outcome.
 ``update-notice`` is one too (#3590): ``notices`` keeps each start's
 facts, where it ran and the one-off's service, ``replies`` says by image
 how it answers ("sent" if not named; an ``Outcome`` for another end), and
@@ -32,6 +33,7 @@ from dataclasses import dataclass, field
 from hosttools.fakeprogram import Outcome, ended
 
 from parishkit.hosttools.layout import ROOT
+from parishkit.hosttools.output import timestamp
 from parishkit.stewardship.host import docker, paths
 
 from .stewardshiphost import StewardshipHost
@@ -90,6 +92,7 @@ class FakeDocker:
         self.images, self.registry = {}, {}
         self.running, self.exited, self.env = {}, set(), {}
         self.down, self.health, self.versions = {}, {}, {}
+        self.began = {}
         self.driver = "overlay2"
         self.one_off = None
         self.one_offs = []
@@ -284,9 +287,12 @@ class FakeDocker:
             kind = "debug" if "DEBUG_LOGGING" in argv[3] else "env"
         elif ".State.Health" in argv[3]:
             kind = "health"
+        elif ".State.StartedAt" in argv[3]:
+            kind = "started"
         does = {
             "ps": self.ps,
             "health": self.healthy,
+            "started": self.since,
             "run": self.version,
             "compose up all": self.up_all,
             "inspect": self.inspect,
@@ -328,6 +334,12 @@ class FakeDocker:
         (found,) = [s for s in self.running if identity(s) == words[-1]]
         return f"{self.health.get(found, 'healthy')}\n"
 
+    def since(self, words):
+        """When a running container started: long ago, unless a call here
+        started it."""
+        (found,) = [s for s in self.running if identity(s) == words[-1]]
+        return self.began.get(found, "2023-01-01T00:00:00.123456789Z") + "\n"
+
     def version(self, words):
         """What an image says it is, run in the one-off."""
         assert words[-1] == "--version" and option(words, "--network") == "none"
@@ -343,6 +355,11 @@ class FakeDocker:
         if "scheduler" in self.exited:
             self.exited.discard("scheduler")
             self.running["scheduler"] = self.running["web"]
+            self.began["scheduler"] = self.now()
+
+    def now(self):
+        """The host's time, as Docker writes one."""
+        return timestamp(self.host.now())[:-1] + ".123456789Z"
 
     def inspect(self, words):
         """The image a container was created from."""
@@ -373,6 +390,8 @@ class FakeDocker:
         if "--no-recreate" not in words:
             self.env.pop("scheduler", None)
         self.exited.discard("scheduler")
+        if "scheduler" not in self.running:
+            self.began["scheduler"] = self.now()
         # Of web's image; without web, the one it has or had.
         had = self.running.get("scheduler", self.had)
         self.running["scheduler"] = self.running.get("web") or had

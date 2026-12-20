@@ -262,6 +262,18 @@ def test_checks_refused_for_a_day_alert(site, hours):
     assert site.work(DAY) == [(FAILED, "resolved", site.now - DAY)]
 
 
+def test_a_refusal_is_told_again_only_once_the_server_looked_again(site):
+    """With a weekly cadence the last check stays a week, and a person may
+    have put right what it says (#3574). Well before the three days after
+    which the checks count as stopped."""
+    site.report("refused")
+    site.work(DAY)
+    site.report("refused")
+    assert site.work(2.5 * DAY) == [(FAILED, "escalated", site.now - 2.5 * DAY)]
+    site.report("refused")
+    assert site.work(DAY) == [(FAILED, "repeated", site.now - DAY)]
+
+
 def test_an_update_put_off_raises_nothing(site):
     """The site is busy, night after night."""
     for _ in range(10):

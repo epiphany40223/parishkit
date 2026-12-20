@@ -16,9 +16,10 @@ other:
 
 Where a trouble must last, its episode starts as a WARNING, which notifies
 nobody and remembers when it was first seen. An alert somebody can act on is
-repeated once a day while it lasts; a failed release, which only a newer one
-settles, is told once, unless later checks are refused too. A server without
-the updater has no file, and gets neither.
+repeated once a day while it lasts, that of a refused or undone check only once
+a later check was too; a failed release, which only a newer one settles, is told
+once, unless later checks are refused too. A server without the updater has no
+file, and gets neither.
 
 An update that leaves the site down is told by the server itself, with the
 one-off ``update_notice`` (#3590). One told so is not told again here until it
@@ -123,11 +124,13 @@ def _observe_failure(kind, found, now, row):
         ):
             record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
     elif "stopped" in troubles:
+        since = row and (row.last_notice_at if told else row.first_seen)
         if row is None:
             record_observation(kind, IncidentLevel.WARNING, policy=POLICY)
         # Not observed until then: that alone would escalate it after a day,
-        # whether or not the server had looked again.
-        elif told or found.checked - row.first_seen >= NEXT_DAY:
+        # whether or not the server had looked again. Nor is it repeated
+        # before then, a week with that cadence: it may be put right by now.
+        elif found.checked - since >= NEXT_DAY:
             record_observation(kind, IncidentLevel.CRITICAL, policy=POLICY)
     elif found.state != "unreadable":
         record_recovery(kind)

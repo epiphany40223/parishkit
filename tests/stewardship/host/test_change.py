@@ -978,6 +978,34 @@ def test_a_change_that_began_is_marked_failed_by_the_next_firing(host, reports):
     assert (found["held_for_person"], found["running"]) == (True, None)
 
 
+@pytest.mark.parametrize("kind", ["wait", "compose ls"])
+@pytest.mark.parametrize(
+    "reports",
+    [GOOD[:5], GOOD[:6], (*GOOD[:5], "outcome=failed"), GOOD, "contract=1\nphase\n"],
+    ids=["offline", "migrating", "failed", "finished", "damaged"],
+)
+def test_a_change_that_began_is_marked_before_docker_is_asked(host, reports, kind):
+    # Review C P2-1: whatever Docker would do, the file says it. Else a
+    # container that never ends, or no answer, left the record unmarked,
+    # each firing held the locks for the wait's hour, and the recovery tools
+    # refused the record.
+    cut_at_night(host)
+    lines = reports if isinstance(reports, str) else "\n".join(reports) + "\n"
+    host.place(str(paths.PROGRESS), lines.encode(), fresh=True)
+    host.docker.one_offs, host.docker.ends[kind] = ["e" * 64], FAILED
+    assert started(host, "--timer")[0] == 1
+    assert "This run marked it so" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is True
+    # What Docker is asked then is for the notice alone (#3590).
+    assert host.docker.done[0] == "is-active"
+    assert set(host.docker.done) == {"is-active", "ps", "tell inside"}
+    # One may still be working, so a person is told to look.
+    notes = said(host, "note")
+    assert any("no one-off container of the project" in text for text in notes)
+    found = read(host, paths.FILES.status)
+    assert (found["held_for_person"], found["running"]) == (True, None)
+
+
 @pytest.mark.parametrize("unit", ["inactive", "failed", "activating"])
 def test_the_timer_never_starts_a_docker_a_person_stopped(host, unit):
     # Review A P3-3: Docker's socket starts it for whoever asks it anything,
@@ -1009,6 +1037,31 @@ def test_a_timer_run_in_its_turn_never_starts_docker_either(host):
     assert ended(host)["outcome"] == "done"
 
 
+def test_a_site_left_down_is_notified_once_from_the_host(host):
+    # Review C P2-2: cut short with web, the worker and the scheduler
+    # stopped, and nothing starts them: neither Home nor the worker's alert
+    # tells anyone. A notice needs Docker, so a stopped one is not asked.
+    cut_at_night(host)
+    host.place(str(paths.PROGRESS), "\n".join(GOOD[:4] + ("",)).encode(), fresh=True)
+    host.docker.ends["compose up all"] = FAILED
+    host.docker.unit = "inactive"
+    assert started(host, "--timer")[0] == 1
+    assert host.docker.done == ["is-active"] * 2 and host.docker.notices == []
+    assert "notified" not in read(host, paths.FILES.status)
+    (asleep,) = said(host, "notify")
+    assert "Docker is not known to run" in asleep
+    host.docker.unit = "active"
+    for _ in range(4):
+        host.wall.now += 900
+        assert started(host, "--timer")[0] == 1
+    (notice,) = host.docker.notices
+    run = read(host, paths.FILES.changing)["run"]
+    assert (notice[0]["run"], notice[0]["outcome"]) == (run, "refused")
+    assert len(said(host, "notify")) == 1
+    found = read(host, paths.FILES.status)
+    assert found["notified"] == {"cause": "undo", "release": TARGET.tag}
+
+
 def test_a_scheduler_a_person_stopped_stays_stopped_after_a_run_cut_short(host):
     # Review A P3-3: the record says the barrier found none to stop.
     host.docker.stop([])
@@ -1017,6 +1070,21 @@ def test_a_scheduler_a_person_stopped_stays_stopped_after_a_run_cut_short(host):
     assert started(host, "--timer")[0] == 0
     assert read(host, paths.FILES.changing) is None
     assert "scheduler" not in host.docker.running
+
+
+def test_a_scheduler_that_runs_again_is_not_stopped_at_every_firing(host):
+    # Review C P3-2: something else keeps the change from being undone.
+    cut_at_night(host)
+    host.docker.running["scheduler"] = OWN  # still stopping
+    host.docker.health["mail-dispatch"] = "unhealthy"
+    for _ in range(4):
+        assert started(host, "--timer")[0] == 1
+        host.wall.now += 900
+    assert host.docker.done.count("compose stop") == 1
+    host.docker.health.clear()
+    assert started(host, "--timer")[0] == 0
+    assert host.docker.done.count("compose stop") == 1
+    assert host.docker.running["scheduler"] == OWN
 
 
 def test_the_timer_waits_for_a_release_to_be_old_enough(host):

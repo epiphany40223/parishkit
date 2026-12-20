@@ -183,6 +183,8 @@ CALLS = {
         "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
         "<container>",
     ),
+    # When a container last started, in UTC (``before.may_be_stopping``).
+    "started": (_DOCKER, "inspect", "--format", "{{.State.StartedAt}}", "<container>"),
     # Of a container's environment, only ``FALLBACKS``.
     "fallbacks": (
         *(_DOCKER, "inspect", "--format", _of_environment(*FALLBACKS)),
