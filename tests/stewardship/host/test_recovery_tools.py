@@ -27,6 +27,20 @@ def test_both_scripts_carry_the_same_block_and_use_it():
         assert "updater_hold || " in script.read_text().split(updater_state.END)[1]
 
 
+def test_every_timed_call_leaves_the_locks_with_its_timeout():
+    """A call's `timeout` is what keeps the locks if the script is killed, and
+    its command gets none (#3555). Nothing stands between the two on a server
+    without the updater."""
+    assert "\nwithout_locks=()\n" in block(HOST)
+    through = '${without_locks[@]+"${without_locks[@]}"} '
+    for script in (HOST, RESTORE):
+        text = script.read_text()
+        calls = re.findall(r'timeout --kill-after=\d+ (?:\d+|"[^"]*") (.*)', text)
+        assert len(calls) == text.count("timeout --kill-after") > 1
+        assert [call for call in calls if not call.startswith(through)] == []
+        assert "4<&-" not in text.replace(block(script), "")
+
+
 def test_the_scripts_name_the_updaters_state():
     """Its directory, and every file it writes there but the status file,
     which says nothing of a change."""

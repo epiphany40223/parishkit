@@ -2489,8 +2489,11 @@ timer and refuses every update, so it installs nothing by itself.
 2. **Run the [scripted rollback](#scripted-rollback) or
    [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
    If it refuses, see below. If it fails later, do what its last lines say.
-   If it was killed outright, its Docker call may still work with the locks
-   free: first see what `docker ps` shows
+   If it was killed outright, the Docker call it was waiting for goes on, up
+   to its time limit, and keeps the locks: until it has ended, a repeat and
+   an update refuse. Let it finish; do not kill it too. Then repeat, once
+   `docker ps` shows no one-off container of it, since one can outlast that
+   limit
    ([A one-off container that does not end](#a-one-off-container-that-does-not-end)).
 3. **After a restore,** settle and release the Restore review (backup
    runbook, step 8).
@@ -2506,9 +2509,11 @@ timer and refuses every update, so it installs nothing by itself.
 
 When a tool refuses because of the updater, it has changed nothing:
 
-- **"gave up" on a lock:** an update, or another of these tools, is running.
-  See it with `sudo fuser -v` and the lock the message names, let it finish,
-  and repeat. Never delete a lock file.
+- **"gave up" on a lock:** an update, or another of these tools, is running,
+  or the last call of one that was killed. See it with `sudo fuser -v` and
+  the lock the message names (a killed tool's call shows as `timeout`,
+  sometimes with the tool itself beside it), let it finish, and repeat.
+  Never delete a lock file.
 - **"is not marked failed":** an update was cut short. Run
   `sudo parishkit-stewardship-update --now`. It undoes the change or marks it
   failed, and may then go on and install the update. Then repeat. *(Later

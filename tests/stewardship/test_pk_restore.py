@@ -1615,12 +1615,20 @@ def sh_c_scripts(text):
     return found
 
 
+# updater_hold's script: the words of each call follow it later (#3555).
+WITHOUT_LOCKS = ("'", 'exec 4<&- 5<&- 6<&-; exec "$@"', " sh)\n")
+
+
 def test_every_sh_c_script_is_fixed_text():
     """No `sh -c` script is built from a value: each is single-quoted, or
     (stop_conversion's) expands only the process-tree block's own two
     functions, and its values follow as positional parameters (PS-R-001,
-    proposed, #2670)."""
+    proposed, #2670). The one that closes the updater's locks is held to
+    its exact text, since its values do not follow there."""
     scripts = sh_c_scripts(SCRIPT.read_text())
+    locks = [s for s in scripts if (*s[:2], s[2][:5]) == WITHOUT_LOCKS]
+    assert len(locks) == 1
+    scripts.remove(locks[0])
     assert len(scripts) == 7
     for quote, script, after in scripts:
         assert after.startswith(' sh "$'), (script, after)
