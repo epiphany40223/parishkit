@@ -215,6 +215,7 @@ structural tests enforce.
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
+| `resolve` | the updater's: the release an update would install, found from GitHub's list and verified, with its image (HT-R-015); Sync's installer does not use it |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
@@ -233,7 +234,8 @@ structural tests enforce.
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
 `durable`, `locks`, `host`, `flow`, `download`, `cosign`, `jsondata`,
-`releases` and `workdir` are the modules every product's host tools will share
+`releases`, `resolve` and `workdir` are the modules every product's host
+tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).
