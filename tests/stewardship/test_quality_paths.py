@@ -1063,6 +1063,7 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
         # builds the image from src/.
         (["tests/hosttools/test_durable.py", "tests/hosttools/guard.py"], NONE),
         (["tests/stewardship/host/test_update.py"], NONE),
+        (["tests/fixtures/hosttools/stewardship-v1.52.0/release.json"], NONE),
         (["src/parishkit/hosttools/cosign.py"], COMPOSE),
         (["src/parishkit/stewardship/host/update.py"], COMPOSE),
         # An empty diff is suspicious, never a free pass.

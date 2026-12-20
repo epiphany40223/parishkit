@@ -1712,6 +1712,8 @@ def test_sync_tests_are_their_own_job_outside_validate():
 
 
 SYNC_PROCESS_GATE = "PARISHKIT_RUN_SYNC_PROCESS_TESTS"
+# The shared host modules' own tier P (tests/hosttools/process, #3526).
+HOST_PROCESS_GATE = "PARISHKIT_RUN_HOST_PROCESS_TESTS"
 SYNC_PODMAN_GATE = "PARISHKIT_RUN_SYNC_PODMAN_TESTS"
 
 
@@ -1742,7 +1744,9 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     output in a file a leftover process cannot hold open, and the log,
     results and leftovers kept whatever the end; then it checks the
     process tests and the guard's were collected. Only the sync aggregate
-    needs it.
+    needs it. It also runs the shared host modules' tier P, real cosign
+    on a recorded release (#3526), under a gate of its own that nothing
+    else sets, with the cosign the hosts pin installed by its sha256.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -1755,8 +1759,9 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     image = job["container"]["image"]
     assert image.startswith("mirror.gcr.io/library/ubuntu:24.04@sha256:")
     assert job["container"]["options"].split() == ["--init", "--pids-limit", "512"]
-    assert job["env"] == {SYNC_PROCESS_GATE: "1"}
+    assert job["env"] == {SYNC_PROCESS_GATE: "1", HOST_PROCESS_GATE: "1"}
     assert not process_gate_elsewhere(workflow)
+    assert not gate_elsewhere(workflow, HOST_PROCESS_GATE, "sync-process")
     # Mutation check: a workflow-level env, which every job inherits, is caught.
     assert process_gate_elsewhere({**workflow, "env": {SYNC_PROCESS_GATE: "1"}})
     steps = {step["name"]: step for step in job["steps"]}
@@ -1820,8 +1825,32 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     }
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
+    assert 'classname="tests.hosttools.process.test_recorded_release"' in check
     assert 'classname="tests.hosttools.test_guard"' in check
     assert needed_by(jobs, "sync-process") == ["sync"]
+
+
+def test_sync_process_installs_the_cosign_the_hosts_pin():
+    """The shared tier P runs real cosign (tests/hosttools/process, #3526):
+    sync-process installs the release and amd64 sha256 every product's host
+    tools pin, checks the download against that sha256 before keeping it,
+    and does so before the tests run."""
+    from test_host_cosign_pins import pinned
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["sync-process"]["steps"]
+    names = [step["name"] for step in steps]
+    install = steps[names.index("Install the pinned cosign")]
+    assert names.index("Install the pinned cosign") < names.index(
+        "Sync host tests, process tests included"
+    )
+    for product in ("sync", "stewardship"):
+        version, pins = pinned(product)
+        assert install["env"]["COSIGN_VERSION"] == version
+        assert install["env"]["COSIGN_SHA256"] == pins["x86_64"][1]
+    run = install["run"]
+    assert "--proto =https" in run and "/cosign-linux-amd64" in run
+    assert run.index("sha256sum -c") < run.index("/usr/local/bin/cosign")
 
 
 def test_sync_podman_runs_only_the_podman_fact_on_the_runner():

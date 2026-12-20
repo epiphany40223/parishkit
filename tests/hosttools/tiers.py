@@ -62,6 +62,14 @@ HELPERS = frozenset(
     )
 )
 
+# The shared modules' own tier P (#3526): their calls against real
+# programs (real cosign on a recorded release), collected only on Linux
+# with its variable set, which only the sync-process CI job sets; that
+# job's container installs what they run. Every module there calls
+# ``require`` first, and the guard leaves the directory alone.
+PROCESS = "PARISHKIT_RUN_HOST_PROCESS_TESTS"
+GATED = ((PurePosixPath("process"), PROCESS, "tier P (process)"),)
+
 
 def allowed(variable, platform, environ, ci_only=frozenset()):
     """Whether the tests gated by ``variable`` may run here: Linux, with

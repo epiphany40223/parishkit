@@ -178,6 +178,8 @@ RULES = (
             "src/parishkit/stewardship/host/*",
             "tests/hosttools/*",
             "tests/stewardship/host/*",
+            # A release recorded for the shared tier P (#3526).
+            "tests/fixtures/hosttools/*",
         ),
         frozenset(),
     ),
