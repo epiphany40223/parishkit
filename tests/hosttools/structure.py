@@ -212,6 +212,10 @@ SHARED_TABLE = {
     # The shared updater's entry point: its arguments, and the run built
     # over entry's machine.
     "updater": {"import:parishkit.hosttools.entry"},
+    # The updater replacing itself (#3551): pure logic over the run and
+    # the durable store it is given; it removes its new file whatever
+    # happened.
+    "selfupdate": set(words("import:contextlib contextlib.suppress")),
     # A tool's working directory (#3526): pure logic over the durable
     # store it is given; it reads a stat result's type and mode.
     "workdir": set(words("import:stat stat.S_ISDIR stat.S_IMODE")),

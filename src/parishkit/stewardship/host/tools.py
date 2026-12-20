@@ -21,8 +21,8 @@ SHARED = "parishkit.hosttools"
 FROM_SHARED = frozenset(
     {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
     | {"hooks", "host", "jsondata", "layout", "locks", "output", "records"}
-    | {"releases", "resolve", "statefiles", "supervise", "syscalls"}
-    | {"updater", "workdir"}
+    | {"releases", "resolve", "selfupdate", "statefiles", "supervise"}
+    | {"syscalls", "updater", "workdir"}
 )
 # What each tool's runtime checks say of the systems it is for: the
 # releases the shared table holds, Ubuntu 24.04 alone today (#3527).
@@ -43,8 +43,8 @@ TOOLS: dict[str, build.Tool] = {
             *("cosign", "download", "durable", "engine", "entry", "flow"),
             *("handoff", "hooks", "host", "jsondata", "layout", "locks"),
             *("output", "paths", "programs", "records", "release"),
-            *("releases", "resolve", "statefiles", "supervise", "syscalls"),
-            *("update", "updater", "workdir"),
+            *("releases", "resolve", "selfupdate", "statefiles"),
+            *("supervise", "syscalls", "update", "updater", "workdir"),
         ),
         f"{HOST}.update",
         platform=PLATFORM,
