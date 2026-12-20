@@ -724,7 +724,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   seconds, then refuses, naming `fuser`. A killed updater's lock holder
   keeps the server-wide lock with the deployment lock (Sync's
   [R-LCK-8](../sync/host-tooling/spec.md#locking)), so no other
-  product's run starts while a held call may still act.
+  product's run starts while a held call may still act: the deployment
+  lock at the holder's first descriptor and the server-wide lock at the
+  next, where a host command's holder has its own lock, and never the
+  intent lock.
 - **HT-R-019 One protocol.** The installer and the updater change a
   host under one protocol, the one Sync's
   [Updater](../sync/deployment/spec.md#updater) gives as "the

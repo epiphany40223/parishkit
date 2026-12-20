@@ -20,6 +20,7 @@ from pathlib import PurePosixPath
 import pytest
 
 from parishkit.hosttools import durable, locks, supervise, syscalls
+from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.locks import LockRefused, Unknown
 from parishkit.hosttools.supervise import Call, Child, Interrupted, Refused
 
@@ -462,10 +463,31 @@ def test_a_host_commands_holder_keeps_its_command_lock_too(fs):
         assert call.locks == (deployment.fd, command.fd)
 
 
-def test_only_the_deployment_and_command_locks_are_held_never_by_the_program(fs):
+def test_an_updates_holder_keeps_the_server_wide_lock_too(fs):
+    # HT-R-018 (Proposed): killed outright, an update leaves the
+    # server-wide lock with its holder, beside the deployment lock (the
+    # spec's 3, then 4), so no other product's run starts while its call
+    # may act; never the intent lock.
     tool = run(fs)
+    server = tool.locks.take(SERVER_LOCK, True)
+    _, deployment = tool.locks.for_installer()
+    for kept in ((server, deployment), (deployment, server)):
+        call = tool.locks.held(podman(), LAUNCHER, *kept)
+        assert call.locks == (deployment.fd, server.fd)
+
+
+def test_only_the_deployment_and_one_more_lock_are_held_never_by_the_program(fs):
+    tool = run(fs)
+    server = tool.locks.take(SERVER_LOCK, True)
     intent, deployment = tool.locks.for_installer()
-    for kept in ((), (intent,), (intent, deployment)):
+    command = tool.locks.take(COMMAND, True)
+    for kept in (
+        (),
+        (intent,),
+        (intent, deployment),
+        (server,),
+        (deployment, command, server),
+    ):
         with pytest.raises(ValueError, match="keeps the deployment lock"):
             tool.locks.held(podman(), LAUNCHER, *kept)
     with pytest.raises(ValueError, match="gets no lock"):

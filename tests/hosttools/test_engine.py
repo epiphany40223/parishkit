@@ -855,6 +855,24 @@ def test_a_hooks_calls_are_held_within_what_is_left_of_its_limit(monkeypatch):
     assert call.limit == pytest.approx(10)
 
 
+def test_a_hooks_holder_keeps_the_deployment_and_server_wide_locks(monkeypatch):
+    # HT-R-018 (Proposed): a killed run's holder keeps the server-wide
+    # lock with the deployment lock, so no other product's run starts
+    # while its call may act; the intent lock it never keeps.
+    machine = Machine()
+    kept = []
+    machine.product.during["backup"] = lambda context: context.run(
+        Call("a step", ("/usr/bin/true",), limit=60, grace=5)
+    )
+
+    def held_run(run, call):
+        kept.append([lock.path for lock in run.holder_keeps()])
+
+    monkeypatch.setattr(engine.Update, "held_run", held_run)
+    machine.update()
+    assert kept == [[EXAMPLE.locks.deployment, SERVER_LOCK]]
+
+
 # Where a kill at each hook leaves the record: None before the barrier,
 # else (stage, migrations, writers stopped).
 KILLED = {

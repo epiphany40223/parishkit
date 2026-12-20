@@ -192,9 +192,13 @@ class Update(flow.Run):
             self.supervisor.report_failures.append((text, error))
 
     def holder_keeps(self):
-        """A held call's holder keeps the deployment lock alone (the
-        server-wide lock too is Proposed, and needs the holder's side)."""
-        return self.held[2:]
+        """A held call's holder keeps the deployment lock and the
+        server-wide lock (HT-R-018, Proposed): killed, the run leaves no
+        other product's run free to start, nor an installer or host
+        command of its own, while the call may still act. Never the intent
+        lock (``locks.Locks.held``)."""
+        server, _, deployment = self.held
+        return deployment, server
 
     def go(self, target, given=None):
         """Run every stage to ``target``; report the outcome and return
