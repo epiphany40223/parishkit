@@ -1335,7 +1335,14 @@ def run_host(
     executable_stub(bin_dir, "docker", FAKE_DOCKER)
     # Root-only `install -o`, real waiting and the public-origin probe are
     # replaced; FAKE_ORIGIN_FAIL makes the origin unreachable.
-    executable_stub(bin_dir, "install", 'mkdir -p "${@: -1}"')
+    # The updater's directory (#3553), outside the test's root, is only
+    # recorded, in `install`; FAKE_INSTALL_FAIL fails that call.
+    executable_stub(
+        bin_dir,
+        "install",
+        'case "${@: -1}" in /var/lib/*) echo "$*" >>"$FAKE_STATE/install"; '
+        '[ -z "$FAKE_INSTALL_FAIL" ]; exit ;; esac; mkdir -p "${@: -1}"',
+    )
     # A whole-second `sleep` only moves the fake clock. `date -u +%s` answers
     # its first answer plus that clock, so a wait passes its limit without
     # taking any time, and a slow machine changes nothing. With the real
@@ -1571,6 +1578,33 @@ def upgrade_checks(calls):
         for i, call in enumerate(calls)
         if "PGOPTIONS" in call and not any(other in call for other in others)
     ]
+
+
+STATUS_DIRECTORY = [
+    "-d -o 0 -g 0 -m 0700 /var/lib/parishkit-stewardship",
+    "-d -o 0 -g 10001 -m 0750 /var/lib/parishkit-stewardship/status",
+]
+
+
+@pytest.mark.parametrize(
+    ("mode", "profile"),
+    [("upgrade", None), ("rollback", None), ("upgrade", "local")],
+)
+def test_every_run_makes_the_updaters_status_directory(tmp_path, mode, profile):
+    """The directory web mounts (#3553), with the owner, group and modes of
+    the updater, and no word about it: most servers have no updater."""
+    _, output, _ = run_host(tmp_path, mode, profile=profile)
+    made = (tmp_path / "state" / "install").read_text().splitlines()
+    assert made == STATUS_DIRECTORY
+    assert "/var/lib/parishkit-stewardship" not in output
+
+
+def test_a_status_directory_that_cannot_be_made_refuses_before_a_stop(tmp_path):
+    """It is made while the site is up, so a failure changes nothing."""
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, install_fail=1)
+    assert "Failed before anything stopped; nothing changed" in output
+    assert not any(" stop " in call for call in calls)
+    assert not any(" retarget-image " in call for call in calls)
 
 
 def test_an_upgrade_follows_the_runbook_order(tmp_path):

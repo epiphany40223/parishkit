@@ -2473,7 +2473,9 @@ runbook,
 No server has the updater yet. Look with
 `sudo ls /var/lib/parishkit-stewardship`: if that directory is missing, or
 holds none of `state.json`, `changing` and `handoff`, skip this section. The
-scripts do nothing differently there.
+scripts do nothing differently there. An upgrade makes the directory with one
+empty directory in it, `status`, where an updater would report to Admin Home;
+without one, Home says that automatic updates are not set up.
 
 On a server that has one of those files, use the scripts, never the manual
 steps above, which take no lock

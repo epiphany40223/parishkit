@@ -69,8 +69,10 @@ def updater(tmp_path, failed=None):
 
 
 def contents(directory):
-    """Every file of the updater's, whole."""
-    return {path.name: path.read_bytes() for path in directory.iterdir()}
+    """Every file of the updater's, whole (not the status directory, which the
+    host half makes on every server, #3553)."""
+    files = [path for path in directory.iterdir() if path.name != "status"]
+    return {path.name: path.read_bytes() for path in files}
 
 
 def redirected(tmp_path, text):
@@ -131,11 +133,12 @@ def refusal(tmp_path):
 @pytest.mark.parametrize("directory", ["absent", "empty", "status"])
 def test_without_the_updaters_state_the_block_does_nothing(tmp_path, directory):
     """No message, no lock file and no program: PATH holds none. The directory
-    alone, or a status file in it, is not state."""
+    alone, or the status directory in it, is not state."""
     if directory != "absent":
         state_dir(tmp_path).mkdir()
     if directory == "status":
-        (state_dir(tmp_path) / "update-status.json").write_text("{}\n")
+        (state_dir(tmp_path) / "status").mkdir()
+        (state_dir(tmp_path) / "status" / "update-status.json").write_text("{}\n")
     result = block(tmp_path, env={"PATH": "/nonexistent"})
     assert (result.returncode, result.stdout, result.stderr) == (0, "none\n", "")
     assert locks_made(tmp_path) == []
@@ -313,6 +316,24 @@ def test_an_empty_state_directory_changes_nothing_in_either_mode(server, mode):
     _, output, _ = run_host(server, mode)
     assert "updater" not in output
     assert len(flock_calls(server)) == 1 and locks_made(server) == []
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+@pytest.mark.parametrize("before", ["absent", "empty", "status"])
+def test_a_run_makes_the_status_directory_once(server, mode, before):
+    """The first run on a server that never had it (#3553), a repeat and a
+    rollback: the directory is there afterwards, with what was in it."""
+    status = state_dir(server) / "status"
+    if before == "empty":
+        status.parent.mkdir()
+    if before == "status":
+        status.mkdir(parents=True)
+        (status / "update-status.json").write_text("{}\n")
+    _, output, _ = run_host(server, mode)
+    assert [path.name for path in status.parent.iterdir()] == ["status"]
+    kept = ["update-status.json"] if before == "status" else []
+    assert [path.name for path in status.iterdir()] == kept
+    assert "updater" not in output and locks_made(server) == []
 
 
 @pytest.mark.parametrize("failed", [None, True])
