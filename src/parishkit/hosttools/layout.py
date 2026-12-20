@@ -92,10 +92,11 @@ class StateFiles:
     hand-off record (``handoff``, HT-R-051) and the status file
     (``update-status.json``, HT-R-031); and the last good copy of the
     update policy (``update-policy.json``, P-9), which ``policy`` reads
-    and writes. Tier L points ``directory`` at a fake host's; every
-    product's is its own. The status file alone is in a directory of its
-    own under it (``status_dir``), which the product's portal mounts: the
-    portal sees none of the others."""
+    and writes; and the notice the product's hooks keep (``notice``,
+    HT-R-026), whose fields are theirs. Tier L points ``directory`` at a
+    fake host's; every product's is its own. The status file alone is in a
+    directory of its own under it (``status_dir``), which the product's
+    portal mounts: the portal sees none of the others."""
 
     directory: PurePosixPath
 
@@ -130,11 +131,18 @@ class StateFiles:
         return self.directory / "update-policy.json"
 
     @property
+    def notice(self):
+        """What the product's hooks keep of a notice (HT-R-026,
+        *Proposed, #3590*): told, or to be tried again."""
+        return self.directory / "notice.json"
+
+    @property
     def written(self):
         """Every file the shared updater writes here, atomically: the
         names its own sweep of an atomic write's leftovers will look for
         (R-DUR-26)."""
-        return (self.state, self.changing, self.handoff, self.status, self.policy)
+        ours = (self.state, self.changing, self.handoff, self.status, self.policy)
+        return (*ours, self.notice)
 
 
 @dataclass(frozen=True)

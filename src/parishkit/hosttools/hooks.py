@@ -29,7 +29,13 @@ Each hook is called with a ``Context`` and the inputs its row names:
   which ``rollback(failure, report)`` is given with the ``Failure``;
 - ``rollback`` returns when it rolled back and raises ``HookFailed`` when
   it leaves the site for a person;
-- ``notify(notice)`` is given a ``Notice``; its failure is logged only;
+- ``notify(notice)`` is given a ``Notice``; its failure is logged only, at
+  the journal's ``crit`` (HT-R-026);
+- ``renotify(notice)`` (*Proposed, #3590*) is given the ``Notice`` of a run
+  for which ``notify`` is not called, while a ``changing`` record is there
+  or the product keeps a notice (``StateFiles.notice``), so that it can try
+  again to tell one that nobody was told, whatever the run itself did. It
+  asks its container runtime nothing when nothing is owed;
 - ``undo()`` (*Proposed, #3577*), given the next run's context with an
   unfinished ``changing`` record at ``change`` that is not marked failed
   (the record's running and target releases as the context's), starts
@@ -63,7 +69,7 @@ from .supervise import Interrupted
 REFUSED, DEFERRED, ABANDONED = "refused", "deferred", "abandoned"
 FAILED, DONE, NOTHING = "failed", "done", "none"
 # A notice that cannot be sent is logged, never the run's outcome
-# (HT-R-026's retries come later).
+# (HT-R-026).
 LOGGED = "logged"
 # The short limit, in seconds, of a hook that does not change the host.
 SHORT = 300.0
@@ -107,6 +113,7 @@ HOOKS = {
         Hook("resume", True, FAILED, True),
         Hook("rollback", True, FAILED, True),
         Hook("notify", False, LOGGED, False),
+        Hook("renotify", False, LOGGED, True),
         # The next run's (#3577): a run cut short at ``change`` undone (else
         # its record is marked failed), and the check before
         # ``--record-running`` records the release that runs.
@@ -318,7 +325,9 @@ class Context:
     ``run`` (a call held under the deployment lock within the hook's
     limit), ``report`` (the ``REPORTED`` fields of the record, set by
     keyword) and ``note`` (say a message of the hook's own words, which
-    the engine logs as an event of this step)."""
+    the engine logs as an event of this step); and, for a hook that keeps
+    something of its own (*Proposed, #3590*), the run's ``store`` and
+    ``clock`` (the seconds since the epoch)."""
 
     run_id: str
     running: object
@@ -328,3 +337,5 @@ class Context:
     run: object
     report: object
     note: object = None
+    store: object = None
+    clock: object = None

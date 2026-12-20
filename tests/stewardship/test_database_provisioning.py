@@ -51,6 +51,7 @@ BOTH = set(CLOSURE_TABLES.values()) & (
 # writes.
 TABLE_WRITERS = {
     "stewardship_outbox_address_retry": "pk_stewardship_mail_dispatch",
+    "stewardship_update_notice": "pk_stewardship_mail_dispatch",
     "stewardship_source_drop_example": "pk_stewardship_worker",
     **dict.fromkeys(PUBLICATION_WORKER_TABLES, "pk_stewardship_worker"),
     # Point-in-time exports' discard record (0109, #1398). No login writes

@@ -36,6 +36,12 @@ STATUS_GID = 10001
 # makes: on disk, since a power cut is when it matters most, and never in
 # the working directory, which goes with the run.
 PROGRESS = STATE_DIR / "change-progress"
+# What the notice of a failed update is given (``notice``, #3590): its
+# facts, and the one-off's image and mount. They are written for each try
+# and mean nothing after it, so they are in /run, where a full disk, which
+# may be what failed the update, cannot keep a notice from going.
+NOTICE_FACTS = PurePosixPath("/run/parishkit-stewardship-notice.json")
+NOTICE_SERVICE = PurePosixPath("/run/parishkit-stewardship-notice-service.json")
 # And its transcripts, as messages name them.
 TRANSCRIPTS = "/var/log/stewardship-upgrade-*.log"
 
@@ -95,9 +101,11 @@ IMAGE_UPDATER = IMAGE_FILES / "parishkit-stewardship-update"
 IMAGE_YAML = PurePosixPath("/run/operator.yaml")
 IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 # The web and scheduler services' rendered settings, under the runtime
-# root, and the scheduler's the same in its container.
+# root, and the scheduler's the same in its container, as are those of
+# mail-dispatch, whose one-off tells of a failed update.
 WEB_SETTINGS = "/config/services/web.yaml"
 SCHEDULER_SETTINGS = "/config/services/scheduler.yaml"
+MAIL_SETTINGS = "/config/services/mail-dispatch.yaml"
 # A plain absolute path, as a pattern: no "..", no space, and no comma,
 # which would add an option to a mount.
 PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
@@ -109,7 +117,7 @@ PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
 # structural test holds every such write to a name in this table. The
 # shared updater's own files are not here: they are ``FILES.written``,
 # which that sweep is to add.
-WRITTEN_ATOMICALLY = frozenset({COSIGN})
+WRITTEN_ATOMICALLY = frozenset({COSIGN, NOTICE_FACTS, NOTICE_SERVICE})
 
 # What the shared modules are given of Stewardship's own
 # (``layout.Layout``): its name in messages, the update log and what

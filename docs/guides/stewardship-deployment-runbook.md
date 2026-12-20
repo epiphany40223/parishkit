@@ -2560,6 +2560,28 @@ site for a person. It ends in one of these ways:
    `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
 6. **Let the updater start by itself again.** *(Later release, as step 1.)*
 
+**When an update leaves the site held, or down,** the server itself emails
+the Administrators at once, and Slack where that is set up, also when a person
+ran the update. It needs Docker, PostgreSQL and the mail provider, but not the
+site. Each trouble is told once. If nobody could be told, a later run of the
+updater tries again, at most once an hour; the other release's image, when
+the first did not tell, at the next run. The update log says what became of
+each try: `sudo grep notify /var/log/parishkit/stewardship-update.log`.
+
+- **"Nobody is known to have been told":** tell the Administrators yourself,
+  then read the lines before it, which hold the command's own words. "Docker
+  is not known to run" means that nothing is sent until Docker runs again.
+  When both releases are too old to have the command, or refused it, nothing
+  is tried again. A line about `notice.json` that "was not written" means a
+  full disk: every run then tries again, not once an hour.
+- **"no Slack message goes":** only email was sent.
+- **A tool or `--resume` that "gave up" on the server lock** may be waiting
+  for a try, which holds it for up to five minutes: repeat it a few minutes
+  later.
+- **Nothing to do:** the updater's `notice.json` in its state directory and
+  its two files in `/run` (`parishkit-stewardship-notice*.json`) are its own.
+  Leave them.
+
 When a tool refuses because of the updater, it has changed nothing:
 
 - **"gave up" on a lock:** an update, or another of these tools, is running,

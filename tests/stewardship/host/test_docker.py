@@ -35,7 +35,10 @@ ONE_OFFS = (
     '--filter "name=^.?$2-(upgrade|rollback)-[0-9]{8}T[0-9]{6}Z-"'
 )
 
+FACTS = "/run/parishkit-stewardship-notice.json"
+TELL = ("update-notice", "--config", "/srv/app/config/services/mail-dispatch.yaml")
 PINNED = {
+    "awake": ({}, ("/usr/bin/systemctl", "is-active", "docker.service")),
     "find": (
         {"project": "parish", "service": "web"},
         (
@@ -51,6 +54,15 @@ PINNED = {
             *(D, "ps", "--all", "--quiet", "--no-trunc"),
             *("--filter", f"{LABEL}.project=parish"),
             *("--filter", f"{LABEL}.service=worker"),
+            *("--filter", f"{LABEL}.oneoff=False"),
+        ),
+    ),
+    "find running": (
+        {"project": "parish", "service": "mail-dispatch"},
+        (
+            *(D, "ps", "--quiet", "--no-trunc", "--filter", "status=running"),
+            *("--filter", f"{LABEL}.project=parish"),
+            *("--filter", f"{LABEL}.service=mail-dispatch"),
             *("--filter", f"{LABEL}.oneoff=False"),
         ),
     ),
@@ -260,6 +272,27 @@ PINNED = {
         (
             *("/usr/bin/bash", f"{WORK}/target-stewardship-upgrade-host.sh", "-"),
             *(NEXT, "/srv/app", "parish", "/srv/d.yaml", UUID, "1", "upgrade"),
+        ),
+    ),
+    "credentials": (
+        {"root": "/srv/app"},
+        ("/usr/bin/jq", "-er", ".deployment.paths.credentials", TELL[-1]),
+    ),
+    # HT-R-026's notice (#3590): the facts by a file, never in the arguments.
+    "tell": (
+        COMPOSE | {"root": "/srv/app"},
+        (
+            *("/usr/bin/bash", "-c", 'exec "${@:2}" <"$1"', "bash", FACTS),
+            *(*COMPOSED[:4], "-f", "/run/parishkit-stewardship-notice-service.json"),
+            *("-p", "parish", "run", "--rm", "--no-deps", "-T", "mail-dispatch"),
+            *TELL,
+        ),
+    ),
+    "tell inside": (
+        {"container": CONTAINER, "root": "/srv/app"},
+        (
+            *("/usr/bin/bash", "-c", 'exec "${@:2}" <"$1"', "bash", FACTS),
+            *(D, "exec", "--interactive", CONTAINER, "pk-stewardship", *TELL),
         ),
     ),
 }

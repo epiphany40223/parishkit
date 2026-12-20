@@ -15,6 +15,13 @@ writes ``reports`` in its progress file (none for None), the services
 then run as its last phase and outcome say (``web`` stopped is kept in
 ``down``, which ``start all`` starts again), and it ends as ``half``
 says, or by its outcome.
+``update-notice`` is one too (#3590): ``notices`` keeps each start's
+facts, where it ran and the one-off's service, ``replies`` says by image
+how it answers ("sent" if not named; an ``Outcome`` for another end), and
+``told`` are the runs it told of, which it tells no more. ``restarting``
+are services in Docker's restart loop: plain ``ps`` lists them, ``exec``
+into one is refused, and a one-off gets its address between restarts, as a
+real Docker does.
 It shows what the hooks ask and how they read the answers; that the real
 Docker, bash and psql take these calls is a container's to show.
 
@@ -48,6 +55,10 @@ SCRIPTS = {
     docker.BUSY: BUSY_SQL,
 }
 FAILED = Outcome(1, b"Cannot connect to the Docker daemon\n")
+# ``update-notice``'s words and statuses, and the log it writes beside.
+REPLIES = {"sent": 0, "refused": 2, "undelivered": 3, "already told": 4}
+REPLIES["unconfirmed"] = 5
+NOTICE_LOG = '{"event": "task_failed", "notice_failure": "email_unavailable"}'
 # What the host half reports of a good upgrade (HT-R-047).
 GOOD = (
     *("contract=1", "phase=prepare", "phase=background", "phase=stopped"),
@@ -111,6 +122,11 @@ class FakeDocker:
         self.reports, self.given, self.half = GOOD, None, None
         # What systemd says of Docker's unit, and a stopped scheduler's image.
         self.unit, self.had = "active", None
+        # Whether Caddy runs, where credentials are kept, and the notices.
+        self.caddy, self.credentials = True, str(APP / "credentials")
+        self.notices, self.replies, self.told = [], {}, set()
+        # Services in Docker's restart loop, which run between restarts.
+        self.restarting = set()
 
     def systemctl(self, argv, call):
         """Whether Docker runs, which asks Docker itself nothing."""
@@ -129,7 +145,11 @@ class FakeDocker:
         return ended(found, call)
 
     def jq(self, argv, call):
-        """The web service's settings."""
+        """The web service's settings, or where mail-dispatch's keep
+        credentials."""
+        if argv[-1] == str(APP / "config" / "services" / "mail-dispatch.yaml"):
+            assert argv[-2] == ".deployment.paths.credentials"
+            return self.act("credentials", lambda: f"{self.credentials}\n", call)
         assert argv[-1] == str(APP) + paths.WEB_SETTINGS
         return self.act("jq", lambda: self.settings, call)
 
@@ -158,10 +178,56 @@ class FakeDocker:
             if script == docker.WAIT:
                 return self.act("wait", self.wait, call)
             return self.act("one-offs", self.listed, call)
+        if "update-notice" in argv:
+            assert script == 'exec "${@:2}" <"$1"'
+            facts, words = json.loads(self.host.read(path)), argv[6:]
+            kind = "tell" if words[0] == "compose" else "tell inside"
+            does = self.one_off_tells if kind == "tell" else self.inside_tells
+            return self.act(kind, lambda: does(words, facts), call)
         if script == 'exec "${@:2}" <"$1"':
             return self.query(argv[5:], self.host.read(path), call)
         assert script == 'exec "${@:2}" >"$1"'
         return self.act("render", lambda: self.render(argv[5:], path), call)
+
+    def one_off_tells(self, words, facts):
+        """``update-notice`` in a one-off of mail-dispatch's service, whose
+        address Docker gives to no second container."""
+        compose, added = words[2], words[4]
+        assert words == ("compose", "-f", compose, "-f", added, "-p", PROJECT) + (
+            *("run", "--rm", "--no-deps", "-T", "mail-dispatch", "update-notice"),
+            *("--config", str(APP / "config" / "services" / "mail-dispatch.yaml")),
+        )
+        assert compose == COMPOSE
+        (service,) = json.loads(self.host.read(added))["services"].values()
+        if "mail-dispatch" in self.running:
+            return Outcome(1, b"failed to set up container: Address already in use\n")
+        if service["image"] not in self.images:
+            return Outcome(1, b"Error response from daemon: No such image\n")
+        assert service["pull_policy"] == "never"
+        return self.tells(service["image"], facts, service)
+
+    def inside_tells(self, words, facts):
+        """The same inside the running mail-dispatch; one in its restart
+        loop refuses."""
+        assert words[:4] == (
+            *("exec", "--interactive", identity("mail-dispatch"), "pk-stewardship"),
+        )
+        if "mail-dispatch" in self.restarting:
+            return Outcome(1, b"Error response from daemon: Container is restarting\n")
+        return self.tells(self.running["mail-dispatch"], facts, None)
+
+    def tells(self, image, facts, service):
+        """What the command of ``image`` answers, as ``replies`` says."""
+        self.notices.append((facts, image, service))
+        word = self.replies.get(image, "sent")
+        if isinstance(word, Outcome):
+            return word
+        if facts["run"] in self.told:
+            word = "already told"
+        elif word == "sent":
+            self.told.add(facts["run"])
+        said = f"{NOTICE_LOG}\n{word}: in words of its own.\n"
+        return Outcome(REPLIES[word], said.encode())
 
     def host_half(self, argv, call):
         """The upgrade's host half, which refuses a scheduler that runs and
@@ -264,6 +330,10 @@ class FakeDocker:
         assert "label=com.docker.compose.oneoff=False" in words
         (service,) = [w.split("=")[-1] for w in words if ".service=" in w]
         there = set(self.running) | (self.exited if "--all" in words else set())
+        there |= {"caddy"} if self.caddy else set()
+        # Docker's restart loop counts as running, but not for its status.
+        if "status=running" not in words:
+            there |= self.restarting
         return f"{identity(service)}\n" if service in there else ""
 
     def listed(self):

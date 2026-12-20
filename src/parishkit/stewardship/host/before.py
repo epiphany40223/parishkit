@@ -97,18 +97,20 @@ def site(context, *names):
     ]
 
 
-def runs(context, service):
-    """The IDs of the running containers of ``service``."""
+def runs(context, service, call="find"):
+    """The IDs of the running containers of ``service``; with ``call``
+    "find running", without one in Docker's restart loop."""
     (project,) = site(context, "project")
     said = docker.answer(
-        context.run, "find", f"finding {service}", project=project, service=service
+        context.run, call, f"finding {service}", project=project, service=service
     )
     return said.split()
 
 
-def container(context, service):
-    """The ID of the one running container of ``service``."""
-    found = runs(context, service)
+def container(context, service, call="find"):
+    """The ID of the one running container of ``service`` (``call`` as for
+    ``runs``)."""
+    found = runs(context, service, call)
     if len(found) != 1:
         raise HookFailed(f"{len(found)} containers of {service} run, not one")
     return docker.valid("container", found[0], f"the ID Docker gave for {service}")

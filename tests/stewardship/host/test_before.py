@@ -109,7 +109,8 @@ def context(host, record=None, **state):
 
     state = {k: v for k, v in (STATE | state).items() if v is not None}
     return hooks.Context(
-        "run-1", RUNNING, TARGET, state, record, run, report, lambda text: None
+        *("run-1", RUNNING, TARGET, state, record, run, report, lambda text: None),
+        *(host.durable(), host.now),
     )
 
 

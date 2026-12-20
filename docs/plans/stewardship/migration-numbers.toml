@@ -290,3 +290,9 @@ number = 260
 issue = 3553
 branch = "pr/update-alerts"
 status = "reserved"
+
+[[reservation]]
+number = 261
+issue = 3590
+branch = "pr/update-notice"
+status = "reserved"
