@@ -1,0 +1,173 @@
+"""A fake product for the shared updater's engine (tier L).
+
+``engine`` is every product's; its tests drive it with this product,
+which is not Sync or Stewardship: ``neutral.EXAMPLE``'s layout, its state
+directory, and a hook for every row of the spec's hooks table, each of
+which the test scripts (``FakeProduct``): a value to return, an
+exception to raise, seconds to take on the supervisor's fake clock, or
+something to do first (``during``). ``FakeReleases`` stands in for the
+resolution and verification the engine is given.
+"""
+
+import io
+from pathlib import PurePosixPath
+
+from parishkit.hosttools import engine, hooks, statefiles
+from parishkit.hosttools.layout import StateFiles
+from parishkit.hosttools.supervise import Supervisor
+
+from .fakehost import FakeHost
+from .neutral import EXAMPLE
+from .test_supervise import Fake
+
+FILES = StateFiles(PurePosixPath("/var/lib/parishkit-example"))
+IMAGE = "ghcr.io/example/example@sha256:"
+PROXY = "ghcr.io/example/proxy@sha256:"
+DIGEST = IMAGE + "a" * 64
+RUNNING = hooks.Release(
+    "example-v1.0.0", "1.0.0", DIGEST, {"proxy_image": PROXY + "1" * 64}, "record 1"
+)
+TARGET = hooks.Release(
+    "example-v1.1.0", "1.1.0", IMAGE + "b" * 64, {"proxy_image": PROXY + "2" * 64}
+)
+UPDATER = {"release": "example-v1.1.0", "sha256": "c" * 64}
+# Where the fake keeps the image its containers run, on the disk, as
+# ``change`` and ``rollback`` leave it: what ``running_release`` answers.
+RUNS = PurePosixPath("/srv/example/runs")
+LAUNCHER = ("/usr/bin/python3", "-IS", "/usr/local/sbin/example-update")
+# Each host-changing hook's declared limit, in seconds.
+LIMITS = {name: 600.0 for name, hook in hooks.HOOKS.items() if hook.changes}
+# The group /var/log is writable by on stock Ubuntu (syslog's).
+SYSLOG = 102
+
+
+class FakeProduct:
+    """Every hook of the table, each recording its call (``calls``) and
+    doing what the test scripts by its name: ``during`` (run first, given
+    the context), ``takes`` (seconds on ``fake``'s clock), ``raises`` (an
+    exception) and ``returns`` (the value; None if not set). The image
+    that runs is ``host``'s ``RUNS``: ``change`` puts the target's there,
+    ``rollback`` the running one's, and ``running_release`` answers it
+    (the running one's while there is none)."""
+
+    def __init__(self, fake, host):
+        self.fake, self.host = fake, host
+        self.calls = []
+        self.contexts = {}
+        self.during, self.takes, self.raises = {}, {}, {}
+        self.returns = {
+            "running_release": DIGEST,
+            "images": [TARGET.image],
+            "preflight": [],
+            "disk_needs": {},
+            "busy": [],
+            "health": [],
+            "schema_read": "fingerprint",
+            "backup": "the copy",
+            "change": "the report",
+        }
+
+    def hook(self, name):
+        """The hook ``name``, as the test scripts it."""
+
+        def hook(context, *inputs):
+            self.calls.append((name, *inputs))
+            self.contexts[name] = context
+            if name in self.during:
+                self.during[name](context)
+            self.fake.clock += self.takes.get(name, 0)
+            if name in self.raises:
+                raise self.raises[name]
+            if name in ("change", "rollback"):
+                image = TARGET.image if name == "change" else RUNNING.image
+                self.host.plant(RUNS, image.encode())
+            if name == "running_release" and self.host.read(RUNS) is not None:
+                return self.host.read(RUNS).decode()
+            return self.returns.get(name)
+
+        return hook
+
+    def names(self):
+        """The hooks called, in order, without their inputs."""
+        return [call[0] for call in self.calls]
+
+    def module(self, without=(), limits=None, covers=None, gid=None):
+        """The module with every hook but ``without``."""
+        given = {name: self.hook(name) for name in hooks.HOOKS if name not in without}
+        limits = LIMITS if limits is None else limits
+        return hooks.Module(
+            "example", EXAMPLE, FILES, given, "example_image", limits, covers or {}, gid
+        )
+
+
+class FakeReleases:
+    """The running release by its digest, the target's images fetched and
+    the schema compared, each refused (``ValueError``) as ``refuse``
+    says, by method name; ``seen`` records each call."""
+
+    def __init__(self):
+        self.refuse = {}
+        self.seen = []
+
+    def _act(self, name, *arguments):
+        """Record a call and refuse it if the test says so."""
+        self.seen.append((name, *arguments))
+        if name in self.refuse:
+            raise ValueError(self.refuse[name])
+
+    def identify(self, digest):
+        """The release whose image the digest is."""
+        self._act("identify", digest)
+        return {DIGEST: RUNNING, TARGET.image: TARGET}[digest]
+
+    def fetch(self, target, digests):
+        """Verify and pull the target's images."""
+        self._act("fetch", target, digests)
+
+    def check_schema(self, release, fingerprint):
+        """Compare a schema's fingerprint with a release's."""
+        self._act("check_schema", release, fingerprint)
+
+
+def installed(release=RUNNING):
+    """A fake host with the example product installed, running
+    ``release``: /run for the locks, /var/log as stock Ubuntu has it, the
+    state directory with ``state.json``."""
+    host = FakeHost()
+    host.plant_dir("/run")
+    host.plant_dir("/var")
+    host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
+    host.plant_dir(FILES.directory, mode=0o700)
+    statefiles.write_state(host.durable(), FILES, {"release": release.tag, "extra": 1})
+    return host
+
+
+class Machine:
+    """A run's world: the host, the supervisor's fake, the product and its
+    releases; ``update`` runs the engine once over it."""
+
+    def __init__(self, host=None, fake=None):
+        self.host = host or installed()
+        self.fake = fake or Fake()
+        self.product = FakeProduct(self.fake, self.host)
+        self.releases = FakeReleases()
+        self.runs = 0
+
+    def update(self, target=TARGET, handoff=None, run_id=None, now=False, **module):
+        """Run the engine once; return the run and its exit status."""
+        self.runs += 1
+        supervisor = Supervisor(self.fake, None, held=())
+        run = engine.Update(
+            self.product.module(**module),
+            self.host,
+            supervisor,
+            LAUNCHER,
+            self.releases,
+            run_id or f"run-{self.runs}",
+            UPDATER,
+            now=now,
+            terminal=io.StringIO(),
+            errors=io.StringIO(),
+        )
+        status = run.perform(target, handoff)
+        return run, status

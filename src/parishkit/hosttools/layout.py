@@ -3,9 +3,10 @@ product's own.
 
 The modules of this package, which every product's host tools share
 (``runtime``, ``build``, this one, ``output``, ``supervise``,
-``syscalls``, ``durable``, ``records``, ``locks``, ``host``, ``flow``,
-``download``, ``cosign``, ``jsondata``, ``releases``, ``resolve`` and
-``workdir``; #3469, #3216, #3521, #3526, #3528),
+``syscalls``, ``durable``, ``records``, ``statefiles``, ``locks``,
+``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``download``,
+``cosign``, ``jsondata``, ``releases``, ``resolve`` and ``workdir``;
+#3469, #3216, #3521, #3526, #3528),
 import none of a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
@@ -39,6 +40,52 @@ OUTPUT_DIR = PurePosixPath("/run")
 CURL = PurePosixPath("/usr/bin/curl")
 CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
 NO_CA_DIR = DEV_NULL / "nonexistent"
+
+
+# The server-wide update lock (HT-R-018, P-14): every run that changes a
+# product takes it first, before the product's own locks, so two
+# products' tools never change one server at once.
+SERVER_LOCK = PurePosixPath("/run/parishkit-server.lock")
+
+
+@dataclass(frozen=True)
+class StateFiles:
+    """The shared updater's own files in a product's state directory
+    (HT-R-018, ``/var/lib/parishkit-PRODUCT``), which ``statefiles``
+    reads and writes: ``state.json`` (the running release, HT-R-033),
+    the record of a change in progress (``changing``, HT-R-046), the
+    hand-off record (``handoff``, HT-R-051) and the status file
+    (``update-status.json``, HT-R-031). Tier L points ``directory`` at a
+    fake host's; every product's is its own."""
+
+    directory: PurePosixPath
+
+    @property
+    def state(self):
+        """``state.json``: which release runs (HT-R-033)."""
+        return self.directory / "state.json"
+
+    @property
+    def changing(self):
+        """The record of a change in progress (HT-R-046)."""
+        return self.directory / "changing"
+
+    @property
+    def handoff(self):
+        """The hand-off record between two updaters (HT-R-051)."""
+        return self.directory / "handoff"
+
+    @property
+    def status(self):
+        """The status file the product's portal reads (HT-R-031)."""
+        return self.directory / "update-status.json"
+
+    @property
+    def written(self):
+        """Every file the shared updater writes here, atomically: the
+        names its own sweep of an atomic write's leftovers will look for
+        (R-DUR-26)."""
+        return (self.state, self.changing, self.handoff, self.status)
 
 
 @dataclass(frozen=True)

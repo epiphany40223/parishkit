@@ -648,6 +648,20 @@ def test_each_node_has_its_own_inode_a_reboot_keeps():
     assert {name: rebooted.fs_lstat(D / name).st_ino for name in "abc"} == found
 
 
+def test_a_kill_keeps_everything_but_locks_and_descriptors():
+    # A killed run's next run finds what the kernel holds, flushed or
+    # not; only its locks and open files are gone.
+    fs = fresh()
+    made(fs, D / "a", b"unflushed", sync=False)
+    fs.fs_rename(D / "a", E / "b")
+    fs.fs_flock(lock_file(fs), True)
+    killed = fs.killed()
+    assert (killed.read(D / "a"), killed.read(E / "b")) == (None, b"unflushed")
+    assert killed.stat(D / "lock") == ("file", 0o600, 0, 0)
+    assert killed.locks == {}
+    killed.fs_flock(lock_file(killed), True)
+
+
 def test_a_reboot_is_a_fake_of_the_same_kind():
     class Kind(FakeFilesystem):
         pass

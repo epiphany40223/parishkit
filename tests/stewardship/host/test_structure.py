@@ -97,7 +97,13 @@ def test_every_zipapps_main_uses_only_old_syntax(tool):
 # which names nothing of Stewardship's ``paths`` (no shared module may),
 # so the test after the next holds Stewardship's layout's cosign to its
 # table instead (``mode=493`` is ``0o755`` as ``ast.unparse`` prints it).
-WRITE_EXEMPT = {f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"}}
+# And the shared updater's one atomic write of its own files (#3528),
+# which are ``layout.StateFiles``, not in this table: its own sweep will
+# use them.
+WRITE_EXEMPT = {
+    f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"},
+    f"{SHARED}.statefiles": {"store.write(path, data, mode=mode, gid=gid)"},
+}
 
 
 def atomic_writes_missing_from_the_table(source, exempt=()):

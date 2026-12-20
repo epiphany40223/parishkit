@@ -78,7 +78,7 @@ HARNESS_ONLY = frozenset(
     {
         *("plant", "plant_dir", "plant_fifo", "plant_link", "grow", "place"),
         "place_dir",
-        *("read", "names", "stat", "snapshot", "reboots", "root"),
+        *("read", "names", "stat", "snapshot", "reboots", "killed", "root"),
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
         *("process", "programs", "calls", "curl"),

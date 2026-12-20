@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from hosttools.fakefs import PowerCut, token
 
-from parishkit.hosttools import durable, jsondata, records
+from parishkit.hosttools import durable, hooks, jsondata, records, statefiles
 from parishkit.sync.host import paths, state
 
 from .synchost import SyncHost
@@ -1406,3 +1406,19 @@ def test_what_cannot_be_looked_at_counts_as_there():
     host.failures[0] = PermissionError(errno.EACCES, "Permission denied")
     assert state.held(store) is True
     assert state.present(store, paths.SNAPSHOT) is False
+
+
+def test_the_shared_updaters_records_are_ones_syncs_readers_accept():
+    # HT-R-019: one protocol over Sync's state files. The shared updater
+    # writes state.json's release, version and image fields in Sync's
+    # names, keeping every other field, and its changing record carries
+    # Sync's change-record fields beside its own.
+    after = hooks.Release("sync-v1.3.0", "1.3.0", OTHER_IMAGE, {"caddy_image": TAGGED})
+    fields, _ = statefiles.succeeded(
+        {**CURRENT, "install_id": "i"}, after, "sync_image"
+    )
+    assert state.state_problem(fields) is None
+    assert (fields["install_id"], fields["sync_image"]) == ("i", OTHER_IMAGE)
+    before = hooks.Release("sync-v1.2.3", "1.2.3", IMAGE)
+    record = statefiles.changing_record("run-1", before, after, "2026-12-19T03:00:00Z")
+    assert state.record_problem(record) is None
