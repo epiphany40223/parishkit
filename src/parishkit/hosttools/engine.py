@@ -845,7 +845,10 @@ class Update(flow.Run):
     def status(self, ending, last, notified):
         """The status file's fields (HT-R-031), whole: what this run knows,
         and the last update and notified refusal carried over when it made
-        none. Every message is scrubbed as a log line is."""
+        none. A run refused, deferred or abandoned left the release as it
+        was, even one undone behind the barrier, so it is no update: the
+        date of the last real one stays. Every message is scrubbed as a log
+        line is."""
         scrub, now = self.out.scrub, timestamp(self.host.now())
         state = self.state or {}
         running = self.serving or state.get("release")
@@ -853,12 +856,13 @@ class Update(flow.Run):
         status |= {"running": running, "held_for_person": self.held_for_person}
         status |= {"failed": state.get("failed"), "waiting": None}
         status["last_check"] = {"time": now, "result": ending.outcome}
-        if ending.outcome in (REFUSED, DEFERRED, ABANDONED):
+        unchanged = ending.outcome in (REFUSED, DEFERRED, ABANDONED)
+        if unchanged:
             status["waiting"] = {
                 "release": self.wanted_tag(),
                 "why": scrub(ending.message),
             }
-        if self.changing is not None:  # the run reached the barrier
+        if self.changing is not None and not unchanged:
             update = {"time": now, "from": self.running.tag, "to": self.target.tag}
             update |= {"step": ending.step, "outcome": ending.outcome}
             status["last_update"] = update | {"message": scrub(ending.message)}

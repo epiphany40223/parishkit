@@ -7,7 +7,12 @@ from types import MappingProxyType
 import pytest
 
 from parishkit.config import ConfigError
-from parishkit.stewardship.deployment import ServiceRole, load_deployment
+from parishkit.stewardship import update_status
+from parishkit.stewardship.deployment import (
+    DeploymentProfile,
+    ServiceRole,
+    load_deployment,
+)
 from parishkit.stewardship.service_boundaries import (
     ALLOWED_SECRETS,
     Mount,
@@ -47,6 +52,32 @@ def configured(role, *, target=None):
 def test_each_role_has_an_explicit_mount_allowlist(role):
     config, mounts = configured(role)
     assert validate_mounts(config, mounts) is role
+
+
+@pytest.mark.parametrize("role", list(ALLOWED_SECRETS))
+def test_only_web_and_worker_may_see_the_updaters_status_and_only_read_it(role):
+    """Their one mount outside the runtime root (#3553) is exact: no other
+    service, no profile without the site's proxy, whose Compose file has no
+    such mount, no writable mount, and neither the updater's state beside it
+    nor the file alone, which would keep an old file once it is replaced."""
+    development, mounts = configured(role)
+    status = update_status.DIRECTORY
+    readers = {ServiceRole.WEB, ServiceRole.WORKER}
+    for profile in DeploymentProfile:
+        config = replace(development, profile=profile)
+        if role in readers and profile.behind_proxy:
+            assert validate_mounts(config, [*mounts, Mount(status, True)]) is role
+        else:
+            with pytest.raises(ConfigError):
+                validate_mounts(config, [*mounts, Mount(status, True)])
+    config = replace(development, profile=DeploymentProfile.PRODUCTION)
+    for refused in (
+        Mount(status, False),
+        Mount(status.parent, True),
+        Mount(update_status.FILE, True),
+    ):
+        with pytest.raises(ConfigError):
+            validate_mounts(config, [*mounts, refused])
 
 
 def test_tmpfs_cannot_be_a_broad_ancestor_of_private_runtime_storage():

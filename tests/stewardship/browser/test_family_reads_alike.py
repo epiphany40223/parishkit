@@ -40,7 +40,7 @@ OK = "Marked correct. Choose Next to continue."
 EDIT = "Change what is different below, then choose Next."
 NOT_NOW = "Not joining one for now. Choose Next to continue."
 JOINING = "Choose ministries below, then choose Next."
-HOME = "12 Elm St, Louisville, KY, 40223, US"
+HOME = "12 Elm St, Louisville, KY, 40223, United States"
 # The top and height of everything the page shown draws.
 PLACES = """() => [...document.querySelectorAll(
   "[data-page]:not([hidden]) :is(h1, h2, dt, dd, legend, label, section, button)")]

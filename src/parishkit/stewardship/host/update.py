@@ -137,7 +137,12 @@ def parts(version):
     product = release.PRODUCT
     return updater.Parts(
         module=hooks.Module(
-            product.name, paths.LAYOUT, paths.FILES, {}, product.image_field
+            product.name,
+            paths.LAYOUT,
+            paths.FILES,
+            {},
+            product.image_field,
+            status_gid=paths.STATUS_GID,
         ),
         releases=None,
         updater={"release": f"{release.TAG}{version}"},

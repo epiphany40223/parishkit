@@ -711,7 +711,7 @@ def test_parishsofts_home_address_is_drawn_and_left_alone(page, component_origin
     expect(status).to_have_text("")
     assert review(page)
     home = review_value(page, "Home address")
-    has_text(home, "123 Sample Street, Louisville, KY, 40223, US")
+    has_text(home, "123 Sample Street, Louisville, KY, 40223, United States")
     has_count(page.locator(".review-box dt", has_text="Home address"), 0)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
@@ -757,7 +757,59 @@ def test_an_incomplete_parishsoft_address_asks_the_family(
         )
         page.locator("#family-home_address-region").select_option("KY")
     assert review(page)
-    has_text(review_value(page, "Home address"), re.compile(rf", {country}\b"))
+    named = {"US": "United States", "CA": "Canada"}[country]
+    has_text(review_value(page, "Home address"), re.compile(rf", {named}\b"))
+
+
+def card_address(page):
+    """The home address on Family information's "What the parish has" card."""
+    return page.locator("#member-household-card").locator(
+        "xpath=.//dt[normalize-space()='Home address']/following-sibling::dd[1]/span[1]"
+    )
+
+
+@pytest.mark.parametrize(
+    ("country", "name", "rest"),
+    [
+        ("CA", "Canada", {"region": "Ontario", "postal_code": "M5V 2T6"}),
+        ("US", "United States", {}),
+    ],
+)
+def test_an_address_names_its_country(page, component_origin, country, name, rest):
+    """#3587: the card and Review name the country as the Country control does,
+    never by its code: "CA" reads as California."""
+    value = address(country=country, **rest)
+    prepare(page, component_origin, form=prefilled(value=value))
+    shown = show(page, page.locator("#family-home_address-country"))
+    expect(shown.locator("option:checked")).to_have_text(name)
+    line = (
+        f"123 Sample Street, Louisville, {value['region']}, {value['postal_code']}, "
+        f"{name}"
+    )
+    has_text(card_address(page), line)
+    assert review(page)
+    has_text(review_value(page, "Home address"), line)
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_change_of_country_alone_is_seen(page, component_origin, listed):
+    """#3587: United States is always named, so a change that differs only in
+    the country still reads as one. A code the list lacks stays a code."""
+    form = prefilled(value=address(country="CA"))
+    if not listed:
+        form["household"]["countries"] = [
+            pair for pair in form["household"]["countries"] if pair[0] != "CA"
+        ]
+    prepare(page, component_origin, form=form)
+    country = show(page, page.locator("#family-home_address-country"))
+    line = "123 Sample Street, Louisville, KY, 40223, "
+    was = line + ("Canada" if listed else "CA")
+    has_text(card_address(page), was)
+    country.select_option("US")
+    page.locator("#member-household-card-ok").check()
+    has_text(card_address(page), line + "United States")
+    assert review(page)
+    has_text(review_value(page, "Home address"), f"{line}United States Was: {was}")
 
 
 def test_a_form_open_across_the_prefill_shows_parishsofts(page, component_origin):

@@ -2028,6 +2028,32 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ([review pipeline, role views](../review-pipeline/spec.md#role-views)).
 8. The **Ministry catalog changes** notice, when there is one: detail, so
    it comes after the overview.
+9. *(Proposed, [#3553](https://github.com/epiphany40223/parishkit/issues/3553))*
+   The **updates line**: the installed version, the updater's last check
+   for updates and its last update, one muted row of facts, last because
+   nobody works from it
+   ([HT-R-031](../../host-tooling/spec.md#logging-and-status)). It says
+   instead that automatic updates are not set up (no status file), that the
+   updater is newer than this site, or that its report cannot be used.
+   Nothing in the row asks anybody to act: when something is wrong, Needs
+   attention has one line too, which keeps its own sentences since no page
+   lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
+   The first of these that applies is said: an update that waits for a
+   person (the danger notice, naming no release, since the status file does
+   not say which); then, as warnings, no successful check for more than
+   three days (counted as its
+   [alert](../background-processing/spec.md#the-servers-updates) says),
+   with the time of the last check that worked or, when the file names
+   none, the time since which none has; a
+   server that could not install updates when it last looked, whether it
+   could not look, was refused or undid what it began; and an update that
+   failed, until that release or a newer one runs. A report that cannot be
+   used is a warning as well. Each says what happened, when if that is
+   known, and what to do. It is
+   [alerted](../background-processing/spec.md#the-servers-updates) too, at
+   once or once it lasts, since nobody may open Home for days. All of it is
+   for Administrators alone, as Home is: it reports on the server, which
+   Staff and Ministry leaders can neither see nor act on.
 
 Getting started and Next steps come before Review work, the orientation
 boxes first, as the Administrator decided

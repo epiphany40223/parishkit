@@ -2288,11 +2288,16 @@
     node("span", " from parish records", badge, {class: "visually-hidden"});
     return badge;
   }
+  function countryName(code) {
+    // A country as the Country control names it (#3587): the code "CA" reads
+    // as California. A code the list lacks stays as it is.
+    return form.household.countries.find(([known]) => known === code.toUpperCase())?.[1] || code;
+  }
   function householdDisplay(value) {
     if (value === null) return MISSING;
     if (typeof value === "boolean") return value ? "Yes" : "No";
     return [value.line1, value.line2, value.city, value.region, value.postal_code,
-      value.country].filter(Boolean).join(", ") || MISSING;
+      countryName(value.country)].filter(Boolean).join(", ") || MISSING;
   }
   // The Family information page's panel headings (#2690): an address's is
   // its label; the opt-out's names its subject, since the box's own words
