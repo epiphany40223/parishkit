@@ -409,8 +409,9 @@ def test_the_updates_line_says_each_state(updates, words):
             ("stopped", LOOKED),
             "warning",
             "Warning The server could not install updates when it last looked "
-            f"( {LOOKED_TEXT} ). It tries again by itself; if this is still here "
-            "tomorrow, ask your IT person to look at the updater on the server.",
+            f"( {LOOKED_TEXT} ). It tries again by itself. If this lasts more "
+            "than a day, or you were sent an alert about it, ask your IT person to "
+            "look at the updater on the server.",
         ),
         (
             ("unreadable",),

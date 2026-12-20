@@ -54,6 +54,9 @@ class IncidentKind(StrEnum):
     WEB_UNHEALTHY = "web_unhealthy"
     # A Family's submit ended in an internal error (#3317; jobs.submit_health).
     FAMILY_SUBMIT_FAILED = "family_submit_failed"
+    # What the server's updater reports (#3553; jobs.update_health).
+    UPDATE_FAILED = "update_failed"
+    UPDATE_CHECKS_STOPPED = "update_checks_stopped"
 
 
 class IncidentLevel(StrEnum):
@@ -153,6 +156,12 @@ TITLES = MappingProxyType(
         IncidentKind.FAMILY_SUBMIT_FAILED: gettext_noop(
             "A response from a Family was not saved in full"
         ),
+        IncidentKind.UPDATE_FAILED: gettext_noop(
+            "The server could not update Stewardship"
+        ),
+        IncidentKind.UPDATE_CHECKS_STOPPED: gettext_noop(
+            "The server may have stopped looking for updates"
+        ),
     }
 )
 
@@ -171,6 +180,10 @@ _AUTOMATION_INSTRUCTION = (
 _AUTOMATION_RESOLVED = gettext_noop(
     "No further automation events of this kind in the last hour. Review the "
     "automation notices on the Admin dashboard if you have not already."
+)
+_UPDATE_RESOLVED = gettext_noop(
+    "The server no longer reports this problem. The last line of Home shows "
+    "the installed version and what is known about updates."
 )
 
 
@@ -212,6 +225,21 @@ INSTRUCTIONS = MappingProxyType(
             "their requests, then report the problem to the server operator "
             "with the Family DUID and the time."
         ),
+        # No apostrophe in these either. They quote nothing the updater
+        # reports: Home shows that, read from the same file.
+        IncidentKind.UPDATE_FAILED: (
+            "The server tried to update Stewardship and could not. The site "
+            "normally keeps working with the version it has; if it does not "
+            "open, call your IT person at once. Otherwise open Home, which says "
+            "what happened and what to do."
+        ),
+        IncidentKind.UPDATE_CHECKS_STOPPED: (
+            "The last known check for updates was three days ago or more, or "
+            "the report of the updater on the server cannot be used. The site "
+            "itself keeps working, but newer versions, security fixes among "
+            "them, may not be installed. Ask your IT person to look at the "
+            "updater on the server."
+        ),
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_INSTRUCTION),
     }
 )
@@ -235,6 +263,8 @@ RESOLVED_INSTRUCTIONS = MappingProxyType(
             "since, or an Administrator acknowledged the problem, or a day "
             "has passed. If a Family still has not submitted, contact them."
         ),
+        IncidentKind.UPDATE_FAILED: _UPDATE_RESOLVED,
+        IncidentKind.UPDATE_CHECKS_STOPPED: _UPDATE_RESOLVED,
         **dict.fromkeys(AUTOMATION_KINDS, _AUTOMATION_RESOLVED),
     }
 )

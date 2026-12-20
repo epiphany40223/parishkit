@@ -88,7 +88,9 @@ def test_the_portal_understands_an_update(run):
         found = run(*stops, **options)
         assert found.checked > failed.checked
         assert (found.updated, found.trouble) == (failed.updated, failed.trouble)
-    assert run("preflight").trouble.kind == "stopped"
+    # Home's line is then the refusal; the alert still sees the failure.
+    found = run("preflight")
+    assert found.troubles == (("stopped", found.checked, None, None), failed.trouble)
     found = run()
     assert (found.updated, found.done, found.trouble) == (found.checked, True, None)
 

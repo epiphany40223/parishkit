@@ -809,6 +809,9 @@ FROZEN = {
     "0258_keep_limitation_decision.sql": (
         "d38b2fdbc88030f1a81ba73bfbf2667798460935fb3035a541bd9108caa04f48"
     ),
+    "0260_update_alerts.sql": (
+        "4e19dbcff14c5e07566605d699a2bf89bb30a4618f082f8e7a4b0ccc35686521"
+    ),
 }
 
 

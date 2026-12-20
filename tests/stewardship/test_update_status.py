@@ -129,6 +129,19 @@ def test_an_old_report(answer):
         assert answer(report, later).trouble == Trouble("stale", CHECKED)
 
 
+def test_every_trouble_that_holds(answer):
+    """Home says the first; the alerts must see the failure behind it."""
+    refused = {**REPORT["last_check"], "result": "refused"}
+    report = {**REPORT, "failed": FAILED, "last_check": refused}
+    stale = Trouble("stale", CHECKED)
+    later = CHECKED + timedelta(days=4)
+    assert answer(REPORT).troubles == ()
+    assert answer(report).troubles == (STOPPED, FAILURE)
+    found = answer({**report, "held_for_person": True}, later)
+    assert found.troubles == (Trouble("held"), stale, STOPPED, FAILURE)
+    assert found.trouble == found.troubles[0]
+
+
 def test_a_check_in_the_future(answer):
     """A few minutes are a clock set right. More is no time of a check, which
     would otherwise hide for years that the checks have stopped."""

@@ -1,9 +1,11 @@
-"""What the server's updater last reported, for Admin Home's updates line (#3553).
+"""What the server's updater last reported (#3553): Admin Home's updates line
+and the two alerts about updates (``jobs.update_health``).
 
 The updater (``parishkit-stewardship-update``, which runs on the server as
 root) writes one small JSON file (the host-tooling spec, HT-R-031). Its
-directory, which holds nothing else, is mounted read-only into ``web``
-(``runtime_topology``); ``read`` reads the file once for each Home.
+directory, which holds nothing else, is mounted read-only into ``web`` and
+``worker`` (``runtime_topology``); ``read`` reads the file once for each Home
+and once a minute for each of the worker's two checks.
 
 The file may come from another release's updater, so ``read`` trusts nothing
 about it: not that it is there, a plain file, small, JSON, or of the fields
@@ -69,7 +71,8 @@ class Updates(NamedTuple):
     "unreadable", "newer" (an updater whose file this release does not know;
     ``version`` is its release, or None) or "known", when the other fields
     say the last check, the last update, whether it was installed (``done``)
-    and any ``trouble``."""
+    and any ``trouble``, the one Home says. ``troubles`` are all that hold at
+    once, ``trouble`` first, for the alerts (``jobs.update_health``)."""
 
     state: str
     version: str | None = None
@@ -77,6 +80,7 @@ class Updates(NamedTuple):
     updated: datetime | None = None
     done: bool = False
     trouble: Trouble | None = None
+    troubles: tuple[Trouble, ...] = ()
 
 
 def read(now, path=None):
@@ -112,7 +116,7 @@ def _updates(fields, now):
     wrong type or a check in the future, as for a file that is not JSON.
     Unknown fields are passed over (HT-R-031).
 
-    One trouble is said, the one that most needs a person. A failed update is
+    Home says one trouble, the one that most needs a person. A failed update is
     last: its mark stays until a newer release runs, and its line says that
     one is tried by itself, which must not hide that it cannot be."""
     number = _typed(fields, dict).get("format")
@@ -132,19 +136,21 @@ def _updates(fields, now):
     update = _typed(fields.get("last_update") or {}, dict)
     updated = _time(update.get("time")) if update else None
     failed = _failed(_typed(fields.get("failed") or {}, dict))
+    troubles = []
     if held:
         # The file does not say which update: the last one it has may be an
         # earlier one, since a run killed outright leaves no report.
-        trouble = Trouble("held")
-    elif now - checked > STALE:
-        trouble = Trouble("stale", checked)
-    elif result in STOPPED or (result == "failed" and not failed):
+        troubles.append(Trouble("held"))
+    if now - checked > STALE:
+        troubles.append(Trouble("stale", checked))
+    if result in STOPPED or (result == "failed" and not failed):
         # An update that failed without a mark changed nothing that lasts.
-        trouble = Trouble("stopped", checked)
-    else:
-        trouble = failed
+        troubles.append(Trouble("stopped", checked))
+    if failed:
+        troubles.append(failed)
+    first = troubles[0] if troubles else None
     done = update.get("outcome") == "done"
-    return Updates("known", None, checked, updated, done, trouble)
+    return Updates("known", None, checked, updated, done, first, tuple(troubles))
 
 
 def _failed(mark):

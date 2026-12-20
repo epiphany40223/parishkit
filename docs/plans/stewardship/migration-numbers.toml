@@ -278,3 +278,9 @@ number = 258
 issue = 3495
 branch = "pr/keep-limitation-decision"
 status = "reserved"
+
+[[reservation]]
+number = 260
+issue = 3553
+branch = "pr/update-alerts"
+status = "reserved"

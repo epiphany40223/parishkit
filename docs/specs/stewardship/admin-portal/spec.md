@@ -2044,9 +2044,11 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    could not look, was refused or undid what it began; and an update that
    failed, until that release or a newer one runs. A report that cannot be
    used is a warning as well. Each says what happened, when if that is
-   known, and what to do. All of it is for Administrators alone, as Home is:
-   it reports on the server, which Staff and Ministry leaders can neither
-   see nor act on.
+   known, and what to do. It is
+   [alerted](../background-processing/spec.md#the-servers-updates) too, at
+   once or once it lasts, since nobody may open Home for days. All of it is
+   for Administrators alone, as Home is: it reports on the server, which
+   Staff and Ministry leaders can neither see nor act on.
 
 Getting started and Next steps come before Review work, the orientation
 boxes first, as the Administrator decided
