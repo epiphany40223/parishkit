@@ -634,7 +634,11 @@ def read_lists(cursor, campaign, scope):
 
 def compare_set_aside(replay, now, now_counts, before, before_counts):
     """Frozen file 0251 takes the requests set aside, and nothing else, out of every
-    list of current ones; the worklist's every-revision reading marks them."""
+    list of current ones; the worklist's every-revision reading marks them.
+
+    By Ministry and the packet list a Ministry the campaign dropped only while a
+    current request holds it there, and one set aside does not. So with the last of
+    them the whole Ministry goes, the requests withdrawn from it included (#3557)."""
     aside = {
         str(pk)
         for key, world in replay.worlds.items()
@@ -642,9 +646,29 @@ def compare_set_aside(replay, now, now_counts, before, before_counts):
         if model.set_aside(world, request)
     }
     replay.reached["set aside"] += len(aside)
+    # From the earlier lists and the model, not from today's, which must agree.
+    every_row = before["By Ministry, all"]
+    held = {
+        row["ministry_duid"]
+        for key, row in every_row.items()
+        if key not in aside and row["state"] not in ("cancelled", "superseded")
+    }
+    left_out = {
+        duid for (_, duid), was in before_counts.items() if was["in_campaign"] is False
+    } - held
+    with_ministry = {
+        key for key, row in every_row.items() if row["ministry_duid"] in left_out
+    }
+    replay.reached["left with their Ministry"] += len(with_ministry - aside)
     for name, rows in now.items():
-        every = name.startswith(("worklist, all", "By Ministry, all"))
-        assert rows.keys() == before[name].keys() - (set() if every else aside), name
+        gone_rows = aside
+        if name.startswith("worklist, all"):
+            gone_rows = set()
+        elif name == "By Ministry, all":
+            gone_rows = with_ministry
+        elif name == "packet":  # current requests, and the latest withdrawn ones
+            gone_rows = aside | with_ministry
+        assert rows.keys() == before[name].keys() - gone_rows, name
         for key, row in rows.items():
             assert row.get("set_aside", False) == (
                 key in aside and name.startswith("worklist")
@@ -666,7 +690,7 @@ def compare_set_aside(replay, now, now_counts, before, before_counts):
         assert was["joining"] - left["joining"] == taken, place
         assert was["requests"] - left["requests"] == taken, place
         # Only a Ministry the campaign dropped goes with its last request.
-        assert place in now_counts or was["in_campaign"] is False
+        assert (place not in now_counts) == (place[1] in left_out), place
 
 
 def compare_lists(replay):
@@ -818,6 +842,28 @@ def test_an_older_tab_leaves_an_ignored_new_member_ignored(response_service):
     assert replay.worlds[key].person == "ignored"
     assert replay.reached["left out again"] == 1
     assert MinistryRequest.objects.get(entity_key=key).state == "new"
+
+
+def test_a_dropped_ministry_leaves_with_its_last_request_set_aside(response_service):
+    """The campaign drops a Ministry that one Member withdrew from, and Staff ignore
+    the New Member who still asks for it: By Ministry and the packet list neither
+    request any more, a case that a random sequence met only by chance (#3557)."""
+    members = ["100"]
+    replay = Replay(Home(response_service, members=members), members)
+    replay.open(0)
+    replay.submit(0, {})
+    key = replay.join()
+    asks = frozenset({("join", 11)})
+    replay.open(0)
+    replay.submit(0, {"100": asks, key: asks})
+    replay.open(0)
+    replay.submit(0, {"100": frozenset()})
+    replay.campaign(11)
+    compare_lists(replay)
+    assert replay.reached["left with their Ministry"] == 0
+    replay.staff(key, ("person", "ignored"))
+    compare_lists(replay)
+    assert replay.reached["left with their Ministry"] == 1
 
 
 # --- Random sequences ----------------------------------------------------------
