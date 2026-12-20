@@ -1862,7 +1862,8 @@ Every final click creates an immutable `Submission` version containing:
   when the form sent no card answers. Only the
   [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them, and
   the [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
-  reads `not_asked`.
+  and the rule of when a [Limitations](../reports/spec.md#limitations) decision
+  ends read `not_asked`.
 
 The current effective live response points to the latest accepted live version.
 Test versions are isolated from live calculations, response prefilling,

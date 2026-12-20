@@ -2381,7 +2381,8 @@ again, with its required note, so the answer is To handle
 ([undoing a terminal stage](#undoing-a-terminal-stage)). A response that
 answers the other way withdraws the item, and giving it again later is a new item, To review; one
 that leaves the answer out changes nothing
-([rule 1 to 5](#resubmission-before-the-reviewed-form)).
+([rule 1 to 5](#resubmission-before-the-reviewed-form)), and neither does a No
+[that nobody gave](../reports/spec.md#limitations).
 
 ### Additional information stream
 

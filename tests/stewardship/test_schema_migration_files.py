@@ -806,6 +806,9 @@ FROZEN = {
     "0257_unseen_member_answer.sql": (
         "c7e3e762e57c3b35dad8193623245a4c169e1cf2e18d28ee69b72f8dab7b3724"
     ),
+    "0258_keep_limitation_decision.sql": (
+        "d38b2fdbc88030f1a81ba73bfbf2667798460935fb3035a541bd9108caa04f48"
+    ),
 }
 
 

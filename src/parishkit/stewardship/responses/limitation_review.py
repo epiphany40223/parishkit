@@ -6,9 +6,10 @@ the current Testing rehearsal (#3151). Each worklist decision
 (Accept, Ignore, Back to review, Handled) is one immutable
 ``LimitationReview`` row naming the answer and the response it was decided
 on, and stays in force while every later response among the same answers
-(live ones, or that rehearsal's) gives the same answer
-(``stewardship_limitation_in_force_v1``,
-schema/migrations/0238_testing_review_streams.sql). An answer's
+(live ones, or that rehearsal's) gives the same answer; a No stored for a
+Member whose Ministries the submitted page did not ask about is nobody's
+answer (#3495; ``stewardship_limitation_in_force_v1``,
+schema/migrations/0258_keep_limitation_decision.sql). An answer's
 version is the number of decisions recorded for it, whatever answers they
 were made on.
 
