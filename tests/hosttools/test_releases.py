@@ -428,3 +428,24 @@ def test_a_release_with_manual_prerequisites_waits_for_a_person():
             "its guide: users (upgrade-guide#users); pg (upgrade-guide#pg)"
         )
     )
+
+
+@pytest.mark.parametrize(
+    ("tag", "parts"),
+    [
+        ("stewardship-v1.60.0", (1, 60, 0)),
+        ("example-v10.0.12", (10, 0, 12)),
+        ("example-v0.0.0", (0, 0, 0)),
+        ("example-v01.2.3", None),
+        ("example-v1.2.3.4", None),
+        ("example-v1.2", None),
+        ("example-latest", None),
+        ("another image (x)", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_a_tag_compares_by_the_version_it_ends_in(tag, parts):
+    # #3577: the engine compares the releases state.json and the changing
+    # record name by tag alone.
+    assert releases.tag_parts(tag) == parts

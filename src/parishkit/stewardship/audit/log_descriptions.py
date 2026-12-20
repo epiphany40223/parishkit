@@ -1006,6 +1006,8 @@ DESCRIPTIONS = {
     "talents_report_exported": _(
         "Someone downloaded the Limitations report (formerly Talents and limitations)."
     ),
+    "memberships_to_renew_viewed": _("Someone opened Memberships to renew."),
+    "memberships_to_renew_exported": _("Someone downloaded Memberships to renew."),
     "census_changes_viewed": _("Someone opened the Census changes worklist."),
     "census_changes_exported": _("Someone downloaded the Census changes worklist."),
     "ministry_roster_entered": _(

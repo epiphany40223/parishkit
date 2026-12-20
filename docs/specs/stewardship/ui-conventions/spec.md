@@ -4969,6 +4969,9 @@ without scrolling.
   **Exception:** a problem that keeps the linked page from opening is not
   counted; the overview keeps that problem's own sentence instead, with no
   link, because a link to a page that cannot be shown leads nowhere.
+  *(Proposed, [#3553](https://github.com/epiphany40223/parishkit/issues/3553))*
+  Nor is a problem that no page lists, such as one with the server's updater:
+  the overview keeps its own sentences, saying what happened and what to do.
 - **Facts are one strip.** Facts about one thing (a campaign's name,
   state, dates, the next mailing) are a single key/value strip (`<dl>`),
   not paragraphs, with each date and time in the compact

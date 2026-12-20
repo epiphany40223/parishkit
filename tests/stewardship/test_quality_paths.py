@@ -1790,6 +1790,10 @@ CHECKOUT_READERS = {
     # script tests (test_ops_ssh_kex.py, test_ops_pid_checks.py), which run
     # only in the non-database suite that validate always covers (#2890).
     "tests/stewardship/shell_text.py": None,
+    # The updater's state for the recovery tools' tests reads operator
+    # scripts for test_updater_recovery.py and host/test_recovery_tools.py,
+    # in the same non-database suite (#3550).
+    "tests/stewardship/updater_state.py": None,
 }
 CHECKOUT_DIRECTORIES = ("docs", "tools", "scripts", "deploy", ".github")
 

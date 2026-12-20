@@ -23,10 +23,12 @@ installed name or the previous copy's, which the run's sweep removes
 calls it), which writes nothing: no log, no status file, nothing under
 ``/var/lib`` or ``/run``. The zipapp's launcher has imported every module
 it carries before any of this runs (``runtime.launch``), so a module that
-does not import has already failed it. Two checks HT-R-049 lists have
-nothing to check yet: the update policy's file, which no slice has made,
-and the zipapp's package data, of which it carries none. Each is checked
-here once it exists.
+does not import has already failed it. It reads the update policy's
+file as a run would (``policy.read``, #3574), which a damaged or missing
+file does not fail, since a run then uses its last good copy or the
+default; only a reader that breaks does. One check HT-R-049 lists has
+nothing to check yet: the zipapp's package data, of which it carries
+none. It is checked here once it exists.
 
 Nothing is imported or started here by the installed path after the
 swap, from when that path is another release's.
@@ -37,7 +39,7 @@ import hashlib
 import json
 import re
 
-from . import cosign, durable, jsondata, statefiles
+from . import cosign, durable, jsondata, policy, statefiles
 from .output import reason, shown
 from .supervise import Call, Interrupted, Result, Unfinished, Unwatched, said, status
 
@@ -336,6 +338,7 @@ def self_test(parts, host, supervisor, out):
     store = host.durable(supervisor.check)
     try:
         _read_files(store, parts.module.files)
+        _read_policy(store, parts)
         pinned = _cosign_starts(parts, host, supervisor, store)
     except (Failed, cosign.Refused, Interrupted, Unwatched, Unfinished) as error:
         out.error(f"The updater's self-test failed: {_why(error)}.")
@@ -359,6 +362,21 @@ def _read_files(store, files):
                 raise Failed(f"{path} is missing") from None
         except ValueError as error:
             raise Failed(f"{path} cannot be used: {error}") from None
+
+
+def _read_policy(store, parts):
+    """Read the update policy's file as a run would (``policy.read``),
+    for a product that has one: what the file holds fails nothing, since a
+    run then uses the last good copy or the default and says why; a
+    reader that breaks on it fails the self-test."""
+    if parts.policy is None:
+        return
+    try:
+        policy.read(store, parts.policy, parts.module.files)
+    except Interrupted:
+        raise
+    except Exception as error:
+        raise Failed(f"{parts.policy.path} could not be read ({_why(error)})") from None
 
 
 def _cosign_starts(parts, host, supervisor, store):

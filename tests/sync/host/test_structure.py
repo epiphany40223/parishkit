@@ -145,6 +145,10 @@ WRITE_EXEMPT = {
         "store.write(previous, _whole(store, running), mode=MODE)",
         "store.write(installed, _whole(store, previous), mode=MODE)",
     },
+    # The update policy's last good copy (#3574), in ``StateFiles`` too.
+    f"{SHARED}.policy": {
+        "store.write(files.policy, records.dumped(loaded.fields, checked))"
+    },
 }
 
 

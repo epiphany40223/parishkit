@@ -1,13 +1,13 @@
-"""Every call the hooks before the site goes down make (``before``), in
-one table, and the one way to make them.
+"""Every call Stewardship's hooks make (``before``, ``change``), in one
+table, and the one way to make them.
 
 ``CALLS`` gives each call's whole argument list, ``<field>`` standing for
 a value of the form ``FIELDS`` gives it. ``argv`` fills one in, and
 ``holds`` (``hooks.Module.holds``) reads the same table, so what the
 hooks run and what the updater's lock holder accepts cannot differ: no
 other Docker command, option or script gets through. ``check`` is the
-check of every call for an updater that has these hooks; nothing gives it
-to one yet (#3549).
+updater's check of every call in an update run, which also allows the
+timer's three questions of systemd (``ASKED``), each whole.
 
 The steps are those of the scripted upgrade's host half
 (``tools/stewardship-upgrade-host.sh``). A call has no input and its
@@ -18,12 +18,12 @@ rendered query is written to (``WRITE``).
 
 import re
 
-from parishkit.hosttools import supervise
+from parishkit.hosttools import platforms, supervise, timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import shown
 
-from . import paths, programs, release
+from . import needs, paths, programs, release
 
 # The one container the hooks make, always by this name, so that each can
 # remove what a killed one left. The updater's locks keep a second run out.
@@ -55,19 +55,51 @@ FALLBACK_SERVICES = ("mail-dispatch", "worker", "scheduler")
 # may stop first, then waits for health.
 QUERY = 60.0
 HEALTHY = 900
+# How long a run waits for the project's one-off containers to end before
+# it judges a host half cut short (HT-R-047, "When to read it";
+# *Proposed, #3577*): an hour, the longest a migration is expected to
+# take; longer, and the run gives up waiting, as a failure.
+ONE_OFF_WAIT = 3600.0
 LIMITS = {
     "render": 120.0,
     "query": 120.0,
     "stop": 2100.0,
-    "start": 2100.0 + HEALTHY,
+    **dict.fromkeys(("start", "start new", "start all"), 2100.0 + HEALTHY),
     "prune": 1200.0,
     "pull": 3600.0,
+    "wait": ONE_OFF_WAIT,
 }
 # Between a call's TERM and its KILL.
 GRACE = 10.0
+# The target's host half, the whole change (#3549). It limits each of its
+# own steps, so this only ends one that hangs: 17 hours is all of their
+# limits added up, each with its call's grace before KILL, in a run that
+# meets every one of them as often as it can, rounded up to whole hours
+# (about 58,200 s; test_change adds them up from the script). Its clean-up
+# starts services again, so a TERM is given an hour before the KILL
+# (HT-R-047).
+HOST_HALF_LIMIT = 17 * 3600.0
+HOST_HALF_GRACE = 3600.0
 
 READ = 'exec "${@:2}" <"$1"'
 WRITE = 'exec "${@:2}" >"$1"'
+# The project's running one-off containers (HT-R-047, "When to read it"),
+# in two lists, since Docker joins filters of two kinds with "and":
+# Compose's (``docker compose run``) by their labels, and every one the
+# host half names itself, its plain ``docker run`` ones too (the retarget,
+# the static files), which have no Compose label. It names them
+# "<project>-<mode>-<time>-<pid>-<step>" (its ``oneoff_prefix``). Docker
+# keeps a name with a leading slash, and matches the filter's expression
+# with it or without, so ``^.?`` takes either.
+ONE_OFFS = (
+    '"$1" ps --quiet --no-trunc --filter "label=com.docker.compose.project=$2" '
+    "--filter label=com.docker.compose.oneoff=True && "
+    '"$1" ps --quiet --no-trunc '
+    '--filter "name=^.?$2-(upgrade|rollback)-[0-9]{8}T[0-9]{6}Z-"'
+)
+# Ask Docker every ten seconds until the project has no one-off container
+# left; a question Docker does not answer ends it.
+WAIT = f'while found=$({ONE_OFFS}) || exit 1; [ -n "$found" ]; do sleep 10; done'
 # The session a query runs in: it can change nothing, and the server ends
 # it even if its client was killed.
 READ_ONLY = "PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=100s"
@@ -92,6 +124,7 @@ FIELDS = {
     # share directory (Proposed, #3582).
     "zipapp": re.escape(str(paths.IMAGE_SHARE)) + paths.PLAIN,
     "sql": "|".join(map(re.escape, (f"{RUNNING}-{BUSY}", UPGRADE_CHECK))),
+    "schema": "0|1",
 }
 
 _DOCKER, _WORK = str(paths.DOCKER), paths.WORK_DIR
@@ -102,18 +135,62 @@ _OF_SERVICE = (
     *("--filter", f"{_LABEL}.service=<service>"),
     *("--filter", f"{_LABEL}.oneoff=False"),
 )
-_IS_FALLBACK = " ".join(f'(eq (index (split . "=") 0) "{name}")' for name in FALLBACKS)
+
+
+def _of_environment(*names):
+    """The format that writes only these of a container's variables."""
+    either = " ".join(f'(eq (index (split . "=") 0) "{name}")' for name in names)
+    return f"{{{{range .Config.Env}}}}{{{{if or {either}}}}}{{{{println .}}}}" + (
+        "{{end}}{{end}}"
+    )
+
+
+_PSQL = ("psql", "-X", "-q", "-At", "-U", "pk_stewardship_operator", "-d", "<database>")
+# Whether off-site copies are set up, as the uploader asks it
+# (``uploader_commands.destination``).
+OFFSITE = (
+    "SELECT backup_target IS NOT NULL AND delegated_email IS NOT NULL "
+    "FROM public.stewardship_backup_destination_v1()"
+)
+# The service's setting that writes every debug message, and its value on
+# Production, as the rendered Compose file gives it.
+DEBUG = "PARISHKIT_DEBUG_LOGGING"
+_HOST_HALF_COPY = str(_WORK / f"{TARGET}-{HOST_HALF}")
+# The cron lines that run the off-site uploader (HT-R-047, #3574), found
+# as the host half finds them: its own block of the crontab collection
+# (``# BEGIN host crontab collection``, kept identical in the scripts),
+# taken out of the running release's copy and run alone. Like the host
+# half under the updater it runs with no ``SUDO_USER`` (the base
+# environment), so it reads root's crontab and the system's alone. sed's
+# addresses are between ``%``s, as a slash would start a path here.
+UPLOADER = (
+    'eval "$(sed -n "\\%^# BEGIN host crontab collection%,'
+    '\\%^# END host crontab collection%p" "$1")" && uploader_cron_lines'
+)
 CALLS = {
     # The running containers of one service, never a one-off, and all it
     # has.
     "find": (_DOCKER, "ps", "--quiet", "--no-trunc", *_OF_SERVICE),
     "find all": (_DOCKER, "ps", "--all", "--quiet", "--no-trunc", *_OF_SERVICE),
+    # The project's running one-off containers (``ONE_OFFS``), and the wait
+    # until none is left.
+    "one-offs": (str(paths.BASH), "-c", ONE_OFFS, "bash", _DOCKER, "<project>"),
+    "wait": (str(paths.BASH), "-c", WAIT, "bash", _DOCKER, "<project>"),
     "image of": (_DOCKER, "inspect", "--format", "{{.Config.Image}}", "<container>"),
+    "health of": (
+        *(_DOCKER, "inspect", "--format"),
+        "{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",
+        "<container>",
+    ),
+    # When a container last started, in UTC (``before.may_be_stopping``).
+    "started": (_DOCKER, "inspect", "--format", "{{.State.StartedAt}}", "<container>"),
     # Of a container's environment, only ``FALLBACKS``.
     "fallbacks": (
-        *(_DOCKER, "inspect", "--format"),
-        f"{{{{range .Config.Env}}}}{{{{if or {_IS_FALLBACK}}}}}"
-        "{{println .}}{{end}}{{end}}",
+        *(_DOCKER, "inspect", "--format", _of_environment(*FALLBACKS)),
+        "<container>",
+    ),
+    "debug": (
+        *(_DOCKER, "inspect", "--format", _of_environment(DEBUG)),
         "<container>",
     ),
     "projects": (_DOCKER, "compose", "ls", "--all", "--format", "json"),
@@ -129,6 +206,26 @@ CALLS = {
     "start": (
         *(*_COMPOSE, "up", "--detach", "--wait", "--wait-timeout", str(HEALTHY)),
         *("--no-recreate", "--no-deps", "--pull", "never", "scheduler"),
+    ),
+    # The new release's scheduler: its container made anew, from the Compose
+    # file the host half rendered.
+    "start new": (
+        *(*_COMPOSE, "up", "--detach", "--wait", "--wait-timeout", str(HEALTHY)),
+        *("--no-deps", "--pull", "never", "scheduler"),
+    ),
+    # Every service of the Compose file the old release ran under, each in
+    # the container it had, as ``start`` starts the scheduler: what a host
+    # half cut short before its point of no return had stopped (HT-R-047,
+    # "Undoing a run cut short").
+    "start all": (
+        *(*_COMPOSE, "up", "--detach", "--wait", "--wait-timeout", str(HEALTHY)),
+        *("--no-recreate", "--pull", "never"),
+    ),
+    # Whether the database takes the scheduler's logins where it now runs
+    # (its settings have one path, on the host and in the container).
+    "sources": (
+        *(_DOCKER, "exec", "<container>", "pk-stewardship", "database-sources"),
+        *("--config", "<root>" + paths.SCHEDULER_SETTINGS),
     ),
     "remove": (_DOCKER, "rm", "--force", ONE_OFF),
     # Never started: only its files are read.
@@ -152,11 +249,27 @@ CALLS = {
         *("<image>", "upgrade-check", "--config", str(paths.IMAGE_YAML)),
         *("--confirm-deployment", "<uuid>"),
     ),
+    # What an image says it is ("pk-stewardship X.Y.Z", as the release
+    # workflow's smoke test asks it), run as ``render`` runs one, with
+    # nothing of the host.
+    "version": (
+        *(_DOCKER, "run", "--init", "--pull", "never", "--network", "none"),
+        *("--user", "10001:10001", "--read-only", "--cap-drop", "ALL"),
+        *("--security-opt", "no-new-privileges:true", "--tmpfs", paths.IMAGE_TMP),
+        *("--name", ONE_OFF, "<image>", "--version"),
+    ),
     "query": (
         *(str(paths.BASH), "-c", READ, "bash", str(_WORK / "<sql>")),
         *(_DOCKER, "exec", "--interactive", "--env", READ_ONLY, "<container>"),
-        *("psql", "-X", "-q", "-At", "-U", "pk_stewardship_operator"),
-        *("-d", "<database>", "-v", "ON_ERROR_STOP=1", "-v", f"tz={ZONE}", "-f", "-"),
+        *(*_PSQL, "-v", "ON_ERROR_STOP=1", "-v", f"tz={ZONE}", "-f", "-"),
+    ),
+    "offsite": (
+        *(_DOCKER, "exec", "--env", READ_ONLY, "<container>"),
+        *(*_PSQL, "-v", "ON_ERROR_STOP=1", "-c", OFFSITE),
+    ),
+    "uploader": (
+        *(str(paths.BASH), "-c", UPLOADER, "bash"),
+        str(_WORK / f"{RUNNING}-{HOST_HALF}"),
     ),
     # Two others stay: the release the running one replaced, and one more
     # (P-15), since nothing here knows the replaced one's name and an image
@@ -177,9 +290,23 @@ CALLS = {
         *("{{range .RepoDigests}}{{println .}}{{end}}", "<pinned>"),
     ),
     "pull": (_DOCKER, "pull", "--quiet", "<pinned>"),
+    # Its first argument, the checkout on the host, is used by nothing: a
+    # dash. ``HOST_HALF_ENV`` goes with it, or it would not be the
+    # updater's run.
+    "host half": (
+        *(str(paths.BASH), _HOST_HALF_COPY, "-", "<image>", "<root>", "<project>"),
+        *("<yaml>", "<uuid>", "<schema>", "upgrade"),
+    ),
 }
+# The variables the host half is given (HT-R-047): the run's ID, and the
+# file it reports its progress in.
+HOST_HALF_ENV = ("PARISHKIT_UPDATE_RUN_ID", "PARISHKIT_UPDATE_PROGRESS_FILE")
 # The programs of the calls held (``hooks.Module.programs``).
 PROGRAMS = (paths.DOCKER, paths.BASH, paths.JQ, paths.FIND)
+# The calls of systemd's programs a run with an update policy makes: the
+# policy's two questions, and whether Docker runs (``timer.Timing.asleep``).
+_SYSTEMCTL, _UNIT = needs.DOCKER.service
+ASKED = timer.CALLS | {(str(_SYSTEMCTL), platforms.SERVICE_ASKED, _UNIT)}
 FIELD = re.compile("<([a-z]+)>")
 
 
@@ -209,9 +336,23 @@ def holds(argv, store=None):
 
 
 def check(call):
-    """``programs.check``, for an updater with these hooks: their exact
-    calls too, never one through a held descriptor."""
-    if call.program_fd is not None or not holds(program(call)):
+    """``programs.check``, and the hooks' exact calls too: never one
+    through a held descriptor, and none with a variable but the host half,
+    which must have its own two and no output to fill. No other call may
+    be silent (HT-R-047, *Proposed, #3549*), so no other output is lost.
+    The timer's three questions of systemd (``ASKED``, #3574) pass as they
+    are, with nothing else given."""
+    plain = not (call.env or call.locks or call.silent)
+    plain = plain and call.program_fd is None
+    if plain and call.argv in ASKED:
+        return
+    argv = program(call)
+    held = call.program_fd is None and holds(argv)
+    ours = held and _HOST_HALF_COPY in argv[:2]
+    given = tuple(name for name, _ in call.env)
+    if call.silent != ours or (held and given != (HOST_HALF_ENV if ours else ())):
+        raise programs.Unsafe(f"{call.what}: not as the updater makes this call")
+    if not held:
         programs.check(call)
 
 

@@ -3645,7 +3645,9 @@ including:
 - sustained distributed administration-login or Family-code guessing abuse;
 - publication ambiguity after an external write;
 - exhausted Production-transition cleanup;
-- failed backup beyond RPO; or
+- failed backup beyond RPO;
+- a server that cannot [update itself](#the-servers-updates), or no longer
+  looks for updates; or
 - purge inconsistency/exhausted cleanup.
 
 CRITICAL events create deduplicated notification occurrences to current Admin
@@ -3701,7 +3703,9 @@ state and notice triggers (`stewardship_ops_incident_state_v1`,
 `stewardship_ops_incident_notice_v1`, frozen migration
 `0214_backup_key_change_once.sql`) decide this from the episode's kind, so an
 episode already open when the migration commits sends nothing more either.
-Every other kind keeps its backed-off repeats and its resolved notification.
+Every other kind keeps its backed-off repeats and its resolved notification;
+the two about [the server's updates](#the-servers-updates) wait a day between
+repeats.
 
 CRITICAL and other privileged operational notifications follow the
 [operational routing exception](#mode-routing), including while the deployment
@@ -3880,6 +3884,91 @@ nothing the database refuses. It is for a fault nobody foresaw.
 - **The Family** is told on the
   [thank-you page](../parishioner-portal/spec.md#review-and-submission). Its next form shows the
   requests as they stand, so it can choose again, and that submit asks again.
+
+### The server's updates
+
+*(Proposed, [#3553](https://github.com/epiphany40223/parishkit/issues/3553))*
+A server that [updates itself](../../host-tooling/spec.md) at night can fail
+with nobody watching. Home says so
+([home page](../admin-portal/spec.md#home-page)), but only to an Administrator
+who opens it. So operational intake, in the general worker, reads the
+updater's status file
+([HT-R-031](../../host-tooling/spec.md#logging-and-status)) once a minute and
+keeps two incidents of its own, which need no log entry
+(`jobs/update_health.py`). While no source scope is admitted, as during a
+restore review, a new trouble may wait until that ends, since nothing else
+need wake intake:
+
+- **`update_failed`**, "The server could not update Stewardship":
+  - A release marked as failed (HT-R-032), or a site held for a person,
+    alerts at once.
+  - A check that was refused, abandoned or interrupted, or that failed
+    without a mark, alerts only when a later day's check could not install
+    either: one at least 20 hours after the first was seen, since a daily
+    check can come some hours early within its window (P-6). One that the
+    next day's check makes good so writes to nobody, at night or later.
+    The updater's timer fires every 15 minutes, and a run that its policy
+    lets check nothing keeps the last check as it was, with its time
+    ([HT-R-031](../../host-tooling/spec.md#logging-and-status),
+    [#3574](https://github.com/epiphany40223/parishkit/issues/3574)), so
+    the quiet hours between two nights neither end such a trouble nor count
+    as a later check; nor does a run put off because the site was busy. The
+    alert is repeated only once a later check, at least 20 hours after the
+    last notice, could not install either, so with a weekly cadence not each
+    day of a week in which the server does not look again.
+  - An update cut short whose services the timer cannot start again is
+    refused at each firing
+    ([HT-R-046](../../host-tooling/spec.md#host-state-and-locks)), so it
+    alerts 20 hours after the first, if the general worker runs. When it is
+    among what stays stopped, only the updater's own notice, sent from the
+    host, can tell anyone.
+  - An update only put off ("deferred") raises nothing.
+  - It ends when the file shows no such trouble: the release or a newer one
+    runs, the hold is over, or a check could install again.
+- **`update_checks_stopped`**, "The server may have stopped looking for
+  updates": the last successful check is three days old, the age at which
+  Home says so too, or the file could not be used for a day. It is the only
+  sign of a timer that no longer runs. The three days count from the
+  status file's last successful check
+  ([HT-R-031](../../host-tooling/spec.md#logging-and-status),
+  [#3574](https://github.com/epiphany40223/parishkit/issues/3574)), since
+  the last check may be a refusal, a new one at every firing of the
+  timer, or an old one kept; while no check has succeeded, from when the
+  file was first written; and from the last check when the file has neither
+  field (an older updater) or its first-written time cannot be used. A successful
+  check more than ten minutes ahead of the server's clock makes the file
+  one that cannot be used, as the last check does. It ends at the next
+  successful check. If the site itself was down for more than six hours,
+  its worker must first have seen the old check for a day, so that coming
+  back alerts nobody before the updater has had its turn.
+
+Three answers of the file decide nothing more. With no file, automatic
+updates are not set up: neither incident opens, and an open one ends. A
+newer updater's form leaves both as they are, since this release understands
+nothing in it. A file that cannot be used ends no `update_failed`, as it is no
+evidence that the failure is over.
+
+While an alert lasts and somebody can act on it, as on a site held for a
+person, it is repeated at most once a day, whatever the operational policy's
+minutes: they are for faults that cannot wait. A release marked as failed is
+told once, since only a newer release settles it (HT-R-032), but a check
+refused beside it on a later day is told as a repeat, since somebody can act on
+that. Another release that fails, or a site then left held, is a repeat too, so
+it waits until a day after the last notice. The wait before a first alert is a
+silent WARNING episode, which System logs shows only when it ends.
+
+Each incident is a check of its own, so an error in one leaves the other. If
+the server's clock ran ahead and was put right, an incident last seen at a time
+still to come stays as it is until then, as the database requires; the other
+goes on.
+
+The words are fixed, as every alert's are, and say what happened, whether the
+site still works and whom to ask. They name no release, step or time from the
+file, and no server: Home shows those that can be checked. The alert the
+updater itself is to send when it leaves a site down (`notify`, in
+[Stewardship's module](../../host-tooling/spec.md#stewardship)) is not built
+yet. When it is, it must be this `update_failed` incident's notice, so that
+one failure sends one alert.
 
 ### Late work during a bulk Family send
 

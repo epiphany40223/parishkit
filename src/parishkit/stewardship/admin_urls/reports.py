@@ -39,6 +39,7 @@ from ..reports import (
     ministry_followup_exports,
     ministry_followup_views,
     pledge_review_views,
+    renewal_views,
     review_wizard_views,
     timeline_views,
     weekly_views,
@@ -189,6 +190,18 @@ patterns = [
         "reports/ministries/follow-up/<uuid:request_id>/roster/",
         ministry_followup_views.roster,
         "ministry_followup_roster",
+    ),
+    # Memberships to renew (#3361): the Ministry memberships Families kept,
+    # for Staff to renew in ParishSoft, and its download.
+    _page(
+        "reports/memberships-to-renew/",
+        renewal_views.report,
+        "memberships_to_renew",
+    ),
+    _page(
+        "reports/memberships-to-renew/exports/",
+        renewal_views.export,
+        "memberships_to_renew_export",
     ),
     # The directory's fixed actions before its Family pages; a Family is a
     # UUID, so "exports" or "search" can never be taken for one (a unit test

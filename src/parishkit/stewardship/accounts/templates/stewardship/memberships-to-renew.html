@@ -1,0 +1,54 @@
+{% extends 'stewardship/admin-page.html' %}{% load i18n static stewardship %}
+{% block title %}{% translate "Memberships to renew" %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'stewardship/stewardship-reports.css' %}">{% endblock %}
+{% block heading %}{% translate "Memberships to renew" %}{% endblock %}
+{% block content %}{% comment %}
+Memberships to renew (renewal_views, #3361). A new page on the new look:
+admin-page.html draws the heading and its Help control, which opens the
+memberships-to-renew topic. The filters are closed choices that name nobody,
+so the form is a GET (reports spec, "Shared report behavior") and applies in
+place, as do the sort headings and the navigator (ui-v1.js, data-table-sync).
+Each Status choice carries its count among the chosen Ministry's rows, and
+data-sync-options lets an in-place Apply take the fresh page's counts into
+the menu it keeps (ui-v1.js). Each row's Status is a badge: a word, an icon
+and a colour (UI-R-022). The empty table says which case it is (UI-R-031):
+no rows yet, nothing left to renew, or no match for the filters it names.
+The Testing answers notice sits inside the table region, so a redraw carries
+it with the rows it describes (reports spec, "Answers that count now").
+The columns are renewals.HEADINGS, in its order (the files share it): Status
+comes right after Ministry, so it stays in view at 1366 px; the rest of the
+wider table scrolls inside its own region (UI-R-030).
+{% endcomment %}
+{# The page's one population (ui-conventions "Population of report figures", #2324): every Family's latest answer, a Family that left the campaign too (its name carries the shared badge), so it offers no Families counted choice. #}<p id="renewals-data" data-table-sync data-report-population>{% fixed_population "historical" %}. {% if as_of %}{% translate "End dates come from ParishSoft data as of" %} <time datetime="{{ as_of|date:'c' }}" data-local-instant>{{ as_of|date:'c' }}</time>.{% else %}{% translate "No ParishSoft data has been loaded yet." %}{% endif %}</p>
+<div class="panel"><div class="panel-body"><form id="table-filters" data-table-sync method="get" class="filter-bar">
+<div><label for="renewals-status">{% translate "Status" %}</label><select id="renewals-status" name="status" data-sync-options>{% for key, label, count in statuses %}<option value="{{ key }}"{% if query.status == key %} selected{% endif %}>{{ label }} ({{ count|number }})</option>{% endfor %}<option value="{{ every_status.0 }}"{% if query.status == every_status.0 %} selected{% endif %}>{% translate "Every status" %} ({{ every_status.1|number }})</option></select></div>
+<div><label for="renewals-ministry">{% translate "Ministry" %}</label><select id="renewals-ministry" name="ministry"><option value="">{% translate "Every Ministry" %}</option>{% for duid, name in ministries %}<option value="{{ duid }}"{% if query.ministry == duid|stringformat:'d' %} selected{% endif %}>{{ name }}</option>{% endfor %}</select></div>
+{% for name, value in table.view_fields %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+{% include "stewardship/components/filter-actions.html" %}
+</form></div></div>
+{% translate "Memberships to renew pages" as navigator_label %}
+<div id="{{ table.anchor }}" data-table-region>
+{% if testing %}{% include "stewardship/components/testing-answers.html" %}{% endif %}
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label %}
+<div class="table-scroll" tabindex="0" role="region" aria-labelledby="renewals-caption"><table class="data-table">
+<caption id="renewals-caption">{% translate "Ministry memberships the Families kept" %}</caption>
+<thead><tr>{% translate "Family" as heading %}{% sort_heading table "family" heading %}{% translate "Family DUID" as heading %}{% sort_heading table "duid" heading "numeric" %}{% translate "Member" as heading %}{% sort_heading table "member" heading %}{% translate "Member DUID" as heading %}{% sort_heading table "member_duid" heading "numeric" %}{% translate "Ministry" as heading %}{% sort_heading table "ministry" heading %}{% translate "Status" as heading %}{% sort_heading table "status" heading %}<th scope="col">{% translate "Role" %}</th>{% translate "End date in ParishSoft" as heading %}{% sort_heading table "end" heading %}{% translate "Answered" as heading %}{% sort_heading table "answered" heading %}</tr></thead>
+<tbody>{% for row in table.rows %}<tr>
+{# The shared Family-name link (#1570): the name opens its Timeline; a Family the current ParishSoft data no longer has shows only the shared mark (#1216). #}<th scope="row">{% family_link row.family_id row.family_name active=row.family_active %}</th>
+<td class="numeric">{{ row.family_duid|duid }}</td>
+<td>{{ row.member_name }}</td>
+<td class="numeric">{{ row.member_duid|duid }}</td>
+<td>{{ row.ministry_name }}</td>
+<td class="nowrap"><span class="badge badge-{% if row.status == 'to_renew' %}info{% elif row.status == 'renewed' %}success{% else %}neutral{% endif %}"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if row.status == 'to_renew' %}clock{% elif row.status == 'renewed' %}check{% elif row.status == 'no_end_date' %}minus{% elif row.status == 'role_not_counted' %}off{% else %}stop{% endif %}"/></svg>{{ row.status_label }}</span></td>
+<td>{{ row.roles }}</td>
+<td class="nowrap">{% if not row.in_parishsoft %}{% translate "Not in ParishSoft" %}{% elif row.end_date %}{{ row.end_date|parish_date_compact }}{% else %}{% translate "No end date" %}{% endif %}</td>
+<td class="nowrap"><time datetime="{{ row.submitted_at|instant }}" data-local-instant data-compact>{{ row.submitted_at|instant }}</time></td>
+</tr>{% empty %}<tr><td colspan="9">{% if not total %}{% translate "No memberships yet. A row appears here once a Family answers and keeps a Ministry membership." %}{% elif query.status == "to_renew" and not query.ministry %}{% translate "Nothing to renew: every membership the Families kept is Renewed or has another Status. Choose Every status in Status to see them." %}{% else %}{% blocktranslate trimmed with status=status_name ministry=ministry_name %}No memberships match these filters: Status {{ status }}, Ministry {{ ministry }}. Select Clear filters to list every membership to renew.{% endblocktranslate %}{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+{% include "stewardship/table-navigator.html" with table=table label=navigator_label below=True %}
+</div>
+{% comment %}The download (ui-conventions "Downloaded files"): one row of small export buttons, each posting its format, in the browser's zone. Its hidden filters and sort follow every in-place Apply, sort or page (data-table-sync), so it downloads the rows the table lists, all of them.{% endcomment %}<div class="export-pane">
+<form id="table-export" data-table-sync method="post" action="{% url 'admin:memberships_to_renew_export' %}">{% csrf_token %}
+{% for key, value in query.form_values.items %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}
+<input type="hidden" name="sort" value="{{ table.sort }}">
+{% export_actions "csv" "xlsx" "pdf" name="renewals" label=_("Export these memberships") empty=table.empty %}</form></div>
+{% endblock %}

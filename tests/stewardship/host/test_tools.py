@@ -97,9 +97,11 @@ def test_the_updater_starts_its_entry_point_with_its_release_stamped():
         "parishkit/stewardship/__init__.py",
         *(
             f"parishkit/stewardship/host/{n}.py"
-            for n in ("__init__", "needs", "paths", "programs")
+            for n in (
+                *("__init__", "before", "change", "docker", "needs", "paths"),
+                *("programs", "published", "release", "update"),
+            )
         ),
-        *(f"parishkit/stewardship/host/{n}.py" for n in ("release", "update")),
     }
 
 

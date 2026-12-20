@@ -51,11 +51,12 @@ from the same source with its Stewardship version stamped in, the same bytes
 as a rebuild from the checkout (#3582). They are owned by root and writable
 by nobody; the scripts and the zipapp have mode 0555 and the query 0444. The
 image's signature covers them, so a host that has verified the image can take
-them from it instead of from a checkout. No command uses these copies yet
-(#3473): the scripted upgrade still uploads its own, and the shared
-updater's hooks that read them (#3549), and its update of itself
-([HT-R-049](../../host-tooling/spec.md#updating-itself-first)), are not
-reached by any command. The
+them from it instead of from a checkout. The scripted upgrade still uploads
+its own; `parishkit-stewardship-update --now` takes them from the image
+(#3549), on a server set up for updates, which none is yet. With them it
+takes the new updater, which nothing puts in place yet: a run's update of
+itself ([HT-R-049](../../host-tooling/spec.md#updating-itself-first)) comes
+with [#3584](https://github.com/epiphany40223/parishkit/issues/3584). The
 [host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
 shared updater takes from the image.
 
@@ -159,8 +160,11 @@ decrypt. See
 [replacing an integration key](../../../guides/stewardship-credential-installers.md#replacing-an-integration-key-from-the-web).
 Neither installer class receives
 the whole credentials directory, broad host paths, Docker socket, campaign
-answers, or unrelated secrets. Compose and runtime tests inspect these mounts
-and service identities.
+answers, or unrelated secrets. Behind the site's proxy, `web` and `worker`
+alone also mount the updater's status directory, read-only, the one mount
+outside the runtime root and the one Docker may make the source of
+([the status directory](../../host-tooling/spec.md#stewardship)). Compose and
+runtime tests inspect these mounts and service identities.
 
 The application backup container receives only its target credential and active
 data-backup encryption key as individual read-only mounts. It receives no OAuth,
@@ -1397,7 +1401,16 @@ upgrade and the local environment's `deploy`. *Decided (2026-12-19, on #3216;
 written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
 it sets a run ID, and only then the host half differs, as
 [HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater) says.
-Everything below describes the run without it.
+Everything below describes the run without it. On a server that has the
+updater's state, which none has before the updater is in use, the scripted
+upgrade refuses, and the scripted rollback and `pk-restore` first take the
+updater's locks
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). After an
+updater run that failed or was cut short, the updater's `--resume` goes on
+with the change, and its `--record-running` records the release that runs
+once one of those tools has gone back
+([HT-R-046](../../host-tooling/spec.md#host-state-and-locks); the runbook's
+[On a server with the updater](../../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade
@@ -1540,7 +1553,9 @@ It prunes only when the upgrade knows the replaced release as a release
 digest different from the one just started; otherwise (an unreported
 replaced release, or a re-run of the same digest) it skips pruning and
 says so. Any failure while finding what to keep, other than a protected
-image that is not on the host, stops it before anything is removed. Real
+image that is not on the host, stops it before anything is removed. On a
+server that has the updater's state it first takes the updater's locks, or
+refuses ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). Real
 removal is the default; the dry run and skipping the pruning are opt-in.
 The Administrator approved that default (#1671) after reviewing a
 Production dry-run log.

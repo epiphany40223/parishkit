@@ -161,6 +161,9 @@ CONVERTED_GROUPS = {
         # reads.
         "report-exact.html",
         "past-campaigns.html",
+        # Memberships to renew, new on the new look (#3361).
+        "memberships-to-renew.html",
+        "memberships-to-renew-error.html",
     ),
     # A9: the initial setup wizard; slice 1, Finishing setup, the one page
     # with no step bar (#3075).

@@ -975,6 +975,7 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_runtime_retarget": "6.1",
         "stewardship/test_runtime_topology": "0.51",
         "stewardship/test_source_cadence": "0.5",
+        "stewardship/test_updater_recovery": "0.7",
         "stewardship/test_upgrade_host_progress": "1.1",
         "stewardship/test_upgrade_script": "1.1",
         "test_ci_affected": "1",

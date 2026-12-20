@@ -6,8 +6,10 @@ The modules of this package, which every product's host tools share
 ``syscalls``, ``durable``, ``records``, ``statefiles``, ``locks``,
 ``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``entry``,
 ``updater``, ``selfupdate``, ``download``, ``cosign``, ``jsondata``,
-``releases``, ``resolve``, ``workdir`` and ``platforms``; #3469, #3216,
-#3521, #3526, #3527, #3528, #3551), import none of a product's modules: a test in
+``releases``, ``resolve``, ``workdir``, ``platforms``, ``policy`` and
+``timer``;
+#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574), import none of
+a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
 as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)
@@ -62,6 +64,10 @@ TIMEDATECTL = PurePosixPath("/usr/bin/timedatectl")
 # (HT-R-018), by which another product's tools are found on a host (P-14).
 STATE_ROOT = PurePosixPath("/var/lib")
 CONFIG_ROOT = PurePosixPath("/etc")
+# *Proposed (#3574):* where each product's update tool is installed
+# (``parishkit-PRODUCT-update``, as Sync's host command is), which its
+# timer's service runs.
+TOOLS_DIR = PurePosixPath("/usr/local/sbin")
 
 
 def product_dirs(product):
@@ -84,8 +90,12 @@ class StateFiles:
     reads and writes: ``state.json`` (the running release, HT-R-033),
     the record of a change in progress (``changing``, HT-R-046), the
     hand-off record (``handoff``, HT-R-051) and the status file
-    (``update-status.json``, HT-R-031). Tier L points ``directory`` at a
-    fake host's; every product's is its own."""
+    (``update-status.json``, HT-R-031); and the last good copy of the
+    update policy (``update-policy.json``, P-9), which ``policy`` reads
+    and writes. Tier L points ``directory`` at a fake host's; every
+    product's is its own. The status file alone is in a directory of its
+    own under it (``status_dir``), which the product's portal mounts: the
+    portal sees none of the others."""
 
     directory: PurePosixPath
 
@@ -105,16 +115,26 @@ class StateFiles:
         return self.directory / "handoff"
 
     @property
+    def status_dir(self):
+        """The directory the product's portal mounts, read-only."""
+        return self.directory / "status"
+
+    @property
     def status(self):
         """The status file the product's portal reads (HT-R-031)."""
-        return self.directory / "update-status.json"
+        return self.status_dir / "update-status.json"
+
+    @property
+    def policy(self):
+        """The last good copy of the update policy (P-9)."""
+        return self.directory / "update-policy.json"
 
     @property
     def written(self):
         """Every file the shared updater writes here, atomically: the
         names its own sweep of an atomic write's leftovers will look for
         (R-DUR-26)."""
-        return (self.state, self.changing, self.handoff, self.status)
+        return (self.state, self.changing, self.handoff, self.status, self.policy)
 
 
 @dataclass(frozen=True)
