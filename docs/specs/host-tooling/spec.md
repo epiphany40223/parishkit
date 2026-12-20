@@ -907,7 +907,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   refusal with a notice, before anything stops. So the disk peak during
   an update equals the steady state. It never prunes what an unfinished
   change or a held start needs. Sync's sizes and rules are in its
-  [disk budget](../sync/deployment/spec.md#disk-budget).
+  [disk budget](../sync/deployment/spec.md#disk-budget). *(Proposed,
+  #3549)* A directory `disk_needs` names may belong to the product's own
+  account: the core only asks how much room its filesystem has. A link
+  on the way to it is still refused.
 - **HT-R-021 The installer's check.** The installer refuses a host with
   less free space, or less memory, than the product module's minimum;
   with another ParishKit product on the server (P-14), the minimums of
