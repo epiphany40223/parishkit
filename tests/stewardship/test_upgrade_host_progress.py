@@ -33,6 +33,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from . import test_updater_recovery as recovery
 from . import test_upgrade_script as host_half
 from .test_upgrade_script import (
     CONTRACT_HELP,
@@ -245,6 +246,23 @@ def on_disk_at(tmp_path, fragment):
     seen = (tmp_path / "state" / "seen").read_text().splitlines()
     pairs = [re.sub(r" --wait-timeout \d+", "", pair).partition("|") for pair in seen]
     return next(line for line, _, call in pairs if fragment in call)
+
+
+# The fixture that looks for the updater's state in the test's directories.
+server = recovery.server
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+def test_the_updaters_own_run_leaves_its_state_and_locks_to_it(server, mode):
+    """The updater holds its locks and has recorded the unfinished change that
+    this run is (#3550): the run neither asks for them nor is refused for it.
+    Without the run ID the same server refuses (test_updater_recovery.py)."""
+    before = recovery.contents(recovery.updater(server, failed=False))
+    _, output, _ = update(server, mode)
+    assert progress(server)[-1] == "outcome=done"
+    assert len(flock_calls(server)) == 1 and recovery.locks_made(server) == []
+    assert recovery.NEXT not in output and "The updater" not in output
+    assert recovery.contents(recovery.state_dir(server)) == before
 
 
 # ---------------------------------------------------------------------------

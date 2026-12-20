@@ -1,0 +1,95 @@
+"""What the scripted rollback, the restore and the scripted upgrade know of
+the updater (HT-R-033, #3550).
+
+They are shell, so they name the updater's files and locks and read its
+records for themselves. Here they are held to the updater's own code, so a
+change on either side fails; the scripts run in
+`tests/stewardship/test_updater_recovery.py`, in a container.
+"""
+
+import json
+import re
+
+from hosttools.fakeproduct import FILES, Machine
+from hosttools.neutral import EXAMPLE
+
+from parishkit.hosttools import engine, layout, locks, records, statefiles
+from parishkit.stewardship.host import paths
+
+from .. import updater_state
+from ..updater_state import HOST, RESTORE, block
+
+
+def test_both_scripts_carry_the_same_block_and_use_it():
+    """The rollback and the restore meet the updater alike."""
+    assert block(HOST) == block(RESTORE)
+    for script in (HOST, RESTORE):
+        assert "updater_hold || " in script.read_text().split(updater_state.END)[1]
+
+
+def test_the_scripts_name_the_updaters_state():
+    """Its directory, and every file it writes there but the status file,
+    which says nothing of a change."""
+    shell = block(HOST)
+    assert f"\nupdater_dir={paths.STATE_DIR}\n" in shell
+    state = [path.name for path in paths.FILES.written if path != paths.FILES.status]
+    assert f"for name in {' '.join(state)}; do" in shell
+
+
+def test_the_scripts_take_the_locks_a_run_of_the_engine_takes(monkeypatch):
+    """The same locks, order and mode (`flock` without ``-s`` is exclusive),
+    with a wait like the engine's own."""
+    taken = []
+    take = locks.Locks.take_within
+
+    def noted(self, path, exclusive, limit):
+        """Note each lock as the engine asks for it."""
+        taken.append((path, exclusive))
+        return take(self, path, exclusive, limit)
+
+    monkeypatch.setattr(locks.Locks, "take_within", noted)
+    assert Machine().update()[1] == 0
+    # The engine ran over the example product; Stewardship's names for those.
+    ours = {
+        layout.SERVER_LOCK: layout.SERVER_LOCK,
+        EXAMPLE.locks.intent: paths.LAYOUT.locks.intent,
+        EXAMPLE.locks.deployment: paths.LAYOUT.locks.deployment,
+    }
+    shell = block(HOST)
+    named = re.search(r"^updater_locks=\(([^)]*)\)$", shell, re.M)[1].split()
+    assert [(name, True) for name in named] == [(str(ours[p]), x) for p, x in taken]
+    (call,) = re.findall(r"^ *flock (.*) \|\|", shell, re.M)
+    assert call == '-E 75 -w "$updater_wait" "$fd"'
+    wait = int(re.search(r"^updater_wait=(\d+)$", shell, re.M)[1])
+    assert wait == engine.SERVER_WAIT == locks.PROBE_WAIT
+
+
+def test_the_scripts_read_the_fields_the_engine_writes():
+    """The names and the failed mark, as a change that the engine could not
+    undo leaves them; and the sample files of the scripts' own tests."""
+    machine = Machine()
+    machine.product.raises["change"] = engine.HookFailed("half done")
+    machine.update(without=("rollback",))
+    state, changing = (
+        json.loads(machine.host.read(path)) for path in (FILES.state, FILES.changing)
+    )
+    programs = dict(re.findall(r"updater_json ([a-z.]+) '([^']*)'", block(HOST)))
+    read = {
+        name: set(re.findall(r"(?<!\w)\.([a-z_]+)", program))
+        for name, program in programs.items()
+    }
+    fields = {"failed", "to_release", "stage"}
+    assert read == {"state.json": {"release"}, "changing": fields}
+    assert "release" in state and fields <= set(changing)
+    # The mark is what jq prints first, and any other word refuses.
+    assert '"\\(.failed) ' in programs["changing"]
+    mark = json.dumps(changing["failed"])
+    assert f'if [ "${{change%% *}}" != {mark} ]; then\n' in block(HOST)
+    # The samples: the engine's fields, its readers' checks, its very bytes.
+    assert set(updater_state.CHANGING) == set(changing)
+    for content, checked in (
+        (updater_state.CHANGING, statefiles._changing_problem),
+        (updater_state.STATE, statefiles._state_problem),
+    ):
+        written = records.dumped(content, checked)
+        assert written.decode() == updater_state.whole(content)

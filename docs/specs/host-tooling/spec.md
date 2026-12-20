@@ -27,7 +27,8 @@ awaiting the Administrator. Everything else is the draft's design. On
 draft, as the updater plan's corrections change them (#3216); each
 marker becomes *Decided* in the pull request that writes its
 correction in, and so far only HT-R-047 (with its exception in
-Stewardship's operations spec) and P-7's start order have.
+Stewardship's operations spec), P-7's start order and HT-R-033's
+recovery tools have.
 [Updating itself first](#updating-itself-first), written after that,
 is not among them.
 [Decisions](#decisions) lists every decision, and
@@ -755,7 +756,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   *Decided (2026-12-15, #3216, P-24).* On a host with the tools'
   `state.json`, no tool may change the product while the installer or
   updater does, or leave `state.json` naming a release that does not
-  run. A host without `state.json` (the local environment) is unchanged.
+  run, except (since 2026-12-19) a recovery tool, which names
+  `--record-running` instead (below). A host without `state.json` (the
+  local environment) is unchanged.
   - **P-24, one upgrade path.** *Decided (2026-12-15, #3216):* there is
     a single upgrade path, the updater's engine. It runs from the timer,
     or by hand as `parishkit-PRODUCT-update --now`, which installs the
@@ -771,16 +774,56 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     reference); its manual-prerequisite sections (such as the users
     upgrade) stay, as P-16's guide sections.
   - **Recovery tools.** Stewardship's scripted rollback and
-    `pk-restore` are recovery tools, not upgrades: they take the same
-    locks and update `state.json`. *(Proposed)* Each takes the
-    server-wide lock and the intent and deployment locks of
-    [HT-R-018](#host-state-and-locks) exclusively for its whole run
-    (waiting bounded, then refusing with what holds them), takes over a
-    `changing` record only once it is marked failed (HT-R-046: the
-    catastrophic path), and on finishing writes `state.json` naming the
-    release that now runs and removes that record, logged, keeping
-    HT-R-032's mark. The deployment runbook's rollback and restore
-    sections gain these steps.
+    `pk-restore` are recovery tools, not upgrades. *Decided (2026-12-19,
+    on #3216; written in
+    [#3550](https://github.com/epiphany40223/parishkit/issues/3550),
+    replacing P-24's update of `state.json`):* a recovery tool takes the
+    locks and, when it ends, names `--record-running` (below) as the next
+    command; it does not write `state.json`, nor any other file of the
+    tools, so each keeps one writer. It takes the server-wide lock, then
+    the intent and the deployment locks of
+    [HT-R-018](#host-state-and-locks), exclusively and for its whole run,
+    and refuses, before anything changes, when:
+    - another run holds one of them, naming it, after a short wait
+      (*Proposed:* five seconds for each);
+    - the `changing` record is not marked failed (HT-R-046). It goes on
+      from a failed one, the catastrophic path, and leaves it for
+      `--record-running` to remove;
+    - *(Proposed)* `state.json` is missing, or it or the `changing`
+      record is damaged or open to change by a user other than root.
+
+    *(Proposed)* A host counts as having the tools' state once its state
+    directory holds `state.json`, a `changing` or a `handoff` record, or
+    cannot be looked into; the directory alone, which
+    [P-12](#re-runs)'s step 2 makes earlier, does not count. On any other
+    host the tools behave, and print, as they always did. A `handoff`
+    record is no reason to refuse: its run stopped nothing (HT-R-051).
+
+    *(Proposed)* No Docker call it starts inherits a lock. So, unlike the
+    updater, whose holder keeps the locks (HT-R-018), a recovery tool
+    killed outright lets them go, at once or when a subshell of it that
+    waits for a call ends, while its Docker call may still work.
+  - **After a recovery run: two rules that no guard meets yet.**
+    *(Proposed; for the slice that brings `--record-running`.)*
+    - The updater refuses every update from the start of a recovery run
+      until `--record-running` has run. The backstop (below) does so only
+      while another release runs than the one recorded: it does not see a
+      restore of the same release (its Restore review still open, say),
+      nor a recovery run that failed or was killed part-way.
+    - A release that a person rolled back from is not installed again by
+      itself. HT-R-032 marks only an update that failed, so once
+      `--record-running` has recorded the older release, the one just
+      left is the newest eligible one again.
+  - **The scripted upgrade** refuses a host with the tools' state, naming
+    `update --now`, before anything stops. *(Proposed, #3550)*
+    `STEWARDSHIP_BESIDE_UPDATER=1` overrides that, as the way back while
+    the updater is new. It lifts this refusal alone: the upgrade then
+    keeps the recovery tools' rules above. Only the host half can see the
+    state, so the laptop half passes the variable on and ends with the
+    host half's refusal. The updater's own run of the host half (its run
+    ID, [HT-R-047](#the-host-half-under-the-updater)) is none of these:
+    the core holds the locks and wrote the record, so the script asks for
+    neither.
   - **Backstop.** Every updater run first compares the release
     `state.json` names with the image the product's running containers
     were created from; a difference with no `changing` record is a
@@ -800,13 +843,19 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     ships, its repair re-run (HT-R-013) does the same.
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
-    failed and takes over a failed one, and leaves `state.json` naming
-    what runs, after which a timer run does not pick the failed release;
-    the updater refuses a `state.json` that names another release than
-    the running one, and `--record-running` records a verified running
-    release, refuses an unverified one and keeps a failed record while
-    the HTTPS check fails; an installer re-run with a newer release is
-    refused, naming `update --now`.
+    failed and state it cannot read, goes on from a failed record, leaves
+    every file of the tools as it was and names `--record-running`; on a
+    host without the tools' state it takes no lock and prints nothing
+    new; the scripted upgrade refuses a host with that state unless the
+    variable is set, and the updater's own run of the host half goes on;
+    once its two rules are met, after a restore of the same release, and
+    after a recovery run cut short, a timer run refuses until
+    `--record-running` has run, and then does not pick the release rolled
+    back from; the updater refuses a `state.json` that names another
+    release than the running one, and `--record-running` records a
+    verified running release, refuses an unverified one and keeps a failed
+    record while the HTTPS check fails; an installer re-run with a newer
+    release is refused, naming `update --now`.
 - **HT-R-046 An unfinished change.** *(Proposed, applying P-7 and the
   fail-forward policy: a person decides.)*
   - **The record.** The core writes the `changing` record before
@@ -852,7 +901,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     calls `barrier_off` and leaves the site as it was, logged as such.
   - **Finishing by hand,** a person then runs `update --record-running`
     (above). **Going back** (the catastrophic path) is the scripted
-    rollback or `pk-restore`, which take over a failed record.
+    rollback or `pk-restore`, which go on from a failed record and leave
+    it, so `--record-running` follows them too (HT-R-033).
   - *Why:* otherwise fail forward and the catastrophic restore start
     only by deleting the record by hand, and a run cut short after
     `barrier_on` leaves the scheduler stopped unseen.
@@ -1901,8 +1951,8 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
     wrote the record matches its PID and start time. `sudo` also closes
     every descriptor from 3 up before it runs a command. A recovery tool
     that takes the locks with bash's `flock` leaves its descriptors open
-    to its children, but a child is another process, which the record
-    does not name.
+    to its own subshells (HT-R-033), but a subshell is another process,
+    which the record does not name.
   - **A numbered form.** The arguments, the descriptors and the record's
     fields are the one interface between two releases' updaters, so it
     is numbered as HT-R-047's is: the hand-off number is 1, and a
@@ -1943,7 +1993,8 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
     process's PID and start time (field 22 of `/proc/self/stat`); the
     three lock descriptors' numbers; the hand-off number; and the time.
     It is kept out of `state.json`, which names the release and which
-    other tools rewrite, so that no writer of `state.json` can drop it.
+    `--record-running` and the installer write too, so that no writer of
+    `state.json` can drop it.
     No `changing` record is written: this run stops nothing.
   - **`state.json`'s `updater`** names the installed updater, by its
     release and sha256. Its first writer is `--record-running`
@@ -2408,7 +2459,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 
 | Duty | Today (host half, or the scripted upgrade) | First phase |
 |---|---|---|
-| Locks and host state | the backup and off-site copy locks (#235) only | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
+| Locks and host state | the backup and off-site copy locks (#235); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
 | Busy check | the operator runs `predeploy-check.sh` by hand | the core, twice, through `busy` |
 | Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
@@ -2457,7 +2508,8 @@ is shown.
     production profile only):
     - `PARISHKIT_UPDATE_RUN_ID`: the run's ID. It alone makes the run the
       updater's. Set but empty is refused. Without it the script behaves,
-      and prints, as it always did.
+      and prints, as it always did, but on a host with the tools' state
+      ([HT-R-033](#host-state-and-locks)).
     - `PARISHKIT_UPDATE_PROGRESS_FILE`: the absolute path of this run's
       progress file, in a directory that only root can write. The script
       makes the file, 0600, and refuses one that exists, with nothing read
@@ -2661,9 +2713,11 @@ slices this draft proposes:
    since the first release
    that carries the updater must already be able to hand over to the
    next one's. With it,
-   the scripted rollback and `pk-restore` gain HT-R-033's locks and
-   `state.json` update, and the scripted upgrade refuses a host that
-   has the tools' `state.json`, naming `update --now`. The scripted
+   the scripted rollback and `pk-restore` gain HT-R-033's locks, and the
+   scripted upgrade refuses a host that has the tools' state, naming
+   `update --now` (both done,
+   [#3550](https://github.com/epiphany40223/parishkit/issues/3550)).
+   The scripted
    upgrade otherwise stays, unchanged, as the existing installation's
    upgrade path until P-12's migration.
 7. Retiring the scripted upgrade, once P-12's one-off migration
@@ -2772,7 +2826,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-21 | Decided, changed | Two settings, "Check for new releases" and "Install updates automatically"; `update --now` checks even when checks are off and skips the window, deferral, cadence and hold, never a safety check | [Timer and policy](#timer-and-policy) |
 | P-22 | Decided | Recently active Families do not defer an update | [Stewardship](#stewardship) |
 | P-23 | Decided | Turn on GitHub's immutable releases once both workflows publish from drafts (joint with Sync) | [The one command](#the-one-command) |
-| P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and update `state.json` | [Host state and locks](#host-state-and-locks) |
+| P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and (2026-12-19, replacing their update of `state.json`) name `--record-running` at their end | [Host state and locks](#host-state-and-locks) |
 
 The Administrator's directions and decisions beyond the P-items, all
 on #3216 (with #3230 for 2026-12-15):
@@ -2849,9 +2903,9 @@ on #3216 (with #3230 for 2026-12-15):
   *(proposed rejection)*: a `dup2` onto a fixed number closes what is
   there, the old updater's signal wakeup pipe or selector, or another
   lock's only descriptor, which releases that lock (HT-R-050).
-- **The hand-off record in `state.json`** *(proposed rejection)*: other
-  tools rewrite that file, and the previous copy would meet a form it
-  does not know there (HT-R-051).
+- **The hand-off record in `state.json`** *(proposed rejection)*:
+  `--record-running` and the installer write that file too, and the
+  previous copy would meet a form it does not know there (HT-R-051).
 - **Fetching the updater as a release asset of its own:** a second
   download and verification path beside the image, which the run
   verifies and pulls anyway (HT-R-028's one source).
