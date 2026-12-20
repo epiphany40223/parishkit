@@ -12599,10 +12599,10 @@ them; nothing new is audited.
 2026-10-19), shows the answers of the
 [cannot participate](../review-pipeline/spec.md#cannot-participate-stream)
 and [Additional information](../review-pipeline/spec.md#additional-information-stream)
-streams from the Family's effective live response, the response the
+streams, the same ones that the
 [Limitations](../reports/spec.md#limitations) and
 [Additional information](../reports/spec.md#additional-information) pages
-read:
+list for the Family:
 
 - **Cannot attend Mass or prayer services**, the Family's welcome-page
   answer, and, in a campaign with Ministry stewardship, **Cannot participate
@@ -12614,7 +12614,11 @@ read:
   A No stored for somebody whose Ministries the submitted page did not ask about
   (`not_asked` in the response's
   [card answers](../data/spec.md#last-submit-wins)) is nobody's answer and is left
-  out ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)).
+  out ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). An earlier
+  Yes that [still counts](../reports/spec.md#limitations) shows in its place,
+  also for a Member the current response leaves out, with "From an earlier
+  response." after its stage. A Member without a tab has the name that Limitations
+  shows, here and in Review one at a time.
 - In a campaign with Additional information, the Family's current item (its
   newest current, actionable one), with its text as the Family's answer,
   staged by `pipeline.information_placement` from its follow-up needed and
@@ -12632,8 +12636,9 @@ campaign without Additional information never mentions it on this tab. A
 Family with no response yet says so.
 
 **Reads.** Only this tab reads them: one statement for the effective live
-response's answers and the Family's current Additional information item.
-Member names come from the census read the page already makes. The page's
+response's answers, the earlier ones that still count and the Family's current
+Additional information item. Member names come from the census read the page already
+makes, or from the Limitations row whose actions the answer has. The page's
 one audited view covers them; nothing new is audited.
 
 ## System health

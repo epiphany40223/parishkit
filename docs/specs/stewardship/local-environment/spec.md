@@ -2033,10 +2033,10 @@ the upload and that invocation. Local mode differs in exactly these ways:
   beside a mail redirect on the normal clock) alongside `uploaded`;
 - it runs the off-site uploader's contract checks (the backup profile's
   [route out](../../../guides/stewardship-backup-runbook.md#no-route-out-for-the-backup-profile),
-  the Docker Engine version, the host `INPUT` drop, the uploader's cron line
-  and a running release with `upload`) but only reports them: pk-local has
-  no off-site folder by default and no host firewall rule, so a refusal
-  there would only block local deploys;
+  the Docker Engine and Compose versions, the host `INPUT` drop, the
+  uploader's cron line and a running release with `upload`) but only reports
+  them: pk-local has no off-site folder by default and no host firewall
+  rule, so a refusal there would only block local deploys;
 - it keeps the services in the mode recorded by the
   [clock-mode marker](#fake-clock): the fake-clock override is applied when
   the marker says `fake`, and the derived fake-clock image of the new

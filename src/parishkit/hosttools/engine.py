@@ -504,13 +504,14 @@ class Update(flow.Run):
 
     def disk(self, needs):
         """Refuse unless each filesystem has room for what ``disk_needs``
-        says the target needs in its directories (bytes, by path)."""
+        says the target needs in its directories (bytes, by path), which
+        may be the product's own account's."""
         if not isinstance(needs, dict):
             raise Ending(REFUSED, "disk_needs gave no answer.", "disk_needs")
         devices = {}
         for directory, size in needs.items():
             try:
-                fd = self.store.open_trusted(directory)
+                fd = self.store.open_unowned(directory)
                 try:
                     device, room = self.store.room(fd)
                 finally:

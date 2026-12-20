@@ -564,10 +564,13 @@ def zipapp_inputs(tool):
     """Every repository file the image's build stage reads to build
     ``tool``'s zipapp: what ``build.entries`` reads, computed from the tool
     itself (its modules, the packages' parents, runtime.py), and build.py
-    and Sync's tools.py, which it runs."""
+    and Sync's tools.py, which it runs, with the platform table tools.py
+    takes its tools' platform words from."""
     source = Source()
     build.entries(tool, "1.2.3", source)
-    modules = (Path(module.__file__).resolve() for module in (build, tools))
+    modules = (
+        Path(module.__file__).resolve() for module in (build, tools, tools.platforms)
+    )
     return {*source.seen, *(path.relative_to(ROOT).as_posix() for path in modules)}
 
 
@@ -599,7 +602,10 @@ def test_a_module_the_zipapp_comes_to_carry_runs_the_image_job_unchanged():
     it is given), and runs sync-image with no change to affected.py."""
     host, shared = "parishkit.sync.host", "parishkit.hosttools"
     tool = build.Tool(
-        "x", (f"{host}.command", f"{host}.later", f"{shared}.later"), f"{host}.command"
+        "x",
+        (f"{host}.command", f"{host}.later", f"{shared}.later"),
+        f"{host}.command",
+        platform=tools.PLATFORM,
     )
     for new in ("src/parishkit/sync/host/later.py", "src/parishkit/hosttools/later.py"):
         assert new in zipapp_inputs(tool)

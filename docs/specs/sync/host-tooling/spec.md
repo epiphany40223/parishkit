@@ -203,7 +203,8 @@ structural tests enforce.
 
 | Module | Owns |
 |---|---|
-| `runtime` | the checks of [Runtime](#runtime) |
+| `runtime` | the checks of [Runtime](#runtime), whose refusals name the systems the tool's product supports, stamped in by the build |
+| `platforms` | the supported-platform table, from which each product's runtime words come, and the shared platform checks and their `--check-host` run ([host tooling](../../host-tooling/spec.md#checks-and-refusals)) |
 | `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, and cosign) to the shared modules |
 | `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`) |
 | `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing; the shared updater's log as JSON events |
@@ -223,6 +224,7 @@ structural tests enforce.
 | `engine` | the shared updater's run of the stages and its product's hooks (the [host-tooling spec](../../host-tooling/spec.md)'s "A run") |
 | `entry` | what every tool's entry point shares: its first act, the real machine it builds and its holder mode's start |
 | `updater` | the shared updater's entry point: the update tool's one argument grammar (an update run's options, a product's own modes, its help), and its holder mode's check of the deployment and server-wide locks |
+| `selfupdate` | the shared updater replacing itself with a new release's: the new zipapp proved and tried, put in place with the old one kept, the old one put back, and the self-test mode (HT-R-049, HT-R-050, HT-R-052) |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
@@ -241,9 +243,9 @@ structural tests enforce.
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
 `durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
-`handoff`, `engine`, `entry`, `updater`, `download`, `cosign`,
-`jsondata`, `releases`, `resolve` and `workdir` are the modules every
-product's host tools will share
+`handoff`, `engine`, `entry`, `updater`, `selfupdate`, `download`,
+`cosign`, `jsondata`, `releases`, `resolve`, `workdir` and `platforms`
+are the modules every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).
@@ -252,7 +254,9 @@ and each download are given; the log's name ("install log" and its
 path), which `output` is given with the log; the product's name and the
 log's label, which `durable` says when the log or its directory is not
 root's; the check of every call (`oneoff.check`), which the host is
-given; the programs a call may run through a held descriptor, which the
+given; the systems its tools support in words (Ubuntu 24.04's, from
+`platforms`), which each tool is built with for `runtime`'s refusals;
+the programs a call may run through a held descriptor, which the
 supervisor is given; its cosign (version, `HOME`, what a person runs
 again) and release signer (workflow, tag and image), which `release`
 gives `cosign` (`release.PINNED`, `release.SIGNED_BY`); and its own

@@ -2372,17 +2372,19 @@ decision (`stewardship_limitation_review`,
 cannot participate and Families who cannot attend. Baseline is empty,
 nothing goes to ParishSoft. An item is one current answer (one Member's
 cannot-participate answer, one Family's cannot-attend answer), read from
-the Family's effective live response as the report always read it, so the
-Family submit path stores nothing new. Its decision is the latest review row
-for that answer while every later live response still gives the answer:
+the Family's live responses, so the Family submit path stores nothing new. A
+Member's is the one in the latest response that answers for them, until the Family
+reports them moved or deceased
+([which answer counts](../reports/spec.md#limitations)). Its decision is the
+latest review row for that answer while every later live response still gives the answer:
 none, or Back to review → To review; Accepted → To handle; Ignored →
 Ignored; Handled → Handled. Back to review of Handled records Accepted
 again, with its required note, so the answer is To handle
 ([undoing a terminal stage](#undoing-a-terminal-stage)). A response that
 answers the other way withdraws the item, and giving it again later is a new item, To review; one
-that leaves the answer out changes nothing
+that leaves a Member's answer out, without such a report, changes nothing
 ([rule 1 to 5](#resubmission-before-the-reviewed-form)), and neither does a No
-[that nobody gave](../reports/spec.md#limitations).
+[that nobody gave](../reports/spec.md#limitations): the item stays listed.
 
 ### Additional information stream
 

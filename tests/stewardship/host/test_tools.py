@@ -77,7 +77,10 @@ def test_the_updater_starts_its_entry_point_with_its_release_stamped():
     assert data.startswith(b"#!/usr/bin/python3 -IS\n")
     archive = zipfile.ZipFile(io.BytesIO(data))
     main = archive.read("__main__.py").decode()
-    assert "'parishkit.stewardship.host.update', '1.52.0')" in main
+    assert "'parishkit.stewardship.host.update', '1.52.0',\n" in main
+    # And the systems it is for, from the shared table (#3527).
+    assert tools.PLATFORM[0] == "Ubuntu 24.04"
+    assert f"        {tools.PLATFORM!r})\n" in main
     assert "parishkit/stewardship/host/update.py" in archive.namelist()
     # Nothing of Stewardship's web application travels with it.
     stewardship = {
@@ -87,7 +90,7 @@ def test_the_updater_starts_its_entry_point_with_its_release_stamped():
         "parishkit/stewardship/__init__.py",
         *(
             f"parishkit/stewardship/host/{n}.py"
-            for n in ("__init__", "paths", "programs")
+            for n in ("__init__", "needs", "paths", "programs")
         ),
         *(f"parishkit/stewardship/host/{n}.py" for n in ("release", "update")),
     }

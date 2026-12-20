@@ -15,6 +15,11 @@ says its help and refuses a mistake alike:
   (``engine.Update.holder_keeps``), that its program is one of the
   module's and that the call is one the module holds (``flow.held_call``);
   anything else is refused on standard error with nothing run.
+- ``self-test FORM`` (``selfupdate.SELF_TEST``): the self-test an
+  installed updater runs of a new one before it puts it in place
+  (HT-R-049, ``selfupdate.self_test``), answering in the one form,
+  ``selfupdate.FORM``; another form is a usage mistake. Like ``hold``,
+  it is the updater's own, so the usage does not show it.
 - ``-h`` or ``--help`` alone: the usage on standard output, status 0.
 - A product's mode alone (``Parts.modes``, such as Stewardship's
   ``--check``): that mode, run over the real machine.
@@ -36,7 +41,7 @@ against real locks and an engine killed at each stage.
 
 import dataclasses
 
-from . import engine, entry, flow, locks
+from . import engine, entry, flow, locks, selfupdate
 from .layout import SERVER_LOCK
 from .output import Output, shown
 
@@ -54,10 +59,13 @@ class Mode:
     """A product's own mode of its update tool, given alone (``--check``):
     ``run(host, supervisor)``, given the real machine (``entry.machine``,
     the supervisor not yet prepared), returns the exit status; ``help``
-    is its line in the usage."""
+    is its line in the usage; ``check`` is its own check of every call,
+    when it makes others than the rest of the tool does (None: the
+    tool's, ``Parts.check``), so no other mode gains its programs."""
 
     run: object
     help: str
+    check: object = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -67,14 +75,19 @@ class Parts:
     ``holds``); its ``releases``, which also name the target
     (``resolve(tag, running)``, the eligible release for a tag of None);
     this updater's identity, ``updater``; its ``check`` of every call
-    (``host.Host``'s); and its own ``modes``, by option (``Mode``), each
-    starting ``--`` and none the update run's own."""
+    (``host.Host``'s); its own ``modes``, by option (``Mode``), each
+    starting ``--`` and none the update run's own; and the cosign it
+    pins, ``pinned`` (``cosign.Pinned``) with ``pin(machine)``, that
+    machine's name and sha256 (``cosign.Refused`` for one it has none
+    for), without which its self-test fails."""
 
     module: object
     releases: object
     updater: dict
     check: object
     modes: dict = dataclasses.field(default_factory=dict)
+    pinned: object = None
+    pin: object = None
 
     def __post_init__(self):
         for option in self.modes:
@@ -91,19 +104,21 @@ def usage(parts):
     """The update tool's usage: its forms, the update run's options, the
     product's modes and the release this updater is."""
     name = tool(parts)
+    by_hand = "a run by hand: wait briefly for another install or update, then refuse"
+    rows = [
+        ("--now", by_hand),
+        ("--to TAG", "update to the release TAG, not the eligible one"),
+        *((option, mode.help) for option, mode in parts.modes.items()),
+        ("-h, --help", "show this help"),
+    ]
+    width = max(len(option) for option, _ in rows)
     lines = [f"usage: {name} [--now] [--to TAG]"]
     lines += [f"       {name} {option}" for option in parts.modes]
     lines += [
         f"       {name} -h | --help",
         "With no option, a timer run: an update to the eligible release, put "
         "off at once if another install or update is changing this server.",
-        "  --now       a run by hand: wait briefly for another install or "
-        "update, then refuse",
-        "  --to TAG    update to the release TAG, not the eligible one",
-    ]
-    lines += [f"  {option:<10}  {mode.help}" for option, mode in parts.modes.items()]
-    lines += [
-        "  -h, --help  show this help",
+        *(f"  {option:<{width}}  {words}" for option, words in rows),
         f"({name} {parts.updater.get('release')})",
     ]
     return "\n".join(lines)
@@ -117,6 +132,8 @@ def main(parts, arguments, launcher):
     if arguments[:1] == [locks.HOLD]:
         return entry.holder(arguments, holder_mode(parts), parts.check)
     out = Output(None)
+    if arguments[:1] == [selfupdate.SELF_TEST]:
+        return self_test(parts, arguments[1:], out)
     if len(arguments) == 1 and arguments[0] in HELP:
         out.say(usage(parts))
         return 0
@@ -125,9 +142,11 @@ def main(parts, arguments, launcher):
     except ValueError as error:
         out.error(f"{tool(parts)}: {error}.\n{usage(parts)}")
         return USAGE_STATUS
-    host, supervisor = entry.machine(parts.check, parts.module.layout.held_programs)
-    if mode is not None:
-        return parts.modes[mode].run(host, supervisor)
+    chosen = parts.modes.get(mode)
+    check = chosen.check if chosen and chosen.check else parts.check
+    host, supervisor = entry.machine(check, parts.module.layout.held_programs)
+    if chosen is not None:
+        return chosen.run(host, supervisor)
     run = engine.Update(
         parts.module,
         host,
@@ -141,14 +160,27 @@ def main(parts, arguments, launcher):
     return run.perform(engine.Wanted(tag), None)
 
 
+def self_test(parts, arguments, out):
+    """The self-test mode, over the real machine, for the one form it can
+    answer in; return the exit status."""
+    if arguments != [str(selfupdate.FORM)]:
+        out.error(
+            f"{tool(parts)} {selfupdate.SELF_TEST} is for an updater's own use, "
+            f"and answers only in form {selfupdate.FORM}."
+        )
+        return USAGE_STATUS
+    machine = entry.machine(parts.check, parts.module.layout.held_programs)
+    return selfupdate.self_test(parts, *machine, out)
+
+
 def options(arguments, modes=()):
-    """Read the update tool's arguments (``-h`` and ``hold`` aside):
-    return ``(mode, now, tag)``, a product's mode given alone (one of
-    ``modes``), or None and an update run's ``--now`` and ``--to TAG``
-    (None for the eligible release). Anything else, either option given
-    twice, a mode with anything else, or a missing tag (``--to`` with
-    nothing, or with an option, after it) is a ``ValueError`` saying
-    which."""
+    """Read the update tool's arguments (``-h``, ``hold`` and
+    ``self-test`` aside): return ``(mode, now, tag)``, a product's mode
+    given alone (one of ``modes``), or None and an update run's ``--now``
+    and ``--to TAG`` (None for the eligible release). Anything else,
+    either option given twice, a mode with anything else, or a missing
+    tag (``--to`` with nothing, or with an option, after it) is a
+    ``ValueError`` saying which."""
     if len(arguments) == 1 and arguments[0] in modes:
         return arguments[0], False, None
     now, tag, rest = False, None, list(arguments)

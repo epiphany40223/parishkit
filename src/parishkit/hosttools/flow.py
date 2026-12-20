@@ -10,7 +10,8 @@ L drives both against the fake host:
    again on standard error once cleanup has ended, saying the log is
    incomplete, with the exit status unchanged (PS-R-014). A log that
    cannot be opened makes every message one it failed to take
-   (``Unopened``).
+   (``Unopened``). A run that changes nothing (``--check-host``) opens
+   none (``Unlogged``, ``Run.open_log``).
 2. The tool's own flow (``Run.go``), which takes its locks and says what
    it does through ``Run.say``.
 3. Whatever ends the flow is said: a refusal (``Run.REFUSALS``, which
@@ -81,6 +82,18 @@ class Unopened:
         """Nothing to close."""
 
 
+class Unlogged:
+    """The log of a run that writes none (``platforms.CheckHost``, which
+    changes nothing, HT-R-036): it takes every line and keeps none, so
+    its messages reach the terminal alone."""
+
+    def __call__(self, line):
+        """Keep nothing."""
+
+    def close(self):
+        """Nothing to close."""
+
+
 class Run:
     """One run of a tool: its product's layout, host, supervisor, store,
     output and launcher, the locks it holds, and the step it is on.
@@ -124,12 +137,7 @@ class Run:
         self.supervisor.prepare()
         # A signal ends a bounded copy (a backup's) between its chunks.
         self.store = self.host.durable(self.supervisor.check)
-        try:
-            self.log = self.store.open_log(
-                self.layout.log, self.layout.product, self.layout.log_label
-            )
-        except OSError as error:
-            self.log = Unopened(error)
+        self.log = self.open_log()
         self.out = self.output()
         self.supervisor.report = self.out.say
         self.locks = locks.Locks(
@@ -146,6 +154,17 @@ class Run:
             errors=self.errors,
             log_name=self.layout.log_name,
         )
+
+    def open_log(self):
+        """Open the tool's log (``Durable.open_log``), or, if it cannot be
+        opened, ``Unopened``; a tool that writes no log says otherwise
+        (``Unlogged``)."""
+        try:
+            return self.store.open_log(
+                self.layout.log, self.layout.product, self.layout.log_label
+            )
+        except OSError as error:
+            return Unopened(error)
 
     def perform(self, *arguments):
         """Start the run, run its flow (``go``) with ``arguments``, say

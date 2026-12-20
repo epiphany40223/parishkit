@@ -842,6 +842,15 @@ def test_state_that_does_not_match_is_refused_with_nothing_changed(change, why):
     assert machine.host.read(FILES.state) == before
 
 
+def test_the_disk_is_asked_at_a_directory_of_the_products_own_account():
+    machine = Machine()
+    data = PurePosixPath("/srv/data")
+    machine.host.plant_dir(data, mode=0o700, uid=10001, gid=10001)
+    machine.product.returns["disk_needs"] = {data: BLOCK}
+    _, code = machine.update()
+    assert code == 0
+
+
 def test_too_little_disk_is_refused_before_any_pull_and_notified_once():
     machine = Machine()
     srv = PurePosixPath("/srv")

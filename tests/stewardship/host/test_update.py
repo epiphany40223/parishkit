@@ -26,7 +26,16 @@ from hosttools.fakecurl import scripted
 from hosttools.test_supervise import Fake
 from hosttools.test_updater import Holding
 
-from parishkit.hosttools import cosign, flow, locks, releases, resolve, updater
+from parishkit.hosttools import (
+    cosign,
+    flow,
+    locks,
+    releases,
+    resolve,
+    selfupdate,
+    statefiles,
+    updater,
+)
 from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.output import EVENT_KEYS
 from parishkit.hosttools.supervise import Supervisor
@@ -142,15 +151,16 @@ def pinned(pin=PIN):
         release.COSIGN_PINS = real
 
 
-def started(host, *arguments, running=RUNNING):
+def started(host, *arguments, running=RUNNING, check=programs.check):
     """Run the tool of release ``running`` with ``arguments`` from its own
     ``main``, the shared entry point's real machine replaced by ``host``
     and a supervisor over a fake ``Syscalls``; return its status, output
-    and errors."""
+    and errors. ``check`` is the check of every call the tool must give
+    it, the updater's unless a mode has its own."""
 
-    def machine(check, held):
+    def machine(given, held):
         """``entry.machine``, given Stewardship's check and cosign."""
-        assert check is programs.check and held == (str(paths.COSIGN),)
+        assert given is check and held == (str(paths.COSIGN),)
         return host, Supervisor(Fake(), None, held=held)
 
     out, errors = io.StringIO(), io.StringIO()
@@ -657,12 +667,50 @@ def test_its_holder_mode_accepts_no_call_until_there_are_hooks():
     assert host.calls == []
 
 
+def test_its_self_test_starts_its_own_cosign_and_changes_nothing():
+    # What an installed updater asks of a newer one (HT-R-049): with
+    # Stewardship's pin, its files and its check of every call.
+    host = ready()
+    host.plant_dir(paths.STATE_DIR, mode=0o700)
+    running = {"release": f"stewardship-v{RUNNING}"}
+    statefiles.write_state(host.durable(), paths.FILES, running)
+    before = host.snapshot()
+    status, out, errors = started(host, "self-test", "1")
+    assert (status, errors) == (0, "")
+    assert selfupdate.read_line(out.encode()) == {
+        "self_test": 1,
+        "release": f"stewardship-v{RUNNING}",
+        "handoffs": [1],
+        "cosign_pinned": True,
+    }
+    assert host.snapshot() == before and host.calls == []
+
+
+def test_its_check_of_every_call_does_not_yet_let_a_new_updater_be_tried():
+    # ``programs.check`` names only curl and cosign: the part that calls
+    # ``prove`` must allow this one too. Until then it is a plain failure.
+    host = ready()
+    installed, source = paths.LIB_DIR / "updater", paths.LIB_DIR / "new"
+    host.plant_dir(paths.LIB_DIR)
+    host.plant(source, b"PK new")
+    target = {"release": "x", "sha256": hashlib.sha256(b"PK new").hexdigest()}
+    launcher = ("/usr/bin/python3", "-IS")
+    with pytest.raises(selfupdate.Failed, match="could not be tried") as failed:
+        selfupdate.prove(
+            host.durable(), host.run, installed, source, target, launcher, {}
+        )
+    assert "the updater runs only /usr/bin/curl" in str(failed.value)
+    assert host.names(paths.LIB_DIR) == ["cosign", "new"]
+
+
 def test_help_names_the_check_and_the_release_and_changes_nothing():
     host = ready()
     status, out, errors = started(host, "--help")
     assert (status, errors) == (0, "")
     assert "       parishkit-stewardship-update --check\n" in out
-    assert "  --check     say what an update would install" in out
+    assert "  --check       say what an update would install" in out
+    assert "       parishkit-stewardship-update --check-host\n" in out
+    assert "  --check-host  check that this server has what" in out
     assert out.endswith("(parishkit-stewardship-update stewardship-v1.50.0)\n")
     assert host.calls == [] and host.stat(paths.UPDATE_LOG) is None
 

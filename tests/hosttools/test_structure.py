@@ -274,6 +274,8 @@ def test_harmless_code_uses_no_sensitive_name():
 DURABLE_CALLS = {
     "write": "disk.write(p, b)\n",
     "write_by": "disk.write_by(p, fill, check, mode=0o755)\n",
+    "write_beside": "temp = disk.write_beside(p, b, mode=0o755)\n",
+    "put_in_place": "disk.put_in_place(temp, p)\n",
     "chunks_of": "data = b''.join(disk.chunks_of(fd, 16, 1, 'x'))\n",
     "make_dir": "disk.make_dir(p)\n",
     "flush": "disk.flush('the hold', [p, q])\n",
@@ -297,7 +299,9 @@ DURABLE_CALLS = {
     "close": "log.close()\n",
     "open_read": "fd = disk.open_read(p)\n",
     "open_trusted": "fd = disk.open_trusted(p)\n",
+    "open_unowned": "fd = disk.open_unowned(p)\n",
     "walk_trusted": "fd, walked = disk.walk_trusted(p)\n",
+    "open_trusted_file": "fd = disk.open_trusted_file(p)\n",
     "fstat": "found = disk.fstat(fd)\n",
     "stat_at": "found = disk.stat_at(fd, 'x')\n",
     "room": "device, free = disk.room(fd)\n",
@@ -646,7 +650,8 @@ def test_a_zipapps_main_uses_only_old_syntax():
     # on an old python3, to give runtime's refusal. Each product's tests
     # check its own tools' too.
     layout = shared("layout")
-    tool = build.Tool("example", (layout,), layout, ("ssl",))
+    words = ("Examplix 9", "On Examplix, install them with: exm add python3")
+    tool = build.Tool("example", (layout,), layout, ("ssl",), platform=words)
     data = build.zipapp(tool, "1.2.3", structure.SOURCE, 0)
     main = zipfile.ZipFile(io.BytesIO(data)).read("__main__.py").decode("utf-8")
     assert structure.newer_syntax(main) == set()
@@ -773,7 +778,7 @@ def test_a_tuple_chosen_from_is_not_a_with_list():
 def test_the_writing_rules_names_are_not_the_atomic_writers():
     # The trip-wire's attributes have a name of their own: rebinding
     # WRITES would leave the "writing files" rule's names unreachable.
-    assert structure.ATOMIC_WRITERS == ("write", "write_by")
+    assert structure.ATOMIC_WRITERS == ("write", "write_by", "write_beside")
     assert {"os.write*", "os.rename*", "import:shutil"} <= set(structure.WRITES)
     assert not set(structure.ATOMIC_WRITERS) & set(structure.WRITES)
     rule = next(r for r in structure.RULES if r[0] == "writing files")

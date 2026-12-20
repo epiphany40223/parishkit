@@ -80,14 +80,16 @@ def test_a_misowned_declaration_of_stewardships_fails_on_its_rule(module, name, 
     assert what in [found[2] for found in found]
 
 
-def test_only_download_the_fake_host_paths_and_the_call_check_name_curl():
+def test_only_download_the_fake_host_paths_needs_and_the_call_check_name_curl():
     # Every download is download's call, with its pinned argument list
     # (R-OTH-8); the fake host maps curl's path to its fake, paths takes
-    # it from layout, which defines it, to keep the table whole, and the
-    # updater's check of every call lets it through by that name.
+    # it from layout, which defines it, to keep the table whole, the
+    # updater's check of every call lets it through by that name, and
+    # needs lists it as a program to be there, which is never run there.
     assert {m for m, source in SOURCES.items() if names_curl(source)} == {
         f"{SHARED}.download",
         "hosttools.fakehost",
+        own("needs"),
         own("paths"),
         own("programs"),
     }
@@ -112,6 +114,15 @@ def test_every_zipapps_main_uses_only_old_syntax(tool):
 WRITE_EXEMPT = {
     f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"},
     f"{SHARED}.statefiles": {"store.write(path, data, mode=mode, gid=gid)"},
+    # ``write``'s own first half: its callers are what this test reads.
+    f"{SHARED}.durable": {"self.write_beside(path, data, mode, uid, gid)"},
+    # The shared updater's own zipapp and its previous copy (#3551), which
+    # its own sweep will name.
+    f"{SHARED}.selfupdate": {
+        "store.write_beside(installed, data, mode=MODE)",
+        "store.write(previous, _whole(store, running), mode=MODE)",
+        "store.write(installed, _whole(store, previous), mode=MODE)",
+    },
 }
 
 

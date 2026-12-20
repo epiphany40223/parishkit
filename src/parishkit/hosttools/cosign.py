@@ -62,6 +62,10 @@ PROVENANCE = "https://slsa.dev/provenance/v1"
 SBOM = "https://spdx.dev/Document/v2.3"
 VERIFY_LIMIT = 300
 GRACE = 10.0
+# The limit and grace of showing that a cosign starts (``start_call``),
+# together well inside the self-test's own minute (``selfupdate``).
+START_LIMIT = 20
+START_GRACE = 5.0
 # The three checks, in order: how each call is named, and what cosign is
 # given before the identity (``verify_calls``).
 CHECKS = (
@@ -278,6 +282,19 @@ def verify_blob_call(pinned, signer, path, bundle, version, fd):
     )
 
 
+def start_call(pinned, fd):
+    """The installed cosign's ``version``, run through ``fd`` as
+    ``verify_calls``'s are, only to show that it starts: it reaches no
+    server, and is given no ``HOME``, so it has nowhere to write."""
+    return Call(
+        "cosign version",
+        (str(pinned.path), "version"),
+        START_LIMIT,
+        START_GRACE,
+        program_fd=fd,
+    )
+
+
 def hint(failed, missing):
     """What a download that the server answered with an HTTP error adds:
     for 404, ``missing`` (whether what it downloads is published); for
@@ -420,12 +437,27 @@ def opened_unkept(pinned, store, found, pin):
 
 def fault(pinned, store, fd, found, pin):
     """Why the cosign open at ``fd``, which ``lstat`` described as
-    ``found``, is not the one to keep and run, or None: the same file
+    ``found``, is not the one to keep and run, or None: it passes
+    ``unsafe``, and its sha256 is the pin. A hash that cannot be read, or
+    read in time, raises as ``sha256`` does."""
+    why = unsafe(pinned, store, fd, found)
+    if why is None and sha256(pinned, store, fd) != pin:
+        why = not_its_pin(pinned)
+    return why
+
+
+def not_its_pin(pinned):
+    """What is wrong with a cosign whose sha256 is not its pin."""
+    return f"its sha256 is not {pinned.name}'s"
+
+
+def unsafe(pinned, store, fd, found):
+    """Why root may not run the cosign open at ``fd``, which ``lstat``
+    described as ``found``, whatever its sha256, or None: the same file
     (device and inode), root's, with one name, no setuid, setgid or
     sticky bit, writable by neither its group nor others, executable by
-    its owner, within ``LIMIT``, and its sha256 the pin. An fstat of the
-    descriptor that fails refuses (``Refused``); a hash that cannot be
-    read, or read in time, raises as ``sha256`` does."""
+    its owner, within ``LIMIT``. An fstat of the descriptor that fails
+    refuses (``Refused``)."""
     try:
         opened = store.fstat(fd)
     except OSError as error:
@@ -444,34 +476,54 @@ def fault(pinned, store, fd, found, pin):
         (not opened.st_mode & 0o100, "it is not executable"),
         (opened.st_size > LIMIT, f"it is larger than {LIMIT} bytes"),
     )
-    why = next((why for fault, why in faults if fault), None)
-    if why is None and sha256(pinned, store, fd) != pin:
-        why = f"its sha256 is not {pinned.name}'s"
-    return why
+    return next((why for fault, why in faults if fault), None)
 
 
 def kept(pinned, store, pin):
     """The kept cosign, open, to run each check through
-    (``Call.program_fd``): ``pinned.path`` looked at and opened with no
-    link followed, and held, through that descriptor, to all ``unkept``
-    keeps (``fault``), so what runs is the file this check read, whatever
-    its name holds by then. ``pin`` is this machine's, as ``install``'s.
-    The caller closes the descriptor. Anything else, a file gone or
-    changed since ``install`` kept or wrote it included, is ``Refused``,
-    naming what a person runs again, and nothing is left open."""
+    (``Call.program_fd``): ``installed``, and its sha256 ``pin``, this
+    machine's, as ``install``'s. The caller closes the descriptor.
+    Anything else, a file gone or changed since ``install`` kept or wrote
+    it included, is ``Refused``, naming what a person runs again, and
+    nothing is left open."""
+    fd, is_pin = installed(pinned, store, pin)
+    if not is_pin:
+        store.close(fd)
+        raise Refused(cannot_run(pinned, not_its_pin(pinned)))
+    return fd
+
+
+def cannot_run(pinned, why):
+    """The refusal of a cosign that may not be run, for ``why``."""
+    return f"{pinned.path} cannot be run: {why}. {again(pinned)}"
+
+
+def again(pinned):
+    """What a person runs to have cosign downloaded anew."""
+    return f"Run {pinned.rerun} again, which downloads it anew."
+
+
+def installed(pinned, store, pin):
+    """The cosign at ``pinned.path``, open, and whether its sha256 is
+    ``pin``: looked at and opened with no link followed, and held, through
+    that descriptor, to ``unsafe``, so what runs through it is the file
+    this read, whatever its name holds by then. One of another version is
+    no failure here: a new updater that moves the pin meets the old one's
+    (HT-R-049). The caller closes the descriptor; anything else is
+    ``Refused``, and nothing is left open."""
     path = pinned.path
-    again = f"Run {pinned.rerun} again, which downloads it anew."
     try:
         found = store.lstat(path)
         if not stat.S_ISREG(found.st_mode):
-            raise Refused(f"{path} is not a regular file now. {again}")
+            raise Refused(f"{path} is not a regular file now. {again(pinned)}")
         fd = store.open_read(path)
     except OSError as error:
         raise Refused(
-            f"{path} could not be opened ({reason(error)}). {again}"
+            f"{path} could not be opened ({reason(error)}). {again(pinned)}"
         ) from None
     try:
-        why = fault(pinned, store, fd, found, pin)
+        why = unsafe(pinned, store, fd, found)
+        is_pin = why is None and sha256(pinned, store, fd) == pin
     except (OSError, durable.TooLarge, durable.TimedOut) as error:
         store.close(fd)
         raise Refused(f"{unread(error, path)}{pinned.unchecked}") from None
@@ -480,8 +532,8 @@ def kept(pinned, store, pin):
         raise
     if why is not None:
         store.close(fd)
-        raise Refused(f"{path} cannot be run: {why}. {again}")
-    return fd
+        raise Refused(cannot_run(pinned, why))
+    return fd, is_pin
 
 
 def sha256(pinned, store, fd):

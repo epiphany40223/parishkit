@@ -252,3 +252,34 @@ def test_a_cosign_not_as_kept_is_refused_with_nothing_left_open(plant, why):
     assert why in str(refused.value) and str(EXAMPLE.cosign) in str(refused.value)
     assert "run the updater again" in str(refused.value).lower()
     assert not host._handles
+
+
+# The installed cosign, whatever its version (#3551): a new updater that
+# moves the pin starts the old one's once (HT-R-049).
+
+
+@pytest.mark.parametrize(
+    ("binary", "is_pin"), [(BINARY, True), (b"\x7fELF another version", False)]
+)
+def test_the_installed_cosign_is_open_and_told_from_its_pin(binary, is_pin):
+    host = FakeHost()
+    host.plant(EXAMPLE.cosign, binary, mode=0o755)
+    store = host.durable()
+    fd, found = cosign.installed(PINNED, store, PIN[1])
+    assert found is is_pin
+    call = cosign.start_call(PINNED, fd)
+    assert call.argv == (str(EXAMPLE.cosign), "version")
+    # Run through the descriptor that was checked, never by its name.
+    assert call.program_fd == fd and host.executed(call) == binary
+    # Nothing of it is kept, and it has no HOME to write to.
+    assert (call.env, call.output, call.locks) == ((), None, ())
+    store.close(fd)
+    assert not host._handles
+
+
+def test_an_installed_cosign_others_may_change_is_never_open():
+    host = FakeHost()
+    host.plant(EXAMPLE.cosign, b"\x7fELF another version", mode=0o775)
+    with pytest.raises(cosign.Refused, match="others may write it"):
+        cosign.installed(PINNED, host.durable(), PIN[1])
+    assert not host._handles

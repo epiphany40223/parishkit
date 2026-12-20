@@ -57,6 +57,37 @@ COSIGN = LIB_DIR / "cosign"
 # root) goes with it, and no file of the host's is read for it.
 COSIGN_HOME = WORK_DIR / "home"
 
+# The programs an update's host half runs that a host may lack, or have in
+# a version that will not do (``needs``): the updater itself only asks
+# them, in ``--check-host``.
+DOCKER = PurePosixPath("/usr/bin/docker")
+JQ = PurePosixPath("/usr/bin/jq")
+FLOCK = PurePosixPath("/usr/bin/flock")
+IPTABLES = PurePosixPath("/usr/sbin/iptables")
+TIMEOUT = PurePosixPath("/usr/bin/timeout")
+SS = PurePosixPath("/usr/bin/ss")
+IP = PurePosixPath("/usr/bin/ip")
+# systemd's, asked whether Docker runs before Docker is asked anything.
+SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+
+# What else the hooks before the site goes down run (``docker``): bash
+# (the image's own clean-up script, and a call's input or output file)
+# and find.
+BASH = PurePosixPath("/usr/bin/bash")
+FIND = PurePosixPath("/usr/bin/find")
+# Where containerd keeps its data, if not set up otherwise.
+CONTAINERD = "/var/lib/containerd"
+# Where an image carries the host files (#3473), and where a one-off of
+# it sees the deployment YAML.
+IMAGE_FILES = PurePosixPath("/usr/local/share/parishkit-stewardship/host")
+IMAGE_YAML = PurePosixPath("/run/operator.yaml")
+IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
+# The web service's rendered settings, under the runtime root.
+WEB_SETTINGS = "/config/services/web.yaml"
+# A plain absolute path, as a pattern: no "..", no space, and no comma,
+# which would add an option to a mount.
+PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
+
 # Every file the updater writes atomically (``durable``'s ``write`` and
 # ``write_by``): a power cut mid-write can leave ``.NAME.TOKEN.tmp``
 # beside one, which a later run is to remove by exactly those names

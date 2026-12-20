@@ -12,7 +12,9 @@ release asset yet. The release that first ships it adds it to both
 (HT-R-049: the image carries it, and the release record names it).
 """
 
-from parishkit.hosttools import build
+from parishkit.hosttools import build, platforms
+
+from . import needs
 
 HOST = "parishkit.stewardship.host"
 SHARED = "parishkit.hosttools"
@@ -20,10 +22,13 @@ SHARED = "parishkit.hosttools"
 # name in a tool's list is this package's.
 FROM_SHARED = frozenset(
     {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
-    | {"hooks", "host", "jsondata", "layout", "locks", "output", "records"}
-    | {"releases", "resolve", "statefiles", "supervise", "syscalls"}
-    | {"updater", "workdir"}
+    | {"hooks", "host", "jsondata", "layout", "locks", "output", "platforms"}
+    | {"records", "releases", "resolve", "selfupdate", "statefiles"}
+    | {"supervise", "syscalls", "updater", "workdir"}
 )
+# What each tool's runtime checks say of the systems it is for: the
+# releases ``--check-host`` accepts, Ubuntu 24.04 alone today (#3527).
+PLATFORM = platforms.runtime_words(needs.NEEDS.releases)
 
 
 def named(*names):
@@ -39,11 +44,12 @@ TOOLS: dict[str, build.Tool] = {
         named(
             *("cosign", "download", "durable", "engine", "entry", "flow"),
             *("handoff", "hooks", "host", "jsondata", "layout", "locks"),
-            *("output", "paths", "programs", "records", "release"),
-            *("releases", "resolve", "statefiles", "supervise", "syscalls"),
-            *("update", "updater", "workdir"),
+            *("needs", "output", "paths", "platforms", "programs", "records"),
+            *("release", "releases", "resolve", "selfupdate", "statefiles"),
+            *("supervise", "syscalls", "update", "updater", "workdir"),
         ),
         f"{HOST}.update",
+        platform=PLATFORM,
     ),
 }
 

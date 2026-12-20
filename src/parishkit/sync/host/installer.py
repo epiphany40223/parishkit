@@ -182,7 +182,6 @@ host command's holder mode refuses all of these, and this one a host
 command's calls and locks (B-4).
 """
 
-import errno
 import posixpath
 import re
 import shlex
@@ -347,13 +346,6 @@ NO_REHEARSAL = (
 # An image by digest that stands in for any, to find where a restore's
 # call names its image (``is_restore``).
 SHAPE = "example.org/shape@sha256:" + "0" * 64
-
-# The trust check's words for a file it could not open (B-1).
-UNOPENED = {
-    errno.ELOOP: "is a link, which is never followed",
-    durable.NOT_REGULAR: "is not a regular file",
-    errno.ENOENT: "does not exist",
-}
 
 
 class Refusal(Exception):
@@ -636,14 +628,12 @@ def trusted_zipapp(store, zipapp):
 
     ``zipapp`` is the path Python was started by and imports from. It
     must hold no ``..`` (a link before one would reach elsewhere than its
-    text says); made absolute against the working directory, its
-    directory is walked to from ``/`` (``Durable.open_trusted``: no link
-    at any component, each root's and writable by no one else), so the
-    path has no link in it and names the file the lock holder's launcher
-    starts. The file is opened in that directory with no link followed,
-    and must be root's, with one name (another could be in a directory
-    someone else can change), writable by neither its group nor others.
-    Only root can then change what this run reads again.
+    text says); made absolute against the working directory, it is
+    opened as the shared check opens one (``Durable.open_trusted_file``:
+    no link at any component, and the file and each directory root's and
+    writable by no one else), so the path has no link in it and names the
+    file the lock holder's launcher starts. Only root can then change
+    what this run reads again.
     """
     if not zipapp or ".." in zipapp.split(str(paths.ROOT)):
         raise durable.Untrusted(zipapp, zipapp, "is not a plain path to a file")
@@ -659,32 +649,7 @@ def trusted_zipapp(store, zipapp):
         ) from None
     if path == paths.ROOT:
         raise durable.Untrusted(path, path, "is not a file")
-    try:
-        directory = store.open_trusted(path.parent)
-    except durable.Untrusted as refusal:
-        # Said of the zipapp, naming the directory on the way that fails.
-        raise durable.Untrusted(path, refusal.component, refusal.why) from None
-    try:
-        try:
-            fd = store.open_read_at(directory, path.name)
-        except OSError as error:
-            why = UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
-            raise durable.Untrusted(path, path, why) from None
-        try:
-            found = store.fstat(fd)
-        finally:
-            store.close(fd)
-    finally:
-        store.close(directory)
-    if found.st_uid != durable.ROOT:
-        raise durable.Untrusted(path, path, f"belongs to user {found.st_uid}, not root")
-    if found.st_nlink != 1:
-        raise durable.Untrusted(path, path, "has another name too")
-    if found.st_mode & durable.OTHERS_WRITE:
-        mode = found.st_mode & 0o7777
-        raise durable.Untrusted(
-            path, path, f"is writable by others than root (mode {mode:04o})"
-        )
+    store.close(store.open_trusted_file(path))
     return path
 
 
@@ -1095,7 +1060,7 @@ def rollback_file(store, given):
         try:
             fd = store.open_read_at(directory, path.name)
         except OSError as error:
-            why = UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
+            why = durable.unopened_file(error)
             raise Refusal(
                 f"--rollback's backup {said} {why}: it must be a plain file, a "
                 "backup of Sync's database. Nothing was changed."
