@@ -12,7 +12,8 @@ The words, the recipients and the sending are the image's
 ``StateFiles.notice`` what it needs to tell each trouble once:
 
 - the run it names is the one that left the trouble, also in a later run,
-  so that the command and the portal know them for one;
+  so that the command and the portal know them for one, with that run's
+  outcome, as its record has it;
 - it is written before anything is asked, so a notice that a power cut or a
   signal stopped is tried again by the next run;
 - told, or not worth another try, is ``settled``: later runs ask nothing.
@@ -20,12 +21,18 @@ The words, the recipients and the sending are the image's
   itself does, and a message that may have arrived for a day at most, since
   the command then sends no more;
 - while Docker is stopped nothing is asked of it, which would start it. That
-  nobody is told is said once, and the first run that finds it running tells.
+  nobody is told is said once, and the first run that finds it running tells;
+- ``renotify`` starts no notice for a record cut short and not marked
+  failed: the next run undoes that change, or tells of it with ``notify``
+  at its first failed try (HT-R-046).
 
-While ``mail-dispatch`` runs, the command runs inside it, since a one-off
-would take the same fixed address. Else it is a one-off, of the release the
-change went from, or the one it went to once a migration may have started;
-the other is tried once when that one did not tell.
+While ``mail-dispatch`` really runs, the command runs inside it, since a
+one-off would take the same fixed address; one in Docker's restart loop
+refuses ``exec``, and leaves the address free for the one-off between its
+restarts. The one-off is of the release the change went from, or the one it
+went to once a migration may have started. When that one did not tell, the
+other is asked at the next run, with the whole limit: the command needs most
+of it, and one cut short may yet send.
 """
 
 import dataclasses
@@ -51,15 +58,20 @@ TOLD, REFUSED, MAYBE = (0, 4), 2, 5
 # What an image that does not have the command yet says (``cli``), with the
 # status of any wrong argument; and what stands for its answer here.
 NO_COMMAND, TOO_OLD = "invalid command", "too old"
+# The command's 4 while another command of the same run may still be
+# sending (``update_notice._earlier``): an orphan of a client that was
+# killed, which may yet end undelivered, so not told.
+BUSY = "another command is telling them now"
 # When to try again, in seconds: not within the hour in which the command
 # would not send, and one that may have arrived only for a day.
 AGAIN_AFTER, AGAIN_WITHIN = 3600, 24 * 3600
 # The command limits itself to 240 s and 15 more to record its end; the
-# hook has 300 in all. A second image gets what the first one left, if that
-# is enough to be of use.
-LIMIT, GRACE, LEAST = 270.0, 20.0, 90.0
+# hook has 300 in all, so one call a run.
+LIMIT, GRACE = 270.0, 20.0
 # The most of the message that is handed on, and of the command's own log.
-CAUSE_LIMIT, LOG_LIMIT = 2000, 4000
+# Written as JSON's ASCII, a character may take 12 bytes: the facts stay
+# well under the command's 16 KiB, and it keeps 300 characters at most.
+CAUSE_LIMIT, LOG_LIMIT = 1000, 4000
 QUIET = (
     "Nothing is sent from here: the site runs as before this update, and tells its "
     "Administrators itself if this lasts."
@@ -70,27 +82,40 @@ INSIDE = (
 )
 ASLEEP = "Docker is not known to run, so the first run that finds it running tells"
 NO_SLACK = "Slack's credential was not found, so no Slack message goes."
+OTHER = "the other release is asked at the next run"
+UNMARKED = (
+    "Nothing is sent yet: this change was cut short and is not marked failed, "
+    "so the next run undoes it, or tells of it if it cannot."
+)
 
 
 class Settled(HookFailed):
     """Nobody is known to have been told, and no later try can tell."""
 
 
+class Later(HookFailed):
+    """The first image did not tell: the other is due at the next run.
+    ``refused`` is whether this one refused or was too old."""
+
+    def __init__(self, reason, refused):
+        super().__init__(reason)
+        self.refused = refused
+
+
 @dataclasses.dataclass(frozen=True)
 class Answer:
     """What became of one start of the command: its status (``TOO_OLD`` from
-    an image without it, None for any end that is not its own), that in
-    words, and the seconds it took."""
+    an image without it, None for any end that is not its own or that is
+    not yet known to be one), and that in words."""
 
     status: object
     said: str
-    elapsed: float
 
 
-def tell(context, notice):
+def tell(context, notice, hook):
     """Tell of the trouble the ``changing`` record stands for, unless that
     is done or was tried within the hour; ``HookFailed`` says why nobody is
-    known to have been told."""
+    known to have been told. ``hook`` is the engine's name for the call."""
     kept = recall(context)
     record = trouble(context.store)
     if notice.outcome == DONE or record is None:
@@ -100,6 +125,11 @@ def tell(context, notice):
             context.note(QUIET)
         return
     if kept is None or is_new(context, notice, record, kept):
+        # A record not marked failed is one the next run settles (HT-R-046):
+        # a notice now would tell of a change it may simply undo.
+        if hook == "renotify" and record and not record["failed"]:
+            context.note(UNMARKED)
+            return
         kept = owed(context, notice, record)
         keep(context, kept)
     tried = kept["tried"]
@@ -112,16 +142,40 @@ def tell(context, notice):
             keep(context, kept | {"asleep": True})
             raise HookFailed(ASLEEP)
         return
+    # The day a message that may have arrived is tried for counts from the
+    # first try, as the command's own row does; a later stop of Docker is
+    # said again.
+    kept |= {"first": kept["first"] or int(context.clock()), "asleep": False}
     try:
         attempt(context, kept, record)
-    except HookFailed as why:
-        settled = isinstance(why, Settled)
-        keep(context, kept | {"tried": int(context.clock()), "settled": settled})
+    except Later as why:
+        # Due at once: ``tried`` stays as the last whole try left it.
+        keep(context, kept | {"other": True, "refused": why.refused})
         raise
-    keep(context, kept | {"tried": int(context.clock()), "settled": True})
+    except HookFailed as why:
+        keep(context, ended(context, kept, isinstance(why, Settled)))
+        raise
+    keep(context, ended(context, kept, True))
 
 
-HOOKS = {"notify": tell, "renotify": tell}
+def notify(context, notice):
+    """The engine's ``notify``: ``tell`` once for a trouble."""
+    return tell(context, notice, "notify")
+
+
+def renotify(context, notice):
+    """The engine's ``renotify``: ``tell`` at the end of every other run."""
+    return tell(context, notice, "renotify")
+
+
+HOOKS = {"notify": notify, "renotify": renotify}
+
+
+def ended(context, kept, settled):
+    """``kept`` once a try has ended with no other image due: when, and
+    whether any later try is."""
+    done = {"tried": int(context.clock()), "settled": settled}
+    return kept | done | {"other": False, "refused": False}
 
 
 def trouble(store):
@@ -145,20 +199,28 @@ def is_new(context, notice, record, kept):
 
 def owed(context, notice, record):
     """A new notice's fields. The run it names is this one if it failed
-    itself, else the one that left the record."""
+    itself, else the one that left the record; and so is the outcome, so
+    that the notice says what became of the run it names: that one failed
+    (its record is marked) or was cut short."""
     change = record.get("run")
     failed = notice.outcome == FAILED or change is None
+    run = context.run_id if failed else change
+    outcome = notice.outcome
+    if run != context.run_id:
+        outcome = FAILED if record["failed"] else "interrupted"
     return {
         "change": change,
-        "run": context.run_id if failed else change,
-        "outcome": notice.outcome,
+        "run": run,
+        "outcome": outcome,
         "running": tag(record, "from"),
         "target": tag(record, "to"),
         "cause": notice.message[:CAUSE_LIMIT],
-        "first": int(context.clock()),
+        "first": None,
         "tried": None,
         "settled": False,
         "asleep": False,
+        "other": False,
+        "refused": False,
     }
 
 
@@ -195,8 +257,8 @@ def problem(fields):
     forms = {
         **dict.fromkeys(("change", "running", "target"), (str, type(None))),
         **dict.fromkeys(("run", "outcome", "cause"), (str,)),
-        **dict.fromkeys(("settled", "asleep"), (bool,)),
-        **{"first": (int,), "tried": (int, type(None))},
+        **dict.fromkeys(("settled", "asleep", "other", "refused"), (bool,)),
+        **dict.fromkeys(("first", "tried"), (int, type(None))),
     }
     if not isinstance(fields, dict):
         return "it is not a JSON object"
@@ -205,52 +267,59 @@ def problem(fields):
 
 
 def attempt(context, kept, record):
-    """Ask the image to tell, and return once it told; ``HookFailed``
-    otherwise, ``Settled`` where no later try can do better."""
-    up = before.runs(context, "web") and before.runs(context, "caddy")
+    """Ask one image to tell, and return once it told; ``HookFailed``
+    otherwise: ``Later`` while the other image is owed a try, ``Settled``
+    where no later try can do better."""
+    up = running(context, "web") and running(context, "caddy")
     names = ("run", "outcome", "running", "target", "cause")
     facts = {name: kept[name] for name in names} | {"site_down": not up}
     context.store.write(paths.NOTICE_FACTS, records.dumped(facts, lambda found: None))
     does = "runs" if up else "is down"
     context.note(f"Telling Administrators of run {kept['run']}; the site {does}.")
-    if before.runs(context, "mail-dispatch"):
-        answers = [inside(context)]
+    # Whether this answer is the last one owed, and an earlier refusal of
+    # the other image's that a refusal now makes two of.
+    last, earlier = True, True
+    if mail := running(context, "mail-dispatch"):
+        answer = inside(context, mail)
     else:
-        answers = one_offs(context, record)
-    statuses = [answer.status for answer in answers]
-    if statuses[-1] in TOLD:
+        order = images(context, record)
+        second = kept["other"] and len(order) > 1
+        answer = one_off(context, *order[second])
+        last, earlier = second or len(order) == 1, not second or kept["refused"]
+    if answer.status in TOLD:
         return
-    late = context.clock() - kept["first"] >= AGAIN_WITHIN
-    useless = set(statuses) <= {REFUSED, TOO_OLD} or (statuses[-1] == MAYBE and late)
-    said = "; ".join(answer.said for answer in answers)
-    raise (Settled if useless else HookFailed)(said)
+    refused = answer.status in (REFUSED, TOO_OLD)
+    if answer.status == MAYBE:
+        late = context.clock() - kept["first"] >= AGAIN_WITHIN
+        raise (Settled if late else HookFailed)(answer.said)
+    if not last:
+        raise Later(f"{answer.said}; {OTHER}", refused)
+    raise (Settled if refused and earlier else HookFailed)(answer.said)
 
 
-def inside(context):
-    """The answer of the command run inside the running ``mail-dispatch``."""
+def running(context, service):
+    """The IDs of the containers of ``service`` that really run."""
+    return before.runs(context, service, "find running")
+
+
+def inside(context, found):
+    """The answer of the command run inside the running ``mail-dispatch``,
+    whose ``found`` IDs Docker gave."""
     context.note(INSIDE)
-    where = before.container(context, "mail-dispatch")
-    return ask(context, "tell inside", "mail-dispatch", LIMIT, container=where)
+    if len(found) != 1:
+        raise HookFailed(f"{len(found)} containers of mail-dispatch run, not one")
+    where = docker.valid("container", found[0], "the ID Docker gave for mail-dispatch")
+    return ask(context, "tell inside", "mail-dispatch", container=where)
 
 
-def one_offs(context, record):
-    """The answers of the one-off: of the first image, and of the other
-    when that one neither told nor may have."""
+def one_off(context, name, image):
+    """The answer of the one-off of ``image``, of the release ``name``."""
     (root,) = before.site(context, "root")
     files = before.compose(context)
-    added = slack(context, root)
-    answers, left = [], LIMIT
-    for name, image in images(context, record):
-        service = {"image": image, "pull_policy": "never"} | added
-        adds = {"services": {"mail-dispatch": service}}
-        context.store.write(
-            paths.NOTICE_SERVICE, records.dumped(adds, lambda found: None)
-        )
-        answers.append(ask(context, "tell", name, left, **files))
-        left -= answers[-1].elapsed
-        if answers[-1].status in (*TOLD, MAYBE) or left < LEAST:
-            break
-    return answers
+    service = {"image": image, "pull_policy": "never"} | slack(context, root)
+    adds = {"services": {"mail-dispatch": service}}
+    context.store.write(paths.NOTICE_SERVICE, records.dumped(adds, lambda found: None))
+    return ask(context, "tell", name, **files)
 
 
 def images(context, record):
@@ -291,12 +360,12 @@ def slack(context, root):
     return {"volumes": [mount]}
 
 
-def ask(context, name, whose, limit, **fields):
+def ask(context, name, whose, **fields):
     """Make the call ``name`` and log all it wrote; return the ``Answer``,
     in words that name ``whose`` image it is."""
     (root,) = before.site(context, "root")
     what = f"telling Administrators ({whose})"
-    ended = docker.result(context.run, name, what, limit, GRACE, root=root, **fields)
+    ended = docker.result(context.run, name, what, LIMIT, GRACE, root=root, **fields)
     wrote = [line.strip() for line in docker.output(ended).splitlines()]
     status = supervise.status(ended)
     word = WORDS.get(status)
@@ -304,6 +373,8 @@ def ask(context, name, whose, limit, **fields):
         if word is not None and line.startswith(f"{word}: "):
             wrote.remove(line)
             said = shown(line).rstrip(".")
+            # Another command of this run may yet end undelivered: a try.
+            status = None if BUSY in line else status
             break
     else:
         old = status == REFUSED and NO_COMMAND in " ".join(wrote)
@@ -315,4 +386,4 @@ def ask(context, name, whose, limit, **fields):
     # ``--rm`` takes the container's log with it: nothing else has this.
     if rest := " | ".join(filter(None, wrote)):
         context.note(f"It wrote: {shown(rest, LOG_LIMIT)}")
-    return Answer(status, said, ended.ended.elapsed)
+    return Answer(status, said)

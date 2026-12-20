@@ -151,20 +151,25 @@ def test_one_undelivered_is_tried_hourly_at_any_firing_until_it_is_told(down):
     down.docker.replies = dict.fromkeys((OWN, NEXT), "undelivered")
     started(down, "--now")
     run = read(down, paths.FILES.changing)["run"]
-    # Both images were asked, and each later hour both again: a firing at
-    # the hour itself is too soon for the command, the next one is not.
-    assert tries(down) == 2
+    # One image a run, with the whole limit: the one the database fits,
+    # the other at the next firing. Then both again each later hour: a
+    # firing at the hour itself is too soon for the command.
+    assert tries(down) == 1
     (line,) = crit(down)
     assert line.startswith("Nobody is known to have been told: notify: ")
-    assert "v1.61.0: undelivered" in line and "v1.60.0: undelivered" in line
+    assert "v1.61.0: undelivered" in line and notice.OTHER in line
+    fire(down, 1)
+    assert tries(down) == 2 and len(crit(down)) == 2
+    assert "v1.60.0: undelivered" in crit(down)[-1]
     fire(down, 4)
     assert tries(down) == 2
-    fire(down, 1)
-    assert tries(down) == 4 and len(crit(down)) == 2
+    fire(down, 2)
+    assert tries(down) == 4 and len(crit(down)) == 4
     assert crit(down)[-1].startswith("Nobody is known to have been told: renotify: ")
+    assert down.docker.limits["tell"] == (notice.LIMIT, notice.GRACE)
     fire(down, 2 * 96)
     tried = tries(down)
-    assert tried >= 2 * 38
+    assert tried >= 2 * 30
     # The mail provider is back: told, as the run that failed, then silent.
     down.docker.replies = {}
     fire(down, 5)
@@ -190,7 +195,7 @@ def test_one_refused_by_both_images_is_not_tried_again(down):
     down.docker.replies = dict.fromkeys((OWN, NEXT), "refused")
     started(down, "--now")
     fire(down, 96)
-    assert tries(down) == 2 and len(crit(down)) == 1
+    assert tries(down) == 2 and len(crit(down)) == 2
 
 
 @pytest.mark.parametrize(
@@ -204,11 +209,16 @@ def test_one_refused_by_both_images_is_not_tried_again(down):
 def test_the_release_the_database_fits_is_asked_first_then_the_other(
     down, reports, first, other, answer
 ):
-    """The replaced one's until a migration may have started."""
+    """The replaced one's until a migration may have started; the other at
+    the next run, with the whole limit."""
     down.docker.reports, down.docker.replies = reports, {first: answer}
     started(down, "--now")
+    assert [image for _, image, _ in down.docker.notices] == [first]
+    (line,) = crit(down)
+    assert line.endswith(f"; {notice.OTHER}.")
+    fire(down, 1)
     assert [image for _, image, _ in down.docker.notices] == [first, other]
-    assert crit(down) == []
+    assert len(crit(down)) == 1 and down.docker.told
     fire(down, 8)
     assert tries(down) == 2
 
@@ -216,23 +226,22 @@ def test_the_release_the_database_fits_is_asked_first_then_the_other(
 def test_releases_too_old_to_have_the_command_are_said_plainly_once(down):
     down.docker.replies = dict.fromkeys((OWN, NEXT), NO_SUCH_COMMAND)
     assert started(down, "--now")[0] == 2
-    (line,) = crit(down)
-    assert line.count("too old to have the command") == 2
     record = read(down, paths.FILES.changing)
     fire(down, 8)
-    assert tries(down) == 2 and len(crit(down)) == 1
+    assert tries(down) == 2 and len(crit(down)) == 2
+    assert all(line.count("too old to have the command") == 1 for line in crit(down))
     assert read(down, paths.FILES.changing) == record
 
 
-def test_a_first_image_that_used_the_time_leaves_none_for_the_other(down):
+def test_the_other_image_gets_the_whole_limit_at_the_next_run(down):
+    """The command needs most of it, so a second call in the same run
+    would be cut short, maybe after it sent."""
     down.docker.replies = {NEXT: Outcome(timed_out=True, elapsed=270.0)}
     started(down, "--now")
     assert tries(down) == 1 and "v1.61.0: no answer (" in crit(down)[0]
-    # One that answers soon leaves it all the rest.
-    down.docker.replies = {NEXT: Outcome(1, elapsed=20.0)}
-    fire(down, 5)
-    assert tries(down) == 3
-    assert down.docker.limits["tell"] == (notice.LIMIT - 20, notice.GRACE)
+    fire(down, 1)
+    assert [image for _, image, _ in down.docker.notices] == [NEXT, OWN]
+    assert down.docker.limits["tell"] == (notice.LIMIT, notice.GRACE)
 
 
 @pytest.mark.parametrize(
@@ -273,19 +282,52 @@ def test_while_mail_dispatch_runs_the_command_runs_inside_it(host):
     assert (image, service) == (OWN, None) and notice.INSIDE in said(host, "note")
 
 
-@pytest.mark.parametrize("stopped", ["web", "caddy", None])
-def test_the_site_is_down_only_without_web_or_caddy(host, stopped):
+def held_with(host, change):
+    """A failed run that left web running, held, after which ``change``
+    is made to the fake Docker."""
     host.docker.reports = (*GOOD[:2], "outcome=failed")
     real = host.docker.host_half
 
     def host_half(argv, call):
-        """Leave one of them stopped."""
+        """Change the services as the test says."""
         ends = real(argv, call)
-        host.docker.running.pop(stopped, None)
-        host.docker.caddy = stopped != "caddy"
+        change(host.docker)
         return ends
 
     host.docker.host_half = host_half
+
+
+def loop(docker, service):
+    """Put ``service`` in Docker's restart loop."""
+    docker.running.pop(service, None)
+    docker.caddy = docker.caddy and service != "caddy"
+    docker.restarting.add(service)
+
+
+def test_a_mail_dispatch_in_its_restart_loop_is_got_past_with_the_one_off(host):
+    """What a release whose mail-dispatch does not start leaves: ``exec``
+    into it is refused, while a one-off gets its address between restarts."""
+    held_with(host, lambda docker: loop(docker, "mail-dispatch"))
+    assert started(host, "--now")[0] == 2
+    ((_, image, service),) = host.docker.notices
+    assert service == {"image": image, "pull_policy": "never"}
+    assert len(host.docker.told) == 1 and crit(host) == []
+    assert notice.INSIDE not in said(host, "note")
+
+
+@pytest.mark.parametrize("looping", [False, True], ids=["stopped", "restarting"])
+@pytest.mark.parametrize("stopped", ["web", "caddy", None])
+def test_the_site_is_down_only_without_web_or_caddy(host, stopped, looping):
+    """One in Docker's restart loop does not run either."""
+
+    def change(docker):
+        """Leave one of them stopped, or restarting."""
+        if looping and stopped:
+            loop(docker, stopped)
+        docker.running.pop(stopped, None)
+        docker.caddy = docker.caddy and stopped != "caddy"
+
+    held_with(host, change)
     started(host, "--now")
     assert facts(host)[0]["site_down"] is (stopped is not None)
 
@@ -295,7 +337,7 @@ def test_a_later_try_says_how_the_site_is_then(down):
     started(down, "--now")
     down.docker.running |= dict.fromkeys(OFFLINE, OWN)
     fire(down, 5)
-    assert [given["site_down"] for given in facts(down)] == [True, True, False]
+    assert [given["site_down"] for given in facts(down)] == [True, False]
 
 
 def test_slacks_credential_is_mounted_read_only_where_it_is_there(down):
@@ -349,7 +391,8 @@ def test_nothing_of_the_failure_is_in_a_calls_arguments(down):
 
 def test_what_the_timer_cannot_undo_is_told_at_its_first_firing_once(host):
     """Today's 20 hours of silence: services stopped, and nothing starts
-    them again. The run it names is the one that was cut short."""
+    them again. The run it names is the one that was cut short, and so is
+    the outcome."""
     cut_at_night(host)
     for service in OFFLINE:
         host.docker.running.pop(service, None)
@@ -358,7 +401,7 @@ def test_what_the_timer_cannot_undo_is_told_at_its_first_firing_once(host):
     run = read(host, paths.FILES.changing)["run"]
     assert started(host, "--timer")[0] == 1
     (given,) = facts(host)
-    assert (given["run"], given["outcome"]) == (run, "refused")
+    assert (given["run"], given["outcome"]) == (run, "interrupted")
     assert given["site_down"] is True and given["target"] == TARGET.tag
     assert "could not undo" in given["cause"]
     assert read(host, paths.FILES.changing)["failed"] is False
@@ -379,6 +422,33 @@ def test_one_undone_at_the_next_firing_tells_nobody(host):
     assert host.docker.notices == [] and host.read(paths.FILES.notice) is None
 
 
+def test_one_cut_short_by_a_reboot_is_undone_once_docker_runs_telling_nobody(host):
+    """HT-R-046: the first firing after the boot finds Docker not yet up and
+    asks for no notice, so no ``crit`` promises one that never comes."""
+    cut_at_night(host)
+    host.docker.unit = "inactive"
+    fire(host, 1)
+    assert crit(host) == [] and host.read(paths.FILES.notice) is None
+    assert notice.UNMARKED in said(host, "note")
+    host.docker.unit = "active"
+    fire(host, 1)
+    assert host.read(paths.FILES.changing) is None and host.docker.notices == []
+
+
+def test_a_later_run_tells_what_became_of_the_run_it_names(host):
+    """Installed, then cut short while the new scheduler started: the
+    record is marked failed, the site runs, and the next run tells."""
+    host.docker.ends["compose up"] = SIGNAL
+    started(host, "--now")
+    record = read(host, paths.FILES.changing)
+    assert record["failed"] is True
+    host.docker.ends.clear()
+    fire(host, 1)
+    (given,) = facts(host)
+    assert (given["run"], given["outcome"]) == (record["run"], "failed")
+    assert given["site_down"] is False
+
+
 def test_a_docker_that_is_stopped_is_never_started_for_a_notice(down):
     """Said once; told at the first firing that finds it running."""
     down.docker.replies = dict.fromkeys((OWN, NEXT), "undelivered")
@@ -390,6 +460,86 @@ def test_a_docker_that_is_stopped_is_never_started_for_a_notice(down):
     down.docker.unit = "active"
     fire(down, 1)
     assert down.docker.told == {read(down, paths.FILES.changing)["run"]}
+
+
+def test_each_stop_of_docker_is_said(down):
+    down.docker.replies = dict.fromkeys((OWN, NEXT), "undelivered")
+    started(down, "--now")
+    for _ in range(2):
+        down.docker.unit = "inactive"
+        fire(down, 1)
+        assert notice.ASLEEP in crit(down)[-1]
+        down.docker.unit = "active"
+        fire(down, 5)
+        assert notice.ASLEEP not in crit(down)[-1]
+
+
+def test_the_day_a_maybe_is_tried_for_counts_from_the_first_try(down):
+    """As the command's own row counts it: a failure while Docker stayed
+    stopped for longer still gets its day."""
+    real = down.docker.host_half
+
+    def host_half(argv, call):
+        """Docker is stopped once the host half has failed."""
+        ends = real(argv, call)
+        down.docker.unit = "inactive"
+        return ends
+
+    down.docker.host_half = host_half
+    started(down, "--now")
+    assert down.docker.notices == []
+    down.wall.now += 30 * 3600
+    down.docker.unit = "active"
+    down.docker.replies = dict.fromkeys((OWN, NEXT), "unconfirmed")
+    fire(down, 1)
+    assert tries(down) == 1
+    fire(down, 5)
+    assert tries(down) == 2
+
+
+def test_a_clock_put_back_does_not_hold_the_next_try(down):
+    down.docker.replies = dict.fromkeys((OWN, NEXT), "undelivered")
+    started(down, "--now")
+    fire(down, 1)
+    assert tries(down) == 2
+    down.wall.now -= 3 * 3600
+    fire(down, 1)
+    assert tries(down) == 3
+
+
+def test_a_refusal_not_of_the_command_is_no_answer_and_tried_again(down):
+    """Only "invalid command" marks an image too old for it."""
+    down.docker.replies = dict.fromkeys((OWN, NEXT), Outcome(2, b"docker: bad flag\n"))
+    started(down, "--now")
+    fire(down, 1)
+    assert tries(down) == 2 and "no answer" in crit(down)[-1]
+    down.docker.replies = {}
+    fire(down, 5)
+    assert down.docker.told == {read(down, paths.FILES.changing)["run"]}
+
+
+def test_another_command_still_telling_is_not_taken_for_told(down):
+    """An orphan of a killed client may yet end undelivered."""
+    busy = f"already told: {notice.BUSY}.\n".encode()
+    down.docker.replies = dict.fromkeys((OWN, NEXT), Outcome(4, busy))
+    started(down, "--now")
+    fire(down, 1)
+    assert tries(down) == 2 and not read(down, paths.FILES.notice)["settled"]
+    down.docker.replies = {}
+    fire(down, 5)
+    assert down.docker.told == {read(down, paths.FILES.changing)["run"]}
+
+
+def test_a_long_cause_is_cut_to_what_the_command_takes(host):
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    message = chr(0x1F600) * 5000
+    given = Notice("failed", message, "change", RUNNING.tag, TARGET.tag, True)
+    kept = notice.owed(context(host, record), given, record)
+    assert len(kept["cause"]) == notice.CAUSE_LIMIT
+    names = ("run", "outcome", "running", "target", "cause")
+    # The test context's run ID is not of the updater's form.
+    facts = {name: kept[name] for name in names} | {"site_down": True, "run": "0" * 16}
+    update_notice.read_facts(io.BytesIO(json.dumps(facts).encode()))
 
 
 @pytest.mark.parametrize("command", ["--now", "--timer"])
@@ -467,7 +617,7 @@ def test_a_good_update_whose_record_stays_tells_nobody(host):
     statefiles.write_changing(host.durable(), paths.FILES, record)
     given = Notice("done", "Updated.", "finish", RUNNING.tag, TARGET.tag, False)
     # No call may be made: the context has no ``run``.
-    notice.tell(dataclasses.replace(context(host, record), run=None), given)
+    notice.tell(dataclasses.replace(context(host, record), run=None), given, "notify")
     assert host.read(paths.FILES.notice) is None
 
 
@@ -541,7 +691,11 @@ def test_the_words_limits_and_hooks_are_their_sources():
     assert ends < notice.LIMIT and notice.LIMIT + notice.GRACE < 300
     assert update_notice.SETTLE_SECONDS < notice.GRACE
     assert set(notice.HOOKS) <= set(HOOKS)
-    assert len(json.dumps("x" * notice.CAUSE_LIMIT)) * 6 < update_notice.MAX_INPUT
+    assert notice.BUSY == update_notice.BUSY
+    # JSON's ASCII form, as ``records.dumped`` writes it: 12 bytes at most a
+    # character, with room for the other facts.
+    widest = json.dumps(chr(0x1F600) * notice.CAUSE_LIMIT)
+    assert len(widest) + 1024 < update_notice.MAX_INPUT
     assert "mail-dispatch" in SERVICES and NOTICE_LOG
 
 

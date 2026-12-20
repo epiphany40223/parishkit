@@ -1040,24 +1040,24 @@ def test_a_timer_run_in_its_turn_never_starts_docker_either(host):
 def test_a_site_left_down_is_notified_once_from_the_host(host):
     # Review C P2-2: cut short with web, the worker and the scheduler
     # stopped, and nothing starts them: neither Home nor the worker's alert
-    # tells anyone. A notice needs Docker, so a stopped one is not asked.
+    # tells anyone. A notice needs Docker, so a stopped one is not asked,
+    # and none is asked for (HT-R-046): the first failed try tells.
     cut_at_night(host)
     host.place(str(paths.PROGRESS), "\n".join(GOOD[:4] + ("",)).encode(), fresh=True)
     host.docker.ends["compose up all"] = FAILED
     host.docker.unit = "inactive"
     assert started(host, "--timer")[0] == 1
-    assert host.docker.done == ["is-active"] * 2 and host.docker.notices == []
+    assert host.docker.done == ["is-active"] and host.docker.notices == []
     assert "notified" not in read(host, paths.FILES.status)
-    (asleep,) = said(host, "notify")
-    assert "Docker is not known to run" in asleep
+    assert said(host, "notify") == []
     host.docker.unit = "active"
     for _ in range(4):
         host.wall.now += 900
         assert started(host, "--timer")[0] == 1
     (notice,) = host.docker.notices
     run = read(host, paths.FILES.changing)["run"]
-    assert (notice[0]["run"], notice[0]["outcome"]) == (run, "refused")
-    assert len(said(host, "notify")) == 1
+    assert (notice[0]["run"], notice[0]["outcome"]) == (run, "interrupted")
+    assert said(host, "notify") == []
     found = read(host, paths.FILES.status)
     assert found["notified"] == {"cause": "undo", "release": TARGET.tag}
 
