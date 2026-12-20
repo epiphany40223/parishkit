@@ -971,6 +971,31 @@ def test_a_change_that_began_is_marked_failed_by_the_next_firing(host, reports):
     assert (found["held_for_person"], found["running"]) == (True, None)
 
 
+@pytest.mark.parametrize("kind", ["wait", "compose ls"])
+@pytest.mark.parametrize(
+    "reports",
+    [GOOD[:5], GOOD[:6], (*GOOD[:5], "outcome=failed"), GOOD, "contract=1\nphase\n"],
+    ids=["offline", "migrating", "failed", "finished", "damaged"],
+)
+def test_a_change_that_began_is_marked_before_docker_is_asked(host, reports, kind):
+    # Review C P2-1: whatever Docker would do, the file says it. Else a
+    # container that never ends, or no answer, left the record unmarked,
+    # each firing held the locks for the wait's hour, and the recovery tools
+    # refused the record.
+    cut_at_night(host)
+    lines = reports if isinstance(reports, str) else "\n".join(reports) + "\n"
+    host.place(str(paths.PROGRESS), lines.encode(), fresh=True)
+    host.docker.one_offs, host.docker.ends[kind] = ["e" * 64], FAILED
+    assert started(host, "--timer")[0] == 1
+    assert "This run marked it so" in ended(host)["message"]
+    assert read(host, paths.FILES.changing)["failed"] is True
+    assert host.docker.done == ["is-active"]
+    # One may still be working, so a person is told to look.
+    assert "no one-off container of the project" in said(host, "note")[-1]
+    found = read(host, paths.FILES.status)
+    assert (found["held_for_person"], found["running"]) == (True, None)
+
+
 @pytest.mark.parametrize("unit", ["inactive", "failed", "activating"])
 def test_the_timer_never_starts_a_docker_a_person_stopped(host, unit):
     # Review A P3-3: Docker's socket starts it for whoever asks it anything,

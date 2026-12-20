@@ -2893,8 +2893,11 @@ from the timer or by hand with `update --now`
     migration may plausibly run; a wait that ends with one left fails
     the run. A run cut short before the change began starts every
     online service again (`up`) and ends abandoned. The next run's
-    `undo` waits the same way, then reads the cut-short run's progress
-    file: no file, `outcome=abandoned`, or `phase=background` or
+    `undo` reads the cut-short run's progress file. *(Proposed, #3574)*
+    One that says the change began is believed at once, before anything
+    is asked of Docker, since a wait that failed would leave the record
+    unmarked (HT-R-046); else `undo` waits the same way and judges the
+    file then: no file, `outcome=abandoned`, or `phase=background` or
     `phase=stopped` last without `resumed=yes`, is a change that had
     not begun (the last two start every online service first); anything
     else began. One that ended `outcome=done` names `--resume`, since
@@ -3348,7 +3351,11 @@ is shown.
     because it now holds the deployment lock. A killed script's one-off
     container (the backup, the retarget or a migration) may still be
     working. The core judges the run only when none of the project's
-    one-off containers is left.
+    one-off containers is left. *(Proposed, #3574)* One exception: in the
+    next run, a file that says the change began is final, so that run
+    marks the change failed without waiting (HT-R-046). A container may
+    then still be working, as after a signal: a resume waits for it, and
+    the log tells a person to look before a rollback.
   - **How to read it.** The core reads this file alone, never the
     transcript's last line, and the exit status only to log it.
     - *No file, or none with a complete `contract=` line:* the script did
