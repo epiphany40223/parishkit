@@ -3912,7 +3912,10 @@ need wake intake:
     ([HT-R-031](../../host-tooling/spec.md#logging-and-status),
     [#3574](https://github.com/epiphany40223/parishkit/issues/3574)), so
     the quiet hours between two nights neither end such a trouble nor count
-    as a later check.
+    as a later check; nor does a run put off because the site was busy. The
+    alert is repeated only once a later check, at least 20 hours after the
+    last notice, could not install either, so with a weekly cadence not each
+    day of a week in which the server does not look again.
   - An update cut short whose services the timer cannot start again is
     refused at each firing
     ([HT-R-046](../../host-tooling/spec.md#host-state-and-locks)), so it

@@ -125,6 +125,11 @@ STATUS = {NOTHING: 0, DONE: 0, DEFERRED: 75, REFUSED: 1, ABANDONED: 1, FAILED: 2
 # An interrupted run's outcome, in the log and the status file only (the
 # exit status is the signal's).
 INTERRUPTED = "interrupted"
+# How a run put off because the site is busy ends (its outcome and step),
+# and the last check's results that the portal may alert on, which such a
+# run keeps (``last_check``).
+BUSY = ((DEFERRED, "busy"), (DEFERRED, "barrier_on"))
+TROUBLES = (REFUSED, ABANDONED, FAILED, INTERRUPTED)
 # How long --now waits, in seconds, for another run to let the server go;
 # a timer run defers at once (Proposed, HT-R-018).
 SERVER_WAIT = 5.0
@@ -1428,13 +1433,19 @@ class Update(flow.Run):
         keeps the last one as it was, its own time too. Else the firing a
         quarter hour after a refused or abandoned update would read as a
         check that found nothing wrong, and no such trouble would ever last
-        long enough to alert (#3553). Not so with checking turned off, when
+        long enough to alert (#3553). So does a run put off because the site
+        is busy, but only if the last one was a trouble, which it does not
+        show to be over: one busy firing a night must not hide an update
+        that then fails each night. Not so with checking turned off, when
         no later check would ever end the trouble; nor is a time still to
         come kept, which the portal refuses."""
-        idle = (ending.outcome, ending.step) == (NOTHING, "policy")
         kept = last.get("last_check")
-        then = kept.get("time") if isinstance(kept, dict) else None
-        if idle and not self.timing.off() and isinstance(then, str) and then <= now:
+        kept = kept if isinstance(kept, dict) else {}
+        then, how = kept.get("time"), (ending.outcome, ending.step)
+        keeps = how == (NOTHING, "policy")
+        if self.timing is not None and how in BUSY:
+            keeps = kept.get("result") in TROUBLES
+        if keeps and not self.timing.off() and isinstance(then, str) and then <= now:
             return kept
         return {"time": now, "result": ending.outcome}
 

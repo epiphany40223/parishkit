@@ -185,6 +185,38 @@ def test_a_run_that_checks_nothing_keeps_the_last_checks_time_and_result():
     assert status(world)["last_check"] == later
 
 
+@pytest.mark.parametrize("busy", ["busy", "barrier_on"])
+@pytest.mark.parametrize(
+    ("last", "keeps"),
+    [
+        *((result, True) for result in engine.TROUBLES),
+        *((result, False) for result in ("done", "none", "deferred", ["x"], None)),
+    ],
+)
+def test_a_busy_site_keeps_a_last_check_that_was_a_trouble(last, keeps, busy):
+    # Review C P2-3: a run put off does not show the trouble to be over.
+    world = machine()
+    kept = {"time": "2027-01-14T07:30:00Z", "result": last}
+    store = world.host.durable()
+    statefiles.write_status(store, FILES, {"last_check": kept}, None)
+    if busy == "busy":
+        world.product.returns["busy"] = ["a send"]
+    else:
+        world.product.raises["barrier_on"] = hooks.HookFailed("it did not stop")
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    own = {"time": "2027-01-15T07:30:00Z", "result": "deferred"}
+    assert status(world)["last_check"] == (kept if keeps else own)
+
+
+@pytest.mark.parametrize("changes", [{"install": False}, {"campaign_hold": True}])
+def test_a_check_that_worked_ends_a_trouble_though_it_installs_nothing(changes):
+    world = machine(content(**changes))
+    kept = {"time": "2027-01-14T07:30:00Z", "result": "refused"}
+    statefiles.write_status(world.host.durable(), FILES, {"last_check": kept}, None)
+    assert timed(world, f"{DAY}T02:30-05:00") == 75
+    assert status(world)["last_check"]["result"] == "deferred"
+
+
 @pytest.mark.parametrize(
     ("changes", "kept"),
     [

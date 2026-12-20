@@ -2658,7 +2658,7 @@ notices.
   - **Written whole.** *(Proposed)* The status file is a snapshot, not
     a record: each run writes it whole, carrying over from a file of
     the same `format` only the last update (when the run made none),
-    the last check (when its policy let the run check nothing, #3574),
+    the last check (as the next point says, #3574),
     the last successful check, the time it was first written and the
     turn last used (likewise, #3574) and the last refusal notified
     (sent once while its cause repeats), and reading nothing from one
@@ -2673,11 +2673,15 @@ notices.
     own time; it writes its own only when there is none, or one it cannot
     use. Otherwise the firing 15 minutes after a refused or abandoned
     update would read as a check that found nothing wrong, and a portal
-    that alerts on a trouble that lasts never would. So a trouble that has
-    passed (a person put a damaged file right) shows until the next check,
-    a day at most with the daily cadence, or until a `--now`. With checking
-    turned off (P-21) each run writes its own, since no later check would
-    end an old trouble.
+    that alerts on a trouble that lasts never would. For the same reason
+    a run deferred because the site is busy (by `busy` or `barrier_on`)
+    carries over one that was a trouble (refused, abandoned, failed or
+    interrupted), which it does not show to be over; after any other it
+    writes its own. So a trouble that has passed (a person put a damaged
+    file right) shows until the next check that finds the site not busy, as
+    a rule a day at most with the daily cadence, or until a `--now`. With
+    checking turned off (P-21) each run writes its own, since no later check
+    would end an old trouble.
   - **The last successful check.** *(Proposed, #3574)* The last check may
     be a refusal, a new one every 15 minutes, so its time alone does not
     say that checks work. A field of its own, `last_successful_check`,
