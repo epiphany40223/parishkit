@@ -29,6 +29,7 @@ import pytest  # noqa: E402
 
 from parishkit.hosttools import durable, output  # noqa: E402
 from parishkit.hosttools.host import Disk  # noqa: E402
+from parishkit.sync.host import paths  # noqa: E402
 
 
 @pytest.fixture
@@ -326,7 +327,11 @@ def refused_log(path):
 def test_the_install_log_and_its_directory_are_made_roots_alone(var_log):
     log = durable_on_disk().open_log(var_log, "Sync", "install log")
     output.Output(
-        lambda: 0, log=log, terminal=io.StringIO(), log_name=f"install log {var_log}"
+        lambda: 0,
+        log=log,
+        terminal=io.StringIO(),
+        log_name=f"install log {var_log}",
+        secrets=paths.LAYOUT.secrets,
     ).say("hello")
     log.close()
     assert Path(var_log).read_bytes() == b"1970-01-01T00:00:00Z hello\n"

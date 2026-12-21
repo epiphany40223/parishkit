@@ -77,7 +77,8 @@ def test_the_email_page_asks_whether_it_reached_its_recipient(page, component_or
 def test_an_answer_waits_for_its_note_then_posts_the_closed_form(
     page, component_origin, answer, choice, action
 ):
-    """Choosing never moves the button; it waits for a real note, then posts."""
+    """The button waits for a real note, then posts; changing the answer moves
+    neither radio button (#3425)."""
     page.goto(component_origin + REPORT_EMAIL)
     page.get_by_role("radio", name=answer, exact=True).check()
     form = page.locator(f"#answer-{choice}")
@@ -87,14 +88,14 @@ def test_an_answer_waits_for_its_note_then_posts_the_closed_form(
     assert button.is_disabled()
     form.locator("textarea").fill("Its recipient confirmed it arrived.")
     assert button.is_enabled()
-    # The other answer's button sits at the same place (one reserved slot),
-    # so changing the answer never moves it.
-    before = button.bounding_box()["y"]
+    # Each answer opens below the question, so changing it never moves the
+    # radio buttons.
     other = page.get_by_role("radio", name=OTHER[answer], exact=True)
+    before = other.bounding_box()["y"]
     other.check()
-    assert page.locator(f"#answer-{OTHER_CHOICE[choice]} button").bounding_box()[
-        "y"
-    ] == pytest.approx(before, abs=1)
+    assert page.locator(f"#answer-{OTHER_CHOICE[choice]}").is_visible()
+    assert form.is_hidden()
+    assert other.bounding_box()["y"] == pytest.approx(before, abs=1)
     page.get_by_role("radio", name=answer, exact=True).check()
     page.route(
         "**/admin/mail/sent/*/resolution/",

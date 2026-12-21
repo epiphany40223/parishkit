@@ -348,6 +348,8 @@ CONVERTED_PARTS_GROUPS = {
     "setup": {
         "setup-finishing-status.html",
         "setup-finishing-step.html",
+        "setup-finishing-failure.html",
+        "setup-finishing-failure-step.html",
         # Slice 2: the step bar, the action rows, and the parts only those
         # pages draw, with the test pages' status region their polls redraw
         # (#3075).
@@ -387,6 +389,12 @@ CONVERTED_PARTS_GROUPS = {
         "share-error.html",
         "share-preview.html",
         "go-live-steps.html",
+        # Check's public web address result and its lists to re-save, which
+        # System health draws too, with each row's state as Pages and emails
+        # draws it (#3416).
+        "go-live-origin-result.html",
+        "resave-list.html",
+        "resave-state.html",
         "go-live-start-review.html",
         "go-live-confirm-review.html",
         "production-cancel-review.html",
@@ -454,9 +462,16 @@ NOTICE_PARTS = {
     "full-refresh-status.html",
 }
 # The templates that may name the family's icons (parishkit/icons.svg): the
-# shell's parts, the converted pages, the partials only they draw and the
-# notice partials.
-ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS | NOTICE_PARTS
+# shell's parts, the converted pages, the partials only they draw, the
+# notice partials and the toggletip, whose button draws the family's info
+# icon (#2804).
+ICON_USERS = (
+    SHELL_PARTS
+    | set(CONVERTED)
+    | CONVERTED_PARTS
+    | NOTICE_PARTS
+    | {"components/toggletip.html"}
+)
 # The Admin base's own Stewardship sheets.
 BASE_SHEETS = {"stewardship-accent.css", "stewardship-admin.css"}
 # The sheets only converted pages load (#2756): every other stewardship-*.css,

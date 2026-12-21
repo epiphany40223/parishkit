@@ -195,11 +195,15 @@ decides by a page's base template:
   all draw the bar, convert together. Its
   [stage boxes](../ui-conventions/spec.md#stage-boxes) are one Progress
   panel and keep their equal rows and reserved words. The line above them
-  is the family's error notice when setup could not finish, and its
-  information notice while the final load runs again, in one reserved
-  place. Once setup is complete, the family's success notice takes the
-  boxes' place, with Continue at the right. Cancel setup is a panel of its
-  own below, with the page's only red button, and goes when setup is
+  is empty while setup simply runs, the family's warning notice when the
+  server operator must act or the final load waits to retry, its information
+  notice while that load runs again, and its error notice
+  when setup could not finish, in one reserved
+  place. A failed step is explained in a
+  [panel](../admin-portal/spec.md#a-failed-step) between the boxes and
+  Cancel setup. Once setup is complete, the family's success notice takes
+  the boxes' place, with Continue at the right. Cancel setup is a panel of
+  its own below, with the page's only red button, and goes when setup is
   complete. A recorded cancellation is a warning notice, since the original
   settings are still being put back. Sign out is secondary: it is never the
   page's next step
@@ -269,19 +273,20 @@ decides by a page's base template:
   ([#2774](https://github.com/epiphany40223/parishkit/issues/2774)) keep
   their reviews, in the one
   [review dialog](../ui-conventions/spec.md#review-dialog) every page
-  shares. Campaign images keeps each slot's fixed
+  shares. Campaign images draws each slot's current image in a fixed
   [image preview](../ui-conventions/spec.md#image-previews) frame above
-  its file field, each image scaled to fit inside it whatever its shape,
-  and the slot's reserved status line, which also says why an upload was
-  refused, so a change or a refusal moves no slot. The images were drawn
+  its file field, scaled to fit inside it whatever its shape, and keeps
+  the slot's reserved status line, which also says why an upload was
+  refused, so a change or a refusal moves no control under the reader. The images were drawn
   for light backgrounds: Families see the banner in emails, which sit on
   white, and the icons on the Family pages, which in dark put a light
   plate behind them
   ([colour scheme of Family pages](#colour-scheme-of-family-pages)). So
   each page icon, current or in the review, is drawn in a Light and a
   Dark panel side by side, and the banner in one light panel; an empty
-  slot shows one empty box of the same size
-  ([image previews](../ui-conventions/spec.md#image-previews), #3001).
+  slot says so on one line, with no frame
+  ([image previews](../ui-conventions/spec.md#image-previews), #3001,
+  [#3425](https://github.com/epiphany40223/parishkit/issues/3425)).
 - **Hosted files, Parish settings and Parish logos keep their reviews,
   previews and reserved lines.** On the converted base, Hosted files and
   Change placeholder name, Parish settings and Parish logos
@@ -330,7 +335,9 @@ decides by a page's base template:
   `admin-page.html` loads, draws it in the family look from family tokens.
   The toggletip is the exception: every page draws the shared toggletip's
   markup ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)),
-  which the shared `toggletip.css` with `stewardship-parts.css` draws. The
+  which the shared `toggletip.css` draws in the family's look, its info icon
+  and colours, on every page alike
+  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
   family's irreversible caution
   ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)) is another:
   the confirmation dialog's caution and the review answers draw the
@@ -638,6 +645,10 @@ this is the Family page's own shape.
   | `not_available` | Not available right now | This is not available right now. | The campaign may not be open at the moment. Go to the sign-in page to see what you can do now. |
   | `gone` | Page unavailable | This link no longer works. | Go to the sign-in page to start again. |
 
+- **A form that its CSRF check refused** is the same card, on every address
+  outside the Admin portal, the sign-in page at `/` included. Its words are
+  in the UX conventions'
+  [forms refused before any view](../ui-conventions/spec.md#forms-refused-before-any-view).
 - **What it reads.** Nothing about the Family, the session or the address:
   only the parish's branding and the campaign-wide contact text, both
   rendered without the request, the same lookups the refused-code page
@@ -647,7 +658,8 @@ this is the Family page's own shape.
   restored campaign. A failure of either just leaves it out, so
   presentation never turns a refusal into a different error. It checks no
   Admin session, sets no cookie of its own and keeps the refusal's status,
-  `no-store`, `Retry-After` and cookie changes.
+  `no-store`, `Retry-After` and cookie changes, except that a form its CSRF
+  check refused changes no cookie at all.
 
 ## Help
 
@@ -719,6 +731,11 @@ phases as its stages of work and its three Admin roles as its roles
   there are two question topics, one for each audience. The introduction,
   the guides and the role topics are written for church staff and
   Ministry leaders, and send IT work to IT topics through Ask IT callouts.
+- **An Ask IT callout** is the information notice of the
+  [family components](../../ui-conventions/spec.md#family-components),
+  titled Ask IT, on a topic's page and in the Help panel. Its title is not a
+  heading. The panel's has no icon, since the panel takes every SVG out of
+  a topic ([#3428](https://github.com/epiphany40223/parishkit/issues/3428)).
 - **Diagrams** wait for the decision on
   [#3016](https://github.com/epiphany40223/parishkit/issues/3016). Until
   then a topic holds no image, and a flow is a numbered list.
@@ -1095,7 +1112,6 @@ code that closes it ships:
 | Field errors with an icon, in the error colour, that name the field | One general message in ordinary text | [#2598](https://github.com/epiphany40223/parishkit/issues/2598) brings the look and the words to today's form first |
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
-| The toggletip in the family's look: its info icon and colours | The shared script and markup on every page ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)), with an "i" in an accent ring from family tokens | Every page that draws one links the shared `toggletip.css`, and Stewardship's sheets keep the "i" over it until the family's look comes ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
 | Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
 | About 23 menu entries, with hubs | 40 entries | Regrouped last, after the pages convert |
@@ -1271,6 +1287,7 @@ it has a row here.
 | [UI-R-032](../../ui-conventions/spec.md#tables) | Review decisions (Accept, Edit, Ignore) are labelled buttons, not icon buttons; each is still named for its row. [Labelled decisions](#labelled-decisions) says how they are drawn | As icons they needed a paragraph of help | Approved with the mockups, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | In the Family form, a Member's field has one reserved line for its error or its status (Updated, not available, awaiting review) | Nothing moves as either appears, and each field takes one line less | Updated approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); the Not available and awaiting-review lines approved, 2026-12-05 ([#2677](https://github.com/epiphany40223/parishkit/pull/2677)); built in [#2668](https://github.com/epiphany40223/parishkit/issues/2668) |
 | [UI-R-004](../../ui-conventions/spec.md#pages-and-navigation) | The Family form puts an out-of-date Submit onto the current form and accepts it ([last Submit wins](../data/spec.md#last-submit-wins)). Where it still refuses one, the Family's edits are not kept: the page shows the current form under a message that says nothing was saved, why, and to fill in the form again ([review and submission](../parishioner-portal/spec.md#review-and-submission)) | A Family's last page is its answer; the refusals left are rare, and keeping refused answers would need a page that holds them | Last Submit wins, 2026-12-18 ([#3371](https://github.com/epiphany40223/parishkit/issues/3371)); refused answers not kept, 2026-12-20 ([#3464](https://github.com/epiphany40223/parishkit/issues/3464)) |
+| [UI-R-015](../../ui-conventions/spec.md#controls-and-saving) | When Next or Review stops in the Family form, no summary lists the errors. Every refused field on the page shows its own, focus goes to the first, and a screen reader hears how many are left. A refusal by the server still has its summary | A summary that comes and goes moves the page, or covers it from the button row; and [each problem is reported once](../parishioner-portal/spec.md#form-state-and-navigation) | Proposed in [#3097](https://github.com/epiphany40223/parishkit/issues/3097) |
 | [UI-R-001](../../ui-conventions/spec.md#pages-and-navigation) | Family sign-in and status pages work without script; the Family form shows a notice | Families use whatever device they have, and an emailed link cannot be re-sent | Existing rule ([Family portal](../ui-conventions/spec.md#family-portal)) |
 | [UI-V-001 to UI-V-003](../../ui-conventions/spec.md#appearance) | Family pages follow the device's [colour scheme](#colour-scheme-of-family-pages), with no switch | A Family has no account to keep a choice | Approved with the mockups, 2026-12-03 ([#2582](https://github.com/epiphany40223/parishkit/issues/2582)); built in [#2754](https://github.com/epiphany40223/parishkit/issues/2754) |
 | [UI-V-002, UI-V-003](../../ui-conventions/spec.md#appearance) | The Admin portal's Appearance choice is kept per browser, as in [colour scheme](../ui-conventions/spec.md#colour-scheme) | Keeping it on the account needs a schema change | Kept for now, 2026-12-03 ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |

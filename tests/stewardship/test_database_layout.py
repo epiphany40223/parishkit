@@ -569,6 +569,7 @@ def test_a_rollout_then_a_rollback_keeps_the_data(tmp_path):
     driver = tmp_path / "driver.sh"
     driver.write_text(
         "set -euo pipefail\n"
+        + "timeout_cmd=timeout\n"
         + layout_block(HOST)
         + "project=$1 compose=$2 work=$3\n"
         + 'dc=(docker compose -f "$compose" -p "$project")\n'
@@ -956,6 +957,7 @@ def test_the_upgrade_path_proves_the_rules_from_every_service(tmp_path):
         driver = tmp_path / "driver.sh"
         driver.write_text(
             "set -euo pipefail\n"
+            + "timeout_cmd=timeout\n"
             + isolated_definition()
             + layout_block(HOST)
             + hba_block(HOST)
@@ -1098,6 +1100,7 @@ def test_the_expand_rollout_and_rollback_fully_stop_for_the_uploader(tmp_path):
         driver = tmp_path / "driver.sh"
         driver.write_text(
             "set -euo pipefail\n"
+            + "timeout_cmd=timeout\n"
             + layout_block(HOST)
             + "project=$1 compose=$2 work=$3\n"
             + 'dc=(docker compose -f "$compose" -p "$project")\n'

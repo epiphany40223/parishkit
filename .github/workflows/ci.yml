@@ -49,10 +49,10 @@ name: CI
 #
 # decide, a job of about a minute, makes all of these choices (#3334). The
 # heavy jobs need only it, and run beside validate (lint, contracts and, at
-# times, the non-database suite), which takes about 10 minutes. So a heavy
-# job's success says nothing of validate's: each aggregate gate requires
-# decide and validate too, and when validate fails in a pull request,
-# stop-heavy-jobs cancels the rest of the run.
+# times, half of the non-database suite), which takes 10 minutes or more.
+# So a heavy job's success says nothing of validate's: each aggregate gate
+# requires decide and validate too, and when validate fails in a pull
+# request, stop-heavy-jobs cancels the rest of the run.
 
 # A dispatch names its product and job selection: "CI (jobs: all)" for every
 # product, as before products existed, and "CI (stewardship: all)" or
@@ -167,9 +167,10 @@ jobs:
       operational: ${{ steps.paths.outputs.operational }}
       # Whether Stewardship's validate steps and the help check run (#3017).
       stewardship: ${{ steps.paths.outputs.stewardship }}
-      # Whether validate runs its fast contracts and complete non-database
-      # suite: as stewardship, but false for a release pull request's change
-      # alone, which runs the tests that read its files instead (#3334).
+      # Whether validate runs its fast contracts and, with
+      # stewardship-baseline, the complete non-database suite (#3573): as
+      # stewardship, but false for a release pull request's change alone,
+      # which runs the tests that read its files instead (#3334).
       baseline: ${{ steps.paths.outputs.baseline }}
       # Whether sync-tests, sync-process and sync-podman run
       # (tools/ci/affected.py, #2207); docs no Sync test reads do not
@@ -226,8 +227,9 @@ jobs:
       # (sync-browser-engine and sync-browser), and "sync_image" for
       # sync-image (sync_browser's decision plus the image's own inputs and
       # whatever else Sync's image ships, #2665), and "baseline" for
-      # validate's fast contracts and complete non-database suite, which a
-      # release pull request alone skips (#3334), and "statements" for
+      # validate's fast contracts and the complete non-database suite that
+      # it and stewardship-baseline share (#3573), which a release pull
+      # request alone skips (#3334), and "statements" for
       # validate's shared tests of Statements' files (#3413). Every output is
       # true for any event but a pull request or an "affected" dispatch,
       # except the other products' outputs in a one-product dispatch, which
@@ -347,8 +349,9 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  # Lint, the CI and packaging contracts and, when no shard will run it, the
-  # complete non-database suite, alongside the heavy jobs (#3334). It is a
+  # Lint, the CI and packaging contracts and, when no shard will run it,
+  # half of the complete non-database suite (stewardship-baseline runs the
+  # other half, #3573), alongside the heavy jobs (#3334). It is a
   # required check, and every gate below requires it too, because a heavy
   # job's success no longer implies it. It needs decide for what to run,
   # rather than deciding again: two decisions could differ, and each would
@@ -360,10 +363,9 @@ jobs:
     needs: decide
     if: ${{ !cancelled() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
-    # When the shards skip, the complete non-database suite's parts start
-    # about 4 minutes in, beside the fast contracts, and take 9 to 18
-    # minutes (quality_ci.ALONE_TIMEOUT bounds them, and its comment has the
-    # measurements).
+    # When the shards skip, three of the non-database suite's parts start
+    # about 4 minutes in, beside the fast contracts (quality_ci.ALONE_TIMEOUT
+    # bounds them, and its comment has the measurements).
     timeout-minutes: 35
     permissions:
       contents: read
@@ -412,17 +414,17 @@ jobs:
       #   file, so each part collects only its own files (#2789). The
       #   carriers do not wait for it but make their own, and the coverage
       #   gate checks what they ran against this one (#3334).
-      # - When it is not, the complete non-database suite, which the
-      #   carriers would have run: it makes the same split, then runs the
-      #   six parts at once, each with its own logged deadline
-      #   (quality_ci.ALONE_TIMEOUT; in one process it took over 30
-      #   minutes, #2860). It once started only after these tests, 6 to 10
-      #   minutes later, and so ended last in most such runs (#3334). It
-      #   runs at a lower priority (nice), so these tests keep one of the
-      #   runner's four CPUs and fail about as soon as before. When they
-      #   fail, it is stopped, as it never started before: their failure
-      #   fails validate, and a pull request's run stops anyway
-      #   (stop-heavy-jobs).
+      # - When it is not, half of the complete non-database suite, as the
+      #   second carrier would have run it: it makes the same split, then
+      #   runs three of the six parts at once, each with its own logged
+      #   deadline (quality_ci.ALONE_TIMEOUT, #2860). stewardship-baseline
+      #   runs the other three: all six here, beside these tests, were seven
+      #   processes on four CPUs, and reached 97% of it (#3573). validate
+      #   takes parts 2, 4 and 6 because they were the lighter half in
+      #   every measured run, and it also runs these tests. It runs at a
+      #   lower priority (nice), so that these tests fail soon. When they
+      #   fail, it is stopped: their failure fails validate, and a pull
+      #   request's run stops anyway (stop-heavy-jobs).
       # Either failing fails the step, after both have finished. The tests'
       # lines carry "[contracts] ", as the suite's carry "[baseline N/6] ",
       # so that the two outputs can be told apart. A release pull request
@@ -435,7 +437,7 @@ jobs:
         run: |
           set -o pipefail
           if test "$POSTGRESQL" = false; then
-            nice -n 10 python -m parishkit.stewardship.quality_ci baseline --output "$RUNNER_TEMP/baseline" &
+            nice -n 10 python -m parishkit.stewardship.quality_ci baseline --index 2 --output "$RUNNER_TEMP/baseline" &
           else
             python -m parishkit.stewardship.quality_ci baseline-split --output "$RUNNER_TEMP/baseline-split.json" &
           fi
@@ -456,7 +458,7 @@ jobs:
             tests/stewardship/test_quality_select.py \
             --require-no-skips -q 2>&1 | sed -u 's/^/[contracts] /' || status=$?
           if test "$status" != 0 && test "$POSTGRESQL" = false; then
-            echo "::notice::The fast contracts failed (status $status), so the complete non-database suite beside them is being stopped after ${SECONDS}s; fix the contracts first."
+            echo "::notice::The fast contracts failed (status $status), so the non-database suite's parts beside them are being stopped after ${SECONDS}s; fix the contracts first."
             kill -TERM "$beside" || true
           fi
           wait "$beside" || status=1
@@ -474,6 +476,18 @@ jobs:
         with:
           name: stewardship-baseline-split-validate
           path: ${{ runner.temp }}/baseline-split.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+      # The split and each part's receipt, for the stewardship-postgresql
+      # gate, when the same step ran parts instead (#3573).
+      - name: Retain this job's baseline receipts
+        if: ${{ needs.decide.outputs.postgresql == 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stewardship-baseline-parts-2
+          path: ${{ runner.temp }}/baseline/baseline-*.json
           if-no-files-found: error
           overwrite: true
           retention-days: 7
@@ -496,6 +510,8 @@ jobs:
             tests/stewardship/test_backup.py \
             tests/stewardship/test_backup_sealing.py \
             tests/stewardship/test_contact_smoke.py \
+            tests/stewardship/test_release_record.py \
+            tests/stewardship/host/test_tools.py \
             --deselect tests/stewardship/test_backup_sealing.py::test_the_openssl_commands_agree_with_the_server \
             --require-no-skips -q
 
@@ -528,6 +544,50 @@ jobs:
         run: |
           python -m django check --fail-level WARNING
           python -m django makemigrations --check --dry-run
+
+  # The first carrier's half of the complete non-database suite (parts 1, 3
+  # and 5), in exactly the runs where no shard runs it and validate runs the
+  # other (#3573), as two carriers share it otherwise. Each half is three
+  # parts on four CPUs, so that a part stays well inside its limit
+  # (quality_ci.ALONE_TIMEOUT). It starts with validate and makes its own
+  # split, as they do (#3334). The stewardship-postgresql gate requires it
+  # whenever it should run, and that the two jobs ran every part once; a
+  # failed validate stops it with the heavy jobs.
+  stewardship-baseline:
+    needs: decide
+    if: ${{ github.event_name != 'push' && needs.decide.outputs.postgresql == 'false' && needs.decide.outputs.stewardship != 'false' && needs.decide.outputs.baseline != 'false' }}
+    runs-on: ubuntu-latest
+    # As validate's: setup, the split and quality_ci.ALONE_TIMEOUT.
+    timeout-minutes: 35
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # As validate's, for the same tests.
+          fetch-depth: 2
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          tools/ci-pip-install.sh -r requirements/stewardship-build.txt
+          tools/ci-pip-install.sh --no-build-isolation -r requirements.txt
+
+      - name: Half of the non-database suite
+        run: python -m parishkit.stewardship.quality_ci baseline --index 1 --output "$RUNNER_TEMP/baseline"
+
+      - name: Retain this job's baseline receipts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: stewardship-baseline-parts-1
+          path: ${{ runner.temp }}/baseline/baseline-*.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
 
   # A pull request whose validate failed cannot merge, so stop its heavy
   # jobs, which by then have run for some minutes (#3334): half their
@@ -665,6 +725,11 @@ jobs:
       # fails here rather than passing every pull request.
       - name: Test the commit message rules
         run: node --test tools/ci/commitlint/commitlint.test.mjs
+
+      # Here because this job has Node. tests/test_changelog_once.py has the
+      # rule that the script applies.
+      - name: Test the changelog clean-up
+        run: node --test tools/ci/changelog-once.test.cjs
 
       - name: Check the pull request's commit messages
         env:
@@ -1958,7 +2023,7 @@ jobs:
   # Preserve the required check name. Missing/failed/cancelled shards must make
   # this gate fail, rather than skipping it and accidentally permitting merge.
   stewardship-postgresql:
-    needs: [decide, validate, stewardship-postgresql-shard]
+    needs: [decide, validate, stewardship-baseline, stewardship-postgresql-shard]
     if: ${{ always() && github.event_name != 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -2066,6 +2131,77 @@ jobs:
             exit 0
           fi
           test "$SHARD_RESULT" = success
+      # Without the shards, validate and stewardship-baseline run the
+      # non-database suite, half each (#3573). stewardship-baseline must have
+      # passed in exactly those runs: a skipped, cancelled or missing one left
+      # half of the tests out, and one beside the shards would run them twice.
+      - name: Require both halves of the non-database suite
+        id: suite
+        env:
+          HALF_RESULT: ${{ needs.stewardship-baseline.result }}
+          SHARDS: ${{ needs.decide.outputs.postgresql }}
+          STEWARDSHIP: ${{ needs.decide.outputs.stewardship }}
+          BASELINE: ${{ needs.decide.outputs.baseline }}
+        run: |
+          for run in "$SHARDS" "$STEWARDSHIP" "$BASELINE"; do
+            case "$run" in
+              true | false) ;;
+              *) echo "::error::decide did not say whether to run the non-database suite ('$run')."; exit 1 ;;
+            esac
+          done
+          expected=skipped
+          if test "$SHARDS $STEWARDSHIP $BASELINE" = 'false true true'; then expected=success; fi
+          if test "$HALF_RESULT" != "$expected"; then
+            echo "::error::stewardship-baseline, half of the non-database suite, ended '$HALF_RESULT' where this run needs '$expected'."
+            exit 1
+          fi
+          if test "$expected" = success; then echo 'ran=true' >> "${GITHUB_OUTPUT:-/dev/null}"; fi
+      - name: Download both halves' receipts
+        if: ${{ steps.suite.outputs.ran == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: stewardship-baseline-parts-*
+          path: ${{ runner.temp }}/baseline-parts
+      # What combine proves for the carriers: both jobs made the same split,
+      # and each part completed exactly its share, in one of them, once.
+      # Each job's artifact is named by its --index; a third carrier
+      # (quality_sharding.BASELINE_CARRIERS) needs a third job and an entry
+      # here.
+      - name: Require every part of the non-database suite once
+        if: ${{ steps.suite.outputs.ran == 'true' }}
+        run: |
+          python3 - "$RUNNER_TEMP/baseline-parts" <<'EOF'
+          import json
+          import sys
+          from pathlib import Path
+
+
+          def refuse(why):
+              print(f'::error::{why} Use "Re-run all jobs".')
+              sys.exit(1)
+
+
+          splits, ran = [], []
+          for index, job in ((1, "stewardship-baseline"), (2, "validate")):
+              directory = Path(sys.argv[1], f"stewardship-baseline-parts-{index}")
+              try:
+                  splits.append(json.loads((directory / "baseline-split.json").read_text()))
+                  receipts = sorted(directory.glob("baseline-[0-9]*.json"))
+                  ran += [json.loads(path.read_text()) for path in receipts]
+              except (OSError, ValueError):
+                  refuse(f"{job}'s receipts ({directory.name}) are missing or unreadable, so nothing shows that every test ran.")
+          split = splits[0]
+          if splits[1] != split:
+              refuse("The two jobs split the non-database tests differently, so a test may have run in neither.")
+          expected = []
+          for part, share in enumerate(split["split"], start=1):
+              tests = {"count": share["count"], "sha256": share["sha256"]}
+              expected.append({"part": part, "parts": split["parts"], "universe": split["universe"], "selected": tests, "completed": tests})
+          ran.sort(key=lambda receipt: receipt["part"])
+          if ran != expected or sum(share["count"] for share in split["split"]) != split["universe"]["count"]:
+              refuse(f"Parts {[receipt['part'] for receipt in ran]} ran, but every one of {len(expected)} must complete its whole share once.")
+          print(f"validate and stewardship-baseline ran all {split['universe']['count']:,} non-database tests, in {len(ran)} parts, each once.")
+          EOF
       # Each carrier split the non-database baseline itself (#3334) and ran
       # its own half of the parts. Two splits that differ could leave a test
       # file in no part, with every shard green. combine would notice, but a

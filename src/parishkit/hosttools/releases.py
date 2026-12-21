@@ -77,13 +77,17 @@ BY_DIGEST = re.compile(
     r"[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?"
     r"@sha256:[0-9a-f]{64}"
 )
-# ``updater``'s zipapp: its path in the image (plain ASCII, so it can be
-# named without escaping; the self-update, HT-R-049, holds it to its
-# place in the image) and its sha256. The names ``path`` and ``sha256``
-# are the spec's words; no record carries the field yet, so the writer
-# that first does uses them.
+# ``updater``'s zipapp (#3582): its path in the image (plain ASCII, so it
+# can be named without escaping; the product that copies it out holds it
+# to its place in the image, HT-R-049), its sha256, its release (the
+# record's own, as a tag) and the hand-off numbers it accepts (HT-R-050),
+# each a whole number from 1. The fields it must have; a later one it has
+# is noted and ignored, as one of ``upgrade`` is. Only their form is held
+# here: comparing the hand-off numbers with the running updater's comes
+# with the hand-off (#3584).
 UPDATER_PATH = re.compile(r"[A-Za-z0-9._/-]{1,255}")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+UPDATER = ("path", "sha256", "release", "handoffs")
 # When GitHub says a release was published (UTC, to the second), in
 # ASCII digits (``strptime`` alone would take any digit).
 PUBLISHED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
@@ -153,15 +157,19 @@ class Product:
 class Record:
     """What a verified record says: its ``version``, its own ``image``,
     ``min_from``, the oldest version it installs over, ``updater`` (the
-    zipapp's ``path`` in the image and its ``sha256``, or None: today's
-    records have none); then what is read when it can be: the ``paired``
-    images by field, ``prerequisites``, each an (ID, guide section) or
-    None for an entry in a form this tool cannot read, ``schema_change``
-    (None when the record does not say: "may change"); ``unread``, the
-    known fields missing or in a form this tool cannot read, which a
-    reader that needs one refuses; and ``unknown``, the fields it has
-    that this tool does not know, noted and ignored, each name ``shown``
-    as it may be anything."""
+    zipapp's ``path`` in the image, its ``sha256``, its ``release`` and
+    its ``handoffs``, or None: a record from before the first release
+    whose image carries it, which names no newer updater, so the running
+    one carries on, while a record of a release newer than the running
+    updater's without it is a defect the hand-off refuses, #3584); then
+    what is read when it can be: the ``paired`` images by field,
+    ``prerequisites``, each an (ID, guide section) or None for an entry
+    in a form this tool cannot read, ``schema_change`` (None when the
+    record does not say: "may change"); ``unread``, the known fields
+    missing or in a form this tool cannot read, which a reader that needs
+    one refuses; and ``unknown``, the fields it has that this tool does
+    not know (those of ``upgrade`` and ``updater`` by dotted name), noted
+    and ignored, each name ``shown`` as it may be anything."""
 
     version: str
     image: str
@@ -353,7 +361,8 @@ def record(data, product, version):
     unknown += sorted(f"upgrade.{name}" for name in set(upgrade) - set(UPGRADE_KNOWN))
     updater = fields.get("updater")
     if updater is not None:
-        updater = {"path": updater["path"], "sha256": updater["sha256"]}
+        unknown += sorted(f"updater.{name}" for name in set(updater) - set(UPDATER))
+        updater = {name: updater[name] for name in UPDATER}
     return Record(
         version=version,
         image=fields[product.image_field],
@@ -388,14 +397,8 @@ def problem(fields, product, version):
     if not (isinstance(image, str) and product.image.fullmatch(image)):
         return f"{product.image_field} is not {product.name}'s image by its digest"
     updater = fields.get("updater")
-    if updater is not None and not (
-        isinstance(updater, dict)
-        and isinstance(updater.get("path"), str)
-        and UPDATER_PATH.fullmatch(updater["path"])
-        and isinstance(updater.get("sha256"), str)
-        and SHA256.fullmatch(updater["sha256"])
-    ):
-        return "updater is not a zipapp's path and sha256"
+    if updater is not None and (found := updater_problem(updater, product, version)):
+        return found
     upgrade = fields["upgrade"]
     if not isinstance(upgrade, dict):
         return "upgrade is not an object"
@@ -409,6 +412,29 @@ def problem(fields, product, version):
         return f"upgrade.min_from_version, {oldest}, is not older than {version}"
     if not isinstance(upgrade["manual_prerequisites"], list):
         return "upgrade.manual_prerequisites is not a list"
+    return None
+
+
+def updater_problem(updater, product, version):
+    """What is wrong with a record's ``updater`` (``UPDATER``'s fields), or
+    None: a plain path, a sha256, the record's own release, and a list of
+    whole numbers from 1 (true is no number)."""
+    if not (isinstance(updater, dict) and all(name in updater for name in UPDATER)):
+        return f"updater does not have {', '.join(UPDATER)}"
+    path, sha256 = updater["path"], updater["sha256"]
+    if not (isinstance(path, str) and UPDATER_PATH.fullmatch(path)):
+        return "updater.path is not a plain path"
+    if not (isinstance(sha256, str) and SHA256.fullmatch(sha256)):
+        return "updater.sha256 is not a sha256"
+    if updater["release"] != product.tag + version:
+        return f"updater.release is not {product.tag}{version}"
+    numbers = updater["handoffs"]
+    if not (
+        isinstance(numbers, list)
+        and numbers
+        and all(type(number) is int and number >= 1 for number in numbers)
+    ):
+        return "updater.handoffs is not a list of hand-off numbers"
     return None
 
 

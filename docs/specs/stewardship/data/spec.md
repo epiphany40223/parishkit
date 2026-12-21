@@ -2278,8 +2278,8 @@ configuration changes. Rendering likewise re-sanitizes retained HTML with
 today's sanitizer instead of refusing it; plain text stays as stored, and the
 placeholder and credential rules still refuse. The Pages and emails list
 marks a retained page or email whose HTML today's sanitizer would change as
-"Re-save recommended", and its editor names the markup that sending already
-removes and any placeholder found only inside it. An invitation or reminder
+"Re-save recommended", and its editor names the markup that is removed
+whenever it is shown or sent and any placeholder found only inside it. An invitation or reminder
 whose Family code or link is only inside removed markup is marked "Can't be
 sent until fixed" instead, because sending refuses it. Previewing and applying
 the form stores the cleaned version through the normal configuration change
@@ -2750,7 +2750,8 @@ name instead: the Family's own answer by the rules above (so its change
 and conflict markers are these), a reviewer's value marked changed when it
 differs from the current ParishSoft value, and an Ignored item's current
 ParishSoft value unmarked; a field with no shown item (none in force, or
-Confirmed) shows the current ParishSoft value
+Confirmed) shows the current ParishSoft value; and a Confirmed or Ignored home
+address can keep its change's country, which ParishSoft cannot hold
 ([What the reviewed form shows](../review-pipeline/spec.md#what-the-reviewed-form-shows)).
 
 Every equality test uses the field type's canonical comparison value, not its

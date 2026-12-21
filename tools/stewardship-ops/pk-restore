@@ -228,6 +228,12 @@ refuse() {
     exit 1
 }
 
+# The program that ends a call at its limit: GNU's timeout. Where `timeout` is
+# uutils' (Ubuntu 26.04), GNU's is `gnutimeout`: the KILL of uutils' reaches
+# only its own child, so what that started may go on, and $(...) would wait
+# for it past the limit (#3563). Everywhere else this is plain `timeout`, as it
+# is inside the containers.
+timeout_cmd=$(command -v gnutimeout || echo timeout)
 # Time limits, in seconds, far above any expected run.
 LIMIT_QUERY=120
 LIMIT_PULL=900
@@ -361,7 +367,7 @@ force_remove() {
     # logged with what, the limit and the elapsed time.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+    "$timeout_cmd" --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
         docker rm --force "$1" >/dev/null 2>&1 || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: removing $2 killed after $(($(date -u +%s) - started))s (limit 60s)" >&2
@@ -390,7 +396,7 @@ limited() {
     # So does the log's copy (7): one left behind would keep the tee, and
     # so finish, waiting even when its output went elsewhere.
     # `without_locks`, here and in every timed call, is `updater_hold`'s.
-    timeout --kill-after=30 "$((limit + 60))" ${without_locks[@]+"${without_locks[@]}"} \
+    "$timeout_cmd" --kill-after=30 "$((limit + 60))" ${without_locks[@]+"${without_locks[@]}"} \
         "$@" 7>&- 8<&- 9<&- || rc=$?
     elapsed=$(($(date -u +%s) - started))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
@@ -1257,7 +1263,7 @@ layout_limited() {
     local limit=$1 what=$2 started rc=0
     shift 2
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
+    "$timeout_cmd" --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
     elif [ "$rc" -ne 0 ]; then
@@ -1445,7 +1451,7 @@ hba_sql() {
     [ "$3" != read-only ] || options=(-e PGOPTIONS='-c default_transaction_read_only=on')
     shift 3
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+    out=$("$timeout_cmd" --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
         "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
         psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 "$@" 2>&1) || rc=$?
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
@@ -1460,7 +1466,7 @@ hba_render() {
     # A time limit like every other step; an expiry is logged.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
+    "$timeout_cmd" --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
         --mount "type=bind,source=$root,target=$root,readonly" \
         --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
         "$image" hba-check --config /run/operator.yaml >"$work/hba-check.sql" || rc=$?

@@ -48,7 +48,7 @@ from pathlib import Path
 
 import pytest
 
-from .host_stubs import install_gnu_tools
+from .host_stubs import install_gnu_tools, install_gnutimeout
 
 # This module runs pk-restore for real, kill paths included, so all of
 # it, its static checks and any test added later too, runs only isolated
@@ -621,6 +621,17 @@ def test_plan_runs_nothing_and_writes_nothing(host):
         assert text in result.stdout
     after = sorted(p.relative_to(host["root"]) for p in host["root"].rglob("*"))
     assert after == before
+
+
+def test_a_run_prefers_gnus_timeout(host):
+    """With a `gnutimeout` on the host (Ubuntu 26.04), its calls run under it
+    (#3563)."""
+    bin_dir = host["tmp"] / "bin"
+    install_gnutimeout(bin_dir)
+    result, _ = restore(host)
+    assert result.returncode == 0, output(result)
+    asked = (bin_dir / "gnutimeout.calls").read_text()
+    assert asked.startswith("--kill-after=30 ") and "--single-transaction" in asked
 
 
 def loaded_marker(host):
@@ -1309,10 +1320,12 @@ def is_gnu(program):
 def real_timeout(host, request):
     """Put a real `timeout` in the stand-in's place: the host's own, then GNU's.
 
-    A server runs its release's own: GNU's on Ubuntu 24.04, uutils' on Ubuntu
-    26.04, where GNU's is `gnutimeout`, in a package its coreutils needs. The
-    two end differently once signalled, so pk-restore must work with both
-    (#3562). Where the host's own is GNU's, both cases run that one.
+    A server runs GNU's where it has it: as `timeout` on Ubuntu 24.04, and as
+    `gnutimeout`, in a package its coreutils needs, on Ubuntu 26.04, whose own
+    is uutils' (#3563). uutils' ends differently once signalled (#3562); its
+    case is kept for a system that has it and no `gnutimeout`. Where the
+    host's own is GNU's, both cases run that one. A host's `gnutimeout` leads
+    here too (`install_gnu_tools`).
     """
     if request.param == "own":
         real = shutil.which("timeout")

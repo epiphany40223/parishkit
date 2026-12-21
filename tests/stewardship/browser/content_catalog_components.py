@@ -17,6 +17,8 @@ Rendered from the real template, so the browser checks need no database:
 - ``BARE``: a page whose Delete gets a bare 400, with no refusal of its own
   (an unexpected field the server refused, #1401); ``GONE`` pages whose
   Delete gets a bare 404 or 410 (``GONE.format(status)``, #1400).
+- ``RESAVE``: a page that only needs saving again and an unused reminder that
+  can't be sent until it is fixed (#3416).
 
 ``POSTS`` lists the fixture server's answers to the pages' POSTs; it is
 filled in by ``components``, before the server starts.
@@ -40,6 +42,7 @@ BULK = "/content-catalog-bulk"
 REFUSED = "/content-catalog-refused"
 FAILED = "/content-catalog-failed"
 BARE = "/content-catalog-bare"
+RESAVE = "/content-catalog-resave"
 GONE = "/content-catalog-gone-{}"
 DELETE = "/content-catalog/deletion"
 APPLIED = "/content-change-applied"
@@ -85,8 +88,9 @@ def _email(label, slot, revisions, *, scheduled=True, singleton=False):
     }
 
 
-def _page(values, reminders, *, refresh_url, delete_url=DELETE):
-    """Pages and emails listing ``reminders`` and the confirmation email."""
+def _page(values, reminders, *, refresh_url, delete_url=DELETE, resave=None):
+    """Pages and emails listing ``reminders`` and the confirmation email;
+    ``resave`` is the welcome page's mark."""
     confirmation = {
         "subject": "Thank you",
         "copy": None,
@@ -104,7 +108,14 @@ def _page(values, reminders, *, refresh_url, delete_url=DELETE):
             "pk": uuid4(),
             "active_configuration": {"name": "Sample campaign"},
         },
-        "pages": [{"label": "Welcome", "url": "/content-edit", "state": "edited"}],
+        "pages": [
+            {
+                "label": "Welcome",
+                "url": "/content-edit",
+                "state": "edited",
+                "resave": resave,
+            }
+        ],
         "emails": [
             _email("Reminder", "reminder", reminders),
             _email(
@@ -212,6 +223,12 @@ def components(context, admin):
             values, rows, refresh_url=FAILED, delete_url=f"{FAILED}/deletion"
         ),
         BARE: _page(values, rows, refresh_url=BARE, delete_url=f"{BARE}/deletion"),
+        RESAVE: _page(
+            values,
+            [used, spare | {"resave": {"blocked": True}}],
+            refresh_url=RESAVE,
+            resave={"blocked": False},
+        ),
         **{
             GONE.format(status): _page(
                 values,

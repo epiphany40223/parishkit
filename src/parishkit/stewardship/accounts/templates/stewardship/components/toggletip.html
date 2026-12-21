@@ -1,4 +1,4 @@
-{% load i18n %}{% comment %}
+{% load i18n static %}{% comment %}
   A click/tap help note beside a label: the shared ParishKit toggletip
   (parishkit/toggletip.js, UI-R-005; its markup contract is the UI
   conventions' "Family components"). Put it next to the <label>, never
@@ -14,9 +14,11 @@
   the note floats over the page beside its button, so opening it never
   moves a control or resizes or scrolls a table's box. The outer span is Stewardship's layout
   hook only (a label row, a legend, a stat value); the script never reads it.
+  The button draws the family's info icon, as the Family form's does
+  (family-v1.js), and toggletip.css gives both their look (#2804).
   With tip_zone_note=True it is the browser zone note (zone-note.html) as a
   tip, for a compact filter bar (Sent mail, #1562): tip_text is the
   sentence before the zone name, ending in a colon, and ui-v1.js
   (wireBrowserTimezone) fills the name and shows the "i" only once the
   browser reports a known zone; until then it stays hidden, as the note does.
-{% endcomment %}<span class="toggletip"{% if tip_zone_note %} data-browser-zone-note hidden{% endif %}><button type="button" class="tip-toggle" data-tip-toggle aria-expanded="false" aria-controls="{{ tip_id }}" aria-label="{% translate 'More information' %}"{% if tip_label_id %} aria-describedby="{{ tip_label_id }}"{% endif %}>i</button><span class="tip-note" id="{{ tip_id }}" hidden>{{ tip_text }}{% if tip_zone_note %} <span data-browser-zone-name></span>.{% endif %}</span></span>
+{% endcomment %}<span class="toggletip"{% if tip_zone_note %} data-browser-zone-note hidden{% endif %}><button type="button" class="tip-toggle" data-tip-toggle aria-expanded="false" aria-controls="{{ tip_id }}" aria-label="{% translate 'More information' %}"{% if tip_label_id %} aria-describedby="{{ tip_label_id }}"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg></button><span class="tip-note" id="{{ tip_id }}" hidden>{{ tip_text }}{% if tip_zone_note %} <span data-browser-zone-name></span>.{% endif %}</span></span>

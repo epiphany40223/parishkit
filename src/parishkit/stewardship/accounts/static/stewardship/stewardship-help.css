@@ -99,7 +99,9 @@
 .help-linked li + li { margin-top: var(--s1); }
 /* At least 24px high (WCAG 2.5.8). */
 .help-linked li > a { display: inline-block; padding-block: .2rem; }
-/* An Ask IT callout. */
-.help-body blockquote { margin: var(--s4) 0; padding: var(--s3) var(--s4); border-inline-start: 4px solid var(--accent); border-radius: var(--radius-sm); background: var(--accent-soft); }
-.help-body blockquote > :first-child { margin-top: 0; }
-.help-body blockquote > :last-child { margin-bottom: 0; }
+/* An Ask IT callout is the family's information notice, spaced by
+   stewardship-admin.css. On the topic's own page a panel's rule
+   (stewardship-parts.css) would make the step above it smaller, so it is
+   said again here. Its title and text keep the notice's closer gap. */
+.help-body > .notice { margin-top: var(--s4); }
+.help-body .notice-body > p:is(.notice-title, .notice-title + p) { margin: 0; }

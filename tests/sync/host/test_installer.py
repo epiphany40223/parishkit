@@ -301,6 +301,19 @@ def test_a_usage_mistake_is_said_and_nothing_is_done(host, arguments, said):
     assert supervisor.syscalls.events == []
 
 
+# Shaped like a setup code, which Sync's messages scrub (paths.SECRETS).
+CODE = "Q" * 43
+
+
+def test_a_setup_code_in_a_usage_mistake_is_scrubbed(host):
+    # #3538: the output run makes before any run starts is given Sync's
+    # secrets, so an option's value that is a code is never said back.
+    status, out, errors = installer_run(host, f"--code={CODE}")
+    assert status == tool.USAGE_STATUS
+    assert "takes no --code=[setup code removed]." in out.splitlines()[0]
+    assert CODE not in out + errors
+
+
 @pytest.mark.parametrize(
     ("arguments", "options"),
     [
@@ -475,8 +488,11 @@ def test_a_zipapp_with_another_name_is_refused():
         ("/home/admin/Downloads/x.pyz", "/home/admin/Downloads/x.pyz"),
         ("/srv/drop/it's here.pyz", "'/srv/drop/it'\"'\"'s here.pyz'"),
         ("/srv/drop/a\nb.pyz", "FILE"),
+        # A name shaped like a setup code, which the message would scrub
+        # (#3538): the commands could not use the path it shows.
+        ("/srv/drop/" + "Q" * 43, "FILE"),
     ],
-    ids=["renamed-elsewhere", "quoted", "unshowable"],
+    ids=["renamed-elsewhere", "quoted", "unshowable", "scrubbed"],
 )
 def test_a_refused_copy_elsewhere_is_copied_from_its_own_path(zipapp, source):
     # The source is the refused file's own path (shell-quoted), never the
@@ -1152,6 +1168,15 @@ def test_hold_mode_runs_only_podman_as_the_flow_holds_it(argv, why):
     host = ready(ROLLBACK)
     fake, store = installer_holding(host)
     assert why in refused(fake, store, holder_arguments(*argv))
+
+
+def test_hold_modes_refusal_scrubs_a_setup_code():
+    # #3538: the refusal names the program it was given, which hold mode
+    # scrubs with Sync's secrets (installer.hold gives flow.hold them).
+    fake, store = installer_holding(ready(ROLLBACK))
+    said = refused(fake, store, holder_arguments(CODE))
+    assert "refuses: [setup code removed] is not /usr/bin/podman" in said
+    assert CODE not in said
 
 
 # Where the restore's options end and its image starts, in RESTORE.

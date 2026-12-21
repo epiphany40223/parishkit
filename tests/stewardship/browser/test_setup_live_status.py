@@ -148,8 +148,8 @@ def test_finishing_setup_asks_for_the_operator_only_once_overdue(
     """#2228: an installed credential's box is In progress, with the live
     count and no server operator, while the services pick it up; 10 minutes
     after its installation (the server's clock) it changes in place to
-    Waiting for the server operator with what to ask, and returns to done
-    once the acknowledgements arrive."""
+    Waiting for the server operator, with what to ask in the line above the
+    boxes (#3420), and returns to done once the acknowledgements arrive."""
     from .test_components import axe_violations
 
     page.set_viewport_size({"width": width, "height": 900})
@@ -192,11 +192,11 @@ def test_finishing_setup_asks_for_the_operator_only_once_overdue(
     page.clock.fast_forward(2000)
     recorded(page, polls, 2)
     has_text(shown.locator(".stage-status"), "Waiting for the server operator")
-    visible(
-        shown.get_by_text(
-            "Taking longer than expected. Ask the server operator to check the "
-            "worker and mail-dispatch services."
-        )
+    line = page.locator(".setup-finishing-notice > .notice:not(.reserve-ghost)")
+    has_text(
+        line,
+        "Taking longer than expected. Ask the server operator to check the "
+        "worker and mail-dispatch services.",
     )
     visible(shown.get_by_text("0 of 2 services acknowledged."))
     assert step.locator(".spinner").count() == 0
@@ -207,5 +207,6 @@ def test_finishing_setup_asks_for_the_operator_only_once_overdue(
     page.clock.fast_forward(2000)
     recorded(page, polls, 3)
     has_text(shown.locator(".stage-status"), "Done")
+    assert line.count() == 0
     assert page.evaluate(MARKED) == "kept"
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

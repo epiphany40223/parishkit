@@ -135,6 +135,10 @@ def test_the_commits_job_checks_every_pull_request_on_its_own():
     assert step("Test the commit message rules")["run"] == (
         "node --test tools/ci/commitlint/commitlint.test.mjs"
     )
+    # Release Please's changelog clean-up (#3444), which needs Node too.
+    assert step("Test the changelog clean-up")["run"] == (
+        "node --test tools/ci/changelog-once.test.cjs"
+    )
     check = step(CHECK_STEP)
     assert "git rev-list --no-merges --reverse HEAD^1..HEAD^2" in check["run"]
     assert "--config tools/ci/commitlint/commitlint.config.mjs" in check["run"]

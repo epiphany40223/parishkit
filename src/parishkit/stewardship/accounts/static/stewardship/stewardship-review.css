@@ -419,22 +419,23 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .review-table .stage-cell .stage-chip { white-space: normal; }
 .review-table .stage-cell .help { display: block; margin-top: var(--s1); }
 /* A Ministry request's Member contact lines (#2398): each email and phone
-   on its own small line; an email may break anywhere rather than widen the
-   column. From a 62rem box (a 1366 px window) the lines take 12.5rem and
-   the name above them that width too. */
-.review-table .member-contact { display: block; max-width: 12.5rem; font-size: var(--text-sm); line-height: 1.25; font-weight: 400; }
-.review-table .member-contact .contact-email { overflow-wrap: anywhere; }
+   on its own small line. From a 62rem box (a 1366 px window) the lines take
+   12.5rem and the name above them that width too. */
+.review-table .member-contact { display: block; max-width: 12.5rem; font-size: var(--text-sm); font-weight: 400; }
 @container review-worklist (width >= 62rem) {
   .review-table .member-contact { min-width: 12.5rem; }
   .review-table th:has(> .member-contact) .cell-clamp.name-clamp { max-width: 12.5rem; }
 }
 /* A value clamped to two lines; its Show all (a toggletip drawn as a link)
    sits under it and its bubble floats over the page, so it moves nothing;
-   one that two lines hold after all keeps its line, hidden (ui-v1.js). */
+   one that two lines hold after all keeps its line, hidden (ui-v1.js). Its
+   box is 24 px high in any font, so the accessibility check, which does not
+   see the larger press area of toggletip.css's ::before, passes on every
+   machine (UI-A-004, #3287). */
 .review-table .value-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .review-table :is(.clamped, .cell-more) { display: block; }
 .review-table .cell-more-unneeded { visibility: hidden; }
-.review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
+.review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 1.5rem; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 .review-table .cell-more-bubble { max-width: min(30rem, calc(100vw - 2rem)); max-height: 50vh; overflow: auto; white-space: pre-line; overflow-wrap: break-word; }
 
 /* Labelled decisions (Stewardship UI spec, "Exceptions": UI-R-032): two to

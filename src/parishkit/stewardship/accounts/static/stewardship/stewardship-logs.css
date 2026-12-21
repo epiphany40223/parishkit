@@ -4,7 +4,7 @@
  * under it, the table of entries and the export row's time zone.
  *
  * The shared partials (the filter bar and its hint row, the buttons, the
- * toggletips, the navigator, sort headings, tables, the export row) are
+ * navigator, sort headings, tables, the export row) are
  * stewardship-parts.css's. Behaviour stays in ui-v1.js, through data
  * attributes. Linked from these two pages' head blocks only; tokens only
  * (test_converted_pages.py). Specification: docs/specs/stewardship/

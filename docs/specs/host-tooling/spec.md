@@ -94,6 +94,13 @@ real image in the platform-layer PR, which updates this table.
 | Rocky Linux 10 | 2030-05-31 (active support) | 3.12 | 9.9 | as RHEL 10 |
 | AlmaLinux 10 | 2030-05-31 (active support) | 3.12 | 9.9 | as RHEL 10 |
 
+Ubuntu 26.04's `timeout` is uutils', which may leave part of a call running
+past its limit; Stewardship's host scripts run GNU's `gnutimeout` there, so
+for their limits that release is settled
+([#3563](https://github.com/epiphany40223/parishkit/issues/3563)). The check
+of [Stewardship's needs](#stewardship) still wants `timeout` itself to be
+GNU's, which must change before the tools support that release.
+
 - **P-2a, the version table.** *Decided (2026-12-15, #3216):* the six
   releases above: Ubuntu 24.04 and 26.04, Debian 13, and RHEL, Rocky
   Linux and AlmaLinux 10. Ubuntu 22.04 (Python 3.10) and Debian 12
@@ -570,11 +577,20 @@ Caddy images it pins, each by digest) and every product adds:
 - `product` and `version`;
 - `upgrade`, what the release needs to be installed:
   - `min_from_version`: the oldest running version it upgrades from
-    unattended;
+    unattended, the product's floor ([HT-R-015](#resolution)): the
+    oldest release whose database the product's tests upgrade to this
+    one. The updater adds its own requirements on the running release,
+    such as host files in its image and a schema fingerprint to compare
+    the database with
+    ([HT-R-042](#checks-before-and-after-a-change)), which a release
+    at the floor may lack: Stewardship's first floor, 1.52.0, has
+    neither;
   - `schema_change`: whether its upgrade may change the database (the
     product's live check still decides);
   - `manual_prerequisites`: a list, empty for a release that installs
-    unattended; each entry has an ID, its guide section, a kind (`input`,
+    unattended, and taken for a new major version from the repository's
+    prerequisites file ([P-16](#resolution)); each entry has an ID, its
+    guide section, a kind (`input`,
     a value to supply, or `action`, an external action to confirm, such
     as a DNS change), a validation (a type and bounds, and optionally the
     product's `validate_prerequisite` hook), `secret` (true or false),
@@ -595,6 +611,31 @@ Caddy images it pins, each by digest) and every product adds:
   path in the image and its sha256, which the self-update checks
   ([HT-R-049](#updating-itself-first)). CI computes the sha256 from the
   zipapp copied out of the pushed image by its digest, as a host does.
+  *(Proposed, #3582)* It also names the zipapp's `release`, which is
+  always the record's own release (a host refuses a record that names
+  another), and its `handoffs`, the hand-off numbers it accepts
+  ([HT-R-050](#updating-itself-first)), a non-empty list of whole
+  numbers from 1, so that an updater can tell, before it copies
+  anything, whether the new one takes its hand-off. A host holds the
+  list to that form when it reads the record; the comparison with the
+  hand-off numbers the running updater can give comes with the hand-off
+  ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
+  Before it names the sha256, CI holds the copy out of the pushed image
+  to a rebuild of the zipapp from the tagged commit, and names the
+  sha256 of that copy, so the image never vouches for its own updater.
+  A host notes and ignores a field of `updater` it does not know, as it
+  does one at the top level or in `upgrade`.
+
+*(Proposed, #3582)* A record without `updater` of a release no newer
+than the running updater's own names no newer updater: a run does not
+update itself for that release ([HT-R-048](#updating-itself-first)).
+Every record from before the first release whose image carries the
+updater is one, and records are never rewritten, so this reading stays.
+A record without `updater` of a newer release is a defect, since every
+release from that first one on names its updater: the run refuses it
+rather than let the running updater run a release it does not know.
+That check compares the releases, so it comes with the hand-off
+([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
 
 *(Proposed)* The fields an updater reads to choose a release and update
 itself keep their names and meanings in every later release, since an
@@ -628,6 +669,30 @@ every updater that pins an older one.
     failed, too-young and stepping releases resolves to the expected
     one; a `release.json` that fails verification stops it before any
     of its fields is read.
+  - **The floor.** *Decided (2026-12-19, #3517; it starts at 1.52.0,
+    the first signed release):* `min_from_version` is the product's
+    floor: the oldest release the new one is tested to install over, a
+    constant in the repository, never newer than the previous release.
+    It is raised only in the pull request that needs it, with the
+    reason. The full CI run a release requires proves the upgrade's
+    database from the floor and from the previous release; the release
+    workflow's own schema gate ([HT-R-045](#the-schema-fingerprint))
+    starts from the previous release only. A withdrawn release
+    ([P-5](#resolution)) may be the floor, since hosts run it, so no
+    record strands a host on one.
+    - *Built for Stewardship (#3517):* the floor is `UPGRADE_FLOOR` in
+      `tools/release_tags.py`. `release.sh` refuses to merge a release
+      pull request whose tree breaks the floor's or the prerequisites'
+      rules (P-16, below), and `release.yml`'s `check-tag` job refuses the
+      same before anything is built, as well as a floor that is a draft
+      or no release at all; `tools/ci/release_record.py` writes the floor
+      into the record. The full CI run a release requires runs the
+      upgrade-parity test from both the previous release and the floor
+      (once when they are the same).
+    - *Test:* a record for a release above the floor names the floor; a
+      floor at or above the release, or newer than the previous release,
+      is refused, and a withdrawn one is not; the upgrade-parity test
+      runs from each starting point.
 - **HT-R-016 No downgrades.** Neither tool installs a release older than
   the running one, except the product's own rollback to the release it
   replaced.
@@ -695,6 +760,28 @@ every updater that pins an older one.
   - **P-16b, supplying them.** *Decided (2026-12-15, #3230):* the
     engine collects them, and each product only declares them
     ([Manual prerequisites](#manual-prerequisites)).
+  - **Declared for every major version.** *Decided (2026-12-19,
+    #3517):* a release with a new major version names its manual
+    prerequisites in the repository's prerequisites file, or states
+    there that it has none; the release workflow refuses it otherwise.
+    - *Built for Stewardship (#3517):* the file is
+      `tools/stewardship-release-prerequisites.toml`, one table per
+      major version above the floor's, each entry of the form
+      [The release record](#the-release-record) gives (its `kind`,
+      `secret` and `phase` checked, and its guide a file under `docs/`).
+      `release.sh` refuses to merge a release whose table is missing, and
+      `check-tag` refuses it before anything is built. The entry goes into
+      the record of each release that starts the major version (one
+      after a failed X.0.0 too). A host on the floor's release may install
+      any later release directly, so a release is refused while the floor
+      is below a major version with prerequisites that the host would
+      pass over: an earlier major version's, or, for a later release of a
+      major version, its own. The floor is raised to that major version's
+      first release once it is published; later releases wait behind it.
+    - *Test:* a new major version with no entry is refused, and with one
+      (empty or not) carries it in its record; a later release of a major
+      version with prerequisites, or of a later major version, is
+      refused until the floor reaches that major version.
 
 ### Verification
 
@@ -1112,7 +1199,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       stopped may still be stopped.
     - A failure marks the release it tried as failed (HT-R-032).
     - `--resume --to` refuses a release older than the record's target.
-    - Until the hand-off ([#3551](https://github.com/epiphany40223/parishkit/issues/3551)),
+    - Until the hand-off ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)),
       a target that needs a newer updater is refused before anything
       stops. Stewardship's needs one when its host half speaks a
       contract this updater does not know.
@@ -1719,8 +1806,10 @@ decision, *Proposed* until the Administrator approves them.
     `schema_read`. Its fingerprint must equal the one about to be
     published, or no release is published and the step names the
     objects that differ. "Previous" is the published, not withdrawn
-    release that `min_from_version` names; its image is the one its own
-    verified `release.json` names. It needs no fingerprint of its own, so
+    release just before the new one; its image is the one its own
+    verified `release.json` names. (The upgrade from the floor that
+    `min_from_version` names is proven by the upgrade-parity test,
+    [HT-R-015](#resolution).) It needs no fingerprint of its own, so
     the first release with one is held to this too.
     - *Built for Stewardship (#3496):* `release.yml`'s `schema-fingerprint`
       job, before anything is signed. Its one script also runs on every
@@ -1929,7 +2018,7 @@ the engine collects them, and each product only declares its own.
     `timers.target`; the service is not enabled. Each updater's zipapp
     carries them ([The units](#updating-itself-first)); installing them,
     and making them the running updater's own, is the self-update's end
-    of a run ([#3551](https://github.com/epiphany40223/parishkit/issues/3551))
+    of a run ([#3584](https://github.com/epiphany40223/parishkit/issues/3584))
     and P-12's migration, not yet built.
   - **Stops the units do not govern.** *(Proposed, #3574; each to be
     shown on a real server)* A reboot or power-off may cut the
@@ -2295,7 +2384,11 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      [R-DUR-26](../sync/host-tooling/spec.md#durability-and-power-cuts)).
      It must pass the checks the installed updater passes (Sync's
      `trusted_zipapp`): root's, one name, not writable by group or
-     others, in its trusted directory;
+     others, in its trusted directory. *(Proposed, #3582)* The product
+     takes it out, with the target's host files, and holds the path to
+     the directory its images may carry it in
+     ([Stewardship's](#stewardship)); what a record without `updater`
+     means is in [the release record](#the-release-record);
   2. checks its sha256 against `updater.sha256` in the verified
      `release.json` ([Verification](#verification) step 3), so the
      image's signature and the record's attestation vouch for the same
@@ -2626,7 +2719,19 @@ notices.
   product's update log and in the journal: the UTC time, product, run
   ID, event, step, outcome, releases from and to, and a plain message.
   Every time limit that ends a step logs what, the limit and the time
-  taken. No secret is ever logged. The tool rotates its own log (a size
+  taken. No secret is ever logged. *(Proposed, #3538)* Each product
+  names what its secrets look like in its own layout, and the words a
+  message says in place of one (Sync: a setup code's shape, its one-off
+  containers' names spared, "[setup code removed]"; Stewardship: a
+  token's, 43 URL-safe characters, "[secret removed]"); the shared tools
+  know no product's.
+  Every message is scrubbed of them wherever it goes: the terminal or
+  journal, standard error, the log and the status file. Only a
+  program's own output that a tool passes to the terminal is not
+  (Sync's R-OTH-3). A value from outside is shown escaped and cut
+  short, never through a word (letters, digits, `_` and `-`), which a
+  secret's pattern must keep within, so its scrubbing still finds a
+  secret there whole. The tool rotates its own log (a size
   cap, a few kept files). *(Proposed)* The journal, which is the
   updater's standard output, gets each event's plain message rather
   than its JSON line, so `journalctl` and a `--now` at a terminal read
@@ -2956,6 +3061,20 @@ from the timer or by hand with `update --now`
     upgrade. The target's host half is taken out of its verified image the
     same way, with the pull, so that a target without one is refused with
     the site up.
+  - **The target's updater** *(Proposed, #3582)*. When the target's
+    verified record names its updater, the zipapp comes out of the same
+    container, after the host files, to one fixed name in the run's
+    working directory, where HT-R-049's proof reads it. The record's
+    path must be a plain path under `/usr/local/share/parishkit-stewardship/`,
+    where the image carries it today in `host/` beside the host files, so
+    a later release may move it within that directory but a record can
+    name nothing else in the image; any other path is refused before
+    anything is pulled or made. An image that does not carry it at that
+    path refuses the run before it stops anything. Every run that goes on
+    to install a release takes it out (`--now`, the timer's and
+    `--resume`), but nothing proves or installs it yet: the self-update's
+    run comes with the hand-off
+    ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
   - **Where the installation is.** `state.json` records `root` and `yaml`
     (P-13), `project` (the Compose project) and `install_id` (the
     deployment UUID). The database's name and the backups directory come
@@ -3819,6 +3938,7 @@ on #3216 (with #3230 for 2026-12-15):
 | 2026-12-17 | The updater before the installer: the spec; signed releases with `release.json`; the shared updater, Stewardship first; the shared installer; Sync adopts both; #3334's CI changes before all of it | [Order of work](#order-of-work) |
 | 2026-12-19 | The updater updates itself first, then upgrades: the new release's verified updater runs the whole upgrade; an updater never runs only the steps it recognizes; a refusal stays only as the backstop when the self-update fails (nothing stopped, the site on its release, the failure reported) | [Updating itself first](#updating-itself-first) |
 | 2026-12-19 | The draft's Proposed items of that date accepted, as the updater plan's corrections change them; each becomes Decided in the pull request that writes its correction in (HT-R-047 and P-7's start order first) | The status note at the top, [HT-R-047](#the-host-half-under-the-updater) |
+| 2026-12-19 | A release record's `min_from_version` is the floor, from the first signed release (1.52.0) on, and a new major version declares its manual prerequisites, even "none" (#3517) | [Resolution](#resolution) |
 
 ## Rejected approaches
 
@@ -3861,6 +3981,13 @@ on #3216 (with #3230 for 2026-12-15):
   outside service each host would contact on every run, measuring a
   path other than the one the upload takes; the product's own recent
   uploads measure that path.
+- **Editing later releases' records after a withdrawal,** so that they
+  accept an older release: records are signed and permanent (#3517).
+- **The previous release as `min_from_version`, with a bridging release
+  each time one is withdrawn:** easy to forget, and needed exactly when
+  things are already going wrong (#3517).
+- **No lower bound at all:** nothing would test the upgrade it would
+  allow (#3517).
 - **The installer before the updater** (the order of 2026-12-14):
   replaced on 2026-12-17, since no new install is expected before
   February 2027 and the existing installation can use the updater at

@@ -28,6 +28,7 @@ from .test_family_response import (
     prepare,
     review,
     show,
+    unseen,
 )
 from .test_family_service import service_form
 
@@ -36,6 +37,8 @@ pytestmark = pytest.mark.parametrize(
 )
 
 ASK = "Choose All correct or Change details."
+# What the note adds when both of a page's cards are unanswered (#3097).
+LEFT = "1 more answer on this page needs checking."
 QUESTIONS = {
     "3": "Are these details right?",
     "3-ministry": "Are these ministries right?",
@@ -73,7 +76,12 @@ def choose_next(page):
 
 
 def stopped(page, key):
-    """The card ``key`` asks for its answer and has focus; nothing else says so."""
+    """The card ``key`` asks for its answer and has focus. With another card
+    unanswered on the page, a screen reader also hears that (#3097)."""
+    unanswered = page.locator(
+        "[data-page]:not([hidden]) .card-choice:enabled:not(:has(input:checked))"
+    )
+    note = "" if unanswered.count() == 1 else LEFT
     error = page.locator(f"#member-{key}-card-error")
     expect(error).to_have_text(ASK)
     expect(error).to_be_in_viewport()
@@ -83,11 +91,14 @@ def stopped(page, key):
         radio = option(page, value, key)
         expect(radio).not_to_be_checked()
         expect(radio).to_have_attribute("aria-invalid", "true")
-        expect(radio).to_have_accessible_description(ASK)
+        expect(radio).to_have_accessible_description(
+            f"{ASK} {note}".strip() if value == "ok" else ASK
+        )
     # Read once: the message is no live region, the status stays empty, and
-    # no second note shows beside the buttons.
+    # no second note is seen beside the buttons.
     says(page, "", key)
-    expect(page.locator("[data-nav-error]")).to_be_hidden()
+    expect(page.locator("[data-nav-error]")).to_have_text(note)
+    assert unseen(page.locator("[data-nav-error]"))
     # Stopping never opens the details.
     expect(page.locator(f"#member-{key}-details")).to_be_hidden()
 
@@ -309,7 +320,7 @@ def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
     expect(page.locator("#member-3-card-error")).to_have_text(ASK)
     note = page.locator("[data-nav-error]")
     expect(note).to_have_text(
-        "Please check “Are these details right?” on the “Alex Sample” page."
+        f"Please check “Are these details right?” on the “Alex Sample” page. {LEFT}"
     )
     expect(note).to_have_class("notice notice-danger family-nav-error visually-hidden")
     # The Ministry card asks again too.

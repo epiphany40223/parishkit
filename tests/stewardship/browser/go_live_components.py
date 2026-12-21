@@ -77,12 +77,14 @@ SUMMARY = campaign_wizard.summary_lines(
 # checks wrapping at phone width.
 RESAVE = (
     {
+        "id": None,
         "label": "Family welcome",
         "subject": None,
         "url": "/admin/campaign/content/page/welcome/",
         "blocked": False,
     },
     {
+        "id": "00000000-0000-0000-0000-000000000061",
         "label": "Initial invitation",
         "subject": "Your annual census and stewardship renewal for the coming year",
         "url": "/admin/campaign/content/email/initial/"
@@ -90,6 +92,16 @@ RESAVE = (
         "blocked": True,
     },
 )
+# A reminder a mail schedule sends that can't be sent: it blocks going live,
+# so it is drawn only where Check lists its problem (#3416).
+SCHEDULED_RESAVE = {
+    "id": "00000000-0000-0000-0000-000000000062",
+    "label": "Reminder",
+    "subject": "A reminder about your stewardship renewal",
+    "url": "/admin/campaign/content/email/reminder/"
+    "00000000-0000-0000-0000-000000000062/",
+    "blocked": True,
+}
 
 
 def components(context, admin):
@@ -121,13 +133,13 @@ def components(context, admin):
             empty_weekly_reports=1,
             blocked_groups=0,
         ),
-        # Saved content to re-save (#838): a page and a blocked invitation.
-        resave=RESAVE,
     )
     ready = {
         "campaign": campaign,
         "preview": preview,
         "problems": [],
+        # No schedule sends the blocked invitation, so nothing is blocked.
+        "resave": go_live_check.resave_groups(RESAVE, ()),
         "counts": Value(
             active=1500,
             messages=1000,
@@ -296,7 +308,8 @@ def check_pages(context, admin, ready):
     GO_LIVE, the real address every Check form posts to, shows the check
     passed, so a test that checks readiness in place (from
     /go-live-unchecked) receives it, and a reload of the address shows the
-    same. /go-live is not ready, with content to re-save.
+    same. /go-live is not ready, with content to re-save, and
+    /go-live-blocked not ready because of it.
     """
     problems = [
         {
@@ -339,7 +352,26 @@ def check_pages(context, admin, ready):
             idle
             | {
                 "problems": problems[:1],
-                "preview": Value(**(vars(ready["preview"]) | {"resave": ()})),
+                "resave": go_live_check.resave_groups((), ()),
+            },
+        ),
+        # A scheduled reminder that can't be sent blocks going live (#3416);
+        # the unscheduled invitation beside it doesn't.
+        (
+            "/go-live-blocked",
+            "not_ready",
+            None,
+            idle
+            | {
+                "problems": [
+                    {
+                        "text": PROBLEMS["family_email_unsendable"],
+                        "links": [("/admin/campaign/content/", "Pages and emails")],
+                    }
+                ],
+                "resave": go_live_check.resave_groups(
+                    (*RESAVE, SCHEDULED_RESAVE), (SCHEDULED_RESAVE["id"],)
+                ),
             },
         ),
         ("/go-live-unchecked", "unchecked", None, idle),

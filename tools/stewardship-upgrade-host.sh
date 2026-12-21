@@ -398,6 +398,11 @@ stop_job() {
     fi
     wait "$pid" 2>/dev/null || true
 }
+# The program that ends a call at its limit: GNU's timeout. Where `timeout` is
+# uutils' (Ubuntu 26.04), GNU's is `gnutimeout`: the KILL of uutils' reaches
+# only its own child, so what that started may go on, and $(...) would wait
+# for it past the limit (#3563). Everywhere else this is plain `timeout`.
+timeout_cmd=$(command -v gnutimeout || echo timeout)
 # Time limits for the Docker and Compose calls (PS-R-012). Each is far above
 # what its call takes on a slow host: a limit only ends a call that hangs,
 # and a deploy must never be killed while it is merely slow. A call past its
@@ -493,7 +498,7 @@ limited() {
     shift 2
     [ -z "${job-}" ] || nested=1
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" <&0 8<&- 9<&- &
+    "$timeout_cmd" --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" <&0 8<&- 9<&- &
     [ "$nested" = 1 ] || job=$!
     wait "$!" || rc=$?
     while job_running "$!"; do
@@ -713,7 +718,7 @@ oneoff() {
     started=$(date -u +%s)
     # The copy lock's descriptors stay with this shell: a client left
     # behind by a killed shell would otherwise hold the lock until it exits.
-    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+    "$timeout_cmd" --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
         "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
         </dev/null >"$work/oneoff.out" 2>&1 8<&- 9<&- &
     job=$!
@@ -753,7 +758,7 @@ layout_limited() {
     local limit=$1 what=$2 started rc=0
     shift 2
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
+    "$timeout_cmd" --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
     elif [ "$rc" -ne 0 ]; then
@@ -942,7 +947,7 @@ hba_sql() {
     [ "$3" != read-only ] || options=(-e PGOPTIONS='-c default_transaction_read_only=on')
     shift 3
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+    out=$("$timeout_cmd" --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
         "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
         psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 "$@" 2>&1) || rc=$?
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
@@ -957,7 +962,7 @@ hba_render() {
     # A time limit like every other step; an expiry is logged.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
+    "$timeout_cmd" --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
         --mount "type=bind,source=$root,target=$root,readonly" \
         --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
         "$image" hba-check --config /run/operator.yaml >"$work/hba-check.sql" || rc=$?
@@ -2048,7 +2053,7 @@ image_has_file() {
     # not, anything else when it could not be asked (124 or 137 at the limit).
     local rc=0 started elapsed
     started=$(date -u +%s)
-    timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+    "$timeout_cmd" --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
         "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge 60 ]; }; then
@@ -2172,7 +2177,7 @@ command_list() {
     # Prints $1's command list; fails when it does not answer with one.
     local out rc=0 started
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+    out=$("$timeout_cmd" --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
         "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: listing the commands of $1 killed after $(( $(date -u +%s) - started ))s (limit 60s)" >&3
@@ -2917,7 +2922,7 @@ if [ "$mode" = upgrade ]; then
         step "4. Text search extension (pg_trgm)"
         started=$(date -u +%s)
         rc=0
-        extension=$(timeout --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        extension=$("$timeout_cmd" --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
             "${dc[@]}" exec -T postgres psql \
             -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 \
             -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public" 2>&1) || rc=$?
@@ -3231,7 +3236,7 @@ if [ -n "$hba_rules" ]; then
                 database-sources --config "$config" || rc=$?
         elif [ "$hung" -lt 2 ] && grep -qxF "$service" <<<"$answer"; then
             # </dev/null: `compose exec` would otherwise read this loop's list.
-            timeout --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+            "$timeout_cmd" --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
                 "${dc[@]}" exec -T "$service" \
                 pk-stewardship database-sources --config "$config" </dev/null >"$work/sources.out" 2>&1 || rc=$?
             elapsed=$(( $(date -u +%s) - started ))

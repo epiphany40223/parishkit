@@ -12,6 +12,7 @@ import dataclasses
 import datetime
 import io
 import json
+import secrets
 
 import pytest
 from hosttools.fakeprogram import Outcome
@@ -387,6 +388,37 @@ def test_nothing_of_the_failure_is_in_a_calls_arguments(down):
     for path in (paths.NOTICE_FACTS, paths.NOTICE_SERVICE, paths.FILES.notice):
         assert down.stat(path)[1] == 0o600
     assert paths.FILES.notice in paths.FILES.written
+
+
+def test_a_token_in_the_cause_or_the_answer_is_scrubbed_wherever_it_goes(host):
+    """#3538: ``shown`` scrubs nothing now. The engine scrubs the notice's
+    message with Stewardship's own pattern, so the cause the command mails,
+    the notice kept, the log, the status file and the terminal hold none;
+    and its output scrubs the command's own words, said and logged."""
+    token = secrets.token_urlsafe(32)
+    answer = Outcome(3, f"{token} in its log\nundelivered: {token}.\n".encode())
+    host.docker.replies = dict.fromkeys((OWN, NEXT), answer)
+    real = host.docker.host_half
+
+    def host_half(argv, call):
+        """Finish the change, after which web is not healthy, in words
+        that hold a token, which the change's failure shows."""
+        ends = real(argv, call)
+        host.docker.health["web"] = f"unhealthy {token}"
+        return ends
+
+    host.docker.host_half = host_half
+    status, out, errors = started(host, "--now")
+    assert status == 2
+    ((given, _, _),) = host.docker.notices
+    removed = paths.SECRETS.removed
+    assert f"web is not healthy: unhealthy {removed}" in given["cause"]
+    assert [text.endswith(f"undelivered: {removed}.") for text in crit(host)] == [True]
+    assert any(f"It wrote: {removed} in its log" in text for text in said(host, "note"))
+    kept = (paths.UPDATE_LOG, paths.FILES.status, paths.FILES.notice)
+    written = [out, errors, json.dumps(given)]
+    written += [host.read(each).decode() for each in kept]
+    assert all(token not in each for each in written)
 
 
 def test_what_the_timer_cannot_undo_is_told_at_its_first_firing_once(host):

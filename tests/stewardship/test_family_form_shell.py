@@ -17,7 +17,7 @@ from django.test import RequestFactory
 
 from parishkit.stewardship.accounts import assisted_entry, family_authentication
 
-from .test_family_shell import FORM_SCRIPTS
+from .test_family_shell import FORM_SCRIPTS, FORM_SHEET
 from .test_stewardship_accent import STATIC, read
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
@@ -55,6 +55,36 @@ def test_the_form_loads_the_family_layer_and_its_own_sheet_and_scripts():
     assert html.count("<script") == len(FORM_SCRIPTS) and "<style" not in html
     assert not re.search(r"\s(style|on\w+)=", html)
     assert "ui-v1" not in html and "admin-gate" not in html
+
+
+def size(name):
+    """A size token on a Family page, in rem: the comfortable size's, else
+    the family's."""
+    ui = STATIC.parents[3] / "ui/static/parishkit"
+    for sheet in ("comfortable.css", "parishkit.css"):
+        if found := re.search(rf"{name}: ([\d.]+)rem;", read(ui / sheet)):
+            return float(found[1])
+    raise AssertionError(name)
+
+
+def test_a_parish_heading_is_one_step_between_its_text_and_the_page_heading():
+    """1.25 times the text and, about as much again, the h1 (#3097)."""
+    assert "content-block h2 { font-size: calc(1.25 * var(--text-base)); }" in (
+        FORM_SHEET
+    )
+    ratio = size("--text-2xl") / (1.25 * size("--text-base"))
+    assert ratio == pytest.approx(1.25, abs=0.05)
+
+
+def test_an_i_has_a_44_px_target_that_ends_where_its_neighbours_begin():
+    """Its insets, from inside the 1 px border of the 24 px button, add up to
+    44 px and reach as far as the gaps round it, no farther (#3097)."""
+    rule = re.search(r"\.fam-form \.tip-toggle::before \{([^}]+)\}", FORM_SHEET)[1]
+    inset = re.findall(r"calc\(-1 \* var\((--s\d)\) - 1px\)", rule)
+    up, down, start, end = (16 * size(name) for name in inset)
+    assert (24 + up + down, 24 + start + end) == (44, 44)
+    # The label's gap (toggletip.css), and the space under the label's line.
+    assert (start, down) == (16 * size("--s2"), 16 * size("--s1"))
 
 
 def test_the_header_names_the_parish_and_then_the_campaign():

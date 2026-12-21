@@ -45,6 +45,7 @@ from parishkit.hosttools.supervise import (
 )
 from parishkit.hosttools.syscalls import BASE_ENVIRONMENT
 
+from . import test_releases
 from .fakefs import PowerCut
 from .fakeproduct import FILES, RUNNING, TARGET, Machine, installed
 from .fakeprogram import Outcome, ended
@@ -136,6 +137,42 @@ def refused(host, run, **given):
     assert not failed.value.swapped
     whole(host)
     return str(failed.value)
+
+
+# What the target's record offers (#3582).
+
+
+def offering(data=NEW, **record):
+    """The fake product's target, its verified record naming the updater
+    its image carries with the sha256 of ``data`` (``record``'s fields
+    replacing the record's own; an ``updater`` of None leaves it out)."""
+    updater = {
+        "path": "/usr/share/example/update.pyz",
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "release": "example-v1.4.0",
+        "handoffs": [1],
+    }
+    read = test_releases.read(test_releases.fields(**{"updater": updater} | record))
+    return dataclasses.replace(TARGET, record=read)
+
+
+def test_a_target_without_a_record_or_its_updater_offers_none():
+    assert selfupdate.offered(TARGET) is None
+    assert selfupdate.offered(offering(updater=None)) is None
+
+
+def test_what_the_record_offers_is_what_prove_takes():
+    # The product has taken the zipapp out of the image to SOURCE.
+    target = offering()
+    offered = selfupdate.offered(target)
+    assert offered == target.record.updater
+    host = world()
+    answer = (json.dumps(ANSWER | {"release": "example-v1.4.0"}) + "\n").encode()
+    store = host.durable()
+    new, pinned = selfupdate.prove(
+        store, saying(answer), INSTALLED, SOURCE, offered, LAUNCHER, {}
+    )
+    assert host.read(new) == NEW and pinned is True
 
 
 # Placing and trying.
@@ -248,7 +285,7 @@ def test_a_new_updater_that_cannot_be_read_is_refused(monkeypatch, source, why):
             {"status": 1, "output": b"Traceback\n" + b"  x\n" * 99 + b"KeyError: 7\n"},
             "it exited with status 1: KeyError: 7.",
         ),
-        ({"status": 1, "output": b"a\nb" + b"c" * 300}, "b" + "c" * 199 + "... (301"),
+        ({"status": 1, "output": b"a\nb" + b" c" * 150}, "b" + " c" * 99 + " ... (301"),
         ({"status": 64, "output": b""}, "it exited with status 64."),
         ({"timed_out": True, "status": -15}, "did not finish within its limit"),
         ({"overflowed": True, "status": -15}, "more output than its limit"),

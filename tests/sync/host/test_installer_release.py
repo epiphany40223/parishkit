@@ -290,7 +290,7 @@ def test_a_leftover_gone_before_it_is_opened_is_no_refusal():
 
 # A name of the walk's, read from the disk: a control character, and one
 # longer than a message shows.
-ODD = "\x1b[2J" + "y" * 300
+ODD = "\x1b[2J" + "y." * 150
 
 
 def odd_mount(host):
@@ -303,7 +303,7 @@ def odd_mount(host):
 
 def shown_odd(out):
     """Whether ``out`` gave ``ODD`` only escaped and cut."""
-    return "\x1b" not in out and "\\x1b[2J" in out and "y" * 300 not in out
+    return "\x1b" not in out and "\\x1b[2J" in out and "y." * 150 not in out
 
 
 def test_a_leftovers_odd_name_is_shown_bounded():

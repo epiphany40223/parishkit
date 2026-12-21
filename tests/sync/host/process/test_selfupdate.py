@@ -33,6 +33,7 @@ from parishkit.hosttools.layout import StateFiles  # noqa: E402
 
 # The example's entry module, its files under ``ROOT``.
 TOOL = """
+import re
 import sys
 from pathlib import PurePosixPath
 
@@ -47,6 +48,7 @@ LAYOUT = layout.Layout(
     ROOT / "work",
     ROOT / "lib",
     ROOT / "lib" / "cosign",
+    layout.Secrets(re.compile("example-[0-9a-f]{{20}}"), "[secret removed]"),
 )
 PINNED = cosign.Pinned(LAYOUT, ROOT / "home", "v3.1.6", "the updater", "nobody")
 

@@ -14,6 +14,7 @@ from .test_family_response import (
     prepare,
     review,
     show,
+    unseen,
 )
 
 pytestmark = pytest.mark.parametrize(
@@ -258,8 +259,11 @@ def test_address_errors_name_their_part_and_move_nothing(
             re.compile("^" + re.escape(text))
         )
     assert_unmoved(page, before)
-    # The field's own line says it: no second notice by the buttons.
-    expect(page.locator("[data-nav-error]")).to_be_hidden()
+    # The field's own line says it: the note by the buttons, with how many
+    # are left, is for screen readers only (#3097).
+    note = page.locator("[data-nav-error]")
+    expect(note).to_have_text("3 more answers on this page need checking.")
+    assert unseen(note)
     expect(line1).to_be_focused()
     assert_axe(page, axe_source)
     capture(page, "address-errors")

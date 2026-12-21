@@ -5,18 +5,25 @@ of its package and the shared one (``parishkit.hosttools``); the shared
 ``build`` makes it, and its own tests are in ``tests/hosttools``. Here:
 the tool carries every module its entry imports, ``tools.main`` builds
 as ``build`` does, the zipapp is the same bytes from the same inputs,
-and it starts the updater's own entry point.
+it starts the updater's own entry point, and the image's build and the
+release's check of it build it alike (#3582).
 """
 
 import ast
 import io
+import re
+import runpy
+import subprocess
+import types
 import zipfile
 from pathlib import Path
 
 import pytest
 
 from parishkit.hosttools import build
-from parishkit.stewardship.host import tools
+from parishkit.stewardship.host import paths, tools
+
+from .test_release import load
 
 SOURCE = Path(build.__file__).resolve().parents[2]
 EPOCH = 1_796_385_600  # 2026-12-04T12:00:00Z
@@ -97,3 +104,63 @@ def test_the_updater_starts_its_entry_point_with_its_release_stamped():
             )
         ),
     }
+
+
+def dockerfile():
+    """Stewardship's Dockerfile as Docker reads it, one line of words:
+    comment lines dropped (also inside a continued RUN, where Docker
+    drops them too), continuations joined."""
+    text = (SOURCE.parent / "deploy/stewardship/Dockerfile").read_text()
+    lines = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    return " ".join("\n".join(lines).replace("\\\n", " ").split())
+
+
+def test_the_image_and_the_releases_check_build_the_updater_alike():
+    # The image carries the updater at paths.IMAGE_UPDATER (#3582), built by
+    # the Dockerfile, and release_host_files.py compares it with a rebuild:
+    # both build this tool, of version.py's version, at the build tool's
+    # fixed earliest time, so the same source gives the same bytes.
+    check = load("host_release_files", "tools/ci/release_host_files.py")
+    target = paths.IMAGE_UPDATER
+    assert target == check.DIRECTORY / "host" / check.UPDATER
+    assert check.UPDATER == target.name == UPDATER.name
+    assert int(check.EPOCH) == build.ZIP_EPOCH
+    assert check.VERSION_FILE == SOURCE / "parishkit" / "stewardship" / "version.py"
+    joined = dockerfile()
+    assert 'runpy.run_path("src/parishkit/stewardship/version.py")' in joined
+    assert (
+        f"SOURCE_DATE_EPOCH={check.EPOCH} python -m {tools.__name__} "
+        f'{UPDATER.name} --release "${{version}}" --out {target}'
+    ) in joined
+    assert f"chmod {check.UPDATER_MODE:04o} {target}" in joined
+
+
+def test_the_releases_check_runs_the_build_the_dockerfile_runs(monkeypatch):
+    # What the check's rebuild() runs, not only its constants: the module,
+    # tool, epoch and release the Dockerfile's RUN gives, read from it.
+    check = load("host_release_files", "tools/ci/release_host_files.py")
+    built = re.search(
+        r'SOURCE_DATE_EPOCH=([0-9]+) python -m (\S+) (\S+) --release "\$\{version\}" ',
+        dockerfile(),
+    )
+    assert built is not None
+    epoch, module, tool = built.groups()
+    version = runpy.run_path(str(SOURCE / "parishkit/stewardship/version.py"))
+    calls = []
+
+    def run(command, env, check):
+        """Stand in for the build tool, recording how it was run."""
+        calls.append((command, env))
+        Path(command[-1]).write_bytes(b"PK built")
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(check, "subprocess", types.SimpleNamespace(run=run))
+    assert check.rebuilt() == b"PK built"
+    ((command, env),) = calls
+    assert command[1:-1] == [
+        *("-B", "-m", module, tool),
+        *("--release", version["VERSION"], "--out"),
+    ]
+    assert Path(command[-1]).name == tool
+    assert env["SOURCE_DATE_EPOCH"] == epoch
+    assert env["PYTHONPATH"] == str(SOURCE)

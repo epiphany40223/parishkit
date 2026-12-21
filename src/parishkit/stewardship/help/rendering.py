@@ -4,15 +4,19 @@ A topic is drawn once per process for each kind of reader that sees it
 (``access.reader_of``: a role, and whether a Ministry leader leads any
 Ministry), from the parsed Markdown (raw HTML off) with a short token pass
 for headings' anchors and for ``page:`` and ``help:`` links; nh3 then keeps
-only the few tags a topic uses. Nothing here writes a script, a style or an
-event handler, so the portal's content security policy is unchanged.
+only the few tags a topic uses. Last, each Ask IT quote becomes the family's
+information notice (``callouts``), whose markup is this module's own. Nothing
+here writes a script, a style or an event handler, so the portal's content
+security policy is unchanged.
 """
 
+import re
 from dataclasses import replace
 from functools import cache
 from types import MappingProxyType
 
 import nh3
+from django.templatetags.static import static
 from django.urls import reverse
 from django.utils.safestring import mark_safe
 
@@ -20,6 +24,7 @@ from parishkit.stewardship.accounts.policy import role_level
 
 from .access import may_open, reader_of, sees
 from .topics import (
+    ASK_IT,
     HELP_LINK,
     MARKDOWN,
     PAGE_LINK,
@@ -55,6 +60,12 @@ ATTRIBUTES = {
 # (UI-R-006, the panel's answer), so a topic's ## and ### headings are drawn
 # a level lower there than on its own page.
 PANEL_LEVELS = MappingProxyType({"h2": "h4", "h3": "h5"})
+# An Ask IT callout as ``sanitize`` leaves it: a quote, which never holds
+# another, that starts with the lead-in. Any other quote does not match.
+CALLOUT = re.compile(
+    rf"<blockquote>\s*<p><strong>{re.escape(ASK_IT)}</strong>\s*(.*?)</blockquote>",
+    re.DOTALL,
+)
 
 
 def anchor_id(slug, anchor):
@@ -132,12 +143,33 @@ def sanitize(html):
     )
 
 
+def callouts(html, *, icon):
+    """Sanitized ``html`` with each Ask IT quote as the family's info notice.
+
+    Its title is a paragraph, not a heading, so a topic's headings are its
+    own. The help panel takes every ``svg`` out of a topic (help.js), so
+    there the notice is drawn without the ``icon``, as the family allows.
+    """
+    drawn = (
+        '<svg class="icon" aria-hidden="true">'
+        f'<use href="{static("parishkit/icons.svg")}#i-info"/></svg>'
+        if icon
+        else ""
+    )
+    opening = (
+        f'<div class="notice notice-info" role="note">{drawn}<div class="notice-body">'
+        f'<p class="notice-title">{ASK_IT.removesuffix(":")}</p>\n<p>'
+    )
+    return CALLOUT.sub(lambda quote: f"{opening}{quote[1]}</div></div>", html)
+
+
 @cache
 def _html(slug, reader, panel):
     """A topic's HTML for ``reader``, drawn once per process for each place."""
     topics = load_topics()
     levels = PANEL_LEVELS if panel else MappingProxyType({})
-    return sanitize(draw(topics[slug], reader, topics, levels))
+    html = sanitize(draw(topics[slug], reader, topics, levels))
+    return callouts(html, icon=not panel)
 
 
 def topic_html(slug, principal, *, panel=False):
