@@ -279,7 +279,8 @@ def test_values_fit_a_phone_with_large_text(page, component_origin, width, font)
         fit = StatTile(key="probe", label="Probe", text=text).fit
         drawn = page.evaluate(PHONE_FIT, [text, fit])
         assert len(drawn) == 10
-        assert drawn == [{"overflow": 0, "lines": 1, "height": 2.1}] * 10, (text, drawn)
+        # A value's line is 2rem on every page (#2804, 2026-12-21).
+        assert drawn == [{"overflow": 0, "lines": 1, "height": 2}] * 10, (text, drawn)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), text
 
 

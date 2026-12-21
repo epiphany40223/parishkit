@@ -21,6 +21,8 @@ both of the leader's pages out. A leader's menu badge for Review in bulk is
 the cards' count, as on a real page. ``HOME_PATH`` is an Administrator's Home
 with its Review work panel, and ``HOME_LATER_PATH`` the same Home after
 someone else accepted one census change, what its check is answered with.
+``HOME_GREYED_PATH`` is that Home while the menu greys Review one at a time
+out, its pane showing the menu's reason (#2804).
 """
 
 from types import SimpleNamespace
@@ -47,6 +49,9 @@ LATER_PATH = "/review-work-later"
 # Staff without the Family pledges designation (#3018).
 UNDESIGNATED_PATH = "/review-work-undesignated"
 HOME_LATER_PATH = "/review-work-home-later"
+HOME_GREYED_PATH = "/review-work-home-greyed"
+# The menu's reason while it greys Review one at a time out.
+GREYED_REASON = "No stream is offered to you in this campaign."
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1690),
     state="active",
@@ -204,10 +209,20 @@ def components(context, admin):
             ),
         )
     actor = Principal(UUID(int=1), frozenset({"administrator"}))
-    for path, stages in ((HOME_PATH, None), (HOME_LATER_PATH, later)):
+    greyed = SimpleNamespace(
+        label="Review one at a time", url=None, reason=GREYED_REASON
+    )
+    for path, stages, wizard in (
+        (HOME_PATH, None, None),
+        (HOME_LATER_PATH, later, None),
+        (HOME_GREYED_PATH, None, greyed),
+    ):
         configuration, home_chrome = chrome(
             admin, actor, {"ministry_report": 8}, stages
         )
+        if wizard:
+            entries = home_chrome["entries"] | {"review_wizard": wizard}
+            home_chrome = home_chrome | {"entries": entries}
         pages[path] = (
             "text/html",
             render_to_string(

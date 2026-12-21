@@ -355,8 +355,9 @@ decides by a page's base template:
   its rules, and a page sheet repeats none of them, so a group's rule
   never restyles another group's pages
   (`tests/stewardship/test_converted_sheet_rules.py`, which lists the few
-  overrides that are left: a page's own spacing, and the looks that differ
-  between groups until the Administrator picks one,
+  overrides that are left: a page's own spacing or fit, such as My review
+  work's shorter count line, and the looks that differ between groups
+  until the Administrator picks one,
   [#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **The Admin shell is one shell.** The [new shell](#shells) frames every
   Admin page

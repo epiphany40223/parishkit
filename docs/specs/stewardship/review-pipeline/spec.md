@@ -3468,7 +3468,10 @@ earlier unfinished runs in the campaign, and finished ones stay:
     Administrator, 2026-12-09) and the muted line
     "Every stream's waiting items, one Family or Member per page." (the
     wording the Administrator approved, 2026-10-25; it names no position, which would be wrong once
-    the parts stack and means nothing to a screen reader). Below them, the
+    the parts stack and means nothing to a screen reader), 8 px apart and
+    with the same line heights on both pages (the Administrator,
+    2026-12-21, [#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
+    Below them, the
     portal's primary button **Review one at a time**, the region's one
     primary button ([UI-R-020](../../ui-conventions/spec.md#buttons-and-status)),
     a link to the

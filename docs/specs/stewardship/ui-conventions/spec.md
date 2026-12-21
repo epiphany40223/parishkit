@@ -727,7 +727,13 @@ form and the Admin wizards meet this rule.
 ### Charts
 
 **Shared code.** `chart-v1.js` and `chart-v1.css`, described with the
-[chart engine](../reports/spec.md#chart-engine).
+[chart engine](../reports/spec.md#chart-engine). On Admin pages
+`stewardship-parts.css` draws a chart's Exact values table the same
+wherever the chart is drawn, the Reports pages and a saved report alike:
+8 px under its disclosure's line, its cells 8 px above and below and
+16 px at each side, each value on one line (the table scrolls in its own
+box instead) and at its cell's top (Administrator decision, 2026-12-21,
+[#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 
 All charts have a title, a legend (or, for a chart of separate panels, a
 title on each panel naming its series), labeled axes with units, accessible
@@ -1711,8 +1717,9 @@ Accept.
 starts open; and a card that looks like one thing should answer a click
 anywhere on it, not only on its "Show details" cue. **Shared code.**
 `.disclosure` in `stewardship-parts.css`, on every native disclosure of an
-Admin page, draws its summary and its chevron; a page's sheet may size or
-colour its own summary's words, never draw a chevron
+Admin page, draws its summary and its chevron, the summary's words 14 px
+on every page, the Mail pages' too (Administrator decision, 2026-12-21);
+a page's sheet may colour its own summary's words, never draw a chevron
 ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
 content editor's two folded copies keep a row of their own, with the
 family's chevron icon (`content-editor-v1.css`).
@@ -4959,10 +4966,10 @@ two ways of reading to a screen reader. **Precedent.**
   that is too narrow
   ([#1537](https://github.com/epiphany40223/parishkit/issues/1537)).
 - **Drawn once.** `stewardship-parts.css` draws the tiles, with these
-  sizes and balanced lines, on every Admin page; a page's sheet only
-  spaces the row, but for the Reports pages', which also keeps a value's
-  line 1.6 px taller until the Administrator picks one height
-  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
+  sizes and balanced lines, on every Admin page, a value's line 32 px
+  (2rem) tall on each, the Reports pages' included; a page's sheet only
+  spaces the row (Administrator decision, 2026-12-21,
+  [#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **One label, one set.** A count shown with the same label on two pages
   counts the same records under each page's defaults, on every page, not
   only the Reports and queries pages (whose shared "Families counted"
@@ -5115,7 +5122,13 @@ without scrolling.
   count and a short note ("1 in Testing"), its name reads in full for
   screen readers, the card keeps its two lines, and the start bar warns
   while either count is above zero. A card the menu greys out is
-  plain text in the muted colour with the menu's reason, never a link.
+  plain text in the muted colour with the menu's reason, never a link,
+  on the card's own surface with no tint. Hover and keyboard focus both
+  underline a card's name. Home's and My review work's cards are the same
+  cards, the count as large on both; only My review work's count sits on
+  a 30 px line, not 32 px, so that page still fits a laptop window
+  (Administrator decision, 2026-12-21,
+  [#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
   One exception: [My review work](../review-pipeline/spec.md#role-views)'s
   stream panels fit four cards on a row in a laptop window so that the
   whole overview still fits it, so a longer stage name with its count

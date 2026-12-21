@@ -113,19 +113,10 @@
 .status-warning { color: var(--warning); }
 .status-word { font-weight: 600; }
 
-/* ---- Link cards ---------------------------------------------------------- */
-
-/* stewardship-parts.css draws them; only here does keyboard focus underline
-   a card's name, as hover does on every page (#2804). */
-.link-card > a:focus-visible .link-card-label { text-decoration: underline; }
-
 /* ---- Review work's stream groups (review-work-panels.html, nested) ------- */
 
-/* stewardship-parts.css draws the split round them. Here its pane's two
-   lines are closer and their lines a little taller than on My review work
-   (a difference left until the Administrator picks one, #2804). */
-.home .review-work-wizard-text { gap: var(--s1); }
-.home :is(.review-work-wizard-help, .review-work-wizard-off) { line-height: inherit; }
+/* stewardship-parts.css draws the split round them, and the link cards in
+   them, as on My review work (#2804). */
 .review-work-stream { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); }
 .review-work-stream + .review-work-stream { margin-top: var(--s3); }
 /* The name's column is never wider than the panel, so enlarged text on a
