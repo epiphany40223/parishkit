@@ -18,7 +18,7 @@ installer) and
 updater).
 
 **Status: draft under review.** *Decided* marks an Administrator's
-decision (2026-12-14 to 2026-12-19, on #3214, #3215, #3216 and
+decision (2026-12-14 to 2026-12-20, on #3214, #3215, #3216, #3523 and
 [#3230](https://github.com/epiphany40223/parishkit/pull/3230); each gives
 its date and source) or an existing Stewardship policy they reaffirmed,
 and covers only what the decision says. *Proposed* marks a detail
@@ -598,9 +598,9 @@ Caddy images it pins, each by digest) and every product adds:
   path in the image and its sha256, which the self-update checks
   ([HT-R-049](#updating-itself-first)). CI computes the sha256 from the
   zipapp copied out of the pushed image by its digest, as a host does.
-  *Decided (#3523), as built (#3582, #3584):* it also names the
-  zipapp's `release`, which is always the record's own release (a host
-  refuses a record that names another), and its `handoffs`, the
+  *Decided (2026-12-20, #3523), as built (#3582, #3584):* it also names
+  the zipapp's `release`, which is always the record's own release (a
+  host refuses a record that names another), and its `handoffs`, the
   hand-off numbers it accepts ([HT-R-050](#updating-itself-first)), a
   non-empty list of whole numbers from 1, so that an updater can tell,
   before it copies anything, whether the new one takes its hand-off. A
@@ -613,9 +613,9 @@ Caddy images it pins, each by digest) and every product adds:
   A host notes and ignores a field of `updater` it does not know, as it
   does one at the top level or in `upgrade`.
 
-*Decided (#3523), as built (#3582, #3584):* a record without `updater`
-of a release no newer than the running updater's own names no newer
-updater: a run does not update itself for that release
+*Decided (2026-12-20, #3523), as built (#3582, #3584):* a record
+without `updater` of a release no newer than the running updater's own
+names no newer updater: a run does not update itself for that release
 ([HT-R-048](#updating-itself-first)). Every record from before the
 first release whose image carries the updater is one, and records are
 never rewritten, so this reading stays. A record without `updater` of a
@@ -1484,19 +1484,21 @@ the eligible release alone: it needs `--now` or `--resume` (HT-R-046).
 Then each of the
 product's own modes (`--check` and `--check-host`, and later
 `--check-schema`), given alone; and `-h` or `--help` alone, the usage
-on standard output, exit 0. *(Proposed, #3551)* `self-test FORM` is for an updater's own use
+on standard output, exit 0. *Decided (2026-12-20, #3523), as built
+(#3551, #3584):* `self-test FORM` is for an updater's own use
 ([HT-R-049](#updating-itself-first)), so the usage does not show it;
 any `FORM` but the one it answers in, or anything more, gives 64.
 Anything else is a usage mistake. *(Proposed, #3577)* `--resume`, a
 hand-run (with `--now` too, or not) that may take `--to TAG`, and
 `--record-running`, given alone like a mode; neither goes with a mode
-or with `--timer`. *Decided (#3523), as built (#3584):*
+or with `--timer`. *Decided (2026-12-20, #3523), as built (#3584):*
 `--install-self` is given alone too ([HT-R-052](#updating-itself-first)),
 and `handoff RUN_ID --locks S,I,D` is the hand-off's own form
 ([HT-R-050](#updating-itself-first)), for an updater's own use, so the
 usage does not show it; any other form of it gives 64 with nothing run,
-and a hand-off record whose options are not a run's arguments refuses
-with nothing changed.
+and a hand-off record whose options are not the arguments of an update
+or a resume (`--timer`, `--now` with its `--to`, `--resume` with its
+`--now` and `--to`) refuses with nothing changed.
 
 *Decided (2026-12-14):* the fail-forward policy, the pre-upgrade backup
 and the busy check apply to every release, a major one included.
@@ -1959,10 +1961,11 @@ the engine collects them, and each product only declares its own.
     (`OnCalendar=*-*-* *:00/15:00 UTC`), makes up no firing missed while
     the server was off (`Persistent=false`), and is wanted by
     `timers.target`; the service is not enabled. Each updater's zipapp
-    carries them ([The units](#updating-itself-first)); installing them,
-    and making them the running updater's own, is the self-update's end
-    of a run ([#3584](https://github.com/epiphany40223/parishkit/issues/3584))
-    and P-12's migration, not yet built.
+    carries them. P-12's migration installs them first; from then on
+    every run that will install a release makes them the running
+    updater's own before it installs, and so does `--install-self`
+    ([The units](#updating-itself-first),
+    [#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
   - **Stops the units do not govern.** *(Proposed, #3574; each to be
     shown on a real server)* A reboot or power-off may cut the
     clean-up short whatever the stop timeout: systemd's `reboot.target`
@@ -2194,18 +2197,26 @@ failure is reported.
 
 HT-R-048 to HT-R-052 are this draft's design of it
 ([#3523](https://github.com/epiphany40223/parishkit/issues/3523)).
-*Decided (#3523):* the Administrator answered its five questions as the
-draft recommended: a self-update for every newer release, not only for
-one with a newer contract (HT-R-048's **When**); a newer updater kept
-when its run then refuses (HT-R-048's **No self-update**); a timer run
-under the old unit's shorter limits deferred once the new units are in
-(HT-R-048's **The old unit's limits**); `--install-self` shipped
-(HT-R-052); and each item marked *Decided* as it is built.
+*Decided (2026-12-20, #3523):* the Administrator answered its five
+questions as the draft recommended: a self-update for every newer
+release, not only for one with a newer contract (HT-R-048's **When**); a
+newer updater kept when its run then refuses (HT-R-048's **No
+self-update**); a timer run under the old unit's shorter limits
+deferred once the new units are in (HT-R-048's **The old unit's
+limits**); `--install-self` shipped (HT-R-052); and each item marked
+*Decided* as it is built.
 [#3584](https://github.com/epiphany40223/parishkit/issues/3584) built
-them, but for the parts each rule still marks *Proposed*.
+them, but for the parts each rule still marks *Proposed*. One rule it
+built differs from the text the Administrator saw: the units are made
+the running updater's own by every run that will install, before it
+installs, not at the end of every run (HT-R-048's **The units**).
 
-- **HT-R-048 Update itself first, once.** *Decided (#3523), as built
-  (#3584).*
+- **HT-R-048 Update itself first, once.** *Decided (2026-12-20,
+  #3523), as built (#3584), but for stage 2's first, cheap `busy` and
+  the extra locks, which are not yet built (until they are, a run busy
+  at that point updates itself and the new updater defers at its own
+  first `busy`, which #3523's second answer allows), and for **The
+  units**, whose timing is Proposed below.*
   - **When.** A run updates itself when it will install a release and
     the target's updater is newer than the running updater: the process
     that runs, whichever file it was started from, never the file at
@@ -2244,6 +2255,8 @@ them, but for the parts each rule still marks *Proposed*.
       verified;
     - stage 2's timing decisions and its first, cheap `busy`, which
       reads only the running release;
+    - its own units, as every installing run makes them (**The
+      units**), which the new updater then makes its own in turn;
     - stage 3 up to the pull: the locks, the unfinished change, a
       hand-off record (HT-R-051), HT-R-033's backstop, the extra locks,
       `prune` and the disk check, then the target's product image
@@ -2292,26 +2305,39 @@ them, but for the parts each rule still marks *Proposed*.
     timer) are made by its zipapp, so a run always has its own. Nothing
     replaces the updater at the end of a run. The zipapp alone is
     swapped before the hand-off, since a unit changed under the running
-    service could change its limits partway through. The new updater
-    makes the units its own as it takes the run over, once the hand-off
-    record is checked and removed: each unit file that differs is
-    written, then a `daemon-reload`. `--install-self` does the same
-    (HT-R-052). *(As built, #3584)* That is the only time units are
-    installed: a run that did not take over, of any outcome, leaves
-    them as they are, so a host's units change only with its updater.
-  - **The old unit's limits.** A timer run handed over still lives
-    under the unit the old updater started in: its stop timeout,
-    `KillMode`, sandbox and environment. So before stage 4, before
-    anything stops, the new updater compares the limits its own service
+    service could change its limits partway through. *(Proposed, #3584,
+    as built: it replaces "the end of every run, whatever its outcome",
+    and awaits the Administrator.)* **Every installing run** makes the
+    units the running updater's own: every run that will install (a
+    timer run whose policy lets it install now, an `update --now`, a
+    `--resume`), once its policy lets it and before anything else of the
+    install, the self-update included. Each unit file that differs is
+    written, then a `daemon-reload`. A run that only checks, is put off
+    by its policy or has nothing to install leaves them as they are.
+    `--install-self` does the same (HT-R-052). So a handed-over run puts
+    the new updater's units in as it goes on, and units that a run could
+    not write, or a reload that failed (a refusal at the `units` step,
+    with nothing stopped, notified once while it repeats), are tried
+    again by the next run that installs, before it changes anything,
+    rather than never.
+  - **The old unit's limits.** A timer run still lives under the unit
+    it was started in, which after a hand-off is the old updater's: its
+    stop timeout, `KillMode`, sandbox and environment. So in every
+    installing timer run (the rule above), before stage 4 and before
+    anything stops, the updater compares the limits its own service
     unit declares with those of the unit it runs in (`systemctl show`).
     When the running unit gives less (a shorter stop timeout, or another
-    `KillMode`; an answer it cannot read counts as less), the new updater
-    installs its own units with a `daemon-reload` and ends the run
-    deferred (HT-R-035), with nothing stopped, and the next firing
-    starts under the new units. A hand-run `--now`, which no updater
-    unit starts, skips this check. *(Proposed, not yet built:* the
-    sandbox and environment compared too, and the release's CI running
-    each new updater under the previous release's unit.*)*
+    `KillMode`; an answer it cannot read counts as less), it installs
+    its own units with a `daemon-reload` and ends the run deferred
+    (HT-R-035), with nothing stopped, and the next firing starts under
+    the new units (#3523's third answer). One that gives less with this
+    updater's units already in (a drop-in, or a reload owed by a run
+    before) is read again and deferred the same way, and also notified
+    once while it repeats, since a person may have to remove what
+    shortens it. A hand-run `--now`, which no updater unit starts, skips
+    this check. *(Proposed, not yet built:* the sandbox and environment
+    compared too, and the release's CI running each new updater under
+    the previous release's unit.*)*
   - *Why:* an updater replaced only after an upgrade would run every
     newer release's host half itself. Meeting a contract it does not
     know, it could only refuse, which strands the host behind that
@@ -2327,17 +2353,24 @@ them, but for the parts each rule still marks *Proposed*.
     replaces a newer updater; a run that does not update itself takes
     no updater out of the image; after a take-over the units are the
     running updater's; a timer run under a previous unit with a shorter
-    stop timeout installs its units and defers with nothing stopped.
-- **HT-R-049 The new updater proves itself.** *Decided (#3523), as
-  built (#3551, #3584).* Before it replaces anything, the running
-  updater:
+    stop timeout installs its units and defers with nothing stopped;
+    units a take-over could not write or reload are refused and notified
+    once, and the next installing run puts them in (a timer run under
+    the shorter unit then defers); a run by hand puts in units that
+    differ before it installs.
+- **HT-R-049 The new updater proves itself.** *Decided (2026-12-20,
+  #3523), as built (#3551, #3584).* Before it replaces anything, the
+  running updater:
   1. copies the zipapp out of the target's image, verified and pulled by
      digest (HT-R-017), from the path `release.json`'s `updater` names,
      into a new file beside the installed one, flushed to disk. It is in
      the same directory, so the swap is one rename, and named as an
      atomic write's temporary of the installed name, so the sweep of
      such leftovers removes it after a power cut (Sync's
-     [R-DUR-26](../sync/host-tooling/spec.md#durability-and-power-cuts)).
+     [R-DUR-26](../sync/host-tooling/spec.md#durability-and-power-cuts)):
+     every self-update and every `--install-self` first removes what an
+     atomic write of the installed name or of its previous copy's left
+     beside them.
      It must pass the checks the installed updater passes (Sync's
      `trusted_zipapp`): root's, one name, not writable by group or
      others, in its trusted directory. The product takes it out, alone
@@ -2359,9 +2392,8 @@ them, but for the parts each rule still marks *Proposed*.
      nothing: no log line or rotation (HT-R-030), no status file,
      nothing under `/var/lib` or `/run`. It imports every module of the
      zipapp and reads its package data, reads `state.json`, the policy
-     file and any hand-off record *(Proposed, #3551: and any `changing`
-     record, which it must read to finish a held run)* without changing
-     them, checks that its
+     file, any hand-off record and any `changing` record (which it must
+     read to finish a held run) without changing them, checks that its
      own cosign pin (version and sha256) is well formed, and runs the
      installed cosign once to show that it starts. It prints one line:
      its release, which must be the target; the hand-off numbers it
@@ -2371,7 +2403,7 @@ them, but for the parts each rule still marks *Proposed*.
      the new updater installs its own as it takes over (HT-R-050). Any
      other answer, an overrun or a non-zero status fails it.
 
-     *(Proposed, #3551)* It is run as `self-test FORM`, where `FORM`,
+     It is run as `self-test FORM`, where `FORM`,
      now 1, numbers the line's form. The line is a JSON object on a line
      of its own, with nothing before or after it on standard output or
      standard error:
@@ -2402,8 +2434,9 @@ them, but for the parts each rule still marks *Proposed*.
     replaced; so does an image whose digest is not signed; a target
     whose updater pins another cosign passes the self-test, which writes
     nothing.
-- **HT-R-050 The hand-off keeps the locks.** *Decided (#3523), as built
-  (#3584), but for the release's CI below.* The running updater hands
+- **HT-R-050 The hand-off keeps the locks.** *Decided (2026-12-20,
+  #3523), as built (#3584), but for the release's CI below.* The
+  running updater hands
   over by replacing itself in its own process (`execve`), so the locks
   are never released between the two updaters:
   1. It has no child left (every call ended and reaped, a lock holder's
@@ -2424,9 +2457,8 @@ them, but for the parts each rule still marks *Proposed*.
      beside the installed one: a copy, made by an atomic write and
      flushed, never a hard link, since a zipapp with two names is
      refused at start (Sync's `trusted_zipapp`). Run by hand from the
-     previous copy, it leaves that copy as it is. *(Proposed, #3551:
-     the copy is named as the installed one with `.previous` after it.)*
-     Then it renames the
+     previous copy, it leaves that copy as it is. The copy is named as
+     the installed one with `.previous` after it. Then it renames the
      new file over the installed one and flushes the directory. From
      then on, until the previous copy is back (HT-R-052), it starts
      nothing by the installed path, a held call included (a lock
@@ -2542,10 +2574,15 @@ them, but for the parts each rule still marks *Proposed*.
     acted on or stays pending across the exec, never lost; the last
     log line before the exec is written; a `--now` keeps its terminal.
 - **HT-R-051 The hand-off record and a run cut short in it.**
-  *Decided (#3523): the record and `state.json`'s `updater`, as built
-  (#3584). A run cut short stays Proposed and not yet built: until it
-  is, a record left behind is a refusal that changes nothing, which
-  `--install-self` clears (HT-R-052).*
+  *Decided (2026-12-20, #3523): the record and `state.json`'s
+  `updater`, as built (#3584). A run cut short stays Proposed and not
+  yet built: until it is, a record left behind is a refusal that
+  changes nothing, notified once while it repeats, whose message names
+  the two updaters and the target the record names and the way on: the
+  installed updater's own `--install-self` (which is either updater the
+  record names, whether or not the swap happened), or that of the
+  updater taken over to, copied out of its verified image; either
+  clears it (HT-R-052).*
   - **The record** is a file of its own, `handoff`, beside the
     `changing` record in `/var/lib/parishkit-PRODUCT/`, written and
     removed as Sync's
@@ -2615,18 +2652,23 @@ them, but for the parts each rule still marks *Proposed*.
     previous copy.
 - **HT-R-052 A failed self-update.** *Decided (2026-12-19, #3216):* it
   is the backstop, and the old updater does not run the change.
-  *Decided (#3523), as built (#3584), but for Home's words and the
-  naming of `--install-self` after two failures, which stay Proposed
-  and not yet built:* the rest. Until then the refusal's own message,
-  in the update log, the status file and the notice, says the step,
-  the target, the reason and the release the site runs.
+  *Decided (2026-12-20, #3523), as built (#3584), but for Home's words
+  and the naming of `--install-self` after two failures, which stay
+  Proposed and not yet built:* the rest. Until then the refusal's own
+  message, in the update log, the status file and the notice, says the
+  step, the target, the reason and the release the site runs (in a
+  resume, that the site is as the failed change left it, held for a
+  person).
   - **A refusal.** A failure before the exec (HT-R-049's steps, the
     record, the swap, or an exec that returns an error) is a refusal
     (HT-R-035), never a failed release. In this order, under the
     locks, the running updater:
     1. removes the new file, puts the previous copy back if it had
        swapped (the one time an older updater replaces a newer,
-       HT-R-048), and removes the hand-off record;
+       HT-R-048), and removes the hand-off record, as a clean-up in
+       which a signal is only counted: an exec that fails unblocks the
+       signals, and one pending then must not stop the undo or lose the
+       failure, which is still reported;
     2. reports it in the update log (the step that failed, both
        releases and the reason), the status file, Home, and the notice
        from the host (HT-R-026), sent once while the same failure
@@ -2651,7 +2693,14 @@ them, but for the parts each rule still marks *Proposed*.
     installs its own pinned cosign first, as a take-over does, and
     refuses unless its own sha256 is `updater.sha256` in its release's
     verified `release.json`, and its release is no older than the
-    installed updater's. Then, under the locks, with no `changing`
+    installed updater's. That release is read from the installed file,
+    never from `state.json` alone, which a hand-off cut short past the
+    swap leaves naming the updater before it, and P-12's names none: the
+    release of whichever identity has the installed file's sha256 (this
+    updater's own, the hand-off record's two, `state.json`'s), else the
+    release the build stamped into the zipapp, read as text and never
+    run. An installed updater whose release neither tells is refused,
+    to be moved aside by hand. Then, under the locks, with no `changing`
     record or one marked failed, it:
     - keeps the installed zipapp as the previous copy and installs
       itself at the installed path, as HT-R-050 step 4 does, and its
@@ -2661,9 +2710,13 @@ them, but for the parts each rule still marks *Proposed*.
 
     Run from the installed path itself, it installs no zipapp, only its
     units and the rest. It notifies nobody: the person who ran it reads
-    its outcome. The next run, or a `--now`, then runs the upgrade with
-    it. Once the same self-update has failed twice, the status file,
-    Home and the notice name this command.
+    its outcome. Its status file keeps what the site was: held for a
+    person while a failed `changing` record is there, naming no release
+    as running once one failed at `change` (HT-R-031), and the last
+    check as it was, since it checked no release. The next run, or a
+    `--now`, then runs the upgrade with it. Once the same self-update
+    has failed twice, the status file, Home and the notice name this
+    command.
   - *Why:* the old updater may not know the new release's contracts;
     going on without its updater is what the decision rules out.
   - *Test:* a failure at each step leaves the old updater installed and
@@ -2673,8 +2726,10 @@ them, but for the parts each rule still marks *Proposed*.
     called and the status says held for a person, with the self-update
     failure; `--install-self` from a verified image's copy installs
     itself and removes a stale record, and refuses a copy whose sha256
-    its record does not name, an older release, and a `changing` record
-    not marked failed.
+    its record does not name, an older release (one a stale or missing
+    `state.json`'s `updater` would let by included), and a `changing`
+    record not marked failed; after it the status file still holds the
+    site for a person and keeps its last check.
 
 ### Logging and status
 
@@ -3017,20 +3072,21 @@ from the timer or by hand with `update --now`
     upgrade. The target's host half is taken out of its verified image the
     same way, with the pull, so that a target without one is refused with
     the site up.
-  - **The target's updater** *(Proposed, #3582)*. When the target's
-    verified record names its updater, the zipapp comes out of the same
-    container, after the host files, to one fixed name in the run's
-    working directory, where HT-R-049's proof reads it. The record's
-    path must be a plain path under `/usr/local/share/parishkit-stewardship/`,
-    where the image carries it today in `host/` beside the host files, so
-    a later release may move it within that directory but a record can
-    name nothing else in the image; any other path is refused before
-    anything is pulled or made. An image that does not carry it at that
-    path refuses the run before it stops anything. Every run that goes on
-    to install a release takes it out (`--now`, the timer's and
-    `--resume`), but nothing proves or installs it yet: the self-update's
-    run comes with the hand-off
-    ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
+  - **The target's updater** *Decided (2026-12-20, #3523), as built
+    (#3582, #3584).* Only a run that updates itself first
+    ([HT-R-048](#updating-itself-first)) takes it out: it pulls the
+    target's own image alone and copies the zipapp the verified record
+    names out of a container of it that is never started, to one fixed
+    name in the run's working directory, where HT-R-049's proof reads
+    it, and takes none of the target's host files, which are the new
+    updater's to take. A run that does not update itself takes the host
+    files and no updater. The record's path must be a plain path under
+    `/usr/local/share/parishkit-stewardship/`, where the image carries
+    it today in `host/` beside the host files, so a later release may
+    move it within that directory but a record can name nothing else in
+    the image; any other path is refused before anything is pulled or
+    made. An image that does not carry it at that path refuses the run
+    before it stops anything.
   - **Where the installation is.** `state.json` records `root` and `yaml`
     (P-13), `project` (the Compose project) and `install_id` (the
     deployment UUID). The database's name and the backups directory come
@@ -3883,7 +3939,8 @@ this draft). "Changed" marks a decision that differs from the proposal.
 | P-24 | Decided, changed | One upgrade path, the updater's engine (`update --now` by hand); the scripted upgrade retires; rollback and `pk-restore` take the same locks and (2026-12-19, replacing their update of `state.json`) name `--record-running` at their end | [Host state and locks](#host-state-and-locks) |
 
 The Administrator's directions and decisions beyond the P-items, all
-on #3216 (with #3230 for 2026-12-15):
+on #3216 (with #3230 for 2026-12-15) but those of 2026-12-20, which
+are on #3523:
 
 | Date | Decision | Section |
 |---|---|---|
@@ -3894,6 +3951,7 @@ on #3216 (with #3230 for 2026-12-15):
 | 2026-12-17 | The updater before the installer: the spec; signed releases with `release.json`; the shared updater, Stewardship first; the shared installer; Sync adopts both; #3334's CI changes before all of it | [Order of work](#order-of-work) |
 | 2026-12-19 | The updater updates itself first, then upgrades: the new release's verified updater runs the whole upgrade; an updater never runs only the steps it recognizes; a refusal stays only as the backstop when the self-update fails (nothing stopped, the site on its release, the failure reported) | [Updating itself first](#updating-itself-first) |
 | 2026-12-19 | The draft's Proposed items of that date accepted, as the updater plan's corrections change them; each becomes Decided in the pull request that writes its correction in (HT-R-047 and P-7's start order first) | The status note at the top, [HT-R-047](#the-host-half-under-the-updater) |
+| 2026-12-20 | #3523's five answers, each as the draft recommended: (Q1) a self-update for every newer release, not only for a newer contract; (Q2) a newer updater kept when its run then refuses; (Q3) a timer run under the old unit's shorter limits installs the new units and leaves the upgrade to the next firing; (Q4) `--install-self` in the first updater release; (Q5) the other Proposed items accepted on 2026-12-19 marked Decided as each slice writes its correction in | [Updating itself first](#updating-itself-first) |
 
 ## Rejected approaches
 
