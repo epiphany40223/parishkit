@@ -163,13 +163,38 @@ body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-col
 
 /* ---- A binary choice and a stream choice: the family's .segmented -------- */
 
-/* Its legend above its options, as a field's label is, whether or not the
-   legend floats for an "i" beside it. */
-fieldset.choice-pair { margin: 0 0 var(--s4); }
-/* A help line right after it is its own, and stands close under it. */
+/* Its legend above its options, as a field's label is. A field group's
+   room under it, or, when a help line right after it is its own, that line
+   close under it, on every page, the report editor's Sends and Frequency
+   included (decided 2026-12-21, #2804). It is the container its options
+   read their width from (below). */
+fieldset.choice-pair { margin: 0 0 var(--s4); container: choice-pair / inline-size; }
 fieldset.choice-pair:has(+ .help) { margin-bottom: var(--s1); }
-.choice-pair-options { display: flex; clear: both; width: fit-content; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
-.page .choice-pair-options > label { position: relative; display: inline-flex; align-items: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; overflow-wrap: normal; }
+/* The legend floats, so an "i" after it stays on its line a step away, and
+   stands 4 px over the options, the room under every label and legend, on
+   every page (decided 2026-12-21, #2804): the options clear it. */
+fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
+/* Its segments share the row equally (UX conventions, "Binary choices";
+   decided 2026-12-21 for Start from's three and every pair, #2804): each
+   column as wide as the widest segment, the frame no wider than its
+   segments need. Where the row is narrower, the columns shrink alike and
+   the words wrap between words inside them. */
+.choice-pair-options { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; clear: both; width: fit-content; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+/* Where even the longest words of the segments side by side would not fit
+   (a phone with larger text), they stack, one to a line, each as wide as
+   the widest. 14em, in the pair's own em so the step follows the text
+   size as well as the width, is above what any pair's longest words need
+   side by side (Start from's three, the most, take about 13.5em with a
+   laptop's segment padding, 12em with a phone's), and the usual text size
+   never reaches it from 320 px up (a pair there has about 15.5em). */
+@container choice-pair (width < 14em) {
+  .choice-pair-options { grid-auto-flow: row; }
+}
+/* A choice of four or more (Review one at a time's five streams) is no
+   pair: its segments keep their own widths and wrap as a row, so they
+   fit the start panel without breaking their words. */
+.choice-pair-options:has(> label:nth-of-type(4)) { display: flex; flex-wrap: wrap; }
+.page .choice-pair-options > label { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; text-align: center; overflow-wrap: normal; }
 .page .choice-pair-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .choice-pair-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
 .choice-pair-options > label:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
@@ -919,6 +944,13 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
 .form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .label-row { flex-wrap: nowrap; }
 .form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .helptext { grid-row: 2; margin: var(--s1) 0 0; }
 .form-fields div:has(> input[type=checkbox]):not(:has(> :is(select, textarea, input:not([type=checkbox], [type=hidden])))) > .errorlist { grid-row: 3; margin: var(--s1) 0 0; }
+/* A date or time box is 15rem at most on every form page, the report
+   editor's too (it draws its fields its own way, so its form is named
+   here), where the schedule pages, Campaign settings and the report editor
+   each set their own (decided 2026-12-21, #2804). A page that lays a box
+   out narrower in a line of words keeps that width: the refresh schedule's
+   rule and skip rows (7.5rem, stewardship-integrations.css). */
+:is(.form-fields, .report-email-form) :is(input[type=date], input[data-time-entry=time]) { max-width: 15rem; }
 /* The Basic and Advanced switch (components/editor-mode.html): the family's
    .segmented, as the binary choice above. */
 fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }

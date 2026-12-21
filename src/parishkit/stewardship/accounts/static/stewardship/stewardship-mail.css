@@ -232,15 +232,12 @@ fieldset.choice-question { margin: 0; }
 .report-editor .panel-body .field:last-child { margin-bottom: 0; }
 .report-editor .field > .field-error-line { margin: 0; }
 /* A segmented pair (Sends, Frequency, As of, Start from): its legend with
-   its "i" on one line, the segments under them (the shared sheet's), then
-   its reserved error line and its help. */
-.report-editor fieldset.choice-pair { margin: 0 0 var(--s1); }
-.report-editor fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
+   its "i" on one line, the segments under them, its reserved error line
+   and the room under it (the shared sheet's), then its help. */
 .report-editor fieldset.choice-pair + .help { margin: 0 0 var(--s4); }
-/* Start from: three segments; on a phone their long names wrap between
-   words inside their frame (UI-R-021), and its reserved line says what it
-   did. */
-.report-start .choice-pair-options > label { justify-content: center; text-align: center; }
+/* Start from: three equal segments (the shared sheet's); on a phone their
+   long names wrap between words inside their frame (UI-R-021), and its
+   reserved line says what it did. */
 @media (max-width: 40rem) { .report-start .choice-pair-options > label { padding-inline: var(--s2); } }
 .report-start > .help { margin: var(--s1) 0 0; }
 /* The recipient and block pickers: the box and its Add on one row, which
@@ -254,9 +251,10 @@ fieldset.choice-question { margin: 0; }
 .report-chips > li { display: inline-flex; align-items: center; gap: var(--s2); max-width: 100%; padding: var(--s1) var(--s1) var(--s1) var(--s3); border: 1px solid var(--border); border-radius: 999px; background: var(--surface-subtle); font-size: var(--text-md); }
 .report-chips > li > span { min-width: 0; overflow-wrap: anywhere; }
 .report-chips .btn { height: auto; min-height: var(--control-h-sm); padding-inline: var(--s3); border-radius: 999px; font-size: var(--text-sm); }
-/* The schedule's date, time and number boxes at a reading width; the
-   weekdays and the time's reading as the shared sheet draws them. */
-.report-editor :is(input[type=date], input[data-time-entry=time], input[type=number]) { max-width: 15rem; }
+/* The schedule's number box at the width of its date and time boxes (the
+   shared sheet's, as on every form page); the weekdays and the time's
+   reading as the shared sheet draws them. */
+.report-editor input[type=number] { max-width: 15rem; }
 /* Next sends: its heading at the panel's size, and its region keeps room
    for New's table of five sends, so drawing it as the fields change never
    moves what follows (UI-R-011). Its table wraps only between words

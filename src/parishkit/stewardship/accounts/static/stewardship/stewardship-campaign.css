@@ -49,11 +49,11 @@
    .form-fields. The form's own errors, drawn at the top of its body
    (form.top_errors), keep a step before the first field. */
 .campaign-form .panel-body > .errorlist { margin: 0 0 var(--s1); }
-.campaign-form input[type=date] { max-width: 12rem; }
 .campaign-form select[multiple] { min-height: 8rem; padding: var(--s1); background-image: none; }
 .campaign-form select[multiple] + .help { margin: var(--s1) 0 var(--s4); }
 
-/* The dates: each a short column whose help line follows its box, after
+/* The dates: each a short column, as wide as a date box on every form page
+   (15rem, the shared .form-fields), whose help line follows its box, after
    its error lines (the shared .form-fields puts them under the box), as on
    the schedule pages, so two side by side keep their boxes level. The
    campaign's two share a row (.field-pair, #2144), and a live end date
@@ -68,8 +68,10 @@
 /* ---- Sections: a module's settings and the Families ----------------------- */
 
 /* A legend floats so an "i" tip after it stays on its line; whatever
-   follows starts below them. */
-.campaign-form fieldset > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
+   follows starts below them. A segmented pair's legend (Families'
+   Registered to this parish) is the shared sheet's, 4 px over its options
+   as on every page (decided 2026-12-21, #2804). */
+.campaign-form fieldset:not(.choice-pair) > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
 .campaign-form fieldset > legend + :not(.toggletip), .campaign-form fieldset > legend + .toggletip + * { clear: both; }
 .campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) { margin: var(--s6) 0 0; padding: var(--s5) 0 0; border-top: 1px solid var(--border); }
 .campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) > legend { font-size: var(--text-base); font-weight: 600; }

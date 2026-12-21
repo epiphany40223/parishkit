@@ -8,9 +8,22 @@ each, a label row (a label with its "i") is exactly the "i"'s 1.5rem, a
 plain label is as tall (#1630, #1851), a field's reserved error line and
 Django's own error list sit under the box (UI-R-011, the family's Fields),
 and a checkbox beside its label sits at the family check's .2rem.
+
+The looks decided on 2026-12-21 (#2804 step 8's questions, under the
+Administrator's rule that a minor look follows the recommendation) are
+read here too, on every form page that draws them: a date or time box is
+15rem at most, a segmented pair's legend and the repeat rule's "On these
+days" stand 4 px over their choices, a pair without a help line after it
+has a field group's 16 px under it, and a pair's segments share its row
+equally, stacked one to a line where the row is too narrow.
 """
 
 import pytest
+
+from .test_filter_bar_larger_text import LARGER_TEXT, ROOT_SIZE
+from .test_report_email_editor import BROKEN_WORDS
+from .test_schedule_fields import choose_repeating, repeat
+from .waits import painted
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -148,4 +161,212 @@ def test_a_refused_time_shows_its_error_directly_under_the_box(page, component_o
     gap = found["list"][0] - found["box"][1]
     assert -0.5 < gap < 6, found
     assert found["reading"][0] >= found["list"][1] - 0.5, found
+    assert not failures
+
+
+# The sizes the decisions of 2026-12-21 are read at: a laptop, and a 320 px
+# phone with the text doubled.
+SIZES = [(1366, "100%"), (320, "200%")]
+# The root's text size as drawn, so a doubled run is known to be doubled.
+ROOT_FONT = "getComputedStyle(document.documentElement).fontSize"
+
+
+def open_form(page, origin, path, width, size):
+    """Open a form page at a width and a text size, with its page errors
+    gathered; the New schedule pane is first made a weekly Repeating
+    reminder, so its rule's days and From and Until are drawn."""
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    if size != "100%":
+        page.add_init_script(LARGER_TEXT.replace("SIZE", size))
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(origin + path)
+    if size != "100%":
+        assert page.evaluate(ROOT_FONT) == ROOT_SIZE[size]
+    if path == SCHEDULE_PANE:
+        choose_repeating(page)
+        repeat(page, "frequency").select_option("weekly")
+    painted(page)
+    return failures
+
+
+SCHEDULE_PANE = "/schedule-editor-mail"
+# Each shown date or time box on a form page (the shared .form-fields, and
+# the report editor's form): its name, its greatest and its own width in
+# rem, how far it runs past the element holding it, whether it sits in a
+# refresh schedule row, which lays its boxes out in a line of words, and
+# whether in a table's cell, whose column sets its width.
+DATE_BOXES = """() => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  return [...document.querySelectorAll(':is(.form-fields, .report-email-form)'
+      + ' :is(input[type=date], input[data-time-entry=time])')]
+    .filter((box) => box.getClientRects().length > 0)
+    .map((box) => {
+      const rect = box.getBoundingClientRect();
+      return {name: box.name || box.id,
+        most: parseFloat(getComputedStyle(box).maxWidth) / rem,
+        width: rect.width / rem,
+        past: rect.right - box.parentElement.getBoundingClientRect().right,
+        row: Boolean(box.closest('.schedule-row-fields')),
+        cell: Boolean(box.closest('td'))};
+    });
+}"""
+# The form pages with date or time boxes, each with the least it must draw:
+# Campaign settings and Create the campaign (the campaign dates), a
+# schedule's email (its send date and time), the New schedule pane while
+# Repeating (From, Until and Send time), New report email refused for a
+# one-time send (its date and time) and Refresh from ParishSoft's settings
+# (its rule rows' times).
+DATE_PAGES = {
+    "/campaign-settings-editor-refused": 2,
+    "/campaign-create-refused": 2,
+    "/schedule-edit": 2,
+    SCHEDULE_PANE: 3,
+    "/report-email-new-refused": 2,
+    "/integration-parishsoft-full": 1,
+}
+
+
+@pytest.mark.parametrize("width, size", SIZES)
+@pytest.mark.parametrize("path", DATE_PAGES)
+def test_a_date_or_time_box_is_15rem_on_every_form_page(
+    page, component_origin, path, width, size
+):
+    """A date or time box is 15rem at most on every form page, one shared
+    rule, where Campaign settings' dates were 12rem (decided 2026-12-21,
+    #2804). At a laptop's width each is 15rem wide, but the refresh
+    schedule's rule rows, which keep their 7.5rem boxes in a line of words,
+    and a box in a table's cell, as wide as its column lets it be; on a
+    phone with doubled text none is wider, nor runs past what holds it."""
+    failures = open_form(page, component_origin, path, width, size)
+    boxes = page.evaluate(DATE_BOXES)
+    assert len(boxes) >= DATE_PAGES[path], boxes
+    for box in boxes:
+        assert abs(box["most"] - 15) < 0.01, box
+        assert box["past"] <= 0.5, box
+        assert box["width"] < 15.03, box
+        if width == 1366 and box["row"]:
+            assert abs(box["width"] - 7.5) < 0.03, box
+        elif width == 1366 and not box["cell"]:
+            assert abs(box["width"] - 15) < 0.03, box
+    assert not failures
+
+
+# Each shown segmented pair (fieldset.choice-pair): its id, the room from
+# its legend's foot to its options' top, its own margin under it, whether
+# a help line follows it, its segments' boxes and the room each segment's
+# longest word needs (the word and the segment's side padding), and its
+# options' frame and fieldset's edges. Then each repeat rule's room from
+# its legend ("On these days") to its days. Lengths in px, with the rem.
+PAIRS = """() => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const shown = (el) => el && el.getClientRects().length > 0;
+  const longest = (label) => {
+    const style = getComputedStyle(label);
+    let most = 0;
+    const walker = document.createTreeWalker(label, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      for (const match of node.data.matchAll(/\\S+/g)) {
+        const range = document.createRange();
+        range.setStart(node, match.index);
+        range.setEnd(node, match.index + match[0].length);
+        most = Math.max(most, range.getBoundingClientRect().width);
+      }
+    }
+    return most + parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+  };
+  const pairs = [...document.querySelectorAll('main fieldset.choice-pair')]
+    .filter(shown).map((pair) => {
+      const legend = pair.querySelector(':scope > legend');
+      const options = pair.querySelector(':scope > .choice-pair-options');
+      const frame = options.getBoundingClientRect();
+      const next = pair.nextElementSibling;
+      return {id: pair.id,
+        room: frame.top - legend.getBoundingClientRect().bottom,
+        under: parseFloat(getComputedStyle(pair).marginBottom),
+        help: Boolean(next && next.matches('.help')),
+        segments: [...options.querySelectorAll(':scope > label')].map((label) => {
+          const box = label.getBoundingClientRect();
+          return {left: box.left, right: box.right, top: box.top,
+            width: box.width, needs: longest(label)};
+        }),
+        frame: [frame.left, frame.right, options.clientWidth],
+        fieldset: pair.getBoundingClientRect().right};
+    });
+  const days = [...document.querySelectorAll('main fieldset:has(> .repeat-days)')]
+    .filter(shown).map((group) => group.querySelector(':scope > .repeat-days')
+      .getBoundingClientRect().top
+      - group.querySelector(':scope > legend').getBoundingClientRect().bottom);
+  return {rem, pairs, days};
+}"""
+# The pages with segmented pairs, each with the least pairs and repeat
+# rules it must draw: New report email (Start from, Sends, As of), New
+# refused for a weekly rule with no day (Sends, Frequency, As of and the
+# weekdays), the New schedule pane while Repeating (Sends and its days),
+# Create the campaign's Families in Advanced (Registered to this parish)
+# and Review one at a time's start (Stream and Filters).
+PAIR_PAGES = {
+    "/report-email-new": (3, 0),
+    "/report-email-new-groups-refused": (3, 1),
+    SCHEDULE_PANE: (1, 1),
+    "/campaign-create-families-groups-refused": (1, 0),
+    "/review-wizard": (2, 0),
+}
+
+
+@pytest.mark.parametrize("width, size", SIZES)
+@pytest.mark.parametrize("path", PAIR_PAGES)
+def test_a_pairs_legend_room_and_segments_are_one_look(
+    page, component_origin, path, width, size
+):
+    """On every page that draws a segmented pair (decided 2026-12-21,
+    #2804):
+
+    - its legend stands 4 px (.25rem) over its options, as the repeat
+      rule's "On these days" does over its days, where the schedule pages
+      and Create the campaign's Registered pair had 8 px; with an "i"
+      beside the legend, the "i"'s own line may add a fraction of a pixel;
+    - it has a field group's 16 px (1rem) under it, or 4 px where its own
+      help line follows, the report editor's Sends and Frequency included
+      (they had 4 px);
+    - its segments (Start from's three too) are equally wide, side by side
+      at a laptop's width and one to a line, as wide as the widest, on a
+      phone with doubled text, never breaking a word; each stays inside
+      its frame, and the frame inside its fieldset, wherever its longest
+      word fits the frame. Review one at a time's five streams are no pair
+      and keep their own widths."""
+    failures = open_form(page, component_origin, path, width, size)
+    found = page.evaluate(PAIRS)
+    rem, pairs, days = found["rem"], found["pairs"], found["days"]
+    least_pairs, least_days = PAIR_PAGES[path]
+    assert len(pairs) >= least_pairs, pairs
+    assert len(days) >= least_days, days
+    for room in days:
+        assert abs(room - 0.25 * rem) <= 0.5, (days, rem)
+    for pair in pairs:
+        what = (path, pair)
+        assert abs(pair["room"] - 0.25 * rem) <= 0.75, what
+        assert abs(pair["under"] - (0.25 if pair["help"] else 1) * rem) < 0.1, what
+        segments = pair["segments"]
+        if len(segments) > 3:
+            continue
+        widths = [segment["width"] for segment in segments]
+        assert max(widths) - min(widths) <= 0.5, what
+        if width == 1366:
+            assert len({round(segment["top"]) for segment in segments}) == 1, what
+        else:
+            lefts = [segment["left"] for segment in segments]
+            assert max(lefts) - min(lefts) <= 0.5, what
+            tops = [segment["top"] for segment in segments]
+            assert tops == sorted(tops) and len(set(map(round, tops))) == len(tops), (
+                what
+            )
+        left, right, inner = pair["frame"]
+        if all(segment["needs"] <= inner + 0.5 for segment in segments):
+            assert right <= pair["fieldset"] + 0.5, what
+            for segment in segments:
+                assert segment["left"] >= left - 0.5, what
+                assert segment["right"] <= right + 0.5, what
+    labels = page.locator("main fieldset.choice-pair > .choice-pair-options > label")
+    assert labels.evaluate_all(BROKEN_WORDS) == []
     assert not failures
