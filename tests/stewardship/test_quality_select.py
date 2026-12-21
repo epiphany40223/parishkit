@@ -24,8 +24,9 @@ import re
 import shutil
 import subprocess
 import time
+from functools import cached_property
 from pathlib import Path
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 import yaml
@@ -1089,9 +1090,107 @@ def test_import_graph_follows_relative_and_transitive_imports(tmp_path):
     assert qs.importing_tests(f"{DB}/test_base.py", None) is None
 
 
-def test_real_suite_import_graph_traces_shared_test_helpers():
+# quality_select's whole-tree scanners as defined, kept before real_tree
+# patches them so the session's scans always run the real code.
+IMPORT_GRAPH, DATABASE_MODULES = qs.import_graph, qs.database_modules
+NAMERS, ONCE_MAP = qs._namers, qs.CheckoutScan.once_map
+
+
+class RealTree:
+    """The real checkout's whole-tree scans, each made once per session.
+
+    Each takes seconds (far more under CI's coverage), and the real-tree
+    tests used to make them again in every test and every decide_shadow
+    call (#3576). Each is made on first use by the unpatched scanner and
+    frozen (read-only mappings of frozensets, tuples or strings), so no
+    test can change what a later one sees, whatever their order.
+    """
+
+    @cached_property
+    def graph(self):
+        """``import_graph(ROOT)``, or None as it gives."""
+        graph = IMPORT_GRAPH(ROOT)
+        if graph is None:
+            return None
+        return MappingProxyType({path: frozenset(by) for path, by in graph.items()})
+
+    @cached_property
+    def loads(self):
+        """``database_modules(ROOT)``: a frozenset already, or None."""
+        return DATABASE_MODULES(ROOT)
+
+    @cached_property
+    def texts(self):
+        """Every test-tree module's text, read as decide_shadow reads them."""
+        return MappingProxyType(
+            {
+                item.relative_to(ROOT).as_posix(): item.read_text("utf-8")
+                for item in qs._graph_files(ROOT)
+            }
+        )
+
+    @cached_property
+    def namers(self):
+        """``_namers(ROOT, loads)``: each file to its two name strings."""
+        return MappingProxyType(NAMERS(ROOT, self.loads))
+
+    @cached_property
+    def once(self):
+        """``(scanned texts, once_map)`` of a ``CheckoutScan`` over ROOT
+        with the test sources, as decide_shadow scans."""
+        scan = qs.CheckoutScan(ROOT, lambda: self.texts)
+        return MappingProxyType(scan.texts()), MappingProxyType(ONCE_MAP(scan))
+
+
+@pytest.fixture(scope="session")
+def real_tree_scans():
+    """The session's one ``RealTree``."""
+    return RealTree()
+
+
+@pytest.fixture
+def real_tree(real_tree_scans, monkeypatch):
+    """The session's real-tree scans, also served to quality_select.
+
+    For ROOT, its whole-tree scanners answer from them, so decide_shadow,
+    ``TemplateRules`` and the like parse nothing another test parsed. Any
+    other root, or other inputs, still runs the real scanner.
+    """
+    real = real_tree_scans
+
+    def import_graph(root):
+        """The shared graph for ROOT."""
+        return real.graph if Path(root) == ROOT else IMPORT_GRAPH(root)
+
+    def database_modules(root):
+        """The shared closure for ROOT."""
+        return real.loads if Path(root) == ROOT else DATABASE_MODULES(root)
+
+    def namers(root, loads):
+        """The shared sources for ROOT and its closure."""
+        if Path(root) == ROOT and loads == real.loads:
+            return real.namers
+        return NAMERS(root, loads)
+
+    def once_map(scan):
+        """Seed a ROOT scan of the same texts with the shared map, which
+        ``once_map``'s own cache then returns."""
+        if scan.root == ROOT and "once_map" not in scan.cache:
+            texts, reached = real.once
+            if scan.texts() == texts:
+                scan.cache["once_map"] = reached
+        return ONCE_MAP(scan)
+
+    monkeypatch.setattr(qs, "import_graph", import_graph)
+    monkeypatch.setattr(qs, "database_modules", database_modules)
+    monkeypatch.setattr(qs, "_namers", namers)
+    monkeypatch.setattr(qs.CheckoutScan, "once_map", once_map)
+    return real
+
+
+def test_real_suite_import_graph_traces_shared_test_helpers(real_tree):
     """The checkout's own graph parses, and task_login's importers are found."""
-    graph = qs.import_graph(ROOT)
+    graph = real_tree.graph
     importers = qs.importing_tests(f"{DB}/task_logins.py", graph)
     assert f"{DB}/test_family_dispatch_grants_postgresql.py" in importers
     assert f"{DB}/test_boundary_grants_postgresql.py" in importers
@@ -1148,13 +1247,13 @@ def test_top_level_test_modules_follow_the_database_closure():
     assert selection["files"] == [f"{DB}/test_a.py"]
 
 
-def test_real_test_parishsoft_source_change_selects_its_database_tests():
+def test_real_test_parishsoft_source_change_selects_its_database_tests(real_tree):
     """The concrete miss of #2981: database tests import
     tests/test_parishsoft_source.py by its bare name, so a change to it is
     never skipped, and the tests reaching it are selected. Since #3068 no
     shared builder reaches it: the sample rows they borrow live in
     tests/parishsoft_samples.py, which the shared source samples import."""
-    graph = qs.import_graph(ROOT)
+    graph = real_tree.graph
     shared = "tests/test_parishsoft_source.py"
     importers = qs.importing_tests(shared, graph)
     assert {
@@ -1165,7 +1264,7 @@ def test_real_test_parishsoft_source_change_selects_its_database_tests():
     assert all(Path(path).name.startswith("test_") for path in reach), reach
     samples = qs.importers_of("tests/parishsoft_samples.py", graph)
     assert "tests/stewardship/source_samples.py" in samples
-    loads = qs.database_modules(ROOT)
+    loads = real_tree.loads
     assert loads is not None and shared in loads
 
     def importing(path):
@@ -1188,7 +1287,7 @@ def test_real_test_parishsoft_source_change_selects_its_database_tests():
     assert selection is not None and selection["files"] == [], why
 
 
-def test_real_source_test_modules_stay_out_of_shared_test_code():
+def test_real_source_test_modules_stay_out_of_shared_test_code(real_tree):
     """Shared database code reaches source_samples.py, not test_source_*.py.
 
     Database tests borrow the source sample builders from
@@ -1196,7 +1295,7 @@ def test_real_source_test_modules_stay_out_of_shared_test_code():
     no longer run the whole group for an edit to the source test modules,
     while an edit to the helper itself still does.
     """
-    graph = qs.import_graph(ROOT)
+    graph = real_tree.graph
 
     def reach(path):
         """Every test-tree module importing ``path`` in the checkout."""
@@ -1212,11 +1311,11 @@ def test_real_source_test_modules_stay_out_of_shared_test_code():
     assert selection is None and "is imported by shared test code" in why
 
 
-def test_real_database_test_modules_stay_out_of_shared_test_code():
+def test_real_database_test_modules_stay_out_of_shared_test_code(real_tree):
     """Only test modules import the database test modules shared builders
     once borrowed from (#3068), so an edit to one selects its own importers,
     not the whole group as "imported by shared test code"."""
-    graph = qs.import_graph(ROOT)
+    graph = real_tree.graph
     for name in ("content_views", "admin_navigation", "family_mail_dispatch"):
         path = f"{DB}/test_{name}_postgresql.py"
         reach = qs.importers_of(path, graph)
@@ -4035,13 +4134,15 @@ class RealTreeTools(Tools):
 
 
 def real_tree_own(tmp_path, diff):
-    """decide_shadow's own decision for ``diff`` on the real checkout."""
+    """decide_shadow's own decision for ``diff`` on the real checkout; its
+    callers use ``real_tree``, so the checkout is parsed once a session."""
     tools = RealTreeTools([run(7)], maps={"7": MAP}, diff=diff)
     own = qs.decide_shadow(ROOT, tmp_path, 14, tools, own=True)[3]
     assert own["paths"] == list(diff)
     return own
 
 
+@pytest.mark.usefixtures("real_tree")
 def test_real_tree_fake_gmail_helper_keeps_every_shard_job(tmp_path):
     """On the real tree: three database tests run fake_gmail_helper.py as a
     subprocess through family_mail_session_fakes.py, which only names it,
@@ -4064,6 +4165,7 @@ def test_real_tree_fake_gmail_helper_keeps_every_shard_job(tmp_path):
     assert f"the own diff changes {helper}" in decision["reason"]
 
 
+@pytest.mark.usefixtures("real_tree")
 def test_real_tree_src_change_narrows_unless_beside_the_helper(tmp_path):
     """On the real tree, a body change to a mapped src file still narrows,
     though path_refusals refuses the file (a test-tree helper names its
@@ -4092,6 +4194,7 @@ def test_real_tree_src_change_narrows_unless_beside_the_helper(tmp_path):
     assert f"the own diff changes {HELPER}" in decision["reason"]
 
 
+@pytest.mark.usefixtures("real_tree")
 def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
     """On the real tree, the third shadow report's qualifying diffs (#3047,
     #3049: styles, a spec, browser tests and the non-database test module
@@ -4114,6 +4217,7 @@ def test_real_tree_measured_qualifying_diff_runs_only_the_carriers(tmp_path):
     assert qs.carriers_only(own, "pull_request", FULL)[0] == NOT_CARRIERS
 
 
+@pytest.mark.usefixtures("real_tree")
 def test_real_tree_help_topic_keeps_every_shard_job(tmp_path):
     """On the real tree, test_admin_help_postgresql.py checks every help
     topic through the portal (topics.load_topics reads them all), so a
@@ -4974,6 +5078,7 @@ def test_template_aware_misses_are_attributed(tmp_path, capsys):
     assert len(summary.read_text().splitlines()) == 3
 
 
+@pytest.mark.usefixtures("real_tree")
 def test_real_tree_template_rule_with_a_synthetic_map():
     """On the real tree: no template uses {% cache %} and no database test
     code reads template files as text (else every template change ran the
@@ -6503,7 +6608,7 @@ def test_module_aware_misses_are_attributed(tmp_path, capsys):
     assert qs.load_selection(paths["s"])["modules"] == frozenset()
 
 
-def test_real_tree_module_rule_with_a_synthetic_map():
+def test_real_tree_module_rule_with_a_synthetic_map(real_tree):
     """On the real tree, with every src file mapped to test 0: a changed
     Admin context constant selects the database test files using it, its
     readers named; an added function selects only its own file; a new
@@ -6517,11 +6622,7 @@ def test_real_tree_module_rule_with_a_synthetic_map():
             for path in (ROOT / "src").rglob("*.py")
         },
     }
-    graph = qs.import_graph(ROOT)
-    texts = {
-        item.relative_to(ROOT).as_posix(): item.read_text()
-        for item in qs._graph_files(ROOT)
-    }
+    graph, texts = real_tree.graph, real_tree.texts
     edits = {}
     rules = qs.ModuleRules(
         ROOT,
