@@ -569,6 +569,13 @@ with it on the card, shown in the field yet or not, and Next opens Change
 details on that field; while Change details shows the fields, they say it and
 the card does not.
 
+An address on one line, here and on Review, ends with its country's name as
+the Country control shows it, never the code: "CA" reads as California
+([#3587](https://github.com/epiphany40223/parishkit/issues/3587)). United
+States is named too, so that a change of the country alone shows, and an
+address with no country is not taken for a US one. A code the list does not
+have stays a code.
+
 How the household's card was answered is sent and stored like a Member's
 ([#3376](https://github.com/epiphany40223/parishkit/issues/3376);
 Administrator, 2026-12-17), and changes nothing else that the Family submits.

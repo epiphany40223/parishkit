@@ -17,8 +17,9 @@ The server adds two more keys, which no browser may send (``with_unseen``):
 (#3483), and ``"not_asked": ["4"]``, everybody it has a Ministry answer for
 whom the Family was never asked about (#3490).
 
-They change no answer and no derived work, so they are kept apart from
-``Submission.answers`` and everything that reads it.
+The cards' answers change no answer and no derived work, so they are kept apart
+from ``Submission.answers`` and everything that reads it. ``not_asked`` does more:
+the next form's "cannot participate" box passes over a No it names (#3491).
 """
 
 from parishkit.parishsoft import split_email_addresses
