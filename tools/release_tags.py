@@ -35,6 +35,22 @@ STATEMENTS_TAG_PREFIX = "statements-v"
 # previous release skips it. The pull request that mends the failure adds it in
 # its first commit. The upgrade-parity test refuses an entry that is no tag.
 UNPUBLISHED_TAGS = ()
+# The floor (host-tooling spec, HT-R-015; #3517): the oldest Stewardship
+# release a new release is tested to install over, and so the
+# min_from_version every release record names. A version, never newer than
+# the release before the one being made (release_record.py refuses one that
+# is), and a release that was published, withdrawn or not (release.yml's
+# check-tag refuses a draft or a missing one; a withdrawn floor still has
+# hosts on it). The upgrade-parity test upgrades from it as well as from the
+# previous release. It started at 1.52.0, the first signed release
+# (Administrator, 2026-12-19). Raise it only in the pull request that needs
+# it, saying why: a host below it can then reach no later release by
+# itself. Expected reasons: a major version with manual prerequisites is
+# published (raise it to that release before the next one merges, or the
+# next is refused), or the floor's tree no longer runs its migrations under
+# the current dependencies (a newer Django, say), which fails the parity test
+# from the floor.
+UPGRADE_FLOOR = "1.52.0"
 # Shell globs for git tag --list, git describe --match and git ls-remote.
 GLOBS = tuple(f"{prefix}*" for prefix in PREFIXES)
 TAG_RE = re.compile(

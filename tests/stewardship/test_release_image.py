@@ -509,7 +509,12 @@ SPEC = importlib.util.spec_from_file_location(
 record_tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(record_tool)
 IMAGE = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
-TAG = "stewardship-v1.51.0"
+# The release these tests make, one minor version above the committed floor,
+# and the release before it, the floor itself: the record tool holds every
+# record to the floor (HT-R-015, #3517), so they follow it as it rises.
+PREVIOUS = record_tool.release_tags.tag_for(record_tool.release_tags.UPGRADE_FLOOR)
+_MAJOR, _MINOR, _ = record_tool.parts(record_tool.release_tags.UPGRADE_FLOOR)
+TAG = f"stewardship-v{_MAJOR}.{_MINOR + 1}.0"
 UPDATER_SHA256 = "f" * 64
 SIGNER = "https://github.com/epiphany40223/parishkit/.github/workflows/release.yml"
 PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
@@ -686,11 +691,12 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
     assert "release_evidence.py previous-release" in previous["run"]
     assert '--releasing "${GITHUB_REF_NAME}"' in previous["run"]
     names = [step.get("name") for step in check["steps"]]
-    # After the order check, which compares with the same release, and before
-    # the full CI run starts.
+    # After the order check, which compares with the same release, then the
+    # floor (#3517), which needs it, and before the full CI run starts.
     assert (
         names.index("Check the release order")
         < names.index("Name the release this one upgrades from")
+        < names.index("Check the floor and the manual prerequisites")
         < names.index("Start a full CI run unless one covers the release")
     )
     steps = steps_of(jobs["sign-release"])
@@ -814,6 +820,97 @@ def test_the_release_it_upgrades_from_must_be_published(tmp_path, env, named):
         assert calls.read_text() == ""
 
 
+# Stands in for gh release view: STATE, or a failure with GH_ERROR (by
+# default gh's own "release not found") when STATE is unset, recording the
+# calls.
+FAKE_GH = """
+gh() {
+    echo "$*" >>"$CALLS"
+    [ -z "${STATE-}" ] || { echo "$STATE"; return 0; }
+    echo "${GH_ERROR:-release not found}" >&2; return 1
+}
+"""
+# A previous release above the floor, and the release after it.
+LATER = f"stewardship-v{_MAJOR}.{_MINOR + 1}.0"
+AFTER_LATER = f"stewardship-v{_MAJOR}.{_MINOR + 2}.0"
+PUBLISHED = "draft=false prerelease=false"
+WITHDRAWN = "draft=false prerelease=true"
+
+
+@pytest.mark.parametrize(
+    ("tag", "env", "outcome"),
+    [
+        # The usual minor release, with the floor at the previous release:
+        # nothing more to ask of GitHub.
+        (TAG, {"PREVIOUS": PREVIOUS}, "the release before it"),
+        # The floor below the previous release: it must be a release, and a
+        # withdrawn one (a prerelease, P-5) counts, since hosts run it.
+        (AFTER_LATER, {"PREVIOUS": LATER, "STATE": PUBLISHED}, "or later"),
+        (AFTER_LATER, {"PREVIOUS": LATER, "STATE": WITHDRAWN}, "or later"),
+        (AFTER_LATER, {"PREVIOUS": LATER, "STATE": "draft=true"}, "is not a release"),
+        (AFTER_LATER, {"PREVIOUS": LATER}, "(missing)"),
+        (
+            AFTER_LATER,
+            {"PREVIOUS": LATER, "GH_ERROR": "HTTP 502: Bad Gateway"},
+            "the number is not spent",
+        ),
+        # The floor newer than the previous release.
+        (TAG, {"PREVIOUS": "stewardship-v1.0.0"}, "is newer than 1.0.0"),
+        # A new major version with no table in the prerequisites file.
+        (
+            "stewardship-v99.0.0",
+            {"PREVIOUS": "stewardship-v98.0.0"},
+            "[major.99] table",
+        ),
+    ],
+)
+def test_check_tag_stops_a_release_that_breaks_the_floor_rules(
+    tmp_path, tag, env, outcome
+):
+    """With the real record tool and the committed floor and prerequisites
+    file (HT-R-015, P-16; #3517): refused before anything is built, and a
+    minor release over the previous release still passes. Run as GitHub
+    runs a step with no shell named: bash -e, without pipefail."""
+    step = steps_of(release()["jobs"]["check-tag"])[
+        "Check the floor and the manual prerequisites"
+    ]
+    assert step["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "PREVIOUS": "${{ steps.previous.outputs.previous }}",
+    }
+    calls = tmp_path / "calls"
+    calls.touch()
+    result = subprocess.run(
+        ["bash", "-e", "-c", FAKE_GH + step["run"]],
+        cwd=ROOT,
+        env={
+            "PATH": PYTHON_PATH,
+            "CALLS": str(calls),
+            "GITHUB_REF_NAME": tag,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    output = result.stdout + result.stderr
+    assert outcome in output
+    asked = calls.read_text()
+    if env["PREVIOUS"] == LATER:
+        # Once, about the floor.
+        assert asked.count("\n") == 1
+        assert asked.startswith(f"release view {PREVIOUS} --json isDraft,isPrerelease")
+    else:
+        # GitHub is asked only about a floor below the previous release.
+        assert asked == ""
+    if outcome in ("the release before it", "or later"):
+        assert result.returncode == 0, output
+        assert "::error::" not in output
+        return
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+
+
 # Stands in for cosign: records each call, accepts every identity but the
 # other release's unless ACCEPT_WRONG, and fails a call naming FAIL_ON.
 FAKE_COSIGN = """
@@ -870,7 +967,7 @@ def verify(tmp_path, **env):
                 "--updater-sha256",
                 UPDATER_SHA256,
                 "--previous",
-                "stewardship-v1.50.0",
+                PREVIOUS,
                 "--fingerprint",
                 str(fingerprint_file(tmp_path)),
                 "--out",
@@ -1072,7 +1169,7 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
         MADE=str(made),
         GITHUB_OUTPUT=str(output),
         REFERENCE=IMAGE,
-        PREVIOUS="stewardship-v1.50.0",
+        PREVIOUS=PREVIOUS,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     sha256 = output.read_text().removeprefix("sha256=").strip()
@@ -1108,7 +1205,7 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
         REFERENCE=IMAGE,
         SERVICES=json.dumps(answer),
         UPDATER_SHA256=UPDATER_SHA256,
-        PREVIOUS="stewardship-v1.50.0",
+        PREVIOUS=PREVIOUS,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     written = tmp_path / "release-record" / "schema-fingerprint.json"

@@ -17,10 +17,30 @@ IMAGE is the pushed image by digest; --services is the JSON the pushed image
 prints when asked which PostgreSQL, Valkey and Caddy images it pins (as the
 upgrade's host half asks it, #3126); --updater-sha256 is the sha256 of the
 updater's zipapp taken out of the pushed image, which release_host_files.py
-held to a rebuild from the checkout (#3582); --previous is the release tag
-this one upgrades from, the newest release before it (release_evidence.py
-previous-release); --fingerprint is the schema fingerprint that
-release_fingerprint.py made, copied as it is.
+held to a rebuild from the checkout (#3582); --previous is the newest release
+before this one (release_evidence.py previous-release); --fingerprint is the
+schema fingerprint that release_fingerprint.py made, copied as it is. The
+record's upgrade field is upgrade()'s, below.
+
+    release_record.py floor --tag TAG --previous TAG
+
+upgrade()'s checks, so that a release the record would refuse stops before
+its tag exists: release.sh asks it of the release pull request's own tree
+before it merges, and release.yml's check-tag job again, before anything is
+built. Prints the floor's release tag, for check-tag to check that it is a
+release (not a draft).
+
+The upgrade field (host-tooling spec, HT-R-015 and P-16; #3517):
+min_from_version is the floor, UPGRADE_FLOOR in tools/release_tags.py, never
+newer than the previous release, so that no record strands a host on a
+withdrawn release. manual_prerequisites comes from PREREQUISITES (below):
+every major version above the floor's, up to the release's own, needs its
+table there (an empty list says "none"), and a release that starts a new
+major version carries its own. A host on the floor's release may install
+the release directly, so no major version it would pass over unasked may
+have prerequisites: neither one between the floor's and the release's, nor,
+for a later release of a major version, its own. The floor must be raised
+first. Every other release has none.
 
     release_record.py check --dir DIR --tag TAG [--image IMAGE]
         [--services FILE] [--updater-sha256 SHA256]
@@ -39,8 +59,11 @@ the pushed image. It prints the application image, which the caller then
 verifies with cosign (step 4).
 
 Fields whose values do not exist yet are left out until the slice that makes
-them: schema_change and accepted_schema_differences. manual_prerequisites is
-always empty for now.
+them: schema_change and accepted_schema_differences. Each manual
+prerequisite is held to the form the spec decided (prerequisites_problem());
+its validation, and a during one's step and time limit, are the updater's to
+read and check, and the first updater installs no release that has one
+(P-16).
 
 check is the release workflow's check of the record it just wrote, exact
 for this slice; it is not the host's reader. Records are immutable, so the
@@ -60,6 +83,7 @@ import importlib.util
 import json
 import re
 import sys
+import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -109,6 +133,15 @@ FIELDS = (
     "updater",
 )
 UPGRADE = ("min_from_version", "manual_prerequisites")
+# Each major version's manual prerequisites, committed (P-16, #3517).
+PREREQUISITES = ROOT / "tools" / "stewardship-release-prerequisites.toml"
+# Where a refusal tells a person to change the floor.
+FLOOR_HOME = "UPGRADE_FLOOR in tools/release_tags.py"
+# A manual prerequisite's kinds and phases (host-tooling spec, "The release
+# record"): a value to supply or an external action to confirm; needed
+# before the site goes down, or possible only while it is down.
+KINDS = ("input", "action")
+PHASES = ("before", "during")
 # The updater's zipapp the image carries (#3582; host-tooling spec, "The
 # release record"): where the Dockerfile puts it, and the hand-off numbers
 # (HT-R-050) the updater of this checkout accepts. A test holds each to the
@@ -200,10 +233,9 @@ def problem(record, version):
         return "upgrade.min_from_version is not a version"
     if parts(oldest) >= parts(version):
         return f"upgrade.min_from_version, {oldest}, is not older than {version}"
-    if upgrade["manual_prerequisites"] != []:
-        # Their form (HT-R-037, HT-R-038) is the updater's to read and
-        # check; until it exists, a release declares none.
-        return "upgrade.manual_prerequisites is not empty"
+    reason = prerequisites_problem(upgrade["manual_prerequisites"])
+    if reason:
+        return f"upgrade.manual_prerequisites {reason}"
     return updater_problem(record["updater"], version)
 
 
@@ -225,6 +257,142 @@ def updater_problem(updater, version):
         if json.dumps(updater[field]) != json.dumps(value):
             return f"updater.{field} is not {json.dumps(value)}"
     return None
+
+
+def prerequisites_problem(items):
+    """What is wrong with a list of manual prerequisites, or None.
+
+    The form the spec decided ("The release record"; HT-R-037, HT-R-038):
+    each an object with an id, unique in the list; the guide section to
+    follow, in a file under docs/ that exists; its kind, KINDS; secret,
+    true or false; and its phase, PHASES. A typo in any of them would be
+    signed into a record that can never be corrected. Its validation, and
+    a during one's step and time limit, are the updater's to read and check
+    (their names are its slice's).
+    """
+    if not isinstance(items, list):
+        return "is not a list"
+    ids = []
+    for item in items:
+        if not isinstance(item, dict) or not all(
+            isinstance(item.get(key), str) and item[key].strip()
+            for key in ("id", "guide")
+        ):
+            return "has an entry without an id and a guide"
+        reason = entry_problem(item)
+        if reason:
+            return f"has an entry, {item['id']}, {reason}"
+        ids.append(item["id"])
+    if len(set(ids)) != len(ids):
+        return "names an id twice"
+    try:
+        # A TOML date or time, say, has no JSON form.
+        json.dumps(items, allow_nan=False)
+    except (TypeError, ValueError):
+        return "holds a value that JSON cannot carry"
+    return None
+
+
+def entry_problem(item):
+    """What is wrong with one manual prerequisite that has an id and a
+    guide (prerequisites_problem()), or None."""
+    if item.get("kind") not in KINDS:
+        return f"whose kind is not one of {', '.join(KINDS)}"
+    if not isinstance(item.get("secret"), bool):
+        return "whose secret is not true or false"
+    if item.get("phase") not in PHASES:
+        return f"whose phase is not one of {', '.join(PHASES)}"
+    # A file of this repository's documentation, such as
+    # docs/guides/x.md#section (release.sh copies docs/ to check it).
+    path = item["guide"].partition("#")[0]
+    if not (
+        Path(path).parts[:1] == ("docs",)
+        and ".." not in Path(path).parts
+        and (ROOT / path).is_file()
+    ):
+        return f"whose guide names no file under docs/ ({path or 'none'})"
+    return None
+
+
+def prerequisites(path=None):
+    """Each major version's manual prerequisites, from PREREQUISITES: a
+    dict from the major version (an int) to its list."""
+    path = Path(path or PREREQUISITES)
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise Refused(f"{path} cannot be read: {error}") from None
+    majors = data.get("major", {})
+    if set(data) - {"major"} or not isinstance(majors, dict):
+        raise Refused(f"{path} must hold only [major.N] tables")
+    found = {}
+    for key, table in majors.items():
+        if not re.fullmatch(r"[1-9]\d*", key):
+            raise Refused(f"{path}: [major.{key}] does not name a major version")
+        if not isinstance(table, dict) or list(table) != ["manual_prerequisites"]:
+            raise Refused(f"{path}: [major.{key}] must hold manual_prerequisites alone")
+        reason = prerequisites_problem(table["manual_prerequisites"])
+        if reason:
+            raise Refused(f"{path}: major {key}'s manual_prerequisites {reason}")
+        found[int(key)] = table["manual_prerequisites"]
+    return found
+
+
+def upgrade(version, previous):
+    """The record's upgrade field for version, whose previous release is
+    previous (both dotted): the floor, and any manual prerequisites.
+
+    The module docstring gives the rules; a release that breaks one is
+    refused, naming the file to change.
+    """
+    floor = release_tags.UPGRADE_FLOOR
+    if not (isinstance(floor, str) and VERSION.fullmatch(floor)):
+        raise Refused(f"the floor, {floor!r} ({FLOOR_HOME}), is not a version")
+    if release_tags.tag_for(floor) in release_tags.UNPUBLISHED_TAGS:
+        raise Refused(
+            f"the floor, {floor} ({FLOOR_HOME}), was never published: no host runs it"
+        )
+    if parts(previous) >= parts(version):
+        raise Refused(f"{previous} is not older than {version}")
+    if parts(floor) > parts(previous):
+        raise Refused(
+            f"the floor, {floor} ({FLOOR_HOME}), is newer than {previous}, the "
+            f"release before {version}: it must be a release no newer than that"
+        )
+    lowest, major = parts(floor)[0], parts(version)[0]
+    table = prerequisites()
+    # Every major version above the floor's was released with its table
+    # (each one's first release needed it), so a missing one is a mistake.
+    missing = [m for m in range(lowest + 1, major + 1) if m not in table]
+    if missing:
+        where = PREREQUISITES
+        if where.is_relative_to(ROOT):
+            where = where.relative_to(ROOT)
+        tables = ", ".join(f"[major.{m}]" for m in missing)
+        raise Refused(
+            f"{version} is of major version {major}, above the floor's "
+            f"({floor}), and {where} has no {tables} table: add one naming "
+            "each major version's manual prerequisites, or with "
+            "manual_prerequisites = [] to say it has none"
+        )
+    starts = major > parts(previous)[0]
+    # The major versions whose prerequisites a host on the floor's release
+    # would pass over by installing this one: every one above the floor's
+    # and below this one's, and this one's own unless this release starts
+    # it (its record then carries them, and the updater waits for them).
+    passed = [m for m in range(lowest + 1, major if starts else major + 1) if table[m]]
+    if passed:
+        names = " and ".join(str(m) for m in passed)
+        raise Refused(
+            f"{version} would install over {floor}, of major version {lowest}, "
+            f"without the manual prerequisites of major version {names}: raise "
+            f"the floor ({FLOOR_HOME}) to the first published {passed[-1]}.x release"
+        )
+    # A new major version's table exists (missing, above, refused it).
+    return {
+        "min_from_version": floor,
+        "manual_prerequisites": table[major] if starts else [],
+    }
 
 
 def check_fingerprint(data, version):
@@ -251,7 +419,7 @@ def write(args):
         "version": version,
         "stewardship_image": args.image,
         **service_images(args.services),
-        "upgrade": {"min_from_version": previous, "manual_prerequisites": []},
+        "upgrade": upgrade(version, previous),
         "updater": {
             "path": UPDATER_PATH,
             "sha256": args.updater_sha256,
@@ -334,10 +502,27 @@ def check(args):
     return record["stewardship_image"]
 
 
+def floor(args):
+    """Check the upgrade field the record will hold; return the floor's
+    release tag."""
+    version = version_of(args.tag)
+    previous = version_of(args.previous, release_tags.PREFIXES)
+    found = upgrade(version, previous)
+    print(
+        f"{args.tag} installs over {found['min_from_version']} or later; "
+        f"manual prerequisites: {json.dumps(found['manual_prerequisites'])}",
+        file=sys.stderr,
+    )
+    return release_tags.tag_for(found["min_from_version"])
+
+
 def main(argv=None):
     """Run one subcommand; the module docstring describes each."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="command", required=True)
+    lowest = sub.add_parser("floor")
+    lowest.add_argument("--tag", required=True)
+    lowest.add_argument("--previous", required=True)
     make = sub.add_parser("write")
     make.add_argument("--tag", required=True)
     make.add_argument("--image", required=True)
@@ -353,12 +538,13 @@ def main(argv=None):
     look.add_argument("--services")
     look.add_argument("--updater-sha256")
     args = parser.parse_args(argv)
+    run = {"floor": floor, "write": write, "check": check}[args.command]
     try:
-        image = write(args) if args.command == "write" else check(args)
+        answer = run(args)
     except (Refused, OSError) as error:
         print(f"::error::{error}")
         return 1
-    print(image)
+    print(answer)
     return 0
 
 

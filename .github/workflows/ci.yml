@@ -510,6 +510,7 @@ jobs:
             tests/stewardship/test_backup.py \
             tests/stewardship/test_backup_sealing.py \
             tests/stewardship/test_contact_smoke.py \
+            tests/stewardship/test_release_record.py \
             tests/stewardship/host/test_tools.py \
             --deselect tests/stewardship/test_backup_sealing.py::test_the_openssl_commands_agree_with_the_server \
             --require-no-skips -q

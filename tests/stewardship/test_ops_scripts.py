@@ -790,13 +790,43 @@ def release_repo(tmp_path, version="1.2.3"):
     shutil.copy(OPS.parent / "release_tags.py", ops.parent / "release_tags.py")
     (ops.parent / "ci").mkdir()
     shutil.copy(OPS.parent / "ci" / "affected.py", ops.parent / "ci" / "affected.py")
-    (work / VERSION_FILE).parent.mkdir(parents=True)
+    # The floor check (#3517) runs the release's own record tool and files,
+    # with a floor these releases are above.
+    release_floor(work, "1.2.1")
+    (work / VERSION_FILE).parent.mkdir(parents=True, exist_ok=True)
     (work / VERSION_FILE).write_text('"""Version."""\n\nVERSION = "1.2.2"  # x\n')
     main = commit_all(work, "main")
     git("remote", "add", "origin", GITHUB_URL, cwd=work)
     git("config", f"url.{remote}.insteadOf", GITHUB_URL, cwd=work)
     git("push", "-q", "origin", "main", cwd=work)
     return work, remote, main, build_release(work, version)
+
+
+def release_floor(work, floor, prerequisites="[major]\n"):
+    """Give the checkout work the release record tool, the files it reads
+    and docs/, with UPGRADE_FLOOR set to floor and prerequisites as the
+    prerequisites file (#3517); uncommitted."""
+    (work / "tools" / "ci").mkdir(parents=True, exist_ok=True)
+    shutil.copy(
+        OPS.parent / "ci" / "release_record.py",
+        work / "tools" / "ci" / "release_record.py",
+    )
+    (work / "tools" / "stewardship-release-prerequisites.toml").write_text(
+        prerequisites
+    )
+    tags = work / "tools" / "release_tags.py"
+    text = OPS.parent.joinpath("release_tags.py").read_text()
+    text, count = re.subn(
+        r'^UPGRADE_FLOOR = "[^"]*"$', f'UPGRADE_FLOOR = "{floor}"', text, flags=re.M
+    )
+    assert count == 1
+    tags.write_text(text)
+    fingerprint = work / "src" / "parishkit" / "schema_fingerprint.py"
+    fingerprint.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / "src" / "parishkit" / "schema_fingerprint.py", fingerprint)
+    guide = work / "docs" / "guides" / "upgrade.md"
+    guide.parent.mkdir(parents=True, exist_ok=True)
+    guide.write_text("# Upgrade\n")
 
 
 def build_release(work, version="1.2.3"):
@@ -1202,6 +1232,34 @@ def test_release_refuses_a_tree_that_needs_an_earlier_release(tmp_path):
     git("push", "-q", "origin", "stewardship-v1.2.2", cwd=work)
     result, _ = run_release(tmp_path / "after", work, "--yes", "1.2.3", **common)
     assert "cannot be released yet" not in result.stderr
+    assert "GitHub did not merge #41" in result.stderr
+
+
+def test_release_refuses_a_tree_whose_record_breaks_the_floor_rules(tmp_path):
+    """release.yml's check-tag would refuse it once the tag exists, which
+    spends the number (#3517), so release.sh asks the pull request's own
+    record tool and files first: here a floor newer than the release
+    before it, then one that passes."""
+    work, remote, main, _ = release_repo(tmp_path)
+    git("tag", "stewardship-v1.2.0", cwd=work)
+    git("push", "-q", "--tags", "origin", cwd=work)
+    common = {"FAKE_PULL": f"41 {build_release(work)}", "FAKE_MERGE_FAIL": "1"}
+    result, calls = run_release(tmp_path / "newer", work, "--yes", "1.2.3", **common)
+    assert result.returncode == 1
+    assert "::error::the floor, 1.2.1" in result.stderr
+    assert "is newer than 1.2.0" in result.stderr
+    assert "#41's release record would break the floor" in result.stderr
+    assert not any("pr merge" in c for c in calls)
+    assert git("rev-parse", "main", cwd=remote) == main
+    # The floor at that release, in the pull request's tree: it passes (the
+    # merge then fails here).
+    release_floor(work, "1.2.0")
+    commit_all(work, "lower the floor")
+    git("push", "-q", "origin", "main", cwd=work)
+    common["FAKE_PULL"] = f"41 {build_release(work)}"
+    result, _ = run_release(tmp_path / "at", work, "--yes", "1.2.3", **common)
+    assert "would break the floor" not in result.stderr
+    assert "#41 installs over stewardship-v1.2.0 or later" in result.stderr
     assert "GitHub did not merge #41" in result.stderr
 
 
