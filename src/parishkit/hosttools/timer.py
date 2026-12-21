@@ -41,9 +41,10 @@ used. ``--resume``, a person's run too, does the same, its log naming
 it. ``--record-running``, which installs nothing, has no ``Timing``.
 
 ``units`` gives the timer's two systemd units, which each updater's
-zipapp carries (HT-R-048, The units). Installing them, and making them
-the running updater's own at the end of a run, comes with the
-self-update's end of a run (#3584) and P-12's migration.
+zipapp carries (HT-R-048, The units). Every run that will install a
+release makes them the running updater's own before it goes on, and so
+does ``--install-self`` (``engine.Update.own_units``, #3584); the first
+install of them is P-12's migration.
 """
 
 import datetime

@@ -40,6 +40,8 @@ UPDATER = {"release": "example-v1.1.0", "sha256": "c" * 64}
 # ``change`` and ``rollback`` leave it: what ``running_release`` answers.
 RUNS = PurePosixPath("/srv/example/runs")
 LAUNCHER = ("/usr/bin/python3", "-IS", "/usr/local/sbin/example-update")
+# Where the fake product takes a target's updater out to (``fetch``).
+TAKEN = PurePosixPath("/run/parishkit-example-update/updater")
 # The one call the fake product's hooks run held, when a test has them
 # run one.
 HELD = ("/usr/bin/true",)
@@ -134,11 +136,13 @@ class FakeReleases:
     """The running release by its digest, the target's images fetched and
     the schema compared, each refused (``ValueError``) as ``refuse``
     says, by method name; ``seen`` records each call, ``ready`` each
-    ``begin`` and ``end``, and ``run`` is the run ``begin`` was given."""
+    ``begin`` and ``end``, and ``run`` is the run ``begin`` was given;
+    ``records`` are the verified records ``record`` gives, by tag."""
 
     def __init__(self):
         self.refuse = {}
         self.seen, self.ready, self.run = [], [], None
+        self.records = {}
 
     def _act(self, name, *arguments):
         """Record a call and refuse it if the test says so."""
@@ -170,9 +174,21 @@ class FakeReleases:
         self._act("named", digest)
         return {each.image: each for each in (RUNNING, TARGET, NEWER)}[digest]
 
-    def fetch(self, target, digests):
-        """Verify and pull the target's images."""
-        self._act("fetch", target, digests)
+    def fetch(self, target, digests, updater=None):
+        """Verify and pull the target's images; given the ``updater`` its
+        record names (a run that updates itself first), return where the
+        product took it out to, ``TAKEN``."""
+        if updater is None:
+            self._act("fetch", target, digests)
+            return None
+        self._act("fetch", target, digests, updater)
+        return TAKEN
+
+    def record(self, tag):
+        """The verified record of the release ``tag`` (``--install-self``):
+        ``records``' for it."""
+        self._act("record", tag)
+        return self.records[tag]
 
     def check_schema(self, release, fingerprint):
         """Compare a schema's fingerprint with a release's."""
@@ -221,12 +237,15 @@ class Machine:
         now=False,
         kind=None,
         timing=None,
+        updater=UPDATER,
+        launcher=LAUNCHER,
         **module,
     ):
         """Run the engine once, to ``target`` (a ``hooks.Release``, or an
         ``engine.Wanted`` tag it resolves), as a run of ``kind`` (None, or
-        ``engine.RESUME`` or ``engine.RECORD``), with the update policy
-        ``timing`` (``timer.Timing``) if given; return the run and its exit
+        ``engine.RESUME``, ``engine.RECORD`` or ``engine.INSTALL``), with
+        the update policy ``timing`` (``timer.Timing``) if given, as the
+        ``updater`` started by ``launcher``; return the run and its exit
         status."""
         self.runs += 1
         supervisor = Supervisor(self.fake, None, held=())
@@ -234,13 +253,15 @@ class Machine:
             self.product.module(**module),
             self.host,
             supervisor,
-            LAUNCHER,
+            launcher,
             self.releases,
             run_id or f"run-{self.runs}",
-            UPDATER,
+            updater,
             now=now,
             kind=kind,
             timing=timing,
+            arguments=["--now"] if now else ["--timer"],
+            environment={"LANG": "C"},
             terminal=io.StringIO(),
             errors=io.StringIO(),
         )

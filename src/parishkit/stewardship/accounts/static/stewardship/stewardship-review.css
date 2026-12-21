@@ -371,11 +371,14 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 }
 /* A value clamped to two lines; its Show all (a toggletip drawn as a link)
    sits under it and its bubble floats over the page, so it moves nothing;
-   one that two lines hold after all keeps its line, hidden (ui-v1.js). */
+   one that two lines hold after all keeps its line, hidden (ui-v1.js). Its
+   box is 24 px high in any font, so the accessibility check, which does not
+   see the larger press area of toggletip.css's ::before, passes on every
+   machine (UI-A-004, #3287). */
 .review-table .value-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .review-table :is(.clamped, .cell-more) { display: block; }
 .review-table .cell-more-unneeded { visibility: hidden; }
-.review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 0; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
+.review-table .tip-toggle.cell-more-button { display: inline; width: auto; height: auto; min-height: 1.5rem; border: 0; border-radius: 0; background: none; color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 400; text-decoration: underline; }
 .review-table .cell-more-bubble { max-width: min(30rem, calc(100vw - 2rem)); max-height: 50vh; overflow: auto; white-space: pre-line; overflow-wrap: break-word; }
 
 /* Labelled decisions (Stewardship UI spec, "Exceptions": UI-R-032): two to

@@ -193,6 +193,46 @@ class Syscalls(Decisions):
             return pid, None
         return pid, pidfd
 
+    def block_interrupts(self):
+        """Block HUP, INT and TERM (the hand-off, HT-R-050 step 6)."""
+        signal.pthread_sigmask(signal.SIG_BLOCK, INTERRUPTS)
+
+    def unblock_interrupts(self):
+        """Unblock them again."""
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, INTERRUPTS)
+
+    def replace(self, argv, environment, keep, handler):
+        """Exec ``argv`` in this process (``os.execve``), the interrupts
+        blocked by the caller: the descriptors ``keep`` made inheritable,
+        the handlers back at their defaults and the wakeup descriptor let
+        go (its pipe and the selector stay close-on-exec, as ``prepare``
+        made them, so the new program gets neither). A failed exec, or any
+        step before it that fails (an argument ``execve`` refuses with a
+        ``ValueError``, a descriptor that cannot be made inheritable),
+        puts each back as it was and raises its error: else the handlers
+        would stay the defaults, and a signal once unblocked would end the
+        run with nothing reported or undone."""
+        program = argv[0]
+        if not posixpath.isabs(program):
+            raise ValueError("the program to replace this one must be an absolute path")
+        try:
+            for fd in keep:
+                os.set_inheritable(fd, True)
+            for signum in INTERRUPTS:
+                signal.signal(signum, signal.SIG_DFL)
+            signal.set_wakeup_fd(-1)
+            os.execve(program, list(argv), environment)
+        except BaseException:
+            signal.set_wakeup_fd(self._wakeup[1], warn_on_full_buffer=False)
+            for signum in INTERRUPTS:
+                signal.signal(signum, handler)
+            for fd in keep:
+                # One that could not be made inheritable may be closed:
+                # the error that ended the exec is the one to raise.
+                with contextlib.suppress(OSError):
+                    os.set_inheritable(fd, False)
+            raise
+
     def signal_child(self, child, signum):
         """Signal one child through its pidfd, only while it is unreaped
         (R-PROC-4, R-PROC-5); never by its number."""

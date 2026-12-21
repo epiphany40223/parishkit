@@ -1,6 +1,7 @@
 """The zipapp build: its contents, its refusals and its reproducibility."""
 
 import ast
+import dataclasses
 import inspect
 import io
 import os
@@ -12,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from parishkit.hosttools import build, runtime
+from parishkit.hosttools import build, runtime, selfupdate
 
 # The source tree: build is in src/parishkit/hosttools.
 SOURCE = Path(build.__file__).resolve().parents[2]
@@ -141,6 +142,15 @@ def test_the_package_imports_from_the_zipapp(tmp_path):
     assert nested.find_spec("output") is not None
     assert nested.find_spec("build") is None
     assert zipimport.zipimporter(str(path)).find_spec("parishkit") is not None
+
+
+def test_the_stamped_release_is_read_back_from_the_built_bytes():
+    # --install-self reads the installed updater's release from its file,
+    # never running it (selfupdate.stamped); the module that reads it is
+    # in the zipapp too, and its own text is no stamp.
+    tool = dataclasses.replace(TOOL, modules=(*TOOL.modules, f"{SHARED}.selfupdate"))
+    data = build.zipapp(tool, "1.62.0", SOURCE, EPOCH)
+    assert selfupdate.stamped(data) == "1.62.0"
 
 
 def test_main_is_runtime_then_the_stamped_call():

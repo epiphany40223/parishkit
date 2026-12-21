@@ -45,6 +45,10 @@ from parishkit.stewardship.reports.comparison import (
 
 START = date(2054, 10, 4)
 METRIC = {metric.key: metric for metric in METRICS}
+# A tile value's size classes that still draw it at the row's full size on a
+# desktop: none, or "medium", which only shrinks sooner on a phone with
+# large text (#2804).
+FULL_SIZE = ("", "stat-value-medium")
 
 
 def day(number, families, active=100, pledging=None, pledged=None, carried=False):
@@ -663,7 +667,7 @@ def test_pledge_tiles_show_whole_dollars_at_the_other_tiles_size():
         ]
     drawn = comparison_views.headline_tiles(tiles(found))
     assert [tile.key for tile in drawn] == [metric.key for metric in METRICS]
-    assert [tile.fit for tile in drawn] == [""] * 5
+    assert all(tile.fit in FULL_SIZE for tile in drawn)
     assert "$987,654.50" in str(table_rows(found)[0])
 
 
@@ -709,7 +713,7 @@ def test_a_pledge_total_of_a_million_or_more_has_two_decimal_places(pledged, sho
         assert pledged_tile["value"] == shown
         assert pledged_tile["lines"][0].startswith("Last year on day 3: $876,543 (")
     drawn = comparison_views.headline_tiles(tiles(found))
-    assert [tile.fit for tile in drawn] == [""] * 5
+    assert all(tile.fit in FULL_SIZE for tile in drawn)
     assert f"${Decimal(pledged):,.2f}" in str(table_rows(found)[0])
 
 

@@ -444,6 +444,55 @@ def test_a_read_of_a_terminal_that_is_gone_is_the_end_of_input(error, read):
             assert syscalls.Syscalls().read_line(7) == read
 
 
+@pytest.mark.parametrize(
+    ("fails", "error"),
+    [
+        ("execve", ValueError("embedded null byte")),
+        ("execve", OSError(errno.EACCES, "Permission denied")),
+        ("set_inheritable", OSError(errno.EBADF, "Bad file descriptor")),
+    ],
+)
+def test_a_real_exec_that_fails_anywhere_puts_everything_back(
+    monkeypatch, fails, error
+):
+    # Review A's P3-2: whatever fails, the handlers, the wakeup descriptor
+    # and the locks' close-on-exec are as before, and the error is raised.
+    # The real ``Syscalls.replace``, with ``os`` and ``signal`` replaced in
+    # its module alone: nothing is run, signalled or changed.
+    done = []
+
+    def set_inheritable(fd, flag):
+        done.append(("inheritable", fd, flag))
+        if fails == "set_inheritable" and flag and fd == 4:
+            raise error
+
+    def execve(program, argv, environment):
+        done.append(("execve", program))
+        raise error
+
+    fake_os = type("FakeOs", (), {})()
+    fake_os.set_inheritable, fake_os.execve = set_inheritable, execve
+    fake_signal = type("FakeSignal", (), {"SIG_DFL": "default"})()
+    fake_signal.signal = lambda signum, handler: done.append(("signal", handler))
+    fake_signal.set_wakeup_fd = lambda fd, **_: done.append(("wakeup", fd))
+    monkeypatch.setattr(syscalls, "os", fake_os)
+    monkeypatch.setattr(syscalls, "signal", fake_signal)
+    machine = syscalls.Syscalls()
+    machine._wakeup = (8, 9)
+    with pytest.raises(type(error)):
+        machine.replace(["/usr/bin/python3", "x"], {}, (3, 4, 5), "counting")
+    # The last acts: the wakeup descriptor and the handlers back, and every
+    # lock close-on-exec again.
+    count = len(syscalls.INTERRUPTS)
+    assert done[-(4 + count) :] == [
+        ("wakeup", 9),
+        *[("signal", "counting")] * count,
+        ("inheritable", 3, False),
+        ("inheritable", 4, False),
+        ("inheritable", 5, False),
+    ]
+
+
 def test_the_fake_host_answers_a_question_as_scripted_and_notes_its_text():
     host = FakeHost()
     host.answers = ["yes", None, Unanswered("it", 600.0, 600.0), Interrupted(15)]

@@ -45,6 +45,13 @@ def machine(check, held):
     return Host(check, supervisor), supervisor
 
 
+def environment():
+    """The run's environment, read here and only here: what an update run
+    execs the new updater with when it hands the run over, unchanged
+    (HT-R-050 step 6), and its self-test is given (HT-R-049)."""
+    return dict(os.environ)
+
+
 def holder(arguments, hold, check):
     """Run a tool's holder mode for ``arguments`` through its ``hold``
     (its ``flow.hold``, over its own checks); return its exit status.

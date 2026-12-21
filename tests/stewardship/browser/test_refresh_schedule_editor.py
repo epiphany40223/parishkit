@@ -486,14 +486,31 @@ def test_the_edited_control_stays_put_and_is_tied_to_its_row_problems(
     assert "rules-1-messages" not in (field.get_attribute("aria-describedby") or "")
 
 
+def long_message(page):
+    """Rule 1's message about the kept 23:50, three lines long or more.
+
+    The message must be taller than the line its row keeps, or nothing would
+    move when it goes and the test would prove nothing. How far it wraps
+    depends on the machine's font: the Mac's draws it about 610 px long, one
+    line in a 1000 px window (#3287). So its box, which a check's answer
+    refills and never replaces, is held to 14rem, narrower than these tests'
+    windows give it and about what a phone does: three lines of any font
+    that draws it longer than 448 px.
+    """
+    message = page.locator("#rules-0-messages")
+    contains(message, "00:00 is only 10 minutes after the 23:50 full refresh")
+    message.evaluate("node => { node.style.maxWidth = '14rem'; }")
+    assert message.bounding_box()["height"] > 60
+    return message
+
+
 def test_messages_above_the_edited_control_do_not_move_it(page, component_origin):
     """Fixing the kept 23:50 (rule 4) clears the spacing problem drawn at
     rule 1, above it: the page scrolls by the same amount, so the edited
     field stays where it was on the screen."""
     requests = answering(page, CLOSE)
     page.goto(component_origin + "/refresh-schedule-close")
-    message = page.locator("#rules-0-messages")
-    contains(message, "00:00 is only 10 minutes after the 23:50 full refresh")
+    message = long_message(page)
     field = page.locator('[name="rules-3-at"]')
     assert field.input_value() == "23:50"
     page.evaluate(
@@ -573,9 +590,7 @@ def test_a_longer_message_keeps_the_control_under_the_pointer(page, component_or
     page.set_viewport_size({"width": 480, "height": 1200})
     requests = answering(page, CLOSE)
     page.goto(component_origin + "/refresh-schedule-close")
-    message = page.locator("#rules-0-messages")
-    contains(message, "00:00 is only 10 minutes after the 23:50 full refresh")
-    assert message.bounding_box()["height"] > 60
+    message = long_message(page)
     add = page.locator('[data-row-add="rules"]')
     # The field and Add both on the screen, so neither action scrolls.
     field = page.locator('[name="rules-3-at"]')
@@ -628,9 +643,7 @@ def close_page_with_field_at(page, component_origin, y):
     page.set_viewport_size({"width": 480, "height": 1200})
     requests = answering(page, CLOSE)
     page.goto(component_origin + "/refresh-schedule-close")
-    message = page.locator("#rules-0-messages")
-    contains(message, "00:00 is only 10 minutes after the 23:50 full refresh")
-    assert message.bounding_box()["height"] > 60
+    message = long_message(page)
     field = page.locator('[name="rules-3-at"]')
     scroll_to(page, field, y)
     return requests, message, field
@@ -859,8 +872,7 @@ def test_a_pointer_beside_the_main_column_keeps_its_height_in_place(
     page.set_viewport_size({"width": 1000, "height": 900})
     requests = answering(page, CLOSE)
     page.goto(component_origin + "/refresh-schedule-close")
-    message = page.locator("#rules-0-messages")
-    contains(message, "00:00 is only 10 minutes after the 23:50 full refresh")
+    message = long_message(page)
     height = message.bounding_box()["height"]
     scroll_to(page, page.locator("#rules-2"), 300)
     sidebar = page.locator("#sidebar").bounding_box()
@@ -1142,8 +1154,7 @@ def test_a_pointer_over_the_sidebar_keeps_the_focused_field_in_place(
     page.set_viewport_size({"width": 1000, "height": 900})
     requests = answering(page, CLOSE)
     page.goto(component_origin + "/refresh-schedule-close")
-    message = page.locator("#rules-0-messages")
-    contains(message, "00:00 is only 10 minutes after the 23:50 full refresh")
+    message = long_message(page)
     height = message.bounding_box()["height"]
     scroll_to(page, page.locator("#rules-2"), 300)
     page.locator('[data-row-add="rules"]').evaluate(
