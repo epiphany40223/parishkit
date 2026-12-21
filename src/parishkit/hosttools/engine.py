@@ -80,10 +80,13 @@ pulls the target's own image alone, with that updater taken out of it
 (``releases.fetch``'s ``updater``); then proves it, writes the hand-off
 record, swaps it in and execs it with the locks still held
 (``hand_over``). The new updater, given ``handoff.Handoff``, checks the
-locks and the record, takes the run over and installs its units, first
-deferring a timer's run whose unit gives less than its own
-(``own_units``), and runs every stage again. A failure before the exec is
-a refusal that puts the old updater back (``self_update_failed``).
+locks and the record, takes the run over and runs every stage again.
+Every run that will install, once its policy lets it, first makes the
+updater's units its own, deferring a timer's run whose unit gives less
+than its own (``own_units``): so the new updater's units go in at the
+take-over, and units that failed to are tried again by the next such
+run. A failure before the exec is a refusal that puts the old updater
+back (``self_update_failed``).
 ``--install-self`` (``INSTALL``) installs the updater that runs, proved
 by its own release's verified record, and its units, and nothing else
 (``install_self``).
@@ -162,6 +165,10 @@ INSTALL = "install-self"
 # The step, and the cause notified once while it repeats, of a failed
 # self-update (HT-R-052).
 SELF_UPDATE = "self-update"
+# The step and cause of the units' part (HT-R-048, The units), notified
+# once while it repeats, and what a refusal there says of the next run.
+UNITS = "units"
+UNITS_AGAIN = "The next run that installs a release tries again, with nothing stopped."
 # What a person can run once the site is held for one (HT-R-046), the
 # engine's own options only: the product's ways back are its hooks' words.
 HELD_NEXT = (
@@ -442,6 +449,9 @@ class Update(flow.Run):
                 raise Ending(NOTHING, said)
             if self.timing is not None and (why := self.timing.installs(self.target)):
                 raise Ending(DEFERRED, f"{why}.", "policy")
+            # Every run that will install makes the units its own first, so
+            # one that failed to is tried again at the next (HT-R-048).
+            self.own_units(defer=self.by_timer)
             # An updater that will hand over leaves ``preflight`` and the
             # rest to the new one, which runs every stage again (HT-R-048).
             offer = self.offer()
@@ -857,14 +867,14 @@ class Update(flow.Run):
 
     def take_over(self, found):
         """Take over a handed-over run: ``state.json``'s ``updater`` names
-        this updater, then the record goes, logged (HT-R-050)."""
+        this updater, then the record goes, logged (HT-R-050). Its units
+        are put in once the run is known to install (``own_units``)."""
         self.stage = "handoff"
         self.state = {**self.state, "updater": self.updater}
         statefiles.write_state(self.store, self.files, self.state)
         self.store.remove(self.files.handoff)
         given = found["from"]["release"]
         self.event(f"Took over the run from updater {shown(given)}.", "handoff")
-        self.own_units(defer=self.by_timer)
 
     def identity(self):
         """This updater's identity, its release and sha256 (HT-R-051): the
@@ -882,36 +892,50 @@ class Update(flow.Run):
 
     def own_units(self, defer=False):
         """Make the updater's units this updater's own (HT-R-048, The
-        units): those that differ written, then systemd told to read them
-        again, as an updater takes a run over or installs itself. With
-        ``defer`` (a timer's run, which lives in the service unit the old
-        updater installed), the limits that unit gives (``systemctl
-        show``) are compared first, and if they are less than this
-        updater's own declare, the run ends deferred once the new units
-        are in, with nothing stopped: the next firing starts under them
-        (#3523's Q3). A product with no units has nothing to install."""
+        units), in every run that will install and in ``--install-self``:
+        those that differ written, then systemd told to read them again.
+        So units that could not be put in, or a reload that failed, are
+        tried again by the next such run. With ``defer`` (a timer's run,
+        which lives in the service unit it was started in, perhaps the
+        updater's before), the limits that unit gives (``systemctl show``)
+        are compared first, and if they are less than this updater's own
+        declare, the units are put in and read again and the run ends
+        deferred, with nothing stopped: the next firing starts under them
+        (#3523's Q3). When they were in already, something else gives
+        less (a drop-in, or a reload owed), which a person may need to
+        see: that deferral, and any refusal here, is notified once while
+        it repeats (``UNITS``). A product with no units has nothing to
+        install."""
         units = self.module.units
         if not units:
             return
-        self.stage = "units"
+        self.stage = UNITS
         short = self.short_limits() if defer else None
         try:
             written = selfupdate.install_units(self.store, units)
         except (Untrusted, OSError, ValueError) as error:
             why = f"The updater's units could not be written: {_why(error)}."
-            raise Ending(REFUSED, why, "units") from None
-        if written:
+            raise Ending(REFUSED, f"{why} {UNITS_AGAIN}", UNITS, UNITS) from None
+        if written or short is not None:
             self.ask("telling systemd to read the units again", selfupdate.RELOAD)
+        if written:
             said = f"The updater's units are now this one's: {', '.join(written)}."
-            self.event(said, "units", step="units")
+            self.event(said, UNITS, step=UNITS)
         if short is not None:
-            raise Ending(
-                DEFERRED,
-                f"This run lives in the service unit of the updater before, which "
-                f"gives less than this one's: {short}. This updater's units are in; "
-                "the next firing of the timer starts under them.",
-                "units",
+            said = (
+                "This run lives in a service unit that gives less than this "
+                f"updater's own: {short}. "
             )
+            if written:
+                said += "This updater's units are in; "
+            else:
+                said += (
+                    "This updater's units were in already, so something else "
+                    "gives it less (a drop-in, or a reload not made till now); "
+                    "systemd has read them again, and "
+                )
+            said += "the next firing of the timer starts under them."
+            raise Ending(DEFERRED, said, UNITS, None if written else UNITS)
 
     def short_limits(self):
         """Why the service unit this run lives in gives less than this
@@ -931,10 +955,12 @@ class Update(flow.Run):
         except (Interrupted, Unfinished):
             raise
         except Exception as error:
-            raise Ending(REFUSED, f"{what} failed: {_why(error)}.", "units") from None
+            said = f"{what} failed: {_why(error)}. {UNITS_AGAIN}"
+            raise Ending(REFUSED, said, UNITS, UNITS) from None
         code, words = program_answer(result, "systemctl")
         if code != 0:
-            raise Ending(REFUSED, f"{what} failed: {words}.", "units")
+            said = f"{what} failed: {words}. {UNITS_AGAIN}"
+            raise Ending(REFUSED, said, UNITS, UNITS)
         return (result.output or b"").decode("utf-8", "replace")
 
     def offer(self):

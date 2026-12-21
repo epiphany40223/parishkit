@@ -2606,6 +2606,107 @@ def test_a_handed_over_run_by_hand_installs_units_without_asking_their_limits():
     assert (code, calls) == (0, [])
 
 
+def systemd_answers(host, answers, calls):
+    """systemd answering each call with the next of ``answers`` (an exit
+    status and what it writes; the last kept for every call after),
+    each call noted in ``calls``."""
+
+    def run(argv, call):
+        calls.append(tuple(argv[1:]))
+        code, output = answers.pop(0) if len(answers) > 1 else answers[0]
+        return ended_as(Outcome(code, output), call)
+
+    host.programs["/usr/bin/systemctl"] = run
+
+
+SHORT = (0, b"TimeoutStopUSec=1min 30s\nKillMode=mixed\n")
+LONG = (0, b"TimeoutStopUSec=15min\nKillMode=mixed\n")
+NO_BUS = (1, b"Failed to connect to bus")
+
+
+@pytest.mark.parametrize(
+    ("first", "written"),
+    # No answer to ``show``: nothing written. A reload that fails: the
+    # units written, but systemd still has the old ones.
+    [([NO_BUS], False), ([SHORT, NO_BUS], True)],
+)
+def test_units_a_take_over_could_not_put_in_are_tried_again_by_the_next_run(
+    first, written
+):
+    # Review A's and B's P2-1: the take-over's units refused, notified;
+    # the next run that installs puts them in, has them read again and
+    # defers, under no unit with less than its own; the one after goes on.
+    machine = handed_over()
+    machine.host.plant_dir(UNIT_DIR)
+    calls = []
+    systemd_answers(machine.host, list(first), calls)
+    given = handoff.Handoff(HANDED, START_TIME)
+    _, code = machine.update(
+        run_id="run-h", handoff=given, timing=TimerRun(), units=UNITS
+    )
+    end = ended(machine.host)
+    assert (code, end["outcome"], end["step"]) == (1, "refused", "units")
+    assert "The next run that installs a release tries again" in end["message"]
+    assert status(machine.host)["notified"]["cause"] == "units"
+    assert len(notices(machine)) == 1
+    assert state(machine.host)["updater"] == UPDATER
+    assert machine.host.read(FILES.handoff) is None
+    assert (machine.host.read(UNIT_DIR / UNIT) is not None) is written
+    # The next firing: an ordinary run, still under the old unit.
+    calls.clear()
+    systemd_answers(machine.host, [SHORT], calls)
+    machine.product.calls.clear()
+    _, code = machine.update(timing=TimerRun(), units=UNITS)
+    assert code == engine.STATUS["deferred"]
+    assert ended(machine.host)["step"] == "units"
+    assert machine.host.read(UNIT_DIR / UNIT) == UNITS[UNIT].encode()
+    assert calls == [
+        ("show", "--property=TimeoutStopUSec", "--property=KillMode", UNIT),
+        ("daemon-reload",),
+    ]
+    assert "quiesce" not in machine.product.names()
+    # A deferral with the units in already is notified, but this one is the
+    # same trouble as the refusal before it: not sent again.
+    assert notices(machine) == []
+    # The firing after it runs under the new unit and goes on.
+    calls.clear()
+    systemd_answers(machine.host, [LONG], calls)
+    _, code = machine.update(timing=TimerRun(), units=UNITS)
+    assert code == 0
+    assert "quiesce" in machine.product.names()
+    assert calls == [
+        ("show", "--property=TimeoutStopUSec", "--property=KillMode", UNIT)
+    ]
+
+
+def test_a_unit_that_gives_less_with_its_units_in_is_notified_once():
+    # A drop-in, say: the units are this updater's, yet the unit gives less.
+    # Each firing reads them again and defers; a person is told once.
+    machine = Machine()
+    machine.host.plant_dir(UNIT_DIR)
+    machine.host.plant(UNIT_DIR / UNIT, UNITS[UNIT].encode(), mode=0o644)
+    calls = []
+    systemd_answers(machine.host, [SHORT], calls)
+    for _ in range(2):
+        _, code = machine.update(timing=TimerRun(), units=UNITS)
+        assert code == engine.STATUS["deferred"]
+    assert "were in already" in ended(machine.host)["message"]
+    assert calls.count(("daemon-reload",)) == 2
+    assert len(notices(machine)) == 1
+    assert "quiesce" not in machine.product.names()
+
+
+def test_a_run_by_hand_puts_in_units_that_differ_before_it_installs():
+    machine = Machine()
+    machine.host.plant_dir(UNIT_DIR)
+    calls = []
+    systemd_answers(machine.host, [LONG], calls)
+    _, code = machine.update(now=True, units=UNITS)
+    assert code == 0
+    assert machine.host.read(UNIT_DIR / UNIT) == UNITS[UNIT].encode()
+    assert calls == [("daemon-reload",)]
+
+
 # ``--install-self`` (HT-R-052's way out by hand, #3523's Q4).
 COPY = PurePosixPath("/root/parishkit-example-update")
 

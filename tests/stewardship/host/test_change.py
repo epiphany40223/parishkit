@@ -73,10 +73,13 @@ def release_of(host, version, image, **fields):
 @pytest.fixture
 def host():
     """A server that runs 1.60.0 and is set up for updates, with 1.61.0
-    published, and systemd to answer the update policy's questions."""
+    published, systemd to answer the update policy's questions, and the
+    updater's units in, as every run that installs makes them (#3584)."""
     found = server()
     systemd(found)
     found.plant_dir(paths.LIB_DIR.parent)
+    for name, text in update.UNITS.items():
+        found.plant(selfupdate.UNIT_DIR / name, text.encode(), mode=0o644)
     found.plant(paths.COSIGN, fakecosign.BINARY, mode=0o755)
     found.plant_dir(paths.STATE_DIR, mode=0o700)
     statefiles.write_state(found.durable(), paths.FILES, STATE)
@@ -965,7 +968,7 @@ def test_install_self_installs_the_copy_its_own_release_names(host, named):
     release_of(host, "1.61.0", NEXT, updater=updater)
     host.plant(Path(COPY), copy, mode=0o755)
     host.plant(INSTALLED, b"PK the running updater", mode=0o755)
-    host.plant_dir(selfupdate.UNIT_DIR)
+    host.fs_unlink(selfupdate.UNIT_DIR / SERVICE)
     before = read(host, paths.FILES.state)
     status, out, _ = started(host, "--install-self", running="1.61.0", tool=COPY)
     if not named:

@@ -17,7 +17,7 @@ update itself to:
 The run then execs the installed path with ``handoff_argv``'s arguments.
 ``install`` is ``--install-self``'s swap (HT-R-052's way out by hand),
 and ``install_units`` and ``short_limits`` are the units' part of
-HT-R-048, which the new updater does as it takes a run over.
+HT-R-048, which every run that will install makes, and ``--install-self``.
 
 Each raises ``Failed``, saying in plain words what failed and what was
 replaced. A power cut at any point leaves a whole updater at the
