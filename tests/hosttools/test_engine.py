@@ -735,12 +735,14 @@ def test_a_signal_during_the_cheap_busy_ends_the_run():
 
 
 def test_a_cheap_busy_with_no_answer_still_defers_at_the_barrier():
-    # No answer at every check: stage 2 goes on, stage 4 defers (HT-R-022).
+    # No answer at every check: stage 2 goes on, stage 4 defers (HT-R-022),
+    # notified as a busy that fails at both is (*Proposed, #3619*).
     machine = Machine()
     machine.product.returns["busy"] = None
     _, code = machine.update()
     assert code == 75
-    assert machine.product.names() == WHOLE[: WHOLE.index("barrier_on")]
+    before = WHOLE[: WHOLE.index("barrier_on")]
+    assert machine.product.names() == [*before, "notify"]
     assert "no answer" in ended(machine.host)["message"]
 
 
@@ -1210,27 +1212,80 @@ def test_preflights_reasons_keep_their_own_notice():
     assert cause(machine) == "preflight: refused"
 
 
-def test_a_busy_deferral_sends_nothing_whatever_the_first_check_said():
-    # HT-R-031: a busy deferral sends nothing, at stage 2 or 4, nor does
-    # the cheap busy's failure, only logged (#3616), and busy has no cause
-    # (#3619).
+def busy_fails_at(*calls):
+    """A ``during`` for ``busy`` that fails at its ``calls``-th calls (1:
+    stage 2's cheap one, 2: stage 4's first) and else answers as set."""
+    seen = []
+
+    def fails(context):
+        """Fail at the calls named."""
+        seen.append(context)
+        if len(seen) in calls:
+            raise engine.HookFailed("no database")
+
+    return fails
+
+
+def test_a_site_found_busy_names_no_cause_whatever_the_first_check_said():
+    # HT-R-031: a site found busy names no cause, at stage 2 or 4, also
+    # after the cheap busy failed, which is only logged (#3616, #3619).
     machine = Machine()
     machine.product.returns["busy"] = ["a send"]
     assert again(machine) == []
-    first = []
-
-    def fails_first(context):
-        """The cheap busy fails; stage 4's finds the site busy."""
-        first.append(context)
-        if len(first) == 1:
-            raise engine.HookFailed("no database")
-
-    machine.product.during["busy"] = fails_first
+    machine.product.during["busy"] = busy_fails_at(1)
     assert again(machine) == []
     end = ended(machine.host)
     assert (end["outcome"], end["step"]) == ("deferred", "busy")
     assert machine.product.names().count("busy") == 2
     assert "notified" not in status(machine.host)
+
+
+def test_stage_fours_busy_failing_alone_names_no_cause():
+    # Review B P2-3 (#3619): the cheap busy idle, stage 4's first fails:
+    # deferred, no cause, nothing sent (so ``busy`` is not in PREPARING).
+    machine = Machine()
+    machine.product.during["busy"] = busy_fails_at(2)
+    assert again(machine) == []
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("deferred", "busy")
+    assert end["message"] == "busy: no database."
+    assert "notified" not in status(machine.host)
+
+
+@pytest.mark.parametrize(
+    ("fault", "how"),
+    [
+        ("raises", "refused"),
+        ("crashes", "failed unexpectedly"),
+        ("overruns", "overran"),
+        ("none", "no answer"),
+    ],
+)
+def test_a_busy_that_fails_at_stage_two_and_four_is_notified_once(fault, how):
+    # *Proposed, #3619* (HT-R-031, review A P2-1): else a busy that always
+    # fails would defer at every firing, never notified. The deferral is
+    # as before, with a cause.
+    machine = Machine()
+    product = machine.product
+    if fault == "raises":
+        product.raises["busy"] = engine.HookFailed("no database")
+    elif fault == "crashes":
+        product.raises["busy"] = KeyError("x")
+    elif fault == "overruns":
+        product.takes["busy"] = hooks.SHORT + 1
+    else:
+        product.returns["busy"] = None
+    _, code = machine.update()
+    assert code == 75
+    (notice,) = notices(machine)
+    assert (notice.outcome, notice.step) == ("deferred", "busy")
+    assert product.names().count("busy") == 2
+    assert "barrier_on" not in product.names()
+    assert status(machine.host)["notified"] == {
+        "cause": f"busy: {how}",
+        "release": TARGET.tag,
+    }
+    assert again(machine) == []
 
 
 def test_a_signal_during_a_stage_three_hook_sends_nothing_new():

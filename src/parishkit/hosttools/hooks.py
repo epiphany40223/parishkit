@@ -62,6 +62,8 @@ hook is that hook's to refuse: ``preflight``, or ``prune`` in a run that
 will hand over and so skips ``preflight`` (HT-R-048). That refusal is a
 trouble the status file keeps, where a busy deferral would carry the
 last check over (HT-R-031), and it is notified once while it repeats.
+A ``busy`` that fails in stage 2 and again before ``barrier_on`` is
+notified so too (*Proposed, #3619*); one that finds the site busy is not.
 
 Every failure of a hook of stages 2 and 3 (``running_release``,
 ``preflight``, ``prune``, ``disk_needs``, ``images``, ``schema_read``

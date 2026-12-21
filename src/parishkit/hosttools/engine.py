@@ -60,8 +60,11 @@ checks count no answer as busy before anything stops.
 Every failure of a hook of stages 2 and 3 (``PREPARING``: a refusal it
 raises, a crash, an overrun, no answer) is notified once while it repeats,
 and again when it changes (HT-R-031; Decided 2026-12-21, #3619): it has a
-cause (``Update.failure_cause``). A busy deferral, and the cheap ``busy``'s
-logged failure, send nothing, nor does a signal.
+cause (``Update.failure_cause``). A site found busy names no cause, nor
+does a signal (a run with a ``changing`` record still calls ``notify``).
+*Proposed, #3619:* the cheap ``busy``'s failure is only logged, but when
+stage 4's first ``busy`` fails too, that deferral names a cause of
+``busy``'s (``Update.first_busy``).
 
 A run cut short (HT-R-046, *Proposed, #3577*): the next run settles a
 ``changing`` record that is not marked failed (``settle``). One whose
@@ -205,8 +208,9 @@ LEFT_HANDOFF = "handoff"
 # The hooks of stages 2 and 3 ("A run") whose every failure is notified
 # once while it repeats (HT-R-031; Decided 2026-12-21, #3619): not
 # ``busy``, whose failure at stage 2 is only logged (#3616) and at stage 4
-# is a deferral, nor the next run's ``undo`` and ``barrier_off``, which
-# ``settle`` notifies as its own causes.
+# is a deferral, named a cause only when both fail (*Proposed, #3619*,
+# ``Update.first_busy``), nor the next run's ``undo`` and ``barrier_off``,
+# which ``settle`` notifies as its own causes.
 PREPARING = frozenset(
     {"running_release", "preflight", "prune", "disk_needs", "images"}
     | {"schema_read", "link_needs"}
@@ -241,14 +245,17 @@ class Ending(Exception):
     #3574*, ``preflight``'s reasons and a change the timer could not
     undo, and, Decided 2026-12-21 (#3619), any failure of a hook of
     stages 2 and 3, ``Update.failure_cause``) its ``cause``, which is
-    notified once while it repeats."""
+    notified once while it repeats. A hook's failure also says ``how`` it
+    failed, in a fixed word (``Update.hook``), so that stage 4's first
+    ``busy`` can name a cause from it (``Update.first_busy``)."""
 
-    def __init__(self, outcome, message, step=None, cause=None):
+    def __init__(self, outcome, message, step=None, cause=None, how=None):
         super().__init__(message)
         self.outcome = outcome
         self.message = message
         self.step = step
         self.cause = cause
+        self.how = how
 
 
 @dataclasses.dataclass(frozen=True)
@@ -355,6 +362,9 @@ class Update(flow.Run):
         self.recorded = self.barrier = self.changed = self.held_for_person = False
         # Whether ``releases`` was given this run, so cleanup ends it.
         self.begun = False
+        # How stage 2's cheap ``busy`` failed in this run (``hook``'s
+        # ``how``, or "no answer"), or None: ``first_busy`` reads it.
+        self.busy_failed = None
 
     def output(self):
         """The update log's JSON events, naming the product and run."""
@@ -1256,9 +1266,8 @@ class Update(flow.Run):
         starts again at stage 1. It runs under the locks, since its calls
         are held (HT-R-035). Busy ends the run deferred at step ``busy``,
         exactly as stage 4's first ``busy`` does (``BUSY``, HT-R-031: no
-        turn used, and notified as stage 4's is, which is not at all but
-        in a resume that holds a failed record), before anything of
-        stage 3.
+        turn used, and no cause named, so notified only in a resume that
+        holds a failed record), before anything of stage 3.
 
         A check that fails or gives no answer does not defer
         (*Proposed, #3616*): it is logged as a ``check`` event naming
@@ -1273,25 +1282,25 @@ class Update(flow.Run):
         a lasting trouble can see; deferring here would hide it behind a
         busy deferral, which carries the last check over (``BUSY``), at
         every firing. That refusal is notified once while it repeats
-        (``failure_cause``, #3619). The failure here is only logged, never
-        notified (*Proposed, #3619*): it ends nothing, and what then ends
-        the run is notified if it is a failure of stages 2 and 3. A notice
-        of its own would need a second "once while it repeats", kept from
-        firing to firing beside the run's own cause, or else go at every
-        firing. A call that could not be stopped (``Stuck``) or a signal
-        (``Interrupted``) still ends the run."""
+        (``failure_cause``, #3619). The failure here is only logged
+        (*Proposed, #3619*), since it ends nothing: what then ends the run
+        is notified if it is a failure of stages 2 and 3, and if stage 4's
+        first ``busy`` fails too, that deferral names a cause of
+        ``busy``'s (``first_busy``), so a ``busy`` that always fails is
+        notified once while it repeats. A call that could not be stopped
+        (``Stuck``) or a signal (``Interrupted``) still ends the run."""
         try:
             reasons = self.hook("busy")
         except Ending as failed:
             # ``hook``'s own words: "busy: why." (a ``HookFailed``, an
             # unexpected error or an overrun; an overrun is also logged
             # there, as a ``limit`` event).
-            why = failed.message
+            why, self.busy_failed = failed.message, failed.how
         else:
             if isinstance(reasons, list | tuple):
                 self.answered("busy", reasons, DEFERRED, "The site is busy")
                 return
-            why = "busy gave no list of reasons."
+            why, self.busy_failed = "busy gave no list of reasons.", "no answer"
         # Not "goes on" next to a product's own "counts as busy": the
         # barrier's checks are where no answer counts as busy.
         said = "The first busy check could not tell whether the site is busy, "
@@ -1434,7 +1443,7 @@ class Update(flow.Run):
         person may have started them again since), but writes no new
         record, the failed one kept, and takes no backup, the failed
         change's pre-change copy kept (HT-R-046)."""
-        self.answered("busy", self.hook("busy"), DEFERRED, "The site is busy")
+        self.first_busy()
         if self.timing is not None:
             self.stage = "policy"
             if why := self.timing.last_look(self):
@@ -1462,6 +1471,29 @@ class Update(flow.Run):
             return
         self.progress(stage="backup", **({"writers_stopped": True} if stopped else {}))
         self.saved = self.hook("backup")
+
+    def first_busy(self):
+        """Stage 4's first ``busy``: busy, a failure or no answer defers
+        (HT-R-022). A site found busy names no cause, nor does a failure
+        here alone, since stage 4's checks are where no answer counts as
+        busy. *(Proposed, #3619)* But when stage 2's cheap ``busy`` failed
+        too in this run (``busy_failed``), the deferral names the cause
+        ``busy: how``, how this one failed ("refused", "failed
+        unexpectedly", "overran" or "no answer"): else a ``busy`` that
+        always fails would defer at every firing, notified never, its
+        last check a deferral, and seen only on Home. It is the run's only
+        cause, so it is notified once while it repeats, as a failure of
+        stage 2's hooks is (HT-R-031)."""
+        try:
+            reasons = self.hook("busy")
+        except Ending as failed:
+            if self.busy_failed is not None:
+                failed.cause = f"busy: {failed.how}"
+            raise
+        cause = None
+        if self.busy_failed is not None and not isinstance(reasons, list | tuple):
+            cause = "busy: no answer"
+        self.answered("busy", reasons, DEFERRED, "The site is busy", cause=cause)
 
     def change(self):
         """Stages 6 and 7: past the point of no return, ``change`` (given
@@ -1678,7 +1710,7 @@ class Update(flow.Run):
             why, how = f"overran its limit of {limit:g} s ({elapsed:g} s)", "overran"
             self.event(why, "limit", step=name, limit=limit, elapsed=elapsed)
         outcome, cause = self.outcome_of(name, given), self.failure_cause(name, how)
-        raise Ending(outcome, f"{name}: {why}.", name, cause)
+        raise Ending(outcome, f"{name}: {why}.", name, cause, how)
 
     def failure_cause(self, name, how):
         """The cause a failure of the hook ``name`` is notified by once
