@@ -61,7 +61,20 @@ it reads only the running release, and a failure it shares with a later
 hook is that hook's to refuse: ``preflight``, or ``prune`` in a run that
 will hand over and so skips ``preflight`` (HT-R-048). That refusal is a
 trouble the status file keeps, where a busy deferral would carry the
-last check over (HT-R-031).
+last check over (HT-R-031), and it is notified once while it repeats.
+A ``busy`` that fails in stage 2 and again before ``barrier_on`` is
+notified so too (*Proposed, #3619*); one that finds the site busy is not.
+
+Every failure of a hook of stages 2 and 3 (``running_release``,
+``preflight``, ``prune``, ``disk_needs``, ``images``, ``schema_read``
+before the change, ``link_needs``, and ``validate_prerequisite`` once the
+engine asks it, HT-R-037) is notified so, whether it raises
+``HookFailed``, fails unexpectedly, overruns its limit or, for
+``disk_needs`` and ``images``, gives no answer (``preflight``'s no answer
+is a refusal of its own, notified so too)
+(HT-R-031; Decided 2026-12-21, #3619): ``notify`` is then given a refusal
+with no ``changing`` record, which a product may tell or leave to its
+portal.
 
 Any hook may raise ``HookFailed`` with its plain reason, which gives its
 row's outcome; a coarse hook that covers a stage before the point of no

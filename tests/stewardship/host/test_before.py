@@ -850,12 +850,18 @@ class Releases:
         """Any schema will do."""
 
 
-def updated(host, change=lambda *_: None):
-    """One engine run to the target, its change ``change``; return the
+def updated(host, change=lambda *_: None, told=None):
+    """One engine run to the target, its change ``change``, each notice
+    the engine gives ``notify`` put in ``told`` if given; return the
     log's end event."""
     host.plant_dir(paths.STATE_DIR, mode=0o700)
     statefiles.write_state(host.durable(), paths.FILES, STATE)
-    rest = {"change": change, "notify": lambda *_: None, "schema_read": lambda *_: "x"}
+    told = [] if told is None else told
+    rest = {
+        "change": change,
+        "notify": lambda context, notice: told.append(notice),
+        "schema_read": lambda *_: "x",
+    }
     run = engine.Update(
         *(module(rest), host, Supervisor(Fake(), None, held=())),
         *(("/usr/bin/python3", "-IS", "/x"), Releases(host), "run-1", {"release": "x"}),
@@ -917,6 +923,23 @@ def test_a_running_release_too_old_for_the_updater_is_refused_not_put_off(host):
     assert check["message"].startswith("The first busy check could not tell")
     assert "too old for the updater" in check["message"]
     assert "compose stop" not in host.docker.done
+
+
+def test_a_running_release_too_old_for_the_updater_is_notified_once(host):
+    # HT-R-031 (Decided 2026-12-21, #3619): preflight raises that refusal,
+    # with no list of reasons, and the engine notifies it once while it
+    # repeats, not at each firing; the cheap busy's failure before it sends
+    # nothing (#3616).
+    host.docker.images[OWN].files = {}
+    told = []
+    for _ in range(2):
+        end = updated(host, told=told)
+        assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    (notice,) = told
+    assert notice.outcome == "refused" and notice.step == "preflight"
+    assert "too old for the updater. Upgrade it once" in notice.message
+    found = json.loads(host.read(paths.FILES.status))
+    assert found["notified"] == {"cause": "preflight: refused", "release": TARGET.tag}
 
 
 def test_a_run_abandoned_before_the_change_starts_the_scheduler_again(host):

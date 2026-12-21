@@ -540,6 +540,112 @@ def test_a_preflight_refusal_is_notified_once_while_it_repeats():
     assert status(world)["notified"] == {"cause": "preflight", "release": TARGET.tag}
 
 
+@pytest.mark.parametrize(
+    ("hook", "cause"),
+    [("preflight", "preflight"), ("prune", "prune: refused")],
+)
+def test_a_refusal_is_not_notified_again_the_next_night(hook, cause):
+    # *Proposed, #3619* (HT-R-031): a firing outside the window checks
+    # nothing, so it shows nothing of the trouble over; it carries the
+    # refusal notified over, as it carries the last check, and the next
+    # night's same refusal is not notified again.
+    world = machine()
+    if hook == "preflight":
+        world.product.returns["preflight"] = ["no uploader line"]
+    else:
+        world.product.raises["prune"] = hooks.HookFailed("too old")
+    notified = {"cause": cause, "release": TARGET.tag}
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert ended(world)["step"] == "policy"
+    assert status(world)["notified"] == notified
+    assert timed(world, "2027-01-16T02:30-05:00") == 1
+    assert ended(world)["step"] == hook
+    assert world.product.names().count("notify") == 1
+    assert status(world)["notified"] == notified
+
+
+@pytest.mark.parametrize("stage", ["cheap", "barrier"])
+def test_a_busy_firing_keeps_the_refusal_notified_as_it_keeps_the_trouble(stage):
+    # HT-R-031: a site found busy names no cause and carries over a last
+    # check that was a trouble; so it carries the refusal notified over
+    # too (*Proposed, #3619*), and the same refusal after it is not new.
+    # So does stage 4's (review A P3-2), past the step that refused.
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    if stage == "cheap":
+        world.product.returns["busy"] = ["a send"]
+    else:
+        world.product.returns["preflight"] = []
+        world.product.in_turn("busy", [], ["a send"])
+    world.product.calls.clear()
+    assert timed(world, f"{DAY}T02:45-05:00") == 75
+    assert (ended(world)["outcome"], ended(world)["step"]) == ("deferred", "busy")
+    assert ("preflight" in world.product.names()) is (stage == "barrier")
+    assert status(world)["notified"]["cause"] == "preflight"
+    world.product.during.clear()
+    world.product.returns["busy"] = []
+    world.product.returns["preflight"] = ["no uploader line"]
+    assert timed(world, f"{DAY}T03:00-05:00") == 1
+    assert "notify" not in world.product.names()
+
+
+def check_only(world):
+    """Installing turned off: the next firing checks and installs none."""
+    world.host.plant(PLACE.path, content(install=False), mode=0o644)
+    return "2027-01-16T02:30"
+
+
+def checking_off(world):
+    """Checking turned off: the next firing checks nothing."""
+    world.host.plant(PLACE.path, content(check=False), mode=0o644)
+    return "2027-01-16T02:30"
+
+
+def last_look(world):
+    """The window closes while stage 3 runs: put off at the last look."""
+    world.product.returns["preflight"] = []
+
+    def closes(context):
+        world.host.wall.now = moment(f"{DAY}T05:00-05:00")
+
+    world.product.during["link_needs"] = closes
+    return f"{DAY}T04:45"
+
+
+@pytest.mark.parametrize("then", [check_only, checking_off, last_look])
+def test_a_run_that_writes_its_own_last_check_drops_the_refusal_notified(then):
+    # *Proposed, #3619* (HT-R-031, review A P3-3): each of these writes a
+    # last check of its own, which shows the trouble over (The last
+    # check), so the same refusal after it is notified again.
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    when = then(world)
+    timed(world, f"{when}-05:00")
+    assert ended(world)["step"] == "policy"
+    assert status(world)["last_check"]["time"] != "2027-01-15T07:30:00Z"
+    assert "notified" not in status(world)
+    world.host.plant(PLACE.path, content(), mode=0o644)
+    world.product.during.clear()
+    world.product.returns["preflight"] = ["no uploader line"]
+    assert timed(world, "2027-01-17T02:30-05:00") == 1
+    assert world.product.names().count("notify") == 2
+
+
+def test_a_run_that_goes_past_a_refusal_drops_it():
+    # The refusal over (here a run that installed), the same one back
+    # later is a new trouble, notified again (HT-R-031, #3619).
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    world.product.returns["preflight"] = []
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert ended(world)["outcome"] == "done"
+    assert "notified" not in status(world)
+
+
 def test_a_release_not_yet_old_enough_is_waited_for():
     published = datetime.datetime(2027, 1, 14, 12, tzinfo=datetime.UTC)
     world = machine(published=published)

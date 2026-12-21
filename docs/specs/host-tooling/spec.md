@@ -1578,11 +1578,14 @@ steps:
    the last check, refused, and as `waiting` (HT-R-031), Home shows it,
    and a portal that alerts on a trouble that lasts sees it. Deferring
    at the cheap `busy` would hide it behind a busy deferral, which
-   carries the last check over, at every firing. That refusal is not
-   notified today, a gap in the notice of a refusal raised by a hook
-   rather than given as reasons, which
-   [#3619](https://github.com/epiphany40223/parishkit/issues/3619)
-   covers. A call
+   carries the last check over, at every firing. *Decided (2026-12-21,
+   [#3619](https://github.com/epiphany40223/parishkit/issues/3619)):*
+   that refusal is notified once while it repeats, as every failure of
+   a hook of stages 2 and 3 is
+   ([HT-R-031](#logging-and-status)'s **The refusal notified**).
+   *(Proposed, #3619)* The cheap `busy`'s own failure is only logged,
+   since it ends nothing; when stage 4's first `busy` fails too, that
+   deferral names a cause of `busy`'s (HT-R-031's **Busy**). A call
    that could not be stopped, or a signal, still ends the run
    ([R-PROC-19](../sync/host-tooling/spec.md#process-and-signal-safety)).
    *(Proposed, #3574)* A `preflight` refusal is notified once while it
@@ -1605,6 +1608,11 @@ steps:
    ([HT-R-042](#checks-before-and-after-a-change)), checks the internet
    link against `link_needs` (HT-R-041), and checks each prerequisite's
    answer again ([Manual prerequisites](#manual-prerequisites)).
+   *Decided (2026-12-21, #3619):* a failure of any hook of this stage,
+   as with stage 2's `preflight`, leaves the site as it was and meets the
+   timer again at every firing, so it is notified once while the same
+   failure repeats, and again when it changes
+   ([HT-R-031](#logging-and-status)'s **The refusal notified**).
 4. **Gate and barrier** ([HT-R-022, HT-R-023](#maintenance-barrier)):
    the window again (a timer run now past its end is deferred to the
    next window, since stage 3 can take an hour) and the extra locks,
@@ -3005,7 +3013,8 @@ notices.
     the last check (as the next point says, #3574),
     the last successful check, the time it was first written and the
     turn last used (likewise, #3574) and the last refusal notified
-    (sent once while its cause repeats), and reading nothing from one
+    (sent once while its cause repeats, as **The refusal notified**
+    says), and reading nothing from one
     of a newer `format`, so no field outlives the updater that meant
     it. A run refused, deferred or abandoned
     ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
@@ -3062,6 +3071,70 @@ notices.
     the file when it is not used, or fields of it this updater does not
     know; null when there is nothing to say), so Home can say so
     whether or not a release is waiting (P-9).
+  - **The refusal notified.** `notified` names the cause of the last
+    refusal notified and the release it was for, so that one that
+    repeats firing after firing is notified once: HT-R-020's disk,
+    HT-R-033's backstop, HT-R-042's schema, a site held for a person
+    (HT-R-046), the updater's units and self-update and a hand-off
+    record a run cut short left (HT-R-048, HT-R-052, HT-R-051), and
+    *(Proposed, #3574)* `preflight`'s reasons and a change the timer
+    could not undo. *Decided (2026-12-21,
+    [#3619](https://github.com/epiphany40223/parishkit/issues/3619)):*
+    so is every failure of a hook of stages 2 and 3
+    ([A run](#a-run)): `running_release`, `preflight`, `prune`,
+    `disk_needs`, `images`, `schema_read` before the change,
+    `link_needs` and, once the engine asks it, `validate_prerequisite`
+    (HT-R-037), whether it refuses, fails unexpectedly or overruns its
+    limit, or, for `disk_needs` and `images`, gives no answer, once
+    while the same failure repeats and again when it changes. A site
+    found busy names no cause, nor does a signal. *Not yet built:* the
+    engine's own checks of stage 3 name no cause, so they are not
+    notified
+    ([#3623](https://github.com/epiphany40223/parishkit/issues/3623)):
+    naming the target, the running release's identity, the image fetch
+    and verification (named `self-update` only in a run that will hand
+    over), a directory of `disk_needs` that cannot be checked, and
+    `releases.begin`. *(Proposed, #3619, the details)*:
+    - **The same failure** is the same hook failing the same way
+      (`prune: refused`, `images: overran`) for the same target, never
+      the same words, which may differ at every firing (an overrun's
+      time, an error's text). A hook's call that finds no time left in
+      its limit has overrun, as one that returns late has. Another hook,
+      another way of failing or another target is notified again;
+      `preflight`'s reasons keep their own cause, so a refusal it raises
+      after them is another. The target is the one named by then: a
+      failure before it is named (`running_release`'s, in a timer run)
+      is for none, so the same failure in a `--now --to` run, for its
+      tag, is notified once more.
+    - **Busy.** Stage 2's cheap `busy` that fails is only logged, since
+      it ends nothing and the run goes on. When stage 4's first `busy`
+      then fails too (refuses, fails unexpectedly, overruns or gives no
+      answer), its deferral names the cause `busy` and how that one
+      failed (`busy: refused`), so a `busy` that always fails is
+      notified once while it repeats, not deferred unseen at every
+      firing. One that fails at stage 4 alone names none, since there no
+      answer counts as busy (HT-R-022). A deferral at stage 4's second
+      `busy` names no cause either, but still calls `notify`, as any run
+      that wrote a `changing` record does; a signal calls none.
+    - **Kept while nothing shows it over.** A run that names no cause
+      of its own carries the refusal notified over when it keeps the
+      last check (a timer run that checks nothing, or one put off as
+      busy after a trouble, at stage 2 or 4, as **The last check** says,
+      and `--install-self`, which checks no release), and when a signal
+      ended it, which is taken to show nothing wherever it came. Else
+      the first firing outside the window would drop it, and the same
+      refusal would be notified again each night. A run that writes a
+      last check of its own shows the trouble over and drops it (one
+      that installs, one that only checks, one put off at the last look
+      or at the units, or one with checking off), so the same trouble
+      back after it is notified again. A busy deferral at stage 4 keeps
+      it although the run went past the step that refused: nothing told
+      anyone that trouble was over. `--record-running` sends no notice
+      (HT-R-033), so it names no cause.
+    - **What a notice sends** is the product's `notify`'s:
+      Stewardship's sends nothing from the server for a run that left
+      no `changing` record, which the portal tells of once it lasts
+      ([Stewardship](#stewardship)'s `notify`).
   - **Who reads it.** *(Proposed)* It is root's, mode 0640, with the
     product's account's group, which the module names (0644 while a
     module names none); nothing secret is in it, its messages scrubbed
@@ -3525,8 +3598,11 @@ from the timer or by hand with `update --now`
   - **What is told.** The site held for a person, or a change that a timer
     run could not undo: a `changing` record that is still there says so. A
     run refused, put off or abandoned that left no record left the site as it
-    was, so the server sends nothing. The portal runs and tells of those that
-    last, since one that the next night makes good must write to nobody.
+    was, so the server sends nothing, also when the engine calls `notify`
+    for it, as for a failure of stages 2 and 3 (HT-R-031, #3619), such as
+    a running release too old for the updater. The portal runs and tells
+    of those that last, since one that the next night makes good must
+    write to nobody.
     `renotify` starts no notice for a record that is not marked failed (a
     damaged one counts as marked): the next run undoes that change, or
     tells of it with `notify` at its first failed try (HT-R-046).
