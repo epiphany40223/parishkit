@@ -1720,9 +1720,7 @@ anywhere on it, not only on its "Show details" cue. **Shared code.**
 Admin page, draws its summary and its chevron, the summary's words 14 px
 on every page, the Mail pages' too (Administrator decision, 2026-12-21);
 a page's sheet may colour its own summary's words, never draw a chevron
-([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). A
-summary that is its section's heading (Campaign comparison's Data notes)
-keeps a heading's size. The
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
 content editor's two folded copies keep a row of their own, with the
 family's chevron icon (`content-editor-v1.css`).
 `system-health-v1.js`; a page that adds fragment-opened disclosures or

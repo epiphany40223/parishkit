@@ -98,6 +98,12 @@ NARROWER_OVERRIDES = {
         ".review-work .link-card-count": ".link-card-count",
     },
 }
+# The narrower overrides held to the properties they may beat: sheet ->
+# {page selector: those properties, sorted}. My review work's count keeps
+# only its shorter line, so its old smaller size put back fails (#2804).
+PINNED_OVERRIDES = {
+    "stewardship-review.css": {".review-work .link-card-count": ["line-height"]},
+}
 
 # The copies the checks below found when they were added (#2804), which
 # they cannot see as redefinitions of one shared selector: each entry names
@@ -575,15 +581,35 @@ def test_each_known_override_is_still_one(sheet):
     assert sorted(KNOWN_OVERRIDES[sheet] - set(found)) == []
 
 
+def _declared(css):
+    """A sheet's declarations per bare key, every rule of a key merged in
+    order, so a later rule's value of a property wins as in the browser."""
+    found = {}
+    for key, declarations in rules(css):
+        found.setdefault(bare(key), {}).update(declarations)
+    return found
+
+
 def beaten(shared, sheet, mine, theirs):
     """The properties the page sheet's rule ``mine`` sets to another value
-    than the shared rule ``theirs`` (both read bare)."""
-    ours = {bare(key): dict(declarations) for key, declarations in rules(shared)}
-    page = {bare(key): dict(declarations) for key, declarations in rules(sheet)}
-    own, other = page.get(bare(mine), {}), ours.get(bare(theirs), {})
+    than the shared rule ``theirs`` (both read bare, each rule of a selector
+    counted)."""
+    own = _declared(sheet).get(bare(mine), {})
+    other = _declared(shared).get(bare(theirs), {})
     return sorted(
         name for name in own.keys() & other.keys() if own[name] != other[name]
     )
+
+
+def check_pinned(sheet, css):
+    """Fail if a pinned narrower override (PINNED_OVERRIDES) beats any other
+    property of its shared rule than its listed ones."""
+    pinned = PINNED_OVERRIDES.get(sheet, {})
+    found = {
+        mine: beaten(SHARED, css, mine, NARROWER_OVERRIDES[sheet][mine])
+        for mine in pinned
+    }
+    assert (sheet, found) == (sheet, pinned)
 
 
 @pytest.mark.parametrize("sheet", sorted(NARROWER_OVERRIDES))
@@ -598,6 +624,13 @@ def test_each_narrower_override_is_still_one(sheet):
         if not beaten(SHARED, css, mine, theirs)
     ]
     assert stale == []
+
+
+@pytest.mark.parametrize("sheet", sorted(PINNED_OVERRIDES))
+def test_each_pinned_override_beats_only_its_properties(sheet):
+    """A pinned narrower override still beats its listed properties of the
+    shared rule, and no other (#2804)."""
+    check_pinned(sheet, PAGE_CSS[sheet])
 
 
 def test_the_checks_catch_a_repeat_and_a_redefinition():
@@ -721,21 +754,42 @@ def test_a_copy_of_the_i_look_put_back_is_caught(copy):
             " { padding: var(--s2) var(--s4); vertical-align: top;"
             " white-space: nowrap; }",
         ),
+        # My review work's smaller count, whole and its size alone: caught
+        # by the count's pin (PINNED_OVERRIDES).
+        (
+            "stewardship-review.css",
+            ".review-work .link-card-count"
+            " { font-size: var(--text-xl); line-height: inherit; }",
+        ),
+        (
+            "stewardship-review.css",
+            ".review-work .link-card-count { font-size: var(--text-xl); }",
+        ),
     ],
 )
 def test_an_answered_override_put_back_is_caught(sheet, copy):
     """Mutation check: each look the Administrator settled (#2804) is drawn
     by the shared sheet alone, so an old page override put back fails a
-    check, as a copy or as an unlisted override. (Mail's 14 px summaries and
-    My review work's untinted greyed card are read by
-    browser/test_shared_tiles_cards.py: their old rules were spelt so that
-    no check here sees them.)"""
+    check, as a copy, as an unlisted override or past its pin.
+
+    Some old rules were spelt so that no check here sees them, and only
+    browser/test_shared_tiles_cards.py reads what they drew: Mail's summary
+    size (.mail-page .disclosure:not(.chart-table) > summary), Campaign
+    comparison's Data notes size (details.comparison-notes > summary), My
+    review work's tinted greyed card (.review-work .link-card-off) and the
+    old room above Exact values' table (.chart-table .table-scroll on the
+    Reports pages, .mail-page .chart-table .table-scroll on the Mail
+    pages)."""
+
+    def check(css):
+        check_page_sheet(SHARED, sheet, css)
+        check_hidden_shared(SHARED, sheet, css)
+        check_pinned(sheet, css)
+
     css = PAGE_CSS[sheet]
-    check_page_sheet(SHARED, sheet, css)
-    check_hidden_shared(SHARED, sheet, css)
+    check(css)
     with pytest.raises(AssertionError):
-        check_page_sheet(SHARED, sheet, css + copy)
-        check_hidden_shared(SHARED, sheet, css + copy)
+        check(css + copy)
 
 
 def test_no_two_page_sheets_draw_one_selector():

@@ -612,9 +612,8 @@ td > .live-changed:not([hidden]) + br { display: none; }
 /* ---- Disclosures (<details class="disclosure">) -------------------------- */
 
 /* Every Admin disclosure with the family's chevron, which turns when open
-   (#2804), its words 14 px on every page, the Mail pages' too (the
-   Administrator, 2026-12-21; Campaign comparison's Data notes, whose
-   summary is its section's heading, keeps a heading's size): a page's
+   (#2804), its words 14 px on every page, the Mail pages' and Campaign
+   comparison's Data notes too (the Administrator, 2026-12-21): a page's
    sheet sets only what its own summary's words need, never the chevron
    (test_converted_sheet_rules.py, which also holds every Admin <details>
    to the class). Home's All three parts (#3028) is a button disclosure

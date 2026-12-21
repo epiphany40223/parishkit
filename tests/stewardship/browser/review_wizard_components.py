@@ -60,7 +60,7 @@ from parishkit.stewardship.reports.review_streams import EVERY, STREAMS
 from parishkit.stewardship.reports.review_wizard import SORTS, WAITING
 
 from ..hub_samples import ANSWERS, HOME_ID, NAMES, census_worklist, hub_rows, pledge_tab
-from .review_work_components import CAMPAIGN, COUNTS, chrome
+from .review_work_components import CAMPAIGN, COUNTS, GREYED_REASON, chrome
 from .timeline_components import HOME_CHANGE, NEW_MEMBER_CHANGE
 
 START_PATH = "/review-wizard"
@@ -75,8 +75,9 @@ NO_CARD_PATH = "/review-wizard-card-none"
 # control that replaced their About panels.
 HELP_START_PATH = "/page-help/review-wizard-start"
 HELP_HOME_PATH = "/page-help/my-review-work"
-# The menu's reason while it greys Review one at a time out.
-GREYED_REASON = "No stream is offered to you in this campaign."
+# GREYED_REASON, the menu's reason while it greys Review one at a time out,
+# is review_work_components', whose greyed Home shows it too; the tests
+# import it from here.
 ACCEPTED_PATH = "/review-wizard-1-accepted"
 MEMBER_ACCEPTED_PATH = "/review-wizard-2-accepted"
 FOCUS_PATH = "/review-wizard-2-from-next"

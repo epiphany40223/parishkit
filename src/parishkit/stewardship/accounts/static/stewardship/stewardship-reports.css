@@ -16,8 +16,7 @@
  *
  * stewardship-parts.css, which admin-page.html links first, draws the
  * shared partials; the first part holds only what these pages need more of
- * them, and the few looks that differ here until the Administrator picks
- * one (#2804). The second part is the Reports pages' own layout.
+ * them (#2804). The second part is the Reports pages' own layout.
  * Behaviour stays in ui-v1.js, chart-v1.js and live-status-v1.js, through
  * data attributes.
  * Specification: docs/specs/stewardship/ui/spec.md; the Reports pages'
@@ -48,11 +47,6 @@
 /* stewardship-parts.css draws the row, the status line's reserved room and
    its refusal; these pages keep only their own spacing (#2804). */
 .export-status { margin-top: var(--s2); }
-
-/* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
-
-/* stewardship-parts.css draws them, Exact values' table included, as on a
-   saved report (#2804). */
 
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
 
@@ -168,7 +162,7 @@ details.filter-panel > summary { display: flex; flex-wrap: wrap; min-height: var
 .export-pane { margin: var(--s4) 0 0; }
 .export-pane > form > .export-status { margin: var(--s2) 0 0; }
 .export-pane > .notice { margin-bottom: var(--s2); }
-details.comparison-notes > summary { color: inherit; font-size: var(--text-lg); }
+details.comparison-notes > summary { color: inherit; }
 details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
 /* A list of labels beside their values (the data notes, and a Family's
    Timeline summary below, which a user's Timeline draws too in its

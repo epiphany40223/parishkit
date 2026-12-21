@@ -14,7 +14,7 @@ import pytest
 
 from .keyboard import tab_to_next, tab_to_previous
 from .review_wizard_components import GREYED_CARD_PATH
-from .review_work_components import HOME_PATH
+from .review_work_components import HOME_GREYED_PATH, HOME_PATH
 from .review_work_components import PATH as MY_REVIEW_WORK
 from .test_filter_bar_larger_text import LARGER_TEXT, ROOT_SIZE
 from .user_components import EMAILS_TAB, LIST
@@ -54,9 +54,6 @@ DISCLOSURES = (
     "/go-live",
     "/backup-set-up",
 )
-# The one disclosure whose words are not 14 px: Campaign comparison's Data
-# notes, whose summary is its section's heading, at a heading's size.
-HEADING_DISCLOSURES = {"comparison-notes"}
 # Each shown disclosure, whatever its class: its id, its summary's words,
 # their size in rem and its height, whether the browser's own marker could
 # show, how far the summary moves as it opens, and its chevron closed and
@@ -112,10 +109,10 @@ def test_every_disclosure_draws_the_one_chevron(page, component_origin, width, s
     """On each group's pages a disclosure has the same chevron, which turns
     from sideways to down as it opens, in place of the browser's marker, and
     its summary is a 24 px target at least (UI-A-004). Its words are 14 px
-    (.875rem) on every page, the Mail pages' too (the Administrator,
-    2026-12-21, #2804), and keep that size in rem with doubled text. On a
-    phone with
-    doubled text, where the words wrap, the chevron keeps its size. Those
+    (.875rem) on every page, the Mail pages' and Campaign comparison's Data
+    notes too (the Administrator, 2026-12-21, #2804), and keep that size in
+    rem with doubled text. On a phone with doubled text, where the words
+    wrap, the chevron keeps its size. Those
     that showed the browser's triangle stay put as they open (UI-R-011),
     but for the Users page's sample: its review holds its body's height on
     the summary's click (data-keep-dialog-height), which opening it from
@@ -139,10 +136,7 @@ def test_every_disclosure_draws_the_one_chevron(page, component_origin, width, s
                 or [opens[0], *opens[2:]] != ['""', "2px", 1]
                 or each["marker"]
                 or each["height"] < 23.9
-                or (
-                    each["id"] not in HEADING_DISCLOSURES
-                    and abs(each["size"] - 0.875) > 0.001
-                )
+                or abs(each["size"] - 0.875) > 0.001
                 or (
                     path in WERE_TRIANGLES
                     and path != USERS_SAMPLE
@@ -268,31 +262,35 @@ def test_every_row_of_tiles_fits_and_balances(page, component_origin, width, siz
     assert failures == []
 
 
-# Each shown tile value's line height, and for an unknown value's "i" its
-# top and bottom against its value's line (negative when it runs out of it).
+# Each shown tile value's line height in rem, and for an unknown value's "i"
+# its top and bottom against its value's line in px (negative when it runs
+# out of it).
 VALUE_LINES = """() => [...document.querySelectorAll('main .stat-value')]
   .filter((value) => value.checkVisibility()).map((value) => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
     const line = value.getBoundingClientRect();
     const tip = value.querySelector('.tip-toggle');
     const button = tip && tip.getBoundingClientRect();
-    return {height: line.height,
+    return {height: line.height / rem,
       tip: button && [button.top - line.top, line.bottom - button.bottom]};
   })"""
 
 
-def test_a_values_line_is_32px_on_every_page(page, component_origin):
-    """A tile's value line is 32 px (2rem) at 1366 px on every page, the
-    Reports pages' included, whose 33.6 px went (the Administrator,
-    2026-12-21, #2804); an unknown value's "i" stays inside that line."""
+@pytest.mark.parametrize("width, size", [(1366, "100%"), (320, "200%")])
+def test_a_values_line_is_32px_on_every_page(page, component_origin, width, size):
+    """A tile's value line is 2rem (32 px at normal text) on every page, the
+    Reports pages' included, whose 2.1rem went (the Administrator,
+    2026-12-21, #2804), on a laptop and on a phone with doubled text; an
+    unknown value's "i" stays inside that line."""
     failures, tips = [], 0
     for path in (*TILES, "/participation-unknown"):
-        opened(page, component_origin, path)
+        opened(page, component_origin, path, width, size)
         values = page.evaluate(VALUE_LINES)
         failures += [] if values else [(path, "no tiles")]
         for value in values:
             tips += bool(value["tip"])
             inside = not value["tip"] or min(value["tip"]) >= -0.5
-            if abs(value["height"] - 32) > 0.5 or not inside:
+            if abs(value["height"] - 2) > 0.03 or not inside:
                 failures.append((path, value))
     assert failures == []
     assert tips
@@ -365,12 +363,21 @@ PANE_LINES = """() => {
     label: parseFloat(getComputedStyle(label).lineHeight),
     line: parseFloat(getComputedStyle(line).lineHeight)};
 }"""
+# A greyed pane's reason, in place of its button: its text size and line
+# height, in px.
+PANE_REASON = """() => {
+  const style = getComputedStyle(
+    document.querySelector('main [data-review-wizard-reason]'));
+  return [parseFloat(style.fontSize), parseFloat(style.lineHeight)];
+}"""
 
 
 def test_the_one_at_a_time_panes_lines_are_8px_apart(page, component_origin):
     """On Home and My review work alike the pane's label and its line are
     8 px apart, with My review work's line heights: the line 1.45 times its
-    14 px (the Administrator, 2026-12-21, #2804)."""
+    14 px (the Administrator, 2026-12-21, #2804). A greyed pane's reason
+    takes the same 1.45 on both pages too, where Home's once inherited the
+    page's."""
     found = {}
     for path in (HOME_PATH, MY_REVIEW_WORK):
         opened(page, component_origin, path)
@@ -379,6 +386,11 @@ def test_the_one_at_a_time_panes_lines_are_8px_apart(page, component_origin):
         assert abs(lines["gap"] - 8) <= 0.5, (path, lines)
         assert abs(lines["line"] - 14 * 1.45) <= 0.05, (path, lines)
     assert found[HOME_PATH]["label"] == found[MY_REVIEW_WORK]["label"]
+    for path in (HOME_GREYED_PATH, GREYED_CARD_PATH):
+        opened(page, component_origin, path)
+        size, line = page.evaluate(PANE_REASON)
+        assert (path, size) == (path, 14)
+        assert abs(line - 14 * 1.45) <= 0.05, (path, line)
 
 
 # A Reports page's charts and two saved reports' (a saved daily report and
@@ -387,32 +399,40 @@ REPORTS_CHARTS = ("/campaign-comparison",)
 SAVED_CHARTS = ("/daily-digest-comparison", "/report-email-copy")
 # Each shown Exact values table, opened: the room above its box, and each
 # distinct look of its cells (padding top, bottom, left and right, white
-# space and vertical alignment).
+# space and vertical alignment), lengths in rem to three places.
 EXACT_VALUES = """() => [...document.querySelectorAll('main details.chart-table')]
   .filter((node) => node.querySelector(':scope > summary').checkVisibility())
   .map((node) => {
+    const px = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const rem = (length) => Math.round(parseFloat(length) / px * 1000) / 1000;
     node.open = true;
     const box = node.querySelector(':scope > .table-scroll');
     const looks = [...box.querySelectorAll('th, td')].map((cell) => {
       const style = getComputedStyle(cell);
-      return [style.paddingTop, style.paddingBottom, style.paddingLeft,
-        style.paddingRight, style.whiteSpace, style.verticalAlign].join(' ');
+      return [rem(style.paddingTop), rem(style.paddingBottom),
+        rem(style.paddingLeft), rem(style.paddingRight), style.whiteSpace,
+        style.verticalAlign].join(' ');
     });
-    return {room: getComputedStyle(box).marginTop, looks: [...new Set(looks)]};
+    return {room: rem(getComputedStyle(box).marginTop),
+      looks: [...new Set(looks)]};
   })"""
 
 
-def test_exact_values_look_the_same_on_a_saved_report(page, component_origin):
+@pytest.mark.parametrize("width, size", [(1366, "100%"), (320, "200%")])
+def test_exact_values_look_the_same_on_a_saved_report(
+    page, component_origin, width, size
+):
     """A chart's Exact values table has the Reports pages' look on a saved
-    report too (the Administrator, 2026-12-21, #2804): 8 px under its line,
-    cells with 8 px above and below and 16 px at each side, each value on
+    report too (the Administrator, 2026-12-21, #2804), on a laptop and on a
+    phone with doubled text: .5rem (8 px at normal text) under its line,
+    cells with .5rem above and below and 1rem at each side, each value on
     one line and at its cell's top."""
     failures, seen = [], set()
     for path in (*REPORTS_CHARTS, *SAVED_CHARTS):
-        opened(page, component_origin, path)
+        opened(page, component_origin, path, width, size)
         for table in page.evaluate(EXACT_VALUES):
             seen.add(path in SAVED_CHARTS)
-            if table != {"room": "8px", "looks": ["8px 8px 16px 16px nowrap top"]}:
+            if table != {"room": 0.5, "looks": ["0.5 0.5 1 1 nowrap top"]}:
                 failures.append((path, table))
     assert failures == []
     assert seen == {False, True}
