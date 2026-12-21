@@ -1732,8 +1732,8 @@ class Update(flow.Run):
         """The cause a failure of the hook ``name`` is notified by once
         while it repeats (HT-R-031; Decided 2026-12-21, #3619), or None.
 
-        A hook of stages 2 and 3 (``PREPARING``) has one before the
-        change: the hook and ``how`` it failed ("refused" for its
+        A hook of stages 2 and 3 (``PREPARING``) has one: the hook and
+        ``how`` it failed ("refused" for its
         ``HookFailed``, "failed unexpectedly", "overran" for a late return
         or a call it had no time left for, ``OutOfTime``, "no answer").
         Each such failure leaves the site as it was, so the timer meets it
@@ -1743,9 +1743,12 @@ class Update(flow.Run):
         message, which may differ at every firing; so the same failure is
         notified once, and another hook, another way of failing or
         another target again. ``--record-running`` sends no notice
-        (HT-R-033), so it names none; past the point of no return
-        (``schema_read`` after ``change``) the change itself is told."""
-        if name in PREPARING and not self.changed and self.kind != RECORD:
+        (HT-R-033), so it names none. Past the point of no return
+        (``schema_read`` after ``change``) this cause is never told: the
+        failed change's own ending replaces it (``roll_back`` and ``left``
+        name none, a held site is "held"), and the change is told as one,
+        its ``changing`` record there."""
+        if name in PREPARING and self.kind != RECORD:
             return f"{name}: {how}"
         return None
 

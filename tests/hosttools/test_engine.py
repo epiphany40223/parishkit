@@ -532,6 +532,9 @@ def test_a_schema_that_cannot_be_read_after_the_change_is_a_failure():
     assert ended(machine.host)["outcome"] == "failed"
     assert state(machine.host)["failed"]["step"] == "schema_read"
     assert machine.product.names()[-3:] == ["rollback", "barrier_off", "notify"]
+    # Told as the failed change, never as stage 3's "schema_read" cause,
+    # which a later failed change could then be kept from (#3619).
+    assert "notified" not in status(machine.host)
 
 
 def test_a_notice_that_cannot_be_sent_is_logged_and_changes_nothing():
