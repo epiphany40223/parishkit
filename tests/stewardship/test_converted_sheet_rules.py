@@ -25,6 +25,10 @@ these checks were added are listed with the step of the #2804 plan that
 removes each; those lists only shrink too, apart from an entry kept on
 purpose (a reason that starts "keep:"), which may hold only declarations
 the shared rule does not.
+
+The "i" button and its note have no rule in the shared sheet: the family's
+toggletip.css draws them on every page. So the shared sheet and each page
+sheet are held to that sheet too, and may only place the button.
 """
 
 import re
@@ -51,17 +55,9 @@ KNOWN_OVERRIDES = {
         ".link-card-off",
         ".link-card-split > a:first-child",
         ".link-card > a.link-card-other",
-        ".tip-toggle",
-        ".tip-toggle:hover",
-        '.tip-toggle[aria-expanded="true"]',
-        ".tip-note",
     },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
-        ".tip-toggle",
-        ".tip-toggle:hover",
-        '.tip-toggle[aria-expanded="true"]',
-        ".tip-note",
         ".stat-tiles",
         ".stat-value",
         ".stat-value-longest",
@@ -69,14 +65,10 @@ KNOWN_OVERRIDES = {
         "@media (max-width: 40rem) .stat-value-long",
         "@media (max-width: 40rem) .stat-value-longest",
         ".stat-value .toggletip",
+        # The export row's own spacing, which stays (#2804 step 6).
         ".export-actions",
         ".export-status",
         ".export-pane",
-        # Part 2: Financial stewardship and the Family directory (#2760).
-        ".admin-tip",
-        ".field-error-line",
-        ".money-input",
-        ".money-prefix",
     },
 }
 # The overrides a group's page sheet draws with a narrower selector of its
@@ -143,8 +135,6 @@ FIELDS = "step 5: a converted form page's field group, once per page sheet"
 LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
 SPLIT = "step 7: the Review work split, drawn by Home and My review work"
-STATUS_BADGE = "step 6: Reports' muted .status-badge, a parts :is() member"
-TOGGLETIP = "step 6: Home's and Reports' older toggletip look"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
 # wrapper. Page key -> reason, per sheet.
@@ -154,9 +144,6 @@ SHARED_COPIES = {
     },
     "stewardship-mail.css": {
         ".report-editor fieldset.choice-pair": FIELDS,
-    },
-    "stewardship-reports.css": {
-        ".status-badge": STATUS_BADGE,
     },
     "stewardship-schedules.css": {
         ".schedule-page .repeat-days": FIELDS,
@@ -202,12 +189,6 @@ PAGE_SHEET_REPEATS = {
         ".choice-pair > legend": FIELDS,
         "[data-time-entry=time]": FIELDS,
         "[type=date]": FIELDS,
-    },
-    ("stewardship-overview.css", "stewardship-reports.css"): {
-        ".tip-note": TOGGLETIP,
-        ".tip-toggle": TOGGLETIP,
-        ".tip-toggle:hover": TOGGLETIP,
-        '.tip-toggle[aria-expanded="true"]': TOGGLETIP,
     },
     ("stewardship-overview.css", "stewardship-review.css"): {
         ".review-work-kicker": SPLIT,
@@ -600,6 +581,27 @@ def kept_repeats(shared, sheet, css):
     )
 
 
+# All that Stewardship's sheets may say of a selector the family's
+# toggletip.css defines: sheet -> {key: the properties it may set}. The
+# shared sheet places the button, whose look is the family's alone.
+TIP_PLACEMENT = {PARTS: {".tip-toggle": {"margin"}}}
+
+
+def check_toggletip(sheet, css):
+    """Fail if a sheet draws a selector of the family's toggletip.css,
+    however it is spelt, but for the properties TIP_PLACEMENT allows it."""
+    drawn = set(redefined(TOGGLETIP, css)) | set(hidden_shared(TOGGLETIP, css))
+    allowed = TIP_PLACEMENT.get(sheet, {})
+    unknown = sorted(
+        (key, name)
+        for key, declarations in rules(css)
+        if key in drawn
+        for name, _ in declarations
+        if name not in allowed.get(key, set())
+    )
+    assert (sheet, unknown) == (sheet, [])
+
+
 def check_page_repeats(sheets):
     """Fail if two page sheets give one selector (as forms()) the same
     declaration, other than the listed repeats."""
@@ -614,6 +616,9 @@ def check_declaration_copies(sheets):
 
 
 SHARED = read(STATIC / PARTS)
+# The family's "i" button and note, which admin-page.html links before the
+# shared sheet.
+TOGGLETIP = read(FAMILY_SHEET.parent / "toggletip.css")
 # The Family portal's sheets: family-base.html links stewardship-family.css
 # and family.html (on that base) the Family form's sheet. That base never
 # loads the shared sheet, so their rules cannot collide with it.
@@ -727,6 +732,41 @@ def test_a_page_sheet_draws_no_shared_selector_behind_a_wrapper():
     (#2804)."""
     for sheet, css in PAGE_CSS.items():
         check_hidden_shared(SHARED, sheet, css)
+
+
+def test_only_the_family_draws_the_i_button_and_its_note():
+    """Neither the shared sheet nor a page sheet draws the "i" or its note:
+    toggletip.css does, on every page, and the shared sheet only places the
+    button (#2804)."""
+    for sheet, css in {PARTS: SHARED, **PAGE_CSS}.items():
+        check_toggletip(sheet, css)
+    # The one entry is still needed.
+    assert dict(rules(SHARED))[".tip-toggle"] == (("margin", "0"),)
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        # The looks the sheets had before #2804, whole and in part.
+        ".tip-toggle { border: 1px solid var(--border-control) }",
+        ".tip-toggle:hover { background: var(--accent-soft) }",
+        '.tip-toggle:hover, .tip-toggle[aria-expanded="true"] '
+        "{ background: var(--accent); color: var(--accent-on) }",
+        '.tip-toggle[aria-expanded="true"] { background: var(--accent-soft) }',
+        ".tip-note { z-index: 20 }",
+        ".tip-note { position: fixed; z-index: 30; line-height: 1.45 }",
+        # The same behind a wrapper or in a list.
+        ".page .tip-note { z-index: 3 }",
+        ".report-copy .tip-note { z-index: 3 }",
+        ":is(.tip-note, .other) { z-index: 3 }",
+    ],
+)
+def test_a_copy_of_the_i_look_put_back_is_caught(copy):
+    """Mutation check: each copy fails in the shared sheet and in every
+    page sheet."""
+    for sheet, css in {PARTS: SHARED, **PAGE_CSS}.items():
+        with pytest.raises(AssertionError):
+            check_toggletip(sheet, css + copy)
 
 
 def test_no_two_page_sheets_draw_one_selector():
@@ -1239,7 +1279,7 @@ def test_the_shared_sheet_marks_a_refused_field_without_colour_alone():
 )
 def test_a_missing_refused_mark_is_caught(old, new, problem):
     """Mutation check: a dropped shadow or forced-colours outline, a "$"
-    rule that no longer wins over a page sheet's colours, a group outline
+    rule that no longer wins over its hover and focus colours, a group outline
     that would also mark a group holding the days, or a mark that changes
     a size, is named."""
     assert SHARED.count(old) == 1

@@ -51,6 +51,20 @@ def holds_answer(current, baseline, carried):
     )
 
 
+def only_country_differs(current, carried):
+    """Whether ParishSoft's address ``current`` is the ``carried`` one but for
+    the country, which ParishSoft cannot hold (#3270).
+
+    By ``address_key`` with the whole ZIP+4, which ParishSoft does hold. Not
+    when nothing differs: a US address needs no country remembered.
+    """
+    return address_key(current, whole_zip=True) == address_key(
+        carried, whole_zip=True
+    ) and canonical_value(ValueKind.ADDRESS, current) != canonical_value(
+        ValueKind.ADDRESS, carried
+    )
+
+
 def mailing_primary(current, carried, mailing):
     """Whether ParishSoft's primary address is evidently the mailing one.
 

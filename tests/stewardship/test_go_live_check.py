@@ -1,5 +1,6 @@
 """The Go live page's Check step: its pure state and step bar (#1585)."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -8,6 +9,8 @@ from django.urls import reverse
 
 from parishkit.stewardship.accounts import go_live_check
 from parishkit.stewardship.accounts.go_live_check import Progress
+
+TEMPLATES = Path(go_live_check.__file__).parent / "templates/stewardship"
 
 
 @pytest.mark.parametrize(
@@ -174,3 +177,227 @@ def test_the_missing_test_names_the_sample_test(monkeypatch):
             "Test “Your 2027 stewardship response”",
         )
     ]
+
+
+def family_email_links(monkeypatch, *emails):
+    """Go live's link names for ``emails`` (``(slot, subject)``, in writing
+    order), all of them sent by schedules, in the emails' order."""
+    from parishkit.stewardship.accounts import go_live_views
+
+    owner = str(UUID(int=1))
+    records = [
+        {
+            "id": str(UUID(int=number)),
+            "values": {
+                "campaign_id": owner,
+                "kind": "email",
+                "slot": slot,
+                "subject": subject,
+            },
+        }
+        for number, (slot, subject) in enumerate(emails, 2)
+    ]
+    parish = {"values": {"name": "Sample Parish", "website": "", "phone": ""}}
+    dates = {"start_date": "2054-10-01", "end_date": "2054-10-31"}
+    version = SimpleNamespace(
+        pk=UUID(int=99),
+        canonical_document={
+            "sections": {
+                "content": records,
+                "parish": [parish],
+                "campaigns": [{"id": owner, "values": dates}],
+            }
+        },
+    )
+    monkeypatch.setattr(go_live_views, "_applied_version", lambda: version)
+    # Writing order is the list's order here (email_order reads history).
+    monkeypatch.setattr(
+        go_live_views, "creation_order", lambda version, campaign, emails: emails
+    )
+    monkeypatch.setattr(
+        go_live_views,
+        "sample_render",
+        lambda content, **_: {
+            "subject": content["subject"].replace("{{ campaign_year }}", "2055")
+        },
+    )
+    templates = tuple(row["id"] for row in reversed(records))
+    preview = SimpleNamespace(configuration=SimpleNamespace(family_templates=templates))
+    names = dict(go_live_views._family_emails(preview))
+    assert len(set(map(str, names.values()))) == len(emails)
+    return [str(names[row["id"]]) for row in records]
+
+
+def test_family_email_links_tell_same_subjects_apart(monkeypatch):
+    """Two selected emails with one subject: the later's link reads "(copy 2)",
+    as Pages and emails names it (#3421), never two identical links."""
+    assert family_email_links(
+        monkeypatch, ("reminder", "Same"), ("reminder", "Same")
+    ) == ["Same", "Same (copy 2)"]
+
+
+def test_family_email_links_are_numbered_as_they_read(monkeypatch):
+    """Two templates that fill in alike are still two links (#3421)."""
+    assert family_email_links(
+        monkeypatch,
+        ("reminder", "Respond {{ campaign_year }}"),
+        ("reminder", "Respond 2055"),
+    ) == ["Respond 2055", "Respond 2055 (copy 2)"]
+
+
+def test_family_email_links_name_the_type_of_an_invitation_alike(monkeypatch):
+    """An invitation and a reminder keep the numbers Pages and emails gives
+    them, each type its own, so two that still read alike say their type."""
+    assert family_email_links(
+        monkeypatch,
+        ("initial", "Same"),
+        ("reminder", "Same"),
+        ("reminder", "Same"),
+    ) == ["Same — Initial invitation", "Same — Reminder", "Same (copy 2)"]
+
+
+def item(number, blocked):
+    """One row of ``resave_recommended``."""
+    return {
+        "id": number and str(UUID(int=number)),
+        "label": "Reminder" if number else "Family welcome",
+        "subject": f"Email {number}" if number else None,
+        "url": f"/edit/{number}/",
+        "blocked": blocked,
+    }
+
+
+def test_resave_groups_take_scheduled_from_the_readiness_check():
+    """Each row is in one group, in order, and only the IDs the readiness
+    check blocks on are scheduled (#3416)."""
+    page, whole = item(None, False), item(3, False)
+    blocking, draft = item(1, True), item(2, True)
+    groups = go_live_check.resave_groups(
+        (page, blocking, draft, whole), (blocking["id"],)
+    )
+    assert groups.scheduled == (blocking,)
+    assert groups.unscheduled == (draft,)
+    assert groups.recommended == (page, whole)
+    assert groups and not go_live_check.resave_groups((), ())
+
+
+def drawn(state, verified=None, resave=(), unsendable=(), target="active"):
+    """The Check step as the template draws it, with readiness counts of 0."""
+    from collections import defaultdict
+    from datetime import UTC, datetime
+
+    from django.template.loader import render_to_string
+
+    from parishkit.stewardship.campaigns.domain import Percentage
+
+    counts = defaultdict(int)
+    return render_to_string(
+        "stewardship/go-live-check.html",
+        {
+            "state": state,
+            "stage": Progress("idle"),
+            "wizard": go_live_check.bar(state),
+            "problems": [{"text": "Fix it.", "links": []}]
+            if state == "not_ready"
+            else [],
+            "preview": {
+                "target_state": target,
+                "digests": counts,
+                "cleanup": {
+                    "submissions": 0,
+                    "families": 0,
+                    "messages": 0,
+                    "unresolved": 0,
+                    "inventory": {"total": 0},
+                },
+            },
+            "resave": go_live_check.resave_groups(resave, unsendable),
+            "campaign": {
+                "active_configuration": {"starts_at": datetime(2054, 10, 1, tzinfo=UTC)}
+            },
+            "counts": counts,
+            "email_eligibility": Percentage(0, 0),
+            "no_email": Percentage(0, 0),
+            "origin_verified": verified,
+            "warnings": {"backup_at": None, "debug": False},
+        },
+    )
+
+
+UNSCHEDULED = "Not scheduled: fix before you use them"
+
+
+def test_the_page_lists_a_scheduled_email_only_as_something_to_fix():
+    """A blocked scheduled email and a blocked draft are under headings of
+    their own; with only the draft the step says everything is ready."""
+    blocking, draft = item(1, True), item(2, True)
+    body = drawn("not_ready", resave=(blocking, draft), unsendable=(blocking["id"],))
+    scheduled, unscheduled = body.split('data-resave-group="unscheduled"')
+    assert body.count('data-resave-group="scheduled"') == 1
+    assert "Scheduled emails that can" in scheduled and "/edit/1/" in scheduled
+    assert UNSCHEDULED in unscheduled and "/edit/2/" in unscheduled
+    assert "/edit/2/" not in scheduled and "/edit/1/" not in unscheduled
+    ready = drawn("passed", verified=True, resave=(draft,))
+    assert "Everything is ready." in ready and UNSCHEDULED in ready
+    assert 'data-resave-group="scheduled"' not in ready
+    assert "don't stop you from going live" in ready.replace("&#x27;", "'")
+
+
+def test_a_draft_that_only_needs_saving_is_not_said_to_be_sent():
+    """The part that also holds old drafts never says Families get them
+    (#3416): it says that being listed sends nothing."""
+    body = drawn("passed", verified=True, resave=(item(3, False),))
+    part = body.split('data-resave-group="recommended"')[1].split("</div>")[0]
+    part = part.replace("&#x27;", "'")
+    assert "An email isn't sent just because it is listed here" in part
+    assert "cleaned whenever it is shown or sent" in part
+    assert "Families get" not in part
+
+
+@pytest.mark.parametrize("blocked, icon", [(True, "warning"), (False, "info")])
+def test_a_state_has_one_icon_wherever_it_is_drawn(blocked, icon):
+    """The lists' badge and the editor's notice draw the same icon and tone
+    for each state (UI-R-022, #3416)."""
+    from django.template.loader import render_to_string
+
+    badge = render_to_string("stewardship/resave-state.html", {"blocked": blocked})
+    assert f'class="badge badge-{icon}"' in badge and f"#i-{icon}" in badge
+    editor = (TEMPLATES / "content-settings.html").read_text(encoding="utf-8")
+    notice = editor.split("{% if stale is not None %}")[1].split("data-resave-notice")
+    classes, rest = notice[0], notice[1].split("</svg>")[0]
+    tones = "{% if stale.blocked %}notice-warning{% else %}notice-info{% endif %}"
+    icons = "{% if stale.blocked %}i-warning{% else %}i-info{% endif %}"
+    assert tones in classes and icons in rest
+
+
+@pytest.mark.parametrize(
+    "verified, outcome, tone, icon",
+    [(True, "passed", "success", "ok"), (False, "failed", "danger", "error")],
+)
+def test_the_address_checks_result_stands_above_the_actions(
+    verified, outcome, tone, icon
+):
+    """The result has its own icon, before the action row, and the outcome
+    not shown is an invisible copy that keeps its room (UI-R-011)."""
+    body = drawn("passed" if verified else "unchecked", verified=verified)
+    before, after = body.split("data-go-live-actions")[:2]
+    assert f'data-go-live-check-result="{outcome}"' in before
+    assert "go-live-check-result" not in after
+    result = before.split(f'data-go-live-check-result="{outcome}"')[1]
+    (shown,) = [
+        part.split("</div>")[0]
+        for part in result.split('<div class="notice ')[1:]
+        if "reserve-ghost" not in part.split(">")[0]
+    ]
+    assert shown.startswith(f'notice-{tone}"') and f"#i-{icon}" in shown
+    assert result.count('reserve-ghost" aria-hidden="true"') == 1
+
+
+def test_only_a_start_at_once_ends_testing_with_the_irreversible_caution():
+    """A campaign that waits for its start can still go back (UI-R-024)."""
+    caution = "data-irreversible-caution"
+    now = drawn("unchecked").split('id="go-live-state"')[1].split("</section>")[0]
+    assert caution in now and "Going live ends Testing for good" in now
+    later = drawn("unchecked", target="scheduled")
+    later = later.split('id="go-live-state"')[1].split("</section>")[0]
+    assert caution not in later and "brings Testing back" in later

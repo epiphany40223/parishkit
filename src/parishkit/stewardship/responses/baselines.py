@@ -23,6 +23,7 @@ from parishkit.stewardship.campaigns.work_locks import (
     require_work_order,
     work_transaction,
 )
+from parishkit.stewardship.pipeline import Shown
 from parishkit.stewardship.source.pins import pin_snapshot, release_snapshot_pin
 from parishkit.stewardship.source.snapshot_models import (
     SourceCurrent,
@@ -33,7 +34,14 @@ from parishkit.stewardship.storage import StorageInvariantError
 
 from .inputs import FORM_SCHEMA, PROJECTION_VERSION, CensusInputs, FormInputsUnavailable
 from .models import FamilyFormBaseline, Submission
-from .reviewed import carry_over, shown_items
+from .reviewed import (
+    CENSUS,
+    MINISTRY,
+    SubmittedPage,
+    carry_over,
+    entries_of,
+    shown_items,
+)
 from .source_inputs import load_census_inputs
 
 
@@ -136,47 +144,82 @@ def cancel_session_baselines(session_ids):
         end_baseline(row, state="cancelled")
 
 
-def _shown(family, prior, inputs, replacing):
+def _submitted_page(opened, sent):
+    """What ``sent``, the answers of a stale Submit, say of the items its page
+    showed. ``opened`` is that form's ``BaselineValidation``; ``stale.check_page``
+    has checked the answers' shape."""
+    baseline, people = opened.baseline, sent["ministries"] or {}
+    groups = (("members", "member"), ("proposed_members", "proposed_member"))
+    entries = entries_of(baseline.shown_items, MINISTRY)
+    drawn_after = baseline.prior_submission
+    return SubmittedPage(
+        shown={entry["item"]: entry for entry in entries},
+        # A form from before the reviewed form did not record what it showed: the
+        # Family's own answers (#3307).
+        since=drawn_after.family_version
+        if drawn_after and baseline.reviewed_view
+        else 0,
+        choices={
+            (entity, key): {
+                (action, duid) for action, duids in entry.items() for duid in duids
+            }
+            for group, entity in groups
+            for key, entry in people.get(group, {}).items()
+        },
+        removed=frozenset(
+            entry["key"]
+            for entry in entries_of(baseline.shown_items, CENSUS)
+            if entry["entity"] == "proposed_member"
+            and entry["shown"] != Shown.BASELINE
+            and entry["key"] not in sent["proposed_members"]
+        ),
+    )
+
+
+def _shown(family, prior, inputs, replacing, sent):
     """``(reviewed_view, shown_items)`` for a baseline about to be issued.
 
     A form is drawn as the reviewed form (#1705), and records the shown
     items it draws: a live one from its live items, a Testing one from its
     rehearsal's (#3151), so staff rehearse what a Family sees. A form
-    that replaces an open one after a refresh (``replacing``, the open
-    form's ``BaselineValidation``) keeps each untouched item's earlier
-    shown item (``reviewed.carry_over``) while the Family's response it
-    answers is still the latest.
+    that replaces an open one because its Submit was stale (``replacing``, the
+    open form's ``BaselineValidation``, and ``sent``, the answers) keeps what that
+    page showed for each Ministry request (``reviewed.page_entry``) and, while the
+    Family's response it answers is still the latest, each untouched item's
+    earlier shown item (``reviewed.carry_over``).
     """
-    if replacing is None or (
-        replacing.baseline.prior_submission_id != (prior.pk if prior else None)
-    ):
+    if replacing is None:
         return True, shown_items(inputs, prior, family)
+    page = _submitted_page(replacing, sent)
+    if replacing.baseline.prior_submission_id != (prior.pk if prior else None):
+        return True, shown_items(inputs, prior, family, page=page)
     carry = partial(
         carry_over,
         replacing.baseline.shown_items,
         earlier_inputs=replacing.reviewed,
         inputs=inputs,
     )
-    return True, shown_items(inputs, prior, family, carry)
+    return True, shown_items(inputs, prior, family, carry, page)
 
 
-def issue_baseline(request, service, *, replacing=None):
+def issue_baseline(request, service, *, replacing=None, sent=None):
     """Atomically bind current reviewed inputs to this session, never to a draft.
 
     The baseline's mode and rehearsal epoch come from the admitted session, so a
     Testing baseline can never back a live submission; no separate Testing
     acknowledgment is collected (#243). The baseline contains no answers; a
     baseline records what its reviewed form shows (``_shown``, #1705).
+
+    ``replacing`` and ``sent`` issue the one a stale Submit is put onto (#3371).
+    Nobody sees that form, so it takes the creation time of the one it replaces:
+    the Timeline and the engagement row then show one opening, at its own time.
+    Only that one is replaced. Any other form open in this session (another tab
+    of the browser) stays open, so its Submit is taken as another device's would
+    be (Administrator, 2026-12-19); the session's Submit or end cancels them all.
     """
     with work_transaction():
         configuration, campaign, family, session = admitted_family(request, service)
         mode = "test" if session.mode == "testing" else "live"
-        owned = FamilyFormBaseline.objects.filter(
-            family=family,
-            family_session_id=session.pk,
-            mode=mode,
-            rehearsal_epoch_id=session.rehearsal_epoch_id,
-        )
         current = SourceCurrent.objects.select_for_update().get()
         if current.snapshot_id is None:
             raise FormInputsUnavailable("The Family form inputs are unavailable.")
@@ -196,7 +239,8 @@ def issue_baseline(request, service, *, replacing=None):
             parish_name=configuration.active_configuration.parish.name,
         )
         prior = effective_submission(family, session)
-        reviewed_view, shown = _shown(family, prior, inputs, replacing)
+        reviewed_view, shown = _shown(family, prior, inputs, replacing, sent)
+        opened = {"created_at": replacing.baseline.created_at} if replacing else {}
         # Pin the replacement before releasing the old protection. Compaction
         # cannot interleave with either this snapshot lock or the work order.
         baseline = FamilyFormBaseline.objects.create(
@@ -215,6 +259,7 @@ def issue_baseline(request, service, *, replacing=None):
             actor_id=family.pk,
             reviewed_view=reviewed_view,
             shown_items=shown,
+            **opened,
         )
         pin_snapshot(
             snapshot.pk,
@@ -223,8 +268,8 @@ def issue_baseline(request, service, *, replacing=None):
             admit=_pin_admission,
             expires_at=baseline.expires_at,
         )
-        for previous in owned.filter(state="open").exclude(pk=baseline.pk):
-            end_baseline(previous, state="replaced")
+        if replacing is not None:
+            end_baseline(replacing.baseline, state="replaced")
         # "Form opened" for the response funnel (#477). Baselines are durable
         # themselves, but the engagement row gives reporting one place to read
         # and lets the backfill fill rows written before this hook existed; the

@@ -1,15 +1,15 @@
 /*
  * Stewardship's overview components on a converted Admin page (#2757, step
  * A4 of #2420): Home's regions, the link cards, the Review work split
- * and the few classic parts they hold (the status lead, the toggletip and
- * sized text), redrawn from family tokens. The shared
+ * and the few classic parts they hold (the status lead and sized text),
+ * redrawn from family tokens. The shared
  * partials' rules (stewardship-parts.css, which admin-page.html links
  * first) are not repeated here.
  *
  * Only a converted page links it, from its own head block, after the
  * sheets admin-page.html links; no classic page loads it, so it may name
  * the classes the shared component templates draw (link-cards.html,
- * review-work-split.html, toggletip.html), which keep their classic
+ * review-work-split.html), which keep their classic
  * markup. stewardship-admin.css names no classic class, so it cannot hold
  * these.
  * Behaviour stays in ui-v1.js, through data attributes.
@@ -52,6 +52,11 @@
 .home-events p { margin-bottom: var(--s2); }
 .home-catalog .panel-body > * + * { margin-top: var(--s3); }
 .home-catalog ul { margin-bottom: 0; }
+
+/* The installed version and updates (#3553): one quiet row of facts at
+   Home's end, each with its words on one line, wrapping on a phone. */
+.home-updates { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin: 0; font-size: var(--text-sm); color: var(--text-muted); }
+.home-updates :is(dt, dd) { display: inline; margin: 0; font-weight: 400; }
 
 /* Getting started (compact since #3028): one heading row, so every Next
    steps card fits above a laptop's fold. The row holds the heading, Hide,
@@ -129,9 +134,11 @@
 .link-card-attention { border-inline-start-color: var(--warning-border); }
 .link-card-clear { border-inline-start-color: var(--accent); }
 /* A card with the other mode's count: its small second link at the end,
-   below the card's own on a narrow card, inside the card either way. */
+   below the card's own on a narrow card, inside the card either way: on a
+   line of its own it may shrink, so enlarged text wraps between its words
+   rather than run past the card's edge (#3568). */
 .link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
-.link-card > a.link-card-other { display: flex; align-items: center; flex: 0 0 auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
+.link-card > a.link-card-other { display: flex; align-items: center; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
 /* A label breaks only between words, never inside one (UI-R-021): a card
    too narrow for its name's longest word beside a four-digit count stacks
    its parts in reading order, the name at the top and its stages, count
@@ -145,6 +152,7 @@
   .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
   .link-card > a:first-child > * { grid-area: auto; }
   .link-card > a:first-child > .link-card-label { align-self: start; }
+  .link-card > a.link-card-other { padding-inline: var(--s2); }
 }
 
 /* ---- The Review work split (review-work-split.html, nested on Home) ----- */
@@ -197,12 +205,6 @@
 
 /* ---- The classic parts the components hold ----------------------------- */
 
-/* The "i" toggletip (components/toggletip.html; the shared toggletip.js
-   opens, places and closes its note, which floats over the page and moves
-   nothing; #2728). */
-.tip-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: italic 700 var(--text-sm) / 1 var(--font); cursor: pointer; }
-.tip-toggle:hover, .tip-toggle[aria-expanded="true"] { border-color: var(--accent); background: var(--accent); color: var(--accent-on); }
-.tip-note { position: fixed; z-index: 3; display: block; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: var(--shadow-pop); font-size: var(--text-md); font-weight: 400; line-height: 1.4; white-space: normal; }
 /* The first-campaign panel's own heading (home-first-campaign.html) at
    the size of Home's panel headings. */
 .home-campaign [data-live-status="first-campaign"] > h2 { margin-bottom: var(--s2); font-size: var(--text-lg); }

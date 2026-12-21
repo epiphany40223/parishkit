@@ -1,4 +1,4 @@
-"""Each Member card's answer, kept for the Family's later visit (#3319).
+"""Each card's answer, kept for the Family's later visit (#3319, #3376).
 
 The submit stores how each card was answered, All correct (``ok``) or Change
 details (``edit``), beside the response (migration 0247), and the next form
@@ -16,6 +16,7 @@ from parishkit.stewardship.responses import card_answers
 from parishkit.stewardship.responses.inputs import FormInputsUnavailable
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
+from ..census_factory import address
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -65,11 +66,13 @@ def carried(harness):
         return revisit(harness)["card_answers"]
 
 
-def refresh(harness, *, roster=None, **member):
+def refresh(harness, *, roster=None, family=None, **member):
     """Promote a source where Member 3's record has ``member``'s values and
-    the Ministries in ``roster`` (its one current Ministry, 4, when None)."""
+    the Ministries in ``roster`` (its one current Ministry, 4, when None), and
+    Family 1's the values of ``family``."""
     data = ministry_source()
     data.members[3].update(member)
+    data.families[1].update(family or {})
     if roster is not None:
         (membership,) = data.ministry_type_memberships[4]["membership"]
         for ministry in (4, 9):
@@ -90,7 +93,7 @@ def test_the_answers_are_stored_and_start_the_next_form(response_service, live):
     if live:
         harness = activate_response_service(harness)
         form = load_form(harness)
-    cards = {"members": {"3": "ok"}, "ministries": {"3": "edit"}}
+    cards = {"members": {"3": "ok"}, "ministries": {"3": "edit"}, "household": "ok"}
     response = submit(harness, form, card_answers=cards)
     assert response.card_answers == cards
     assert "card_answers" not in response.answers
@@ -123,6 +126,8 @@ FORGED_CARDS = [
     NONE | {"members": {"3": {"ok": 1}}},
     NONE | {"members": {"999": "ok"}},
     NONE | {"ministries": {"999": "ok"}},
+    NONE | {"household": None},
+    NONE | {"household": {"3": "ok"}},
 ]
 
 
@@ -220,17 +225,26 @@ def test_the_familys_own_change_is_no_change_once_in_parishsoft(response_service
     assert carried(harness) == {"members": {}, "ministries": {"3": "ok"}}
 
 
-def test_a_staff_decision_against_the_family_asks_again(response_service):
-    """An Ignored change draws ParishSoft's value, not the one confirmed."""
+@pytest.mark.parametrize("action", ["ignore", "edit"])
+def test_a_staff_decision_against_the_family_asks_again(response_service, action):
+    """An Ignored change draws ParishSoft's value, and an edited one the
+    reviewer's, not the one confirmed: a Member's and the household's."""
     from .test_census_pipeline_review_postgresql import decide, prepared
 
     harness, _, staff, rows = prepared(response_service)
     with web_login():
         form = revisit(harness)
-    submit(harness, form, card_answers=BOTH)
-    assert carried(harness) == BOTH
-    decide(harness, staff, [rows["first_name"]], "ignore")
-    assert carried(harness) == {"members": {}, "ministries": {"3": "ok"}}
+    cards = BOTH | {"household": "ok"}
+    submit(harness, form, card_answers=cards)
+    assert carried(harness) == cards
+    for field, card, edited in (
+        ("first_name", "members", "Corrected"),
+        ("home_address", "household", address(line1="9 Census Way", line2="Apt 2")),
+    ):
+        value = edited if action == "edit" else None
+        decide(harness, staff, [rows[field]], action, value=value)
+        del cards[card]
+        assert carried(harness) == {"members": {}} | cards
 
 
 @pytest.mark.parametrize("answer", ["ok", "edit"])
@@ -265,8 +279,9 @@ def test_the_familys_own_ministry_choices_are_no_change(response_service):
 def test_a_member_who_cannot_participate_is_asked_about_new_ministries_only(
     response_service, roster
 ):
-    """The form stops every current Ministry by itself, so Staff ignoring a
-    stop changes nothing on the card; a Ministry it did not list does."""
+    """A response sent before #3459 may hold a Ministry answer beside "cannot
+    participate". The form stopped every current Ministry by itself, so Staff
+    ignoring a stop changes nothing on the card; a Ministry it did not list does."""
     from .test_reviewed_form_postgresql import (
         current_requests,
         decide_request,
@@ -335,7 +350,7 @@ def test_records_that_cannot_be_read_ask_again(response_service, monkeypatch):
 def test_a_response_without_census_keeps_the_last_census_answers(response_service):
     """The details come from the last census response, and so does its answer."""
     harness = response_service
-    submit(harness, start(harness), card_answers=BOTH)
+    submit(harness, start(harness), card_answers=BOTH | {"household": "ok"})
     configure(harness, census=False)
     with web_login():
         form = revisit(harness)
@@ -343,7 +358,11 @@ def test_a_response_without_census_keeps_the_last_census_answers(response_servic
     cards = {"members": {}, "ministries": {"3": "edit"}}
     submit(harness, form, card_answers=cards)
     configure(harness)
-    assert carried(harness) == {"members": {"3": "ok"}, "ministries": {"3": "edit"}}
+    assert carried(harness) == {
+        "members": {"3": "ok"},
+        "ministries": {"3": "edit"},
+        "household": "ok",
+    }
 
 
 def test_a_new_rehearsal_starts_unanswered(response_service):

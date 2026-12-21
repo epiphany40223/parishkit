@@ -45,6 +45,7 @@ from .campaign_family_test import (
     request_tests,
 )
 from .content_forms import EMAIL_LABELS
+from .email_order import campaign_email_names
 from .integration_views import ERRORS, _checked
 from .setup_views import error_response
 
@@ -305,7 +306,10 @@ def _page(request, service, campaign_id, revision_id, *, form=None):
         "stewardship/campaign-mail-families.html",
         {
             "campaign": preview.campaign,
-            "subject": preview.template.subject,
+            # The email's one name, as Pages and emails lists it (#3421).
+            "email_name": campaign_email_names(
+                preview.configuration, preview.campaign.pk
+            ).get(str(revision_id), preview.template.subject),
             "testing_recipient": preview.testing_recipient,
             "epoch_ready": preview.epoch_id is not None,
             # While go-live runs the scheduler makes no rehearsal, so the

@@ -57,7 +57,7 @@ def test_cancel_leaves_out_types_with_uncertain_mail(uncertain):
         "weekly_digest": True,
     }
     assert choices["cancel"]
-    assert [str(label) for label in choices["uncancellable"]] == ["Submission receipts"]
+    assert [str(label) for label in choices["uncancellable"]] == ["Submission receipt"]
     alone = resolution_choices(current(receipt={"held": 2} | uncertain), None)
     assert not alone["cancel"]
 

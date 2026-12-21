@@ -14,6 +14,7 @@ from .content_catalog_components import (
     BARE,
     BULK,
     CATALOG,
+    COPIES,
     FAILED,
     GONE,
     OTHER,
@@ -70,14 +71,17 @@ def test_email_tables_name_their_senders_and_offer_actions(
     failures = watch(page)
     used, spare, other = reminders(page).all()
     assert "Reminder 1, Reminder 2" in used.inner_text()
-    assert "(1a2b3c4d)" in used.inner_text()
-    edit = used.get_by_role("link", name="Edit Please respond (1a2b3c4d)")
-    assert edit.get_attribute("title") == "Edit Please respond (1a2b3c4d)"
+    # The first of two with one subject keeps it alone; the later one reads
+    # "(copy 2)", never the start of its ID (#3421).
+    assert "(copy" not in used.inner_text()
+    assert "Please respond (copy 2)" in spare.inner_text()
+    edit = used.get_by_role("link", name="Edit Please respond", exact=True)
+    assert edit.get_attribute("title") == "Edit Please respond"
     assert used.get_by_role("button").count() == 0
     assert used.locator("input[type=checkbox]").count() == 0
     assert "No schedule" in spare.inner_text()
-    visible(spare.get_by_role("button", name="Delete Please respond (5e6f7a8b)"))
-    visible(spare.get_by_role("checkbox", name="Select Please respond (5e6f7a8b)"))
+    visible(spare.get_by_role("button", name="Delete Please respond (copy 2)"))
+    visible(spare.get_by_role("checkbox", name="Select Please respond (copy 2)"))
     visible(other.get_by_role("button", name="Delete Last call"))
     # The test page stays a link, named for its email.
     test = spare.get_by_role("link", name="Preview and send test Please respond")
@@ -118,13 +122,11 @@ def test_delete_asks_in_a_dialog_then_redraws_the_tables_in_place(
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + CATALOG)
     failures = watch(page)
-    name = "Delete Please respond (5e6f7a8b)"
+    name = "Delete Please respond (copy 2)"
     delete = page.get_by_role("button", name=name)
     delete.click()
     visible(dialog(page))
-    assert (
-        dialog(page).locator("h2").inner_text() == "Delete Please respond (5e6f7a8b)?"
-    )
+    assert dialog(page).locator("h2").inner_text() == "Delete Please respond (copy 2)?"
     assert "never changed" in dialog(page).inner_text()
     assert page.evaluate("document.activeElement.textContent.trim()") == "Cancel"
     page.keyboard.press("Tab")
@@ -147,13 +149,32 @@ def test_delete_asks_in_a_dialog_then_redraws_the_tables_in_place(
     assert page.locator(f'button[value="{SPARE}"]').count() == 0
     # The row that opened it is gone: focus goes to its table's heading.
     eventually(page, "document.activeElement.id === 'email-reminder-title'")
-    visible(
-        page.locator(
-            "main > [role=status]", has_text="Deleted Please respond (5e6f7a8b)."
-        )
+    # No later copy remains, so nothing more is said (#3421).
+    status = page.locator(
+        "main > [role=status]", has_text="Deleted Please respond (copy 2)."
     )
+    visible(status)
+    assert status.inner_text().strip() == "Deleted Please respond (copy 2)."
     assert abs(page.evaluate("window.scrollY") - scroll) < 50
     assert page.evaluate("window.notReloaded === true")
+    assert not failures
+
+
+def test_deleting_a_copy_says_the_later_ones_moved_down(page, component_origin):
+    """The third of one subject takes the deleted second's name, so the
+    message says so: "(copy 2)" still listed is no failed Delete (#3421)."""
+    page.set_viewport_size({"width": 1280, "height": 900})
+    page.goto(component_origin + COPIES)
+    failures = watch(page)
+    page.get_by_role("button", name="Delete Please respond (copy 2)").click()
+    dialog(page).get_by_role("button", name="Delete", exact=True).click()
+    has_count(reminders(page), 2)
+    visible(page.get_by_role("button", name="Delete Please respond (copy 2)"))
+    status = page.locator("main > [role=status]", has_text="Deleted")
+    visible(status)
+    assert status.inner_text().strip() == (
+        "Deleted Please respond (copy 2). Later copies moved down to fill the gap."
+    )
     assert not failures
 
 

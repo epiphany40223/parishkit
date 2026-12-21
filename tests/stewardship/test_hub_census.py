@@ -38,8 +38,8 @@ def test_the_family_tab_compares_each_household_field():
     assert (family.key, str(family.label), family.mark) == ("family", "Family", "")
     (home,) = family.changed
     assert home.label == "Home address" and home.changed
-    assert home.baseline == "1 Old Road, Town, IN, US"
-    assert home.answer == "9 Census Way, Town, IN, US"
+    assert home.baseline == "1 Old Road, Town, IN, United States"
+    assert home.answer == "9 Census Way, Town, IN, United States"
     # A Family address is always By hand: unreviewed reads To review.
     assert home.stage_label == "To review" and home.stage_look == ""
     # No form asks for a mailing address (#3274), so a blank one is no answer.
@@ -54,7 +54,7 @@ def test_a_mailing_address_given_before_still_shows():
     it has one."""
     answers = ANSWERS | {"family": ANSWERS["family"] | {"mailing_address": HOME}}
     family = shape(answers, NAMES, ROWS).family
-    assert ("Mailing address", "1 Old Road, Town, IN, US") in [
+    assert ("Mailing address", "1 Old Road, Town, IN, United States") in [
         (row.label, row.answer) for row in family.unchanged
     ]
     asked = change("family", "1234", "mailing_address", NEW_HOME)
@@ -358,6 +358,12 @@ def test_a_change_with_no_stage_is_shown_without_one(caplog):
     assert "hub_census_stage" in str(vars(record))
 
 
+JOINED_BADGE = (
+    '<span class="status-badge">Joined in ParishSoft after the Family opened the '
+    "form</span>"
+)
+
+
 def test_a_member_parishsoft_added_after_the_response_gets_a_joined_tab():
     """#2319: a response naming one Member, a roster of two: the Member
     ParishSoft added after the Family answered gets a fieldless tab, named
@@ -373,15 +379,11 @@ def test_a_member_parishsoft_added_after_the_response_gets_a_joined_tab():
     ]
     joined = census.members[1]
     assert joined.rows == () and joined.awaiting
-    assert str(joined.mark_label) == "Joined in ParishSoft after the Family answered"
     page = render("member-2", census)
     panel = page.split('id="family-tabs-panel-member-2"')[1]
     assert '<h2 id="hub-member-2-heading">Baker, Hal (DUID 8)</h2>' in panel
-    assert (
-        '<span class="status-badge">Joined in ParishSoft after the Family '
-        "answered</span>" in panel
-    )
-    assert "the Family did not answer for them" in panel
+    assert JOINED_BADGE in panel
+    assert "so that form did not ask about them" in panel
     assert "<table" not in panel and "Open Census changes" not in panel
 
 
@@ -412,10 +414,7 @@ def test_a_joined_member_sits_among_the_responses_and_the_kept_ones():
     page = render("member-5", shape(ANSWERS, NAMES, ROWS, roster))
     panel = page.split('id="family-tabs-panel-member-5"')[1]
     assert "Not in ParishSoft" not in panel
-    assert (
-        '<span class="status-badge">Joined in ParishSoft after the Family '
-        "answered</span>" in panel
-    )
+    assert JOINED_BADGE in panel
     # Without the roster Member, Gus stays Not in ParishSoft.
     assert shape(ANSWERS, NAMES, ROWS, roster[:1]).members[3].mark == "missing"
 
@@ -463,6 +462,70 @@ def test_an_added_member_entered_by_hand_is_not_a_second_joined_tab():
         ("joined", 20),
         ("new", None),
     ]
+
+
+def unseen_hub(rows=(), entered=None, *, left=False, **answers):
+    """The hub of a response whose page did not show Hal Baker (Member 8), whom
+    ParishSoft lists, or, with ``left``, no longer does."""
+    answers = {
+        "family": ANSWERS["family"],
+        "members": {"3": member("Ann", "Adams"), "8": member("Hal", "Baker")},
+        "unseen": ["8"],
+    } | answers
+    roster = [("3", "Ann", "Adams"), ("8", "Hal", "Baker")]
+    return shape(answers, NAMES, list(rows), roster[: 1 if left else 2], entered)
+
+
+def test_a_member_the_submitted_page_did_not_show_stays_joined():
+    """#3483: the response names Hal with ParishSoft's values, which the Family
+    never saw. The tab says what it said before the Submit, not No changes."""
+    census = unseen_hub()
+    ann, hal = census.members
+    assert (ann.mark, hal.mark, hal.key) == ("", "joined", "member-2")
+    assert hal.awaiting and hal.rows == ()
+    panel = render("member-2", census).split('id="family-tabs-panel-member-2"')[1]
+    assert JOINED_BADGE in panel
+    assert "No changes:" not in panel and "Show unchanged" not in panel
+    assert "<table" not in panel
+    other = render("member-1", census).split('id="family-tabs-panel-member-1"')[1]
+    assert "No changes: every answered field matched ParishSoft." in other
+
+
+@pytest.mark.parametrize("unseen", [None, []])
+def test_a_response_that_names_nobody_marks_nobody(unseen):
+    """Every older response, and one from a page that shows the Member."""
+    census = unseen_hub(unseen=unseen)
+    assert [item.mark for item in census.members] == ["", ""]
+    panel = render("member-2", census).split('id="family-tabs-panel-member-2"')[1]
+    assert "No changes: every answered field matched ParishSoft." in panel
+
+
+def test_an_unseen_member_keeps_an_earlier_request():
+    """One still in force shows as it does for a Member ParishSoft lists again,
+    and, once ParishSoft no longer lists them, for any other such Member."""
+    request = change("member", "8", "moved_household", True, False)
+    for left, mark in ((False, "rejoined"), (True, "missing")):
+        hal = unseen_hub([request], left=left).members[1]
+        assert (hal.mark, hal.awaiting) == (mark, False)
+        assert [row.label for row in hal.changed] == ["No longer in this household"]
+        assert hal.unchanged == ()
+
+
+def test_an_unseen_member_who_left_has_no_tab():
+    """As a joined one who left: the mark does not outlive the Member."""
+    assert [item.duid for item in unseen_hub(left=True).members] == [3]
+
+
+def test_a_response_may_name_only_unseen_members():
+    """Everybody the page showed has left. The Family did answer the census, so
+    the tab does not say that it has not."""
+    census = unseen_hub(members={"8": member("Hal", "Baker")})
+    assert [item.mark for item in census.members] == ["joined", "joined"]
+
+
+def test_a_member_the_family_added_itself_is_not_unseen():
+    """The page showed the person as a New Member, whom staff entered meanwhile."""
+    assert [item.mark for item in unseen_hub(entered={ZED: 8}).members] == ["", ""]
 
 
 def test_an_added_member_taken_back_keeps_a_tab_for_its_change():

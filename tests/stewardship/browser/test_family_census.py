@@ -8,7 +8,14 @@ from parishkit.stewardship.responses.census import blank_address, us_regions
 
 from ..census_factory import address
 from .keyboard import tab_to_next
-from .test_family_response import expect, form_payload, prepare, review, show
+from .test_family_response import (
+    RELOADED,
+    expect,
+    form_payload,
+    prepare,
+    review,
+    show,
+)
 from .waits import eventually, has_count, has_text
 
 pytestmark = pytest.mark.parametrize(
@@ -137,10 +144,10 @@ def test_the_form_asks_for_no_mailing_address(page, component_origin):
     assert set(submissions[0]["answers"]["family"]) == {"home_address", "email_opt_out"}
 
 
-def test_a_form_open_across_the_removal_keeps_its_other_edits(page, component_origin):
-    """#3274: a form drawn with a mailing address, and one typed in it, is
-    refused with reload_required; the fresh form has none, keeps the home
-    address typed and submits without a choice to make."""
+def test_a_form_open_across_the_removal_reloads_without_it(page, component_origin):
+    """#3274, #3371: a form drawn with a mailing address, and one typed in it,
+    is refused with reload_required; the current form has none and shows the
+    parish's home address, not the one typed, and then submits."""
     before = form_payload()
     asked = before["household"]["fields"][-1]
     asked |= {"label": "Mailing address", "available": False}
@@ -167,9 +174,7 @@ def test_a_form_open_across_the_removal_keeps_its_other_edits(page, component_or
     fill_address(page, "mailing_address", address(line1="PO Box 9"))
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_contain_text(
-        "Your edits are preserved"
-    )
+    expect(page.locator("#family-flow-message")).to_have_text(RELOADED)
     expect(page.get_by_text("Mailing address")).to_have_count(0)
     assert review(page)
     expect(page.get_by_text("Mailing address")).to_have_count(0)
@@ -177,7 +182,7 @@ def test_a_form_open_across_the_removal_keeps_its_other_edits(page, component_or
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
     assert [entry["baseline"] for entry in submissions] == loads
     assert submissions[-1]["answers"]["family"] == {
-        "home_address": address(line1="9 Elm Street"),
+        "home_address": form_payload()["household"]["fields"][0]["value"],
         "email_opt_out": None,
     }
 
@@ -198,77 +203,6 @@ def test_us_rules_do_not_block_international_address(page, component_origin):
             ),
         )
     ).to_be_visible()
-
-
-def test_stale_household_values_require_explicit_field_choices(page, component_origin):
-    """Another adult's new address cannot be silently replaced by this tab's edit."""
-    fresh = form_payload()
-    fresh["household"]["fields"][0]["value"] = address(line1="Other adult's home")
-    prepare(
-        page,
-        component_origin,
-        submit=lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    fill_address(page, "home_address", address(line1="My edited home"))
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.locator('[data-conflict="family.home_address"]'))
-    ).to_be_visible()
-    expect(page.locator("#family-home_address-line1")).to_be_disabled()
-    review(page)
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    show(
-        page,
-        page.get_by_role("radio", name="Use updated records:", include_hidden=True),
-    ).check()
-    expect(page.locator("#family-home_address-line1")).to_have_value(
-        "Other adult's home"
-    )
-    review(page)
-    expect(
-        show(
-            page,
-            page.get_by_role(
-                "button", name="Submit to Sample Parish", include_hidden=True
-            ),
-        )
-    ).to_be_visible()
-
-
-def test_a_date_a_refresh_brings_shows_and_the_edits_stay(page, component_origin):
-    """The Registration date arrived while the form was open (#3306): the fresh
-    form shows it and keeps this tab's edit, and the Family submits again."""
-    fresh = form_payload()
-    fresh["family"]["registration_date"] = "2001-05-06"
-    replies = [{"status": 409, "json": {"error": "review_required", "form": fresh}}]
-    sent = []
-
-    def submit(route):
-        """Ask for a review once, then accept."""
-        sent.append(route.request.post_data_json)
-        route.fulfill(**(replies.pop() if replies else {"json": {"accepted": True}}))
-
-    prepare(page, component_origin, submit=submit)
-    fill_address(page, "home_address", address(line1="My edited home"))
-    review(page)
-    button = page.get_by_role("button", name="Submit to Sample Parish")
-    button.click()
-    card = show(page, page.locator("#member-household-card"))
-    expect(card.locator("dt").nth(1)).to_have_text("Registration date")
-    expect(card.locator("dd").nth(1)).to_have_text("May 6, 2001")
-    expect(page.locator("#family-home_address-line1")).to_have_value("My edited home")
-    review(page)
-    expect(
-        page.locator(".review-panel", has_text="Family information")
-    ).to_contain_text("May 6, 2001")
-    button.click()
-    expect(page.get_by_role("heading", name="Thank you")).to_be_visible()
-    assert len(sent) == 2
-    assert sent[1]["answers"]["family"]["home_address"]["line1"] == "My edited home"
-    assert "registration_date" not in sent[1]["answers"]["family"]
 
 
 def test_household_blur_has_visible_linked_error_and_country_change_clears_it(
@@ -777,7 +711,7 @@ def test_parishsofts_home_address_is_drawn_and_left_alone(page, component_origin
     expect(status).to_have_text("")
     assert review(page)
     home = review_value(page, "Home address")
-    has_text(home, "123 Sample Street, Louisville, KY, 40223, US")
+    has_text(home, "123 Sample Street, Louisville, KY, 40223, United States")
     has_count(page.locator(".review-box dt", has_text="Home address"), 0)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
@@ -823,13 +757,65 @@ def test_an_incomplete_parishsoft_address_asks_the_family(
         )
         page.locator("#family-home_address-region").select_option("KY")
     assert review(page)
-    has_text(review_value(page, "Home address"), re.compile(rf", {country}\b"))
+    named = {"US": "United States", "CA": "Canada"}[country]
+    has_text(review_value(page, "Home address"), re.compile(rf", {named}\b"))
 
 
-def test_a_form_open_across_the_prefill_keeps_the_typed_address(page, component_origin):
-    """#3257: a form drawn before the upgrade is refused with reload_required;
-    its typed address is kept beside ParishSoft's for the Family to choose,
-    an untouched Family's is simply filled in, and the form then submits."""
+def card_address(page):
+    """The home address on Family information's "What the parish has" card."""
+    return page.locator("#member-household-card").locator(
+        "xpath=.//dt[normalize-space()='Home address']/following-sibling::dd[1]/span[1]"
+    )
+
+
+@pytest.mark.parametrize(
+    ("country", "name", "rest"),
+    [
+        ("CA", "Canada", {"region": "Ontario", "postal_code": "M5V 2T6"}),
+        ("US", "United States", {}),
+    ],
+)
+def test_an_address_names_its_country(page, component_origin, country, name, rest):
+    """#3587: the card and Review name the country as the Country control does,
+    never by its code: "CA" reads as California."""
+    value = address(country=country, **rest)
+    prepare(page, component_origin, form=prefilled(value=value))
+    shown = show(page, page.locator("#family-home_address-country"))
+    expect(shown.locator("option:checked")).to_have_text(name)
+    line = (
+        f"123 Sample Street, Louisville, {value['region']}, {value['postal_code']}, "
+        f"{name}"
+    )
+    has_text(card_address(page), line)
+    assert review(page)
+    has_text(review_value(page, "Home address"), line)
+
+
+@pytest.mark.parametrize("listed", [True, False])
+def test_a_change_of_country_alone_is_seen(page, component_origin, listed):
+    """#3587: United States is always named, so a change that differs only in
+    the country still reads as one. A code the list lacks stays a code."""
+    form = prefilled(value=address(country="CA"))
+    if not listed:
+        form["household"]["countries"] = [
+            pair for pair in form["household"]["countries"] if pair[0] != "CA"
+        ]
+    prepare(page, component_origin, form=form)
+    country = show(page, page.locator("#family-home_address-country"))
+    line = "123 Sample Street, Louisville, KY, 40223, "
+    was = line + ("Canada" if listed else "CA")
+    has_text(card_address(page), was)
+    country.select_option("US")
+    page.locator("#member-household-card-ok").check()
+    has_text(card_address(page), line + "United States")
+    assert review(page)
+    has_text(review_value(page, "Home address"), f"{line}United States Was: {was}")
+
+
+def test_a_form_open_across_the_prefill_shows_parishsofts(page, component_origin):
+    """#3257, #3371: a form drawn before the upgrade is refused with
+    reload_required; the current form shows ParishSoft's address, not the
+    one typed, and then submits."""
     loads, submissions = [], []
 
     def load(route):
@@ -851,21 +837,12 @@ def test_a_form_open_across_the_prefill_keeps_the_typed_address(page, component_
     fill_address(page, "home_address", address(line1="9 Elm Street"))
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_contain_text(
-        "Your edits are preserved"
-    )
-    mine = show(
-        page, page.get_by_role("radio", name="Use my edit:", include_hidden=True)
-    )
-    expect(page.locator('[data-conflict="family.home_address"]')).to_contain_text(
-        "Use updated records: 123 Sample Street"
-    )
-    mine.check()
+    expect(page.locator("#family-flow-message")).to_have_text(RELOADED)
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
-    sent = submissions[-1]["answers"]["family"]["home_address"]
-    assert sent == address(line1="9 Elm Street")
+    assert submissions[-1]["baseline"] == loads[-1]
+    assert submissions[-1]["answers"]["family"]["home_address"] == address()
 
 
 def opted(value):
@@ -913,12 +890,12 @@ def test_the_opt_out_starts_from_parishsofts(page, component_origin, record):
 
 
 @pytest.mark.parametrize("record", [True, False])
-def test_a_form_open_across_the_opt_out_prefill_keeps_the_tick(
+def test_a_form_open_across_the_opt_out_prefill_shows_parishsofts(
     page, component_origin, record
 ):
-    """#3273: a form drawn before the upgrade is refused with reload_required.
-    A box ticked in it stays ticked: at once where ParishSoft says so too,
-    else once the Family chooses its edit; the form then submits."""
+    """#3273, #3371: a form drawn before the upgrade is refused with
+    reload_required; the current form's box shows ParishSoft's answer, not
+    the tick made in the old one, and the form then submits."""
     loads, submissions = [], []
 
     def load(route):
@@ -940,15 +917,11 @@ def test_a_form_open_across_the_opt_out_prefill_keeps_the_tick(
     show(page, page.locator("#family-email_opt_out")).check()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_contain_text(
-        "Your edits are preserved"
+    expect(page.locator("#family-flow-message")).to_have_text(RELOADED)
+    expect(show(page, page.locator("#family-email_opt_out"))).to_be_checked(
+        checked=record
     )
-    if not record:
-        choice = page.locator('[data-conflict="family.email_opt_out"]')
-        expect(choice).to_contain_text("Use updated records: No")
-        choice.get_by_role("radio", name="Use my edit: Yes").check()
-    expect(show(page, page.locator("#family-email_opt_out"))).to_be_checked()
     assert review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
-    assert submissions[-1]["answers"]["family"]["email_opt_out"] is True
+    assert submissions[-1]["answers"]["family"]["email_opt_out"] is record

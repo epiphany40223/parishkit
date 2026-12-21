@@ -11,7 +11,8 @@ own and publishes by a link (the host-tooling spec's Backup and
 restore).
 This module is the zipapp's entry point: ``main`` is what ``runtime``
 launches, and the only place the real machine (``host.Host``,
-``syscalls.Syscalls``) is built. Everything else is ``run``'s flow,
+``syscalls.Syscalls``) is built, through the shared ``entry``.
+Everything else is ``run``'s flow,
 over a host and a supervisor it is given, so tier L drives it against
 the fake host. The run's skeleton (steps 1 and 6 below, and how what
 ends the run is said) is ``flow.Run``'s, which the installer shares, and
@@ -58,7 +59,8 @@ The flow, one host command at a time:
    the status stays as it was.
 
 The holder mode (5.5): ``hold`` arguments run ``locks.Holder`` with the
-environment ``main`` reads, its messages written to ``syscalls.REPORT``,
+environment ``main`` reads through ``entry.holder``, its messages
+written to ``syscalls.REPORT``,
 the tool's standard error, never to the call's output. Anyone who may
 run the host command may give it ``hold`` arguments, as root, so before
 it starts anything (``held_call``) it proves it was started by a host
@@ -72,15 +74,14 @@ one-off's ``run`` as ``command_call`` writes it, or a backup's as
 on standard error, as a usage mistake, with nothing run.
 """
 
-import os
 import posixpath
 import sys
 
-from . import backup, flow, locks, oneoff, output, paths, state
-from .host import Host, report_stream, standard_descriptors
-from .supervise import NoTerminal, Supervisor
-from .syscalls import HELD as FIRST_LOCK
-from .syscalls import REPORT, Syscalls
+from parishkit.hosttools import entry, flow, locks, output
+from parishkit.hosttools.entry import FIRST_LOCK
+from parishkit.hosttools.supervise import NoTerminal
+
+from . import backup, oneoff, paths, state
 
 TOOL = "parishkit-sync"
 
@@ -164,20 +165,16 @@ def main(release):
     anything opens a file. Arguments starting with ``locks.HOLD`` make
     this a lock holder; any others are a host command's.
     """
-    standard_descriptors()
+    entry.start()
     arguments = sys.argv[1:]
     if arguments[:1] == [locks.HOLD]:
-        # The environment is read here, and only here: it is the one the
-        # tool built for the held program (R-PROC-21).
-        return hold(
-            arguments,
-            Syscalls(),
-            Host().durable(),
-            dict(os.environ),
-            lambda: report_stream(REPORT),
-        )
-    supervisor = Supervisor(Syscalls(), None)
-    return run(arguments, Host(supervisor), supervisor, launcher(sys.argv[0]), release)
+        # entry reads the environment, and only for this: it is the one
+        # the tool built for the held program (R-PROC-21).
+        return entry.holder(arguments, hold, oneoff.check)
+    # Sync's own check of every call, and the one program a call may run
+    # through a held descriptor, reach the shared host and supervisor here.
+    host, supervisor = entry.machine(oneoff.check, paths.LAYOUT.held_programs)
+    return run(arguments, host, supervisor, launcher(sys.argv[0]), release)
 
 
 def launcher(zipapp):
@@ -333,10 +330,11 @@ class Job(flow.Run):
     """One host command's run (``flow.Run``): the locks it holds, and its
     one-off while that may exist."""
 
-    REFUSALS = (Refusal, *flow.Run.REFUSALS, oneoff.OneOffError, backup.BackupError)
+    REFUSALS = (Refusal, *flow.Run.REFUSALS, state.Refused)
+    REFUSALS += (oneoff.OneOffError, backup.BackupError)
 
     def __init__(self, host, supervisor, launcher, terminal=None, errors=None):
-        super().__init__(host, supervisor, launcher, terminal, errors)
+        super().__init__(paths.LAYOUT, host, supervisor, launcher, terminal, errors)
         # The one-off's name from just before it starts until it is known
         # gone: until then it counts as running (R-PROC-10).
         self.one_off = None

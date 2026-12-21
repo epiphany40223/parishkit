@@ -1,6 +1,7 @@
 """Chosen-Family Testing sends: real Admin intake, worker preparation and MAIL."""
 
 from datetime import timedelta
+from html import unescape
 from uuid import uuid4
 
 import pytest
@@ -368,6 +369,41 @@ def test_family_test_pages_show_their_email_trail_and_steps(family_test):
     with web_login():
         page = browser.get(path)
     assert current(page) == ["Choose and send"] and chosen(page) == []
+
+
+def test_the_family_page_names_a_later_copy_by_its_number(family_test):
+    """The page names its email as Pages and emails does (#3421): the later of
+    two invitations with one subject reads "(copy 2)", not its bare subject."""
+    harness, browser, path, _sample = family_test
+    store = harness.service.store
+    first = resolve(path).kwargs["revision_id"]
+    row = next(
+        row
+        for row in store.active().document()["sections"]["content"]
+        if row["id"] == str(first)
+    )
+    later = content(
+        str(harness.campaign.pk),
+        kind="email",
+        slot="initial",
+        subject=row["values"]["subject"],
+    )
+    patch = [
+        {"operation": "add", "section": "content", **later},
+        {
+            "operation": "update",
+            "section": "schedules",
+            "id": str(ScheduleDefinition.objects.get().pk),
+            "values": {"template_version": later["id"]},
+        },
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    with web_login():
+        page = browser.get(reverse("admin:campaign_mail_families", args=[later["id"]]))
+    assert page.status_code == 200
+    name = f"{row['values']['subject']} (copy 2)"
+    assert page.context["email_name"] == name
+    assert f"— {name}</" in unescape(page.content.decode())
 
 
 def test_the_worker_sends_the_code_that_signs_in_until_the_campaigns_end(

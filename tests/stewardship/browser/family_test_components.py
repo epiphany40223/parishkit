@@ -102,7 +102,7 @@ def family_tests_page(context, admin, **values):
     sample = {
         "admin_chrome": admin,
         "campaign": campaign,
-        "subject": "Welcome",
+        "email_name": "Welcome (copy 2)",
         "testing_recipient": RECIPIENT,
         "epoch_ready": True,
         "links_ready": True,

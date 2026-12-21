@@ -563,6 +563,60 @@ def test_limitation_decisions_reach_the_timeline(response_service, google):
     assert "note:" not in lines[5][1]
 
 
+def test_an_undo_after_a_no_nobody_gave_reads_back_to_review(response_service):
+    """#3495: such a No leaves Handled in force, so its undo reads Back to review. A
+    No that the Family gave ends it, so the next Accept reads Accepted, also when the
+    response that gave it names somebody else under ``not_asked``."""
+    from parishkit.stewardship.pipeline import Action
+    from parishkit.stewardship.responses.limitation_review import answer_id
+
+    from .test_information_limitation_review_postgresql import (
+        FOUR,
+        decide_answer,
+        says,
+        submit_unasked,
+    )
+    from .test_ministry_submit_postgresql import Home
+
+    home = Home(response_service, members=(FOUR,))
+    family = home.submit(says(True)).family
+    member = answer_id(family.family_duid, "member", FOUR)
+    whole = answer_id(family.family_duid, "family")
+
+    def decide(action, item, version, **options):
+        """One decision by Staff."""
+        staff = home.staff.identity
+        decide_answer(home.harness, staff, action, item, version, **options)
+
+    for item in (member, whole):
+        decide(Action.ACCEPT, item, 0)
+        decide(Action.HANDLED, item, 1)
+    # Both responses name only Member 4 under ``not_asked``, and in both the Family
+    # itself says that it can attend.
+    submit_unasked(home)
+    home.submit(says(True))
+    decide(Action.ACCEPT, whole, 2)
+    decide(Action.BACK_TO_REVIEW, member, 2, note="Not yet")
+    decide(Action.HANDLED, member, 3)
+    home.submit(says(False))
+    home.submit(says(True))
+    decide(Action.ACCEPT, member, 4)
+    lines, _ = reviews(home.harness.campaign.pk, family.pk, home.staff)
+    attend = "Cannot attend Mass or prayer services for the Family"
+    assert [what for what, detail in lines if detail.startswith(attend)] == [
+        "Accepted",
+        "Handled",
+        "Accepted",
+    ]
+    assert [what for what, detail in lines if not detail.startswith(attend)] == [
+        "Accepted",
+        "Handled",
+        "Back to review",
+        "Handled",
+        "Accepted",
+    ]
+
+
 def test_parish_added_census_changes_and_the_responses_asks(response_service):
     """A census change the parish added reads Added by the parish, then
     each later step, with a Withdraw of an entered one as one line (#2023);

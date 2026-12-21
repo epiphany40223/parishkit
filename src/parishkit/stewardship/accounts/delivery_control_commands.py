@@ -27,19 +27,14 @@ from .admin_editing import editable_configuration, principal
 from .content_models import ContentVersion
 from .delivery_forecast import next_due
 from .sessions import sign_in_instant
+from .templatetags.delivery import delivery_purpose_label
 
 SALT = "stewardship-delivery-control-v1"
-RESOLVABLE_TYPES = frozenset(
-    {"receipt", "daily_digest", "weekly_digest", "admin_report"}
-)
-# The Resolve held messages form's names for them, in its display order.
-RESOLVABLE_LABELS = {
-    "receipt": _("Submission receipts"),
-    "daily_digest": _("Daily Admin reports"),
-    "weekly_digest": _("Weekly Admin reports"),
-    # Report emails (#1786) replaced the two digests.
-    "admin_report": _("Report emails"),
-}
+# The types Resolve held messages takes, in the form's display order, each
+# named as everywhere else on the page (delivery_purpose_label, #3421).
+# Report emails (#1786) replaced the two digests.
+RESOLVABLE_ORDER = ("receipt", "daily_digest", "weekly_digest", "admin_report")
+RESOLVABLE_TYPES = frozenset(RESOLVABLE_ORDER)
 # The preview panels' cautions and a resolution's coverage labels, which the
 # page draws (#463).
 CAUTIONS = {
@@ -265,13 +260,13 @@ def resolution_choices(current, proof):
     ``uncancellable`` names the listed types Cancel cannot take yet.
     """
     types = []
-    for kind, label in RESOLVABLE_LABELS.items():
+    for kind in RESOLVABLE_ORDER:
         counts = current["types"].get(kind, {})
         if counts.get("held", 0):
             types.append(
                 {
                     "kind": kind,
-                    "label": label,
+                    "label": delivery_purpose_label(kind),
                     "held": counts["held"],
                     "cancellable": not (
                         counts.get("submitting", 0) or counts.get("unknown", 0)

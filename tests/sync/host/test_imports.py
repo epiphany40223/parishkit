@@ -1,120 +1,69 @@
-"""The host package's import rules, in both directions.
+"""Sync's host package's import rules, in both directions.
 
-The package runs on a host with nothing of ParishKit installed, so it
-imports only the standard library and itself, and so do the two parent
-packages every zipapp carries. Nothing else in ParishKit imports it: it is
-reached only through its zipapps and its tests.
+Sync's host package runs on a host with nothing of ParishKit installed.
+It imports only the standard library, itself and the shared package
+every product's host tools use (``parishkit.hosttools``, #3521), and so
+do the parent packages every zipapp carries. Nothing else in ParishKit
+imports it: it is reached only through its zipapps and its tests. The
+shared package's own rules, which name the products' host packages that
+may import it, are the shared tests' (``tests/hosttools/test_imports.py``).
 """
 
-import ast
-import os
-import sys
 import tomllib
-from pathlib import Path
 
 import pytest
+from hosttools.imports import (
+    ROOT,
+    SHARED_NAME,
+    SOURCE,
+    TOP,
+    foreign,
+    imports,
+    users,
+    within,
+)
+from hosttools.neutral import EXAMPLE
 
-from parishkit.sync.host import build
+from parishkit.hosttools import build
+from parishkit.sync.host import paths, tools
 
-from . import words
-
-ROOT = Path(__file__).resolve().parents[3]
-SOURCE = ROOT / "src"
 PACKAGE = SOURCE / "parishkit" / "sync" / "host"
 NAME = "parishkit.sync.host"
 HOST_TESTS = ROOT / "tests" / "sync" / "host"
-
-
-def imports(path, source=SOURCE):
-    """Return the absolute module names one file imports.
-
-    A relative import is resolved from the file's own package under
-    ``source`` (a file elsewhere has none).
-    """
-    package = ()
-    if path.is_relative_to(source):
-        package = path.relative_to(source).with_suffix("").parts[:-1]
-    found = set()
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        if isinstance(node, ast.Import):
-            found.update(alias.name for alias in node.names)
-        elif isinstance(node, ast.ImportFrom):
-            base = package[: len(package) - node.level + 1] if node.level else ()
-            module = ".".join([*base, *([node.module] if node.module else [])])
-            # ``from a import b`` may import module ``a.b``.
-            found.add(module)
-            found.update(f"{module}.{alias.name}" for alias in node.names)
-    return found
-
-
-# Standard modules Ubuntu 24.04's python3 (3.12) lacks: those Debian
-# splits into packages of their own, and those newer Pythons added. The
-# rest is judged by the running interpreter's list, which is 3.12's in CI.
-NOT_ON_THE_HOST = frozenset(
-    words(
-        "ensurepip idlelib lib2to3 test tkinter turtle turtledemo venv "
-        "dbm.gnu dbm.sqlite3 annotationlib compression _colorize _pyrepl"
-    )
-)
-
-
-def foreign(names):
-    """Return the names that are neither standard nor this package's.
-
-    A standard module the host's python3 may lack counts as foreign.
-    """
-    return {
-        name
-        for name in names
-        if (
-            name.split(".")[0] not in sys.stdlib_module_names
-            or name.split(".")[0] in NOT_ON_THE_HOST
-            or any(name == m or name.startswith(f"{m}.") for m in NOT_ON_THE_HOST)
-        )
-        and name != NAME
-        and not name.startswith(f"{NAME}.")
-    }
+# What Sync's host package may import beside the standard library.
+OWN = (NAME, SHARED_NAME)
 
 
 @pytest.mark.parametrize("path", sorted(PACKAGE.rglob("*.py")), ids=lambda p: p.name)
-def test_the_package_imports_only_the_standard_library_and_itself(path):
-    assert foreign(imports(path)) == set()
+def test_the_package_imports_only_the_standard_library_itself_and_the_shared(path):
+    assert foreign(imports(path), OWN) == set()
 
 
-@pytest.mark.parametrize("parent", build.PARENTS)
+PARENTS = sorted(
+    {name for tool in tools.TOOLS.values() for name in build.parents(tool)}
+)
+
+
+def test_the_parents_are_the_packages_of_both():
+    assert PARENTS == [
+        "parishkit/__init__.py",
+        "parishkit/hosttools/__init__.py",
+        "parishkit/sync/__init__.py",
+        "parishkit/sync/host/__init__.py",
+    ]
+
+
+@pytest.mark.parametrize("parent", PARENTS)
 def test_the_parents_each_zipapp_carries_import_only_the_standard_library(parent):
     names = imports(SOURCE / parent)
-    assert foreign(names) == set()
+    assert foreign(names, own=()) == set()
     assert not {name for name in names if name.startswith("parishkit")}
 
 
-# Directories that hold no code of this repository's.
-NOT_CODE = frozenset(words(".git .venv venv node_modules __pycache__ build dist"))
-
-
-def python_files():
-    """Every Python file of the repository but the package and its tests."""
-    for directory, subdirectories, names in os.walk(ROOT):
-        subdirectories[:] = sorted(
-            name
-            for name in subdirectories
-            if name not in NOT_CODE and not name.startswith(".")
-        )
-        here = Path(directory)
-        # Only the package's own tests may import it: they run under the
-        # tier L and S guard and the tier gate; nothing else does.
-        if here.is_relative_to(PACKAGE) or here.is_relative_to(HOST_TESTS):
-            continue
-        yield from (here / name for name in sorted(names) if name.endswith(".py"))
-
-
 def test_nothing_outside_the_package_and_the_tests_imports_it():
-    # Every directory is scanned, so a new one is covered by default.
-    users = []
-    for path in python_files():
-        if any(n == NAME or n.startswith(f"{NAME}.") for n in imports(path)):
-            users.append(str(path.relative_to(ROOT)))
-    assert users == []
+    # Only the package's own tests may import it: they run under the tier
+    # L and S guard and the tier gate; nothing else does.
+    assert users(NAME, PACKAGE, HOST_TESTS) == []
 
 
 def test_no_entry_point_names_the_package():
@@ -125,21 +74,16 @@ def test_no_entry_point_names_the_package():
     targets += [*project.get("gui-scripts", {}).values()]
     for group in project.get("entry-points", {}).values():
         targets += [*group.values()]
-    assert [t for t in targets if t.split(":")[0].startswith(NAME)] == []
-
-
-# The top-level package, built rather than written out: tools/ci/affected.py
-# follows any literal dotted ``parishkit.…`` string in Sync's tests as an
-# import, so "parishkit.cli" here would put cli and what it names into
-# Sync's import closure, and Sync's CI would run for unrelated changes.
-TOP = NAME.split(".")[0]
+    assert [t for t in targets if within(t.split(":")[0], (NAME,))] == []
 
 
 @pytest.mark.parametrize(
     ("source", "names"),
     [
-        ("import yaml\n", {"yaml"}),
-        ("from django.conf import settings\n", {"django.conf", "django.conf.settings"}),
+        # What the shared tests' examples show for the shared package
+        # (third-party and missing standard modules) holds here too; these
+        # are Sync's own: relative imports from its place, and the shared
+        # package, which it may import.
         ("from parishkit import cli\n", {TOP, f"{TOP}.cli"}),
         ("from ... import config\n", {TOP, f"{TOP}.config"}),
         (
@@ -147,8 +91,8 @@ TOP = NAME.split(".")[0]
             {"parishkit.sync.accounts", "parishkit.sync.accounts.signin"},
         ),
         ("import json\nfrom . import paths\n", set()),
-        ("import tkinter\n", {"tkinter"}),
-        ("import dbm.gnu\n", {"dbm.gnu"}),
+        # Sync's host package may import the shared one.
+        (f"from {SHARED_NAME} import output\n", set()),
     ],
 )
 def test_a_foreign_import_fails(tmp_path, source, names):
@@ -156,7 +100,7 @@ def test_a_foreign_import_fails(tmp_path, source, names):
     path = tmp_path / "src" / "parishkit" / "sync" / "host" / "example.py"
     path.parent.mkdir(parents=True)
     path.write_text(source, encoding="utf-8")
-    assert foreign(imports(path, tmp_path / "src")) == names
+    assert foreign(imports(path, tmp_path / "src"), OWN) == names
 
 
 @pytest.mark.parametrize(
@@ -169,3 +113,25 @@ def test_an_outside_import_of_the_package_is_seen(tmp_path, source):
     path.write_text(source, encoding="utf-8")
     names = imports(path, tmp_path / "src")
     assert any(n == NAME or n.startswith(f"{NAME}.") for n in names)
+
+
+def test_the_shared_modules_tests_layout_shares_nothing_with_syncs():
+    # The shared modules' own tests run on a product's layout that is not
+    # Sync's (``neutral``), so a shared module that still read one of
+    # Sync's paths or words would fail them.
+    def values(layout):
+        """Every path and word one layout holds, as text."""
+        return {
+            str(value)
+            for value in (
+                layout.product,
+                layout.log,
+                layout.log_label,
+                *vars(layout.locks).values(),
+                layout.work_dir,
+                layout.lib_dir,
+                layout.cosign,
+            )
+        }
+
+    assert values(EXAMPLE) & values(paths.LAYOUT) == set()

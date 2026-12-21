@@ -37,7 +37,7 @@ import time  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host.syscalls import BASE_ENVIRONMENT  # noqa: E402
+from parishkit.hosttools.syscalls import BASE_ENVIRONMENT  # noqa: E402
 
 from .spawn import IMAGE, PODMAN, run  # noqa: E402
 

@@ -2,6 +2,7 @@
 
 # ruff: noqa: F811 -- imported pytest fixtures are injected by name.
 
+from html import unescape
 from uuid import uuid4
 
 import pytest
@@ -11,21 +12,29 @@ from django.test import Client
 from django.urls import reverse
 
 from parishkit.stewardship.accounts import go_live_commands, go_live_views
-from parishkit.stewardship.accounts.models import PortalSession, PortalUser
-from parishkit.stewardship.campaigns.models import Campaign
+from parishkit.stewardship.accounts.configuration_snapshots import prepare_snapshot
+from parishkit.stewardship.accounts.models import (
+    AppliedConfigurationVersion,
+    PortalSession,
+    PortalUser,
+)
+from parishkit.stewardship.accounts.request_patch import build_candidate
+from parishkit.stewardship.campaigns.models import Campaign, ScheduleDefinition
 from parishkit.stewardship.campaigns.production_models import (
     ProductionTransitionRequest,
 )
 from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.storage import StaleRecordError
 
+from ..content_factory import content
 from ..error_page_ways import ways
 from .auth_builders import signed_in
-from .campaign_builders import campaign_clock
+from .campaign_builders import campaign_clock, change
 from .leader_builders import grant_role
 from .task_logins import web_login
 from .test_admin_navigation_postgresql import flow_steps
 from .test_campaign_mail_postgresql import campaign_test  # noqa: F401
+from .test_schedule_entry_postgresql import setup as scheduled_setup
 from .test_setup_views_postgresql import post
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -213,7 +222,7 @@ def test_explicit_origin_check_does_not_mistake_dns_for_complete_readiness(
             assert page.context["origin_verified"] is True
             assert page.context["preview"].problems
             assert page.context["state"] == "not_ready"
-            assert b"passed the URL and DNS checks" in page.content
+            assert b'data-go-live-check-result="passed"' in page.content
         assert not ProductionTransitionRequest.objects.exists()
         # Start go-live's review refuses while a problem remains.
         review = post(browser, path, {"action": "review"})
@@ -264,48 +273,72 @@ def test_readiness_names_family_emails_by_rendered_subject(campaign_test, monkey
     """Check's test-email links show the subject with values filled in (#1846)."""
     from types import SimpleNamespace
 
-    from parishkit.stewardship.accounts.models import AppliedConfigurationVersion
     from parishkit.stewardship.web.presentation import campaign_year
 
     campaign = Campaign.objects.select_related("active_configuration").get()
     active = AppliedConfigurationVersion.objects.latest("created_at")
-    good, bad = uuid4(), uuid4()
+    good, bad = str(uuid4()), str(uuid4())
 
     def row(record_id, subject):
-        """A content row holding a raw template, on the active configuration."""
-        return SimpleNamespace(
-            record_id=record_id,
-            configuration=active,
-            campaign_id=campaign.pk,
-            subject=subject,
-        )
+        """A saved reminder email holding a raw template."""
+        values = {"campaign_id": str(campaign.pk), "kind": "email", "slot": "reminder"}
+        return {"id": record_id, "values": values | {"subject": subject}}
 
-    # A content revision is insert-only and must match the YAML, so stand in
-    # rows holding the raw templates a link used to show.
-    rows = [
-        row(good, "Reminder: {{ parish_name }} {{ campaign_year }} Renewal"),
-        row(bad, "Broken {% nope"),
-    ]
-
-    class Rows(list):
-        """Enough of a queryset for ``_family_emails``."""
-
-        def select_related(self, *args):
-            return self
-
-        def order_by(self, *args):
-            return self
-
-    monkeypatch.setattr(
-        go_live_views.ContentVersion.objects, "filter", lambda **kwargs: Rows(rows)
+    # A malformed template can't be applied, so the applied version stands in
+    # with rows holding the raw templates a link used to show.
+    sections = active.canonical_document["sections"] | {
+        "content": [
+            row(good, "Reminder: {{ parish_name }} {{ campaign_year }} Renewal"),
+            row(bad, "Broken {% nope"),
+        ]
+    }
+    version = SimpleNamespace(
+        pk=active.pk,
+        canonical_document=active.canonical_document | {"sections": sections},
     )
+    monkeypatch.setattr(go_live_views, "_applied_version", lambda: version)
     # Only the readiness is read: the confirm step passes no campaign.
     preview = SimpleNamespace(
-        configuration=SimpleNamespace(family_templates=(str(good), str(bad)))
+        configuration=SimpleNamespace(family_templates=(good, bad))
     )
     names = dict(go_live_views._family_emails(preview))
     year = campaign_year(campaign.active_configuration.values)
     parish = active.canonical_document["sections"]["parish"][0]["values"]["name"]
-    assert names[str(good)] == f"Reminder: {parish} {year} Renewal"
+    assert names[good] == f"Reminder: {parish} {year} Renewal"
     # A template that cannot render falls back instead of breaking Check.
-    assert names[str(bad)] == "Family email"
+    assert names[bad] == "Family email"
+
+
+def test_email_links_read_the_applied_configuration(auth_service, google):
+    """A change prepared but never applied renames no link (#3421).
+
+    The schedule sends the later of two emails with one subject. A change
+    that deletes the first is prepared, so its version is the newest, but it
+    is not applied: Go live still reads "(copy 2)", as Pages and emails does.
+    """
+    store = auth_service.store
+    campaign, emails = scheduled_setup(store)
+    first = emails["reminder"]
+    later = content(
+        str(campaign.pk), kind="email", slot="reminder", subject="reminder mail"
+    )
+    reminder = ScheduleDefinition.objects.get(kind="reminder")
+    patch = [
+        {"operation": "add", "section": "content", **later},
+        {
+            "operation": "update",
+            "section": "schedules",
+            "id": str(reminder.pk),
+            "values": {"template_version": later["id"]},
+        },
+    ]
+    assert change(store, store.active(), uuid4(), patch).state == "applied"
+    patch = [{"operation": "remove", "section": "content", "id": first["id"]}]
+    prepared = build_candidate(store.active(), patch, candidate_id=uuid4()).candidate
+    prepare_snapshot(prepared, actor_id=uuid4(), correlation_id=uuid4())
+    newest = AppliedConfigurationVersion.objects.latest("created_at")
+    assert newest.digest == prepared.digest != store.active().digest
+    browser, _ = signed_in()
+    page = unescape(browser.get(reverse("admin:go_live")).content.decode())
+    assert "Test “initial mail”" in page
+    assert "Test “reminder mail (copy 2)”" in page

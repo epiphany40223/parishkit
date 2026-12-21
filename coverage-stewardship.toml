@@ -6,4 +6,5 @@ shared_modules = [
   "src/parishkit/config.py",
   "src/parishkit/email/base.py",
   "src/parishkit/paths.py",
+  "src/parishkit/schema_fingerprint.py",
 ]

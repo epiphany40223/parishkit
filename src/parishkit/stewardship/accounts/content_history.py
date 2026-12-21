@@ -25,9 +25,11 @@ from .content_forms import (
     counts_now,
     sample_render,
 )
+from .email_order import creation_order
 from .integration_views import _checked
 from .limiting import LimiterUnavailable
 from .runtime_models import ConfigurationActivation
+from .schedule_forms import copy_name, copy_numbers
 
 
 def retained_content(service, campaign_id, revision_id=None):
@@ -64,12 +66,15 @@ def retained_content(service, campaign_id, revision_id=None):
         for row in sections.get("content", [])
         if row["values"]["campaign_id"] == str(campaign.pk)
     ]
+    # Emails of one type with one subject stay in writing order and carry
+    # their copy number, as Pages and emails names them (#3421).
+    records = creation_order(version, campaign.pk, records)
+    numbers = copy_numbers([row for row in records if row["values"]["kind"] == "email"])
     records.sort(
         key=lambda row: (
             row["values"]["kind"],
             row["values"]["slot"],
             row["values"]["subject"] or "",
-            row["id"],
         )
     )
     entries = [
@@ -80,7 +85,7 @@ def retained_content(service, campaign_id, revision_id=None):
             "label": (
                 PAGE_LABELS if row["values"]["kind"] == "page" else HISTORY_EMAIL_LABELS
             )[row["values"]["slot"]],
-            "subject": row["values"]["subject"],
+            "subject": copy_name(row["values"]["subject"], numbers.get(row["id"])),
         }
         for row in records
     ]

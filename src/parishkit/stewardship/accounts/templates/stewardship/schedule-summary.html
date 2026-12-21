@@ -1,11 +1,11 @@
 {% load i18n stewardship %}{% comment %}
-One schedule in a review (schedule_changes.describe): its subject and when
+One schedule in a review (schedule_changes.describe): its email's name and when
 it sends. Its next sends from now are drawn by the shared schedule preview
 (components/occurrences.html, value.occurrences; #1129, ui-conventions
 "Schedule previews") in its compact layout: each line names its day and its
 time in the browser's time zone (#558), never the saved campaign-local date
 and time with the campaign's zone.
-{% endcomment %}{% if value %}<p>{{ value.subject }}</p>
+{% endcomment %}{% if value %}<p>{{ value.email }}</p>
 {% if value.occurrences.state == 'shown' %}<p>{% translate "When it sends (shown in your computer's time zone):" %}</p>
 {% endif %}{% include 'stewardship/components/occurrences.html' with preview=value.occurrences %}
 {% else %}<p>{% translate "None (not scheduled)" %}</p>{% endif %}

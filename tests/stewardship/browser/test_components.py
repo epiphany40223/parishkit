@@ -190,8 +190,10 @@ def test_key_change_banner_and_rejected_setup_credential_say_what_to_do(
     )
     page.goto(component_origin + "/setup-credential-rejected")
     step = page.locator('[data-finishing-step="parishsoft"]')
-    visible(step.get_by_text("Check the key, then try again"))
-    visible(step.get_by_text("cancel this setup and start a new one"))
+    visible(step.get_by_text("Failed: the key did not pass ParishSoft's check").first)
+    panel = page.get_by_role("region", name="What happened and what to do")
+    visible(panel.get_by_text("Check the key, then try again"))
+    visible(panel.get_by_text("cancel this setup and start a new one"))
 
 
 def test_export_cleanup_keyboard_form_posts_only_csrf_and_replay_identity(

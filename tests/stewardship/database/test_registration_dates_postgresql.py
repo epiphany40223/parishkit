@@ -159,8 +159,9 @@ def test_an_open_form_meets_a_date_and_keeps_its_edits(
     live_response_service, monkeypatch
 ):
     """A form drawn from data without dates, as before the upgrade, submits as
-    it is. Once a refresh brings the date, an open one is given the fresh
-    form, which takes the same edits; the date is never part of an answer."""
+    it is. Once a refresh brings the date, an open one's Submit is put onto
+    the current form and accepted with its edits (#3371); the date is never
+    part of an answer."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)
@@ -176,13 +177,7 @@ def test_an_open_form_meets_a_date_and_keeps_its_edits(
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-        assert stale.status_code == 409
-        assert stale.json()["error"] == "review_required"
-        renewed = stale.json()["form"]
-        assert renewed["family"]["registration_date"] == "2001-05-06"
-        answers = answers_for(renewed)
-        answers["members"]["3"]["first_name"] = "Edited before"
-        send(harness, renewed, answers)
+        assert stale.status_code == 200, stale.content
         assert revisit(harness)["family"]["registration_date"] == "2001-05-06"
     assert [row.field for row in ProposedChange.objects.all()] == ["first_name"]
     assert all(

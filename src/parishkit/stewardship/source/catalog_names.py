@@ -48,7 +48,7 @@ def clean_source_name(name, fallback):
     A name the form could already show is returned exactly as before this
     rule existed: NFC-normalized and trimmed, with inner spacing untouched,
     so deploying the rule cannot change any valid label or the projection
-    digests built from it (which would force every Family to reconfirm).
+    digests built from it (which would put every open form out of date).
 
     Only an unusable name is repaired: control whitespace (tab, newline) and
     other whitespace such as NBSP become spaces, every other C* character is

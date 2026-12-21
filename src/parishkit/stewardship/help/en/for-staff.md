@@ -45,6 +45,8 @@ there.
   ones.
 - [Report emails](page:report_emails): the report emails and a copy of each
   one sent.
+- [Memberships to renew](page:memberships_to_renew): after the campaign, the
+  Ministry memberships Families kept, to renew in ParishSoft.
 
 The pledges designation also shows Family codes and the directory's
 downloads, Financial stewardship's downloads, and a Timeline's pledge lines

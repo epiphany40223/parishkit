@@ -80,23 +80,24 @@ MARKS = {
             "They appear here once it does."
         ),
     ),
-    # A current ParishSoft Member the Family's response does not name
-    # (#2319): ParishSoft moved them into the Family after it answered.
+    # A current ParishSoft Member the submitted form did not show: the response
+    # does not name them (#2319), or names them only because ParishSoft listed
+    # them while that form was open (#3483). The words are true of both.
     "joined": (
-        _("Joined in ParishSoft after the Family answered"),
+        _("Joined in ParishSoft after the Family opened the form"),
         _(
-            "ParishSoft added this Member to the Family after the Family's "
-            "response, so the Family did not answer for them. They appear "
-            "with answers once the Family answers again."
+            "ParishSoft listed this Member after the Family opened the form it "
+            "submitted, so that form did not ask about them. Their answers "
+            "appear once the Family answers again."
         ),
     ),
     # A Member only earlier requests keep whom ParishSoft lists in the
     # Family again (#2321): the roster is in hand, so not Not in ParishSoft.
     "rejoined": (
-        _("Joined in ParishSoft after the Family answered"),
+        _("Joined in ParishSoft after the Family opened the form"),
         _(
-            "ParishSoft lists this Member in the Family again after the "
-            "Family's response, so only the Family's earlier requests are "
+            "ParishSoft listed this Member again after the Family opened the "
+            "form it submitted, so only the Family's earlier requests are "
             "shown."
         ),
     ),
@@ -205,7 +206,10 @@ SELECT m.source_key, p.canonical::jsonb->>'firstName',
 # Testing answers: never both, #3151), preferring the latest that carries
 # census answers (``effective.census_submission``: the household's
 # home_address key is present exactly when census was answered), with only
-# the census parts of its answers. The Member names come from the
+# the census parts of its answers, and the Members it names whom the Family
+# never saw (``card_answers.with_unseen``, #3483): this response's, so a later one
+# without the census, from a campaign that turned it off, does not end their mark.
+# The Member names come from the
 # ParishSoft records the Family answered from (each response's reviewed
 # snapshot in the same scope, the newest naming each Member), so a Member the
 # Family no longer shows is still named. The last column is
@@ -222,7 +226,8 @@ SUBMISSION = f"""
 SELECT s.id,
     jsonb_build_object('family', s.answers->'family',
         'members', s.answers->'members',
-        'proposed_members', s.answers->'proposed_members')::text,
+        'proposed_members', s.answers->'proposed_members',
+        'unseen', s.card_answers->'unseen')::text,
     (SELECT coalesce(jsonb_object_agg(n.source_key,
             jsonb_build_array(n.first_name, n.last_name, n.member_type,
                 n.birthdate)), '{{}}')::text
@@ -308,7 +313,8 @@ class FieldRow:
     ``item_id`` is the change's own id (its stream's worklist item) and
     ``item`` that item's row as its stream's review worklist decorates it
     (``hub_actions``, #2064): the icons and dialogs its stream page draws,
-    or None while the reader has none.
+    or None while the reader has none. ``unnamed`` says that the label is a
+    Member's without a tab, whose name ``item`` has (``hub_actions``, #3497).
     """
 
     label: str
@@ -321,6 +327,7 @@ class FieldRow:
     note: str = ""
     item_id: str = ""
     item: object = None
+    unnamed: bool = False
 
     @property
     def stage_label(self):
@@ -419,8 +426,8 @@ class Subject:
     @property
     def awaiting(self):
         """Whether the tab is a ParishSoft Member with no census answers yet
-        (no response, one from before census, or one from before ParishSoft
-        added the Member to the Family)."""
+        (no response, one from before census, or one whose form did not show
+        the Member)."""
         return self.mark in {"unsubmitted", "unanswered", "joined"}
 
 
@@ -633,6 +640,9 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
     the Family after it answered (#2319) and gets a fieldless Joined tab,
     named from ParishSoft. A Member only earlier requests keep who is in the
     roster again is marked ``rejoined``, not ``missing`` (#2321).
+    ``answers`` may also name the ``unseen`` Members (#3483), whom the submitted
+    page did not show: each is taken as one the response does not name. Not one
+    whom the Family added itself and staff entered.
     ``entered`` maps an added Member's local id to the ParishSoft Member DUID
     staff marked it Entered by hand with: the roster Member it names is that
     addition, so it gets no Joined tab, and the New Member tab is marked
@@ -652,7 +662,9 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
         # A household change is about the Family, whatever its key.
         key = "" if kind == "family" else row["entity_key"]
         changes.setdefault((kind, key), {})[row["field"]] = (row, placement)
-    members = answers.get("members") or {}
+    unseen = set(answers.get("unseen") or ()) - set(map(str, (entered or {}).values()))
+    named = answers.get("members") or {}
+    members = {key: answer for key, answer in named.items() if key not in unseen}
     proposed = answers.get("proposed_members") or {}
     # A New Member whom Staff ignored: the next form left them out, so the response
     # does not name them, but the Family never took them back. Their change, shown
@@ -709,7 +721,7 @@ def shape(answers, names, rows, roster=(), entered=None, *, census=True):
     # Member tabs at all; one that gives none falls back to ``unsubmitted``
     # (No census answers yet), as before #2319.
     joined = {}
-    if members or kept or proposed:
+    if named or kept or proposed:
         joined = {
             key: name
             for key, name in current.items()

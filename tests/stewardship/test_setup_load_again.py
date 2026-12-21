@@ -20,7 +20,7 @@ from parishkit.stewardship.accounts.setup_finishing import (
     LOAD_AGAIN_LIMIT,
     LOAD_AGAIN_READY,
     finishing,
-    source_failed,
+    source_advice,
 )
 from parishkit.stewardship.source.setup_final_tasks import MAX_MANUAL_RETRIES
 
@@ -46,21 +46,24 @@ def failed(load_again=LOAD_AGAIN_READY, **changes):
 
 
 def test_a_failed_final_load_offers_load_again_first():
-    """The failed step's words start what to do with Load again, and the row
-    carries the run to retry and a fresh request key for its form."""
+    """The failed step's advice starts with Load again, and the row carries
+    the run to retry and a fresh request key for its form."""
     source = failed()
     result = finishing(status(prepared=True, source=source))
     row = by_key(result)["source"]
     assert row["state"] == "failed" and result["overall"] == "failed"
-    text = str(row["text"])
-    assert text.startswith("ParishSoft's parish data could not be used")
-    assert "Load again to run the final parish data load once more." in text
+    assert str(row["explanation"]) == (
+        "ParishSoft sent parish data that could not be read."
+    )
+    text = str(row["advice"])
+    assert text.startswith("Load again to run the final parish data load once more.")
     assert "If it keeps failing, cancel this setup, then start a new setup." in text
-    assert row["load_again"] == LOAD_AGAIN_READY and row["reason"] == ""
+    assert row["load_again"] == LOAD_AGAIN_READY
+    assert str(row["note"]) == "You can load again up to 3 times."
     assert row["task_id"] == source["id"]
     again = by_key(finishing(status(prepared=True, source=source)))["source"]
     assert again["request_key"] != row["request_key"]
-    assert result["notice_slot"] and not result["retried"]
+    assert result["failures"] == [row] and result["rerunning"] is None
     # Only the final load's step offers it.
     others = [step for step in result["steps"] if step["key"] != "source"]
     assert not any(step.get("load_again") for step in others)
@@ -81,38 +84,18 @@ def test_an_unavailable_load_again_says_why_and_keeps_cancel(state, reason):
     reason and the words go back to Cancel setup."""
     row = by_key(finishing(status(prepared=True, source=failed(state))))["source"]
     assert row["load_again"] == state
-    assert reason in str(row["reason"])
-    assert str(row["text"]).endswith(str(setup_finishing.SOURCE_FAILED_NEXT))
-    assert "Load again" not in str(row["text"])
+    assert reason in str(row["note"])
+    assert row["advice"] == setup_finishing.SOURCE_FAILED_NEXT
+    assert "Load again" not in f"{row['explanation']} {row['advice']}"
 
 
 def test_a_load_that_did_not_fail_for_good_offers_no_load_again():
-    """A cancelled or abandoned load is not offered Load again, and nothing
-    is reserved for it."""
+    """A cancelled or abandoned load is not offered Load again."""
     source = failed(None, state="cancelled", failure=None)
     result = finishing(status(prepared=True, source=source))
     row = by_key(result)["source"]
     assert row["state"] == "failed" and row["load_again"] is None
-    assert "task_id" not in row and "request_key" not in row
-    assert not result["notice_slot"]
-    assert "failed" not in {form["state"] for form in row["reserve"]}
-
-
-def test_the_failed_box_reserves_every_load_again_failure():
-    """Once Load again is in play the box reserves each failure's words with
-    each of its states, so neither Load again nor a new failure resizes it."""
-    row = by_key(finishing(status(prepared=True, source=failed())))["source"]
-    reserved = [form for form in row["reserve"] if form["state"] == "failed"]
-    # Each kind of failure (changed data and a dangling reference since
-    # #2911) and the generic words, with each of Load again's three states.
-    assert len(reserved) == 6 * 3
-    assert {form["load_again"] for form in reserved} == {
-        LOAD_AGAIN_READY,
-        LOAD_AGAIN_LIMIT,
-        LOAD_AGAIN_CHANGED,
-    }
-    # A reserved form draws no live form: no run and no key.
-    assert not any("task_id" in form or "request_key" in form for form in reserved)
+    assert not {"task_id", "request_key", "note"} & row.keys()
 
 
 @pytest.mark.parametrize(
@@ -120,24 +103,21 @@ def test_the_failed_box_reserves_every_load_again_failure():
     [("queued", "unspecified"), ("running", "fetching"), ("retry_wait", "fetching")],
 )
 def test_a_load_again_that_runs_keeps_its_place(state, phase):
-    """While the retry runs, the page marks itself retried (natural rows and
-    the reserved line), the final load's box keeps the failure forms, and
-    its line takes focus after the button's answer."""
+    """While the retry runs, the panel stays and says so, with how many of
+    Load again's runs are used."""
     source = failed(None, state=state, phase=phase, retry_sequence=1, failure=None)
     result = finishing(status(prepared=True, source=source))
     rows = by_key(result)
     assert result["overall"] == "working"
-    assert result["retried"] and result["notice_slot"]
-    assert rows["source"]["focus"] and rows["source"]["state"] != "failed"
-    assert len([f for f in rows["source"]["reserve"] if f["state"] == "failed"]) == 18
-    assert not any(row.get("focus") for key, row in rows.items() if key != "source")
+    assert str(result["rerunning"]["used"]) == "Load again has been used 1 of 3 times."
+    assert rows["source"]["state"] != "failed" and result["failures"] == []
 
 
 def test_a_completed_setup_is_not_retried():
     """Completion shows the result, not a running Load again."""
     source = failed(None, state="succeeded", retry_sequence=2, failure=None)
     result = finishing(status(prepared=True, source=source), completed=True)
-    assert result["overall"] == "completed" and not result["retried"]
+    assert result["overall"] == "completed" and result["rerunning"] is None
 
 
 def test_a_retry_that_fails_again_offers_load_again_again():
@@ -145,8 +125,9 @@ def test_a_retry_that_fails_again_offers_load_again_again():
     source = failed(retry_sequence=1)
     result = finishing(status(prepared=True, source=source))
     row = by_key(result)["source"]
-    assert result["retried"] and result["overall"] == "failed"
-    assert row["load_again"] == LOAD_AGAIN_READY and not row.get("focus")
+    assert result["overall"] == "failed" and result["rerunning"] is None
+    assert row["load_again"] == LOAD_AGAIN_READY
+    assert str(row["note"]) == "Load again has been used 1 of 3 times."
 
 
 def test_a_retry_that_fails_again_changes_the_signature():
@@ -167,12 +148,11 @@ def test_the_sql_limit_is_the_python_limit():
     assert text.count("BETWEEN") == 1
 
 
-def test_source_failed_offers_load_again_only_when_asked():
+def test_the_advice_starts_with_load_again_only_when_offered():
     """The default words are the way back through a new setup."""
-    plain = str(source_failed({"failure": "provider_timeout"}))
-    offered = str(source_failed({"failure": "provider_timeout"}, offered=True))
-    assert plain.startswith("ParishSoft did not answer in time. Cancel this setup")
-    assert offered.startswith("ParishSoft did not answer in time. Load again to run")
+    source = {"failure": "provider_timeout"}
+    assert str(source_advice(source)).startswith("Cancel this setup")
+    assert str(source_advice(source, offered=True)).startswith("Load again to run")
 
 
 def run_status(state="failed", retry_sequence=0):

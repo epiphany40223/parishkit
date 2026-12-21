@@ -111,6 +111,14 @@ def test_calendar_draws_each_send_on_its_local_day(
     assert invitation.locator(".visually-hidden").inner_text() == ", Sent"
     reminder = cell(page, 10).get_by_role("link", name="6:00 AM Reminder 1")
     assert reminder.get_attribute("href").startswith("/admin/campaign/schedules/")
+    # The reminders send two emails with one subject: Every email by date
+    # tells them apart by copy number, never the start of an ID (#3421).
+    sends = page.locator("table.calendar-sends")
+    reminders = table_rows(page).filter(has=page.locator("th", has_text="Reminder"))
+    first, second = reminders.all_inner_texts()
+    assert "reminder mail" in first and "(copy" not in first
+    assert "reminder mail (copy 2)" in second
+    assert not re.search(r"\([0-9a-f]{8}\)", sends.inner_text())
     for monday in MONDAYS:
         assert "Weekly report" in cell(page, monday).inner_text()
     assert "Campaign closes" in cell(page, 31).inner_text()

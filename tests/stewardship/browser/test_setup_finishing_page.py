@@ -48,7 +48,7 @@ SIGN_OUT = ["Sign out", "secondary"]
 STATES = {
     WAITING: ([], [CANCEL, SIGN_OUT]),
     "/setup-finalization": ([], [CANCEL, SIGN_OUT]),
-    OPERATOR: ([], [CANCEL, SIGN_OUT]),
+    OPERATOR: ([WARNING], [CANCEL, SIGN_OUT]),
     "/setup-credential-rejected": ([DANGER], [CANCEL, SIGN_OUT]),
     LOAD_AGAIN: ([DANGER], [LOAD, CANCEL, SIGN_OUT]),
     LIMIT: ([DANGER], [LOAD, CANCEL, SIGN_OUT]),
@@ -145,9 +145,9 @@ def test_an_unavailable_load_again_says_why_under_the_button(
     open_page(page, component_origin, path, width=320)
     button = page.get_by_role("button", name="Load again")
     assert button.is_disabled()
-    reason = page.locator("#setup-load-again-reason")
+    reason = page.locator("#setup-load-again-note")
     visible(reason)
-    assert button.get_attribute("aria-describedby") == "setup-load-again-reason"
+    assert button.get_attribute("aria-describedby") == "setup-load-again-note"
     assert reason.bounding_box()["y"] > button.bounding_box()["y"]
 
 

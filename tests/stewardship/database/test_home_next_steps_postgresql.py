@@ -9,12 +9,14 @@ response count is a Responses tile, riding on Home's Family participation
 statement; the test email's revision is read only on a Testing draft.
 """
 
+import json
 import re
 from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 
+from parishkit.stewardship import update_status
 from parishkit.stewardship.accounts.admin_dashboard import summary
 from parishkit.stewardship.accounts.content_models import ContentVersion
 from parishkit.stewardship.accounts.runtime_models import SystemConfiguration
@@ -22,6 +24,7 @@ from parishkit.stewardship.accounts.sessions import database_now
 from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.responses.models import Submission
+from parishkit.stewardship.version import VERSION
 
 from ..content_factory import content
 from .auth_builders import signed_in
@@ -107,6 +110,39 @@ def test_no_current_campaign_shows_no_next_steps(auth_service, google):
     body = browser.get("/admin/").content
     assert panel(body) is None
     assert b"No campaign yet" in body or b"no current campaign" in body
+
+
+@pytest.mark.parametrize("role", ["administrator", "staff", "ministry_leader"])
+def test_only_administrators_see_the_updates(
+    response_service, google, monkeypatch, tmp_path, role
+):
+    """Home reads the updater's file (#3553) and says its installed version,
+    its last check and a failed update; Staff and Ministry leaders, who sign
+    in to My review work, are told none of it."""
+    checked = database_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+    failed = {"release": "stewardship-v99.1.0", "time": checked, "step": "health"}
+    report = {
+        "format": 1,
+        "held_for_person": False,
+        "failed": failed,
+        "last_check": {"time": checked, "result": "none"},
+    }
+    path = tmp_path / "update-status.json"
+    path.write_text(json.dumps(report))
+    monkeypatch.setattr(update_status, "FILE", path)
+    harness = setup(response_service)
+    browser, _, _, _ = leader(harness, google, roles=(role,))
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True):
+        response, body = read(browser, "/admin/")
+    assert response.status_code == 200
+    if role == "administrator":
+        assert b'data-home-updates="known"' in body
+        assert f"<dd>{VERSION}</dd>".encode() in body
+        assert b'data-home-update-trouble="failed"' in body
+        assert b"The update to version 99.1.0 failed" in body
+    else:
+        assert b"<h1>My review work</h1>" in body
+        assert b"data-home-update" not in body and b"99.1.0" not in body
 
 
 def test_active_campaign_steps_and_counts(response_service, google):

@@ -1,6 +1,12 @@
 """Attempt-history labels never present an Admin record as a provider outcome."""
 
+import re
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from django.template.loader import render_to_string
 
 import parishkit.stewardship.accounts as accounts
 import parishkit.stewardship.help as help_package
@@ -9,9 +15,11 @@ from parishkit.stewardship.accounts import (
     setup_mail_views,
     setup_notification_views,
 )
+from parishkit.stewardship.accounts import delivery_control_commands as commands
 from parishkit.stewardship.accounts.templatetags.delivery import (
     delivery_event_label,
     delivery_label,
+    delivery_purpose_label,
     delivery_task_label,
 )
 from parishkit.stewardship.jobs.delivery_metadata import (
@@ -22,10 +30,12 @@ from parishkit.stewardship.jobs.delivery_metadata import (
     STATES,
 )
 from parishkit.stewardship.jobs.models import TASK_STATES
+from parishkit.stewardship.jobs.outbox_models import DELIVERY_PURPOSES
 from parishkit.stewardship.reports import timelines
 
 TEMPLATES = Path(accounts.__file__).parent / "templates" / "stewardship"
 HELP = Path(help_package.__file__).parent / "en"
+SCHEMA = Path(accounts.__file__).parent.parent / "schema"
 
 
 def test_admin_unsent_record_is_labelled_by_its_reason():
@@ -178,3 +188,128 @@ def test_test_email_results_use_the_shared_words():
     slack = setup_notification_views.SLACK_LABELS
     assert str(slack["submitting"]) == "Still sending (handing to Slack)"
     assert all("mail" not in str(label) for label in slack.values())
+
+
+def _inventory_purposes():
+    """The outbox purposes Pause and resume mail's inventory view counts.
+
+    Read from the view's definition in the schema source, so a purpose the
+    view starts counting is checked here without anyone listing it.
+    """
+    source = (SCHEMA / "delivery_control.sql").read_text()
+    view = source.split("VIEW public.stewardship_delivery_control_inventory AS", 1)[1]
+    view = view.split(";", 1)[0]
+    listed = re.search(r"purpose IN \(([^)]*)\)", view)
+    assert listed, "the inventory view no longer lists its purposes"
+    return re.findall(r"'([a-z_]+)'", listed.group(1))
+
+
+def test_every_inventory_mail_type_has_a_name():
+    """Live mail by type never prints a raw purpose (#3421, UI-R-003).
+
+    Every purpose the inventory view can count has its own label, never the
+    "Other email" fallback, and the page prints no kind but through it.
+    """
+    purposes = _inventory_purposes()
+    assert {"receipt", "daily_digest", "weekly_digest"} <= set(purposes)
+    fallback = str(delivery_purpose_label("no-such-internal-value"))
+    assert fallback == "Other email"
+    for purpose in purposes:
+        label = str(delivery_purpose_label(purpose))
+        assert label != fallback and label != purpose, purpose
+    source = (TEMPLATES / "delivery-control.html").read_text()
+    # A box's name and a comparison hold the key; text never does: the table,
+    # and the preview's selected types, held counts and coverage.
+    assert source.count("{{ kind|delivery_purpose_label }}") == 4
+    assert "{{ kind }}" not in source
+    assert "selection.types|" not in source
+
+
+def _words(html):
+    """The text a reader sees or hears: every attribute and tag dropped but
+    the ones that are read (a tip, an accessible name)."""
+    said = re.findall(r'(?:title|aria-label|data-missing-hint)="([^"]*)"', html)
+    return " ".join([re.sub(r"<[^>]*>", " ", html), *said])
+
+
+@pytest.mark.parametrize("decision", ["release", "cancel", "clear"])
+def test_resolving_held_mail_names_every_type(decision):
+    """Resolve held messages and its preview never print a purpose (#3421).
+
+    Every type the server can resolve is held, offered, selected and covered
+    (and, uncertain, named as one Cancel can't take); none of the outbox's
+    purposes appears in the page's words, and the decision reads as its
+    choice does. Clear selects no type, so it names none.
+    """
+    held = {"queued": 0, "held": 3, "submitting": 0, "unknown": 1}
+    types = {kind: held for kind in commands.RESOLVABLE_ORDER}
+    inventory = held | {"stranded": 0, "types": types}
+    selected = [] if decision == "clear" else sorted(types)
+    preview = {
+        "action": "resolve",
+        "reason": "Reviewed",
+        "inventory": inventory,
+        "selection": {
+            "decision": decision,
+            "types": selected,
+            "coverage": {kind: {"items": 1, "daily_ranges": 1} for kind in selected},
+        },
+    }
+    html = render_to_string(
+        "stewardship/delivery-control.html",
+        {
+            "campaign": SimpleNamespace(
+                active_configuration=None,
+                delivery_paused=True,
+                paused_at=datetime(2054, 10, 20, tzinfo=UTC),
+            ),
+            "available": True,
+            "health": {"ready": True},
+            "inventory": inventory,
+            "next_due": {},
+            "resolve_available": True,
+            "resolution": commands.resolution_choices(inventory, {"ready": True}),
+            "coverage_labels": commands.COVERAGE_LABELS,
+            "cautions": commands.CAUTIONS,
+            "preview": preview,
+        },
+    )
+    text = _words(html)
+    # "receipt" is a purpose and a word of its own name: the names go first.
+    for kind in types:
+        text = text.replace(str(delivery_purpose_label(kind)), "")
+    found = {kind for kind in DELIVERY_PURPOSES if re.search(rf"\b{kind}\b", text)}
+    assert not found
+    shown = html.split('id="resolve-preview-heading"', 1)[1].split("</section>", 1)[0]
+    for kind in types:
+        name = str(delivery_purpose_label(kind))
+        # Once each: the selected types, the held count and the coverage.
+        assert shown.count(name) == (3 if selected else 0), name
+        assert f"> {name} (3)</label>" in html
+    assert {
+        "release": "Decision: Release selected held messages.",
+        "cancel": "Decision: Cancel selected held messages.",
+        "clear": "Decision: Clear a fully resolved pause.</p>",
+    }[decision] in shown
+
+
+def test_live_mail_by_type_names_each_type():
+    """The table's rows read the mail types' names, not their keys."""
+    counts = dict.fromkeys(("queued", "held", "submitting", "unknown"), 1)
+    inventory = dict.fromkeys(("queued", "held", "submitting", "unknown"), 3)
+    inventory["types"] = {
+        kind: counts for kind in ("daily_digest", "receipt", "weekly_digest")
+    }
+    campaign = SimpleNamespace(active_configuration=None, delivery_paused=False)
+    html = render_to_string(
+        "stewardship/delivery-control.html",
+        {"campaign": campaign, "inventory": inventory, "next_due": {}},
+    )
+    for name in (
+        "Daily Administrator report",
+        "Submission receipt",
+        "Weekly Administrator report",
+    ):
+        assert f'<th scope="row">{name}</th>' in html, name
+    for kind in ("daily_digest", "receipt", "weekly_digest"):
+        assert f'<th scope="row">{kind}</th>' not in html, kind

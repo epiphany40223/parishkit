@@ -17,9 +17,11 @@ from .followup_components import (
     TESTING,
     TESTING_ITEM,
 )
+from .review_wizard_components import MINISTRY_PATH
 from .test_campaign_comparison import COLLISIONS
 from .test_charts import assert_clean, watch
 from .test_response_dashboard import FITTED
+from .test_review_wizard_names import larger_text
 from .waits import eventually, has_text, painted, visible
 
 pytestmark = pytest.mark.parametrize(
@@ -170,6 +172,49 @@ def test_the_member_cell_lists_the_members_contacts(page, component_origin, widt
             assert line["right"] <= cell["cell"]["right"] + 0.5, (path, width, line)
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert cell["box"], (path, width)
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    "path",
+    [CONTACT_LINES, "/followup-item-leave", MINISTRY_PATH],
+    ids=["worklist", "request", "one-at-a-time"],
+)
+def test_contact_links_are_a_tap_apart(page, component_origin, path, width):
+    """Wherever the shared component draws a Member's email and phones, each
+    link's press area is at least 24 px high, starts at least 24 px below the
+    one before it and never covers it, a long address that wraps included
+    (UI-A-004, #3485). axe leaves out a link drawn inline in text, as these
+    were, so it never reported them."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + path)
+    links = page.locator(".contact-line a").evaluate_all(
+        """links => links.map(link => {
+          const {top, bottom, height} = link.getBoundingClientRect();
+          return {text: link.textContent, top, bottom, height};
+        })"""
+    )
+    assert len(links) >= 2
+    assert min(link["height"] for link in links) >= 23.95, links
+    for upper, lower in zip(links, links[1:], strict=False):
+        assert lower["top"] - upper["top"] >= 23.95, (upper, lower)
+        assert lower["top"] >= upper["bottom"] - 0.05, (upper, lower)
+
+
+def test_a_long_email_never_widens_review_one_at_a_time(page, component_origin):
+    """At twice the text size on a 390 px phone, the long email in Review one
+    at a time's Contact details breaks inside its line, as it does on the
+    other two pages, so the page never scrolls sideways (WCAG 1.4.4, 1.4.10;
+    #3485). Without the break, "maximilian.bartholomew-" alone is wider than
+    the line."""
+    larger_text(page, "200%")
+    page.set_viewport_size({"width": 390, "height": 900})
+    page.goto(component_origin + MINISTRY_PATH)
+    email = page.locator("[data-review-contact] a[href^='mailto:']")
+    visible(email)
+    box = email.bounding_box()
+    assert box["x"] + box["width"] <= 390, box
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
 
 
 @pytest.mark.parametrize("width", [320, 1366])

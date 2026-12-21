@@ -1,19 +1,17 @@
 """New Family/Member answers in real browsers (issues #247 and #970).
 
-Welcome "cannot attend", "cannot participate" (locks every Ministry) and
+Welcome "cannot attend", "cannot participate" (stops every Ministry; its place
+in the Ministry card is in test_family_cannot_participate.py, #3459) and
 financial "cannot contribute" (hides the pledge fields). The form no longer
 asks for talents (#970): no Talents question or review line appears, and
 each Member's answer is sent as ``cannot_serve`` alone.
 """
 
-from copy import deepcopy
-
 import pytest
 
-from ..test_financial_answers import CHECK
 from .test_family_financial import financial_form
 from .test_family_ministry import begin, ministry_form
-from .test_family_response import expect, review, review_answer, show
+from .test_family_response import expect, household, review, review_answer, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -66,8 +64,8 @@ def recorder(submissions):
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, width):
-    """Checking the lock stops every Ministry; unchecking restores the choices.
+def test_ministry_box_restore_and_submit(page, component_origin, axe_source, width):
+    """Checking the box stops every Ministry; unchecking restores the choices.
 
     No Talents question appears anywhere (#970), and each Member's answer is
     sent as ``cannot_serve`` alone; the server stores the empty talents map.
@@ -77,33 +75,17 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
     page.on("pageerror", lambda error: errors.append(str(error)))
     begin(page, component_origin, service_form(), recorder(submissions))
     show(page, page.get_by_label(ATTEND)).check()
-    # The Family's own choice before the lock: join Food pantry.
+    # The Family's own choice before the box: join Food pantry.
     show(page, page.get_by_text("Join more ministries", exact=True))
     no_talents_anywhere(page)
     page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_label("Search ministries").fill("pantry")
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     page.get_by_label(SERVE).check()
-    choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Stop")).to_be_checked()
-    expect(choir.get_by_label("Stop")).to_be_disabled()
-    # Readable, not inert: rows are disabled fieldsets and the join
-    # disclosure is marked disabled, out of the tab order and cannot open.
-    assert page.locator(".ministry-choices[inert]").count() == 0
-    summary = page.get_by_text("Join more ministries", exact=True)
-    expect(summary).to_have_attribute("aria-disabled", "true")
-    expect(summary).to_have_attribute("tabindex", "-1")
-    summary.click()
-    expect(page.locator(".ministry-join")).not_to_have_attribute("open", "")
-    # The rebuilt checkbox (focus returns to it) is described by the note.
-    note = page.get_by_text("Every current ministry will stop", exact=False)
-    expect(page.get_by_label(SERVE)).to_have_attribute(
-        "aria-describedby", note.get_attribute("id")
-    )
-    expect(page.get_by_label(SERVE)).to_have_accessible_description(note.inner_text())
-    expect(
-        page.locator(".ministry-joining li", has_text="Food pantry").first
-    ).to_be_hidden()
+    # The choices go, and one line, the box's description, says what stops.
+    expect(page.locator(".ministry-choices")).to_have_count(0)
+    expect(page.get_by_label(SERVE)).to_have_accessible_description("Choir will stop.")
+    expect(page.get_by_text("Choir will stop.", exact=True)).to_be_visible()
     no_talents_anywhere(page)
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
@@ -139,11 +121,11 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
 
 
 def test_keyboard_reaches_every_new_control(page, component_origin):
-    """The lock is an ordinary, labeled, keyboard-operable checkbox."""
+    """The box is an ordinary, labeled, keyboard-operable checkbox."""
     page.set_viewport_size({"width": 390, "height": 900})
     begin(page, component_origin, service_form(), recorder([]))
-    lock = show(page, page.get_by_label(SERVE))
-    lock.focus()
+    box = show(page, page.get_by_label(SERVE))
+    box.focus()
     page.keyboard.press("Space")
     expect(page.get_by_label(SERVE)).to_be_checked()
     expect(page.get_by_label(SERVE)).to_be_focused()
@@ -185,73 +167,6 @@ def test_cannot_give_hides_pledge_fields_and_restores_them(
     }
 
 
-def refreshing(submissions, fresh):
-    """First Submit returns a refreshed form; the next one is accepted."""
-
-    def submit(route):
-        submissions.append(route.request.post_data_json["answers"])
-        if len(submissions) == 1:
-            route.fulfill(status=409, json={"error": "review_required", "form": fresh})
-        else:
-            route.fulfill(json={"accepted": True})
-
-    return submit
-
-
-def test_refresh_keeps_set_aside_choices_for_unchecking(page, component_origin):
-    """After a refresh, unchecking still restores this tab's own join."""
-    form, submissions = service_form(), []
-    begin(page, component_origin, form, refreshing(submissions, deepcopy(form)))
-    show(page, page.get_by_text("Join more ministries", exact=True))
-    page.get_by_text("Join more ministries", exact=True).click()
-    page.get_by_label("Search ministries").fill("pantry")
-    page.get_by_role("checkbox", name="Food pantry", exact=True).check()
-    page.get_by_label(SERVE).check()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(show(page, page.get_by_label(SERVE))).to_be_checked()
-    page.get_by_label(SERVE).uncheck()
-    expect(
-        page.locator(".ministry-joining li", has_text="Food pantry").first
-    ).to_be_visible()
-
-
-def test_refresh_locks_a_limitation_set_in_another_tab(page, component_origin):
-    """Another tab's "cannot participate" wins over this tab's pending join."""
-    form, submissions = service_form(), []
-    fresh = deepcopy(form)
-    fresh["ministries"]["members"]["3"] = {"current": [4], "join": [], "leave": [4]}
-    fresh["service"]["members"]["3"] = {"cannot_serve": True}
-    begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_text("Join more ministries", exact=True))
-    page.get_by_text("Join more ministries", exact=True).click()
-    page.get_by_label("Search ministries").fill("pantry")
-    page.get_by_role("checkbox", name="Food pantry", exact=True).check()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(show(page, page.get_by_label(SERVE))).to_be_checked()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submissions[1]["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
-    assert submissions[1]["service"]["members"]["3"] == {"cannot_serve": True}
-
-
-def test_refresh_keeps_a_hidden_pledge_for_unchecking(page, component_origin):
-    """A pledge hidden by "cannot contribute" comes back after a refresh."""
-    form, submissions = financial_form(), []
-    begin(page, component_origin, form, refreshing(submissions, deepcopy(form)))
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("120")
-    page.get_by_label(GIVE).check()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(show(page, page.get_by_label(GIVE))).to_be_checked()
-    page.get_by_label(GIVE).uncheck()
-    expect(page.get_by_label("Annual pledge in dollars")).to_have_value("120")
-
-
 def test_loaded_limitation_unchecks_and_checks_again(page, component_origin):
     """A saved "cannot participate" can be unchecked and checked again."""
     form, submissions = service_form(), []
@@ -261,7 +176,8 @@ def test_loaded_limitation_unchecks_and_checks_again(page, component_origin):
     expect(show(page, page.get_by_label(SERVE))).to_be_checked()
     page.get_by_label(SERVE).uncheck()
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Continue")).to_be_enabled()
+    show(page, choir)
+    expect(choir.get_by_label("Continue")).to_be_checked()
     no_talents_anywhere(page)
     page.get_by_label(SERVE).check()
     review(page)
@@ -270,78 +186,6 @@ def test_loaded_limitation_unchecks_and_checks_again(page, component_origin):
         show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
     ).to_be_visible()
     assert submissions[0]["service"]["members"]["3"] == {"cannot_serve": True}
-
-
-def test_refresh_locked_elsewhere_restores_this_tabs_own_choices(
-    page, component_origin
-):
-    """A refreshed form locked by another tab stores the lock's choices; this
-    tab's set-aside must come back unchanged when the Family unchecks."""
-    form, submissions = service_form(), []
-    fresh = deepcopy(form)
-    fresh["ministries"]["members"]["3"] = {"current": [4], "join": [], "leave": [4]}
-    fresh["service"]["members"]["3"] = {"cannot_serve": True}
-    begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_text("Join more ministries", exact=True))
-    page.get_by_text("Join more ministries", exact=True).click()
-    page.get_by_label("Search ministries").fill("pantry")
-    page.get_by_role("checkbox", name="Food pantry", exact=True).check()
-    page.get_by_label(SERVE).check()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(show(page, page.get_by_label(SERVE))).to_be_checked()
-    page.get_by_label(SERVE).uncheck()
-    choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Continue")).to_be_checked()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submissions[1]["ministries"]["members"]["3"] == {"join": [9], "leave": []}
-    assert submissions[1]["service"]["members"]["3"] == {"cannot_serve": False}
-
-
-def test_a_pledge_conflict_hidden_by_cannot_give_does_not_block_review(
-    page, component_origin
-):
-    """#384 M1: a changed pledge behind "cannot contribute" needs no choice.
-
-    This tab says the Family cannot contribute while another device changed
-    the pledge. The refresh records a pledge conflict inside the pledge
-    fields "cannot contribute" hides; Review must not stop on (and focus) a
-    choice the Family cannot see, and the hidden pledge is not sent.
-    """
-    form = financial_form()
-    form["financial"]["answers"] = {
-        "annual_pledge": "12.00",
-        "frequency": "annual",
-        "shares": {},
-    }
-    fresh = deepcopy(form)
-    fresh["financial"]["answers"]["annual_pledge"] = "30.00"
-    submissions, errors = [], []
-    page.on("pageerror", lambda error: errors.append(str(error)))
-    begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_label(GIVE)).check()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    # The refreshed form keeps this tab's "cannot contribute".
-    expect(show(page, page.get_by_label(GIVE))).to_be_checked()
-    expect(page.get_by_label("Annual pledge in dollars")).to_be_hidden()
-    assert review(page)
-    expect(page.locator("[data-nav-error]")).to_be_hidden()
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    assert submissions[1]["financial"] == {
-        "annual_pledge": "",
-        "frequency": "",
-        "shares": {},
-        "cannot_give": True,
-    }
-    assert not errors, errors
 
 
 @pytest.mark.parametrize(
@@ -385,213 +229,57 @@ def test_a_members_section_error_names_the_member_and_links_to_them(
     )
 
 
-def pledged(annual_pledge="12.00", frequency="annual"):
-    """The financial form with a recorded pledge, and a copy for the refresh."""
-    form = financial_form()
-    form["financial"]["answers"] = {
-        "annual_pledge": annual_pledge,
-        "frequency": frequency,
-        # A positive pledge needs a way to give.
-        "shares": {CHECK: ""},
-    }
-    return form, deepcopy(form)
-
-
-def test_a_hidden_zero_pledge_frequency_conflict_does_not_block_review(
-    page, component_origin
-):
-    """#384 M1: a frequency choice hidden by a zero pledge needs no choice."""
-    form, fresh = pledged()
-    fresh["financial"]["answers"]["frequency"] = "monthly"
-    submissions = []
-    begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("0")
+@pytest.mark.parametrize("drawn", [True, False])
+def test_a_box_drawn_checked_sends_what_checking_it_does(page, component_origin, drawn):
+    """#3491: the form can show an older Yes, without the requests it made. Review
+    says what stops, and Submit sends the same as when the Family checks the box."""
+    form, submissions = service_form(), []
+    form["service"]["members"]["3"] = {"cannot_serve": drawn}
+    begin(page, component_origin, form, recorder(submissions))
+    box = show(page, page.get_by_label(SERVE))
+    if not drawn:
+        box.check()
+    expect(page.get_by_label(SERVE)).to_be_checked()
     review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(show(page, page.get_by_label("Annual pledge in dollars"))).to_have_value("0")
-    expect(page.get_by_label("Pledge frequency (required)")).to_be_hidden()
-    assert review(page)
+    expect(review_answer(page, "Limitations")).to_have_text(
+        "Cannot participate in any ministries"
+    )
+    expect(review_answer(page, "Stopping ministry")).to_have_text("Choir")
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
         show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
     ).to_be_visible()
-    assert submissions[1]["financial"]["annual_pledge"] == "0"
-    assert submissions[1]["financial"]["frequency"] == ""
+    answer = submissions[0]
+    assert answer["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
+    assert answer["service"]["members"]["3"] == {"cannot_serve": True}
 
 
-@pytest.mark.parametrize("edited", [False, True])
-def test_unchecking_cannot_give_after_a_refresh_never_restores_a_stale_pledge(
-    page, component_origin, edited
-):
-    """#784: the pledge set aside by "cannot contribute" meets the refresh.
-
-    Recorded 12; another device changes it to 30; this tab checks "cannot
-    contribute" (after changing the pledge to 20 itself, when ``edited``)
-    and submits; the refresh comes back; the Family unchecks the box. An
-    untouched pledge shows the refreshed 30; one this tab changed asks which
-    to keep. 12 is never restored and sent.
-    """
-    form, fresh = pledged()
-    fresh["financial"]["answers"]["annual_pledge"] = "30.00"
-    submissions = []
-    begin(page, component_origin, form, refreshing(submissions, fresh))
-    if edited:
-        show(page, page.get_by_label("Annual pledge in dollars")).fill("20.00")
-    show(page, page.get_by_label(GIVE)).check()
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"moved_household": True, "confirmed": True},
+        {"deceased_status": True, "death_date": "", "confirmed": True},
+    ],
+    ids=["moved", "deceased"],
+)
+def test_a_report_taken_back_beside_a_checked_box(page, component_origin, report):
+    """#3491: the form opens with the Family's report that the Member moved or died,
+    and with its older Yes. Once the report is taken back, every current Ministry
+    stops, on the page, on Review and in what is sent, as the server requires."""
+    form, submissions = service_form(), []
+    form["members"][0]["request"] = report
+    form["service"]["members"]["3"] = {"cannot_serve": True}
+    begin(page, component_origin, form, recorder(submissions))
+    household(page, "current")
+    expect(show(page, page.get_by_label(SERVE))).to_be_checked()
+    expect(page.get_by_label(SERVE)).to_have_accessible_description("Choir will stop.")
     review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(show(page, page.get_by_label(GIVE))).to_be_checked()
-    page.get_by_label(GIVE).uncheck()
-    pledge = page.get_by_label("Annual pledge in dollars")
-    if edited:
-        choice = page.get_by_role("radio", name="Use my edit", exact=False)
-        expect(choice).to_be_visible()
-        assert (
-            not review(page)
-            or page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-        )
-        show(page, choice).check()
-        expect(pledge).to_have_value("20.00")
-    else:
-        expect(pledge).to_have_value("30.00")
-        expect(
-            page.get_by_role("radio", name="Use my edit", exact=False)
-        ).to_have_count(0)
-    assert review(page)
+    expect(review_answer(page, "Stopping ministry")).to_have_text("Choir")
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(
         show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
     ).to_be_visible()
-    assert submissions[1]["financial"]["annual_pledge"] == (
-        "20.00" if edited else "30.00"
-    )
-
-
-def refreshing_twice(submissions, *fresh):
-    """Each Submit returns the next refreshed form; the last one is accepted."""
-
-    def submit(route):
-        submissions.append(route.request.post_data_json["answers"])
-        if len(submissions) <= len(fresh):
-            form = fresh[len(submissions) - 1]
-            route.fulfill(status=409, json={"error": "review_required", "form": form})
-        else:
-            route.fulfill(json={"accepted": True})
-
-    return submit
-
-
-def submit_again(page):
-    """Review and Submit, expecting the form to come back refreshed."""
-    assert review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-
-
-def finish(page, submissions):
-    """Review, Submit and return the accepted financial answers."""
-    assert review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
-    ).to_be_visible()
-    return submissions[-1]["financial"]
-
-
-def choose_my_edit(page):
-    """The changed-record choice is shown, blocks Review, and keeps this tab's."""
-    choice = page.get_by_role("radio", name="Use my edit", exact=False).first
-    expect(choice).to_be_visible()
-    choice.check()
-
-
-@pytest.mark.parametrize("hidden_first", [True, False])
-def test_two_refreshes_never_send_a_hidden_stale_pledge(
-    page, component_origin, hidden_first
-):
-    """#778 review: an open pledge choice survives a second refresh.
-
-    Recorded 12; this tab types 20; another device sets 30. Either this tab
-    checks "cannot contribute" before the first refresh (the choice is
-    recorded hidden), or after it (a visible choice, then hidden). A second
-    refresh follows; unchecking must still ask, never send 20 over 30.
-    """
-    form, fresh = pledged()
-    fresh["financial"]["answers"]["annual_pledge"] = "30.00"
-    submissions = []
-    begin(
-        page,
-        component_origin,
-        form,
-        refreshing_twice(submissions, fresh, deepcopy(fresh)),
-    )
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("20.00")
-    if hidden_first:
-        page.get_by_label(GIVE).check()
-    submit_again(page)
-    if not hidden_first:
-        expect(
-            show(page, page.get_by_role("radio", name="Use my edit", exact=False))
-        ).to_be_visible()
-        page.get_by_label(GIVE).check()
-    submit_again(page)
-    expect(show(page, page.get_by_label(GIVE))).to_be_checked()
-    page.get_by_label(GIVE).uncheck()
-    choose_my_edit(page)
-    expect(page.get_by_label("Annual pledge in dollars")).to_have_value("20.00")
-    assert finish(page, submissions)["annual_pledge"] == "20.00"
-
-
-def test_cannot_give_set_on_another_device_asks_before_dropping_a_pledge(
-    page, component_origin
-):
-    """#778 review: another device's "cannot contribute" is a choice here."""
-    form, fresh = pledged()
-    fresh["financial"]["answers"] = {
-        "annual_pledge": "",
-        "frequency": "",
-        "shares": {},
-        "cannot_give": True,
-    }
-    submissions = []
-    begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_label("Annual pledge in dollars")).fill("20.00")
-    submit_again(page)
-    expect(show(page, page.get_by_label(GIVE))).to_be_checked()
-    # Review stops on the choice instead of silently dropping 20.
-    review(page)
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    # The choice rebuilds the page, so click rather than wait on its state.
-    show(page, page.get_by_label("Use my edit: my pledge")).click()
-    expect(page.get_by_label(GIVE)).not_to_be_checked()
-    expect(page.get_by_label("Annual pledge in dollars")).to_have_value("20.00")
-    financial = finish(page, submissions)
-    assert financial["annual_pledge"] == "20.00" and not financial["cannot_give"]
-
-
-def test_a_zero_pledge_from_another_device_asks_before_dropping_a_frequency(
-    page, component_origin
-):
-    """#778 review: another device's zero pledge does not hide this tab's edit."""
-    form, fresh = pledged()
-    fresh["financial"]["answers"] = {
-        "annual_pledge": "0",
-        "frequency": "",
-        "shares": {},
-    }
-    submissions = []
-    begin(page, component_origin, form, refreshing(submissions, fresh))
-    show(page, page.get_by_label("Pledge frequency (required)")).select_option(
-        "monthly"
-    )
-    submit_again(page)
-    review(page)
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    # Keep this tab's pledge, then its frequency.
-    choose_my_edit(page)
-    expect(page.get_by_label("Annual pledge in dollars")).to_have_value("12.00")
-    choose_my_edit(page)
-    # The way to give was not this tab's edit, so it follows the record
-    # (none); a positive pledge needs one again.
-    show(page, page.locator(f"#financial-option-{CHECK}")).check()
-    financial = finish(page, submissions)
-    assert (financial["annual_pledge"], financial["frequency"]) == ("12.00", "monthly")
+    answer = submissions[0]
+    assert "first_name" in answer["members"]["3"]
+    assert answer["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
+    assert answer["service"]["members"]["3"] == {"cannot_serve": True}

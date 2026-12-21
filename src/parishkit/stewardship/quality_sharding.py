@@ -116,7 +116,6 @@ BROWSER_ENGINE_SECONDS = {
 BROWSER_FILE_EXTRA_SECONDS = {
     "test_export_in_place.py": 74,
     "test_one_step_indicator.py": 66,
-    "test_family_pledge_walks.py": 60,
     "test_help_panel_component.py": 48,
     "test_live_status_in_place.py": 40,
     "test_participation_in_place.py": 39,
@@ -546,6 +545,7 @@ MODULE_SECONDS = {
     "test_reviewed_form_additions_postgresql.py": 5,
     "test_reviewed_form_postgresql.py": 5,
     "test_roster_entries_postgresql.py": 5,
+    "test_schema_fingerprint_postgresql.py": 1,
     "test_secret_requests_postgresql.py": 1,
     "test_send_rest_after_reminder_postgresql.py": 16,
     "test_series_in_force_postgresql.py": 4,
@@ -975,6 +975,8 @@ BASELINE_FILE_CASE_SECONDS = {
         "stewardship/test_runtime_retarget": "6.1",
         "stewardship/test_runtime_topology": "0.51",
         "stewardship/test_source_cadence": "0.5",
+        "stewardship/test_updater_recovery": "0.7",
+        "stewardship/test_upgrade_host_progress": "1.1",
         "stewardship/test_upgrade_script": "1.1",
         "test_ci_affected": "1",
     }.items()

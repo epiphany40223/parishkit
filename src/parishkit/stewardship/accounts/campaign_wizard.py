@@ -485,7 +485,8 @@ def _summary_facts(configuration, campaign, items):
     ``content`` counts the Pages and emails list's rows by the state it
     shows, ``items`` being the items kept as is (``Progress.items``);
     ``schedules`` counts the campaign's invitation and reminder schedules.
-    Neither reads the database.
+    Only the emails' writing order is read from the database
+    (``email_order``, two small queries).
     """
     from .content_views import catalog_entries
 

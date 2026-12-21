@@ -33,8 +33,12 @@ from .source_builders import prepare, promote
 pytestmark = pytest.mark.django_db(transaction=True)
 
 
-def test_census_submit_recipient_change_requires_review(response_service):
-    """The displayed recipient is pinned even without financial share wording."""
+def test_census_submit_across_a_recipient_change_is_accepted(response_service):
+    """The displayed recipient is pinned even without financial share wording.
+
+    A form open while it changes is out of date, and its Submit is put onto the
+    current form and accepted (#3371): the parish's name is no answer.
+    """
     harness = response_service
     form = load_form(harness)
     store = harness.service.store
@@ -66,19 +70,8 @@ def test_census_submit_recipient_change_requires_review(response_service):
                 "answers": answers_for(form),
             },
         )
-        assert response.status_code == 409, response.content
-        fresh = response.json()["form"]
-        assert fresh["parish_name"] == "Renamed Sample Parish"
-        assert not Submission.objects.exists()
-        result = post(
-            harness.client,
-            "/family/submit",
-            {
-                "baseline": fresh["baseline"],
-                "answers": answers_for(fresh),
-            },
-        )
-        assert result.status_code == 200, result.content
+        assert response.status_code == 200, response.content
+    assert str(Submission.objects.get().baseline_id) != form["baseline"]
 
 
 def test_live_additional_question_cannot_be_hidden_or_withdraw_followup(
@@ -390,13 +383,24 @@ def test_invalid_submit_keeps_session_and_returns_static_errors(response_service
     assert harness.client.get("/family/").status_code == 200
 
 
-def test_source_change_refresh_requires_new_definitive_http_submit(response_service):
+@pytest.mark.parametrize("edited", [False, True])
+def test_source_change_while_open_is_put_onto_the_current_form(
+    response_service, edited
+):
+    """A refresh while the form is open: the Submit is accepted (#3371).
+
+    What the Family changed counts, also over the refreshed value; a value it
+    left as its page showed it takes the refreshed one, so it never becomes a
+    change that would undo ParishSoft's newer record.
+    """
     harness = response_service
     form = load_form(harness)
     answers = answers_for(form)
-    answers["members"]["3"]["first_name"] = "Unsaved tab edit"
+    if edited:
+        answers["members"]["3"]["first_name"] = "Family tab edit"
     data = response_source()
     data.members[3]["firstName"] = "Fresh source"
+    data.members[3]["lastName"] = "Fresh surname"
     snapshot, claim = prepare(data)
     promote(snapshot, claim, harness.campaign, harness.rings)
     response = post(
@@ -404,23 +408,13 @@ def test_source_change_refresh_requires_new_definitive_http_submit(response_serv
         "/family/submit",
         {"baseline": form["baseline"], "answers": answers},
     )
-    assert response.status_code == 409
-    assert response.json()["error"] == "review_required"
-    refreshed = response.json()["form"]
-    assert refreshed["baseline"] != form["baseline"]
-    assert answers_for(refreshed)["members"]["3"]["first_name"] == "Fresh source"
-    assert b"Unsaved tab edit" not in response.content
-    assert not Submission.objects.exists()
-    response = post(
-        harness.client,
-        "/family/submit",
-        {"baseline": refreshed["baseline"], "answers": answers},
-    )
-    assert response.status_code == 200
-    assert (
-        Submission.objects.get().answers["members"]["3"]["first_name"]
-        == "Unsaved tab edit"
-    )
+    assert response.status_code == 200, response.content
+    member = Submission.objects.get().answers["members"]["3"]
+    assert member["first_name"] == ("Family tab edit" if edited else "Fresh source")
+    assert member["last_name"] == "Fresh surname"
+    assert [
+        (row.field, row.submitted_value) for row in ProposedChange.objects.all()
+    ] == ([("first_name", "Family tab edit")] if edited else [])
 
 
 def test_revisit_never_serializes_hidden_conflicting_source_value(
@@ -493,37 +487,36 @@ def test_multiple_source_addresses_submit_unchanged_and_revisit(live_response_se
     assert answers_for(load_form(harness)) == answers
 
 
-def test_second_tab_form_load_needs_a_fresh_form_not_lost_edits(response_service):
-    """#315 M2: a replaced baseline is a definite refusal the tab recovers from.
+def test_an_older_tabs_submit_is_accepted(response_service):
+    """#3371 (Administrator, 2026-12-19): two tabs are two devices.
 
-    Loading the form again in the same session (a second tab) replaces the
-    first tab's baseline, so its Submit is refused with ``reload_required``.
-    Nothing is saved; the first tab loads a fresh form and resubmits the same
-    in-memory answers.
+    Loading the form again in the same session (a second tab) leaves the first
+    tab's form open, so its Submit is accepted, not refused with
+    ``reload_required`` as before (#315 M2). The accepted Submit ends the
+    session, as every one does, and with it the second tab's form: a Submit
+    from that tab then finds the session ended.
     """
     harness = response_service
     first = load_form(harness)
     answers = answers_for(first)
     answers["members"]["3"]["first_name"] = "First tab edit"
     second = load_form(harness)
-    assert FamilyFormBaseline.objects.get(pk=first["baseline"]).state == "replaced"
+    assert first["baseline"] != second["baseline"]
+    assert FamilyFormBaseline.objects.get(pk=first["baseline"]).state == "open"
     response = post(
         harness.client,
         "/family/submit",
         {"baseline": first["baseline"], "answers": answers},
     )
-    assert response.status_code == 409
-    assert response.json() == {"error": "reload_required"}
-    assert not Submission.objects.exists()
-    fresh = load_form(harness)
-    assert fresh["baseline"] not in {first["baseline"], second["baseline"]}
+    assert response.status_code == 200, response.content
+    stored = Submission.objects.get()
+    assert str(stored.baseline_id) == first["baseline"]
+    assert stored.answers["members"]["3"]["first_name"] == "First tab edit"
+    assert FamilyFormBaseline.objects.get(pk=second["baseline"]).state == "cancelled"
     response = post(
         harness.client,
         "/family/submit",
-        {"baseline": fresh["baseline"], "answers": answers},
+        {"baseline": second["baseline"], "answers": answers_for(second)},
     )
-    assert response.status_code == 200, response.content
-    assert (
-        Submission.objects.get().answers["members"]["3"]["first_name"]
-        == "First tab edit"
-    )
+    assert response.status_code == 403
+    assert Submission.objects.count() == 1

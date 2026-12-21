@@ -73,7 +73,7 @@ def test_promotions_compare_exact_form_dependencies(response_service, change, st
     )
     assert current.pk != original.baseline.source_id
     result = validate(response_service, original.baseline.pk)
-    assert result.review_required is stale
+    assert result.stale is stale
     assert result.validation_snapshot_id == current.pk
     assert result.baseline.source_id == original.baseline.source_id
     assert result.reviewed.projection_digest == original.inputs.projection_digest
@@ -101,12 +101,14 @@ def test_baseline_reference_cannot_cross_family_sessions(response_service):
             validate(response_service, identifier, request=response.wsgi_request)
 
 
-def test_replaced_baseline_cannot_be_submitted(response_service):
+def test_a_form_opened_again_leaves_the_earlier_form_usable(response_service):
+    """Opening the form again in the same session (another tab) no longer
+    ends the earlier form: each keeps its own pin until a Submit or the end of
+    the session, so both can still be checked and submitted."""
     old = issue_baseline(response_service.request, response_service.service)
     new = issue_baseline(response_service.request, response_service.service)
-    with pytest.raises(BaselineUnavailable):
-        validate(response_service, old.baseline.pk)
-    assert not validate(response_service, new.baseline.pk).review_required
+    assert not validate(response_service, old.baseline.pk).stale
+    assert not validate(response_service, new.baseline.pk).stale
 
 
 def test_reconstruction_works_under_restricted_web_login(response_service):
@@ -117,4 +119,4 @@ def test_reconstruction_works_under_restricted_web_login(response_service):
             response_service.request,
             response_service.service,
         )
-        assert not validate(response_service, form.baseline.pk).review_required
+        assert not validate(response_service, form.baseline.pk).stale

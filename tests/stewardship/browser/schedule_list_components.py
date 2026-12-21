@@ -227,8 +227,8 @@ LIST_LIVE = "/schedule-list-live"
 # LIST and DATES_PAST with real-length email names (LONG_NAMES, #3024).
 LIST_LONG = "/schedule-list-long-names"
 DATES_PAST_LONG = "/schedule-dates-past-long-names"
-# The reminders send the second reminder email, whose name is the longest;
-# the first, unused, is named apart, so neither name gets its ID added.
+# Each reminder sends its own email, named apart, so neither gets a copy
+# number.
 LONG_NAMES = {
     "initial": "Your invitation to make a stewardship commitment for 2055",
     "reminder": "A reminder to make your stewardship commitment for 2055",
@@ -458,12 +458,13 @@ def _data(*, long_names=False):
         content(owner["id"], kind="email", slot=kind, subject=subjects[kind])
         for kind in ("initial", "reminder")
     ]
-    # A second reminder email with the same subject (its own with
-    # long_names), so the list names the two apart by the start of their
-    # IDs, and its own text (and hand-written plain text), so Edit's own
-    # email can be seen to fill from it (#446).
+    # Another reminder email with the same subject (its own with long_names),
+    # written first, so the list names the other "(copy 2)" (#3421), and its
+    # own text (and hand-written plain text), so Edit's own email can be seen
+    # to fill from it (#446).
     access = " {{ family_code }} {{ family_url }}"
-    emails.append(
+    emails.insert(
+        1,
         content(
             owner["id"],
             kind="email",
@@ -471,13 +472,14 @@ def _data(*, long_names=False):
             subject=subjects["second"],
             html="<p>A second reminder." + access + "</p>",
             text="Hand-written: a second reminder." + access,
-        )
+        ),
     )
     by_kind = {row["values"]["slot"]: row for row in emails}
 
-    def saved(kind, **values):
-        """A saved schedule of ``kind`` that sends that type's email."""
-        email = by_kind[kind]
+    def saved(kind, email=None, **values):
+        """A saved schedule of ``kind`` that sends ``email``, or that type's
+        last one."""
+        email = email or by_kind[kind]
         return schedule(
             owner["id"],
             kind=kind,
@@ -490,7 +492,8 @@ def _data(*, long_names=False):
         [
             saved("reminder", date="2054-10-20"),
             saved("initial"),
-            saved("reminder", date="2054-10-10"),
+            # Each reminder sends its own email, so a page names both (#3421).
+            saved("reminder", emails[1], date="2054-10-10"),
         ],
         key=schedule_order,
     )

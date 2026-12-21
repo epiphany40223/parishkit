@@ -80,6 +80,9 @@ its end date, Ministries, Ministry leader roles and roles that count as active
 can change, and a Ministry change is reviewed on its own. Families see an added Ministry at their next
 visit. Once the campaign closes, nothing here can change.
 
+A Family whose form is open when you remove a Ministry can still submit it. The
+Ministry is left out of its response, and the Thank You page tells the Family.
+
 ## Other choices on this page {#more}
 
 - **Try the Family form as a chosen Family**: in Testing mode, once the

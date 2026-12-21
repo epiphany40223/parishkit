@@ -27,14 +27,15 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import durable, locks, paths, syscalls  # noqa: E402
-from parishkit.sync.host.host import Disk  # noqa: E402
-from parishkit.sync.host.supervise import (  # noqa: E402
+from parishkit.hosttools import durable, locks, syscalls  # noqa: E402
+from parishkit.hosttools.host import Disk, Host  # noqa: E402
+from parishkit.hosttools.supervise import (  # noqa: E402
     OUTPUT_LIMIT,
     Call,
     Child,
     Interrupted,
 )
+from parishkit.sync.host import paths  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 from .test_syscalls import (  # noqa: E402
@@ -310,7 +311,7 @@ HOLDER = (
     HARNESS
     + """
 import os, sys
-from parishkit.sync.host import locks, syscalls
+from parishkit.hosttools import locks, syscalls
 
 def report(text):
     os.write(syscalls.REPORT, (text + "\\n").encode())
@@ -546,7 +547,7 @@ GATED_HOLDER = (
     HARNESS
     + """
 import os, sys
-from parishkit.sync.host import locks, syscalls
+from parishkit.hosttools import locks, syscalls
 
 class Gated(syscalls.Syscalls):
     def __init__(self, gate, limit):
@@ -584,10 +585,10 @@ sys.exit(holder.run(call))
 TOOL_RUNS_A_HELD_CALL = """
 import json, os, sys, time
 from pathlib import PurePosixPath
-from parishkit.sync.host import durable, locks, supervise, syscalls
-from parishkit.sync.host.host import Disk
+from parishkit.hosttools import durable, locks, supervise, syscalls
+from parishkit.hosttools.host import Disk
 spec = json.loads(sys.argv[1])
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 disk = durable.Durable(Disk(), lambda: "0" * 16, time.monotonic)
 files = locks.Files(*(PurePosixPath(path) for path in spec["files"]))
@@ -780,6 +781,45 @@ def test_a_killed_tools_holder_stops_a_call_past_the_output_limit(
     assert "program wrote more than 4 MiB of output" in read(output)
 
 
+# A program that writes ``sys.argv[2]`` MiB to its standard output, then
+# writes where that output went to the file ``sys.argv[1]``, and ends 0.
+SILENT = """
+import os, sys
+for _ in range(int(sys.argv[2])):
+    os.write(1, bytes(1 << 20))
+with open(sys.argv[1], "w") as file:
+    file.write(os.readlink("/proc/self/fd/1"))
+"""
+
+
+def test_a_silent_held_call_writes_past_the_output_limit_to_nothing(
+    machine, files, tmp_path
+):
+    # #3549: a program that keeps its own transcript (Stewardship's upgrade
+    # host half, under its updater) is a silent call. Through the real
+    # Host.run and the real holder its output goes to /dev/null, whose size
+    # never passes OUTPUT_LIMIT, so nothing it writes ends it (R-PROC-22),
+    # and the call gives back no output.
+    supervisor, _ = machine
+    mine = lockset(machine, files)
+    held = mine.for_installer()
+    went = tmp_path / "output-went-to"
+    most = str(OUTPUT_LIMIT // (1 << 20) + 2)
+    argv = (sys.executable, "-c", SILENT, str(went), most)
+    call = Call("program", argv, 30, 2, TOOL_ENV, silent=True)
+    launcher = (sys.executable, "-c", HOLDER)
+    try:
+        found = Host(lambda call: None, supervisor).run(
+            mine.held(call, launcher, held[1])
+        )
+    finally:
+        mine.release(*held)
+    ended = found.ended
+    assert (ended.status, ended.timed_out, ended.overflowed) == (0, False, False)
+    assert found.output is None
+    assert went.read_text() == "/dev/null"
+
+
 def test_an_inherited_lock_is_read_for_its_own_open_file_description(files):
     # /proc/self/fdinfo names the flocks of the descriptor's own open file
     # description: never another's on the same file, and reading takes
@@ -819,15 +859,15 @@ def test_an_inherited_lock_is_read_for_its_own_open_file_description(files):
 TOOL_LOCKS_AT_THREE = """
 import json, sys, tempfile, time
 from pathlib import PurePosixPath
-from parishkit.sync.host import durable, supervise, syscalls
-from parishkit.sync.host.host import Disk
+from parishkit.hosttools import durable, supervise, syscalls
+from parishkit.hosttools.host import Disk
 disk = durable.Durable(Disk(), lambda: "0" * 16, time.monotonic)
 first = disk.open_lock(PurePosixPath(sys.argv[1]))
 second = disk.open_lock(PurePosixPath(sys.argv[2]))
 assert (first, second) == (syscalls.HELD, syscalls.HELD + 1), (first, second)
 disk.lock(first, True)
 disk.lock(second, True)
-sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None)
+sup = supervise.Supervisor(syscalls.Syscalls(), lambda text: None, held=())
 sup.prepare()
 LIST = (
     sys.executable,

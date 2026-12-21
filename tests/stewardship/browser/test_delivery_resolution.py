@@ -159,7 +159,9 @@ def test_other_mode_link_stays_put_when_this_mode_clears(page, component_origin)
     mine = warning.locator("[data-delivery-here]")
     with page.expect_response("**/admin/background/counts"):
         page.clock.fast_forward(30000)
-    expect(mine).to_have_text("Not sure it arrived — review needed: 3")
+    # Its name, not its text: the text also holds the short words a phone
+    # shows (#3426).
+    expect(mine).to_have_accessible_name("Not sure it arrived — review needed: 3")
     expect(other).to_be_visible()
     before = other.bounding_box()
     other.hover()

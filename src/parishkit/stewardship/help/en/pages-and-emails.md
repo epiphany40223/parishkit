@@ -159,10 +159,16 @@ its words and its address. Report emails can't hold buttons.
 Each can have several emails, and each mail schedule chooses one. An email no
 schedule sends can be deleted.
 
-Re-save recommended means the saved text has markup that sending removes:
-preview and apply it again to store the cleaned version. A scheduled email
-marked Can't be sent until fixed blocks going live until its Family code or
-link is put back.
+Two emails of one type can share a subject. The first one written keeps its
+subject alone, and each later one adds a number, such as "Please respond
+(copy 2)", here, on the mail schedules and on the calendar. Editing an email
+keeps its number, unless you change a subject. Deleting one moves the later
+copies down by one.
+
+Re-save recommended means the saved text has markup that is cleaned whenever
+the page or email is shown or sent: check it, then preview and apply it again
+to store the cleaned version. A scheduled email marked Can't be sent until
+fixed blocks going live until its Family code or link is put back.
 
 ## Say how many Families have responded {#responded}
 

@@ -346,7 +346,8 @@ def test_an_entry_marked_while_the_form_is_open(response_service, name):
 
 
 def test_a_refresh_between_the_form_and_the_submit(response_service):
-    """The submit is refused as a stale form, and the fresh form has no Member."""
+    """ParishSoft no longer lists the Member as the submit comes: it is accepted
+    without them, says so, and their report stays as it was (#3371)."""
     home = Household(response_service).begin()
     home.answer(moved)
     home.enter(MOVED)
@@ -360,8 +361,11 @@ def test_a_refresh_between_the_form_and_the_submit(response_service):
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-    assert (reply.status_code, reply.json()["error"]) == (409, "review_required")
-    assert MEMBER not in [row["id"] for row in reply.json()["form"]["members"]]
+    assert reply.status_code == 200, reply.content
+    (line,) = reply.json()["recap"]["notes"]
+    assert "is no longer listed in this household" in line
+    latest = Submission.objects.order_by("-family_version").first()
+    assert MEMBER not in latest.answers["members"]
     assert len(home.changes(MOVED)) == 1
 
 

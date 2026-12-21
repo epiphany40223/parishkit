@@ -16,7 +16,7 @@ function is pure, so a unit test drives it from plain values.
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.db import connection
 from django.utils.translation import gettext_lazy as _
@@ -323,13 +323,19 @@ def financial_tab(row, metadata):
 # response is the Family's effective one (the one the Limitations and
 # Additional information pages read); a Testing one is the Family's latest
 # in the rehearsal (#3151), which has no item when it came before migration
-# 0238 (``information_testing``). Takes %(family)s, %(campaign)s,
+# 0238 (``information_testing``). The last two columns are everybody whose
+# Ministries that response's page did not ask about (``card_answers.with_unseen``,
+# #3490), and everybody whose "cannot participate" counts now, perhaps from an
+# earlier response, as Limitations lists them (#3497). Takes %(family)s, %(campaign)s,
 # %(response_mode)s and %(epoch)s (``scope_values``).
 OTHER = """
 SELECT s.answers->'cannot_attend' = 'true'::jsonb,
     coalesce(s.answers->'service', '{}'::jsonb)::text,
     a.id, a.text, a.disposition, a.follow_up_needed, a.followed_up_at IS NOT NULL,
-    nullif(s.answers->>'additional_information', '')
+    nullif(s.answers->>'additional_information', ''),
+    coalesce(s.card_answers->'not_asked', '[]'::jsonb)::text,
+    (SELECT coalesce(jsonb_agg(jsonb_build_array(g.kind, g.member_key)), '[]')::text
+        FROM stewardship_limitations_given_v1(s.id) g WHERE g.kind<>'family')
 FROM stewardship_family_campaign i
 JOIN stewardship_submission s ON s.id=CASE WHEN %(epoch)s::uuid IS NULL
         THEN i.effective_submission_id
@@ -360,6 +366,8 @@ OTHER_COLUMNS = (
     "follow_up_needed",
     "followed_up",
     "answer",
+    "not_asked",
+    "unable",
 )
 
 
@@ -411,7 +419,8 @@ def read_hub_other(
     if found is None:
         return HubOther(information=information)
     row = dict(zip(OTHER_COLUMNS, found, strict=True))
-    row["service"] = json.loads(row["service"])
+    for name in ("service", "not_asked", "unable"):
+        row[name] = json.loads(row[name])
     return other_tab(
         row,
         members,
@@ -426,16 +435,17 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
     """The last tab's rows from one ``OTHER`` row, in form order.
 
     A Yes to a cannot answer is an item (``cannot_participate_placement``);
-    a No is unchanged. Each Member's answer is labelled as its tab is, in
-    tab order; a Member the response answered for without a tab is named
-    as an unnamed Member is. The current Additional information item is
-    staged by ``information_placement``; without one, Additional
-    information is unchanged ("None given"). ``epoch`` is the Testing
-    rehearsal the response is of (None for a live one, #3151): one from
-    before migration 0238 made no item, so its own Additional information
-    answer is shown in the item's place, at the stage an item nobody has
-    decided yet is at, To review, with no action and the reason after its
-    stage (``information_worklist.UNSTORED``). With ``family_duid``
+    a No is unchanged. A Yes that a later response does not answer for shows
+    too (#3497). Each Member's answer is labelled as its tab is, in
+    tab order; one for a Member without a tab is ``unnamed`` until
+    ``hub_actions.other_tab`` gives it Limitations' name. The current
+    Additional information item is staged by ``information_placement``;
+    without one, Additional information is unchanged ("None given").
+    ``epoch`` is the Testing rehearsal the response is of (None for a live
+    one, #3151): one from before migration 0238 made no item, so its own
+    Additional information answer is shown in the item's place, at the stage an
+    item nobody has decided yet is at, To review, with no action and the reason
+    after its stage (``information_worklist.UNSTORED``). With ``family_duid``
     each Yes carries its Limitations item id, which names the rehearsal, and
     the current item its own, for their row actions (#2064).
     """
@@ -454,23 +464,27 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
     if ministry:
         service = row["service"] or {}
         labels = {subject.entity: subject.label for subject in members}
-        answered = [
-            (("member" if group == "members" else "proposed_member", key), entry)
-            for group in ("members", "proposed_members")
+        answered = {
+            (kind, key): (entry or {}).get("cannot_serve") is True
+            for kind, group in (
+                ("member", "members"),
+                ("proposed_member", "proposed_members"),
+            )
             for key, entry in (service.get(group) or {}).items()
-        ]
+        } | {tuple(entity): True for entity in row.get("unable") or ()}
         # Tab order first, then any Member without a tab.
         order = {subject.entity: place for place, subject in enumerate(members)}
-        answered.sort(key=lambda item: (order.get(item[0], len(order)), item[0]))
-        for entity, entry in answered:
+        # Nobody answered No for a person the submitted page did not ask about.
+        not_asked = set(row.get("not_asked") or ())
+        for entity in sorted(
+            answered, key=lambda entity: (order.get(entity, len(order)), entity)
+        ):
+            unable = answered[entity]
+            if entity[1] in not_asked and not unable:
+                continue
             name = labels.get(entity) or str(NAME_NOT_RECORDED)
-            rows.append(
-                cannot_row(
-                    _("Cannot participate in Ministries: %(name)s") % {"name": name},
-                    (entry or {}).get("cannot_serve") is True,
-                    item(*entity),
-                )
-            )
+            drawn = cannot_row(participate_label(name), unable, item(*entity))
+            rows.append(replace(drawn, unnamed=entity not in labels))
     if information:
         label = str(_("Additional information"))
         if row["item"] is None and epoch is not None and row.get("answer"):
@@ -515,6 +529,11 @@ def other_tab(row, members, *, ministry, information, family_duid=None, epoch=No
             )
     subject = Subject("other", str(_("Additional")), tuple(rows))
     return HubOther(subject, row["item"], information)
+
+
+def participate_label(name):
+    """What a Member's Cannot participate row is called."""
+    return str(_("Cannot participate in Ministries: %(name)s") % {"name": name})
 
 
 def cannot_row(label, yes, item_id=""):
