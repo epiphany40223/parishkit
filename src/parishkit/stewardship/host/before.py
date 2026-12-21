@@ -555,7 +555,9 @@ class Before:
         found = [line for line in lines if line.startswith("predeploy:")]
         count = BLOCKING.fullmatch(found[0]) if len(found) == 1 else None
         if count is None:
-            raise HookFailed(f"{what} gave no blocking count, so it counts as busy")
+            # No answer: the engine says what follows (logged at stage 2,
+            # the firing put off at the barrier, HT-R-022), so not here.
+            raise HookFailed(f"{what} gave no blocking count")
         if not int(count[1]):
             return []
         return [f"{int(count[1])} task(s) running or message(s) being sent"]

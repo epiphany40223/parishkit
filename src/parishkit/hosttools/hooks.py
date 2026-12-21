@@ -56,7 +56,8 @@ so it answers at once when nothing that could be busy runs. ``busy`` is
 asked three times in a run that reaches the barrier: once in stage 2,
 before ``preflight``, the units and any self-update (HT-R-048's cheap
 check, #3616, whose failure is only logged), then before and behind
-``barrier_on`` (HT-R-022, HT-R-023), where no answer counts as busy. So
+``barrier_on`` (HT-R-022, HT-R-023), where no answer puts the firing off
+as busy does, though the status file counts it apart (#3628). So
 it reads only the running release, and a failure it shares with a later
 hook is that hook's to refuse: ``preflight``, or ``prune`` in a run that
 will hand over and so skips ``preflight`` (HT-R-048). That refusal is a

@@ -139,11 +139,21 @@ class Turn:
     local time its hour opens at with the zone's offset then
     (``2026-01-15T03:00-05:00``), so that moving the window's start by
     whole hours names the hour as before. Compare it only for equality,
-    since a clock put right may go back."""
+    since a clock put right may go back. ``night`` is the local date its
+    window opened for, which is the identity but for the hourly cadence:
+    the night that the count of nights put off counts (*Proposed, #3628*,
+    ``engine.Update.nights_put_off``), so that one busy window is one
+    night whatever the cadence. It takes no part in comparing turns."""
 
     identity: str
     opens: datetime.datetime
     closes: datetime.datetime
+    night: str = dataclasses.field(default="", compare=False)
+
+    @property
+    def window(self):
+        """The night of this turn's window: ``night``, or the identity."""
+        return self.night or self.identity
 
     def holds(self, now):
         """Whether ``now`` is inside it. The second look before
@@ -313,7 +323,7 @@ def turn(loaded, now):
     # Named by the local time it opens at, with the offset, which tells
     # the two readings of a repeated hour apart.
     identity = opens.astimezone(policy.zone).isoformat(timespec="minutes")
-    return Turn(identity, opens, min(opens + HOUR, closes))
+    return Turn(identity, opens, min(opens + HOUR, closes), day.isoformat())
 
 
 def decide(loaded, now, *, synchronized, install_id=None, checked=None, used=()):

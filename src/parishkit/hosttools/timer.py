@@ -293,6 +293,14 @@ class Timing:
             return None
         return self.first.turn.identity
 
+    def night(self):
+        """The night of the turn the timer's run is in, or of the next one
+        outside the window (``policy.Turn.window``), which the count of
+        nights put off goes by (*Proposed, #3628*); None as for ``turn``."""
+        if self.first is None or self.first.turn is None:
+            return None
+        return self.first.turn.window
+
 
 def units(product, stop_timeout, after=()):
     """The timer's two systemd units for ``product``'s update tool, by

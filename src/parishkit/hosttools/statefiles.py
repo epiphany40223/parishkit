@@ -53,10 +53,12 @@ MIGRATIONS = ("none", "partial", "finished")
 # once while its cause repeats), the last check (``engine.Update``'s
 # ``last_check``), and the timer's three (#3574): the last successful
 # check, when the first status file of this format was written, and the
-# turn last used (``engine.Update.timed_status``).
+# turn last used (``engine.Update.timed_status``); and the nights put off
+# because the site was busy and since when ``busy`` has given no answer
+# (*Proposed, #3628*, ``engine.Update.busy_status``).
 CARRIED = (
     *("last_update", "notified", "last_check", "last_successful_check"),
-    *("first_written", "turn_used"),
+    *("first_written", "turn_used", "put_off", "busy_unanswered"),
 )
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The status file and its directory: the product's account's group may read

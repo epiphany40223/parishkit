@@ -1341,6 +1341,31 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   image's own check; busy defers the run. *(Proposed, #3549)* That it
   need not be a one-off of that image, as this said before: Stewardship
   asks its database's container, with the image's own query.
+  - **When it cannot tell.** *Decided (2026-12-21,
+    [#3622](https://github.com/epiphany40223/parishkit/issues/3622),
+    the Administrator's answer 3):* stage 2's cheap check logs it and
+    goes on, as built ([A run](#a-run), #3616); before the barrier, no
+    answer means no update that firing; it tries again 15 minutes later,
+    and if it still cannot tell a day later, the Administrator gets an
+    alert. *(Proposed, #3628, the details):* the next firing tries
+    again within the window. No answer from either of stage 4's checks
+    (a failure, an overrun or no list of reasons) ends the firing
+    deferred at `busy`, with nothing changed (behind the barrier,
+    `barrier_off` first), as a busy site does, its log saying that
+    whether the site is busy cannot be told, not that it is busy. The
+    status file says since when (HT-R-031's **A stuck update**), and
+    the portal alerts once a check at the next update time, at least 20
+    hours after the first, still has no answer. It is never counted as
+    a night put off because the site was busy. The cheap check's
+    failure alone neither starts nor ends that time; a `busy` that
+    answers, at any stage, ends it, as does a run that shows nothing
+    stuck (**A stuck update**).
+  - **Put off night after night.** *Decided (2026-12-21, #3622, the
+    Administrator's answer 2, "a"):* after three nights in a row put off
+    because the site was busy, the server tells the Administrator, by an
+    alert and on Home; it does not hold back other work to force the
+    update in. *(Proposed, #3628)* How the nights are counted is
+    HT-R-031's **A stuck update**.
 - **HT-R-023 Block, check again, then stop writers.** Once idle, the
   product's `barrier_on` stops new work from starting (Sync's
   maintenance mode; Stewardship's scheduler stop,
@@ -1451,7 +1476,12 @@ needs at each standard step.
     - *refused:* nothing changed; not a failed release (HT-R-032);
       tried again at the next check;
     - *deferred:* as refused, retried every 15 minutes inside the
-      window (P-6);
+      window (P-6); *(Proposed, #3628)* one put off at `busy` that lasts
+      is told by the product's portal, not by a notice of the updater's
+      for a stuck update as such (a failing `busy` is notified as
+      HT-R-031's **Busy** says): three nights in a row with the site
+      busy, or a day with no answer from `busy` (HT-R-022, HT-R-031's
+      **A stuck update**);
     - *abandoned:* the core undoes the barrier (`barrier_off`) and the
       product runs its release unchanged (HT-R-025); not a failed
       release; tried again in the next window;
@@ -1471,7 +1501,9 @@ needs at each standard step.
     (HT-R-047's `outcome=abandoned`).
   - **Answers.** *(Proposed)* A hook that answers with reasons (`busy`,
     `preflight`, `health`) returns a list of them, empty for idle, go or
-    healthy; anything else counts as no answer, which is a reason.
+    healthy; anything else counts as no answer, which is a reason
+    (`busy`'s puts the firing off as busy does, but is told apart from
+    it, *Proposed, #3628*, HT-R-022's **When it cannot tell**).
     `backup`'s copy is given to `change`, and `change`'s report to
     `rollback`, which returns once it rolled back and fails, with its
     reason, to leave the site for a person. A hook's view of
@@ -1569,8 +1601,10 @@ steps:
    `--now` stops with the reason (HT-R-040). Stage 4's two checks stay
    (HT-R-023): stage 3 can take an hour. *(Proposed, #3616)* A cheap
    `busy` that fails or gives no answer does not defer: it is logged,
-   naming why, and the run goes on, since stage 4's checks count no
-   answer as busy before anything stops (HT-R-022). A product's `busy`
+   naming why, and the run goes on, since stage 4's checks put the
+   firing off at no answer before anything stops (HT-R-022's **When it
+   cannot tell**, which also says what the status file counts of it,
+   #3628). A product's `busy`
    may fail where a later step refuses: Stewardship's, on a running
    release too old to carry its busy query, which `preflight` refuses,
    or `prune` first in a run that will hand over, since that run skips
@@ -1696,7 +1730,7 @@ common engine (HT-R-034) to the checks.
 | Free disk space | [HT-R-020](#disk-budget) | the prune, the measure and the refusal | `prune`, `disk_needs` | refused |
 | No other update, install, restore or unfinished change | [HT-R-018](#host-state-and-locks), [HT-R-033](#host-state-and-locks), [HT-R-046](#host-state-and-locks) | the locks, the `changing` record and the refusal | none | refused |
 | No backup in the way of the offline work | [P-6](#timer-and-policy) | nothing: *Decided (2026-12-21, [#3622](https://github.com/epiphany40223/parishkit/issues/3622)),* the core tests no lock of the product's | the product's own host half (Stewardship: **Backups during a change**, in [its module](#stewardship)) | the host half abandons, before anything changed |
-| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616) | `busy`, `barrier_on`, `barrier_off` | deferred |
+| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616); the count of nights put off and of a check with no answer (HT-R-031's **A stuck update**, #3628) | `busy`, `barrier_on`, `barrier_off` | deferred |
 | The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
 | The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
 | The database as the new release should leave it | HT-R-043 | the same comparison, before any background service starts | `schema_read` | failed |
@@ -1981,7 +2015,7 @@ decision, *Proposed* until the Administrator approves them.
 | `disk_needs` | target release → space for its images and the pre-change copy | no | short | refused | no |
 | `schema_read` | the release whose image reads → the live schema as HT-R-044's fingerprint, read in one read-only transaction | no | short | before the barrier: refused; after `change`: failed | no |
 | `link_needs` | target release → the bytes to upload after the stop, the endpoints they go to (host names, port 443), the rate recent uploads achieved (bytes a second, or none when there were none lately) and the limit of the step that uploads them; or nothing | no | short | refused | yes (nothing to upload) |
-| `busy` | → idle, or busy with reasons; no answer counts as busy (but at stage 2's cheap check, [A run](#a-run): logged, *Proposed, #3616*) | no | short | deferred | no |
+| `busy` | → idle, or busy with reasons; no answer puts the firing off as busy does, told apart in the status file ([HT-R-022](#maintenance-barrier), *Proposed, #3628*; but at stage 2's cheap check, [A run](#a-run): logged, *Proposed, #3616*) | no | short | deferred | no |
 | `barrier_on` | → new work blocked, undoably | yes | declared | `barrier_off`, deferred | no |
 | `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person; in a timer run, the next firing's to undo (HT-R-046) | no |
 | `quiesce` | → work in flight ended, writers stopped | yes | declared (the drain or stop grace) | abandoned | yes |
@@ -3013,9 +3047,10 @@ notices.
     the same `format` only the last update (when the run made none),
     the last check (as the next point says, #3574),
     the last successful check, the time it was first written and the
-    turn last used (likewise, #3574) and the last refusal notified
+    turn last used (likewise, #3574), the last refusal notified
     (sent once while its cause repeats, as **The refusal notified**
-    says), and reading nothing from one
+    says) and the two fields of **A stuck update** (#3628), and reading
+    nothing from one
     of a newer `format`, so no field outlives the updater that meant
     it. A run refused, deferred or abandoned
     ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
@@ -3114,9 +3149,11 @@ notices.
       failed (`busy: refused`), so a `busy` that always fails is
       notified once while it repeats, not deferred unseen at every
       firing. One that fails at stage 4 alone names none, since there no
-      answer counts as busy (HT-R-022). A deferral at stage 4's second
-      `busy` names no cause either, but still calls `notify`, as any run
-      that wrote a `changing` record does; a signal calls none.
+      answer puts the firing off as busy does (HT-R-022); it is told
+      once it lasts a day (**A stuck update**, #3628). A deferral at
+      stage 4's second `busy` names no cause either, but still calls
+      `notify`, as any run that wrote a `changing` record does; a
+      signal calls none.
     - **Kept while nothing shows it over.** A run that names no cause
       of its own carries the refusal notified over when it keeps the
       last check (a timer run that checks nothing, or one put off as
@@ -3136,6 +3173,75 @@ notices.
       Stewardship's sends nothing from the server for a run that left
       no `changing` record, which the portal tells of once it lasts
       ([Stewardship](#stewardship)'s `notify`).
+  - **A stuck update.** *Decided (2026-12-21,
+    [#3622](https://github.com/epiphany40223/parishkit/issues/3622),
+    the Administrator's answers 2 and 3, HT-R-022):* an update put off
+    three nights in a row because the site was busy is told by an alert
+    and on Home (answer 2), and a busy check that still cannot tell a
+    day later by an alert (answer 3). *(Proposed, #3628, the details):*
+    Home shows the second too; the updater counts both in the status
+    file, and the portal alerts. The updater sends no notice for a stuck
+    update as such (a failing `busy` is notified as **Busy** says).
+    - **`put_off`** is `{"nights": 2, "night": "2027-01-15", "busy":
+      true}`: `nights`, how many of the timer's nights in a row ended
+      with the update put off because `busy` answered busy (at stage 2's
+      cheap check or either of stage 4's); `night`, the night of the
+      turn the last timer's run that decided anything was in or, outside
+      the window, of the next turn (the local date its window opened
+      for, so that an hourly cadence's turns are one night); `busy`,
+      whether that night's last decisive firing so far was put off
+      because the site was busy. A night is counted once a timer's run
+      finds itself in a later one, as a rule the first firing after its
+      window closed, so `nights` counts only windows that have ended,
+      and the third night alerts once its window has ended without the
+      update. With the weekly cadence a night is a weekly window.
+    - **The night's last decisive firing.** Each timer's run in a night
+      that reaches a decision sets `busy` to its own: a deferral because
+      `busy` answered busy sets it; a refusal, an abandoned or failed
+      update, or one a signal cut short clears it, since the update was
+      then tried, or stopped, for another reason, which its own alert
+      tells. Any other deferral (by the policy or the release's age,
+      say) and a check with no answer leave it. So a night counts only
+      when its last decisive firing was put off as busy. A night that
+      does not count does not break the count either: busy, refused,
+      busy, busy is three.
+    - **What starts it again.** An update (a run that installs a
+      release, `done`) or a run that finds nothing to install sets
+      `nights` to 0 and `busy_unanswered` to null. So does a timer's run
+      held on purpose: checking off, installing off or the campaign hold
+      (P-21). *Coordinator's decision (Proposed, #3628):* the updater is
+      then not trying, so nothing is stuck, and once the hold ends three
+      fresh busy nights, or a fresh day with no answer, are needed; this
+      departs from #3628's "a timing deferral leaves it unchanged" only
+      for holds. A release not yet old enough (P-4) still leaves both,
+      since the updater still tries, and so does a damaged policy, which
+      is a fault, not a choice. A run by hand put off as busy is in no
+      night and leaves the count. A night in which the server did not
+      try (it was off) neither counts nor breaks the count.
+    - **`busy_unanswered`** is `{"since": TIME, "last": TIME}` while
+      stage 4's `busy` has given no answer, the first such firing's time
+      and the latest's, or null once any `busy` answers or a run shows
+      nothing stuck. A run that asks none carries it over, rebuilt from
+      its two times, and so does one whose only failure was stage 2's
+      cheap check, which ends nothing. The portal alerts once `last` is
+      at least 20 hours after `since`, so a check at the next update
+      time, which a three-hour window can bring that much sooner than a
+      day, still could not tell. The same night's tries do not alert
+      unless the window is 20 hours or longer (`window` may be up to a
+      day), when a night's own later tries may.
+    - *Why counted this way:* only the last firing of a window says the
+      night was lost, and no run knows it is the last; the first firing
+      after the window does. *Accepted edges:* nights are compared only
+      for equality, since a clock put right may go back, so a clock that
+      jumps forward and back while synchronized can count one night
+      twice; and a window moved later on the same date between nights
+      (02:00 to 23:00) opens for the date of that morning's window, so
+      the two count as one night.
+    - Both are always written; a file of an updater before #3628 has
+      neither, which reads as none put off and no check without an
+      answer, and a value in no form is read the same by the updater
+      (the portal takes it as a report that cannot be used, as any field
+      of the wrong type, or a time still to come).
   - **Who reads it.** *(Proposed)* It is root's, mode 0640, with the
     product's account's group, which the module names (0644 while a
     module names none); nothing secret is in it, its messages scrubbed
@@ -3529,8 +3635,9 @@ from the timer or by hand with `update --now`
   run or a message submission is in flight (what `predeploy-check.sh`
   checks today). *Proposed (#3549):* the running image's `predeploy.sql`
   counts them, run read-only in the database's container; a missing or
-  malformed count is no answer, so it counts as busy at the barrier
-  (stage 2's cheap check logs it and goes on, [A run](#a-run)).
+  malformed count is no answer, so the barrier's checks put the firing
+  off ([HT-R-022](#maintenance-barrier)'s **When it cannot tell**; stage
+  2's cheap check logs it and goes on, [A run](#a-run)).
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
 - **`barrier_on` and `barrier_off`:** stop and start the scheduler
@@ -4285,6 +4392,7 @@ are on #3523:
 | 2026-12-20 | #3523's five answers, each as the draft recommended: (Q1) a self-update for every newer release, not only for a newer contract; (Q2) a newer updater kept when its run then refuses; (Q3) a timer run under the old unit's shorter limits installs the new units and leaves the upgrade to the next firing; (Q4) `--install-self` in the first updater release; (Q5) the other Proposed items accepted on 2026-12-19 marked Decided as each slice writes its correction in | [Updating itself first](#updating-itself-first) |
 | 2026-12-21 | The updater's units are made the running updater's own by every run that will install, before it installs, not only on a take-over and not at the end of every run (#3584) | [Updating itself first](#updating-itself-first) |
 | 2026-12-21 | Only the backup that would hold the startup interlock at the offline step is fixed: Stewardship's host half holds the upgrade lock from just after its own backup and tests the interlock before `phase=offline`, so any collision ends before the point of no return; no update intent, holds, owed backups, refresh hold-back or greyed button, and the core's extra-lock tests are dropped (#3622) | [Stewardship](#stewardship), [Checks before and after a change](#checks-before-and-after-a-change) |
+| 2026-12-21 | #3622's answers 2 and 3: an update put off three nights in a row because the site was busy is told by an alert and on Home, holding back no other work ("a"); a busy check with no answer means no update that firing before the barrier, the next one tries again, and an alert comes if it still cannot tell a day later (built in #3628) | [HT-R-022](#maintenance-barrier), [HT-R-031](#logging-and-status) |
 
 ## Rejected approaches
 
@@ -4323,6 +4431,19 @@ are on #3523:
   to a person; HT-R-046's `--resume` is that person's way forward.
 - **Alerts only through the portal** after a failure: its worker is
   stopped then, so nobody would be told (HT-R-026).
+- **Holding new background work back to force a put-off update in**
+  (#3622's answer 2, "b"): rejected by the Administrator on 2026-12-21;
+  three nights put off are told instead (HT-R-022).
+- **Counting a night at its first busy firing** *(proposed rejection,
+  #3628)*: the window's later firings may still install, so the third
+  night would alert at its start for an update that then goes in; it is
+  counted once the window has ended (HT-R-031's **A stuck update**).
+- **A notice from the updater for a stuck update, or an incident kind
+  of its own** *(proposed rejection, #3628)*: the site still runs, so the
+  portal can tell it, and its `update_failed` alert ("The server could
+  not update Stewardship", whose fixed words send the reader to Home)
+  fits both; a new kind would need a schema migration for no difference
+  in what the Administrator is told.
 - **A third-party speed-test service for the link check:** another
   outside service each host would contact on every run, measuring a
   path other than the one the upload takes; the product's own recent
