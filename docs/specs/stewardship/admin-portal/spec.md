@@ -14251,7 +14251,8 @@ the backup login. Instead:
 
    **Held during an update** *(Proposed,
    [#3622](https://github.com/epiphany40223/parishkit/issues/3622); not
-   built yet)*. While the server's update intent is live, request mode
+   built yet)*. Request mode reads the server's update intent before it
+   reads the database, and while one is live it reads no database,
    takes no lock and claims nothing, and the request stays `waiting`
    until the update ends, without lapsing because of it; the first poll
    after the update runs it, and also runs a scheduled backup the update

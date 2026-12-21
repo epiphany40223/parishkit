@@ -1471,7 +1471,17 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       lapses at its end or a reboot. A removal that fails is logged; the
       run then tries to rewrite it with its end set to now, and failing
       that too, the next run that takes the locks removes it, or it
-      lapses at its end.
+      lapses at its end. One that no later run removes (the timer
+      stopped, say) stays live to its end or a reboot, up to about 18
+      hours once it is `updating` (Stewardship's `change`, 17 hours,
+      plus the margin): meanwhile a product's work stays put off
+      (Stewardship's backups owed, its copies waiting, its refreshes
+      held, its requests unlapsed). Its backstops are the product's own
+      alerts (Stewardship's 24-hour overdue backup, and
+      `update_checks_stopped` after three days) and a WARNING that each
+      holder logs at every run that meets a live update intent whose
+      `since` is more than 3 hours old, naming it as a long update or one
+      a killed run left.
     - **A hand-off** keeps the run ID and `since` (HT-R-050), so the new
       updater rewrites the update intent and `since` stays the run's
       first write. **`--resume`** writes no new `changing` record
@@ -1505,7 +1515,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     - **Live while locked.** The holder opens or creates its name's file
       (`O_CLOEXEC`), takes an exclusive `flock` with a short wait (a few
       seconds, so the updater's brief test never refuses it), rewrites
-      the record and keeps the descriptor for the whole work, in the
+      the record in place on the locked descriptor (truncate and write,
+      never a rename or a new file) and keeps the descriptor for the
+      whole work, in the
       process that does the work, which never `exec`s away from it and
       passes it to no child. At its end it empties the file and closes
       it. A crash, a kill or a reboot releases the lock, so a file nobody
@@ -1715,12 +1727,22 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       refuse in stage 3 and at stage 4's first check, and defer after
       `barrier_on`, with `barrier_off` first. `waiting`'s why uses the
       module's words, never the file's text.
+    - **The status file's counts** (HT-R-031). `put_off`: each ending
+      of **Put off** (busy and hold deferrals in the same, the next and
+      a later window; carried over, set to null, left as it was).
+      `intents`: added by the run that removes an update intent, a
+      killed run's included, with the status file written before the
+      removal; merged, capped at 96, dropped after 24 hours, carried
+      over otherwise; one from an earlier boot ends at that boot's end.
     - **The holder's side.** A hold that cannot be taken or written logs
       a WARNING, and the holder still reads the update intent and, with
       none live, goes on; in a directory it cannot write, a holder logs
       a WARNING and still yields to a live update intent; a child the
       holder starts does not inherit its descriptor; an update intent
-      the holder cannot read is a WARNING at every run.
+      the holder cannot read is a WARNING at every run, and so is a live
+      one whose `since` is more than 3 hours old. A hold's record is
+      rewritten in place, so the file the updater tests is the one the
+      holder locks.
 - **HT-R-024 Down as briefly as today.** The public site is down only
   between that stop and the new release's health check, and shows the
   product's maintenance page meanwhile.
@@ -3534,12 +3556,17 @@ notices.
     the update intents of the last 24 hours, each as
     `{"since": TIME, "ended": TIME}`: when it was first written (a
     handed-over run's `since` is its first updater's) and when it ended,
-    which is the earlier of its removal and its end (HT-R-053). Overlapping
+    which is the earliest of its removal, its end (HT-R-053) and, for
+    one from an earlier boot, that boot's end (the status file's own
+    time, if the boot's end is unknown), so a reboot in the middle of
+    an update does not excuse work until the intent's end. Overlapping
     or adjacent intervals are merged, and the list keeps at most 96 of
     them, the oldest dropped first (one firing in 15 minutes). The run
-    that removes an update intent (its own, or a killed run's) adds it;
-    every run drops those that ended more than 24 hours before, and
-    carries the rest over. So a product can tell, after an update intent
+    that removes an update intent (its own, or a killed run's) adds it,
+    and writes the status file with the interval added before it
+    removes the update intent, so a reader never sees neither; every
+    run drops those that ended more than 24 hours before, and carries
+    the rest over. So a product can tell, after an update intent
     is gone, which of its work was held back for one, chaining through
     every interval as a go-live hold chains through its attempts, not
     only through the last
@@ -4017,9 +4044,11 @@ from the timer or by hand with `update --now`
     scheduled backup that cannot write its owed mark logs an ERROR
     saying it was put off for an update and is not owed, and exits
     non-zero; the 24-hour overdue alert stays the backstop.
-    Request mode claims nothing and exits quietly, as it does while the
-    interlock is held: a waiting request stays waiting, held for the
-    update
+    Request mode reads the update intent first, and with one live exits
+    without touching the database; with none it looks for work, takes
+    its hold, and reads the update intent again. On a live one it
+    claims nothing and exits quietly, as it does while the interlock is
+    held: a waiting request stays waiting, held for the update
     ([Backup](../stewardship/operations/spec.md#backup)'s **Backups and
     updates**). Once no update intent is live it runs an owed backup in
     scheduled mode, removing the mark once the set is recorded, so it
@@ -4074,8 +4103,8 @@ from the timer or by hand with `update --now`
     `lock_timeout` when it expires, and with a live update intent is
     owed at once; a put-off backup whose mark cannot be written exits
     non-zero with an ERROR; request mode with neither a request nor an
-    owed mark takes no hold; a request made during an update is not
-    lapsed by it.
+    owed mark takes no hold, and with a live update intent reads no
+    database; a request made during an update is not lapsed by it.
   - **Who takes none.** `worker` and `mail-dispatch`: their task runs and
     submissions are durable rows that `busy` counts and `quiesce`
     drains. The scheduler takes none either; its long jobs hold back on
