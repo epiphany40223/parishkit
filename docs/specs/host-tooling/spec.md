@@ -1517,9 +1517,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       or cannot be written, a `flock` that fails, or a record that
       cannot be written: the holder logs a WARNING, releases what it
       has, still reads the update intent, and with none live goes on
-      with its work. A backup is never lost to its own bookkeeping, and
-      `change`'s wait for one-off containers stays the backstop
-      ([Stewardship](#stewardship)).
+      with its work; with one live it is put off as its product says,
+      and a product's mark that cannot be written is an error its
+      product names. So a backup is never lost to its own bookkeeping
+      unseen, and `change`'s wait for one-off containers stays the
+      backstop ([Stewardship](#stewardship)).
     - **Counted** as held while locked and before its bound: the earlier
       of its `limit` and its start plus the module's limit for its name,
       plus 10 minutes. Its start is `started`, or the file's
@@ -3994,7 +3996,10 @@ from the timer or by hand with `update --now`
     mark, `backup.owed` in its holds directory (the time it fell due),
     prints one line saying it was put off for an update, and exits 0: no
     container waits, which `change`'s wait for one-off containers would
-    meet, and no shared startup interlock is held into the retarget.
+    meet, and no shared startup interlock is held into the retarget. A
+    scheduled backup that cannot write its owed mark logs an ERROR
+    saying it was put off for an update and is not owed, and exits
+    non-zero; the 24-hour overdue alert stays the backstop.
     Request mode claims nothing and exits quietly, as it does while the
     interlock is held: a waiting request stays waiting, held for the
     update
@@ -4050,8 +4055,10 @@ from the timer or by hand with `update --now`
     copy lock and its hold, then copies; a scheduled backup that finds
     `backup` held waits within one deadline and records one
     `lock_timeout` when it expires, and with a live update intent is
-    owed at once; request mode with neither a request nor an owed mark
-    takes no hold; a request made during an update is not lapsed by it.
+    owed at once; a put-off backup whose mark cannot be written exits
+    non-zero with an ERROR; request mode with neither a request nor an
+    owed mark takes no hold; a request made during an update is not
+    lapsed by it.
   - **Who takes none.** `worker` and `mail-dispatch`: their task runs and
     submissions are durable rows that `busy` counts and `quiesce`
     drains. The scheduler takes none either; its long jobs hold back on
