@@ -268,6 +268,14 @@ class Wanted:
     tag: object = None
 
 
+class OutOfTime(HookFailed):
+    """A hook's held call that its limit leaves no time for
+    (``Update.hook_call``): the hook overran, so its cause says
+    "overran" (#3619), as one that returns late does, not "refused".
+    Else a slow dependency could flip the cause between the two, and
+    the same trouble would be notified at each flip."""
+
+
 class Stuck(Exception):
     """A hook's call that could not be stopped (``supervise.Unfinished``,
     R-PROC-19): it may still act, so the run stops at once."""
@@ -1704,7 +1712,8 @@ class Update(flow.Run):
         except Unfinished as error:
             raise Stuck(name, error) from None
         except HookFailed as error:
-            why, given, how = shown(str(error)), error.outcome, "refused"
+            how = "overran" if isinstance(error, OutOfTime) else "refused"
+            why, given = shown(str(error)), error.outcome
         except Exception as error:
             why, how = f"failed unexpectedly ({_why(error)})", "failed unexpectedly"
         else:
@@ -1722,7 +1731,8 @@ class Update(flow.Run):
 
         A hook of stages 2 and 3 (``PREPARING``) has one before the
         change: the hook and ``how`` it failed ("refused" for its
-        ``HookFailed``, "failed unexpectedly", "overran", "no answer").
+        ``HookFailed``, "failed unexpectedly", "overran" for a late return
+        or a call it had no time left for, ``OutOfTime``, "no answer").
         Each such failure leaves the site as it was, so the timer meets it
         again at every firing in the window, unseen but for Home and the
         portal's alert on a trouble that lasts (#3553). *(Proposed,
@@ -1759,7 +1769,7 @@ class Update(flow.Run):
         its limit."""
         left = self.deadline - self.supervisor.syscalls.now()
         if left <= 0:
-            raise HookFailed("its time limit has run out")
+            raise OutOfTime("its time limit has run out")
         return self.held_call(dataclasses.replace(call, limit=min(call.limit, left)))
 
     def held_call(self, call):

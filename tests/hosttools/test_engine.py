@@ -1187,6 +1187,33 @@ def test_a_crash_or_an_overrun_of_a_stage_three_hook_is_notified_once(hook):
     assert ended(machine.host)["message"].endswith(f"({hooks.SHORT + 2:g} s).")
 
 
+def test_a_call_with_no_time_left_is_the_same_overrun_as_a_late_return(
+    monkeypatch,
+):
+    # Review A P3-4 (#3619): a held call at the hook's deadline fails as
+    # an overrun, not a refusal, so a slow dependency that meets either
+    # gives one cause, notified once.
+    machine = Machine()
+    product = machine.product
+    held = []
+    monkeypatch.setattr(engine.Update, "held_run", lambda run, call: held.append(call))
+
+    def late(context):
+        """The hook's whole limit spent before its call."""
+        machine.fake.clock += hooks.SHORT + 1
+        context.run(Call("a step", ("/usr/bin/true",), limit=60, grace=5))
+
+    product.during["images"] = late
+    (notice,) = again(machine)
+    assert "images: its time limit has run out." in notice.message
+    assert cause(machine) == "images: overran"
+    assert held == []
+    del product.during["images"]
+    product.takes["images"] = hooks.SHORT + 1
+    assert again(machine) == []
+    assert "images: overran its limit" in ended(machine.host)["message"]
+
+
 @pytest.mark.parametrize("hook", ["disk_needs", "images"])
 def test_no_answer_from_disk_needs_or_images_is_notified_once(hook):
     # HT-R-031 (#3619, review A P2-2): images' answer is checked as
