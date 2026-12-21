@@ -19,6 +19,7 @@ from ..test_financial_answers import CHECK, OTHER
 from .test_components import axe_violations
 from .test_family_ministry import begin, ministry_form
 from .test_family_response import (
+    CHANGED,
     expect,
     household,
     review,
@@ -345,9 +346,7 @@ def test_refused_submit_shows_the_current_pledge_and_methods(page, component_ori
     show(page, page.get_by_label("I will share another way", exact=True)).check()
     page.get_by_label("Details for I will share another way").fill("Stock")
     final_submit(page)
-    expect(page.locator("#family-flow-message")).to_contain_text(
-        "The parish's records changed while this form was open"
-    )
+    expect(page.locator("#family-flow-message")).to_have_text(CHANGED)
     expect(show(page, page.get_by_label("Annual pledge in dollars"))).to_have_value(
         "12.00"
     )

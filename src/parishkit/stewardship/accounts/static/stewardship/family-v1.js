@@ -167,15 +167,21 @@
   }
   // Why a Submit was not saved and the page shows the current form (#3371):
   // it needs an answer this page did not ask for, or the page cannot be put
-  // onto the current form. That is mostly a website update, but also a form
-  // already ended (sent again after a lost reply), so RELOADED names no
-  // cause. A form opened again in another tab is no reason (2026-12-19).
-  const CHANGED = "Your response was not submitted. The parish's records changed while this " +
-    "form was open, so it now shows the current information and your changes were not kept. " +
-    "Please check your answers and submit again.";
-  const RELOADED = "Your response was not submitted. This form is out of date, so it now " +
-    "shows the current information and your changes were not kept. " +
-    "Please check your answers and submit again.";
+  // onto the current form. A form opened again in another tab is no reason
+  // (2026-12-19). Each message says, in the same plain form, that nothing
+  // was saved, why, and to fill in the form again (#3464).
+  // For review_required: the parish's records (or, in Testing, a setting)
+  // changed, so the current form needs an answer this page did not ask for.
+  const CHANGED = "Your response was not saved, because the parish's records changed while " +
+    "you had the form open. Please fill in the form again and submit.";
+  // For a Submit refused as stale (reload_required, #3464):
+  // nothing saved, why in everyday words, and what to do. A website update
+  // that changed the form is the cause a Family meets; a form already ended
+  // (sent again after a refused Submit's lost reply) was replaced by a newer
+  // one, so "updated" is true of it too. Opening the form again with the
+  // link or code signs this tab out instead: the ended screen says so.
+  const RELOADED = "Your response was not saved, because the form was updated while you had " +
+    "it open. Please fill in the form again and submit.";
   // A proposed Member's page and Review panel (#3089).
   const NEW_MEMBER = "New household member — the parish office will add this person after checking.";
   // The one word for a value nobody has given (#3090), and what stands in its
@@ -3488,9 +3494,11 @@
           // the form, or this form had already ended (a form opened again in
           // another tab stays open and is accepted, #3371); the tab fetches
           // the current form.
-          // Either way the page shows the current form and says why, in one
-          // sentence; the Family's unsent changes are lost. A failed fetch
-          // is not an uncertain Submit, so it must not reach the catch below.
+          // Either way the page shows the current form and says why in a
+          // message, which takes focus (showMessage); the Family's unsent
+          // changes are lost (Administrator, 2026-12-20, #3464). A failed
+          // fetch is not an uncertain Submit, so it must not reach the catch
+          // below.
           const fresh = result.form || (await send("/family/form", {}).catch(() => null))?.form;
           if (closedForMaintenance) showMessage();
           if (finished || closedForMaintenance) return;

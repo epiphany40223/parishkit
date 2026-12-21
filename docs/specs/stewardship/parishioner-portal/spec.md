@@ -1475,13 +1475,17 @@ top; the Family's unsent changes are lost (the rule is that a page load, refresh
 included, shows the server's current values). When the page cannot be put
 onto the current form (`reload_required`: mostly a website update that changed
 the form, but also a form already ended or gone, such as one sent again after
-a lost reply) the warning is "Your response was not submitted. This form is
-out of date, so it now shows the current information and your changes were not
-kept. Please check your answers and submit again." When the current form needs
-an answer this page did not ask for (`review_required`) it is "Your response
-was not submitted. The parish's records changed while this form was open, so
-it now shows the current information and your changes were not kept. Please
-check your answers and submit again."
+a lost reply) the warning is "Your response was not saved, because the form
+was updated while you had it open. Please fill in the form again and submit."
+When the current form needs an answer this page did not ask for
+(`review_required`) it is "Your response was not saved, because the parish's
+records changed while you had the form open. Please fill in the form again and
+submit." Each says, in everyday words, that nothing was saved, why, and what to
+do, and like every warning here it takes the focus in place (Administrator,
+2026-12-20, [#3464](https://github.com/epiphany40223/parishkit/issues/3464)).
+Opening the form again with the link or code in the same browser is no such
+refusal: it signs the tab out, and the ended screen
+([above](#form-state-and-navigation)) says why.
 A definite refusal, such as a temporary server outage, says the answers were
 not submitted and remain in the tab; only a lost reply is reported as
 uncertain.

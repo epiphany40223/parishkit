@@ -5,6 +5,7 @@ from copy import deepcopy
 import pytest
 
 from .test_family_response import (
+    CHANGED,
     expect,
     form_payload,
     household,
@@ -206,9 +207,7 @@ def test_a_refused_submit_shows_the_current_ministries(page, component_origin):
     ).check()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_contain_text(
-        "The parish's records changed while this form was open"
-    )
+    expect(page.locator("#family-flow-message")).to_have_text(CHANGED)
     assert "Food pantry" not in page.locator("main").inner_text()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
