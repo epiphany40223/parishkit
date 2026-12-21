@@ -540,6 +540,52 @@ def test_a_preflight_refusal_is_notified_once_while_it_repeats():
     assert status(world)["notified"] == {"cause": "preflight", "release": TARGET.tag}
 
 
+def test_a_refusal_is_not_notified_again_the_next_night():
+    # *Proposed, #3619* (HT-R-031): a firing outside the window checks
+    # nothing, so it shows nothing of the trouble over; it carries the
+    # refusal notified over, as it carries the last check, and the next
+    # night's same refusal is not notified again.
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    notified = {"cause": "preflight", "release": TARGET.tag}
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert ended(world)["step"] == "policy"
+    assert status(world)["notified"] == notified
+    assert timed(world, "2027-01-16T02:30-05:00") == 1
+    assert ended(world)["step"] == "preflight"
+    assert world.product.names().count("notify") == 1
+    assert status(world)["notified"] == notified
+
+
+def test_a_busy_firing_keeps_the_refusal_notified_as_it_keeps_the_trouble():
+    # HT-R-031: a busy deferral sends nothing and carries over a last check
+    # that was a trouble; so it carries the refusal notified over too
+    # (*Proposed, #3619*), and the same refusal after it is not new.
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    world.product.returns["busy"] = ["a send"]
+    assert timed(world, f"{DAY}T02:45-05:00") == 75
+    assert (ended(world)["outcome"], ended(world)["step"]) == ("deferred", "busy")
+    assert status(world)["notified"]["cause"] == "preflight"
+    world.product.returns["busy"] = []
+    assert timed(world, f"{DAY}T03:00-05:00") == 1
+    assert world.product.names().count("notify") == 1
+
+
+def test_a_run_that_goes_past_a_refusal_drops_it():
+    # The refusal over (here a run that installed), the same one back
+    # later is a new trouble, notified again (HT-R-031, #3619).
+    world = machine()
+    world.product.returns["preflight"] = ["no uploader line"]
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    world.product.returns["preflight"] = []
+    assert timed(world, f"{DAY}T02:45-05:00") == 0
+    assert ended(world)["outcome"] == "done"
+    assert "notified" not in status(world)
+
+
 def test_a_release_not_yet_old_enough_is_waited_for():
     published = datetime.datetime(2027, 1, 14, 12, tzinfo=datetime.UTC)
     world = machine(published=published)

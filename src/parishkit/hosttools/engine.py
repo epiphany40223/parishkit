@@ -1866,9 +1866,11 @@ class Update(flow.Run):
 
     def status(self, ending, last, notified):
         """The status file's fields (HT-R-031), whole: what this run knows,
-        and the last update and notified refusal carried over when it made
-        none. A run refused, deferred or abandoned left the release as it
-        was, even one undone behind the barrier, so it is no update: the
+        and the last update carried over when it made none, and the last
+        refusal notified when it named none and shows nothing of that
+        trouble over (``shows_nothing``). A run refused, deferred or
+        abandoned left the release as it was, even one undone behind the
+        barrier, so it is no update: the
         date of the last real one stays. Every message is scrubbed as a log
         line is. ``running`` is null once a change began and the run did
         not end knowing what serves (*Proposed, #3549*): ``state.json``
@@ -1904,9 +1906,24 @@ class Update(flow.Run):
         elif "last_update" in last:
             status["last_update"] = last["last_update"]
         self.timed_status(status, ending, last, now)
+        if notified is None and self.shows_nothing(ending, status, last):
+            notified = last.get("notified")
         if notified is not None:
             status["notified"] = notified
         return status
+
+    def shows_nothing(self, ending, status, last):
+        """Whether this run, which names no cause of its own, carries the
+        last refusal notified over (*Proposed, #3619*, HT-R-031): one
+        that kept the last check (``last_check``: a timer's run that
+        checked nothing, or put off a busy site after a trouble), or that
+        a signal ended, shows nothing of that trouble over. Else a firing
+        outside the window would drop it, and the same refusal would be
+        notified again each night. Any other run drops it, so the same
+        trouble back after it is notified again."""
+        # ``last_check`` returns the last file's own check when it keeps it.
+        kept = status["last_check"] is last.get("last_check")
+        return kept or ending.outcome == INTERRUPTED
 
     def last_check(self, ending, last, now):
         """The status file's last check (*Proposed, #3574*): this run's time

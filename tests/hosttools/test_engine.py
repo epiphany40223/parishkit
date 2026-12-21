@@ -1082,6 +1082,43 @@ def test_too_little_disk_is_refused_before_any_pull_and_notified_once():
     assert notices(machine) == []
 
 
+def again(machine, **given):
+    """The next run's notices, its earlier calls forgotten."""
+    machine.product.calls.clear()
+    machine.update(**given)
+    return notices(machine)
+
+
+def cause(machine):
+    """The cause the status file says was last notified, or None."""
+    return status(machine.host).get("notified", {}).get("cause")
+
+
+def interrupted(context):
+    """A hook's ``during`` that a signal stops."""
+    raise Interrupted(15)
+
+
+def test_a_signal_keeps_the_refusal_notified_before_it():
+    # *Proposed, #3619* (HT-R-031): a run a signal ended sends nothing and
+    # shows nothing of the refusal notified before it over, so it keeps
+    # it, and that refusal back is not notified again.
+    machine = Machine()
+    machine.product.returns["preflight"] = ["no uploader line"]
+    assert len(again(machine)) == 1
+    machine.product.during["preflight"] = interrupted
+    assert again(machine) == []
+    assert ended(machine.host)["outcome"] == "interrupted"
+    assert cause(machine) == "preflight"
+    del machine.product.during["preflight"]
+    assert again(machine) == []
+    # A run that went past it, naming no cause, drops it.
+    machine.product.returns["preflight"] = []
+    machine.update()
+    assert ended(machine.host)["outcome"] == "done"
+    assert cause(machine) is None
+
+
 def test_releases_make_ready_after_the_records_and_clean_up_under_the_locks():
     machine = Machine()
     machine.update()
