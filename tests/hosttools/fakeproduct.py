@@ -102,6 +102,17 @@ class FakeProduct:
         """The hooks called, in order, without their inputs."""
         return [call[0] for call in self.calls]
 
+    def in_turn(self, name, *answers):
+        """Have the hook ``name`` return ``answers`` call by call, the last
+        kept for every call after: ``busy``'s, say, which a run asks in
+        stage 2 (HT-R-048's cheap check, #3616) and twice in stage 4."""
+        left = list(answers)
+
+        def next_answer(context):
+            self.returns[name] = left.pop(0) if len(left) > 1 else left[0]
+
+        self.during[name] = next_answer
+
     def module(
         self, without=(), limits=None, covers=None, gid=None, renotify=False, **held
     ):

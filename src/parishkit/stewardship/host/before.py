@@ -18,7 +18,9 @@ alone) is there by then, and before ``preflight`` and ``prune``
 
 The running release's own clean-up script and busy query are used, taken
 out of its image, so a running release too old to carry them is refused
-by the first hook that needs one, long before anything stops.
+by the first hook that needs one, long before anything stops; ``busy``,
+asked first (stage 2's cheap check, #3616), fails on it, which the
+engine only logs there.
 """
 
 import contextlib
@@ -530,9 +532,11 @@ class Before:
 
     def busy(self, context):
         """What an update would interrupt, as the running release's
-        ``predeploy.sql`` counts it; no whole count is no answer. Its
-        failure defers, so ``preflight`` must come first: it refuses a
-        release too old to have the file. With none of the ``WRITERS``
+        ``predeploy.sql`` counts it; no whole count is no answer. The
+        engine asks it first in stage 2, before ``preflight`` (HT-R-048's
+        cheap check, #3616), where a failure is only logged, so that
+        ``preflight`` still refuses a release too old to have the file;
+        at the barrier its failure defers. With none of the ``WRITERS``
         running nothing is being sent or run, so it is not asked: a resume
         asks this of a site its failed change may have left with them
         stopped and the database partly migrated (*Proposed, #3577*)."""

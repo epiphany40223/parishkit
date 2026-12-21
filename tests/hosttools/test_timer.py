@@ -185,7 +185,7 @@ def test_a_run_that_checks_nothing_keeps_the_last_checks_time_and_result():
     assert status(world)["last_check"] == later
 
 
-@pytest.mark.parametrize("busy", ["busy", "barrier_on"])
+@pytest.mark.parametrize("busy", ["cheap", "busy", "barrier_on"])
 @pytest.mark.parametrize(
     ("last", "keeps"),
     [
@@ -194,18 +194,27 @@ def test_a_run_that_checks_nothing_keeps_the_last_checks_time_and_result():
     ],
 )
 def test_a_busy_site_keeps_a_last_check_that_was_a_trouble(last, keeps, busy):
-    # Review C P2-3: a run put off does not show the trouble to be over.
+    # Review C P2-3: a run put off does not show the trouble to be over;
+    # nor does one put off by stage 2's cheap busy (#3616), which uses no
+    # turn either, as stage 4's does not.
     world = machine()
     kept = {"time": "2027-01-14T07:30:00Z", "result": last}
     store = world.host.durable()
     statefiles.write_status(store, FILES, {"last_check": kept}, None)
-    if busy == "busy":
+    if busy == "cheap":
         world.product.returns["busy"] = ["a send"]
+    elif busy == "busy":
+        world.product.in_turn("busy", [], ["a send"])
     else:
         world.product.raises["barrier_on"] = hooks.HookFailed("it did not stop")
     assert timed(world, f"{DAY}T02:30-05:00") == 75
     own = {"time": "2027-01-15T07:30:00Z", "result": "deferred"}
     assert status(world)["last_check"] == (kept if keeps else own)
+    assert "turn_used" not in status(world)
+    step = "barrier_on" if busy == "barrier_on" else "busy"
+    assert ended(world)["step"] == step
+    asked = world.product.names()
+    assert ("preflight" in asked) is (busy != "cheap")
 
 
 @pytest.mark.parametrize("changes", [{"install": False}, {"campaign_hold": True}])
@@ -462,7 +471,8 @@ def test_a_deferral_at_the_barrier_leaves_the_turn_for_the_next_firing(
     if after_barrier:
         world.product.during["barrier_on"] = busy
     else:
-        busy(None)
+        # Idle at stage 2's cheap busy (#3616), busy at stage 4's first.
+        world.product.in_turn("busy", [], ["a backup runs"])
     assert timed(world, f"{DAY}T02:30-05:00") == 75
     assert ("barrier_off" in world.product.names()) is after_barrier
     assert "turn_used" not in status(world)
