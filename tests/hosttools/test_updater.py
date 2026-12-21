@@ -493,6 +493,10 @@ def test_a_hand_off_in_another_form_runs_nothing(machine, capsys, arguments):
         {"arguments": [1]},
         {"arguments": ["-x"]},
         {"arguments": {"--now": True}},
+        # Only an update or a resume hands over: a mode given alone would
+        # skip the check that the record names this run (review A, P3-6).
+        {"arguments": ["--install-self"]},
+        {"arguments": ["--record-running"]},
     ],
 )
 def test_a_hand_off_record_that_names_no_run_refuses_with_nothing_changed(

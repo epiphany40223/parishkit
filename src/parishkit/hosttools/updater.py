@@ -259,6 +259,11 @@ def handed_over(parts, arguments, launcher, out):
         if not isinstance(given, list) or not all(isinstance(a, str) for a in given):
             raise ValueError("its options name no arguments")
         how = options(given)[:2]
+        if how[0] not in (None, "--resume"):
+            # Only an update or a resume hands over (HT-R-048): a mode given
+            # alone (--install-self, --record-running) would skip the checks
+            # that the record names this run.
+            raise ValueError(f"its options are not an update's ({shown(how[0])})")
     except (OSError, ValueError) as error:
         out.error(f"{whose}, and the hand-off record cannot be used: {error}.")
         return 1
