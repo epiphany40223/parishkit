@@ -1456,7 +1456,10 @@ class Update(flow.Run):
         cleared, a release rolled back from marked, ``rolled_back``) once
         ``serving`` finds the site serving as it. A failed record is then
         removed; without ``serving`` nothing is recorded while one is
-        there. Nothing else changes. Return how the run ended."""
+        there. Nothing else changes: it names no ``updater`` in
+        ``state.json``, since it puts none in place, and every tool tells
+        the installed updater from its own file (HT-R-051, #3608). Return
+        how the run ended."""
         digest = self.hook("running_release")
         found = self.checked("The release that runs", self.releases.named, digest)
         changing = self.files.changing

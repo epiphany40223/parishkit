@@ -38,6 +38,7 @@ from parishkit.hosttools import (
     hooks,
     output,
     releases,
+    selfupdate,
     statefiles,
 )
 from parishkit.hosttools.layout import SERVER_LOCK, UNIT_DIR
@@ -2940,6 +2941,50 @@ def test_install_self_with_no_updater_in_state_json_reads_the_installed_ones_sta
     statefiles.write_state(machine.host.durable(), FILES, fields)
     assert install_self(machine) == code
     assert (machine.host.read(OWN) == NEW) is (code == 0)
+
+
+def test_a_server_record_running_wrote_is_told_alike_by_a_run_and_install_self():
+    # HT-R-051 (#3608): --record-running writes no updater into state.json,
+    # so nothing relies on that field; a run started from the installed
+    # path and --install-self from a copy each tell the installed updater
+    # from its own file. The build stamps the bare version; a product's
+    # updater names itself by its tag and that version (Stewardship's
+    # ``update.parts``), as the run here does.
+    there = stamped_zipapp(TARGET.version)
+    machine = Machine()
+    machine.host.plant(OWN, there, mode=0o755)
+    machine.host.plant(COPY, NEW, mode=0o755)
+    machine.host.plant_dir(UNIT_DIR)
+    recorded = machine.update(
+        kind=engine.RECORD, updater={"release": TARGET.tag}, launcher=SELF
+    )[1]
+    assert recorded == 0
+    assert "updater" not in state(machine.host)
+    # A run from the installed path names itself by the file's sha256, read
+    # when its target's record names an updater of its own release.
+    target = offering(data=there, release=TARGET)
+    ran = machine.update(
+        target=target, updater={"release": TARGET.tag}, launcher=SELF, now=True
+    )[1]
+    assert ran == 0
+    told = status(machine.host)["updater"]
+    assert told == {"release": TARGET.tag, "sha256": sha(there)}
+    assert "updater" not in state(machine.host)
+    # --install-self finds the same release in the same file: with nothing
+    # in state.json, by the file's stamp.
+    found = selfupdate.installed_release(
+        machine.host.durable(), OWN, {"release": NEWER.tag, "sha256": sha(NEW)}, [{}]
+    )
+    assert releases.tag_parts(found) == releases.tag_parts(told["release"])
+    # So an older copy is refused, naming it, and a newer one installed.
+    for release in (RUNNING, NEWER):
+        machine.releases.records[release.tag] = offering(release=release).record
+    assert install_self(machine, release=RUNNING) == 1
+    said = ended(machine.host)["message"]
+    assert f"The installed updater, {found}, is newer than this one" in said
+    assert machine.host.read(OWN) == there
+    assert install_self(machine, release=NEWER) == 0
+    assert (machine.host.read(OWN), machine.host.read(PREVIOUS)) == (NEW, there)
 
 
 def test_install_self_keeps_the_site_held_and_the_last_check():
