@@ -2618,10 +2618,10 @@ When a tool refuses because of the updater, it has changed nothing:
 - **"could not update itself to stewardship-vX.Y.Z":** before it installs
   a newer release, the updater installs that release's own updater and
   hands the update over to it, and that failed. Nothing was stopped, the
-  site runs the release it ran, and the old updater is back in place. The
-  next run tries again. If every run fails the same way, or the message
-  names a `handoff` record left behind (an update cut short as it handed
-  over), install the new updater by hand, which changes nothing else:
+  site runs the release it ran (in a `--resume`, it stays held, as the
+  failed update left it), and the old updater is back in place. The next
+  run tries again. If every run fails the same way, install the new
+  updater by hand, which changes nothing else:
   1. Verify the release's image's build provenance as step 1 of
      [Upgrade](#upgrade) does, and pull it: `sudo docker pull NEW_DIGEST`.
   2. Copy its updater out:
@@ -2631,11 +2631,56 @@ When a tool refuses because of the updater, it has changed nothing:
   3. `sudo /usr/bin/python3 -IS /root/parishkit-stewardship-update --install-self`.
      It refuses, changing nothing, unless the release's own verified
      record names exactly that file, and its release is no older than the
-     installed updater's. Otherwise it puts itself in place of the
-     installed updater (keeping that one beside it, with `.previous` after
-     its name), with its systemd units, and removes the `handoff` record.
+     installed updater's (read from the installed file itself). Otherwise
+     it puts itself in place of the installed updater (keeping that one
+     beside it, with `.previous` after its name), with its systemd units,
+     and removes the `handoff` record. Its own refusals are listed below.
   4. `sudo rm /root/parishkit-stewardship-update`, then
      `sudo parishkit-stewardship-update --now`.
+- **"names no updater to update itself to", "does not accept this one's
+  hand-off number" or "names another updater of this release":** the
+  newer release's record is not one the updater can update itself from.
+  Nothing was copied or changed, and the site runs as it did; this is a
+  defect of that release, told once. Wait for a fixed release, which
+  the next run installs. For the hand-off number alone, the release's
+  updater can also be installed by hand, as **"could not update itself"**
+  above says, since `--install-self` asks no hand-off.
+- **"records a hand-off from updater … that a run cut short left":** an
+  update was cut short as it handed over to a new updater, and every run
+  refuses until the `handoff` record is cleared; nothing else was
+  changed, and it is told once. Run the installed updater's own
+  `sudo /usr/local/sbin/parishkit-stewardship-update --install-self`,
+  which is either of the two updaters the message names. It checks
+  itself against its own release's verified record, installs its units
+  and removes the record. Then `sudo parishkit-stewardship-update --now`,
+  which updates itself again if it must. If it refuses, install the
+  updater the message names after "to" by hand, as **"could not update
+  itself"** above says.
+- **`--install-self` refuses:** nothing was changed.
+  - "is not the one … verified release record names": the copy is not
+    that release's updater; take it out of the verified image again.
+  - "The installed updater, X, is newer than this one": install a copy
+    of X's updater, or a newer one's, never an older.
+  - "its release cannot be read from it": nothing tells the installed
+    updater's release. Move it aside by hand
+    (`sudo mv /usr/local/sbin/parishkit-stewardship-update /root/`), then
+    repeat step 3.
+  - "state.json is missing": record the running release first, as
+    **"missing, damaged or not root's alone"** above says.
+  - "is not marked failed": as **"is not marked failed"** above says.
+- **"The updater's units could not be written", "telling systemd to read
+  the units again failed" or "asking systemd how … stops failed":** every
+  run that installs a release first puts the updater's systemd units in,
+  and that failed, before anything was changed; it is told once. The
+  next run that installs tries again. If it keeps failing, see that
+  systemd answers (`sudo systemctl daemon-reload`) and that
+  `/etc/systemd/system` can be written.
+- **Deferred, "units were in already, so something else gives it
+  less":** the updater's service runs with less time to stop than its
+  own unit gives, though its unit file is in place, so it puts off every
+  update. Look for a drop-in that shortens it
+  (`systemctl cat parishkit-stewardship-update.service`), remove it, and
+  run `sudo systemctl daemon-reload`.
 - **The [scripted upgrade](#scripted-upgrade) refuses,** since the updater
   upgrades the server: `sudo parishkit-stewardship-update --now`. Only if the
   updater cannot (it says a release "needs a newer updater"), set
