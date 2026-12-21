@@ -176,15 +176,11 @@ fieldset.choice-question { margin: 0; }
 .choice-answer > .choice-submit { padding-top: var(--s2); }
 .choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
 /* The attempt history once settled, the bounce report and the note wait
-   in disclosures that keep open across in-place answers, drawn as the
-   shared disclosures (stewardship-parts.css); so do Report emails' past
-   sends and deleted reports, and a saved copy's email as it was sent
-   (.copy-email). */
-.mail-page details:is([data-keep-open], .copy-email) > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-weight: 600; list-style: none; cursor: pointer; }
-.mail-page details:is([data-keep-open], .copy-email) > summary::-webkit-details-marker { display: none; }
-.mail-page details:is([data-keep-open], .copy-email) > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.mail-page details:is([data-keep-open], .copy-email)[open] > summary::before { transform: rotate(45deg); }
-.mail-page details:is([data-keep-open], .copy-email) > summary + * { margin-top: var(--s3); }
+   in disclosures that keep open across in-place answers; so do Report
+   emails' past sends and deleted reports. Their summaries, and a saved
+   copy's, keep the text size of what is round them (#2804). */
+.mail-page .disclosure:not(.chart-table) > summary { font-size: inherit; }
+.mail-page .disclosure > summary + * { margin-top: var(--s3); }
 /* The history's and the evidence's Previous page and Next page. */
 :is(#delivery-history, #delivery-evidence) nav { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s2); }
 #delivery-evidence > * + * { margin-top: var(--s2); }

@@ -14,11 +14,10 @@
  * which keep their classic markup. stewardship-admin.css names no classic
  * class, so it cannot hold these.
  *
- * The first part draws those shared partials where these pages need more
- * than stewardship-parts.css, which admin-page.html links first, gives
- * them; rules the two would share byte for byte are only there, and the
- * ones that differ merge with it later (#2804). The second part is the
- * Reports pages' own layout.
+ * stewardship-parts.css, which admin-page.html links first, draws the
+ * shared partials; the first part holds only what these pages need more of
+ * them, and the few looks that differ here until the Administrator picks
+ * one (#2804). The second part is the Reports pages' own layout.
  * Behaviour stays in ui-v1.js, chart-v1.js and live-status-v1.js, through
  * data attributes.
  * Specification: docs/specs/stewardship/ui/spec.md; the Reports pages'
@@ -28,47 +27,14 @@
 
 /* ==== Shared partials ===================================================== */
 
-/* ---- Stat tiles (stat-tiles.html; ui-conventions "Stat tiles") ---------- */
+/* ---- Stat tiles (stat-tiles.html) ---------------------------------------- */
 
-/* A row of cards, each its label, a one-line value and its explanation; a
-   row's tiles stretch to one height, so their share bars line up. Every
-   value's line is 2.1rem tall whatever its size (as on classic pages, #1537), so a value that changes in
-   place moves nothing (UI-R-011). A row's columns are at least 12.5rem,
-   wide enough for its longest value. */
-.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0 0 var(--s4); padding: 0; list-style: none; }
-.stat-tiles:last-child { margin-bottom: 0; }
-/* Only the line's height differs from stewardship-parts.css. This sheet
-   loads after it, so a font size here would beat the shared
-   .stat-value-long size and push a long value past its tile (#1537). */
+/* stewardship-parts.css draws them. These pages put room under a row, and
+   keep a value's line 1.6px taller, its "i" centred in it (an override
+   left until the Administrator picks one height, #2804). */
+.stat-tiles:not(:last-child) { margin-bottom: var(--s4); }
 .stat-value { line-height: 2.1rem; }
-/* 1rem, as on classic pages: 17 characters at 1rem fit the 12.5rem tile
-   in Linux's wide DejaVu font, and a larger size does not. */
-.stat-value-longest { font-size: 1rem; }
-/* On a phone the tiles stack, and a value shrinks with the room left for
-   it so it never widens the page: the room is the window less the page's,
-   the panel's and the tile's gutters and borders (6rem and 4px) and 20px
-   for a scrollbar, and each size's divisor is the 12.5rem tile's 10.5rem
-   of room over that size. 12px, not a rem, keeps a value legible at
-   extreme text sizes without outgrowing the room. */
-@media (max-width: 40rem) {
-  .stat-value { font-size: clamp(12px, (100vw - 6rem - 24px) / 7, var(--text-2xl)); }
-  .stat-value-long { font-size: clamp(12px, (100vw - 6rem - 24px) / 8.4, var(--text-xl)); }
-  .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 24px) / 10.5, 1rem); }
-}
-/* Balanced lines (#1537): a row of four or five tiles never leaves one
-   alone on a line, so four go 4 or 2 + 2 across (stewardship-parts.css)
-   and five go 5 or 3 + 2. The arithmetic: each track's minimum is 12.5rem
-   while the whole row fits on one line, and otherwise a third of the row ("(W
-   - 100%) * 100000" is
-   huge until the row is W wide); five whose third is under 12.5rem stack.
-   W is the row's width with every tile at 12.5rem and the gaps (.75rem
-   each). */
-@media (min-width: 40.0625rem) {
-  .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
-}
-/* An unknown value's "—" keeps its toggletip inside the value's line,
-   so a value that becomes unknown in place moves nothing. */
-.stat-value .toggletip { vertical-align: top; margin-top: .3rem; line-height: 1; }
+.stat-value .toggletip { margin-top: .3rem; }
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
@@ -88,25 +54,11 @@
 
 /* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
 
-/* stewardship-parts.css draws the summary, the notes, the tooltip and
-   Exact values' disclosure; this sheet keeps Exact values' table as the
-   Reports pages have it. The data notes open like Exact values: a
-   chevron, not the browser's own marker. */
-details.comparison-notes > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; list-style: none; cursor: pointer; }
-details.comparison-notes > summary::-webkit-details-marker { display: none; }
-details.comparison-notes > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
-.chart-table .table-scroll { overflow-x: auto; margin-top: var(--s2); border: 1px solid var(--border); border-radius: var(--radius-lg); }
-
-/* The classic tables chart.html draws: the family's table look. Only the
-   chart's, in :where() so the weights stay as they were: the Timeline's
-   hub panels draw the shared partials' tables as Review one at a time
-   does (stewardship-parts.css), whose cells wrap (#2761). */
-:where(.chart-table) .data-table :is(th, td) { padding: var(--s2) var(--s4); border-bottom: 1px solid var(--border); text-align: start; vertical-align: top; white-space: nowrap; }
-/* The comparison's whole-words table keeps this sheet's cell room (an
-   override left for #2804). */
-:where(.chart-table) .data-table.whole-words :is(th, td) { padding-inline: var(--s4); }
-:where(.chart-table) .data-table thead th { background: var(--surface-subtle); color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+/* stewardship-parts.css draws them. Exact values' table keeps its own cell
+   room and one-line cells here (an override left until the Administrator
+   picks one look for it, #2804). */
+.chart-table .table-scroll { margin-top: var(--s2); }
+:where(.chart-table) .data-table.whole-words :is(th, td) { padding: var(--s2) var(--s4); vertical-align: top; white-space: nowrap; }
 
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
 
@@ -115,10 +67,7 @@ details.comparison-notes[open] > summary::before { transform: rotate(45deg); }
    line of its own only when the line has no room for it, as with larger
    text on a phone (#3135). */
 .filter-panel { margin: var(--s4) 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
-details.filter-panel > summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); min-height: var(--control-h); margin: 0; padding: var(--s2) var(--s4); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-details.filter-panel > summary::-webkit-details-marker { display: none; }
-details.filter-panel > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-details.filter-panel[open] > summary::before { transform: rotate(45deg); }
+details.filter-panel > summary { display: flex; flex-wrap: wrap; min-height: var(--control-h); padding: var(--s2) var(--s4); color: inherit; }
 #table-filters-applied { color: var(--text-muted); font-weight: 500; }
 .filter-panel > form { margin: 0; padding: var(--s3) var(--s4) var(--s4); border-top: 1px solid var(--border); }
 
@@ -226,7 +175,7 @@ details.filter-panel[open] > summary::before { transform: rotate(45deg); }
 .export-pane { margin: var(--s4) 0 0; }
 .export-pane > form > .export-status { margin: var(--s2) 0 0; }
 .export-pane > .notice { margin-bottom: var(--s2); }
-details.comparison-notes > summary { font-size: var(--text-lg); font-weight: 600; }
+details.comparison-notes > summary { color: inherit; font-size: var(--text-lg); }
 details.comparison-notes h3 { margin: var(--s4) 0 var(--s2); }
 /* A list of labels beside their values (the data notes, and a Family's
    Timeline summary below, which a user's Timeline draws too in its
@@ -281,10 +230,7 @@ p.notice { max-width: none; }
    list's width, so opening it never collapses a value or reflows the row's
    other columns much. */
 .contact-details { min-width: 16rem; }
-.contact-details > details > summary { display: inline-flex; align-items: center; gap: var(--s2); color: var(--accent-text); font-weight: 600; white-space: nowrap; list-style: none; cursor: pointer; }
-.contact-details > details > summary::-webkit-details-marker { display: none; }
-.contact-details > details > summary::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-.contact-details > details[open] > summary::before { transform: rotate(45deg); }
+.contact-details > details > summary { white-space: nowrap; }
 .contact-details dl { margin: var(--s2) 0 0; font-size: var(--text-sm); }
 .contact-details dt { color: var(--text-muted); font-weight: 600; }
 .contact-details dd { margin: 0 0 var(--s2); }

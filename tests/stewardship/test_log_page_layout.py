@@ -400,11 +400,12 @@ def test_operational_entries_show_only_related_and_actor_icons():
 def test_identifier_filters_fold_away_unless_used():
     """The three identifier filters are closed until one of them is set."""
     closed = _render()
-    assert '<details id="log-identifier-filters" class="log-more-filters">' in closed
+    part = '<details id="log-identifier-filters" class="disclosure log-more-filters"'
+    assert part + ">" in closed
     used = _render(
         LogQuery.parse({"applied": "yes", "audit": "yes", "actor": str(UUID(int=5))})
     )
-    assert '<details id="log-identifier-filters" class="log-more-filters" open>' in used
+    assert part + " open>" in used
 
 
 @pytest.mark.parametrize(

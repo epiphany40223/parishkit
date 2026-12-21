@@ -4,7 +4,7 @@
 {% for row in subject.rows %}<tr><th scope="row">{{ row.label }}</th><td>{% include "stewardship/census-value.html" with value=row.answer %}</td></tr>{% endfor %}</tbody></table></div>
 {% elif subject.mark != "removed" %}{% if subject.changed %}{% translate "Changed fields" as caption %}{% include "stewardship/hub-changed-table.html" with rows=subject.changed caption=caption caption_id=prefix|add:"-changed-caption" reviewer_column=subject.reviewer_column actions_column=subject.actions_column item_row=None %}
 {% else %}<p>{% translate "No changes: every answered field matched ParishSoft." %}</p>{% endif %}
-{% if subject.unchanged %}<details class="hub-unchanged"><summary>{% blocktranslate count number=subject.unchanged|length trimmed %}Show unchanged ({{ number }} field){% plural %}Show unchanged ({{ number }} fields){% endblocktranslate %}</summary>
+{% if subject.unchanged %}<details class="disclosure hub-unchanged"><summary>{% blocktranslate count number=subject.unchanged|length trimmed %}Show unchanged ({{ number }} field){% plural %}Show unchanged ({{ number }} fields){% endblocktranslate %}</summary>
 <div class="table-scroll" tabindex="0" role="region" aria-labelledby="{{ prefix }}-unchanged-caption"><table class="data-table"><caption id="{{ prefix }}-unchanged-caption">{% translate "Unchanged fields: no change requested" %}</caption>
 <thead><tr><th scope="col">{% translate "Field" %}</th><th scope="col">{% translate "Value" %}</th></tr></thead><tbody>
 {% for row in subject.unchanged %}<tr><th scope="row">{{ row.label }}</th><td>{% include "stewardship/census-value.html" with value=row.answer %}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}{% endif %}

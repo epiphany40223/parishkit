@@ -21,8 +21,11 @@ UNKNOWN = "—"
 # A value is drawn on one line at a size chosen by its length (#1537), so a
 # fresh answer's wider figure never wraps and makes its row taller. Up to
 # LONG characters it is drawn at full size; from LONG at the smaller "long"
-# size, and from LONGEST at the smallest, each sized (stewardship-parts.css,
-# stewardship-reports.css) so that length fits a desktop tile in wide fonts.
+# size, and from LONGEST at the smallest, each sized (stewardship-parts.css)
+# so that length fits a desktop tile in wide fonts. From MEDIUM a value is
+# full size too, but shrinks sooner on a phone with large text, so that a
+# shorter one, which still fits there, keeps its size (#2804).
+MEDIUM = 8
 LONG = 10
 LONGEST = 14
 
@@ -46,10 +49,12 @@ class StatTile:
 
     @property
     def fit(self):
-        """The value's size class for its length, or "" for full size."""
+        """The value's size class for its length, or "" for a short one."""
         if len(self.text) >= LONGEST:
             return "stat-value-longest"
-        return "stat-value-long" if len(self.text) >= LONG else ""
+        if len(self.text) >= LONG:
+            return "stat-value-long"
+        return "stat-value-medium" if len(self.text) >= MEDIUM else ""
 
 
 def formatted(value):
