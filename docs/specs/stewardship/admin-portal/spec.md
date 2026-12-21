@@ -9190,7 +9190,7 @@ preview offers no confirm button, and the server refuses a confirmation,
 so Send to the rest never sends text other than what the preview showed.
 
 **Confirming** records the schedule change as a
-[configuration request](#review-apply-and-change-status), exactly as a
+[configuration request](../ui-conventions/spec.md#review-apply-and-change-status), exactly as a
 reviewed schedule edit is recorded, and it applies the same way, usually
 within a minute. The outcome takes the region's heading, **Send to the rest
 recorded**, which takes focus, and its line: "Send to the rest recorded for
