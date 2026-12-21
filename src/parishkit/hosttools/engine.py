@@ -97,8 +97,8 @@ target, names the running release from its digest or its image, fetches
 the target's images and compares schema fingerprints), the extra locks,
 the link and HTTPS checks (HT-R-041, HT-R-027), and the next run's
 handling of a ``handoff`` record that a run cut short left (HT-R-051;
-until then a refusal that changes nothing, which ``--install-self``
-clears).
+until then a refusal that changes nothing, notified once, which
+``--install-self`` clears: ``left_handoff``).
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
@@ -183,6 +183,9 @@ TRIED_AGAIN = (
     "The change's record is not marked failed: the next firing of the timer "
     "tries again to undo it; to do it now: --record-running."
 )
+# The step and cause of a hand-off record that a run cut short left
+# (HT-R-051), notified once while it repeats.
+LEFT_HANDOFF = "handoff"
 
 
 def _release(record, side):
@@ -553,14 +556,7 @@ class Update(flow.Run):
         if found is not None:
             self.take_over(found)
         elif records.present(self.store, files.handoff):
-            # HT-R-051's handling of a run cut short is not built yet: until
-            # it is, ``--install-self`` is the way on (HT-R-052).
-            raise Ending(
-                REFUSED,
-                f"{files.handoff} records an unfinished hand-off. Install the "
-                "updater it was handing over to with that updater's "
-                f"{selfupdate.INSTALL_SELF}, which removes it.",
-            )
+            raise self.left_handoff()
         record = self.unfinished()
         if record is None and self.kind == RESUME:
             said = "No change is unfinished, so there is nothing to resume."
@@ -864,6 +860,39 @@ class Update(flow.Run):
             said = f"{path} is not this run's: its {', '.join(wrong)} differ."
             raise Ending(REFUSED, said)
         return found
+
+    def left_handoff(self):
+        """The refusal of a run that finds a hand-off record that is not its
+        own, which a run cut short left (HT-R-051, whose handling of it is
+        not built yet): it names the updaters and the target the record
+        names, as far as it can be read, and the way on, ``--install-self``
+        (HT-R-052), first the installed updater's own, which is either
+        updater the record names, whether or not the swap happened. Notified
+        once while it repeats, since every run refuses until a person acts."""
+        path = self.files.handoff
+        installed = selfupdate.installed_path(self.module.name)
+        to = "the updater it names"
+        try:
+            found = statefiles.read_handoff(self.store, self.files)
+        except (OSError, ValueError) as error:
+            said = f"{path} records an unfinished hand-off, but cannot be read "
+            said += f"({_why(error)})."
+        else:
+            to = f"updater {shown(found['to']['release'])}"
+            said = (
+                f"{path} records a hand-off from updater "
+                f"{shown(found['from']['release'])} to {to}, for "
+                f"{shown(found['target']['release'])}, that a run cut short left."
+            )
+        said += (
+            " No run goes on until it is cleared. Run the installed updater's own "
+            f"{selfupdate.INSTALL_SELF} (sudo {installed} {selfupdate.INSTALL_SELF}): "
+            "once its own release's verified record names it, it installs its "
+            "units and removes the record, and the next run updates itself again "
+            f"if it must. If that refuses, run the {selfupdate.INSTALL_SELF} of "
+            f"{to}, copied out of its release's verified image."
+        )
+        return Ending(REFUSED, said, LEFT_HANDOFF, LEFT_HANDOFF)
 
     def take_over(self, found):
         """Take over a handed-over run: ``state.json``'s ``updater`` names

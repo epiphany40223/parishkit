@@ -900,8 +900,7 @@ def test_a_damaged_changing_record_holds_the_site_too():
         ),
         (
             lambda host: host.plant(FILES.handoff, b"{}\n"),
-            "unfinished hand-off. Install the updater it was handing over to "
-            "with that updater's --install-self",
+            "records an unfinished hand-off, but cannot be read",
         ),
     ],
 )
@@ -1737,6 +1736,27 @@ def test_a_hand_off_that_is_not_this_runs_is_refused_leaving_the_record(
     assert why in ended(machine.host)["message"]
     assert machine.host.read(FILES.handoff) == before
     assert "updater" not in state(machine.host)
+
+
+def test_a_hand_off_record_a_run_cut_short_left_is_refused_and_notified_once():
+    # Review A's P2-2: every later run refuses until a person clears it,
+    # so it is notified, once, naming the updaters and the way on.
+    machine = handed_over()
+    left = machine.host.read(FILES.handoff)
+    for sent in (1, 0):
+        machine.product.calls.clear()
+        _, code = machine.update(timing=TimerRun())
+        assert code == 1
+        assert len(notices(machine)) == sent
+    said = ended(machine.host)["message"]
+    assert (
+        f"records a hand-off from updater {RUNNING.tag} to updater "
+        f"{UPDATER['release']}, for {TARGET.tag}, that a run cut short left"
+    ) in said
+    assert "sudo /usr/local/sbin/parishkit-example-update --install-self" in said
+    assert status(machine.host)["notified"]["cause"] == "handoff"
+    assert machine.product.names() == []
+    assert machine.host.read(FILES.handoff) == left
 
 
 def test_a_hand_offs_record_is_checked_before_state_json_is_read():
