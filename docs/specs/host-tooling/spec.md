@@ -984,10 +984,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       hook it records the release only where no failed record is; behind
       one it records nothing and keeps the record.
     - *(Proposed, [#3608](https://github.com/epiphany40223/parishkit/issues/3608),
-      as built)* It writes no `updater` into `state.json`: it puts no
-      updater in place, and every tool tells the installed updater from
-      its own file ([HT-R-051](#updating-itself-first)). It sends no
-      notice.
+      as built)* It adds no `updater` to `state.json` (one already there
+      is kept): it puts no updater in place, and every tool tells the
+      installed updater from its own file
+      ([HT-R-051](#updating-itself-first)). It sends no notice.
     - The failed mark is cleared, as on success (HT-R-032).
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
@@ -2615,23 +2615,25 @@ installs, not at the end of every run (HT-R-048's **The units**).
     hand-off record's two, `state.json`'s `updater`), else the release
     the build stamps into the zipapp's launcher, read as text and never
     run (HT-R-052). A run started from the installed path is that file,
-    and names itself by the same stamp, the release its build was given,
-    and the file's sha256 (HT-R-050's `from`).
+    and names itself by the release its build stamped in (as its
+    product's tag) and the file's sha256 (HT-R-050's `from`).
   - **`state.json`'s `updater`**, when it is there, names an installed
     updater by its release and sha256: the one the last tool that knew
-    it wrote. Its writers are the installer's step 8, each new updater
-    as it takes over, before it removes the record (HT-R-050),
-    `--install-self` (HT-R-052) and, once it is built, a run that clears
-    a record cut short (below). `--record-running`
-    ([HT-R-033](#host-state-and-locks), P-12's step 5) puts no updater
-    in place and writes none, so a server [P-12](#re-runs) moved has no
-    `updater` until its first self-update or `--install-self`, and a
-    hand-off cut short past the swap leaves it naming the updater
-    before. So no tool relies on it, and on every server the installed
-    updater is told as above. As in Sync's `state.json`, a reader
-    accepts a field it does not know, and a field keeps its name and
-    meaning in later releases, so the previous copy reads what a newer
-    updater wrote.
+    it wrote. *(Proposed, #3608.)* Its writers are the installer's step
+    8, each new updater as it takes over, before it removes the record
+    (HT-R-050), `--install-self` (HT-R-052) and, once it is built, a run
+    that clears a record cut short (below). A server [P-12](#re-runs)
+    moved has a `state.json` that names no `updater` (written by hand
+    until `--record-running` takes `--root` and `--yaml`, P-12's step
+    5), and neither `--record-running`
+    ([HT-R-033](#host-state-and-locks)) nor an update run adds one; one
+    already there is kept. So such a server has none until its first
+    self-update or `--install-self`, and a hand-off cut short past the
+    swap leaves it naming the updater before, or none. No tool therefore
+    relies on it, and on every server the installed updater is told as
+    above. As in Sync's `state.json`, a reader accepts a field it does
+    not know, and a field keeps its name and meaning in later releases,
+    so the previous copy reads what a newer updater wrote.
   - **Cut short.** A kill or a power cut between the record and the
     take-over leaves the record. The next run, from the timer or by
     hand, reports it as soon as it reads it, and acts on it only under
@@ -2677,9 +2679,10 @@ installs, not at the end of every run (HT-R-048's **The units**).
     `--install-self` runs; a cut during the swap leaves one whole zipapp
     at the installed path; a newer updater's `state.json` is read by the
     previous copy; *(Proposed, #3608)* on a server whose `state.json`
-    `--record-running` wrote, which names no updater, a run from the
-    installed path and `--install-self` from a copy tell the installed
-    updater alike, by its file: the same release and sha256.
+    names no updater (P-12's, which `--record-running` leaves so), a run
+    from the installed path and `--install-self` from a copy tell the
+    installed updater alike, by its file: the same release (its
+    version), and the run also its sha256.
 - **HT-R-052 A failed self-update.** *Decided (2026-12-19, #3216):* it
   is the backstop, and the old updater does not run the change.
   *Decided (2026-12-20, #3523), as built (#3584), but for Home's words
@@ -2725,9 +2728,10 @@ installs, not at the end of every run (HT-R-048's **The units**).
     verified `release.json`, and its release is no older than the
     installed updater's. That release is read from the installed file,
     never from `state.json` alone, which a hand-off cut short past the
-    swap leaves naming the updater before it, and which names none when
-    only `--record-running` wrote it (P-12's,
-    [HT-R-051](#updating-itself-first)): the release of whichever
+    swap leaves naming the updater before it, and which *(Proposed,
+    #3608)* names none until a take-over, `--install-self` or the
+    installer writes it, as on a server P-12 moved
+    ([HT-R-051](#updating-itself-first)): the release of whichever
     identity has the installed file's sha256 (this updater's own, the
     hand-off record's two, `state.json`'s), else the release the build
     stamped into the zipapp, read as text and never run. An installed

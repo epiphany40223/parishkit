@@ -2943,13 +2943,14 @@ def test_install_self_with_no_updater_in_state_json_reads_the_installed_ones_sta
     assert (machine.host.read(OWN) == NEW) is (code == 0)
 
 
-def test_a_server_record_running_wrote_is_told_alike_by_a_run_and_install_self():
-    # HT-R-051 (#3608): --record-running writes no updater into state.json,
-    # so nothing relies on that field; a run started from the installed
-    # path and --install-self from a copy each tell the installed updater
-    # from its own file. The build stamps the bare version; a product's
-    # updater names itself by its tag and that version (Stewardship's
-    # ``update.parts``), as the run here does.
+def test_with_no_updater_in_state_json_a_run_and_install_self_agree():
+    # HT-R-051 (#3608): a state.json that names no updater, as P-12's
+    # hand-written one and the fake host's do, stays so through
+    # --record-running and an update run, so nothing relies on that field;
+    # a run started from the installed path and --install-self from a copy
+    # each tell the installed updater from its own file. The build stamps
+    # the bare version; a product's updater names itself by its tag and
+    # that version (Stewardship's ``update.parts``), as the run here does.
     there = stamped_zipapp(TARGET.version)
     machine = Machine()
     machine.host.plant(OWN, there, mode=0o755)
