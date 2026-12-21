@@ -191,9 +191,9 @@ def test_a_refused_bare_field_is_marked_without_colour_alone(
 def test_a_refused_money_field_marks_its_dollar_box_too(page, component_origin, scheme):
     """Financial stewardship's refused At most: its "$" takes the box's
     error edge, doubled on its three outer sides, and keeps it while the box
-    is hovered or focused (stewardship-reports.css colours the "$" for
-    both, after the shared sheet). In forced colours the box's own outline
-    marks the field. Neither the box nor the "$" changes size."""
+    is hovered or focused, whose colours the "$" otherwise follows. In
+    forced colours the box's own outline marks the field. Neither the box
+    nor the "$" changes size."""
     page.emulate_media(color_scheme=scheme)
     page.goto(component_origin + "/financial-refused")
     field = page.locator("#pledge-max")

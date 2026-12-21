@@ -334,7 +334,9 @@ decides by a page's base template:
   `admin-page.html` loads, draws it in the family look from family tokens.
   The toggletip is the exception: every page draws the shared toggletip's
   markup ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)),
-  which the shared `toggletip.css` with `stewardship-parts.css` draws. The
+  which the shared `toggletip.css` draws in the family's look, its info icon
+  and colours, on every page alike
+  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
   family's irreversible caution
   ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)) is another:
   the confirmation dialog's caution and the review answers draw the
@@ -1109,7 +1111,6 @@ code that closes it ships:
 | Field errors with an icon, in the error colour, that name the field | One general message in ordinary text | [#2598](https://github.com/epiphany40223/parishkit/issues/2598) brings the look and the words to today's form first |
 | The wrong-code page keeps the parish's logo and name | It says "Parish campaign", with no logo | [#2597](https://github.com/epiphany40223/parishkit/issues/2597) |
 | The Admin shell and heading line | A two-row header and grouped menu | The foundation is [#2615](https://github.com/epiphany40223/parishkit/issues/2615); pages convert after it |
-| The toggletip in the family's look: its info icon and colours | The shared script and markup on every page ([#2728](https://github.com/epiphany40223/parishkit/issues/2728)), with an "i" in an accent ring from family tokens | Every page that draws one links the shared `toggletip.css`, and Stewardship's sheets keep the "i" over it until the family's look comes ([#2420](https://github.com/epiphany40223/parishkit/issues/2420)) |
 | The help centre and its audience filter | None | [#2614](https://github.com/epiphany40223/parishkit/issues/2614); its topics describe today's pages, so their words differ from the sample text |
 | Accept, Edit and Ignore as labelled buttons | Icon buttons | They change as each worklist converts |
 | About 23 menu entries, with hubs | 40 entries | Regrouped last, after the pages convert |
