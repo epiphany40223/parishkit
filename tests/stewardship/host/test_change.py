@@ -27,6 +27,7 @@ from hosttools import fakecosign
 from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome
 from hosttools.fakeprogram import ended as ending
+from hosttools.test_selfupdate import stamped_zipapp
 from hosttools.test_supervise import Execed
 from hosttools.test_timer import systemd
 
@@ -77,9 +78,9 @@ def host():
     updater's units in, as every run that installs makes them (#3584)."""
     found = server()
     systemd(found)
-    found.plant_dir(paths.LIB_DIR.parent)
     for name, text in update.UNITS.items():
         found.plant(selfupdate.UNIT_DIR / name, text.encode(), mode=0o644)
+    found.plant_dir(paths.LIB_DIR.parent)
     found.plant(paths.COSIGN, fakecosign.BINARY, mode=0o755)
     found.plant_dir(paths.STATE_DIR, mode=0o700)
     statefiles.write_state(found.durable(), paths.FILES, STATE)
@@ -967,13 +968,16 @@ def test_install_self_installs_the_copy_its_own_release_names(host, named):
     updater |= {"release": TARGET.tag, "handoffs": [1]}
     release_of(host, "1.61.0", NEXT, updater=updater)
     host.plant(Path(COPY), copy, mode=0o755)
-    host.plant(INSTALLED, b"PK the running updater", mode=0o755)
+    # P-12's updater, which state.json does not name: its own stamp says
+    # it is older than the copy (#3584).
+    running = stamped_zipapp("1.60.0")
+    host.plant(INSTALLED, running, mode=0o755)
     host.fs_unlink(selfupdate.UNIT_DIR / SERVICE)
     before = read(host, paths.FILES.state)
     status, out, _ = started(host, "--install-self", running="1.61.0", tool=COPY)
     if not named:
         assert status == 1 and "is not the one stewardship-v1.61.0's" in out
-        assert host.read(INSTALLED) == b"PK the running updater"
+        assert host.read(INSTALLED) == running
         assert read(host, paths.FILES.state) == before
         assert host.read(selfupdate.UNIT_DIR / SERVICE) is None
         return

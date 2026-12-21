@@ -24,6 +24,7 @@ import signal
 import sys
 import traceback
 import types
+import zipfile
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -1149,6 +1150,52 @@ def test_install_that_cannot_put_the_updater_in_place_leaves_no_new_file(
     with pytest.raises(selfupdate.Failed, match="could not be put at"):
         selfupdate.install(store, INSTALLED, SOURCE, sha256, lambda: None)
     assert host.names(INSTALLED.parent) == []
+
+
+def stamped_zipapp(release, call=None):
+    """A zipapp as the build makes one (entries stored as they are), but
+    holding only ``__main__.py``: the one the build stamps ``release``
+    into, or one whose stamped call's arguments are ``call``."""
+    tool = build.Tool(
+        "example-update", ("parishkit.hosttools.output",), "x", platform=("a", "b")
+    )
+    source = build.launcher(tool, release, b"x = 1\n")
+    if call is not None:
+        source = source[: source.index(selfupdate.STAMPED)] + selfupdate.STAMPED + call
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
+        archive.writestr("__main__.py", source)
+        archive.writestr("parishkit/__init__.py", b"")
+    return build.SHEBANG + buffer.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("data", "found"),
+    [
+        (stamped_zipapp("1.62.0"), "1.62.0"),
+        (stamped_zipapp("", call=b"'a', (), (), 'b', 1, ())\n"), None),
+        (stamped_zipapp("", call=b"'a', (), (), 'b')\n"), None),
+        (stamped_zipapp("", call=b"'a', (), (), 'b', '1.0.0' +\n"), None),
+        (stamped_zipapp("", call=b"def (\n)\n"), None),
+        (b"PK not a zip", None),
+    ],
+)
+def test_the_release_stamped_in_a_zipapp_is_read_without_running_it(data, found):
+    assert selfupdate.stamped(data) == found
+
+
+def test_the_installed_updaters_release_is_known_by_its_sha256_first():
+    host = world()
+    store = host.durable()
+    old = {"release": "example-v1.0.0", "sha256": hashlib.sha256(OLD).hexdigest()}
+    own = {"release": "example-v2.0.0", "sha256": "0" * 64}
+    assert selfupdate.installed_release(store, INSTALLED, own, [old]) == old["release"]
+    with pytest.raises(selfupdate.Failed, match="cannot be told"):
+        selfupdate.installed_release(store, INSTALLED, own, [])
+    host.plant(INSTALLED, stamped_zipapp("1.5.0"), mode=0o755)
+    assert selfupdate.installed_release(store, INSTALLED, own, [old]) == "1.5.0"
+    store.remove(INSTALLED)
+    assert selfupdate.installed_release(store, INSTALLED, own, [old]) is None
 
 
 def test_install_refuses_bytes_its_record_does_not_name():

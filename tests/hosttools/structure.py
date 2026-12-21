@@ -214,9 +214,14 @@ SHARED_TABLE = {
     "updater": {"import:parishkit.hosttools.entry"},
     # The updater replacing itself (#3551): pure logic over the run and
     # the durable store it is given; it removes its new file whatever
-    # happened, and names the file the updater runs from (#3584).
+    # happened, and names the file the updater runs from (#3584). It reads
+    # the release stamped into the installed zipapp from bytes already
+    # read, parsed as source and never run (``stamped``).
     "selfupdate": set(
-        words("import:contextlib contextlib.suppress pathlib.PurePosixPath")
+        words(
+            "import:contextlib contextlib.suppress pathlib.PurePosixPath "
+            "import:ast ast.parse ast.Call ast.Constant"
+        )
     ),
     # A tool's working directory (#3526): pure logic over the durable
     # store it is given; it reads a stat result's type and mode.

@@ -39,8 +39,13 @@ none. It is checked here once it exists.
 
 Nothing is imported or started here by the installed path after the
 swap, from when that path is another release's.
+
+``installed_release`` is what ``--install-self`` compares itself with,
+never older: the installed updater's release, read from its file
+(``stamped``) when no record names it, never by running it.
 """
 
+import ast
 import contextlib
 import hashlib
 import json
@@ -92,6 +97,12 @@ FIXED = ("PATH", "LC_ALL")
 SHA256 = statefiles.SHA256
 VERSION = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 NOTHING = "Nothing was replaced."
+# What comes before the call the build stamps into a zipapp's
+# ``__main__.py`` (``build.launcher``), which ``stamped`` reads.
+STAMPED = (
+    b'\n# Stamped in by parishkit.hosttools.build.\nif __name__ == "__main__":\n'
+    b"    run("
+)
 # What writing, reading or flushing a file may raise.
 FAULTS = (
     OSError,
@@ -149,6 +160,68 @@ def identity(store, release, path):
     root can change it."""
     sha256 = hashlib.sha256(_whole(store, path)).hexdigest()
     return {"release": release, "sha256": sha256}
+
+
+def stamped(data):
+    """The release the build stamped into the zipapp ``data``: the fifth
+    argument of the call of ``run`` that ends its ``__main__.py``
+    (``build.launcher``, after ``STAMPED``), parsed as source, never run.
+    The build stores every entry as it is (``ZIP_STORED``), so the call
+    is in the bytes as written, and no archive is opened to read it.
+    None when no such call is there."""
+    start = data.rfind(STAMPED)
+    if start < 0:
+        return None
+    # The call's own text: up to the first ")" that ends a line, which
+    # ``repr``'s one-line strings and tuples inside it never do.
+    text = data[start + len(STAMPED) :]
+    end = text.find(b")\n")
+    try:
+        tree = ast.parse(b"run(" + text[: end + 1]) if end >= 0 else None
+    except (SyntaxError, ValueError):
+        return None
+    call = tree.body[0].value if tree and tree.body else None
+    if not isinstance(call, ast.Call) or len(call.args) < 5:
+        return None
+    release = call.args[4]
+    if isinstance(release, ast.Constant) and isinstance(release.value, str):
+        return release.value
+    return None
+
+
+def installed_release(store, installed, own, named):
+    """The release of the updater at ``installed``, which ``--install-self``
+    may not replace with an older one (HT-R-052), found without running
+    any of it, since it may be the broken one: None when nothing is
+    there; else, by its sha256, this updater's own release (``own``, its
+    identity) or that of whichever of ``named`` (the identities the
+    host's records give: the hand-off record's two and ``state.json``'s,
+    which a run cut short may have left stale) is it; else the release
+    the build stamped into it (``stamped``). ``Failed`` says that it
+    cannot be read, or that nothing tells its release."""
+    try:
+        store.lstat(installed)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        pass  # said by the read below, in its words
+    try:
+        data = _whole(store, installed)
+    except FAULTS as error:
+        raise Failed(
+            f"The installed updater, {installed}, cannot be read: {_why(error)}."
+        ) from None
+    sha256 = hashlib.sha256(data).hexdigest()
+    for identity in (own, *named):
+        if identity.get("sha256") == sha256:
+            return identity["release"]
+    if found := stamped(data):
+        return found
+    raise Failed(
+        f"The installed updater, {installed} (sha256 {sha256}), is not one this "
+        "host's records name, and its release cannot be read from it, so it "
+        "cannot be told whether this one is older. Move it aside by hand first."
+    )
 
 
 def chosen(release, target, own):

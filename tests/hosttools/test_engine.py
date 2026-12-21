@@ -54,6 +54,7 @@ from .fakeproduct import (
 from .fakeprogram import Outcome
 from .fakeprogram import ended as ended_as
 from .neutral import EXAMPLE
+from .test_selfupdate import stamped_zipapp
 from .test_supervise import Execed, Fake
 
 # The hooks a whole run calls, in order: prune and the disk check before
@@ -2763,20 +2764,26 @@ def test_a_run_by_hand_puts_in_units_that_differ_before_it_installs():
 COPY = PurePosixPath("/root/parishkit-example-update")
 
 
-def installing(data=NEW, release=NEWER, kept=None):
+def installing(data=NEW, release=NEWER, kept=None, installed=OLD):
     """A machine where a person runs ``--install-self`` from ``COPY``
     (holding ``data``), the updater of ``release``, whose verified record
-    names NEW; ``OLD`` installed, of ``kept`` (state.json's updater)."""
+    names NEW; ``installed`` (``OLD``) at the installed path, and
+    ``kept`` as state.json's updater (by default naming it)."""
     machine = Machine()
-    machine.host.plant(OWN, OLD, mode=0o755)
+    machine.host.plant(OWN, installed, mode=0o755)
     machine.host.plant(COPY, data, mode=0o755)
     machine.host.plant_dir(UNIT_DIR)
     machine.releases.records[release.tag] = offering(release=release).record
     store = machine.host.durable()
     fields = json.loads(machine.host.read(FILES.state))
-    fields["updater"] = kept or {"release": RUNNING.tag, "sha256": "e" * 64}
+    fields["updater"] = kept or {"release": RUNNING.tag, "sha256": sha(OLD)}
     statefiles.write_state(store, FILES, fields)
     return machine
+
+
+def sha(data):
+    """The sha256 of ``data``, as an updater's identity gives it."""
+    return hashlib.sha256(data).hexdigest()
 
 
 def install_self(machine, release=NEWER, **module):
@@ -2809,24 +2816,71 @@ def test_install_self_installs_the_updater_its_release_names_with_its_units():
     assert machine.product.names() == []
 
 
+NEWEST = b"PK a newer updater than the copy"
+
+
 @pytest.mark.parametrize(
     ("change", "said"),
     [
         ({"data": b"PK not the release's"}, "is not the one example-v1.2.0's"),
         (
-            {"kept": {"release": "example-v1.3.0", "sha256": "e" * 64}},
-            "is newer than this one",
+            {"kept": {"release": "example-v1.3.0", "sha256": sha(OLD)}},
+            "The installed updater, example-v1.3.0, is newer than this one",
         ),
+        # state.json names an updater, but not the installed one: its own
+        # stamp says it is newer (a state.json from before a hand-off).
+        (
+            {"installed": stamped_zipapp("1.3.0")},
+            "The installed updater, 1.3.0, is newer than this one",
+        ),
+        # Nothing names it and nothing is stamped in it: no guess.
+        ({"installed": NEWEST}, "cannot be told whether this one is older"),
     ],
 )
 def test_install_self_refuses_an_updater_not_proved_or_older(change, said):
     machine = installing(**change)
+    there = machine.host.read(OWN)
     before = machine.host.read(FILES.state)
     assert install_self(machine) == 1
     assert said in ended(machine.host)["message"]
-    assert machine.host.read(OWN) == OLD
+    assert machine.host.read(OWN) == there
     assert machine.host.read(PREVIOUS) is None
     assert machine.host.read(FILES.state) == before
+
+
+def test_install_self_after_a_hand_off_cut_short_never_installs_an_older_one():
+    # Review A's case: the swap happened, the new updater (9.0.0) never took
+    # over, so state.json still names the one before it. A person runs a
+    # 1.2.0 copy's --install-self: the record names the installed file.
+    machine = installing(installed=NEWEST)
+    store = machine.host.durable()
+    fields = {"handoff": 1, "run": "run-x", "time": "2026-12-20T03:00:00Z"}
+    fields |= {"options": {"arguments": ["--timer"]}}
+    fields |= {"target": {"release": "example-v9.0.0", "sha256": "d" * 64}}
+    fields |= {"from": {"release": RUNNING.tag, "sha256": sha(OLD)}}
+    fields |= {"to": {"release": "example-v9.0.0", "sha256": sha(NEWEST)}}
+    fields |= {"pid": PID, "start_time": START_TIME, "locks": list(HANDED)}
+    statefiles.write_handoff(store, FILES, fields)
+    left = machine.host.read(FILES.handoff)
+    assert install_self(machine) == 1
+    said = ended(machine.host)["message"]
+    assert "The installed updater, example-v9.0.0, is newer than this one" in said
+    assert machine.host.read(OWN) == NEWEST
+    assert machine.host.read(FILES.handoff) == left
+
+
+@pytest.mark.parametrize(("stamp", "code"), [("1.1.0", 0), ("1.2.0", 0), ("1.3.0", 1)])
+def test_install_self_with_no_updater_in_state_json_reads_the_installed_ones_stamp(
+    stamp, code
+):
+    # P-12's state.json names no updater: the installed file's own stamp
+    # says which it is.
+    machine = installing(installed=stamped_zipapp(stamp))
+    fields = json.loads(machine.host.read(FILES.state))
+    del fields["updater"]
+    statefiles.write_state(machine.host.durable(), FILES, fields)
+    assert install_self(machine) == code
+    assert (machine.host.read(OWN) == NEW) is (code == 0)
 
 
 @pytest.mark.parametrize("failed", [False, True])

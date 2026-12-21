@@ -1168,11 +1168,8 @@ class Update(flow.Run):
                 f"names (its sha256 is {own['sha256']}).",
                 INSTALL,
             )
-        before = self.state.get("updater", {}).get("release")
-        if (tag_parts(tag) or ()) < (tag_parts(before) or ()):
-            why = f"The installed updater, {before}, is newer than this one, {tag}."
-            raise Ending(REFUSED, why, INSTALL)
         installed = selfupdate.installed_path(self.module.name)
+        self.older(installed, own)
         running = selfupdate.running_file(self.launcher)
         if running != installed:
             self.sweep(installed, INSTALL)
@@ -1189,6 +1186,30 @@ class Update(flow.Run):
         if self.store.remove(files.handoff):
             self.event(f"Removed the hand-off record {files.handoff}.", INSTALL)
         return Ending(DONE, f"Updater {tag} is installed, with its units.")
+
+    def older(self, installed, own):
+        """Refuse ``--install-self`` of an updater (``own``, its identity)
+        older than the one installed (HT-R-048's "Never older"), whose
+        release is read from the file itself, never from ``state.json``
+        alone: a hand-off cut short past the swap leaves that naming the
+        updater before (``selfupdate.installed_release``). The identities
+        the records name (the hand-off record's, ``state.json``'s) count
+        only for the file whose sha256 they give."""
+        named = [self.state.get("updater") or {}]
+        if records.present(self.store, self.files.handoff):
+            try:
+                found = statefiles.read_handoff(self.store, self.files)
+                named += [found["to"], found["from"]]
+            except (OSError, ValueError):
+                pass  # damaged: it names nothing this run trusts
+        try:
+            there = selfupdate.installed_release(self.store, installed, own, named)
+        except selfupdate.Failed as failed:
+            raise Ending(REFUSED, str(failed), INSTALL) from None
+        tag = own["release"]
+        if there is not None and (tag_parts(tag) or ()) < (tag_parts(there) or ()):
+            why = f"The installed updater, {there}, is newer than this one, {tag}."
+            raise Ending(REFUSED, why, INSTALL)
 
     def decide(self):
         """Stage 2's ``preflight``, given the target: any reason refuses.
