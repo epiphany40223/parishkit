@@ -47,7 +47,11 @@ requires Family and administration sessions to be separate namespaces.
   every anonymous sign-in page view.
 - The CSRF failure view, the Family page scripts and their handling of a
   403 are unchanged: a Family 403 still ends the tab's session with the
-  existing message.
+  existing message. (Since
+  [#3456](https://github.com/epiphany40223/parishkit/issues/3456) a person
+  whose form is refused sees
+  [a page](../specs/stewardship/ui-conventions/spec.md#forms-refused-before-any-view);
+  scripts still get the plain 403.)
 
 No token recovery is offered. With separate cookies, the Family CSRF secret
 rotates only on a Family sign-in, and that sign-in revokes every earlier

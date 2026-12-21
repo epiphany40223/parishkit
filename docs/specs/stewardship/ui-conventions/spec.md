@@ -77,6 +77,7 @@ when it lands.
   [choices that fill a form](#choices-that-fill-a-form),
   [single campaign](#single-campaign),
   [addresses and legacy URLs](#addresses-and-legacy-urls),
+  [forms refused before any view](#forms-refused-before-any-view),
   [not-found pages](#not-found-pages),
   [unavailable menu pages](#unavailable-menu-pages),
   [pages the role may not open](#pages-the-role-may-not-open),
@@ -377,7 +378,8 @@ layout with the same status code. That page shows the message, the next step
 [ways on](#error-page-ways-on). On a Family address (`/family/…`) it is the
 Family card instead, in Family words with the sign-in page as its one way on
 ([Family error pages](../ui/spec.md#family-error-pages)). Forms that
-can re-render with inline field errors still do so.
+can re-render with inline field errors still do so. A form refused by its
+CSRF check has [its own page](#forms-refused-before-any-view).
 
 **Refusal levels.** The levels are ParishKit's
 [UI-R-025](../../ui-conventions/spec.md#buttons-and-status): a refusal
@@ -3452,6 +3454,57 @@ and the browser's `test_admin_error_pages.py`.
   it says in one line when the portal opens, and **Sign out** is a secondary
   button.
 
+### Forms refused before any view
+
+**Rule.** A form that a person posts and its CSRF check refuses is answered
+with a page in the portal's own layout, never a line of plain text
+([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation),
+[#3456](https://github.com/epiphany40223/parishkit/issues/3456)). **Why.**
+Signing in again replaces the portal's CSRF secret, so a page left open in
+another tab from before then holds an old token; the person did nothing
+wrong, and opening the page again is all that is needed. **Shared code.**
+`web/error_pages.py` (`refused_form_page`), `web/security.py`
+(`csrf_failure`) and `accounts/sessions.py` (`NamespacedCsrfMiddleware`);
+`test_refused_form_page.py` and `test_csrf_namespaces_postgresql.py`.
+
+| Cause | Heading | Notice | Admin next step | Family next step |
+|---|---|---|---|---|
+| Out of date: from this site, with a missing or an old token | This page is out of date | Nothing was done, and anything you typed in the form was not saved. This can happen when you sign in again in another tab or window after you open a page. | Open the page again, then try again. | If your form is open in another tab or window, continue there. If not, go to the sign-in page to start again. |
+| No cookie: from this site, but the browser sent no CSRF cookie | This website needs cookies | Nothing was done, and anything you typed in the form was not saved. Your browser did not send a cookie that this website needs. | Make sure your browser settings allow cookies for this website, then open the page again. | Make sure your browser settings allow cookies for this website, then go to the sign-in page to start again. |
+| Any other, or not certain | Request not accepted | Nothing was done. This request could not be accepted. | Use the button below to continue. | Go to the sign-in page to continue. |
+
+- **The check is unchanged.** It refuses before any view runs, with HTTP
+  403, `no-store` and the refusal log's closed `csrf_failed`, and scripts
+  get the same plain answer as before. The page shows and logs nothing that
+  was posted and no reason of the framework's.
+- **The first two causes are named only when they are certain.** The
+  server's own Origin or Referer check must first have passed, so the form
+  is known to come from this site. It is then out of date when its token is
+  missing (or was not received, because the upload was cut short) or is a
+  well-formed one for another secret. A failed Origin or Referer check may
+  be a forged post, so its words never suggest trying again; a malformed
+  token or cookie, or a plain HTTP post with neither header, is not certain
+  either.
+- **A missing cookie** may be blocked or only cleared while the page was
+  open, so the words claim neither. A browser that blocks cookies gets this
+  page at every try, the sign-in forms of both portals included, so each
+  time it names the cause and the setting to change.
+- **A Family with a newer form open** is told to continue there first:
+  signing in again from the old tab would end that form and clear its
+  unsent answers.
+- **An out-of-date Admin form** has the usual
+  [way back or Home](#error-page-ways-on), and the menu when a read-only
+  session check finds the person signed in. A missing cookie's page has the
+  same ways on but no menu, whose forms could not work without the cookie.
+  Any other refusal checks no session and offers only Home.
+- **Every other address is the Family's,** the sign-in page at `/`
+  included, and gets the [Family card](../ui/spec.md#family-error-pages).
+- **No cookie changes.** The answer sets and deletes none, so it can never
+  undo a sign-in in another tab.
+- **A page that cannot be drawn** leaves the plain answer, and one warning
+  in the process log names the failure's type. An outage that only stops the
+  menu leaves the page without it.
+
 ### Not-found pages
 
 **Rule.** An unknown Admin or Family address gets a styled page in the site
@@ -3577,9 +3630,10 @@ or ask a parish Administrator if you need this one.", with the left menu,
 the usual [way back or Home](#error-page-ways-on), and no Sign in link. A
 refusal that has its own sentence (a Ministry leader who leads no Ministry,
 the role refusal above) keeps it, still without a Sign in link. A request
-refused before any session is admitted (no session, an ended one, a form
-that fails its CSRF check) keeps the sign-in wording and link, and an ended
-session's page load still goes straight to sign-in. So does a session that
+refused before any session is admitted (no session, or an ended one) keeps
+the sign-in wording and link, and an ended session's page load still goes
+straight to sign-in; a form that fails its CSRF check has
+[its own page](#forms-refused-before-any-view). So does a session that
 ends after its admission, when a later recheck in the same request refuses
 it as revoked, disabled or changed in role: the signed-in page is drawn only
 after a fresh read-only session check passes, with the menu of that check's
