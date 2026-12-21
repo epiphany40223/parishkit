@@ -1155,7 +1155,11 @@ def test_install_that_cannot_put_the_updater_in_place_leaves_no_new_file(
 def stamped_zipapp(release, call=None):
     """A zipapp as the build makes one (entries stored as they are), but
     holding only ``__main__.py``: the one the build stamps ``release``
-    into, or one whose stamped call's arguments are ``call``."""
+    into, or one whose stamped call's arguments are ``call``.
+
+    Its entries carry a fixed time, as the build's do: ``writestr`` with a
+    bare name would stamp the current time, so the bytes would change from
+    one import to the next."""
     tool = build.Tool(
         "example-update", ("parishkit.hosttools.output",), "x", platform=("a", "b")
     )
@@ -1164,11 +1168,14 @@ def stamped_zipapp(release, call=None):
         source = source[: source.index(selfupdate.STAMPED)] + selfupdate.STAMPED + call
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as archive:
-        archive.writestr("__main__.py", source)
-        archive.writestr("parishkit/__init__.py", b"")
+        archive.writestr(zipfile.ZipInfo("__main__.py"), source)
+        archive.writestr(zipfile.ZipInfo("parishkit/__init__.py"), b"")
     return build.SHEBANG + buffer.getvalue()
 
 
+# Named ids: the default ones would spell out each zipapp's bytes, and a
+# node ID must be the same in every collection, or a CI baseline part's
+# tests differ from its split's (quality_pytest, #2789).
 @pytest.mark.parametrize(
     ("data", "found"),
     [
@@ -1178,6 +1185,14 @@ def stamped_zipapp(release, call=None):
         (stamped_zipapp("", call=b"'a', (), (), 'b', '1.0.0' +\n"), None),
         (stamped_zipapp("", call=b"def (\n)\n"), None),
         (b"PK not a zip", None),
+    ],
+    ids=[
+        "stamped",
+        "release-not-text",
+        "no-release",
+        "call-unfinished",
+        "not-python",
+        "not-a-zip",
     ],
 )
 def test_the_release_stamped_in_a_zipapp_is_read_without_running_it(data, found):
