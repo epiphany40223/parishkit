@@ -67,7 +67,8 @@ notified so too (*Proposed, #3619*); one that finds the site busy is not.
 
 Every failure of a hook of stages 2 and 3 (``running_release``,
 ``preflight``, ``prune``, ``disk_needs``, ``images``, ``schema_read``
-before the change, ``link_needs``) is notified so, whether it raises
+before the change, ``link_needs``, and ``validate_prerequisite`` once the
+engine asks it, HT-R-037) is notified so, whether it raises
 ``HookFailed``, fails unexpectedly, overruns its limit or, for
 ``disk_needs`` and ``images``, gives no answer (``preflight``'s no answer
 is a refusal of its own, notified so too)

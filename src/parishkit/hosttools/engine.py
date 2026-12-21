@@ -210,10 +210,13 @@ LEFT_HANDOFF = "handoff"
 # ``busy``, whose failure at stage 2 is only logged (#3616) and at stage 4
 # is a deferral, named a cause only when both fail (*Proposed, #3619*,
 # ``Update.first_busy``), nor the next run's ``undo`` and ``barrier_off``,
-# which ``settle`` notifies as its own causes.
+# which ``settle`` notifies as its own causes. ``validate_prerequisite``
+# is stage 3's check of each answer again (HT-R-037), not called until
+# P-16's host check is built: listed now so that it is notified as the
+# others are once it is.
 PREPARING = frozenset(
     {"running_release", "preflight", "prune", "disk_needs", "images"}
-    | {"schema_read", "link_needs"}
+    | {"schema_read", "link_needs", "validate_prerequisite"}
 )
 
 

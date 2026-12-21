@@ -1214,6 +1214,18 @@ def test_a_call_with_no_time_left_is_the_same_overrun_as_a_late_return(
     assert "images: overran its limit" in ended(machine.host)["message"]
 
 
+def test_the_hooks_notified_are_stage_two_and_threes_each_a_refusal():
+    # HT-R-031 (#3619): the hooks table's rows of stages 2 and 3,
+    # validate_prerequisite's included (HT-R-037, review B P3-1), never
+    # busy, whose own rule is first_busy's.
+    stages = {
+        *("running_release", "preflight", "prune", "disk_needs", "images"),
+        *("schema_read", "link_needs", "validate_prerequisite"),
+    }
+    assert stages == engine.PREPARING
+    assert {hooks.HOOKS[name].failure for name in engine.PREPARING} == {hooks.REFUSED}
+
+
 @pytest.mark.parametrize("hook", ["disk_needs", "images"])
 def test_no_answer_from_disk_needs_or_images_is_notified_once(hook):
     # HT-R-031 (#3619, review A P2-2): images' answer is checked as
