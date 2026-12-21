@@ -28,7 +28,7 @@ do, at these points of it:
    withdrawn. None old enough ends the timer's run deferred (``NotYet``).
 4. ``installs``, once the target is named: a run that may only check
    (installing off, or held) ends deferred, the release it found waiting.
-5. ``last_look``, after the first ``busy`` and just before the
+5. ``last_look``, after stage 4's first ``busy`` and just before the
    ``changing`` record and ``barrier_on``: the policy read again, the
    clock asked again and the decision made again; the run goes on only
    if it may still install, in the turn it began in.

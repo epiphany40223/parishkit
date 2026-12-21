@@ -2976,6 +2976,13 @@ A Submit is refused, saving nothing, only when:
 
 On a refusal the page shows the current form and says why; the Family's unsent
 changes are lost. No server draft or browser-persistent storage holds them.
+These refusals are rare, and the Family fills in the form again. The
+Administrator chose on 2026-12-20 to keep this simple: no page keeps refused
+answers, and the warning says plainly that nothing was saved, why, and to fill
+in the form again
+([#3464](https://github.com/epiphany40223/parishkit/issues/3464)); the
+[Family portal](../parishioner-portal/spec.md#review-and-submission) has each
+message. A Submit from another tab or device is still accepted, as below.
 A deploy that changes the form schema or projection version invalidates an
 open baseline; after such a refusal the tab fetches a fresh authorized form
 itself.

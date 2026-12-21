@@ -38,6 +38,7 @@ from parishkit.hosttools import (
     hooks,
     output,
     releases,
+    selfupdate,
     statefiles,
 )
 from parishkit.hosttools.layout import SERVER_LOCK, UNIT_DIR
@@ -65,10 +66,11 @@ from .neutral import EXAMPLE, secret
 from .test_selfupdate import stamped_zipapp
 from .test_supervise import Execed, Fake
 
-# The hooks a whole run calls, in order: prune and the disk check before
+# The hooks a whole run calls, in order: stage 2's first, cheap busy
+# before preflight (HT-R-048, #3616), and prune and the disk check before
 # the images are pulled (HT-R-020).
 WHOLE = [
-    *("running_release", "preflight", "prune", "disk_needs", "images"),
+    *("running_release", "busy", "preflight", "prune", "disk_needs", "images"),
     *("schema_read", "link_needs", "busy", "barrier_on", "busy", "quiesce"),
     *("backup", "change", "schema_read", "start", "health", "resume"),
     "notify",
@@ -630,14 +632,116 @@ def test_an_unexpected_error_in_a_hook_is_its_failure():
     ("answer", "why"), [(None, "no answer"), (["a backup runs"], "a backup runs")]
 )
 def test_a_busy_site_defers_before_the_barrier(answer, why):
+    # Idle at stage 2's cheap check (#3616), busy (or no answer, HT-R-022)
+    # at stage 4's first.
     machine = Machine()
-    machine.product.returns["busy"] = answer
+    machine.product.in_turn("busy", [], answer)
     _, code = machine.update()
     assert code == 75
     assert machine.product.names()[-2:] == ["link_needs", "busy"]
+    assert machine.product.names().count("busy") == 2
     assert ended(machine.host)["outcome"] == "deferred"
     assert why in ended(machine.host)["message"]
     assert record(machine.host) is None
+
+
+def test_a_site_busy_at_stage_two_defers_before_anything_is_prepared():
+    # HT-R-048's order (#3616): the cheap busy comes before the units,
+    # preflight, prune, the disk check, the pull and any self-update.
+    machine = updating()
+    machine.product.returns["busy"] = ["a send"]
+    calls = []
+    systemd(machine.host, "", calls)
+    _, code = machine.update(target=offering(), launcher=SELF, now=True, units=UNITS)
+    assert code == 75
+    assert machine.product.names() == ["running_release", "busy"]
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("deferred", "busy")
+    assert end["message"] == "The site is busy (a send)."
+    # Nothing of stage 3: no image fetched, no updater copied or swapped,
+    # no unit written or reloaded, no record (HT-R-046) and no notice
+    # (HT-R-031: a busy deferral sends nothing).
+    assert not [seen for seen in machine.releases.seen if seen[0] == "fetch"]
+    assert (machine.host.read(OWN), machine.host.read(PREVIOUS)) == (OLD, None)
+    assert machine.host.names(UNIT_DIR) == [] and calls == []
+    assert not machine.fake.kinds("replace")
+    assert record(machine.host) is None
+    assert machine.host.read(FILES.handoff) is None
+    assert notices(machine) == []
+    assert "updater" not in state(machine.host)
+
+
+@pytest.mark.parametrize(
+    ("fault", "said"),
+    [
+        ("none", "busy gave no list of reasons."),
+        ("fails", "busy: no database."),
+        ("overruns", "busy: overran its limit of 300 s"),
+    ],
+)
+def test_a_cheap_busy_that_gives_no_answer_is_logged_and_the_run_goes_on(fault, said):
+    # *Proposed, #3616*: stage 2's check is not stage 4's, where no answer
+    # counts as busy (HT-R-022); those two still decide, here idle.
+    machine = Machine()
+    product = machine.product
+    if fault == "none":
+        product.in_turn("busy", None, [])
+    elif fault == "fails":
+        product.raises["busy"] = engine.HookFailed("no database")
+    else:
+        product.takes["busy"] = hooks.SHORT + 1
+
+    def healed(context):
+        """The fault is stage 2's alone."""
+        product.raises.pop("busy", None)
+        product.takes.pop("busy", None)
+
+    product.during["preflight"] = healed
+    _, code = machine.update()
+    assert code == 0
+    assert product.names() == WHOLE
+    checks = [e for e in events(machine.host) if e["event"] == "check"]
+    (check,) = [e for e in checks if e.get("step") == "busy"]
+    assert check["message"].startswith(
+        "The first busy check could not tell whether the site is busy, so the "
+        "two checks at the barrier decide: "
+    )
+    assert said in check["message"]
+    # A timeout is logged for good with what, its limit and how long it
+    # took (the ``limit`` event), not only in the check's words.
+    limits = [e for e in events(machine.host) if e["event"] == "limit"]
+    if fault == "overruns":
+        (over,) = limits
+        assert (over["step"], over["limit"]) == ("busy", hooks.SHORT)
+        assert over["elapsed"] > hooks.SHORT
+    else:
+        assert limits == []
+
+
+def test_a_signal_during_the_cheap_busy_ends_the_run():
+    # #3616: only an ``Ending`` is logged and passed over; a signal is not
+    # one, so it ends the run at stage 2's busy, before anything else.
+    machine = Machine()
+
+    def interrupt(context):
+        raise Interrupted(15)
+
+    machine.product.during["busy"] = interrupt
+    machine.update()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", "busy")
+    assert machine.product.names() == ["running_release", "busy"]
+    assert record(machine.host) is None
+
+
+def test_a_cheap_busy_with_no_answer_still_defers_at_the_barrier():
+    # No answer at every check: stage 2 goes on, stage 4 defers (HT-R-022).
+    machine = Machine()
+    machine.product.returns["busy"] = None
+    _, code = machine.update()
+    assert code == 75
+    assert machine.product.names() == WHOLE[: WHOLE.index("barrier_on")]
+    assert "no answer" in ended(machine.host)["message"]
 
 
 def test_a_site_busy_behind_the_barrier_takes_it_down_and_defers():
@@ -1453,9 +1557,10 @@ def test_a_failed_change_names_the_running_release_only_once_rolled_back(
     assert status(machine.host)["running"] == running
 
 
-@pytest.mark.parametrize("hook", ["prune", "backup", "change"])
+@pytest.mark.parametrize("hook", ["busy", "prune", "backup", "change"])
 def test_a_call_that_could_not_be_stopped_ends_the_run_held(hook):
-    # R-PROC-19: the call may still act, so no other host-changing hook.
+    # R-PROC-19: the call may still act, so no other host-changing hook;
+    # stage 2's cheap busy (#3616) is never merely logged then either.
     machine = Machine()
     machine.product.raises[hook] = Unfinished("a step")
     _, code = machine.update()
@@ -1464,7 +1569,7 @@ def test_a_call_that_could_not_be_stopped_ends_the_run_held(hook):
     assert names[names.index(hook) + 1 :] == ["notify"]
     assert status(machine.host)["held_for_person"] is True
     found = record(machine.host)
-    if hook == "prune":
+    if hook in ("busy", "prune"):
         assert found is None
     else:
         assert found["failed"] is True
@@ -1853,11 +1958,12 @@ def test_a_resume_goes_on_to_the_failed_changes_target():
     failed_change(machine)
     _, code = machine.update(target=EARLIER, kind=engine.RESUME)
     assert code == 0
-    # What runs is read from the site first; the busy checks and the
-    # barrier as in any run, though the record says the writers stopped
-    # (#3577); no backup: the failed change's copy is kept.
+    # What runs is read from the site first; the busy checks (stage 2's
+    # cheap one too, #3616) and the barrier as in any run, though the
+    # record says the writers stopped (#3577); no backup: the failed
+    # change's copy is kept.
     assert machine.product.names() == [
-        *("running_release", "preflight", "prune", "disk_needs", "images"),
+        *("running_release", "busy", "preflight", "prune", "disk_needs", "images"),
         *("link_needs", "busy", "barrier_on", "busy", "quiesce"),
         *("change", "schema_read", "start", "health", "resume", "notify"),
     ]
@@ -1915,6 +2021,22 @@ def test_a_resume_checks_busy_and_puts_up_the_barrier_whatever_the_record_says(
     assert status(machine.host)["running"] is None
 
 
+def test_a_resume_asks_the_cheap_busy_before_it_prepares_anything():
+    # #3616: --resume will install, so stage 2's cheap busy is its too; a
+    # busy site defers it with the failed record kept (HT-R-046).
+    machine = Machine()
+    kept = failed_change(machine)
+    machine.product.returns["busy"] = ["a send"]
+    _, code = machine.update(target=EARLIER, kind=engine.RESUME)
+    assert code == 75
+    assert machine.product.names()[:2] == ["running_release", "busy"]
+    assert "preflight" not in machine.product.names()
+    assert "prune" not in machine.product.names()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("deferred", "busy")
+    assert record(machine.host) == kept
+
+
 @pytest.mark.parametrize(
     ("hook", "outcome"), [("preflight", "refused"), ("busy", "deferred")]
 )
@@ -1923,10 +2045,14 @@ def test_a_resume_that_does_not_get_far_keeps_the_record_failed(hook, outcome):
     machine = Machine()
     kept = failed_change(machine)
     assert kept["writers_stopped"] is True
-    machine.product.returns[hook] = ["not now"]
+    # Idle at stage 2's cheap busy (#3616), so stage 4's first decides.
+    answers = ([], ["not now"]) if hook == "busy" else (["not now"],)
+    machine.product.in_turn(hook, *answers)
     machine.update(target=EARLIER, kind=engine.RESUME)
     end = ended(machine.host)
     assert end["outcome"] == outcome
+    if hook == "busy":
+        assert machine.product.names().count("busy") == 2
     assert "The change's record stays marked failed" in end["message"]
     assert record(machine.host) == kept
     assert "barrier_off" not in machine.product.names()
@@ -2389,10 +2515,11 @@ def test_a_newer_updater_is_proved_swapped_in_and_handed_the_run_with_the_locks(
         machine.update(target=target, launcher=SELF, now=True, run_id="run-s")
     # The new updater is installed, the old one kept as the previous copy.
     assert (seen["installed"], seen["previous"]) == (NEW, OLD)
-    # Nothing of the site was touched: no preflight, no images but the
-    # product's own, with the updater taken out of it; prune and the disk
-    # check first; the working directory gone before the exec.
-    assert seen["hooks"] == ["running_release", "prune", "disk_needs"]
+    # Nothing of the site was touched: stage 2's cheap busy (#3616), no
+    # preflight, no images but the product's own, with the updater taken
+    # out of it; prune and the disk check first; the working directory
+    # gone before the exec.
+    assert seen["hooks"] == ["running_release", "busy", "prune", "disk_needs"]
     offer = target.record.updater
     assert ("fetch", target, [target.image], offer) in machine.releases.seen
     assert seen["ready"][-1][0] == "end"
@@ -2477,6 +2604,85 @@ def test_a_new_updater_that_then_refuses_is_kept():
     assert state(machine.host)["release"] == RUNNING.tag
 
 
+def test_a_cheap_busy_that_fails_still_hands_over_and_the_new_one_asks_again():
+    # *Proposed, #3616*: a failed cheap busy defers nothing, so for a
+    # product whose prune still works, a running release that the old
+    # updater's ``busy`` cannot read still reaches the new updater, whose
+    # stage 2 asks again (HT-R-048), here busy. (Stewardship's prune
+    # refuses a release too old for its busy query first.)
+    machine = updating()
+    seen = at_exec(machine)
+    target = offering()
+    machine.product.raises["busy"] = engine.HookFailed("too old")
+    with pytest.raises(Execed):
+        machine.update(target=target, launcher=SELF, now=True, run_id="run-s")
+    assert seen["hooks"] == ["running_release", "busy", "prune", "disk_needs"]
+    store = machine.host.durable()
+    fake = Handed()
+    paths = (SERVER_LOCK, EXAMPLE.locks.intent, EXAMPLE.locks.deployment)
+    for fd, path in zip(seen["keep"], paths, strict=True):
+        fake.inherited[fd] = (store.lstat(path), frozenset({"exclusive"}))
+    after = Machine(machine.host, fake)
+    after.product.returns["busy"] = ["a send"]
+    given = handoff.Handoff(seen["keep"], START_TIME)
+    to = seen["record"]["to"]
+    _, code = after.update(
+        target=target, run_id="run-s", handoff=given, updater=to, launcher=SELF
+    )
+    assert code == 75
+    assert after.product.names() == ["running_release", "busy"]
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("deferred", "busy")
+    # The run was taken over (HT-R-050), the new updater kept (#3523's Q2).
+    assert machine.host.read(OWN) == NEW
+    assert state(machine.host)["updater"] == to
+    assert machine.host.read(FILES.handoff) is None
+
+
+def test_a_handed_over_run_asks_the_cheap_busy_again():
+    # The new updater starts again at stage 1 (HT-R-048), its cheap busy
+    # included (#3616).
+    machine = handed_over()
+    machine.product.returns["busy"] = ["a sign-in"]
+    given = handoff.Handoff(HANDED, START_TIME)
+    _, code = machine.update(run_id="run-h", handoff=given)
+    assert code == 75
+    assert machine.product.names() == ["running_release", "busy"]
+    assert ended(machine.host)["step"] == "busy"
+    assert state(machine.host)["updater"] == UPDATER
+
+
+def test_record_running_and_install_self_never_ask_busy():
+    # #3616: neither installs a release, so stage 2's cheap busy is not
+    # theirs, and a busy site does not put them off.
+    machine = Machine(installed(TARGET))
+    machine.product.returns["busy"] = ["a send"]
+    _, code = machine.update(target=EARLIER, kind=engine.RECORD)
+    assert code == 0
+    assert machine.product.names() == ["running_release", "serving"]
+    machine = installing()
+    machine.product.returns["busy"] = ["a send"]
+    systemd(machine.host, "", [])
+    assert install_self(machine, units=UNITS) == 0
+    assert machine.product.names() == []
+
+
+def test_a_run_its_policy_lets_only_check_never_asks_busy():
+    # #3616: the cheap busy comes after the policy's ``installs``, so a
+    # run that may only check (installing off, or held) asks it nothing.
+    class OnlyChecks(TimerRun):
+        def installs(self, target):
+            return "Installing is turned off"
+
+    machine = Machine()
+    machine.product.returns["busy"] = ["a send"]
+    _, code = machine.update(timing=OnlyChecks())
+    assert code == 75
+    assert machine.product.names() == ["running_release"]
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("deferred", "policy")
+
+
 @pytest.mark.parametrize(
     ("target", "said"),
     [
@@ -2494,7 +2700,7 @@ def test_an_updater_that_cannot_be_the_next_refuses_with_nothing_copied(target, 
     assert code == 1
     assert said in ended(machine.host)["message"]
     assert not [seen for seen in machine.releases.seen if seen[0] == "fetch"]
-    assert machine.product.names() == ["running_release", "notify"]
+    assert machine.product.names() == ["running_release", "busy", "notify"]
     assert machine.host.read(OWN) == OLD
     assert machine.host.read(FILES.handoff) is None
     assert status(machine.host)["notified"]["cause"] == "self-update"
@@ -2530,6 +2736,7 @@ def test_a_self_test_that_fails_keeps_the_old_updater_and_the_site():
     assert machine.host.read(FILES.handoff) is None
     assert machine.product.names() == [
         "running_release",
+        "busy",
         "prune",
         "disk_needs",
         "notify",
@@ -2940,6 +3147,51 @@ def test_install_self_with_no_updater_in_state_json_reads_the_installed_ones_sta
     statefiles.write_state(machine.host.durable(), FILES, fields)
     assert install_self(machine) == code
     assert (machine.host.read(OWN) == NEW) is (code == 0)
+
+
+def test_with_no_updater_in_state_json_a_run_and_install_self_agree():
+    # HT-R-051 (#3608): a state.json that names no updater, as P-12's
+    # hand-written one and the fake host's do, stays so through
+    # --record-running and an update run, so nothing relies on that field;
+    # a run started from the installed path and --install-self from a copy
+    # each tell the installed updater from its own file. The build stamps
+    # the bare version; a product's updater names itself by its tag and
+    # that version (Stewardship's ``update.parts``), as the run here does.
+    there = stamped_zipapp(TARGET.version)
+    machine = Machine()
+    machine.host.plant(OWN, there, mode=0o755)
+    machine.host.plant(COPY, NEW, mode=0o755)
+    machine.host.plant_dir(UNIT_DIR)
+    recorded = machine.update(
+        kind=engine.RECORD, updater={"release": TARGET.tag}, launcher=SELF
+    )[1]
+    assert recorded == 0
+    assert "updater" not in state(machine.host)
+    # A run from the installed path names itself by the file's sha256, read
+    # when its target's record names an updater of its own release.
+    target = offering(data=there, release=TARGET)
+    ran = machine.update(
+        target=target, updater={"release": TARGET.tag}, launcher=SELF, now=True
+    )[1]
+    assert ran == 0
+    told = status(machine.host)["updater"]
+    assert told == {"release": TARGET.tag, "sha256": sha(there)}
+    assert "updater" not in state(machine.host)
+    # --install-self finds the same release in the same file: with nothing
+    # in state.json, by the file's stamp.
+    found = selfupdate.installed_release(
+        machine.host.durable(), OWN, {"release": NEWER.tag, "sha256": sha(NEW)}, [{}]
+    )
+    assert releases.tag_parts(found) == releases.tag_parts(told["release"])
+    # So an older copy is refused, naming it, and a newer one installed.
+    for release in (RUNNING, NEWER):
+        machine.releases.records[release.tag] = offering(release=release).record
+    assert install_self(machine, release=RUNNING) == 1
+    said = ended(machine.host)["message"]
+    assert f"The installed updater, {found}, is newer than this one" in said
+    assert machine.host.read(OWN) == there
+    assert install_self(machine, release=NEWER) == 0
+    assert (machine.host.read(OWN), machine.host.read(PREVIOUS)) == (NEW, there)
 
 
 def test_install_self_keeps_the_site_held_and_the_last_check():

@@ -1092,10 +1092,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     one marked failed (HT-R-046), it reads `running_release`, verifies
     that release's image as HT-R-017 does (so only a genuine release is
     recorded), writes `state.json` naming it (on a host without one,
-    with `--root` and `--yaml`, P-13, and the product's install ID) and
-    the installed updater as `updater`
-    ([HT-R-051](#updating-itself-first)), removes a failed record only
-    once HT-R-027's HTTPS check passes,
+    with `--root` and `--yaml`, P-13, and the product's install ID),
+    removes a failed record only once HT-R-027's HTTPS check passes,
     and logs each change; it changes nothing else. Once the installer
     ships, its repair re-run (HT-R-013) does the same.
     *(Proposed, #3577, as built):*
@@ -1115,8 +1113,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       whose migrations began, that release's upgrade check. Without the
       hook it records the release only where no failed record is; behind
       one it records nothing and keeps the record.
-    - It writes `updater` only once the product's updater identity has
-      its sha256 (Stewardship's has none yet), and it sends no notice.
+    - *(Proposed, [#3608](https://github.com/epiphany40223/parishkit/issues/3608),
+      as built)* It adds no `updater` to `state.json` (one already there
+      is kept): it puts no updater in place, and every tool tells the
+      installed updater from its own file
+      ([HT-R-051](#updating-itself-first)). It sends no notice.
     - The failed mark is cleared, as on success (HT-R-032).
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
@@ -1552,10 +1553,42 @@ steps:
    held, or a first, cheap `busy` that spares a busy site stage 3's
    work) or go. An updater that will hand the run over (stage 3) makes
    only the timing decisions and the cheap `busy` here; the rest are the
-   new updater's ([HT-R-048](#updating-itself-first)). *(Proposed,
-   #3574)* A `preflight` refusal is notified once while it repeats, as
-   HT-R-020's is: it is a condition a person must put right, and since
-   it uses no turn the timer meets it at every firing in the window.
+   new updater's ([HT-R-048](#updating-itself-first)). *Decided
+   (2026-12-20, #3523), as built (#3616):* the cheap `busy` comes once
+   the timing decisions let the run install, before the updater's units
+   ([HT-R-048](#updating-itself-first)'s **The units**), `preflight`
+   and anything of stage 3, under the locks, since its calls are held
+   (HT-R-035). It is asked in every run that will install: a timer run
+   whose policy lets it install, `--now`, `--resume` (whose busy checks
+   HT-R-046's *Proposed, #3577* departure makes in every resume,
+   [host state](#host-state-and-locks)), and a handed-over run, whose
+   new updater starts again at stage 1; never in `--record-running`,
+   `--install-self` or a run that only checks. Busy ends the run
+   deferred at step `busy`, as stage 4's first `busy` does, so its
+   notice, turn and last check are as HT-R-031 says of that one, and a
+   `--now` stops with the reason (HT-R-040). Stage 4's two checks stay
+   (HT-R-023): stage 3 can take an hour. *(Proposed, #3616)* A cheap
+   `busy` that fails or gives no answer does not defer: it is logged,
+   naming why, and the run goes on, since stage 4's checks count no
+   answer as busy before anything stops (HT-R-022). A product's `busy`
+   may fail where a later step refuses: Stewardship's, on a running
+   release too old to carry its busy query, which `preflight` refuses,
+   or `prune` first in a run that will hand over, since that run skips
+   `preflight`. That refusal is a trouble: the status file keeps it as
+   the last check, refused, and as `waiting` (HT-R-031), Home shows it,
+   and a portal that alerts on a trouble that lasts sees it. Deferring
+   at the cheap `busy` would hide it behind a busy deferral, which
+   carries the last check over, at every firing. That refusal is not
+   notified today, a gap in the notice of a refusal raised by a hook
+   rather than given as reasons, which
+   [#3619](https://github.com/epiphany40223/parishkit/issues/3619)
+   covers. A call
+   that could not be stopped, or a signal, still ends the run
+   ([R-PROC-19](../sync/host-tooling/spec.md#process-and-signal-safety)).
+   *(Proposed, #3574)* A `preflight` refusal is notified once while it
+   repeats, as HT-R-020's is: it is a condition a person must put right,
+   and since it uses no turn the timer meets it at every firing in the
+   window.
 3. **Prepare, with the site up:** the core takes the locks (a run
    handed over already holds them), reads any
    unfinished change ([HT-R-046](#host-state-and-locks)), compares
@@ -1655,7 +1688,7 @@ common engine (HT-R-034) to the checks.
 | Free disk space | [HT-R-020](#disk-budget) | the prune, the measure and the refusal | `prune`, `disk_needs` | refused |
 | No other update, install, restore or unfinished change | [HT-R-018](#host-state-and-locks), [HT-R-033](#host-state-and-locks), [HT-R-046](#host-state-and-locks) | the locks, the `changing` record and the refusal | none | refused |
 | No backup or backup upload running | [P-6](#timer-and-policy) | tests each extra lock in stage 3 and again just before `barrier_on`: taken without waiting and released at once, never held | names its extra locks (Stewardship: the scheduled-backup lock and the off-site copy lock, #235) | deferred |
-| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral | `busy`, `barrier_on`, `barrier_off` | deferred |
+| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616) | `busy`, `barrier_on`, `barrier_off` | deferred |
 | The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
 | The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
 | The database as the new release should leave it | HT-R-043 | the same comparison, before any background service starts | `schema_read` | failed |
@@ -1940,7 +1973,7 @@ decision, *Proposed* until the Administrator approves them.
 | `disk_needs` | target release → space for its images and the pre-change copy | no | short | refused | no |
 | `schema_read` | the release whose image reads → the live schema as HT-R-044's fingerprint, read in one read-only transaction | no | short | before the barrier: refused; after `change`: failed | no |
 | `link_needs` | target release → the bytes to upload after the stop, the endpoints they go to (host names, port 443), the rate recent uploads achieved (bytes a second, or none when there were none lately) and the limit of the step that uploads them; or nothing | no | short | refused | yes (nothing to upload) |
-| `busy` | → idle, or busy with reasons; no answer counts as busy | no | short | deferred | no |
+| `busy` | → idle, or busy with reasons; no answer counts as busy (but at stage 2's cheap check, [A run](#a-run): logged, *Proposed, #3616*) | no | short | deferred | no |
 | `barrier_on` | → new work blocked, undoably | yes | declared | `barrier_off`, deferred | no |
 | `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person; in a timer run, the next firing's to undo (HT-R-046) | no |
 | `quiesce` | → work in flight ended, writers stopped | yes | declared (the drain or stop grace) | abandoned | yes |
@@ -2172,8 +2205,8 @@ the engine collects them, and each product only declares its own.
   clock was years ahead blocks nothing once it is right. With installing
   off or held, a turn is a day's window whatever the cadence, since the
   updater then checks once a day (P-21).
-- **The last look.** *(Proposed, #3574)* After the first `busy` check,
-  which may take minutes, and just before the `changing` record and
+- **The last look.** *(Proposed, #3574)* After stage 4's first `busy`
+  check, which may take minutes, and just before the `changing` record and
   `barrier_on` ([A run](#a-run) stage 4), a timer run reads the policy
   file again, asks systemd about the clock again and decides again, as
   at its start. It goes on only if it may still
@@ -2352,11 +2385,11 @@ updater's own by every run that will install, before it installs, not
 at the end of every run (HT-R-048's **The units**).
 
 - **HT-R-048 Update itself first, once.** *Decided (2026-12-20,
-  #3523), as built (#3584), but for stage 2's first, cheap `busy` and
-  the extra locks, which are not yet built (until they are, a run busy
-  at that point updates itself and the new updater defers at its own
-  first `busy`, which #3523's second answer allows). **The units**'
-  timing was decided on 2026-12-21 (#3584).*
+  #3523), as built (#3584; stage 2's first, cheap `busy` by #3616),
+  but for the extra locks, which are not yet built (until they are, a
+  run that one held would put off goes on, updating itself first if it
+  would, and Stewardship's host half takes them itself, as today).
+  **The units**' timing was decided on 2026-12-21 (#3584).*
   - **When.** A run updates itself when it will install a release and
     the target's updater is newer than the running updater: the process
     that runs, whichever file it was started from, never the file at
@@ -2398,8 +2431,9 @@ at the end of every run (HT-R-048's **The units**).
     - its own units, as every installing run makes them (**The
       units**), which the new updater then makes its own in turn;
     - stage 3 up to the pull: the locks, the unfinished change, a
-      hand-off record (HT-R-051), HT-R-033's backstop, the extra locks,
-      `prune` and the disk check, then the target's product image
+      hand-off record (HT-R-051), HT-R-033's backstop (these four made
+      first, before stage 2's decisions, as stage 1 says), the extra
+      locks, `prune` and the disk check, then the target's product image
       verified and pulled by digest, the one image it needs.
 
     Then it installs the new updater (HT-R-049) and hands the run over
@@ -2450,7 +2484,8 @@ at the end of every run (HT-R-048's **The units**).
     whatever its outcome".)* **Every installing run** makes the
     units the running updater's own: every run that will install (a
     timer run whose policy lets it install now, an `update --now`, a
-    `--resume`), once its policy lets it and before anything else of the
+    `--resume`), once its policy lets it and stage 2's cheap `busy` has
+    not put it off (#3616), and before anything else of the
     install, the self-update included. Each unit file that differs is
     written, then a `daemon-reload`. A run that only checks, is put off
     by its policy or has nothing to install leaves them as they are.
@@ -2715,14 +2750,16 @@ at the end of every run (HT-R-048's **The units**).
     log line before the exec is written; a `--now` keeps its terminal.
 - **HT-R-051 The hand-off record and a run cut short in it.**
   *Decided (2026-12-20, #3523): the record and `state.json`'s
-  `updater`, as built (#3584). A run cut short stays Proposed and not
-  yet built: until it is, a record left behind is a refusal that
-  changes nothing, notified once while it repeats, whose message names
-  the two updaters and the target the record names and the way on: the
-  installed updater's own `--install-self` (which is either updater the
-  record names, whether or not the swap happened), or that of the
-  updater taken over to, copied out of its verified image; either
-  clears it (HT-R-052).*
+  `updater`, as built (#3584), but for which tools write that field and
+  how the installed updater is told, Proposed below (#3608), since
+  `--record-running` writes no `updater`. A run cut short stays
+  Proposed and not yet built: until it is, a record left behind is a
+  refusal that changes nothing, notified once while it repeats, whose
+  message names the two updaters and the target the record names and
+  the way on: the installed updater's own `--install-self` (which is
+  either updater the record names, whether or not the swap happened),
+  or that of the updater taken over to, copied out of its verified
+  image; either clears it (HT-R-052).*
   - **The record** is a file of its own, `handoff`, beside the
     `changing` record in `/var/lib/parishkit-PRODUCT/`, written and
     removed as Sync's
@@ -2737,14 +2774,33 @@ at the end of every run (HT-R-048's **The units**).
     `--record-running` and the installer write too, so that no writer of
     `state.json` can drop it.
     No `changing` record is written: this run stops nothing.
-  - **`state.json`'s `updater`** names the installed updater, by its
-    release and sha256. Its first writer is `--record-running`
-    ([HT-R-033](#host-state-and-locks), P-12's step 5), and later the
-    installer's step 8 or `--install-self` (HT-R-052); then each new
-    updater as it takes over, before it removes the record. As in Sync's
-    `state.json`, a reader accepts a field it does not know, and a field
-    keeps its name and meaning in later releases, so the previous copy
-    reads what a newer updater wrote.
+  - **The installed updater is told from its own file.** *(Proposed,
+    [#3608](https://github.com/epiphany40223/parishkit/issues/3608), as
+    built.)* No tool takes the installed updater's identity from
+    `state.json` alone. It is the release of whichever known identity
+    has the installed file's sha256 (`--install-self`'s own, the
+    hand-off record's two, `state.json`'s `updater`), else the release
+    the build stamps into the zipapp's launcher, read as text and never
+    run (HT-R-052). A run started from the installed path is that file,
+    and names itself by the release its build stamped in (as its
+    product's tag) and the file's sha256 (HT-R-050's `from`).
+  - **`state.json`'s `updater`**, when it is there, names an installed
+    updater by its release and sha256: the one the last tool that knew
+    it wrote. *(Proposed, #3608.)* Its writers are the installer's step
+    8, each new updater as it takes over, before it removes the record
+    (HT-R-050), `--install-self` (HT-R-052) and, once it is built, a run
+    that clears a record cut short (below). A server [P-12](#re-runs)
+    moved has a `state.json` that names no `updater` (written by hand
+    until `--record-running` takes `--root` and `--yaml`, P-12's step
+    5), and neither `--record-running`
+    ([HT-R-033](#host-state-and-locks)) nor an update run adds one; one
+    already there is kept. So such a server has none until its first
+    self-update or `--install-self`, and a hand-off cut short past the
+    swap leaves it naming the updater before, or none. No tool therefore
+    relies on it, and on every server the installed updater is told as
+    above. As in Sync's `state.json`, a reader accepts a field it does
+    not know, and a field keeps its name and meaning in later releases,
+    so the previous copy reads what a newer updater wrote.
   - **Cut short.** A kill or a power cut between the record and the
     take-over leaves the record. The next run, from the timer or by
     hand, reports it as soon as it reads it, and acts on it only under
@@ -2789,7 +2845,11 @@ at the end of every run (HT-R-048's **The units**).
     updater is removed; one under an unverified updater refuses until
     `--install-self` runs; a cut during the swap leaves one whole zipapp
     at the installed path; a newer updater's `state.json` is read by the
-    previous copy.
+    previous copy; *(Proposed, #3608)* on a server whose `state.json`
+    names no updater (P-12's, which `--record-running` leaves so), a run
+    from the installed path and `--install-self` from a copy tell the
+    installed updater alike, by its file: the same release (its
+    version), and the run also its sha256.
 - **HT-R-052 A failed self-update.** *Decided (2026-12-19, #3216):* it
   is the backstop, and the old updater does not run the change.
   *Decided (2026-12-20, #3523), as built (#3584), but for Home's words
@@ -2835,12 +2895,15 @@ at the end of every run (HT-R-048's **The units**).
     verified `release.json`, and its release is no older than the
     installed updater's. That release is read from the installed file,
     never from `state.json` alone, which a hand-off cut short past the
-    swap leaves naming the updater before it, and P-12's names none: the
-    release of whichever identity has the installed file's sha256 (this
-    updater's own, the hand-off record's two, `state.json`'s), else the
-    release the build stamped into the zipapp, read as text and never
-    run. An installed updater whose release neither tells is refused,
-    to be moved aside by hand. Then, under the locks, with no `changing`
+    swap leaves naming the updater before it, and which *(Proposed,
+    #3608)* names none until a take-over, `--install-self` or the
+    installer writes it, as on a server P-12 moved
+    ([HT-R-051](#updating-itself-first)): the release of whichever
+    identity has the installed file's sha256 (this updater's own, the
+    hand-off record's two, `state.json`'s), else the release the build
+    stamped into the zipapp, read as text and never run. An installed
+    updater whose release neither tells is refused, to be moved aside by
+    hand. Then, under the locks, with no `changing`
     record or one marked failed, it:
     - keeps the installed zipapp as the previous copy and installs
       itself at the installed path, as HT-R-050 step 4 does, and its
@@ -2955,14 +3018,14 @@ notices.
     use. Otherwise the firing 15 minutes after a refused or abandoned
     update would read as a check that found nothing wrong, and a portal
     that alerts on a trouble that lasts never would. For the same reason
-    a run deferred because the site is busy (by `busy` or `barrier_on`)
-    carries over one that was a trouble (refused, abandoned, failed or
-    interrupted), which it does not show to be over; after any other it
-    writes its own. So a trouble that has passed (a person put a damaged
-    file right) shows until the next check that finds the site not busy, as
-    a rule a day at most with the daily cadence, or until a `--now`. With
-    checking turned off (P-21) each run writes its own, since no later check
-    would end an old trouble.
+    a run deferred because the site is busy (by `busy`, stage 2's cheap
+    check included, or `barrier_on`) carries over one that was a trouble
+    (refused, abandoned, failed or interrupted), which it does not show
+    to be over; after any other it writes its own. So a trouble that has
+    passed (a person put a damaged file right) shows until the next check
+    that finds the site not busy, as a rule a day at most with the daily
+    cadence, or until a `--now`. With checking turned off (P-21) each run
+    writes its own, since no later check would end an old trouble.
   - **The last successful check.** *(Proposed, #3574)* The last check may
     be a refusal, a new one every 15 minutes, so its time alone does not
     say that checks work. A field of its own, `last_successful_check`,
@@ -3369,7 +3432,8 @@ from the timer or by hand with `update --now`
   run or a message submission is in flight (what `predeploy-check.sh`
   checks today). *Proposed (#3549):* the running image's `predeploy.sql`
   counts them, run read-only in the database's container; a missing or
-  malformed count is no answer, so it counts as busy.
+  malformed count is no answer, so it counts as busy at the barrier
+  (stage 2's cheap check logs it and goes on, [A run](#a-run)).
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
 - **`barrier_on` and `barrier_off`:** stop and start the scheduler
@@ -3688,7 +3752,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 |---|---|---|
 | Locks and host state | the backup and off-site copy locks (#235); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
-| Busy check | the operator runs `predeploy-check.sh` by hand | the core, twice, through `busy` |
+| Busy check | the operator runs `predeploy-check.sh` by hand | the core, through `busy`: once in stage 2, cheaply, then twice at the barrier |
 | Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
 | Maintenance page | Caddy serves it once step 2 stops `web` | unchanged, in the host half |
 | Pre-upgrade backup and off-site copy | step 1, abandoning without them | in the host half, under one limit (HT-R-047); the core's `preflight` checks only that the uploader is configured (P-8) |

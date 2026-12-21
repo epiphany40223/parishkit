@@ -198,13 +198,18 @@ def unseen(locator):
     return locator.evaluate("e => e.hidden || e.getBoundingClientRect().width <= 1")
 
 
-# The one sentence a Submit refused with reload_required shows over the current
-# form (#3371): mostly a website update, but also a form already ended, so it
-# names no cause. A form opened again in another tab is no refusal.
+# The one message a Submit refused with reload_required shows over the current
+# form (#3371, #3464): nothing saved, why, and what to do. A form opened again
+# in another tab is no refusal.
 RELOADED = (
-    "Your response was not submitted. This form is out of date, so it now shows "
-    "the current information and your changes were not kept. Please check your "
-    "answers and submit again."
+    "Your response was not saved, because the form was updated while you had it "
+    "open. Please fill in the form again and submit."
+)
+# The message a Submit refused with review_required shows over the current
+# form: the current form needs an answer the page did not ask for (#3464).
+CHANGED = (
+    "Your response was not saved, because the parish's records changed while you "
+    "had the form open. Please fill in the form again and submit."
 )
 # The ended screen's line for what this page had (#3086, #3371).
 UNSENT = "Your answers on this page were not saved."
@@ -483,11 +488,7 @@ def test_refused_stale_submit_shows_the_current_form_and_says_why(
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     message = page.locator("#family-flow-message")
-    expect(message).to_have_text(
-        "Your response was not submitted. The parish's records changed while this "
-        "form was open, so it now shows the current information and your changes "
-        "were not kept. Please check your answers and submit again."
-    )
+    expect(message).to_have_text(CHANGED)
     expect(message).to_be_visible()
     expect(show(page, page.get_by_label("First name (required)"))).to_have_value(
         "New source first"
@@ -1005,7 +1006,10 @@ def test_replaced_baseline_shows_the_changed_records(page, component_origin):
     show(page, page.get_by_label("First name (required)")).fill("My edit")
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#family-flow-message")).to_have_text(RELOADED)
+    message = page.locator("#family-flow-message")
+    expect(message).to_have_text(RELOADED)
+    # The message takes focus, in place, so it is heard and seen (#3464).
+    expect(message).to_be_focused()
     assert len(loads) == 2
     expect(show(page, page.get_by_label("First name (required)"))).to_have_value(
         "New source first"
