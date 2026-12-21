@@ -4,8 +4,11 @@
 tests (``test_home_address_prefill_postgresql``) ask the database for the same.
 """
 
+from types import SimpleNamespace
+
 import pytest
 
+from parishkit.stewardship.pipeline import Decision, Placement, Shown, Stage
 from parishkit.stewardship.responses.census import (
     FAMILY_FIELDS,
     _us_region_keys,
@@ -23,13 +26,21 @@ from parishkit.stewardship.responses.home_address import (
     counted_address,
     counted_value,
     holds_answer,
+    only_country_differs,
 )
-from parishkit.stewardship.responses.inputs import family_field_value
+from parishkit.stewardship.responses.inputs import (
+    FieldInput,
+    family_field_value,
+)
 from parishkit.stewardship.responses.merge import (
     KnownValue,
     MergeState,
     PriorChange,
     merge_value,
+)
+from parishkit.stewardship.responses.reviewed import (
+    census_draw,
+    remembered_country,
 )
 
 FULL = {
@@ -323,3 +334,122 @@ def test_an_answer_back_at_the_old_value_counts_as_the_old_value():
     assert counted_address(baseline, baseline, abroad, None) == baseline
     # Staff have nothing to type, and the row says so.
     assert holds_answer(ABROAD, baseline, abroad)
+
+
+@pytest.mark.parametrize(
+    ("now", "carried", "expected"),
+    [
+        (ABROAD, ABROAD | {"country": "CA"}, True),
+        (ABROAD | {"city": "LOUISVILLE"}, ABROAD | {"country": "CA"}, True),
+        # It looks like a US address, and the Family says it is not one.
+        (read(), read(country="CA"), True),
+        # The same address, or one that differs in more.
+        (read(), read(country="US"), False),
+        (ABROAD, MOVED_ABROAD, False),
+        (read(postal_code="40202-1234"), read(country="CA"), False),
+        (None, ABROAD | {"country": "CA"}, False),
+        (ABROAD, None, False),
+        (None, None, False),
+    ],
+)
+def test_only_a_country_is_remembered(now, carried, expected):
+    """ParishSoft holds the rest of the address, ZIP+4 included (#3270)."""
+    assert only_country_differs(now, carried) is expected
+
+
+def country_change(**values):
+    """A home address change that only gives the country of ``ABROAD``."""
+    return SimpleNamespace(
+        pk=1,
+        submission_id=1,
+        entity_kind="family",
+        entity_key="1",
+        field="home_address",
+        submitted_value=ABROAD | {"country": "CA"},
+        admin_value=ABROAD | {"country": "GB"},
+        baseline_available=True,
+        baseline_value=ABROAD,
+        decision="approved",
+        execution="resolved_external",
+        **values,
+    )
+
+
+CONFIRMED = Placement(Stage.CONFIRMED, Decision.ACCEPTED)
+EDITED = Placement(Stage.CONFIRMED, Decision.ACCEPTED_EDITED)
+IGNORED = Placement(Stage.IGNORED, Decision.IGNORED)
+
+
+@pytest.mark.parametrize(
+    ("placement", "now", "answer", "expected"),
+    [
+        (CONFIRMED, ABROAD, "CA", Shown.FAMILY),
+        (EDITED, ABROAD, "CA", Shown.REVIEWER),
+        (IGNORED, ABROAD, "CA", Shown.FAMILY),
+        # Other stages have a shown value of their own.
+        (Placement(Stage.TO_REVIEW), ABROAD, "CA", None),
+        # ParishSoft has another address, or the Family answered otherwise.
+        (CONFIRMED, MOVED_ABROAD | {"country": ""}, "CA", None),
+        (IGNORED, ABROAD, "FR", None),
+    ],
+)
+def test_a_decided_change_still_shows_its_country(placement, now, answer, expected):
+    """Confirmed and Ignored, while ParishSoft's address is the change's."""
+    last = SimpleNamespace(
+        pk=2,
+        answers={"family": {"home_address": ABROAD | {"country": answer}}},
+        shown_items=[],
+    )
+    found = remembered_country(country_change(), placement, KnownValue(True, now), last)
+    assert found is expected
+
+
+@pytest.mark.parametrize(
+    ("placement", "submitted", "response", "answer", "expected"),
+    [
+        (CONFIRMED, "CA", 2, "CA", Shown.FAMILY),
+        # Staff ignored the country, so the address is a US one again.
+        (IGNORED, "CA", 1, "CA", None),
+        # Staff's edit of the response that has the change, and once left.
+        (EDITED, "US", 1, "US", Shown.REVIEWER),
+        (EDITED, "US", 2, "GB", Shown.REVIEWER),
+        # The Family then set it back to United States, at any later visit.
+        (EDITED, "US", 2, "US", None),
+    ],
+)
+def test_an_address_that_reads_as_a_us_one_can_stay_so(
+    placement, submitted, response, answer, expected
+):
+    """It asks for nothing, so United States stands against Staff's Ignore and
+    against a country the Family undid."""
+    row = country_change()
+    row.submitted_value = read(country=submitted)
+    row.admin_value = read(country="GB")
+    last = SimpleNamespace(
+        pk=response,
+        answers={"family": {"home_address": read(country=answer)}},
+        shown_items=[{"item": "1", "shown": Shown.REVIEWER}] if response == 2 else [],
+    )
+    found = remembered_country(row, placement, KnownValue(True, read()), last)
+    assert found is expected
+
+
+@pytest.mark.parametrize(
+    ("shown", "execution", "country", "changed"),
+    [
+        (Shown.FAMILY, "resolved_external", "CA", False),
+        (Shown.REVIEWER, "resolved_external", "GB", False),
+        # Staff have yet to decide, or to enter what they decided.
+        (Shown.FAMILY, "pending", "CA", True),
+        (Shown.REVIEWER, "pending", "GB", True),
+    ],
+)
+def test_a_remembered_country_is_not_marked_updated(shown, execution, country, changed):
+    """Nothing waits for Staff once they have entered the change."""
+    (home,) = (field for field in FAMILY_FIELDS if field.name == "home_address")
+    field = FieldInput("family", 1, home.name, home.kind, KnownValue(True, ABROAD))
+    row = country_change()
+    row.execution = execution
+    drawn = census_draw(field, {"shown": shown}, row, row)
+    assert drawn.value == KnownValue(True, ABROAD | {"country": country})
+    assert (drawn.changed, drawn.conflict) == (changed, False)

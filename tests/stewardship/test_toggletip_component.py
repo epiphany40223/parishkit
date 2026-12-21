@@ -25,6 +25,11 @@ def test_toggletip_renders_the_shared_markup():
     assert 'aria-label="More information"' in html
     assert 'aria-describedby="sender-label"' in html
     assert '<span class="tip-note" id="sender-tip" hidden>Shown.</span>' in html
+    # The family's info icon, as on the Family form (#2804), never a letter.
+    assert (
+        '><svg class="icon" aria-hidden="true">'
+        '<use href="/static/parishkit/icons.svg#i-info"/></svg></button>' in html
+    )
     # The usage comment never reaches the page.
     assert "label-row" not in html
     labelled = f'<label id="sender-label" for="sender">Sender</label>{html}'

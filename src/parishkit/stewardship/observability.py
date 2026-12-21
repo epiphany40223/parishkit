@@ -284,6 +284,9 @@ SHAPING_STEPS = frozenset(
         # An Admin error page drawn without its menu because the menu's
         # reads failed (#3382, web.error_pages.error_page).
         "error_page_menu",
+        # A refused form's page that could not be drawn, answered with the
+        # plain refusal instead (#3456, web.error_pages.refused_form_page).
+        "refused_form_page",
     }
 )
 # Why a consumer drained and exited to be admitted again

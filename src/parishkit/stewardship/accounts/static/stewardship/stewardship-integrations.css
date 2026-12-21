@@ -13,8 +13,8 @@
  * steady by the heights of the parts it redraws (#736), so those parts hold
  * their children's margins. The shared partials (the review dialog and its
  * outcome line, a change's status panel, the full refresh's status, the
- * Basic and Advanced switch, the toggletip, a secret field's Show, the
- * schedule's day list and the disclosures' chevron) are
+ * Basic and Advanced switch, a secret field's Show, the schedule's day
+ * list and the disclosures' chevron) are
  * stewardship-parts.css's. Behaviour stays in ui-v1.js, live-status-v1.js
  * and refresh-schedule-v1.js, through data attributes. Linked from these
  * pages' head blocks only; tokens only (test_converted_pages.py).

@@ -17,8 +17,8 @@
  * empty box their size, the removal line's room whether or not it is
  * drawn, and the slot's reserved status line, which also says why an
  * upload was refused, so nothing moves (UI-R-011). The shared partials
- * these pages draw (the review dialog and its outcome line, the
- * toggletip, Save's reason) are stewardship-parts.css's.
+ * these pages draw (the review dialog and its outcome line, Save's
+ * reason) are stewardship-parts.css's.
  * Linked from these pages' head blocks only; tokens only
  * (test_converted_pages.py). Specification: docs/specs/stewardship/ui/spec.md,
  * "Which pages this governs".

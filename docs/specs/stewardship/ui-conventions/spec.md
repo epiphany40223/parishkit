@@ -77,6 +77,7 @@ when it lands.
   [choices that fill a form](#choices-that-fill-a-form),
   [single campaign](#single-campaign),
   [addresses and legacy URLs](#addresses-and-legacy-urls),
+  [forms refused before any view](#forms-refused-before-any-view),
   [not-found pages](#not-found-pages),
   [unavailable menu pages](#unavailable-menu-pages),
   [pages the role may not open](#pages-the-role-may-not-open),
@@ -219,19 +220,19 @@ for sighted readers, such as an error link, uses the shown name only. The
 field's own hint for a missing or invalid amount is unchanged. The prefix
 takes no extra width a narrow screen lacks: the field still fits a 320 px
 window and its dialog without sideways scrolling. The "$" box takes its
-field's border color when the field is refused. It also follows the
-field's hover and focus colors on the Reports pages that load
-`stewardship-reports.css` (Financial stewardship); on the Family form and other converted pages it keeps its
-own border while the field is hovered or focused. Refused, on converted Admin pages and the Family
+field's border color when the field is refused. On every Admin page it also
+follows the field's hover and focus colors
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)); on the
+Family form it keeps its own border while the field is hovered or focused.
+Refused, on converted Admin pages and the Family
 form, it also takes the field's doubled edge on its three outer sides, so
 the two still read as one control and the mark is never color alone
 ([UI-A-006](../../ui-conventions/spec.md#accessibility), #2944). **Why.**
 One look tells the reader the unit, the same way on every page, without
 lengthening the label (Administrator decision, 2026-10-25). **Shared code.**
 The `money-input` field container and its `money-prefix` element, drawn
-by each page's sheet (`stewardship-parts.css` and `stewardship-reports.css`
-on converted Admin pages, `stewardship-family-form.css` on the Family
-form), used by the pledge editor (`pledges-edit.html`), Financial
+by each base's sheet (`stewardship-parts.css` on Admin pages,
+`stewardship-family-form.css` on the Family form), used by the pledge editor (`pledges-edit.html`), Financial
 stewardship's At least and At most (`financial-report.html`) and the Family
 form's annual pledge (`family-v1.js`). **Precedent.**
 [#2192](https://github.com/epiphany40223/parishkit/issues/2192).
@@ -377,7 +378,8 @@ layout with the same status code. That page shows the message, the next step
 [ways on](#error-page-ways-on). On a Family address (`/family/…`) it is the
 Family card instead, in Family words with the sign-in page as its one way on
 ([Family error pages](../ui/spec.md#family-error-pages)). Forms that
-can re-render with inline field errors still do so.
+can re-render with inline field errors still do so. A form refused by its
+CSRF check has [its own page](#forms-refused-before-any-view).
 
 **Refusal levels.** The levels are ParishKit's
 [UI-R-025](../../ui-conventions/spec.md#buttons-and-status): a refusal
@@ -640,6 +642,13 @@ never on the step's labels, so every step of the flow looks the same.
   name contains the visible words; the best practice that the name start
   with them, which every other label here follows, is waived for this
   button so a phone shows the dialog's words.
+  With larger text on a phone Back and Next first lose their chevrons, and
+  where the three still do not fit one line the row reflows as the review
+  wizard's does (below): Back and Next keep the first line and Sign out takes
+  a centred one under it, at the same height on every step. Where Review's
+  Back and Submit no longer fit one line either, Submit takes the second,
+  which Review leaves empty
+  ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
   The one-line bar keeps 44 px tap targets while covering little of a
   phone's screen. The row is always along the bottom of the screen: on a
   page shorter than the screen it sits at the screen's bottom edge, not
@@ -648,9 +657,9 @@ never on the step's labels, so every step of the flow looks the same.
   sign out, a quiet link, ends the content above the row)
   ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). The
   row never covers content: the page grows to fill the screen, and a
-  focused field scrolls clear of the row. The session-ending warning that
-  shows above the row in the same bar does cover the page while it shows,
-  the [named exception](#no-layout-shift) to no layout shift. A printed
+  focused field scrolls clear of the row, on one line or two. The
+  session-ending warning that shows above the row in the same bar does cover
+  the page while it shows, the [named exception](#no-layout-shift) to no layout shift. A printed
   page leaves the row out, as it leaves out every button.
 - **Admin wizards.** Back is Back (Return to *step* on a step's sub-page).
   Next holds the step's one primary control
@@ -1026,7 +1035,8 @@ never scrolls to show it (Administrator, pk-local review of
   ([#1562](https://github.com/epiphany40223/parishkit/issues/1562)). The
   [Go live page](../admin-portal/spec.md#go-live-page)'s command buttons
   post in place: Check readiness and public web address (it redirects back
-  to Check, focus returns to the fresh button, and the overall result is
+  to Check, focus returns to the fresh button, or to Start go-live once that
+  takes its place, and the overall result is
   read out: what still needs fixing, else that every check passed), its
   Prepare step's Retry and Refresh and check again (each redirects back
   to Prepare, whose region is swapped), and Production activation's Retry
@@ -1472,7 +1482,16 @@ tabs and the Review work counts
   so focus on the bottom navigator's Next or on one row's Technical
   details stays there, never on a twin. A status region waits while a
   form control inside it (a button included) has focus or was edited, or
-  text in it is selected (`live-status-v1.js`). A disclosure the reader
+  text in it is selected (`live-status-v1.js`). A button that the page's own
+  action leaves focus on (Go live's Check step, after its check) is marked
+  `data-live-yield` and holds the region only while it is pressed or its
+  request is out, or the page would go on saying what is no longer true.
+  Focus then goes to the button now in its place, which stays where it was
+  in the window, so nothing moves under the pointer
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+  [#3416](https://github.com/epiphany40223/parishkit/issues/3416)).
+  Rejected: holding the region while the pointer is over the button, because
+  it is still there after the click. A disclosure the reader
   opened inside a re-read region is marked `details[data-keep-open][id]`,
   so it stays open.
   A screen reader hears only meaningful changes, politely (a status
@@ -1544,7 +1563,9 @@ nothing ([page help](#page-help)); `data-complete-hint="reserve"`
 on a complete-gate hint keeps its one line's height while empty instead of
 hiding it (#959); a table's notice that an in-place answer adds or drops
 sits below its upper navigator, in a `data-grow-only` slot that keeps its
-room until the page next loads ([Admin tables](#admin-tables), #3134); a
+room until the page next loads ([Admin tables](#admin-tables), #3134), as
+does Finishing setup's failure panel, which `live-status-v1.js` holds
+through its polls too (#3420); a
 field that a choice makes inapplicable stays in place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
 fields](#conditional-fields)); each Admin status count at the top of the page
@@ -3445,6 +3466,57 @@ and the browser's `test_admin_error_pages.py`.
   it says in one line when the portal opens, and **Sign out** is a secondary
   button.
 
+### Forms refused before any view
+
+**Rule.** A form that a person posts and its CSRF check refuses is answered
+with a page in the portal's own layout, never a line of plain text
+([UI-R-003](../../ui-conventions/spec.md#pages-and-navigation),
+[#3456](https://github.com/epiphany40223/parishkit/issues/3456)). **Why.**
+Signing in again replaces the portal's CSRF secret, so a page left open in
+another tab from before then holds an old token; the person did nothing
+wrong, and opening the page again is all that is needed. **Shared code.**
+`web/error_pages.py` (`refused_form_page`), `web/security.py`
+(`csrf_failure`) and `accounts/sessions.py` (`NamespacedCsrfMiddleware`);
+`test_refused_form_page.py` and `test_csrf_namespaces_postgresql.py`.
+
+| Cause | Heading | Notice | Admin next step | Family next step |
+|---|---|---|---|---|
+| Out of date: from this site, with a missing or an old token | This page is out of date | Nothing was done, and anything you typed in the form was not saved. This can happen when you sign in again in another tab or window after you open a page. | Open the page again, then try again. | If your form is open in another tab or window, continue there. If not, go to the sign-in page to start again. |
+| No cookie: from this site, but the browser sent no CSRF cookie | This website needs cookies | Nothing was done, and anything you typed in the form was not saved. Your browser did not send a cookie that this website needs. | Make sure your browser settings allow cookies for this website, then open the page again. | Make sure your browser settings allow cookies for this website, then go to the sign-in page to start again. |
+| Any other, or not certain | Request not accepted | Nothing was done. This request could not be accepted. | Use the button below to continue. | Go to the sign-in page to continue. |
+
+- **The check is unchanged.** It refuses before any view runs, with HTTP
+  403, `no-store` and the refusal log's closed `csrf_failed`, and scripts
+  get the same plain answer as before. The page shows and logs nothing that
+  was posted and no reason of the framework's.
+- **The first two causes are named only when they are certain.** The
+  server's own Origin or Referer check must first have passed, so the form
+  is known to come from this site. It is then out of date when its token is
+  missing (or was not received, because the upload was cut short) or is a
+  well-formed one for another secret. A failed Origin or Referer check may
+  be a forged post, so its words never suggest trying again; a malformed
+  token or cookie, or a plain HTTP post with neither header, is not certain
+  either.
+- **A missing cookie** may be blocked or only cleared while the page was
+  open, so the words claim neither. A browser that blocks cookies gets this
+  page at every try, the sign-in forms of both portals included, so each
+  time it names the cause and the setting to change.
+- **A Family with a newer form open** is told to continue there first:
+  signing in again from the old tab would end that form and clear its
+  unsent answers.
+- **An out-of-date Admin form** has the usual
+  [way back or Home](#error-page-ways-on), and the menu when a read-only
+  session check finds the person signed in. A missing cookie's page has the
+  same ways on but no menu, whose forms could not work without the cookie.
+  Any other refusal checks no session and offers only Home.
+- **Every other address is the Family's,** the sign-in page at `/`
+  included, and gets the [Family card](../ui/spec.md#family-error-pages).
+- **No cookie changes.** The answer sets and deletes none, so it can never
+  undo a sign-in in another tab.
+- **A page that cannot be drawn** leaves the plain answer, and one warning
+  in the process log names the failure's type. An outage that only stops the
+  menu leaves the page without it.
+
 ### Not-found pages
 
 **Rule.** An unknown Admin or Family address gets a styled page in the site
@@ -3570,9 +3642,10 @@ or ask a parish Administrator if you need this one.", with the left menu,
 the usual [way back or Home](#error-page-ways-on), and no Sign in link. A
 refusal that has its own sentence (a Ministry leader who leads no Ministry,
 the role refusal above) keeps it, still without a Sign in link. A request
-refused before any session is admitted (no session, an ended one, a form
-that fails its CSRF check) keeps the sign-in wording and link, and an ended
-session's page load still goes straight to sign-in. So does a session that
+refused before any session is admitted (no session, or an ended one) keeps
+the sign-in wording and link, and an ended session's page load still goes
+straight to sign-in; a form that fails its CSRF check has
+[its own page](#forms-refused-before-any-view). So does a session that
 ends after its admission, when a later recheck in the same request refuses
 it as revoked, disabled or changed in role: the signed-in page is drawn only
 after a fresh read-only session check passes, with the menu of that check's
@@ -4719,6 +4792,12 @@ look per state:
   ([#2257](https://github.com/epiphany40223/parishkit/issues/2257), after
   Financial stewardship's chip,
   [#2196](https://github.com/epiphany40223/parishkit/issues/2196)).
+- **Plain badges.** A stage chip or a status badge that shows none of the
+  states above, such as **To review** or a share method, has the family's
+  neutral badge colours on every Admin page: `--text-muted` words on
+  `--surface-sunken`. The Edited chip and an upcoming schedule's badge have
+  the accent's, `--accent-text` on `--accent-soft`
+  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
 - **Contrast.** Text meets 4.5:1, and icons and borders 3:1, against their
   background. Not current's border is the control border, because the
   fainter `--border` fails the 3:1 minimum.
@@ -5166,16 +5245,15 @@ emails and release, which are panels of controls rather than server work.
 
 Clarification for changing words. A box whose words change while the work
 runs (its status word, or a detail drawn under it, such as Finishing
-setup's explanation, acknowledgement count, records loaded and task
-reference) is as tall as the longest of the forms it can take while the
-work runs, from its first rendering: its shown words share one grid cell
+setup's acknowledgement count and records loaded) is as tall as the longest of the
+forms it can take while the work runs, from its first rendering: its shown words share one grid cell
 with invisible, aria-hidden copies of every one of those forms (with
 counts the size of a large parish's where the real ones are not known
 yet), so neither the box nor its row of boxes grows or shrinks as the
 work moves on. Likewise a
 status sentence above the boxes that changes with the work's state (a load's
-"Current status") shares one grid cell with invisible copies
-of every wording it can take, so the boxes below it never move; and a
+"Current status", or the line above Finishing setup's boxes) shares
+one grid cell with invisible copies of every wording it can take, so the boxes below it never move; and a
 line under the boxes that appears part-way through (a load's "Records
 saved for this setup" bar) keeps its space, invisible, until it
 appears. Each row of a list whose status words change (a load's downloaded
@@ -5183,23 +5261,20 @@ items) likewise shares a cell with invisible copies of its label
 and every status wording, in the heaviest weight the row takes, so a row
 never wraps to another line part-way through. A grid cell, not a fixed line count, because each browser wraps
 the same words differently. The forms reserved are the ones the page can
-show while it still updates itself; a failed step's explanation, which
-comes with a failure notice above the boxes and stops the updates, is not
-reserved, so a running box is not drawn tall enough for a long failure.
-Because every form is reserved, each one is a short line, so the box is
-not drawn much taller than what it shows. Every row of Finishing setup's
-list of boxes has the same height, the tallest row's, so a list that wraps
-onto a second row never shows a short row under a tall one. A failed
-Finishing setup drops the equal rows, so the failure's long explanation
-makes only its own row taller; updates have stopped by then, so nothing
-moves under the reader. A failed final load's Load again
-([admin portal](../admin-portal/spec.md#a-final-load-that-fails), #2506)
-starts the updates again without moving anything: once a load has run
-again, the list keeps natural rows, the final load's box also reserves
-every failure it can show with Load again, and a line reserved above the boxes
-holds the failure notice and, while the new run works, its "running
-again" sentence in one grid cell. Every other failure is retried only by
-starting a new setup.
+show while it still updates itself. Because every form is reserved, each
+one is a short line: a longer sentence (Finishing setup's request to the
+server operator, or why its final load waits to retry) goes in the line
+above the boxes, so no box is drawn much taller than its words. Every
+row of Finishing setup's list of boxes has the same height, the tallest row's, so a list that wraps
+onto a second row never shows a short row under a tall one.
+Finishing setup's failed box says the word Failed and one short reason
+("Failed: the parish data was incomplete"), which the box reserves too, so
+a failure changes no box's size. The explanation, what to do and any action
+go in one panel below the boxes, as wide as they are, which the
+[admin portal](../admin-portal/spec.md#a-failed-step) describes
+([#3420](https://github.com/epiphany40223/parishkit/issues/3420)).
+Rejected: widening the failed box, since the boxes' equal widths are what
+make progress readable, and the text would still be too long for a box.
 Other lists of boxes keep natural row heights: some (Load ParishSoft data)
 clear a failed box in place with Try again, and switching from natural to
 equal rows then would move the controls below.

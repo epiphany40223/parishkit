@@ -87,6 +87,7 @@ COLON_LISTS = (
     "stepper-steps.html",
     "stepper-step-list.html",
     "resave-list.html",
+    "resave-state.html",
     "artwork-settings.html",
     "campaign-comparison-bands.html",
 )

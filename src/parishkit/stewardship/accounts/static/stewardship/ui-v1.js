@@ -655,8 +655,10 @@
     }, TIME_PAUSE);
   };
   // The server's own error under a field (Django's ul.errorlist, id
-  // "<field id>_error") is removed on the first edit; the live check then
-  // speaks for the field.
+  // "<field id>_error") goes on the first edit; the live check then speaks
+  // for the field. A list in a reserved error line is only hidden, so the
+  // field's next refusal fills that line again: without the list,
+  // showFieldErrors would put the answer's copy before the box (#3451).
   // A page that reserves a time field's line keeps the list out of it until
   // there is an error (report-email-entry.html): a list here always reads as
   // the server's refusal.
@@ -666,14 +668,22 @@
     const error = field.id && document.getElementById(`${field.id}_error`);
     return error && !error.hidden ? error : null;
   };
+  // The reserved error line that directly follows a time field's box, if one
+  // does (the wizard's suggested report emails, schedule-settings.html): the
+  // field's reading then goes after that line (#3451).
+  const timeErrorLine = (field) => {
+    const next = field.nextElementSibling;
+    return next?.matches(".field-error-line") ? next : null;
+  };
   const clearServerTimeError = (field) => {
     const error = serverTimeError(field);
     if (!error) return;
     // A refusal shared with another field (a one-time send's date and time)
     // clears from both, as any shared server message does (wireValidity),
-    // before its list goes.
+    // before its list is hidden or removed.
     if (field.hasAttribute("data-field-error")) clearFieldError(field);
-    error.remove();
+    if (error.parentElement.matches(".field-error-line")) error.hidden = true;
+    else error.remove();
     const described = (field.getAttribute("aria-describedby") || "").split(/\s+/)
       .filter((id) => id && id !== error.id);
     field.setAttribute("aria-describedby", described.join(" "));
@@ -803,8 +813,9 @@
     });
   };
   // Give each new time field its reading line (which describes the field)
-  // and live region, and check it: for the page, a swapped-in region, or a
-  // cloned schedule row.
+  // and live region, after its box or the error line reserved directly under
+  // the box (timeErrorLine), and check it: for the page, a swapped-in region,
+  // or a cloned schedule row.
   const wireTimeEntry = (root) => {
     // A swap replaced some fields: their pending timers have nothing to do.
     cancelTimeChecks();
@@ -822,7 +833,7 @@
         field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"),
           reading.id].filter(Boolean).join(" "));
       }
-      field.after(reading, live);
+      (timeErrorLine(field) || field).after(reading, live);
       timeParts.set(field, {reading, live, timer: 0, spoken: ""});
       checkTimeField(field, {quiet: Boolean(serverTimeError(field))});
       forms.add(field.form);
@@ -1861,7 +1872,19 @@
   // instead, until the next attempt.
   const UNREACHABLE = "The server could not be reached, so this page was not updated. "
     + "Your change may or may not have been saved: reload the page to check before trying again.";
-  const clearUnreachable = (form) => form?.querySelector("[data-in-place-error]")?.remove();
+  // Take away a message a press added, or make room for the next one's. In a
+  // part marked data-grow-only (Finishing setup's panel, #3420) its room
+  // stays, so what follows doesn't rise under the pointer before the answer
+  // comes (UI-R-011; holdGrowOnly then holds it through the swap).
+  const holdRoom = (note) => {
+    const slot = note?.closest("[data-grow-only]");
+    if (slot) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`;
+  };
+  const clearUnreachable = (form) => {
+    const note = form?.querySelector("[data-in-place-error]");
+    holdRoom(note);
+    note?.remove();
+  };
   const showUnreachable = (form) => {
     clearUnreachable(form);
     const note = document.createElement("p");
@@ -1966,7 +1989,9 @@
   };
   const clearRefusal = (key) => {
     unmarkRefused(key);
-    refusalNotes.get(key)?.remove();
+    const note = refusalNotes.get(key);
+    holdRoom(note);
+    note?.remove();
     refusalNotes.delete(key);
   };
   const markRefused = (key, note, text) => {
@@ -2075,6 +2100,7 @@
     if (!claimed && level === REFUSAL_WARNING) announce(line.textContent);
     const old = refusalNotes.get(key);
     if (old?.isConnected) {
+      holdRoom(old);
       old.replaceWith(note);
     } else if (control instanceof HTMLFormElement || !(control instanceof Element)) {
       key.append(note);
@@ -7368,11 +7394,21 @@
         const ids = twin.getAttribute("aria-describedby").split(/\s+/)
           .filter((id) => id && (!line || form.querySelector(`#${CSS.escape(id)}`)));
         if (line && invalid && !ids.includes(line.id)) ids.push(line.id);
+        // The answer's copy of a time field has no reading line (this script
+        // adds it), so the reading's id is kept: it still describes the
+        // field once the refusal clears (#3451).
+        const reading = timeParts.get(node)?.reading.id;
+        if (reading && !ids.includes(reading)) ids.push(reading);
         node.setAttribute("aria-describedby", ids.join(" "));
       }
       if (invalid) {
         node.setAttribute("aria-invalid", "true");
         node.setAttribute("data-field-error", "");
+      }
+      // A reading that shares its place with the error line gives way to the
+      // answer's refusal at once, as it does when a page is drawn with one.
+      if (timeParts.has(node) && timeErrorLine(node)) {
+        checkTimeField(node, {quiet: Boolean(serverTimeError(node))});
       }
     });
     // A summary an earlier refusal placed inside the form's region (below)

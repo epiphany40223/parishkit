@@ -27,6 +27,20 @@ PLACES = """() => ['h1', '#help-search', 'label[for=help-search]', '#help-result
 }).concat([['scroll', Math.round(scrollY)]])"""
 
 
+def check_borders(notice):
+    """The notice has one border, as wide on every side: no side bar."""
+    widths = notice.evaluate(
+        "notice => ['top', 'right', 'bottom', 'left'].map("
+        "side => getComputedStyle(notice)[`border-${side}-width`])"
+    )
+    assert set(widths) == {"1px"}, widths
+
+
+def step_above(notice):
+    """The notice's own margin above, the same on the page as in the panel."""
+    return notice.evaluate("notice => getComputedStyle(notice).marginTop")
+
+
 def shown(page):
     """The titles of the items the search leaves, in order."""
     return page.locator("[data-help-item]:not([hidden])").evaluate_all(
@@ -448,6 +462,24 @@ def test_the_line_of_links_reaches_each_part_and_ends_a_search(page, component_o
     line.get_by_role("link", name="Glossary").click()
     page.wait_for_url("**/admin/help/#help-glossary")
     assert field.input_value() == "glossary"
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_an_ask_it_callout_is_the_notice_with_its_icon(page, component_origin, width):
+    """Its border is the same on every side; the icon is beside the text,
+    with the title right above its first line (#3428)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + TOPIC)
+    callout = page.get_by_role("note").filter(has_text="Ask IT")
+    visible(callout)
+    check_borders(callout)
+    assert step_above(callout) == "16px"
+    icon = callout.locator(".icon").bounding_box()
+    title = callout.locator(".notice-title").bounding_box()
+    text = callout.locator(".notice-title + p").bounding_box()
+    assert icon["x"] + icon["width"] < title["x"] == text["x"]
+    assert abs(title["y"] + title["height"] - text["y"]) < 1
+    assert callout.evaluate("notice => notice.scrollWidth <= notice.clientWidth")
 
 
 def test_a_topics_page_ends_with_the_topics_that_link_to_it(page, component_origin):

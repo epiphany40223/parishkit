@@ -9,10 +9,11 @@ Rendered from the real templates, so the converted-page checks
   button and a long plain-text line, which must wrap at 320 px.
 - ``EDITOR_DEFAULT``: the editor with the default text filled in over a
   saved text (Reset to the default text, and its information notice).
-- ``EDITOR_STALE``: a saved email whose text sending already cleans (the
-  Re-save recommended warning, with a placeholder only inside the removed
-  markup); ``EDITOR_BLOCKED`` one that can't be sent until fixed, with a
-  refused Preview's own explanation too (two danger notices).
+- ``EDITOR_STALE``: a saved email whose text is cleaned whenever it is sent
+  (the Re-save recommended information notice, with a placeholder only inside
+  the removed markup); ``EDITOR_BLOCKED`` one that can't be sent until fixed,
+  its code only inside that markup (a warning notice), with a refused
+  Preview's own explanation too (a danger notice).
 - ``EDITOR_INITIAL``: the Initial invitation's editor, whose Placeholder
   list offers ``families_responded``; nothing in its text uses it yet.
 - ``EDITOR_HELP``: the Reminder's editor with its Help control, which opens
@@ -146,7 +147,9 @@ def components(context, admin):
         EDITOR_BLOCKED: _editor(
             context,
             admin,
-            stale=SimpleNamespace(blocked=True, removed=[], lost=[]),
+            stale=SimpleNamespace(
+                blocked=True, removed=["<style>"], lost=["{{ family_code }}"]
+            ),
             refusal={
                 "message": "This email is used by a mail schedule.",
                 "fix": "Choose another email for that schedule first.",
