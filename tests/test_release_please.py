@@ -250,6 +250,8 @@ PIN = f"uses: actions/cache@{SHA} # v6.1.0"
 @pytest.mark.parametrize(
     ("line", "pinned"),
     [
+        # Dependabot rewrites a pin in this form too, the commit and the
+        # comment's version together (#3475).
         (PIN, True),
         (f"uses: actions/cache/restore@{SHA} # v6.1.0", True),
         ("uses: ./.github/actions/setup", True),
@@ -302,6 +304,39 @@ def test_every_action_is_pinned_by_commit():
     assert not unpinned_uses(ROOT / ".github"), (
         "write each as: uses: OWNER/NAME@<40-character commit> # vX.Y.Z"
     )
+
+
+def test_dependabot_proposes_new_pins_once_a_month_in_one_pull_request():
+    """The Administrator's decision (#3475): GitHub Actions alone, monthly,
+    every action in one group, at most one open pull request that is never
+    rebased, outside the nightly release's hours (04:00-07:00 UTC), with a
+    header prefix the commit rules accept. The intro spec's "Updating GitHub
+    Actions" says what happens to the pull request."""
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())
+    assert config == {
+        "version": 2,
+        "updates": [
+            {
+                "package-ecosystem": "github-actions",
+                "directory": "/",
+                "schedule": {
+                    "interval": "monthly",
+                    "time": "14:00",
+                    "timezone": "Etc/UTC",
+                },
+                "groups": {"actions": {"patterns": ["*"]}},
+                "open-pull-requests-limit": 1,
+                "rebase-strategy": "disabled",
+                "commit-message": {"prefix": "ci(deps)"},
+            }
+        ],
+    }
+    # Dependabot adds ": " after a prefix that ends in ")", so its headers
+    # start "ci(deps): ", a listed type and scope.
+    conventions = json.loads(
+        (ROOT / "tools" / "ci" / "commitlint" / "conventions.json").read_text()
+    )
+    assert "ci" in conventions["types"] and "deps" in conventions["scopes"]
 
 
 def test_a_release_pull_request_changes_only_what_evidence_ignores():

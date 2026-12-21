@@ -596,6 +596,49 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   to be testable (small pure functions, explicit steps) over code that needs
   elaborate mocking.
 
+### Updating GitHub Actions
+
+Every action a workflow uses is pinned to a full commit, with its release in
+a comment (`uses: OWNER/NAME@COMMIT # vX.Y.Z`;
+`tests/test_release_please.py` refuses any other form, #3438). A pin never
+moves by itself, so Dependabot (`.github/dependabot.yml`, #3475) looks for
+newer releases of the actions, and of nothing else, on the first of each
+month, and opens at most one pull request, headed `ci(deps): ...`, that
+moves every pin that is behind together with its comment. Its type is `ci`
+because it changes only workflows; `build(deps)` is for what a product
+ships. Neither makes a release.
+
+That pull request is never merged. A commit carries a person's sign-off
+under the Contributor's Declaration, and Release Please's are the one
+recorded exception ([Commit messages](#commit-messages)). Each month the
+coordinator:
+
+1. If its runs are still going, cancels every run on Dependabot's branch
+   (up to four: `ci.yml`, and `statements.yml`, `security-scan.yml` or
+   `archive-libreoffice.yml` when its own file changed); step 3's runs
+   repeat them.
+2. Takes its change into a branch of their own: on a new branch from
+   `main`, `git fetch origin pull/N/head` (N is its number),
+   `git cherry-pick --no-commit FETCH_HEAD`, a check that `git diff --cached`
+   changes only `uses:` lines under `.github/workflows`, and `git commit -s`,
+   with a header such as
+   `ci(deps): move GitHub Actions to their newest releases` and a body that
+   lists each action's old and new release. Read each release's notes
+   first. For a release that breaks something here, change the workflow in
+   the same pull request, or keep that action's old pin (restore its lines
+   before committing) and file an issue.
+3. Opens a pull request with that header as its title, so nobody retitles
+   anything, and closes Dependabot's with a link to it. `.github/` is in no
+   product's package ([What Release Please reads](#what-release-please-reads)),
+   so the change is in no release.
+
+A change to a workflow runs the whole CI. Release Please and its App token
+run in `release-please.yml` on the merge's own push to `main` and every
+hour, so the coordinator watches the Release Please run the merge starts
+and the next hourly build, and does not merge during or just before
+04:00-07:00 UTC, the nightly release's hours. Only attestations, cosign and
+the SBOM wait for the next tagged release, which a person watches.
+
 ## Versioning and releases
 
 - **Three products release, each on its own.** Stewardship, Sync and
@@ -853,8 +896,8 @@ is the pull request's title. Therefore:
 (`tools/ci/release_please.py title`), and
 [`tools/ci/pr-ready`](../../guides/stewardship-test-efficiency.md#checking-a-pull-request)
 asks again before a merge, since editing a title or a description starts no CI
-run. If Dependabot is ever turned on here, a person must retitle its pull
-requests (`build(deps): ...`).
+run. Dependabot's pull requests are never merged, so nobody retitles them
+([Updating GitHub Actions](#updating-github-actions)).
 
 **Why the pull requests are not rebuilt on every push.** Release Please reads
 back to the product's last release, and needs a GitHub REST call for every
