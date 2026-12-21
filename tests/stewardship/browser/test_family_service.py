@@ -1,6 +1,7 @@
 """New Family/Member answers in real browsers (issues #247 and #970).
 
-Welcome "cannot attend", "cannot participate" (locks every Ministry) and
+Welcome "cannot attend", "cannot participate" (stops every Ministry; its place
+in the Ministry card is in test_family_cannot_participate.py, #3459) and
 financial "cannot contribute" (hides the pledge fields). The form no longer
 asks for talents (#970): no Talents question or review line appears, and
 each Member's answer is sent as ``cannot_serve`` alone.
@@ -10,7 +11,7 @@ import pytest
 
 from .test_family_financial import financial_form
 from .test_family_ministry import begin, ministry_form
-from .test_family_response import expect, review, review_answer, show
+from .test_family_response import expect, household, review, review_answer, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -63,8 +64,8 @@ def recorder(submissions):
 
 
 @pytest.mark.parametrize("width", [390, 1280])
-def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, width):
-    """Checking the lock stops every Ministry; unchecking restores the choices.
+def test_ministry_box_restore_and_submit(page, component_origin, axe_source, width):
+    """Checking the box stops every Ministry; unchecking restores the choices.
 
     No Talents question appears anywhere (#970), and each Member's answer is
     sent as ``cannot_serve`` alone; the server stores the empty talents map.
@@ -74,33 +75,17 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
     page.on("pageerror", lambda error: errors.append(str(error)))
     begin(page, component_origin, service_form(), recorder(submissions))
     show(page, page.get_by_label(ATTEND)).check()
-    # The Family's own choice before the lock: join Food pantry.
+    # The Family's own choice before the box: join Food pantry.
     show(page, page.get_by_text("Join more ministries", exact=True))
     no_talents_anywhere(page)
     page.get_by_text("Join more ministries", exact=True).click()
     page.get_by_label("Search ministries").fill("pantry")
     page.get_by_role("checkbox", name="Food pantry", exact=True).check()
     page.get_by_label(SERVE).check()
-    choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Stop")).to_be_checked()
-    expect(choir.get_by_label("Stop")).to_be_disabled()
-    # Readable, not inert: rows are disabled fieldsets and the join
-    # disclosure is marked disabled, out of the tab order and cannot open.
-    assert page.locator(".ministry-choices[inert]").count() == 0
-    summary = page.get_by_text("Join more ministries", exact=True)
-    expect(summary).to_have_attribute("aria-disabled", "true")
-    expect(summary).to_have_attribute("tabindex", "-1")
-    summary.click()
-    expect(page.locator(".ministry-join")).not_to_have_attribute("open", "")
-    # The rebuilt checkbox (focus returns to it) is described by the note.
-    note = page.get_by_text("Every current ministry will stop", exact=False)
-    expect(page.get_by_label(SERVE)).to_have_attribute(
-        "aria-describedby", note.get_attribute("id")
-    )
-    expect(page.get_by_label(SERVE)).to_have_accessible_description(note.inner_text())
-    expect(
-        page.locator(".ministry-joining li", has_text="Food pantry").first
-    ).to_be_hidden()
+    # The choices go, and one line, the box's description, says what stops.
+    expect(page.locator(".ministry-choices")).to_have_count(0)
+    expect(page.get_by_label(SERVE)).to_have_accessible_description("Choir will stop.")
+    expect(page.get_by_text("Choir will stop.", exact=True)).to_be_visible()
     no_talents_anywhere(page)
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
@@ -136,11 +121,11 @@ def test_ministry_lock_restore_and_submit(page, component_origin, axe_source, wi
 
 
 def test_keyboard_reaches_every_new_control(page, component_origin):
-    """The lock is an ordinary, labeled, keyboard-operable checkbox."""
+    """The box is an ordinary, labeled, keyboard-operable checkbox."""
     page.set_viewport_size({"width": 390, "height": 900})
     begin(page, component_origin, service_form(), recorder([]))
-    lock = show(page, page.get_by_label(SERVE))
-    lock.focus()
+    box = show(page, page.get_by_label(SERVE))
+    box.focus()
     page.keyboard.press("Space")
     expect(page.get_by_label(SERVE)).to_be_checked()
     expect(page.get_by_label(SERVE)).to_be_focused()
@@ -191,7 +176,8 @@ def test_loaded_limitation_unchecks_and_checks_again(page, component_origin):
     expect(show(page, page.get_by_label(SERVE))).to_be_checked()
     page.get_by_label(SERVE).uncheck()
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    expect(choir.get_by_label("Continue")).to_be_enabled()
+    show(page, choir)
+    expect(choir.get_by_label("Continue")).to_be_checked()
     no_talents_anywhere(page)
     page.get_by_label(SERVE).check()
     review(page)
@@ -241,3 +227,59 @@ def test_a_members_section_error_names_the_member_and_links_to_them(
     expect(page.locator("#member-section-3")).not_to_have_attribute(
         "aria-describedby", "member-section-3-error"
     )
+
+
+@pytest.mark.parametrize("drawn", [True, False])
+def test_a_box_drawn_checked_sends_what_checking_it_does(page, component_origin, drawn):
+    """#3491: the form can show an older Yes, without the requests it made. Review
+    says what stops, and Submit sends the same as when the Family checks the box."""
+    form, submissions = service_form(), []
+    form["service"]["members"]["3"] = {"cannot_serve": drawn}
+    begin(page, component_origin, form, recorder(submissions))
+    box = show(page, page.get_by_label(SERVE))
+    if not drawn:
+        box.check()
+    expect(page.get_by_label(SERVE)).to_be_checked()
+    review(page)
+    expect(review_answer(page, "Limitations")).to_have_text(
+        "Cannot participate in any ministries"
+    )
+    expect(review_answer(page, "Stopping ministry")).to_have_text("Choir")
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(
+        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
+    ).to_be_visible()
+    answer = submissions[0]
+    assert answer["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
+    assert answer["service"]["members"]["3"] == {"cannot_serve": True}
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"moved_household": True, "confirmed": True},
+        {"deceased_status": True, "death_date": "", "confirmed": True},
+    ],
+    ids=["moved", "deceased"],
+)
+def test_a_report_taken_back_beside_a_checked_box(page, component_origin, report):
+    """#3491: the form opens with the Family's report that the Member moved or died,
+    and with its older Yes. Once the report is taken back, every current Ministry
+    stops, on the page, on Review and in what is sent, as the server requires."""
+    form, submissions = service_form(), []
+    form["members"][0]["request"] = report
+    form["service"]["members"]["3"] = {"cannot_serve": True}
+    begin(page, component_origin, form, recorder(submissions))
+    household(page, "current")
+    expect(show(page, page.get_by_label(SERVE))).to_be_checked()
+    expect(page.get_by_label(SERVE)).to_have_accessible_description("Choir will stop.")
+    review(page)
+    expect(review_answer(page, "Stopping ministry")).to_have_text("Choir")
+    page.get_by_role("button", name="Submit to Sample Parish").click()
+    expect(
+        show(page, page.get_by_role("heading", name="Thank you!", include_hidden=True))
+    ).to_be_visible()
+    answer = submissions[0]
+    assert "first_name" in answer["members"]["3"]
+    assert answer["ministries"]["members"]["3"] == {"join": [], "leave": [4]}
+    assert answer["service"]["members"]["3"] == {"cannot_serve": True}

@@ -1,0 +1,7 @@
+{% extends 'stewardship/admin-page.html' %}{% load i18n %}{# A new page on the new look (#3361): its heading on the base's heading line; the refusal in one family notice at its status's level (#3100): an outage (503) is a warning. Drawn without the request, as the view draws it, in the shared refusal column (.refusal-page, stewardship-parts.css), which spaces the notice and the way back. #}
+{% block title %}{% translate "Memberships to renew unavailable" %}{% endblock %}
+{% block heading %}{% translate "Memberships to renew unavailable" %}{% endblock %}
+{% block content %}
+<div class="refusal-page">{% if status == 503 %}{% translate "This information is temporarily unavailable. Please retry later." as message %}{% else %}{% translate "Check the filters, then try again." as message %}{% endif %}{% include 'stewardship/components/refusal-notice.html' with message=message %}
+<p><a href="{% url 'admin:memberships_to_renew' %}">{% translate "Return to Memberships to renew" %}</a></p></div>
+{% endblock %}

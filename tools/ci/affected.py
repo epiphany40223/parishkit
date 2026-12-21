@@ -18,15 +18,16 @@ CI observes: its own paths, shared paths and infrastructure can; another
 product's paths cannot, because the import-boundary test
 (tests/test_import_boundary.py) keeps the products from importing each
 other, and tests/conftest.py runs each product's tests in its own process.
-Five deliberate exceptions, which both runs collect, read Stewardship's
+Six deliberate exceptions, which both runs collect, read Stewardship's
 files: tests/test_browser_pins.py reads tests/stewardship/browser/
 package*.json to keep the products' axe-core pins equal (#2458),
 tests/test_browser_floor.py reads every product's stylesheets to hold them
 to the browser floor (UI-B-001, #2660), tests/test_prototypes.py checks
-both products' UI prototypes under docs/specs (#2617), and
+both products' UI prototypes under docs/specs (#2617),
 tests/test_ui_irreversible_caution.py and tests/test_ui_duid_wording.py
 read every product's templates and sources (UI-R-024, #3050; UI-R-050,
-#3233). A
+#3233), and tests/test_host_cosign_pins.py reads both products' cosign
+pins (#3526). A
 Stewardship-only change there skips Sync's run but cannot slip through:
 Stewardship's own run collects the same tests, so keep them collected in
 both runs.
@@ -38,12 +39,11 @@ CI's decision (``decide``, run by ci.yml's ``decide`` job, #3334) wraps
 ``parishkit.stewardship.quality_paths`` rather than copying it. Stewardship's
 heavy groups (``GROUPS``) come from that module over exactly the paths that
 can affect Stewardship but Sync's own documentation (``stewardship_needs``,
-#2860) and the shared host modules' tests, which only Sync's run collects
-(#3521), which for a change with no such paths is every path, so
+#2860), which for a change with no such paths is every path, so
 Stewardship's decisions are those it made before Sync existed. A Sync-only
 change has no such path, and skips Stewardship's groups and its ``validate``
-steps (the ``stewardship`` output). Sync's documentation and those tests
-are narrowed out inside ``decide_paths`` only, like Sync's outputs below, so release
+steps (the ``stewardship`` output). Sync's documentation is narrowed out
+inside ``decide_paths`` only, like Sync's outputs below, so release
 evidence is unchanged. Sync's three outputs narrow further
 than ``affects`` does (#2665), inside ``decide_paths`` only, so release
 evidence, which reads ``product_of`` and ``affects``, is unchanged:
@@ -76,7 +76,8 @@ decide classifies the same way. Such a change sets version numbers and
 adds changelog text, which neither compose-core nor the complete
 non-database suite reads, so it runs no Stewardship group, and validate
 runs only the tests that read those files instead of its fast contracts
-and that suite. Release evidence never reads it, and refuses a
+and its half of that suite, and stewardship-baseline, the other half, is
+skipped (#3573). Release evidence never reads it, and refuses a
 jobs=affected run as evidence anyway: only a jobs=all dispatch counts.
 
 Every ``sync_browser`` path is also a ``sync`` path. As in quality_paths,
@@ -270,13 +271,6 @@ SYNC_HOST = (
 # (tests/sync/test_ci_scope.py ties the zipapp's files to this rule). Their
 # tests stay out: the image runs none of them.
 SYNC_HOST_IMAGE = ("src/parishkit/sync/host/*", "src/parishkit/hosttools/*")
-# The shared host modules' tests (#3521): shared code's by the import
-# boundary (product_of), but only Sync's run collects them
-# (tests/conftest.py), so they run none of Stewardship's validate steps or
-# groups (stewardship_needs). Not in OWNED, like SYNC_DOCS: product_of and
-# affects stay as they were, so release evidence is unchanged. A product
-# whose run comes to collect them must narrow this.
-SHARED_HOST_TESTS = ("tests/hosttools/*",)
 # Inputs only Sync's image job reads: deploy/sync (the Dockerfile, its
 # ignore file, Caddy, the smoke test, the host units the image carries),
 # the two locks only the image installs, and the built-image tests, which
@@ -304,8 +298,8 @@ IGNORE_SEGMENT = re.compile(r"[\w.*-]+")
 
 # Where Sync's import closure starts: everything its test run can load, which
 # is all of the Sync package (Django may import any of it), Sync's tests, the
-# shared host modules' tests (tests/hosttools, which only Sync's run collects,
-# #3521), the root conftest and the shared tests the Sync run names
+# shared host modules' tests (tests/hosttools, which both products' runs
+# collect, #3521, #3526), the root conftest and the shared tests the Sync run names
 # (SYNC_SHARED_TESTS in tests/conftest.py). pathlib glob patterns; "**" spans
 # directories.
 SYNC_ROOTS = (
@@ -321,6 +315,7 @@ SYNC_ROOTS = (
     "tests/test_no_aria_element_reflection.py",
     "tests/test_ui_irreversible_caution.py",
     "tests/test_ui_duid_wording.py",
+    "tests/test_host_cosign_pins.py",
 )
 # Where the browser closure starts (#2665): what Sync's browser jobs
 # (pytest tests/sync/browser) can load, which is the Sync package but its
@@ -553,15 +548,11 @@ def stewardship_needs(path):
     """Whether one changed path runs Stewardship's validate steps and groups.
 
     What can affect Stewardship (``affects``) but Sync's own documentation
-    (SYNC_DOCS, #2860), which no Stewardship-only test reads, and the
-    shared host modules' tests, which Stewardship's run never collects
-    (SHARED_HOST_TESTS, #3521).
+    (SYNC_DOCS, #2860), which no Stewardship-only test reads. The shared
+    host modules' tests are Stewardship's too: its run collects them, as
+    Sync's does (tests/conftest.py, #3526).
     """
-    return (
-        affects("stewardship", path)
-        and not matches(path, SYNC_DOCS)
-        and not matches(path, SHARED_HOST_TESTS)
-    )
+    return affects("stewardship", path) and not matches(path, SYNC_DOCS)
 
 
 def sync_needs(path, reachable):
@@ -729,9 +720,10 @@ def decide_paths(paths, root, stewardship_groups=None, workflow_base=None):
     decision["stewardship"] = not ours and (
         bool(stewardship) or any(path in RELEASE_FILES for path in paths)
     )
-    # validate's fast contracts and complete non-database suite, which a
-    # release pull request's change alone replaces with the tests that read
-    # its files (ci.yml's "Tests that read the release files").
+    # validate's fast contracts and the complete non-database suite, which
+    # it and stewardship-baseline share when the shards skip (#3573); a
+    # release pull request's change alone replaces them with the tests that
+    # read its files (ci.yml's "Tests that read the release files").
     decision["baseline"] = decision["stewardship"] and not release
     # Parsing modules takes a moment; only shared Python needs the closure.
     reachable = frozenset()

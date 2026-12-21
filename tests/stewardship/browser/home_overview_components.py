@@ -2,9 +2,9 @@
 
 ``PATH`` is an Administrator's Home on an active Production campaign with
 every module on: two System health problems, failed background tasks,
-automation notices to acknowledge, a Family participation row and every
-campaign-end list with its count. The fold test reads it at 1366 x 768,
-with the sidebar, and at 390 px.
+automation notices to acknowledge, a Family participation row, every
+campaign-end list with its count and the updates line. The fold test reads
+it at 1366 x 768, with the sidebar, and at 390 px.
 """
 
 from datetime import date, timedelta
@@ -18,8 +18,16 @@ from parishkit.stewardship.accounts.admin_dashboard import campaign_facts, famil
 from parishkit.stewardship.accounts.policy import Principal
 from parishkit.stewardship.campaigns.domain import Percentage
 from parishkit.stewardship.jobs.delivery_metadata import mode_split
+from parishkit.stewardship.update_status import Trouble, Updates
 
 PATH = "/home-overview"
+# The same Home when updates are not in order, or not set up (#3553).
+UPDATE_FAILED_PATH = "/home-update-failed"
+UPDATE_HELD_PATH = "/home-update-held"
+UPDATE_STALE_PATH = "/home-update-stale"
+UPDATE_STOPPED_PATH = "/home-update-stopped"
+UPDATES_MISSING_PATH = "/home-updates-missing"
+UPDATES_UNREADABLE_PATH = "/home-updates-unreadable"
 CAMPAIGN = SimpleNamespace(
     pk=UUID(int=1673),
     state="active",
@@ -53,8 +61,26 @@ COUNTS = {
 }
 
 
+def updates_states(now):
+    """Each address, and what the updater's status file says there (#3553)."""
+    checked, updated = now - timedelta(hours=5), now - timedelta(days=12)
+    old = now - timedelta(days=4)
+    failed = Trouble("failed", checked, "1.62.0", "health")
+    held, stale = Trouble("held"), Trouble("stale", old)
+    stopped = Trouble("stopped", checked)
+    return {
+        PATH: Updates("known", None, checked, updated, True),
+        UPDATE_FAILED_PATH: Updates("known", None, checked, checked, False, failed),
+        UPDATE_HELD_PATH: Updates("known", None, checked, checked, False, held),
+        UPDATE_STALE_PATH: Updates("known", None, old, updated, True, stale),
+        UPDATE_STOPPED_PATH: Updates("known", None, checked, updated, True, stopped),
+        UPDATES_MISSING_PATH: Updates("missing"),
+        UPDATES_UNREADABLE_PATH: Updates("unreadable", trouble=Trouble("unreadable")),
+    }
+
+
 def components(context, admin):
-    """The overview page, rendered by the real Home template and menu code."""
+    """The overview pages, rendered by the real Home template and menu code."""
     from parishkit.stewardship.source.refresh_status import FullRefreshStatus
     from parishkit.stewardship.system_health import Problem, Subject
 
@@ -107,15 +133,21 @@ def components(context, admin):
         "family_tiles": family_tiles(FAMILIES, recent=FAMILIES["recent"]),
         "failed_tasks": 3,
         "automation_pending": 2,
+        "installed": "1.61.0",
     }
-    html = render_to_string(
-        "stewardship/home.html",
-        context
-        | {
-            "admin_chrome": chrome,
-            "principal": actor,
-            "configuration": configuration,
-            "dashboard": dashboard,
-        },
-    )
-    return {PATH: ("text/html", html)}
+    return {
+        path: (
+            "text/html",
+            render_to_string(
+                "stewardship/home.html",
+                context
+                | {
+                    "admin_chrome": chrome,
+                    "principal": actor,
+                    "configuration": configuration,
+                    "dashboard": dashboard | {"updates": updates},
+                },
+            ),
+        )
+        for path, updates in updates_states(now).items()
+    }

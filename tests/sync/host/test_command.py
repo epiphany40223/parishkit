@@ -731,6 +731,16 @@ def test_a_listing_that_fails_refuses(host):
     assert host.podman.started == []
 
 
+def test_a_setup_code_in_what_a_run_says_is_scrubbed_on_the_terminal_and_log(host):
+    # #3538: shown() knows no product's secrets; the run's own output
+    # (flow.Run's, given Sync's layout) is what scrubs a code from it.
+    host.podman.scripted["ps"] = [Outcome(125, f"Error: {CODE}\n".encode())]
+    status, out, errors = host_command(host, "setup")
+    assert status == 1 and "[setup code removed]" in out
+    assert "[setup code removed]" in log_of(host)
+    assert CODE not in out + errors + log_of(host)
+
+
 def test_a_container_that_has_the_runs_name_already_is_refused_and_kept(host):
     host.token = Tokens("00000000000000aa")
     name = f"parishkit-sync-run-{PID}-00000000000000aa"
@@ -802,6 +812,15 @@ def test_a_command_not_on_the_list_never_reaches_sync(host, supervisor, name):
     assert not host.names("/var/log/parishkit-sync")
 
 
+def test_a_setup_code_given_as_a_command_is_scrubbed(host, supervisor):
+    # #3538: the output run makes before any run starts is given Sync's
+    # secrets too, so a code typed as the command is never said back.
+    got, out, errors = host_command(host, CODE, supervisor=supervisor)
+    assert got == tool.USAGE_STATUS
+    assert out.startswith("parishkit-sync does not run [setup code removed].\n")
+    assert CODE not in out + errors
+
+
 # The entry point: main, its launcher and the holder mode.
 
 
@@ -863,8 +882,9 @@ class Recorded:
 def recorded(monkeypatch):
     """main's machine and flows replaced by recorders."""
     seen = Recorded()
-    monkeypatch.setattr(tool, "standard_descriptors", seen("descriptors"))
-    monkeypatch.setattr(tool, "report_stream", seen("stream", "STREAM"))
+    # The shared entry builds the machine for main (#3528).
+    monkeypatch.setattr(tool.entry, "standard_descriptors", seen("descriptors"))
+    monkeypatch.setattr(tool.entry, "report_stream", seen("stream", "STREAM"))
     monkeypatch.setattr(tool, "hold", seen("hold", 7))
     monkeypatch.setattr(tool, "run", seen("run", 5))
     return seen
@@ -995,6 +1015,16 @@ def test_a_holder_mode_run_directly_without_the_locks_is_refused(host):
     assert status == tool.USAGE_STATUS
     assert "descriptor 3 is not an open lock (Bad file descriptor)" in said
     assert fake.events == [("inherited_lock", 3)]
+
+
+def test_a_holder_modes_refusal_scrubs_a_setup_code(host):
+    # #3538: the refusal names the program it was given, which hold mode
+    # scrubs with Sync's secrets (command.hold gives flow.hold them).
+    fake, store = holding(host)
+    status, said = refused(fake, store, holder_arguments(CODE))
+    assert status == tool.USAGE_STATUS
+    assert "refuses: [setup code removed] is not /usr/bin/podman" in said
+    assert CODE not in said
 
 
 def test_a_holder_mode_with_another_lock_is_refused(host):
@@ -1273,7 +1303,8 @@ def test_a_report_stream_writes_to_its_descriptor_and_leaves_it_open():
     read, write = os.pipe()
     try:
         stream = real_host.report_stream(write)
-        tool.output.Output(None, terminal=stream).say("the lock is kept ✓")
+        out = tool.output.Output(None, terminal=stream, secrets=paths.SECRETS)
+        out.say("the lock is kept ✓")
         stream.close()
         assert os.read(read, 100) == "the lock is kept ✓\n".encode()
         assert descriptor_open(write)

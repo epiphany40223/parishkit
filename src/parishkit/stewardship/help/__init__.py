@@ -35,8 +35,9 @@ give the rules. A topic is one file, ``en/<topic>.md``:
   which starts its paragraph or list item. A lead-in is the topic's own words,
   which no test ties to a page: a reviewer checks it against what it describes.
 - A block quote that starts with ``**Ask IT:**`` is an Ask IT callout, the one
-  place a staff topic may link an IT topic or use an IT word. A Ministry leader
-  reads none: they ask the parish office or a Staff person.
+  place a staff topic may link an IT topic or use an IT word. It is drawn as an
+  information notice titled Ask IT. A Ministry leader reads none: they ask the
+  parish office or a Staff person.
 - Only paragraphs, lists (one inside another at most), Ask IT callouts, bold,
   emphasis, links and code words. No code block: name a command in the text.
 

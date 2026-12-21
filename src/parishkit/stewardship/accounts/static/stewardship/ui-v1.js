@@ -655,8 +655,10 @@
     }, TIME_PAUSE);
   };
   // The server's own error under a field (Django's ul.errorlist, id
-  // "<field id>_error") is removed on the first edit; the live check then
-  // speaks for the field.
+  // "<field id>_error") goes on the first edit; the live check then speaks
+  // for the field. A list in a reserved error line is only hidden, so the
+  // field's next refusal fills that line again: without the list,
+  // showFieldErrors would put the answer's copy before the box (#3451).
   // A page that reserves a time field's line keeps the list out of it until
   // there is an error (report-email-entry.html): a list here always reads as
   // the server's refusal.
@@ -666,14 +668,22 @@
     const error = field.id && document.getElementById(`${field.id}_error`);
     return error && !error.hidden ? error : null;
   };
+  // The reserved error line that directly follows a time field's box, if one
+  // does (the wizard's suggested report emails, schedule-settings.html): the
+  // field's reading then goes after that line (#3451).
+  const timeErrorLine = (field) => {
+    const next = field.nextElementSibling;
+    return next?.matches(".field-error-line") ? next : null;
+  };
   const clearServerTimeError = (field) => {
     const error = serverTimeError(field);
     if (!error) return;
     // A refusal shared with another field (a one-time send's date and time)
     // clears from both, as any shared server message does (wireValidity),
-    // before its list goes.
+    // before its list is hidden or removed.
     if (field.hasAttribute("data-field-error")) clearFieldError(field);
-    error.remove();
+    if (error.parentElement.matches(".field-error-line")) error.hidden = true;
+    else error.remove();
     const described = (field.getAttribute("aria-describedby") || "").split(/\s+/)
       .filter((id) => id && id !== error.id);
     field.setAttribute("aria-describedby", described.join(" "));
@@ -803,8 +813,9 @@
     });
   };
   // Give each new time field its reading line (which describes the field)
-  // and live region, and check it: for the page, a swapped-in region, or a
-  // cloned schedule row.
+  // and live region, after its box or the error line reserved directly under
+  // the box (timeErrorLine), and check it: for the page, a swapped-in region,
+  // or a cloned schedule row.
   const wireTimeEntry = (root) => {
     // A swap replaced some fields: their pending timers have nothing to do.
     cancelTimeChecks();
@@ -822,7 +833,7 @@
         field.setAttribute("aria-describedby", [field.getAttribute("aria-describedby"),
           reading.id].filter(Boolean).join(" "));
       }
-      field.after(reading, live);
+      (timeErrorLine(field) || field).after(reading, live);
       timeParts.set(field, {reading, live, timer: 0, spoken: ""});
       checkTimeField(field, {quiet: Boolean(serverTimeError(field))});
       forms.add(field.form);
@@ -1861,7 +1872,19 @@
   // instead, until the next attempt.
   const UNREACHABLE = "The server could not be reached, so this page was not updated. "
     + "Your change may or may not have been saved: reload the page to check before trying again.";
-  const clearUnreachable = (form) => form?.querySelector("[data-in-place-error]")?.remove();
+  // Take away a message a press added, or make room for the next one's. In a
+  // part marked data-grow-only (Finishing setup's panel, #3420) its room
+  // stays, so what follows doesn't rise under the pointer before the answer
+  // comes (UI-R-011; holdGrowOnly then holds it through the swap).
+  const holdRoom = (note) => {
+    const slot = note?.closest("[data-grow-only]");
+    if (slot) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`;
+  };
+  const clearUnreachable = (form) => {
+    const note = form?.querySelector("[data-in-place-error]");
+    holdRoom(note);
+    note?.remove();
+  };
   const showUnreachable = (form) => {
     clearUnreachable(form);
     const note = document.createElement("p");
@@ -1966,7 +1989,9 @@
   };
   const clearRefusal = (key) => {
     unmarkRefused(key);
-    refusalNotes.get(key)?.remove();
+    const note = refusalNotes.get(key);
+    holdRoom(note);
+    note?.remove();
     refusalNotes.delete(key);
   };
   const markRefused = (key, note, text) => {
@@ -2075,6 +2100,7 @@
     if (!claimed && level === REFUSAL_WARNING) announce(line.textContent);
     const old = refusalNotes.get(key);
     if (old?.isConnected) {
+      holdRoom(old);
       old.replaceWith(note);
     } else if (control instanceof HTMLFormElement || !(control instanceof Element)) {
       key.append(note);
@@ -5332,13 +5358,22 @@
   // ("name=" while none is chosen yet). The group is found in the panel's
   // nearest [data-choice-scope], and is in no form, so choosing an answer
   // sends nothing: each answer is its own form, and only the chosen one is
-  // ever visible. A panel not chosen is hidden by visibility
-  // (stewardship-mail.css, [data-choice-hidden]) and made inert, never removed
-  // from the layout: every panel of a question shares one reserved grid cell
-  // (.choice-slot), so choosing, or changing, an answer never moves the button
-  // or what follows (#736). Applied again on pageshow, for a browser that
+  // ever visible. A panel not chosen takes no room (stewardship-mail.css,
+  // [data-choice-hidden]) and is inert. The chosen one opens after its radio
+  // buttons, as a disclosure does, so they and everything above them never
+  // move (UI-R-011, #3425). Applied again on pageshow, for a browser that
   // restores a ticked radio button from history, and after an in-place swap.
   let choiceUpdates = []; // {node, update} for each data-choice-panel
+  // Changing to a shorter answer shortens the page. For a reader scrolled to
+  // its foot the browser would then pull the radio buttons down under the
+  // pointer, so the question's slot (the outermost one, when an answer asks a
+  // question of its own) first keeps the height that reader needs, often
+  // none. Captured on the document, this runs before any panel changes.
+  document.addEventListener("change", (event) => {
+    if (!(event.target instanceof HTMLInputElement) || event.target.type !== "radio") return;
+    const slot = event.target.closest("[data-choice-scope]")?.querySelector(".choice-slot");
+    if (slot) slot.style.minHeight = heldHeight(slot);
+  }, true);
   const wireChoices = (root) => {
     within(root, "[data-choice-panel]").forEach((panel) => {
       const [name, value] = panel.dataset.choicePanel.split("=");
@@ -7244,6 +7279,27 @@
     line.scrollIntoView({block: "nearest"});
     return true;
   };
+  // A region marked data-hold-outcome (Campaign images' slots, #3425) can
+  // grow above the controls that changed it: a slot's first image opens
+  // above its file field. Measure the status line ``id`` in it now; the
+  // returned function, called once the region is redrawn, scrolls the page
+  // by as much as the line moved, in the same frame, so the line, the
+  // controls round it and all that follows stay where they were on the
+  // screen (UI-R-011). The page's sheet leaves such a region out of the
+  // browser's own scroll anchoring, which would add a second correction
+  // (stewardship-options.css). Anywhere else this does nothing.
+  const holdOutcome = (id) => {
+    const place = () => {
+      const line = id ? document.getElementById(id) : null;
+      return line?.closest("[data-hold-outcome]") ? line.getBoundingClientRect().top : null;
+    };
+    const before = place();
+    if (before === null) return () => {};
+    return () => {
+      const after = place();
+      if (after !== null) window.scrollBy({top: after - before, behavior: "instant"});
+    };
+  };
   // A kept line may also name the element focus moves to (focus: an id):
   // a campaign wizard sub-page's return focuses its item's row on Pages and
   // emails (#1404 PR 6b; UX conventions, "Wizards", rule 10), after the
@@ -7368,11 +7424,21 @@
         const ids = twin.getAttribute("aria-describedby").split(/\s+/)
           .filter((id) => id && (!line || form.querySelector(`#${CSS.escape(id)}`)));
         if (line && invalid && !ids.includes(line.id)) ids.push(line.id);
+        // The answer's copy of a time field has no reading line (this script
+        // adds it), so the reading's id is kept: it still describes the
+        // field once the refusal clears (#3451).
+        const reading = timeParts.get(node)?.reading.id;
+        if (reading && !ids.includes(reading)) ids.push(reading);
         node.setAttribute("aria-describedby", ids.join(" "));
       }
       if (invalid) {
         node.setAttribute("aria-invalid", "true");
         node.setAttribute("data-field-error", "");
+      }
+      // A reading that shares its place with the error line gives way to the
+      // answer's refusal at once, as it does when a page is drawn with one.
+      if (timeParts.has(node) && timeErrorLine(node)) {
+        checkTimeField(node, {quiet: Boolean(serverTimeError(node))});
       }
     });
     // A summary an earlier refusal placed inside the form's region (below)
@@ -7864,11 +7930,13 @@
       return;
     }
     state.done = true;
+    const hold = holdOutcome(outcome);
     dialog.close();
     // The Apply is the answer to the form's own Review, so the form's region
     // is redrawn even when only its own controls replace it (data-in-place-own:
     // an integration's settings, which Dismiss and Test access leave alone).
     redrawFrom(fresh, region);
+    hold();
     if (!showOutcome(outcome, text)) announce(text);
   };
   // A two-step review's first change is applied (#2419; UX conventions,

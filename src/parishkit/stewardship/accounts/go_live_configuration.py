@@ -20,6 +20,10 @@ class ConfigurationReadiness:
     problems: tuple[str, ...]
     family_templates: tuple[str, ...]
     admin_recipients: tuple[str, ...]
+    # The ``family_templates`` that sending refuses until they are fixed: the
+    # ones behind ``family_email_unsendable``, which Check lists as "Scheduled
+    # emails that can't be sent" (go_live_check.resave_groups, #3416).
+    unsendable_emails: tuple[str, ...] = ()
 
     @property
     def ready(self):
@@ -100,7 +104,35 @@ def configuration_readiness(document, campaign_id, *, ministries, funds):
     )
     if not admins:
         problems.append("admin_recipient_required")
-    templates = tuple(
+    templates = scheduled_family_emails(schedules, content)
+    # Rendering re-sanitizes retained HTML (#385); a selected invitation or
+    # reminder whose Family code or link survived only in markup that cleaning
+    # removes is refused at render, so it blocks here rather than at
+    # preparation (#838). Other re-save-recommended content still sends.
+    unsendable = tuple(
+        reference
+        for reference in templates
+        if getattr(stale_markup(content[reference]), "blocked", False)
+    )
+    if unsendable:
+        problems.append("family_email_unsendable")
+    return ConfigurationReadiness(tuple(problems), templates, admins, unsendable)
+
+
+def scheduled_family_emails(schedules, content):
+    """The invitations and reminders the campaign's mail schedules send.
+
+    This is the one rule for "scheduled" on Go live: what blocks going live
+    and what Check lists as scheduled both come from it (#3416). Returns
+    each email's revision ID once, however many schedules send it, sorted.
+
+    ``schedules`` are the campaign's saved schedules' values and ``content``
+    its saved pages and emails' values by ID. A saved schedule counts even
+    when its Testing send was stopped or already went out, because a Testing
+    send doesn't count once live. A removed schedule is no longer saved, so it
+    doesn't count.
+    """
+    return tuple(
         sorted(
             {
                 row["template_version"]
@@ -110,16 +142,6 @@ def configuration_readiness(document, campaign_id, *, ministries, funds):
             }
         )
     )
-    # Rendering re-sanitizes retained HTML (#385); a selected invitation or
-    # reminder whose Family code or link survived only in markup that cleaning
-    # removes is refused at render, so it blocks here rather than at
-    # preparation (#838). Other re-save-recommended content still sends.
-    if any(
-        getattr(stale_markup(content[reference]), "blocked", False)
-        for reference in templates
-    ):
-        problems.append("family_email_unsendable")
-    return ConfigurationReadiness(tuple(problems), templates, admins)
 
 
 def _template_matches(schedule, content):

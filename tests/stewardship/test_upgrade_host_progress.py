@@ -3,12 +3,18 @@
 `PARISHKIT_UPDATE_RUN_ID` is the updater's one signal to
 `tools/stewardship-upgrade-host.sh`. These tests run the script as
 test_upgrade_script.py does, with its stand-ins and that variable set, and pin
-the six differences: the progress file, no pull, the public address asked at
+the seven differences: the progress file, no pull, the public address asked at
 the local proxy, the scheduler left alone, no background service before web is
-healthy, and one limit for the backup and its off-site copy. Without the
+healthy, one limit for the backup and its off-site copy, and a shell that stays
+in the script's group while a call goes on. Without the
 variable, test_upgrade_script.py holds the script to what it always did. What
 the script does alike when it fails, with the variable and without (#3492), is
-tested here for both (BOTH).
+tested here for both (BOTH). In the last section, the updater's own runs
+(#3549) read the progress file the script writes here, in place of their
+fake host half's; their Docker is still host/test_change.py's fake, and the
+script is run by this file's harness, not through the updater's call. Among
+them, a `--resume` runs the real script again after a failed change, and the
+next run starts again what a killed script only stopped (#3577).
 """
 
 # PS-R-018: this file may run only in a test container; outside one,
@@ -23,17 +29,22 @@ if sys.platform != "linux" or os.environ.get("PARISHKIT_CONTAINER_TESTS") != "1"
         "(a test container or CI; PS-R-018, tests/conftest.py)"
     )
 
+import contextlib
 import json
 import re
 import shutil
 import signal
 import subprocess
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from hosttools.fakeprogram import Outcome
 
+from . import test_updater_recovery as recovery
 from . import test_upgrade_script as host_half
+from .host import test_change as updater_run
 from .test_upgrade_script import (
     CONTRACT_HELP,
     COPY_HELP,
@@ -247,6 +258,23 @@ def on_disk_at(tmp_path, fragment):
     return next(line for line, _, call in pairs if fragment in call)
 
 
+# The fixture that looks for the updater's state in the test's directories.
+server = recovery.server
+
+
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+def test_the_updaters_own_run_leaves_its_state_and_locks_to_it(server, mode):
+    """The updater holds its locks and has recorded the unfinished change that
+    this run is (#3550): the run neither asks for them nor is refused for it.
+    Without the run ID the same server refuses (test_updater_recovery.py)."""
+    before = recovery.contents(recovery.updater(server, failed=False))
+    _, output, _ = update(server, mode)
+    assert progress(server)[-1] == "outcome=done"
+    assert len(flock_calls(server)) == 1 and recovery.locks_made(server) == []
+    assert recovery.NEXT not in output and "The updater" not in output
+    assert recovery.contents(recovery.state_dir(server)) == before
+
+
 # ---------------------------------------------------------------------------
 # The progress file.
 
@@ -388,6 +416,84 @@ def killed_run(tmp_path, case):
 def test_a_killed_run_leaves_how_far_it_got(tmp_path, case):
     """A KILL, as a power cut, runs no trap: what was flushed is all there is."""
     killed_run(tmp_path, case)
+
+
+def in_group(mark, group):
+    """The names of the run's processes in its process group, read from /proc."""
+    names = []
+    for pid in left_running(mark, wait=0):
+        with contextlib.suppress(OSError):  # it has just ended
+            if os.getpgid(int(pid)) == group:
+                names.append(Path(f"/proc/{pid}/comm").read_text().strip())
+    return names
+
+
+@pytest.mark.parametrize(
+    ("run", "call", "stopped"),
+    [
+        (update, " retarget-image ", False),
+        (update, "-T backup-worker", False),
+        (update, "the clean-up's", False),
+        (update, "the clean-up's", True),
+        (by_hand, "the clean-up's", False),
+    ],
+    ids=["limited", "one-off", "clean-up", "clean-up, after TERM", "by hand"],
+)
+def test_a_killed_run_stays_in_its_group_until_its_call_ends(
+    tmp_path, monkeypatch, run, call, stopped
+):
+    """The updater's lock holder waits until nothing in the script's group
+    runs, and each call's real `timeout` leads another (#3561, R-LCK-8).
+
+    The KILL is the script's alone; with ``stopped``, a TERM to its group came
+    first, which ends the log's tee. What stays is a shell of the script's,
+    under the updater only.
+    """
+    mark = os.urandom(16).hex()
+    groups, terms = [], [signal.SIGTERM] if stopped else []
+    fails = {}
+    if call.startswith("the"):
+        call = f" up --detach --wait --wait-timeout 900 {background_of(run)}"
+        fails = {"backup_fail": 1}
+
+    class Script(subprocess.Popen):
+        """The script as the leader of a group of its own."""
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, start_new_session=True, **kwargs)
+            groups.append(self.pid)
+
+        def send_signal(self, signum):
+            """Send ``signum`` to the script alone, after the group's TERM."""
+            while terms and self.poll() is None:
+                # PS-R-008: the group it leads, its leader not yet reaped.
+                os.killpg(self.pid, terms.pop())
+                (log,) = (tmp_path / "logs").glob("stewardship-upgrade-*.log")
+                deadline = time.monotonic() + 10
+                while "a signal came during the clean-up" not in log.read_text():
+                    assert time.monotonic() < deadline, "the TERM was not noted"
+                    time.sleep(0.02)
+            super().send_signal(signum)
+
+    stand_in = SimpleNamespace(**{**vars(subprocess), "Popen": Script})
+    monkeypatch.setattr(host_half, "subprocess", stand_in)
+    try:
+        run(
+            tmp_path,
+            status=-signal.SIGKILL,
+            hold=call,
+            interrupt=(call, signal.SIGKILL),
+            drop_output=True,
+            real_timeout=True,
+            env={"PK_UPGRADE_TEST_MARK": mark},
+            **fails,
+        )
+        names = in_group(mark, groups[0])
+        assert ("bash" in names) is (run is update), names
+        assert len(left_running(mark, wait=0)) > len(names), "the call had ended"
+    finally:
+        (tmp_path / "state" / "release").touch()
+    assert left_running(mark) == []
 
 
 def services_down(tmp_path):
@@ -628,6 +734,7 @@ set -euo pipefail
 job=""
 cd "$1"
 trap ': >signalled' TERM
+timeout_cmd=timeout
 timeout() {
     /bin/sleep 0.3
     : >started
@@ -1550,3 +1657,111 @@ def test_without_a_run_id_nothing_of_this_happens(tmp_path, mode):
         times = r"\d\d:\d\d:\d\d \(\+\d+s\)|\d{8}T\d{6}Z(-\d+)?|\b\d+s\b"
         seen.append(re.sub(times, "T", text))
     assert seen[0] == seen[1]
+
+
+# ---------------------------------------------------------------------------
+# The updater's own runs (#3549), each judged by what this script reports.
+
+# The server that host/test_change.py's runs update, Docker a fake there too.
+site = updater_run.host
+
+
+def run_by_the_updater(site, tmp_path, *arguments, file=None, **options):
+    """Run `parishkit-stewardship-update --now` (or with `arguments`) with
+    the real host half in place of its fake; return its status. The script
+    reports in `file` (a repeat needs a new one: it refuses one that is
+    there), which is copied to where the updater reads it, and the fake
+    services then run as it says."""
+    pretend = site.docker.host_half
+    report = file or progress_file(tmp_path)
+
+    def real(argv, call):
+        run = dict(call.env)["PARISHKIT_UPDATE_RUN_ID"]
+        env = {"PARISHKIT_UPDATE_RUN_ID": run}
+        env["PARISHKIT_UPDATE_PROGRESS_FILE"] = str(report)
+        update(tmp_path, argv[-1], schema_change=argv[-2], env=env, **options)
+        site.docker.reports = report.read_text()
+        site.docker.half = Outcome(options.get("status", 0))
+        return pretend(argv, call)
+
+    site.docker.host_half = real
+    try:
+        return updater_run.started(site, *(arguments or ("--now",)))[0]
+    finally:
+        site.docker.host_half = pretend
+
+
+@pytest.mark.parametrize(
+    ("options", "status", "outcome", "record"),
+    [
+        ({"noop": "f"}, 0, "done", None),
+        # A scheduler that runs is refused in the first phase.
+        ({"scheduler_up": 1, "status": 1}, 1, "abandoned", None),
+        ({"backup_fail": 1, "status": 1}, 1, "abandoned", None),
+        ({"web_fail": 1, "status": 1}, 2, "failed", ("none", False)),
+        ({"origin_fail": 1, "status": 1}, 2, "failed", ("none", True)),
+    ],
+    ids=["migrating", "refused", "no backup", "web does not start", "no answer"],
+)
+def test_the_updater_ends_as_the_real_script_reports(
+    site, tmp_path, options, status, outcome, record
+):
+    """What the script writes is what the hooks read, end to end."""
+    assert run_by_the_updater(site, tmp_path, **options) == status
+    assert updater_run.ended(site)["outcome"] == outcome
+    left = updater_run.read(site, updater_run.paths.FILES.changing)
+    kept = left and (left["migrations"], left["background"])
+    assert kept == record
+
+
+@pytest.mark.parametrize(
+    ("first", "migrations"),
+    [
+        ({"web_fail": 1, "status": 1}, "none"),
+        ({"noop": "f", "web_fail": 1, "status": 1}, "finished"),
+        ({"noop": "f", "origin_fail": 1, "status": 1}, "finished"),
+    ],
+    ids=["web did not start", "migrated, web did not start", "migrated, no answer"],
+)
+def test_a_resume_runs_the_real_script_again_whole(site, tmp_path, first, migrations):
+    """#3577: after a change that failed, `--resume` runs the host half again
+    whole, as the spec says is safe; the script finds what the first left and
+    this time finishes, and the record goes."""
+    assert run_by_the_updater(site, tmp_path, **first) == 2
+    kept = updater_run.read(site, updater_run.paths.FILES.changing)
+    assert (kept["failed"], kept["migrations"]) == (True, migrations)
+    second = tmp_path / "updater" / "second"
+    again = {"noop": "f"} if "noop" in first else {}
+    status = run_by_the_updater(
+        site, tmp_path, "--resume", file=second, again=True, **again
+    )
+    assert status == 0
+    assert updater_run.ended(site)["outcome"] == "done"
+    assert updater_run.read(site, updater_run.paths.FILES.changing) is None
+    assert progress(tmp_path, second)[-1] == "outcome=done"
+
+
+@pytest.mark.parametrize("case", ["backup", "stopping web"])
+def test_the_updater_starts_again_what_a_killed_script_only_stopped(
+    site, tmp_path, case
+):
+    """#3577, HT-R-047: a script killed with services stopped and nothing
+    retargeted reports no outcome; the next run starts them all again
+    (`start all`) and goes on, and its own repeat of the script finishes."""
+    killed_run(tmp_path, case)
+    # The updater's run that called it is cut short as the script was: its
+    # fake host half reports what the real one flushed, and is stopped.
+    site.docker.reports = progress_file(tmp_path).read_text()
+    site.docker.half = updater_run.SIGNAL
+    updater_run.started(site, "--now")
+    assert updater_run.ended(site)["outcome"] == "interrupted"
+    assert updater_run.read(site, updater_run.paths.FILES.changing)["failed"] is False
+    # The next run starts them all, then runs the real script again.
+    site.docker.done = []
+    (tmp_path / "state" / "stopped").write_text("")
+    second = tmp_path / "updater" / "second"
+    assert run_by_the_updater(site, tmp_path, file=second, again=True) == 0
+    done = site.docker.done
+    assert done.index("compose up all") < done.index("host half")
+    assert updater_run.said(site, "undo")
+    assert progress(tmp_path, second)[-1] == "outcome=done"

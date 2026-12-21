@@ -1,24 +1,15 @@
 {% load i18n stewardship %}{% comment %}
-One Finishing setup step's explanation, drawn inside its stage box
+One Finishing setup step's words, drawn inside its stage box
 (components/stage-boxes.html, setup-finishing-status.html). It shows no
-background task reference (#1969).
-
-A failed final load's step ends with Load again (#2506, step.load_again):
-an in-place form that runs the load once more and swaps in the status
-region (#setup-finishing-run). Unavailable (the limit, or a changed
-setup), its button stays in place, disabled, described by the reason on
-the line after it. The form sits in a kept element (data-live-keep), so
-a polled copy's empty CSRF token takes the page's own; only the page
-(status_url) draws the token. A ghost copy (components/stage-box-body.html)
-draws a plain disabled button and the reason, and no form or data
-attributes. Once Load again has run, the step's line takes focus after
-the button's answer (step.focus, data-in-place-focus).
+background task reference (#1969). A failed step has none here: its box
+says one short reason in the state's place, and the panel below the boxes
+explains it (setup-finishing-failure.html, #3420).
 
 A final load waiting to retry because ParishSoft's data changed while it
-was downloaded (step.retry, #2911) says the cause, then "Trying again
-(attempt n of m) at <time>." in the browser's time zone; its reserve copy
-holds the longest such line.
+was downloaded (step.retry, #2911) says "Trying again (attempt n of m) at
+<time>." in the browser's time zone; its reserve copy holds the longest such
+line. Why it waits, like what to ask the server operator, is in the line
+above the boxes (setup-finishing-status.html).
 {% endcomment %}
-<p{% if step.focus and not ghost %} id="setup-finishing-load-line" tabindex="-1" data-in-place-focus{% endif %}>{% if step.text %}{{ step.text }} {% endif %}{% if step.count %}{% blocktranslate trimmed with done=step.count.done total=step.count.total %}{{ done }} of {{ total }} services acknowledged.{% endblocktranslate %}{% endif %}{% if step.retry %}<span{% if not ghost %} data-source-changed{% endif %}>{% include 'stewardship/source-changed-notice.html' with notice=step.retry part='next' %}</span>{% endif %}</p>
+{% if step.state != "failed" %}<p>{% if step.text %}{{ step.text }} {% endif %}{% if step.count %}{% blocktranslate trimmed with done=step.count.done total=step.count.total %}{{ done }} of {{ total }} services acknowledged.{% endblocktranslate %}{% endif %}{% if step.retry %}<span{% if not ghost %} data-source-changed{% endif %}>{% include 'stewardship/source-changed-notice.html' with notice=step.retry part='next' %}</span>{% endif %}</p>{% endif %}
 {% if step.progress %}<p>{{ step.progress|out_of }}</p>{% endif %}
-{% if step.load_again %}{% translate "Load again" as load_again_label %}{% if ghost %}<div class="setup-load-again">{% button type="button" disabled=True %}{{ load_again_label }}{% endbutton %}{% if step.reason %}<p>{{ step.reason }}</p>{% endif %}</div>{% else %}<div class="setup-load-again" data-live-keep="load-again"><form method="post" action="{% url 'admin:setup_finishing' %}#setup-finishing-run" data-in-place="setup-load-again" data-in-place-spoken><input type="hidden" name="csrfmiddlewaretoken" value="{% if status_url %}{{ csrf_token }}{% endif %}"><input type="hidden" name="attempt" value="{{ attempt.attempt_id }}"><input type="hidden" name="action" value="load_again"><input type="hidden" name="task" value="{{ step.task_id }}"><input type="hidden" name="request_key" value="{{ step.request_key }}">{% if step.reason %}{% button type="submit" enabled=False aria-describedby="setup-load-again-reason" %}{{ load_again_label }}{% endbutton %}{% else %}{% button type="submit" %}{{ load_again_label }}{% endbutton %}{% endif %}</form>{% if step.reason %}<p id="setup-load-again-reason">{{ step.reason }}</p>{% endif %}</div>{% endif %}{% endif %}

@@ -40,7 +40,7 @@ def run(tmp_path, monkeypatch, files, args=None, plugins=(), guarded=True):
     With ``guarded`` the guard is registered for the whole directory;
     without, the files wire it themselves, as conftest.py does. Returns
     (exit status, ``Reports``). The guard's stack is checked to be as it
-    was before the run.
+    was before the run, and the loaded modules are put back.
     """
     for name, text in files.items():
         path = tmp_path / name
@@ -52,6 +52,7 @@ def run(tmp_path, monkeypatch, files, args=None, plugins=(), guarded=True):
     monkeypatch.delenv("PYTEST_PLUGINS", raising=False)
     reports = Reports()
     stack, depth = guard._armed, len(guard._armed)
+    loaded = dict(sys.modules)
     try:
         status = pytest.main(
             [
@@ -76,6 +77,10 @@ def run(tmp_path, monkeypatch, files, args=None, plugins=(), guarded=True):
         for name, module in list(sys.modules.items()):
             if str(getattr(module, "__file__", "")).startswith(str(tmp_path)):
                 del sys.modules[name]
+        # pytest drops a loaded "conftest" before it imports the files'
+        # own; later tests in this process need this repository's back.
+        for name, module in loaded.items():
+            sys.modules.setdefault(name, module)
     assert guard._armed is stack
     assert len(stack) == depth
     return status, reports

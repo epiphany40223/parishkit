@@ -84,9 +84,13 @@ bytes run are the pushed bytes either way.
 `tools/ci/release_host_files.py` then checks the host files in the pushed
 image, as the
 [operations spec](../specs/stewardship/operations/spec.md#compose-files-and-images)
-requires; `compose-core` runs the same script on the image it builds. Its
-error says which it is: a file that differs, or a `docker` command that
-failed, for which re-running the failed jobs is fine.
+requires; `compose-core` runs the same script on the image it builds. It
+first rebuilds the updater's zipapp from the checkout, as the Dockerfile
+builds it, and holds the image's copy to those bytes. Its error says which it
+is: a file that differs, or a `docker` command or the rebuild that failed.
+Re-running the failed jobs is fine for a failed `docker` command, and for a
+failed rebuild unless the build tool's own message says it refused the
+checkout, which a re-run cannot change.
 
 Since #3216 the image job also asks the pushed image which PostgreSQL,
 Valkey and Caddy images it pins, then stops: it holds `packages: write` and
@@ -165,8 +169,11 @@ two, each with its own build-provenance attestation kept as a Sigstore bundle
 (the file's name with `.sigstore.json` after it).
 The record names the image the image job pushed, the PostgreSQL, Valkey and
 Caddy images that image pins (asked of it as the upgrade asks it), the
-floor as the oldest release it upgrades from, and a new major version's
-manual prerequisites. The floor is `UPGRADE_FLOOR` in
+floor as the oldest release it upgrades from, the updater's zipapp that
+image carries (#3582): its path there, the sha256 of the copy
+`release_host_files.py` took out of it and held to a rebuild, its release
+(the record's own) and the hand-off numbers it accepts; and a new major
+version's manual prerequisites. The floor is `UPGRADE_FLOOR` in
 `tools/release_tags.py`, raised only in the pull request that needs it,
 with the reason, and the upgrade-parity test runs from it as well as from
 the previous release

@@ -15,9 +15,9 @@ the shared UI component checks no database test reaches.
 
 Documentation is not free of tests: several non-database tests read docs,
 workflows and deployment files (traceability, build and release contracts).
-The ``validate`` job therefore runs the complete non-database suite whenever
-the PostgreSQL group is skipped, because shards one and two normally run that
-suite; it runs the suite's parts all at once (``quality_ci baseline``, #2860).
+The ``validate`` and ``stewardship-baseline`` jobs therefore run the complete
+non-database suite, half each, whenever the PostgreSQL group is skipped, because
+shards one and two normally run that suite (``quality_ci baseline``, #3573).
 Compose-core builds the image, smokes it, runs the few tests that need the
 image (#2790) and then its host-side container tests. It runs for what it can
 observe (``compose_inputs``, #2800): the image's inputs (``src/``, packaging,
@@ -125,8 +125,9 @@ DOCUMENTATION = (
 # matches none of them runs every group. A path compose-core observes also
 # runs it (``compose_inputs``; see classify).
 RULES = (
-    # Documentation needs only validate, which then runs the complete
-    # non-database suite (traceability and documentation contracts), plus
+    # Documentation needs only validate and stewardship-baseline, which then
+    # run the complete non-database suite, half each (traceability and
+    # documentation contracts, #3573), plus
     # compose-core for what the image's tests read. README.md is not here:
     # the application image and package metadata include it.
     (DOCUMENTATION, frozenset()),
@@ -136,7 +137,7 @@ RULES = (
     (("src/*/templates/*",), frozenset({"postgresql", "browser", "compose"})),
     # Static assets are served to browsers, never rendered by a database test.
     (("src/*/static/*",), frozenset({"browser", "compose"})),
-    # Help topics (#2606): validate's non-database suite checks them, and
+    # Help topics (#2606): the non-database suite checks them, and
     # compose-core runs it in the image that ships them. Since the help
     # centre (#2614), pages show them: the browser tests render every topic
     # (help_components.py), and test_admin_help_postgresql.py checks each
@@ -157,7 +158,7 @@ RULES = (
         ("tests/stewardship/database/*",),
         frozenset({"postgresql", "operational"}),
     ),
-    # Non-stewardship tools, wrappers and their tests: validate's complete
+    # Non-stewardship tools, wrappers and their tests: the complete
     # non-database suite covers them on the host; the operational scenarios
     # keep them, as before #2800. (A top-level test module a database or
     # browser test imports also runs that group; see ``needs``, #2981.)
@@ -165,7 +166,29 @@ RULES = (
         ("tools/*", "scripts/*", "tests/test_*.py"),
         frozenset({"operational"}),
     ),
+    # Host tooling (#3216, #3526): the shared host modules, Stewardship's
+    # host package and their tests, standard-library code a host runs as a
+    # zipapp, which no database or browser test loads (test_quality_paths
+    # holds both closures free of them). validate's non-database suite runs
+    # their tests; compose-core still sees the source through
+    # compose_inputs (the image ships src/). Revisit the operational
+    # scenarios once an image or installer carries the updater.
+    (
+        (
+            "src/parishkit/hosttools/*",
+            "src/parishkit/stewardship/host/*",
+            "tests/hosttools/*",
+            "tests/stewardship/host/*",
+            # A release recorded for the shared tier P (#3526).
+            "tests/fixtures/hosttools/*",
+        ),
+        frozenset(),
+    ),
 )
+
+# The host tooling's paths (the rule above), which no database or browser
+# test may load.
+HOST_TOOLING = RULES[-1][0]
 
 # Top-level test modules. Other test code may import one by its bare name
 # (pytest puts tests/ on the path), so one a database or browser test can

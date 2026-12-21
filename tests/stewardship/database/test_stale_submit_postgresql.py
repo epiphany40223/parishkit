@@ -177,6 +177,37 @@ def test_the_card_answer_is_the_last_pages(live_response_service):
     assert Device.open(harness).form["card_answers"]["members"] == {MEMBER: EDIT}
 
 
+@pytest.mark.parametrize("stale", [False, True])
+def test_a_hidden_ministry_card_needs_no_answer(response_service, stale):
+    """A checked "cannot participate" hides the Ministry card's question, so the
+    page sends no answer for it (#3459). The Submit is accepted, also from a form
+    that changed while open, and the next form opens checked and unanswered."""
+    home = Home(response_service)
+    device = Device.open(home.harness)
+    if stale:
+        other = Device.open(home.harness)
+        joins(MEMBER, PANTRY)(other.answers)
+        other.submit(card_answers={"members": {}, "ministries": {MEMBER: EDIT}})
+    current = device.form["ministries"]["members"][MEMBER]["current"]
+    assert current
+    device.answers["ministries"]["members"][MEMBER] = {"join": [], "leave": current}
+    device.answers["service"] = {
+        "members": {MEMBER: {"cannot_serve": True}},
+        "proposed_members": {},
+    }
+    cards = {"members": {MEMBER: OK}, "ministries": {}}
+    row, _ = device.submit(card_answers=cards)
+    assert row.card_answers == cards
+    assert row.answers["service"]["members"][MEMBER]["cannot_serve"] is True
+    assert row.answers["ministries"]["members"][MEMBER] == {
+        "join": [],
+        "leave": current,
+    }
+    form = Device.open(home.harness).form
+    assert form["service"]["members"][MEMBER] == {"cannot_serve": True}
+    assert form["card_answers"] == cards
+
+
 def test_a_record_is_kept_beside_the_last_pages_pledge(pledging):
     """The phone changes the address; then the laptop changes only the pledge: the
     phone's address and the laptop's pledge, with one change row for the address."""
@@ -698,6 +729,95 @@ def test_a_way_to_give_taken_away_while_open(response_service):
     second.form = refused.json()["form"]
     second.answers = answers_for(second.form)
     second.submit()
+
+
+def test_a_way_to_give_that_needs_a_note_while_open(response_service):
+    """The page has no field for the note, so it is never refused for one (#3501).
+
+    Testing only. The other way stays and the page says what was left out; with
+    none left, the page shows the current form. There the note is needed.
+    """
+    modules = ["census", "financial"]
+    way, other = (asdict(option) for option in OPTIONS)
+    before, after = [way, other | {"free_text": False}], [way, other]
+    financial_source(response_service, modules=modules, options=before)
+    device, second = Device.open(response_service), Device.open(response_service)
+    device.answers["financial"] = pledge("100.00", shares=(CHECK, OTHER))
+    second.answers["financial"] = pledge("100.00", shares=(OTHER,))
+    financial_source(response_service, modules=modules, options=after)
+    row, reply = device.submit()
+    assert row.answers["financial"] == pledge("100.00")
+    assert lines(reply) == [
+        "“Other” now needs a note, so it isn't in your response. To add it, open "
+        "the form again."
+    ]
+    refused = second.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    assert Submission.objects.count() == 1
+    # Opened after the change, also when it is out of date for another reason.
+    second.form = refused.json()["form"]
+    second.answers = answers_for(second.form)
+    second.answers["financial"] = pledge("100.00", shares=(OTHER,))
+    phone = Device.open(response_service)
+    phone.submit()
+    blank = second.post()
+    assert blank.status_code == 422
+    assert blank.json()["fields"] == {
+        f"financial.shares.{OTHER}": (
+            "Provide the requested text within the displayed length limit."
+        )
+    }
+    second.answers["financial"]["shares"][OTHER] = "From my bank"
+    row, reply = second.submit()
+    assert row.answers["financial"]["shares"] == {OTHER: "From my bank"}
+    assert lines(reply) == []
+
+
+def test_the_first_way_to_give_added_while_open(response_service):
+    """The page offered none, so it is never refused for choosing none (#3503).
+
+    Testing only. Nothing is saved and the page shows the current form, where one
+    must be chosen. A pledge of zero needs none and is accepted.
+    """
+    modules = ["census", "financial"]
+    financial_source(response_service, modules=modules)
+    device, zero = Device.open(response_service), Device.open(response_service)
+    mixed = Device.open(response_service)
+    assert device.form["financial"]["options"] == []
+    device.answers["financial"] = pledge("100.00", shares=())
+    zero.answers["financial"] = pledge("0.00", "", shares=())
+    mixed.answers["financial"] = pledge("100.00", "", shares=())
+    financial_source(response_service, modules=modules, options=map(asdict, OPTIONS))
+    refused = device.post()
+    assert (refused.status_code, refused.json()["error"]) == (409, "review_required")
+    # Also beside an error of the page's own, the missing frequency: correcting
+    # that would not make the page complete.
+    both = mixed.post()
+    assert (both.status_code, both.json()["error"]) == (409, "review_required")
+    # The form the first was sent from is used up, and still nothing is saved.
+    again = device.post()
+    assert (again.status_code, again.json()["error"]) == (409, "reload_required")
+    assert not Submission.objects.exists()
+    row, reply = zero.submit()
+    assert row.answers["financial"] == pledge("0.00", "", shares=())
+    assert lines(reply) == []
+    # Opened after the change, and out of date by now for another reason: the
+    # error is shown at its field, and the form stays open.
+    device.form = refused.json()["form"]
+    assert {way["id"] for way in device.form["financial"]["options"]} == {CHECK, OTHER}
+    device.answers = answers_for(device.form)
+    device.answers["financial"] = pledge("100.00", shares=())
+    blank = device.post()
+    assert blank.status_code == 422
+    assert blank.json()["fields"] == {
+        "financial.shares": (
+            "Choose at least one way you would like to share your pledge."
+        )
+    }
+    assert Submission.objects.count() == 1
+    device.answers["financial"] = pledge("100.00")
+    row, _ = device.submit()
+    assert row.answers["financial"] == pledge("100.00")
 
 
 def test_an_error_on_the_page_is_shown_at_its_field(live_response_service):

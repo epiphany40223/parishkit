@@ -41,6 +41,7 @@ from parishkit.stewardship.pipeline import (
 from parishkit.stewardship.responses.census import (
     FAMILY_FIELDS,
     address_editor,
+    country_name,
 )
 from parishkit.stewardship.responses.census_additions import ADDED_PREFIX
 from parishkit.stewardship.responses.census_review import (
@@ -1033,8 +1034,9 @@ def kind(row):
 
 
 def display(value):
-    """A stored value as plain text: an address on one line, a Member's name
-    and details, Yes or No for a choice, and an empty string for none."""
+    """A stored value as plain text: an address on one line with its country's
+    name, a Member's name and details, Yes or No for a choice, and an empty
+    string for none."""
     if value is None:
         return ""
     if type(value) is bool:
@@ -1047,6 +1049,7 @@ def display(value):
         # A phone keeps its own display alongside its comparison key.
         return display(value["display"])
     if set(value) <= set(ADDRESS_COMPONENTS):
+        value = value | {"country": country_name(display(value.get("country")))}
         return ", ".join(
             display(value[part]) for part in ADDRESS_COMPONENTS if value.get(part)
         )

@@ -11,6 +11,7 @@ locks, processes and signals (process/test_locks.py).
 """
 
 import errno
+import io
 import os
 import re
 import signal
@@ -19,12 +20,13 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import durable, locks, supervise, syscalls
+from parishkit.hosttools import durable, flow, locks, output, supervise, syscalls
+from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.locks import LockRefused, Unknown
 from parishkit.hosttools.supervise import Call, Child, Interrupted, Refused
 
 from .fakefs import Clock, FakeFilesystem, Tokens
-from .neutral import EXAMPLE
+from .neutral import EXAMPLE, SECRETS, secret
 from .test_supervise import START, Fake, Process
 
 TERM, CONT, KILL = signal.SIGTERM, signal.SIGCONT, signal.SIGKILL
@@ -351,7 +353,7 @@ def test_each_host_command_writes_its_note_over_the_one_before(fs):
     ("note", "named"),
     [
         (b"", "it has not said which yet"),
-        (b"x" * 500, "x" * 80 + "... (128 characters)"),
+        (b"ab/" * 200, "ab/" * 26 + "ab... (128 characters)"),
         (b"evil\x1b[2J\xff", "evil\\x1b[2J\ufffd"),
     ],
     ids=["none yet", "too long", "unprintable"],
@@ -462,10 +464,31 @@ def test_a_host_commands_holder_keeps_its_command_lock_too(fs):
         assert call.locks == (deployment.fd, command.fd)
 
 
-def test_only_the_deployment_and_command_locks_are_held_never_by_the_program(fs):
+def test_an_updates_holder_keeps_the_server_wide_lock_too(fs):
+    # HT-R-018 (Proposed): killed outright, an update leaves the
+    # server-wide lock with its holder, beside the deployment lock (the
+    # spec's 3, then 4), so no other product's run starts while its call
+    # may act; never the intent lock.
     tool = run(fs)
+    server = tool.locks.take(SERVER_LOCK, True)
+    _, deployment = tool.locks.for_installer()
+    for kept in ((server, deployment), (deployment, server)):
+        call = tool.locks.held(podman(), LAUNCHER, *kept)
+        assert call.locks == (deployment.fd, server.fd)
+
+
+def test_only_the_deployment_and_one_more_lock_are_held_never_by_the_program(fs):
+    tool = run(fs)
+    server = tool.locks.take(SERVER_LOCK, True)
     intent, deployment = tool.locks.for_installer()
-    for kept in ((), (intent,), (intent, deployment)):
+    command = tool.locks.take(COMMAND, True)
+    for kept in (
+        (),
+        (intent,),
+        (intent, deployment),
+        (server,),
+        (deployment, command, server),
+    ):
         with pytest.raises(ValueError, match="keeps the deployment lock"):
             tool.locks.held(podman(), LAUNCHER, *kept)
     with pytest.raises(ValueError, match="gets no lock"):
@@ -648,6 +671,15 @@ def test_a_holders_program_is_neither_quiet_nor_run_through_a_descriptor(fs, pro
     _, deployment = tool.locks.for_installer()
     with pytest.raises(ValueError, match="neither quiet nor run"):
         tool.locks.held(program, LAUNCHER, deployment)
+
+
+def test_a_silent_call_stays_silent_under_its_holder(fs):
+    # Its output is /dev/null's, so no amount of it stops the call.
+    tool = run(fs)
+    _, deployment = tool.locks.for_installer()
+    held = tool.locks.held(podman(silent=True), LAUNCHER, deployment)
+    assert (held.silent, held.output) == (True, None)
+    assert not tool.locks.held(podman(), LAUNCHER, deployment).silent
 
 
 # The decision (R-LCK-8): every KILL of a held call goes to the holder's
@@ -940,6 +972,37 @@ def test_the_holder_keeps_the_limit_when_the_tool_is_gone():
         "podman run did not finish within its limit (5.0 s); after 5.0 s its "
         "lock holder stops it too, in case its tool has gone"
     ]
+
+
+def test_a_holder_modes_messages_are_scrubbed_of_the_products_secrets():
+    # #3538: flow.hold's refusal on standard error and its holder's
+    # reports at REPORT are the only scrubbing of what they name.
+    code = secret()
+
+    def refuse(arguments, syscalls, store):
+        raise ValueError(f"{output.shown(code)} is not a program it holds")
+
+    errors, stream = io.StringIO(), io.StringIO()
+    status = flow.hold(
+        "x hold", refuse, [], HolderFake(), None, {}, None, errors, secrets=SECRETS
+    )
+    assert status == flow.USAGE_STATUS
+    assert f"refuses: {SECRETS.removed} is not" in errors.getvalue()
+    call = Call(f"run {code}", ("/usr/bin/podman", "run"), 5, 2)
+    fake = HolderFake(program=Process())
+    status = flow.hold(
+        "x hold",
+        lambda *_: call,
+        [],
+        fake,
+        None,
+        HOLDER_ENVIRONMENT,
+        lambda: stream,
+        secrets=SECRETS,
+    )
+    assert status == 128 + TERM
+    assert stream.getvalue().startswith(f"run {SECRETS.removed} did not finish")
+    assert code not in errors.getvalue() + stream.getvalue()
 
 
 def test_the_holder_sends_kill_a_grace_after_term():

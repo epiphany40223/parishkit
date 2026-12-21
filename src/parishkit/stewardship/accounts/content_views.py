@@ -379,14 +379,16 @@ def catalog_entries(configuration, campaign):
 def resave_recommended(configuration, campaign):
     """The campaign's saved pages and emails that today's sanitizer would change.
 
-    Each entry has the page or email ``label``, the email's ``subject`` with
-    its copy number, if any (None for a page), the editor ``url`` and
-    ``blocked``: an invitation or reminder that lost its Family code or link,
-    so sending refuses it (#832, #838).
+    Each entry has the saved revision's ``id`` (None for a page, and for the
+    built-in confirmation email, which has none), the page or email
+    ``label``, the email's ``subject`` with its copy number, if any (None for
+    a page), the editor ``url`` and ``blocked``: an invitation or reminder
+    that lost its Family code or link, so sending refuses it (#832, #838).
     """
     pages, emails = catalog_entries(configuration, campaign)
     flagged = [
         {
+            "id": None,
             "label": page["label"],
             "subject": None,
             "url": page["url"],
@@ -397,6 +399,7 @@ def resave_recommended(configuration, campaign):
     ]
     flagged += [
         {
+            "id": revision.get("id"),
             "label": email["label"],
             "subject": revision["name"],
             "url": revision["url"],

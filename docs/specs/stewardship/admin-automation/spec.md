@@ -2478,6 +2478,8 @@ as the host operator (`actor_kind` `operator`), not as a portal user:
   and the database connection
   source checks `database-sources` and `hba-check` (see
   [database connection sources](../operations/spec.md#database-connection-sources));
+- the server's own notice that an update failed, which its updater starts:
+  `update-notice` (see [`notify`](../../host-tooling/spec.md#stewardship));
 - one-off data repair: `engagement-backfill`;
 - lifecycle: `bootstrap`, `migrate`, `database-roles`, `database-grants`,
   `provision-runtime`, `retarget-image`, `acknowledge-credential`,

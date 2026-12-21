@@ -463,7 +463,8 @@ jobs:
   # after the tagged commit passed the full validation above, with the
   # package scope alone, so no image leaves the workflow unvalidated. After
   # the push it runs the pushed digest (#392 L4), compares its host files with
-  # the checkout's (#3473) and asks it which service images it pins.
+  # the checkout's (#3473) and its updater's zipapp with a rebuild, whose
+  # sha256 the record names (#3582), and asks it which service images it pins.
   # describe-image then makes its SBOM and, at the same time,
   # schema-fingerprint makes its schema's fingerprint and proves its upgrade
   # (#3496). sign-release signs the image, attests its build provenance
@@ -482,6 +483,7 @@ jobs:
       reference: ${{ steps.push.outputs.reference }}
       digest: ${{ steps.push.outputs.digest }}
       services: ${{ steps.services.outputs.services }}
+      updater-sha256: ${{ steps.host-files.outputs.updater_sha256 }}
     steps:
       - name: Check out the tagged commit
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -583,15 +585,20 @@ jobs:
           esac
 
       # The host files a host will run as root (#3473), compared with the
-      # tagged checkout's by the runner's own tools: the build above is not
-      # the one CI checked, and nothing in the image may vouch for itself.
+      # tagged checkout's by the runner's own tools, and the updater's zipapp
+      # (#3582) with a rebuild from it: the build above is not the one CI
+      # checked, and nothing in the image may vouch for itself.
       # Here, so that a difference ends the job before its outputs exist and
-      # anything is signed. The smoke test has just pulled this digest.
+      # anything is signed. The smoke test has just pulled this digest. The
+      # zipapp's sha256, of the copy taken out of the pushed digest as a host
+      # takes it, is the one the release record names (host-tooling spec,
+      # "The release record").
       - name: Compare the image's host files with the checkout's
+        id: host-files
         timeout-minutes: 5
         env:
           REFERENCE: ${{ steps.push.outputs.reference }}
-        run: python3 tools/ci/release_host_files.py "${REFERENCE}"
+        run: python3 tools/ci/release_host_files.py "${REFERENCE}" --output "$GITHUB_OUTPUT"
 
       # The PostgreSQL, Valkey and Caddy images this release pins (#3126),
       # for its record, asked of the pushed digest the way the upgrade's host
@@ -842,12 +849,14 @@ jobs:
         env:
           REFERENCE: ${{ needs.publish-image.outputs.reference }}
           SERVICES: ${{ needs.publish-image.outputs.services }}
+          UPDATER_SHA256: ${{ needs.publish-image.outputs.updater-sha256 }}
           PREVIOUS: ${{ needs.check-tag.outputs.previous }}
         run: |
           printf '%s\n' "${SERVICES}" > "${RUNNER_TEMP}/service-images.json"
           mkdir "${RUNNER_TEMP}/release-record"
           python3 tools/ci/release_record.py write --tag "${GITHUB_REF_NAME}" \
             --image "${REFERENCE}" --services "${RUNNER_TEMP}/service-images.json" \
+            --updater-sha256 "${UPDATER_SHA256}" \
             --previous "${PREVIOUS}" --out "${RUNNER_TEMP}/release-record" \
             --fingerprint "${RUNNER_TEMP}/fingerprint/schema-fingerprint.json"
           cat "${RUNNER_TEMP}/release-record/release.json" "${RUNNER_TEMP}/release-record/SHA256SUMS"
@@ -898,6 +907,7 @@ jobs:
         working-directory: ${{ runner.temp }}/release-record
         env:
           REFERENCE: ${{ needs.publish-image.outputs.reference }}
+          UPDATER_SHA256: ${{ needs.publish-image.outputs.updater-sha256 }}
         run: |
           identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"
           wrong="${SIGNER}@refs/tags/stewardship-v0.0.0"
@@ -910,7 +920,8 @@ jobs:
           # Prints the application image, or why the record cannot be used.
           if ! checked="$(python3 "${GITHUB_WORKSPACE}/tools/ci/release_record.py" check \
               --dir . --tag "${GITHUB_REF_NAME}" --image "${REFERENCE}" \
-              --services "${RUNNER_TEMP}/service-images.json")"; then
+              --services "${RUNNER_TEMP}/service-images.json" \
+              --updater-sha256 "${UPDATER_SHA256}")"; then
             printf '%s\n' "${checked}"; exit 1
           fi
           cosign verify --certificate-identity "${identity}" \

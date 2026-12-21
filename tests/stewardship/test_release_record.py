@@ -45,6 +45,15 @@ ENTRY_TOML = (
     f'id = "an-input"\nguide = "{GUIDE}"\nkind = "input"\nsecret = false\n'
     'phase = "before"\n'
 )
+# The sha256 of the updater's zipapp taken out of the pushed image (#3582),
+# and the record's updater field the writer makes of it.
+UPDATER_SHA256 = "f" * 64
+UPDATER = {
+    "path": "/usr/local/share/parishkit-stewardship/host/parishkit-stewardship-update",
+    "sha256": UPDATER_SHA256,
+    "release": TAG,
+    "handoffs": [1],
+}
 # What the pushed image prints when asked which service images it pins.
 PINNED = {
     "postgres": runtime_topology.POSTGRES_IMAGE,
@@ -84,7 +93,13 @@ def fingerprint(tmp_path, *, objects=None, **header):
 
 
 def write(
-    tmp_path, *extra, previous="stewardship-v1.50.0", answer=None, made=None, tag=TAG
+    tmp_path,
+    *extra,
+    previous="stewardship-v1.50.0",
+    answer=None,
+    made=None,
+    tag=TAG,
+    updater=UPDATER_SHA256,
 ):
     """Run write into tmp_path/out; return its exit status."""
     out = tmp_path / "out"
@@ -98,6 +113,8 @@ def write(
             IMAGE,
             "--services",
             services(tmp_path, answer),
+            "--updater-sha256",
+            updater,
             "--previous",
             previous,
             "--fingerprint",
@@ -134,7 +151,8 @@ def reseal_sums(out):
 
 def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, capsys):
     """Only fields whose values exist today; each image by digest; the
-    checksum file in sha256sum's own form, so `sha256sum --check` reads it."""
+    updater the image carries (#3582); the checksum file in sha256sum's own
+    form, so `sha256sum --check` reads it."""
     assert write(tmp_path) == 0
     assert capsys.readouterr().out == f"{IMAGE}\n"
     out = tmp_path / "out"
@@ -147,6 +165,7 @@ def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, c
         "valkey_image": runtime_topology.VALKEY_IMAGE,
         "caddy_image": runtime_topology.CADDY_IMAGE,
         "upgrade": {"min_from_version": "1.50.0", "manual_prerequisites": []},
+        "updater": UPDATER,
     }
     # The fingerprint is the very file it was given.
     made = (out / "schema-fingerprint.json").read_bytes()
@@ -157,7 +176,8 @@ def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, c
     )
     assert len(list(out.iterdir())) == 3
     # What a host and the workflow's verification then check.
-    assert check(tmp_path, "--image", IMAGE, "--services", services(tmp_path)) == 0
+    pushed = ("--image", IMAGE, "--services", services(tmp_path))
+    assert check(tmp_path, *pushed, "--updater-sha256", UPDATER_SHA256) == 0
     assert check(tmp_path) == 0
     assert capsys.readouterr().out == f"{IMAGE}\n{IMAGE}\n"
 
@@ -181,27 +201,46 @@ def test_a_record_already_written_is_never_replaced(tmp_path, capsys):
 
 
 @pytest.mark.parametrize(
-    ("previous", "answer", "image"),
+    ("previous", "answer", "image", "updater"),
     [
         # Not older than the release, or no release tag.
-        ("stewardship-v1.51.0", None, IMAGE),
-        ("stewardship-v2.0.0", None, IMAGE),
-        ("sync-v1.0.0", None, IMAGE),
-        ("stewardship-v1.50.0\n", None, IMAGE),
+        ("stewardship-v1.51.0", None, IMAGE, UPDATER_SHA256),
+        ("stewardship-v2.0.0", None, IMAGE, UPDATER_SHA256),
+        ("sync-v1.0.0", None, IMAGE, UPDATER_SHA256),
+        ("stewardship-v1.50.0\n", None, IMAGE, UPDATER_SHA256),
         # A service image by tag alone, or one missing.
-        ("stewardship-v1.50.0", {**PINNED, "caddy": "caddy:2.11.9-alpine"}, IMAGE),
-        ("stewardship-v1.50.0", {"postgres": PINNED["postgres"]}, IMAGE),
+        (
+            "stewardship-v1.50.0",
+            {**PINNED, "caddy": "caddy:2.11.9-alpine"},
+            IMAGE,
+            UPDATER_SHA256,
+        ),
+        (
+            "stewardship-v1.50.0",
+            {"postgres": PINNED["postgres"]},
+            IMAGE,
+            UPDATER_SHA256,
+        ),
         # The application image by tag, or from another package.
         (
             "stewardship-v1.50.0",
             None,
             "ghcr.io/epiphany40223/parishkit/stewardship:1.51.0",
+            UPDATER_SHA256,
         ),
-        ("stewardship-v1.50.0", None, IMAGE.replace("/stewardship@", "/other@")),
+        (
+            "stewardship-v1.50.0",
+            None,
+            IMAGE.replace("/stewardship@", "/other@"),
+            UPDATER_SHA256,
+        ),
+        # No sha256 of the updater (#3582): an output the image job never set.
+        ("stewardship-v1.50.0", None, IMAGE, ""),
+        ("stewardship-v1.50.0", None, IMAGE, "F" * 64),
     ],
 )
 def test_a_record_that_would_be_wrong_is_not_written(
-    tmp_path, capsys, previous, answer, image
+    tmp_path, capsys, previous, answer, image, updater
 ):
     """The workflow fails before anything is attested or published."""
     out = tmp_path / "out"
@@ -215,6 +254,8 @@ def test_a_record_that_would_be_wrong_is_not_written(
             image,
             "--services",
             services(tmp_path, answer),
+            "--updater-sha256",
+            updater,
             "--previous",
             previous,
             "--fingerprint",
@@ -263,6 +304,23 @@ def test_a_record_that_would_be_wrong_is_not_written(
             }
         },
         {"extra": True},
+        # The updater (#3582): missing, another place, another release, other
+        # hand-off numbers, no sha256, or a field more.
+        {"updater": None},
+        {"updater": {"path": tool.UPDATER_PATH, "sha256": UPDATER_SHA256}},
+        {"updater": "updater:path=/x"},
+        *(
+            {"updater": updater}
+            for updater in (
+                *(UPDATER | {"path": path} for path in ("/x", tool.UPDATER_PATH + "/")),
+                UPDATER | {"release": "stewardship-v1.50.0"},
+                UPDATER | {"release": "1.51.0"},
+                *(UPDATER | {"handoffs": n} for n in ([], [True], [1, 2], 1, ["1"])),
+                UPDATER | {"sha256": "F" * 64},
+                UPDATER | {"sha256": None},
+                UPDATER | {"units": []},
+            )
+        ),
     ],
 )
 def test_a_downloader_refuses_a_record_that_is_not_this_release(
@@ -389,6 +447,10 @@ def test_the_workflow_holds_the_record_to_the_image_it_pushed(tmp_path, capsys):
     moved = {**PINNED, "valkey": PINNED["valkey"].replace("9.2.2", "9.2.3")}
     assert check(tmp_path, "--services", services(tmp_path, moved)) == 1
     assert "but the image pins" in capsys.readouterr().out
+    # And to the updater taken out of that image (#3582).
+    assert check(tmp_path, "--updater-sha256", "e" * 64) == 1
+    said = capsys.readouterr().out
+    assert f"updater.sha256 is {UPDATER_SHA256}, but the pushed image's updater" in said
 
 
 def test_the_record_rules_admit_what_the_runtime_admits():

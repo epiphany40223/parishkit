@@ -235,6 +235,8 @@ CI_JOBS = {
     "stewardship-compose": "stewardship",
     "stewardship-browser-engine": "stewardship",
     "stewardship-browser": "stewardship",
+    # Runs only where the database shards do not, so in no full run (#3573).
+    "stewardship-baseline": "stewardship",
     "stewardship-postgresql-shard": "stewardship",
     "stewardship-postgresql": "stewardship",
     # The pull request help check (#3017): pull requests only, so no
@@ -392,6 +394,7 @@ FAST_TESTS = {
         "tests/test_no_aria_element_reflection.py",
         "tests/test_ui_irreversible_caution.py",
         "tests/test_ui_duid_wording.py",
+        "tests/test_host_cosign_pins.py",
         "-p",
         "no:cacheprovider",
         "--require-no-skips",

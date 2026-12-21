@@ -123,8 +123,9 @@ server refuses a stale tab's sign-out before the sign-out runs: it ends
 nothing, the newer session keeps working, and no session, emailed Family
 code or link changes. A sign-out with no token is refused the same way;
 that is the safe failure, since a sign-out the server cannot tie to the
-current session must not end it. So that the stale tab does not stop on that
-bare refusal, **Cancel and sign out** first sends the answer-free keepalive
+current session must not end it. So that the stale tab does not stop on the
+[refused form's page](../ui-conventions/spec.md#forms-refused-before-any-view),
+**Cancel and sign out** first sends the answer-free keepalive
 below with the same token. If the server refuses it, the tab shows the
 session-ended screen below with the reason for a session the server ended
 first, and sends no sign-out. Any other answer, or none within ten seconds,
@@ -354,12 +355,20 @@ Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
 but the last first checks only the current page and keeps the Family there with
 inline errors and focus on the first unanswered question, scrolled into view
-above the sticky navigation. Each
-problem is reported once: a question with its own visible error line (the red
-outline and message under it) gets no second notice. Only a problem with no
+with its message above the sticky navigation. Each problem is reported once: a
+question with its own visible error line (the red outline and message under it)
+gets no second notice. Only a problem with no
 error line of its own, such as a page not yet gone through, gets a note
 beside the navigation buttons, which also describes the focused control for
-assistive technology.
+assistive technology. When more answers on the page need the Family than the
+focused one, a screen reader also hears how many ("2 more answers on this page
+need checking."), in a note that is not seen. On Next it says only that, since
+the focused question's own error is read with it; Enter on a card's answer that
+already has focus, where nothing else would be read, names the question too.
+The unseen note goes as soon as any answer changes, so it never says what is no
+longer true. There is no visible summary, a
+[recorded exception](../ui/spec.md#exceptions) to UI-R-015
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
@@ -381,9 +390,10 @@ viewed: otherwise it opens the first page not yet viewed and says so. It then
 checks every page and, if an answer is missing, opens that page and focuses the
 question, so the response cannot be completed until all steps are done.
 Because Review may change pages, its note always names the question and its
-page ("Please check “First name” on the “Alex Sample” page.") and describes the
-focused control; under the one-notice rule it is visible only when the question
-has no error line of its own, and otherwise is for screen readers only. Browser
+page ("Please check “First name” on the “Alex Sample” page."), then any count
+of more answers, and describes the focused control; under the one-notice rule
+it is visible only when the question has no error line of its own, and otherwise
+is for screen readers only. Browser
 Back/Forward move between pages. Every page shows the
 Family's name (for example "The Squyres Family") so the Family can confirm the
 right household is open, in one quiet context line with the step ("The
@@ -408,12 +418,16 @@ text is always shown in full, exactly as the Administrator wrote it, with no
 "Read more" collapse; only its headings are drawn lower, so that none
 outranks the page's own heading (the highest becomes a second-level heading,
 the rest keep their order beneath it), and the stored text is unchanged.
+Their sizes step by 1.25: the text, a second-level heading, the page's own
+heading. Lower levels are the text's size in bold, muted from the fourth
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Occasional field help (phone formats, death-date review, the email opt-out)
 sits behind a small "i" toggletip beside the label: the shared ParishKit
 toggletip ([family components](../../ui-conventions/spec.md#family-components)),
 which opens on click, tap, Enter or Space, never on hover, closes with Escape,
 a press elsewhere or focus moving on, and floats over the page, moving
-nothing.
+nothing. Its target is 44 px square and covers no part of another control or
+label ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 
@@ -511,8 +525,11 @@ Member's field has one line for both: its status (Updated, "Not available in par
 returns when the error clears, the
 [recorded exception](../ui/spec.md#exceptions) to UI-R-015
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). The line always keeps
-room for the longest message or status its field can show
-([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
+room for the longest message or status its field can show, at each width and
+text size, and no more
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)); that room is
+most of the space before the next field, whose label follows closely
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)). The
 browser's message names the field ("Enter a first name.", "Choose a
 country."), except one short line for a pasted tab or other control character
 ("Retype as plain text."), for which nearly every field keeps room. A server refusal takes the same line, in place of the browser's
@@ -568,6 +585,13 @@ clears as it is filled. Under All correct, a field with an error is listed
 with it on the card, shown in the field yet or not, and Next opens Change
 details on that field; while Change details shows the fields, they say it and
 the card does not.
+
+An address on one line, here and on Review, ends with its country's name as
+the Country control shows it, never the code: "CA" reads as California
+([#3587](https://github.com/epiphany40223/parishkit/issues/3587)). United
+States is named too, so that a change of the country alone shows, and an
+address with no country is not taken for a US one. A code the list does not
+have stays a code.
 
 How the household's card was answered is sent and stored like a Member's
 ([#3376](https://github.com/epiphany40223/parishkit/issues/3376);
@@ -640,7 +664,10 @@ home one. The rules:
   otherwise Country shows none and the Family chooses. The country shown is
   never recorded as ParishSoft's: the old value names none. A Family that
   chooses another country, or chooses one the form could not tell, has made
-  a change, which Staff see.
+  a change, which Staff see. Later visits show the country of its newest
+  change while ParishSoft still has that address
+  ([the rule](../review-pipeline/spec.md#what-the-reviewed-form-shows),
+  [#3270](https://github.com/epiphany40223/parishkit/issues/3270)).
 - **An address the form cannot take as drawn** (a part missing, a state or
   ZIP code it does not know, a country it cannot tell) is still filled in
   as far as it goes. Its status reads "Please complete this address." until
@@ -753,8 +780,13 @@ answer ("Household: Lives in this household",
 [#3051](https://github.com/epiphany40223/parishkit/issues/3051)), then birth
 date, marital status, language, email and mobile phone, and every other
 field the form marks (Updated, awaiting parish review, or Added by the
-parish), each with its mark. The card asks "Are these details right?",
-answered **All correct** or **Change details**. Change details shows the
+parish), each with its mark. Each value stands beside its name, or under it
+where the card is narrow for the text's size, as on a 320 px phone or with
+larger text ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
+The card asks "Are these details right?",
+answered **All correct** or **Change details**. An answer's words go under
+its radio button where the card is too narrow for them beside it, as with
+larger text on a phone. Change details shows the
 household question and the Name, About and Contact panels directly after
 the card; All correct hides them again, keeps any edit made meanwhile, and
 the card then lists the edited fields as Updated. A field that shows an error
@@ -772,15 +804,13 @@ All correct says "Marked correct. Ministry participation is next, below."
 Change details says "Change details below. Ministry participation is
 next.", which mirrors it. These are always true, so the
 page never guesses whether the Ministry card was answered. A Member whose
-only Ministries are closed still has the card, and so these wordings; so
-does a Member a refresh took off the campaign's Ministry list, who has no
-card, while that Member's "no longer available" question stands in its
-place. A page without either says "Marked correct. Choose Next to
-continue." and "Change what is different below, then choose Next." The
-fix wording above outranks all four. The line is the card's one polite
+only Ministries are closed still has the card, and so these wordings. A
+page without the card says "Marked correct. Choose Next to continue." and
+"Change what is different below, then choose Next." The fix wording above
+outranks all four. The line is the card's one polite
 live region, so what is announced is what is shown, and it keeps room for
 the wordings that page can show, decided once by whether the Ministry card
-or question is there, so changing the answer moves nothing
+is there, so changing the answer moves nothing
 ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). One of the
 two answers is [required](#answering-each-card). Neither changes an answer:
 every field sends its value either way, so a Member answered All correct
@@ -880,7 +910,11 @@ because a field needs the Family is answered. Each question ends in
 "(required)", as a required field's label does; messages that name the
 question leave it out. The same form, and so the same rule, serves staff
 who enter a Family's answers ([Open form](../reports/spec.md#open-form)). A
-page without a card asks nothing more.
+page without a card asks nothing more. The one exception is a Ministry card
+whose ["cannot participate" box](#cannot-participate-in-ministries) is
+checked: its question is hidden, so no answer is required or sent
+([UI-R-014](../../ui-conventions/spec.md#controls-and-saving),
+[#3459](https://github.com/epiphany40223/parishkit/issues/3459)).
 
 - **Next** marks every unanswered card on the page, as it marks every field
   that needs the Family, and moves focus to the first one's question. The
@@ -921,14 +955,19 @@ decides this:
 - **Family information.** The same, for the home address and the parish emails
   answer. The address is compared as one
   [entered in ParishSoft](../review-pipeline/spec.md#refresh-checks) is,
-  ignoring the country and a ZIP+4 suffix. The envelope number and the
-  registration date, which a Family cannot change, are not compared.
+  ignoring a ZIP+4 suffix, and by the country the form shows, which Staff may
+  have changed
+  ([#3270](https://github.com/epiphany40223/parishkit/issues/3270)). The
+  envelope number and the registration date, which a Family cannot change, are
+  not compared.
 - **Ministries.** The Ministries the Member ends up in must be the same: the
   current ones, less the stops, plus the joins. So the Family's own join or
   stop, made in ParishSoft, does not ask again, nor does a Ministry's new
-  name. For a Member who cannot participate the form stops every current
-  Ministry itself, so only a Ministry the earlier card did not list asks
-  again.
+  name. A response for a Member who cannot participate has no Ministry
+  answer, so the question is unanswered once the box is unchecked. One sent
+  before [#3459](https://github.com/epiphany40223/parishkit/issues/3459) may
+  have one; the form stopped every current Ministry itself, so only a
+  Ministry that card did not list asks again.
 - When the earlier records cannot tell, the question is unanswered.
 
 ### Household question
@@ -1064,16 +1103,14 @@ the same component as the census card
 "Ministry participation", it lists "Ministries": the Member's
 current Ministries in this campaign, or "Not in any ministry yet" (so also
 for a Member whose only Ministries are closed, which the form never learns
-of), except for a Member in none who cannot participate, who reads only the
-next line ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)).
-Then it lists "Limitations:
-Cannot participate in any ministries", in the checkbox's words, while the
-"cannot participate" box is checked (unmarked: parish records hold no such
-flag), and, each marked Updated, "Stopping:" and "Joining:" with the
-Ministries being stopped and joined. It asks "Are these ministries
-right?", answered **All correct** or **Change details**, the census card's
-labels word for word. Change details shows the Ministry choices, headed
-"Ministry choices", directly after the card; until then they are hidden.
+of). Then it lists, each marked Updated, "Stopping:" and "Joining:" with the
+Ministries being stopped and joined. The
+["cannot participate" box](#cannot-participate-in-ministries) sits between
+the heading and these facts, and while it is checked the rest of the card is
+hidden. The card asks "Are these ministries right?", answered **All
+correct** or **Change details**, the census card's labels word for word.
+Change details shows the Ministry choices, headed "Ministry choices",
+directly after the card; until then they are hidden.
 All correct hides them again and keeps every choice made, and the card
 then lists those choices. As on the census card, one of the two answers is
 [required](#answering-each-card), and choosing moves nothing: the
@@ -1091,33 +1128,20 @@ is required like any other, and is stored as All correct or Change details.
 Join a ministry opens the list of Ministries to join at once, under the
 card. Not now takes back any join ticked there, so that the form never sends
 one the card denies; choosing Join a ministry again brings them back, unless
-updated parish records refreshed the form in between. A Member who asked
+a refused Submit showed the current form in between. A Member who asked
 to join in an earlier response opens on Join a ministry, whatever the
-earlier answer. The "cannot participate" box shows under either answer
-(Administrator, 2026-12-17): under Not now it shows alone, without the
-"Ministry choices" heading or the list, so a Family that answers Not now
-can still tell the parish; under Join a ministry it sits above the list as
-usual. Checking it leaves the question and its answer as they are; while it
-is checked, Join a ministry leaves the list closed. The joins it sets aside
-include any Not now took back, and while it is checked neither answer brings
-them back, so no join is ever sent beside it. Unchecking it returns them by
-the card's answer: under Join a ministry they are ticked again; under Not
-now they stay aside until Join a ministry is chosen. The "no longer
-available" notice (below) shows only under Join a ministry, with the
-choices it points to. The
-status line reads "Not joining one for now. Choose Next to continue." or
-"Choose ministries below, then choose Next."
+earlier answer. Not now opens nothing. Joins it set aside stay aside while
+"cannot participate" is checked and after it is unchecked, until Join a
+ministry is chosen. The status line reads "Not joining one for now. Choose
+Next to continue." or "Choose ministries below, then choose Next."
 
-The card starts on Change details while a "no longer available" choice
-(below) stands inside it, even over an earlier All correct. Whatever moves
-focus to a control inside the hidden choices (Next, Review) chooses Change
-details first, and so does a refusal of the Member's Ministry or "cannot
-participate" answer. The "cannot participate" box redraws the page; both
-cards keep their answers. After a refresh that changed the Member's
-current Ministries, stored stops or joins, or "cannot participate", that
-card's All correct is cleared. A Member a refresh took off the campaign's
-Ministry list has no card: the "no longer available" question stands in
-its place. A proposed Member has no parish record to summarize, so no
+Whatever moves focus to a control inside the hidden choices (Next, Review)
+chooses Change details first, and so does a refusal of the Member's Ministry
+answers. A refusal of the "cannot participate" answer does not, since its
+box is in the card. That box redraws the page; both cards keep their
+answers. A form shown again after a refused Submit starts from the
+[answers of the last accepted response](#answering-each-card), like any
+fresh form. A proposed Member has no parish record to summarize, so no
 card: the Ministry choices stay open under a "Ministry participation"
 heading. A ministry-only campaign shows only the Ministry card. Families
 are not shown a notice that the Ministry's leaders will see the Member's
@@ -1176,27 +1200,54 @@ height, but never squashed).
   (amber) colour and edge. Every row keeps the room for that edge, so a
   choice changes only colours, and focus stays on the radio button
   ([UI-R-010 and UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
-- **Unavailable** while "cannot participate" (below) is checked: both
-  answers take the unavailable look, in the same room.
 
 ### Cannot participate in ministries
 
-Inside the Ministry choices, under their heading and above the continue,
-stop and join choices (for a Member in no Ministry, also alone under
-[Not now](#ministry-stewardship)), each Member may check "Because of
-physical limitations, *first name* cannot participate in any ministries at
-this time."; Review says "Cannot participate in any ministries" under the
-person's name. The sentence is about that one person ("this person" until a name is typed, the whole name in a ministry-only
-campaign, whose form has no other), and follows the first name as it is
-typed; the household's "cannot attend" and "cannot contribute" keep "I/we"
+Straight after the heading of the Ministry participation card, above the
+facts, each Member may check "Because of physical limitations, *first name*
+cannot participate in any ministries at this time."; Review says "Cannot
+participate in any ministries" under the person's name. The sentence is
+about that one person ("this person" until a name is typed, the whole name
+in a ministry-only campaign, whose form has no other), and follows the first
+name as it is typed; the household's "cannot attend" and "cannot
+contribute" keep "I/we"
 ([#3090](https://github.com/epiphany40223/parishkit/issues/3090)). Only the
-yes or no is stored, never the sentence. While checked, every current
-Ministry is set to Stop, every join choice is cleared, and the Ministry
-choices and the join-more-ministries disclosure are disabled for pointer, keyboard and
-assistive technology alike. Unchecking restores the Family's own earlier
-choices. The server rejects a response in which such a Member continues or
-joins any Ministry. This answer is recorded with the response and is never
-written to ParishSoft.
+yes or no is stored, never the sentence.
+
+The box asks whether the Ministry card applies to this person at all, so it
+belongs to that card and works as Financial's
+["cannot contribute"](#financial-stewardship) does (Administrator,
+2026-12-18, on
+[#3459](https://github.com/epiphany40223/parishkit/issues/3459), reversing
+the place decided on
+[#3090](https://github.com/epiphany40223/parishkit/issues/3090)). A thin
+rule under it sets it off from the facts. It sits above them, not between
+them and the question, because only there does everything a tick hides lie
+below it: neither the box nor anything above it moves, whether it is checked
+or unchecked, also at the end of the page, and focus stays on it
+([UI-R-010 and UI-R-011](../../ui-conventions/spec.md#controls-and-saving)).
+
+- **Checked,** every current Ministry is set to Stop and every join is
+  cleared. The card shows only its heading, the box and, for a Member in
+  Ministries, one line in the attention (amber) colour that names what stops:
+  "Choir will stop." or "Choir and Ushers will stop." A Member in none sees
+  only the heading and the box. The line is the box's description, so a
+  screen reader reads it after "checked". The facts, the question with its
+  answers and status line, and the Ministry choices are hidden, from the
+  keyboard and screen readers too. The hidden question
+  [needs no answer](#answering-each-card), so Next goes straight on.
+- **Unchecked** again, the card comes back as the Family left it: its facts,
+  the answer given before, or none, and the Family's own stops and joins.
+  Joins that Not now set aside [stay aside](#ministry-stewardship).
+- **Saved checked,** the box is checked at the next visit and the rest is
+  hidden. Unchecking it then stops and joins nothing, since that form never
+  held other choices.
+- **A proposed Member** has no card. The box opens the "Ministry
+  participation" panel in the same way, and checking it hides the choices.
+
+The server rejects a response in which such a Member continues or joins any
+Ministry. This answer is recorded with the response and is never written to
+ParishSoft.
 
 The form no longer asks for talents
 ([#970](https://github.com/epiphany40223/parishkit/issues/970)). It sends
@@ -1368,7 +1419,11 @@ information. Each is a panel with, in this order:
 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
-   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)).
+   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). Where
+   the name's longest word does not fit beside it, as with larger text on a
+   phone, Edit goes under the name, still at the row's end, so a word breaks
+   only where it is wider than the card
+   ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 2. **Any notice** that belongs to it, never inside the box or the details.
 3. **The box,** headed "Your changes" for the household and people, and
    "Your answer" for Mass, the pledge and the note, which have no parish

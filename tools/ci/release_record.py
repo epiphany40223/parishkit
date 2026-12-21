@@ -8,17 +8,19 @@ first slice gives Stewardship's release workflow those assets; this script
 holds the record's rules, so that the workflow and its tests share them.
 
     release_record.py write --tag TAG --image IMAGE --services FILE
-        --previous TAG --fingerprint FILE --out DIR
+        --updater-sha256 SHA256 --previous TAG --fingerprint FILE --out DIR
 
 release.yml's sign-release job, once the image is pushed and smoke-tested:
 writes DIR/release.json, DIR/schema-fingerprint.json and DIR/SHA256SUMS, each
 created new (a re-run never overwrites a record), then checks them as below.
 IMAGE is the pushed image by digest; --services is the JSON the pushed image
 prints when asked which PostgreSQL, Valkey and Caddy images it pins (as the
-upgrade's host half asks it, #3126); --previous is the newest release before
-this one (release_evidence.py previous-release); --fingerprint is the schema
-fingerprint that release_fingerprint.py made, copied as it is. The record's
-upgrade field is upgrade()'s, below.
+upgrade's host half asks it, #3126); --updater-sha256 is the sha256 of the
+updater's zipapp taken out of the pushed image, which release_host_files.py
+held to a rebuild from the checkout (#3582); --previous is the newest release
+before this one (release_evidence.py previous-release); --fingerprint is the
+schema fingerprint that release_fingerprint.py made, copied as it is. The
+record's upgrade field is upgrade()'s, below.
 
     release_record.py floor --tag TAG --previous TAG
 
@@ -41,18 +43,20 @@ for a later release of a major version, its own. The floor must be raised
 first. Every other release has none.
 
     release_record.py check --dir DIR --tag TAG [--image IMAGE]
-        [--services FILE]
+        [--services FILE] [--updater-sha256 SHA256]
 
 What a downloader checks once cosign has verified the build-provenance
 bundles of the three files for the release's exact identity: SHA256SUMS names
 release.json and schema-fingerprint.json, with their sha256; the fingerprint is
 this product's and the tag's version's, and lists a schema; and release.json
 holds exactly the record's fields, for this product and the tag's version, each
-image by digest (the application image from the release's own package), and
-the version it upgrades from older than this one. With --image and
---services, also that its images are the ones the workflow pushed and the
-image pins. It prints the application image, which the caller then verifies
-with cosign (step 4).
+image by digest (the application image from the release's own package), the
+version it upgrades from older than this one, and the updater the image
+carries (its path there, sha256, release and hand-off numbers). With
+--image, --services and --updater-sha256, also that its images are the ones
+the workflow pushed and the image pins, and its updater the one taken out of
+the pushed image. It prints the application image, which the caller then
+verifies with cosign (step 4).
 
 Fields whose values do not exist yet are left out until the slice that makes
 them: schema_change and accepted_schema_differences. Each manual
@@ -64,8 +68,10 @@ read and check, and the first updater installs no release that has one
 check is the release workflow's check of the record it just wrote, exact
 for this slice; it is not the host's reader. Records are immutable, so the
 updater must accept these ones as they are: no schema_change (read as "may
-change"), no accepted_schema_differences, and, up to the first release with a
-schema fingerprint (#3496), a SHA256SUMS that names release.json alone.
+change"), no accepted_schema_differences, up to the first release with a
+schema fingerprint (#3496) a SHA256SUMS that names release.json alone, and,
+up to the first release whose image carries the updater (#3582), no updater
+(read as "no newer updater": the running one carries on).
 
 Each exits 0, or 1 with an ``::error::`` line. Standard library only: the
 jobs that run it install no Python packages, and it starts no program.
@@ -124,6 +130,7 @@ FIELDS = (
     "stewardship_image",
     *SERVICES.values(),
     "upgrade",
+    "updater",
 )
 UPGRADE = ("min_from_version", "manual_prerequisites")
 # Each major version's manual prerequisites, committed (P-16, #3517).
@@ -135,6 +142,16 @@ FLOOR_HOME = "UPGRADE_FLOOR in tools/release_tags.py"
 # before the site goes down, or possible only while it is down.
 KINDS = ("input", "action")
 PHASES = ("before", "during")
+# The updater's zipapp the image carries (#3582; host-tooling spec, "The
+# release record"): where the Dockerfile puts it, and the hand-off numbers
+# (HT-R-050) the updater of this checkout accepts. A test holds each to the
+# updater's own (paths.IMAGE_UPDATER, selfupdate.HANDOFFS).
+UPDATER = ("path", "sha256", "release", "handoffs")
+UPDATER_PATH = (
+    "/usr/local/share/parishkit-stewardship/host/parishkit-stewardship-update"
+)
+UPDATER_HANDOFFS = (1,)
+SHA256 = re.compile(r"[0-9a-f]{64}")
 SUMS_LINE = re.compile(r"([0-9a-f]{64})  (\S+)")
 VERSION = re.compile(r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)")
 
@@ -219,6 +236,26 @@ def problem(record, version):
     reason = prerequisites_problem(upgrade["manual_prerequisites"])
     if reason:
         return f"upgrade.manual_prerequisites {reason}"
+    return updater_problem(record["updater"], version)
+
+
+def updater_problem(updater, version):
+    """What is wrong with a record's ``updater`` for version, or None: the
+    zipapp at UPDATER_PATH, of this release, accepting UPDATER_HANDOFFS, by
+    a sha256."""
+    if not isinstance(updater, dict) or sorted(updater) != sorted(UPDATER):
+        return f"updater does not hold exactly {', '.join(UPDATER)}"
+    if not (isinstance(updater["sha256"], str) and SHA256.fullmatch(updater["sha256"])):
+        return "updater.sha256 is not a sha256"
+    wanted = {
+        "path": UPDATER_PATH,
+        "release": f"{release_tags.TAG_PREFIX}{version}",
+        "handoffs": list(UPDATER_HANDOFFS),
+    }
+    for field, value in wanted.items():
+        # As JSON, so that true is not taken for 1.
+        if json.dumps(updater[field]) != json.dumps(value):
+            return f"updater.{field} is not {json.dumps(value)}"
     return None
 
 
@@ -383,6 +420,12 @@ def write(args):
         "stewardship_image": args.image,
         **service_images(args.services),
         "upgrade": upgrade(version, previous),
+        "updater": {
+            "path": UPDATER_PATH,
+            "sha256": args.updater_sha256,
+            "release": args.tag,
+            "handoffs": list(UPDATER_HANDOFFS),
+        },
     }
     reason = problem(record, version)
     if reason:
@@ -401,7 +444,11 @@ def write(args):
             stream.write(content)
     # The record just written must pass what a downloader checks.
     written = argparse.Namespace(
-        dir=args.out, tag=args.tag, image=args.image, services=args.services
+        dir=args.out,
+        tag=args.tag,
+        image=args.image,
+        services=args.services,
+        updater_sha256=args.updater_sha256,
     )
     return check(written)
 
@@ -446,6 +493,12 @@ def check(args):
                 raise Refused(
                     f"{NAME}'s {field} is {record[field]}, but the image pins {image}"
                 )
+    found = record["updater"]["sha256"]
+    if args.updater_sha256 is not None and found != args.updater_sha256:
+        raise Refused(
+            f"{NAME}'s updater.sha256 is {found}, but the pushed image's updater "
+            f"is {args.updater_sha256!r}"
+        )
     return record["stewardship_image"]
 
 
@@ -474,6 +527,7 @@ def main(argv=None):
     make.add_argument("--tag", required=True)
     make.add_argument("--image", required=True)
     make.add_argument("--services", required=True)
+    make.add_argument("--updater-sha256", required=True)
     make.add_argument("--previous", required=True)
     make.add_argument("--fingerprint", required=True)
     make.add_argument("--out", required=True)
@@ -482,6 +536,7 @@ def main(argv=None):
     look.add_argument("--tag", required=True)
     look.add_argument("--image")
     look.add_argument("--services")
+    look.add_argument("--updater-sha256")
     args = parser.parse_args(argv)
     run = {"floor": floor, "write": write, "check": check}[args.command]
     try:

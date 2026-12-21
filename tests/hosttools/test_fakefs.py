@@ -648,6 +648,20 @@ def test_each_node_has_its_own_inode_a_reboot_keeps():
     assert {name: rebooted.fs_lstat(D / name).st_ino for name in "abc"} == found
 
 
+def test_a_kill_keeps_everything_but_locks_and_descriptors():
+    # A killed run's next run finds what the kernel holds, flushed or
+    # not; only its locks and open files are gone.
+    fs = fresh()
+    made(fs, D / "a", b"unflushed", sync=False)
+    fs.fs_rename(D / "a", E / "b")
+    fs.fs_flock(lock_file(fs), True)
+    killed = fs.killed()
+    assert (killed.read(D / "a"), killed.read(E / "b")) == (None, b"unflushed")
+    assert killed.stat(D / "lock") == ("file", 0o600, 0, 0)
+    assert killed.locks == {}
+    killed.fs_flock(lock_file(killed), True)
+
+
 def test_a_reboot_is_a_fake_of_the_same_kind():
     class Kind(FakeFilesystem):
         pass
@@ -817,6 +831,25 @@ def test_a_name_is_looked_at_through_a_descriptor_as_itself():
     assert stat.S_ISLNK(fs.fs_stat_at(at, "link").st_mode)
     with pytest.raises(FileNotFoundError):
         fs.fs_stat_at(at, "gone")
+
+
+def test_a_rename_through_a_descriptor_is_one_operation_in_it():
+    fs = fresh()
+    fs.plant(D / "log", b"new")
+    fs.plant(D / "log.1", b"old")
+    fs.plant_link(D / "link", "/etc/shadow")
+    at = opened(fs, D)
+    with pytest.raises(FileNotFoundError):
+        fs.fs_rename_at(at, "gone", "log.2")
+    fs.fs_rename_at(at, "log", "log.1")
+    # A link is renamed as itself, never followed.
+    fs.fs_rename_at(at, "link", "moved")
+    assert (fs.read(D / "log.1"), fs.read(D / "log")) == (b"new", None)
+    assert fs.stat(D / "moved")[0] == "link"
+    assert {(r.read(D / "log"), r.read(D / "log.1")) for r in fs.reboots()} == {
+        (b"new", b"old"),
+        (None, b"new"),
+    }
 
 
 def test_removals_through_a_descriptor_are_operations_in_it():

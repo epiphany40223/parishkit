@@ -155,8 +155,8 @@ def test_workflow_partition_count_matches_required_combiner():
 
 def test_the_carriers_do_not_wait_for_validates_baseline_split():
     """validate collects the baseline beside its contract tests: when the
-    database shards skip, as the first thing its complete non-database
-    suite does (#2860), and otherwise alone, for the coverage gate. The
+    database shards skip, as the first thing its half of the non-database
+    suite does (#2860, #3573), and otherwise alone, for the coverage gate. The
     shards run beside validate (#3334), so ``quality_ci job`` is given no
     split and each carrier makes its own."""
     import yaml
@@ -169,7 +169,7 @@ def test_the_carriers_do_not_wait_for_validates_baseline_split():
         "set -o pipefail\n"
         'if test "$POSTGRESQL" = false; then\n'
         "  nice -n 10 python -m parishkit.stewardship.quality_ci baseline "
-        '--output "$RUNNER_TEMP/baseline" &\n'
+        '--index 2 --output "$RUNNER_TEMP/baseline" &\n'
         "else\n"
         "  python -m parishkit.stewardship.quality_ci baseline-split "
         '--output "$RUNNER_TEMP/baseline-split.json" &\n'
@@ -2406,15 +2406,17 @@ def test_baseline_split_command(repository, tmp_path, monkeypatch, capsys):
     assert not (tmp_path / "late.json").exists()
 
 
-# Every baseline part's run_child phase, as validate runs them all (#2860).
+# Every baseline part's run_child phase.
 ALL_PARTS = [ci.baseline_label(part) for part in range(1, ci.BASELINE_PARTS + 1)]
 
 
-def test_validate_runs_every_baseline_part_at_once(repository, tmp_path, monkeypatch):
-    """With the database group skipped, validate runs all six parts at once
-    (#2860), from its split, without coverage, each with its own deadline,
+def test_every_baseline_part_runs_at_once(repository, tmp_path, monkeypatch):
+    """Given no index, ``baseline`` runs all six parts at once (#2860), from
+    its split, without coverage, each with its own deadline,
     temporary root and relayed prefix, and passes only when their receipts
     are the whole baseline."""
+    # As on a developer's machine; in CI it names the job this runs in.
+    monkeypatch.delenv("GITHUB_JOB", raising=False)
     split = tmp_path / "split.json"
     ci.write_baseline_split(repository, split)
     output = tmp_path / "baseline"
@@ -2465,6 +2467,51 @@ def test_validate_runs_every_baseline_part_at_once(repository, tmp_path, monkeyp
     assert [record["name"] for record in records] == ALL_PARTS
     assert {record["limit"] for record in records} == {ci.ALONE_TIMEOUT}
     report.assert_called_once_with("validate", [output])
+
+
+@pytest.mark.parametrize(
+    ("index", "job"), [(1, "stewardship-baseline"), (2, "validate")]
+)
+def test_an_index_runs_that_carriers_baseline_parts(
+    repository, tmp_path, monkeypatch, index, job
+):
+    """validate and stewardship-baseline each run one carrier's parts and no
+    other, and name their own job in the margins (#3573). A missing receipt
+    fails, and so does another part's receipt in its place."""
+    parts = ci.baseline_parts(index, sharding.DATABASE_PARTITIONS)
+    written, stand_in = parts, False
+    started = []
+
+    def execute(command, *, phase, **kwargs):
+        """Every part passes; the first writes the receipts and, when asked,
+        its own again as the last part's."""
+        started.append(phase)
+        if phase == ci.baseline_label(parts[0]):
+            write_baseline(output, parts=written)
+            if stand_in:
+                first = ci.baseline_evidence(output, parts[0]).read_text()
+                ci.baseline_evidence(output, parts[-1]).write_text(first)
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setenv("GITHUB_JOB", job)
+    monkeypatch.setattr(ci, "run_child", execute)
+    report = Mock()
+    monkeypatch.setattr(ci, "report_margins", report)
+    output = tmp_path / "baseline"
+    assert ci.run_baseline(repository, output, index=index) == 0
+    assert sorted(started) == [ci.baseline_label(part) for part in parts]
+    report.assert_called_once_with(job, [output])
+    written, output = parts[:-1], tmp_path / "short"
+    with pytest.raises(FileNotFoundError):
+        ci.run_baseline(repository, output, index=index)
+    stand_in, output = True, tmp_path / "stand-in"
+    with pytest.raises(ValueError, match="Incomplete CI baseline"):
+        ci.run_baseline(repository, output, index=index)
+    started.clear()
+    for other in (0, 3, sharding.DATABASE_PARTITIONS):
+        with pytest.raises(ValueError, match="No carrier"):
+            ci.run_baseline(repository, tmp_path / "none", index=other)
+    assert started == []
 
 
 @pytest.mark.parametrize("problem", ["failed", "missing", "short"])
@@ -2585,8 +2632,9 @@ def test_an_interrupted_baseline_stops_every_part(
 
 
 def test_baseline_command_options(repository, tmp_path, monkeypatch):
-    """``baseline`` takes --output and optionally --baseline-split, nothing
-    else, never writes into the checkout, and refuses a stale split."""
+    """``baseline`` takes --output and optionally --index (#3573) and
+    --baseline-split, nothing else, never writes into the checkout, and
+    refuses a stale split."""
     handlers = []
 
     def run(*args, **kwargs):
@@ -2603,8 +2651,13 @@ def test_baseline_command_options(repository, tmp_path, monkeypatch):
     assert handlers == [ci.terminated]
     assert ci.signal.getsignal(ci.signal.SIGTERM) is before
     assert ci.main([*command, "--baseline-split", str(tmp_path / "s.json")]) == 0
-    assert run.call_args_list[-1].kwargs == {"split": tmp_path / "s.json"}
-    for extra in (["--count", "29"], ["--index", "1"], ["--no-coverage"]):
+    assert run.call_args_list[-1].kwargs == {
+        "split": tmp_path / "s.json",
+        "index": None,
+    }
+    assert ci.main([*command, "--index", "2"]) == 0
+    assert run.call_args_list[-1].kwargs == {"split": None, "index": 2}
+    for extra in (["--count", "29"], ["--no-coverage"]):
         with pytest.raises(SystemExit):
             ci.main([*command, *extra])
     with pytest.raises(SystemExit):

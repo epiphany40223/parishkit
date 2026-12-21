@@ -687,10 +687,11 @@
         // A Member's whole-record, Ministry or "cannot participate" error has no single
         // field (#384 L2): name the Member and link to their section. No
         // custom validity is set on the section, which would keep the form
-        // invalid until some field in it was typed in. A Ministry or
-        // "cannot participate" refusal also shows the Ministry choices it
-        // is about: the Ministry card's Change details (#2998).
-        if (/^(?:ministries|service)\./.test(path)) cards.get(owner[1] + "-ministry")?.choose("edit");
+        // invalid until some field in it was typed in. A Ministry refusal
+        // also shows the Ministry choices it is about: the Ministry card's
+        // Change details (#2998), unless "cannot participate" hides them
+        // (#3459). That box always shows, so a refusal of it opens nothing.
+        if (path.startsWith("ministries.")) cards.get(owner[1] + "-ministry")?.choose("edit");
         first ||= section;
         // The message also sits at the top of the section, which names it,
         // so focus on the section reads the error too. Its line keeps the
@@ -1240,7 +1241,7 @@
     Object.values(radios).forEach((radio) => radio.parentElement.classList.toggle("is-chosen", radio.checked));
   }
   function summaryCard(key, group, {title = "What the parish has", question = "Are these details right?",
-    answers: words = ["All correct", "Change details"], status = CARD_STATUS, paint, chosen = null, both = false}) {
+    answers: words = ["All correct", "Change details"], status = CARD_STATUS, paint, chosen = null, gate = null}) {
     // One summary card (#2668): a panel headed ``title`` listing facts, then
     // ``question`` answered All correct or Change details (or ``answers``,
     // for a question worded otherwise). A Member's census card and Ministry
@@ -1258,20 +1259,24 @@
     // the card's ids ("member-" + key + ...).
     // ``chosen(value, byFamily)`` runs at every answer, before the facts
     // repaint: the Family's own, or one the form gives (a redraw, a refusal).
-    // ``both`` shows the details under either answer (the join question,
-    // whose Not now keeps the "cannot participate" box, #3090); ``chosen``
-    // then hides what belongs to the second answer only.
+    // ``gate(panel)`` draws a box straight after the heading that says
+    // whether the card applies at all, and returns whether it is ticked
+    // (#3459). Then the facts and the question are hidden, in a disabled
+    // fieldset, so the card is not answered: it is left out of ``cards``.
+    // All it hides is below it, so it never moves (UI-R-011).
     // Returns {details, settle}; settle() runs once the details are drawn.
+    // Behind a ticked box the caller draws none and does not settle.
     const id = "member-" + key, unanswered = `Choose ${words.join(" or ")}.`;
     const panel = node("section", null, group, {class: "panel member-card", id: id + "-card",
       "aria-labelledby": id + "-card-heading"});
     node("h2", title, panel, {id: id + "-card-heading"});
+    const gated = Boolean(gate?.(panel));
     const facts = node("dl", null, panel, {class: "member-facts"});
     const choice = node("fieldset", null, panel, {class: "card-choice"});
+    facts.hidden = choice.hidden = choice.disabled = gated;
     node("legend", question + " (required)", choice);
     const radios = answerBoxes(choice, id + "-card", [["ok", words[0]], ["edit", words[1]]],
-      {required: "", "data-group-check": "", "aria-describedby": id + "-card-error"},
-      (value, label) => { navNote(""); choose(value, label); });
+      {required: "", "data-group-check": "", "aria-describedby": id + "-card-error"}, choose);
     radios.edit.setAttribute("aria-controls", id + "-details");
     // The status line keeps room for every wording this card can show
     // (invisible copies in one grid cell), so choosing moves nothing
@@ -1340,7 +1345,7 @@
         chosen?.(value, Boolean(anchor));
         chooseAnswer(radios, value);
         mark(false);
-        details.hidden = value !== "edit" && !(both && value);
+        details.hidden = value !== "edit";
         // All correct over a field that shows an error lists that error and
         // says so, rather than "Marked correct" (Next would stop on it anyway).
         // Change details over listed errors repaints too: Family
@@ -1352,7 +1357,7 @@
         if (closing) fitHeight();
       }
     }
-    cards.set(key, {choose, paint: refresh, validate: () => mark(!cardChoices.get(key))});
+    if (!gated) cards.set(key, {choose, paint: refresh, validate: () => mark(!cardChoices.get(key))});
     return {details, settle({insist = false, open = false} = {}) {
       // The first answer: the Family's earlier one, else Change details while
       // a field needs the Family (a required value the parish record
@@ -1457,9 +1462,7 @@
   }
   function asksToJoin(member) {
     // Whether a Member's Ministry card asks about joining (#3090): no
-    // current Ministry to confirm. "Cannot participate" does not change the
-    // question: its box shows under either answer (Administrator,
-    // 2026-12-17), so ticking it under Not now leaves the answer in place.
+    // current Ministry to confirm.
     return !ministryCurrent(member).size;
   }
   function ministryCard(member, group, chosen) {
@@ -1468,25 +1471,21 @@
     // campaign, then asks "Are these ministries right?". Change details
     // shows the Ministry choices directly after it; All correct hides them,
     // keeps every choice made, and the card lists those choices. A Member
-    // in none is asked whether to join one instead (asksToJoin, #3090), and
-    // its "cannot participate" box, where the form has one, shows under
-    // either answer.
+    // in none is asked whether to join one instead (asksToJoin, #3090).
+    // Its first line is the "cannot participate" box, where the form has one.
     const join = asksToJoin(member) ? {question: "Would this person like to join a ministry?",
-      answers: ["Not now", JOIN], status: JOIN_STATUS, both: Boolean(form.service)} :
+      answers: ["Not now", JOIN], status: JOIN_STATUS} :
       {question: "Are these ministries right?", status: MINISTRY_STATUS};
     return summaryCard(member.id + "-ministry", group, {title: "Ministry participation", ...join,
-      paint: (facts) => ministryFacts(member, facts), chosen});
+      paint: (facts) => ministryFacts(member, facts), chosen, gate: (panel) => limitationEditor(member, panel)});
   }
   function ministryFacts(member, facts) {
     // A Ministry card's facts as the choices stand now: the Member's current
     // Ministries in this campaign (a closed one is not listed, so a Member
-    // whose only Ministries are closed reads as in none), then
-    // "cannot participate", in the checkbox's words, and the Ministries
-    // being stopped and those being joined, each marked as differing from
-    // parish records. Parish records hold no "cannot participate", so that
-    // line has no mark. A Member in none who cannot participate reads only
-    // that line, not "Not in any ministry yet" too (#3090). Never an error.
-    const choices = ministryChoices(member), unable = Boolean(form.service && serviceEntry(member).cannot_serve);
+    // whose only Ministries are closed reads as in none), then the
+    // Ministries being stopped and those being joined, each marked as
+    // differing from parish records. Never an error.
+    const choices = ministryChoices(member);
     const names = (ids) => form.ministries.options.filter((option) => ids.includes(option.id))
       .map((option) => option.name).join(", ");
     const fact = (term, text, marked) => {
@@ -1495,9 +1494,7 @@
       node("span", text, value);
       if (marked) updated(value);
     };
-    const current = names([...ministryCurrent(member)]);
-    if (current || !unable) fact("Ministries", current || NO_MINISTRY, false);
-    if (unable) fact("Limitations", CANNOT_PARTICIPATE, false);
+    fact("Ministries", names([...ministryCurrent(member)]) || NO_MINISTRY, false);
     const stopping = names(choices.leave || []), joining = names(choices.join);
     if (stopping) fact("Stopping", stopping, true);
     if (joining) fact("Joining", joining, true);
@@ -1716,7 +1713,7 @@
       }
       const about = document.getElementById("member-" + member.id + "-about-heading");
       if (definition.name === "first_name" && about) about.textContent = aboutTitle(member);
-      const unable = document.getElementById("service-" + member.id + "-words");
+      const unable = document.getElementById("service-" + member.id + "-cannot-serve-words");
       if (unable) unable.textContent = cannotParticipate(member);
       // A proposed Member has no parish record, so comparing with one only
       // marks every field (#1675); the empty line keeps its place.
@@ -1744,9 +1741,15 @@
     // Member's card never says "Marked correct" over it.
     if (languageTyping.has(path) && !input.disabled) validate();
   }
+  function memberGroup(member) {
+    // The part of an answer section that holds this Member's.
+    return member.proposed ? "proposed_members" : "members";
+  }
+  function noMinistryChoices(member) {
+    return member.proposed ? {join: []} : {join: [], leave: []};
+  }
   function ministryChoices(member) {
-    const group = member.proposed ? "proposed_members" : "members";
-    return answers.ministries[group][member.id] ||= member.proposed ? {join: []} : {join: [], leave: []};
+    return answers.ministries[memberGroup(member)][member.id] ||= noMinistryChoices(member);
   }
   function ministryEligible(member) {
     return Boolean(form.ministries && (member.proposed ||
@@ -1756,74 +1759,75 @@
     return new Set(member.proposed ? [] : form.ministries.members[member.id]?.current || []);
   }
   function serviceEntry(member) {
-    const group = member.proposed ? "proposed_members" : "members";
-    return answers.service[group][member.id] ||= {cannot_serve: false};
+    return answers.service[memberGroup(member)][member.id] ||= {cannot_serve: false};
   }
-  function lockMinistries(member) {
+  function cannotServe(member) {
+    // Whether "cannot participate" is ticked for a Member, where it is asked.
+    return Boolean(form.service && serviceEntry(member).cannot_serve);
+  }
+  function lockMinistries(member, own = ministryChoices(member)) {
     // "Cannot participate": stop every current Ministry and join none,
-    // keeping the Family's own choices aside so unchecking restores them.
-    // Joins Not now took back (#3090) go aside with them: while the box is
-    // checked no answer can bring them back, and unchecking returns them
-    // to the card's answer (Join a ministry keeps them, Not now takes them
-    // back again), so no join is ever sent beside "cannot participate".
-    const choices = ministryChoices(member), key = "ministries." + member.id, notNow = "join." + member.id;
-    if (!setAside.has(key)) setAside.set(key, structuredClone(choices));
-    const saved = setAside.get(key);
-    saved.join = [...new Set([...saved.join, ...(setAside.get(notNow) || [])])].sort((a, b) => a - b);
-    setAside.delete(notNow);
-    choices.join = [];
-    if (!member.proposed) choices.leave = [...ministryCurrent(member)].sort((a, b) => a - b);
+    // keeping ``own``, the Family's choices, aside so that unticking brings
+    // them back. The card's answer is hidden meanwhile, so it stays as it
+    // is, and so do the joins Not now set aside (#3090).
+    setAside.set("ministries." + member.id, own);
+    const all = answers.ministries[memberGroup(member)][member.id] = noMinistryChoices(member);
+    if (!member.proposed) all.leave = [...ministryCurrent(member)].sort((a, b) => a - b);
   }
   function unlockMinistries(member) {
-    const choices = ministryChoices(member), key = "ministries." + member.id;
-    const saved = setAside.get(key);
+    const key = "ministries." + member.id;
+    answers.ministries[memberGroup(member)][member.id] = setAside.get(key) || noMinistryChoices(member);
     setAside.delete(key);
-    choices.join = saved ? saved.join : [];
-    if (!member.proposed) choices.leave = saved ? saved.leave : [];
   }
   function enforceLimitations() {
     // A fresh form's "cannot participate" Member stops every current
     // Ministry and joins none, and its "cannot contribute" leaves no pledge.
     // Unchecking either brings back nothing (the choices set aside are
-    // empty), as the form never held other choices for them.
+    // empty), as the form never held other choices for them. A Member drawn
+    // as moved or deceased too: the Family can take that back (#3491).
     allMembers().forEach((member) => {
-      if (!form.service || !ministryEligible(member)) return;
-      if (!serviceEntry(member).cannot_serve) return;
-      setAside.set("ministries." + member.id, member.proposed ? {join: []} : {join: [], leave: []});
-      lockMinistries(member);
+      if (cannotServe(member)) lockMinistries(member, noMinistryChoices(member));
     });
     if (!form.financial || !answers.financial?.cannot_give) return;
     setAside.set("financial", {annual_pledge: "", frequency: "", shares: {}});
     Object.assign(answers.financial, {annual_pledge: "", frequency: "", shares: {}});
   }
-  function limitationEditor(member, parent) {
-    // "Cannot participate", inside the Ministry panel under its heading and
-    // above the Ministry choices it locks.
-    if (!form.service) return;
-    const entry = serviceEntry(member), prefix = "service-" + member.id;
-    const lockId = prefix + "-cannot-serve";
-    const wrapper = node("label", null, parent, {for: lockId, class: "limitation"});
-    const lock = node("input", null, wrapper, {type: "checkbox", id: lockId});
-    // edit() rebuilds the page, so a live region would be new and silent.
-    // Instead the checkbox (focus returns to it) is described by the note.
-    if (entry.cannot_serve) lock.setAttribute("aria-describedby", lockId + "-note");
-    lock.checked = entry.cannot_serve;
+  function limitationBox(parent, id, words, ticked, changed) {
+    // One "Because of … limitations, … cannot …" checkbox, whose words may
+    // change later (id + "-words"). ``changed(ticked)`` keeps the answer.
+    const label = node("label", null, parent, {for: id, class: "limitation"});
+    const box = node("input", null, label, {type: "checkbox", id});
+    box.checked = ticked;
+    node("span", words, label, {id: id + "-words"});
+    box.addEventListener("change", () => changed(box.checked));
+    return box;
+  }
+  function limitationEditor(member, panel) {
+    // "Cannot participate", straight after the heading of the Ministry card
+    // or, for a proposed Member, of the Ministry panel (#3459). Returns
+    // whether it is ticked: everything below it is then hidden, and one line
+    // names the Ministries that stop, if any.
+    if (!form.service) return false;
+    const id = "service-" + member.id + "-cannot-serve", unable = cannotServe(member);
     // Its words follow the first name as it is typed (memberField).
-    node("span", cannotParticipate(member), wrapper, {id: prefix + "-words"});
-    lock.addEventListener("change", () => {
-      entry.cannot_serve = lock.checked;
-      if (lock.checked) lockMinistries(member); else unlockMinistries(member);
-      // Unticked under Not now (#3090): the joins it brings back, Not now's
-      // own among them (lockMinistries), wait for Join a ministry again, so
-      // none is sent that the card denies.
-      const choices = ministryChoices(member);
-      if (!lock.checked && cardChoices.get(member.id + "-ministry") === "ok" && asksToJoin(member) &&
-        choices.join.length) {
-        setAside.set("join." + member.id, choices.join);
-        choices.join = [];
-      }
-      edit(lockId, {anchor: lockId});
+    const box = limitationBox(panel, id, cannotParticipate(member), unable, (ticked) => {
+      serviceEntry(member).cannot_serve = ticked;
+      if (ticked) lockMinistries(member); else unlockMinistries(member);
+      edit(id, {anchor: id});
     });
+    const current = ministryCurrent(member);
+    const names = form.ministries.options.filter((option) => current.has(option.id)).map((option) => option.name);
+    if (!unable || !names.length) return unable;
+    // edit() rebuilds the page, so a live region would be new and silent.
+    // Instead the checkbox (focus returns to it) is described by the line.
+    // Whole sentences from the template, one for a single Ministry and one
+    // for more, and the language's own list, so both can be translated. A
+    // page without a lang uses the browser's (an empty tag would throw).
+    const words = names.length === 1 ? root.dataset.stopsOneText : root.dataset.stopsMoreText;
+    const list = new Intl.ListFormat(document.documentElement.lang || undefined).format(names);
+    node("p", words.replace("{ministries}", () => list), panel, {class: "stopping", id: id + "-note"});
+    box.setAttribute("aria-describedby", id + "-note");
+    return true;
   }
   function ministryEditor(member, parent, intro) {
     // ``intro`` (the first page with Ministry choices, ministryIntro) draws
@@ -1840,24 +1844,15 @@
     // to open the panel is gone (Administrator, 2026-12-10, on #2998): the
     // leader contact rule itself (#1591) is unchanged.
     const card = member.proposed ? null : ministryCard(member, parent, answered);
+    // While "cannot participate" is ticked there is nothing to choose
+    // (#3459): the choices are not drawn, for a card or for a proposed
+    // Member, whose box opens the panel.
+    if (card && cannotServe(member)) return;
     const panel = node("section", null, card ? card.details : parent, {class: "panel ministry-panel"});
-    // Under Not now only the "cannot participate" box shows (#3090): the
-    // heading and the choices belong to Join a ministry, which reveal()
-    // chooses for anything that must show inside them (data-member-details).
-    const joinOnly = card ? {"data-member-details": member.id + "-ministry"} : {};
-    const heading = node("h2", card ? "Ministry choices" : "Ministry participation", panel, joinOnly);
-    limitationEditor(member, panel);
+    node("h2", card ? "Ministry choices" : "Ministry participation", panel);
+    if (!card && limitationEditor(member, panel)) return;
     const choices = ministryChoices(member), current = ministryCurrent(member);
-    const locked = Boolean(form.service && serviceEntry(member).cannot_serve);
-    // Read with the "cannot participate" checkbox through aria-describedby.
-    if (locked) node("p", (current.size ? "Every current ministry will stop, and no" : "No") +
-      " new ministry will be joined, because of the choice above.", panel, {class: "changed", id: "service-" + member.id + "-cannot-serve-note"});
-    // Locked choices stay visible and readable (not inert): each row is a
-    // disabled fieldset, and the join disclosure cannot be opened. The
-    // server enforces the same rule.
-    const choicesBox = node("div", null, panel, {class: "ministry-choices" + (locked ? " is-locked" : ""), ...joinOnly});
-    // What Not now hides (#3090 review).
-    const joinParts = [heading, choicesBox];
+    const choicesBox = node("div", null, panel, {class: "ministry-choices"});
     function toggle(action, id, selected) {
       const next = new Set(choices[action]);
       if (selected) next.add(id); else next.delete(id);
@@ -1877,7 +1872,6 @@
     currentOptions.forEach((option) => {
       const id = "ministry-" + member.id + "-" + option.id;
       const row = node("fieldset", null, choicesBox, {class: "ministry-row", "aria-labelledby": id + "-name"});
-      row.disabled = locked;
       node("span", option.name, row, {id: id + "-name", class: "ministry-name"});
       const radios = answerBoxes(row, id,
         [["continue", "Continue"], ["leave", "Stop"]], {}, (value) => {
@@ -1897,13 +1891,6 @@
     const summary = node("summary", null, details);
     icon("plus", summary);
     summary.append(current.size ? "Join more ministries" : JOIN);
-    if (locked) {
-      // A <summary> cannot be disabled natively: mark it disabled for
-      // assistive technology, take it out of the tab order, and refuse to open.
-      summary.setAttribute("aria-disabled", "true");
-      summary.setAttribute("tabindex", "-1");
-      summary.addEventListener("click", (event) => event.preventDefault());
-    }
     let render = null;
     const joining = node("div", null, panel, {class: "changed ministry-joining", "aria-live": "polite"});
     const showJoining = () => {
@@ -1944,20 +1931,16 @@
       // Join a ministry opens the list. Not now takes back the Ministries
       // ticked there, so the form never sends a join the card denies;
       // choosing Join a ministry again brings them back. Only the Family's
-      // own answer does either. Not now shows only the "cannot participate"
-      // box; while it is ticked, Join a ministry leaves the list closed and
-      // the joins stay aside with the lock's (lockMinistries), never in the
-      // answer beside "cannot participate", which the server refuses.
+      // own answer does either.
       if (!asksToJoin(member)) return;
-      joinParts.forEach((part) => { part.hidden = value !== "edit"; });
       const key = "join." + member.id, kept = value === "ok" ? [] : setAside.get(key);
-      if (byFamily && !locked && kept && (choices.join.length || kept.length)) {
+      if (byFamily && kept && (choices.join.length || kept.length)) {
         if (value === "ok") setAside.set(key, choices.join); else setAside.delete(key);
         choices.join = kept;
         render?.();
         showJoining();
       }
-      if (value === "edit" && !locked) { details.open = true; populate(); }
+      if (value === "edit") { details.open = true; populate(); }
     }
     // A join already asked for is shown, never left behind an unanswered card.
     card?.settle({insist: true, open: !current.size && choices.join.length > 0});
@@ -2062,14 +2045,11 @@
     node("h2", "Your " + form.financial.year_label + " pledge", group);
     // The box comes straight after the heading: all it hides, the giving
     // history too, is below it, so it never moves (#3276, UI-R-011).
-    const unable = node("label", null, group, {for: "financial-cannot-give", class: "limitation"});
-    const unableBox = node("input", null, unable, {type: "checkbox", id: "financial-cannot-give"});
-    unableBox.checked = answers.financial.cannot_give;
-    unable.append(document.createTextNode(" Because of financial limitations, I/we cannot contribute financially at this time."));
-    unableBox.addEventListener("change", () => {
+    const words = "Because of financial limitations, I/we cannot contribute financially at this time.";
+    limitationBox(group, "financial-cannot-give", words, answers.financial.cannot_give, (ticked) => {
       // Hide the pledge fields, keeping the Family's entries aside so that
       // unchecking the box brings them back.
-      if (unableBox.checked) {
+      if (ticked) {
         setAside.set("financial", structuredClone(answers.financial));
         Object.assign(answers.financial, {annual_pledge: "", frequency: "", shares: {}, cannot_give: true});
       } else {
@@ -2308,11 +2288,16 @@
     node("span", " from parish records", badge, {class: "visually-hidden"});
     return badge;
   }
+  function countryName(code) {
+    // A country as the Country control names it (#3587): the code "CA" reads
+    // as California. A code the list lacks stays as it is.
+    return form.household.countries.find(([known]) => known === code.toUpperCase())?.[1] || code;
+  }
   function householdDisplay(value) {
     if (value === null) return MISSING;
     if (typeof value === "boolean") return value ? "Yes" : "No";
     return [value.line1, value.line2, value.city, value.region, value.postal_code,
-      value.country].filter(Boolean).join(", ") || MISSING;
+      countryName(value.country)].filter(Boolean).join(", ") || MISSING;
   }
   // The Family information page's panel headings (#2690): an address's is
   // its label; the opt-out's names its subject, since the box's own words
@@ -2642,7 +2627,7 @@
   }
   function navButton(short, rest, parent, attributes, chevron = "") {
     // A bar button whose label shortens on a phone (#1933): short, then rest
-    // in a span stewardship-family-form.css hides below 40rem, so the row
+    // in a span stewardship-family-form.css hides in a narrow bar, so the row
     // stays one line. The full label is its name, which holds the visible
     // words (WCAG label in name). Back's chevron points left, Next's right
     // (#2648), decorative.
@@ -2735,6 +2720,15 @@
     const text = shownText(legend || input.labels?.[0]);
     return text ? "“" + text.replace(/\s*\(.*\)$/, "") + "”" : "the highlighted question";
   }
+  function alsoToFix(page) {
+    // How many more answers on the page need the Family, after the one Next
+    // or Review stopped on, or "" (#3097). For screen readers: each field
+    // shows its own error. One card's two radio buttons are one answer.
+    const left = new Set([...page.querySelectorAll(":is(input, select, textarea):invalid")].map(
+      (input) => input.name || input.id)).size - 1;
+    return left < 1 ? "" : left === 1 ? " 1 more answer on this page needs checking." :
+      " " + left + " more answers on this page need checking.";
+  }
   function stopTarget(control) {
     // What Next or Review focuses for an invalid control: itself, or the
     // button that confirms the household answer waiting on it (#3051), its
@@ -2743,12 +2737,15 @@
     return button && !button.hidden ? button : control;
   }
   function focusStop(target) {
-    // Focus what Next or Review stopped on. A card's question (#3319) is
-    // also brought wholly above the sticky button row: its answer may be in
-    // view already, so focus alone scrolls nothing, while the row covers the
-    // message below it.
-    target?.focus();
-    target?.closest(".card-choice")?.scrollIntoView({block: "nearest"});
+    // Focus what Next or Review stopped on, and bring its message, a card's
+    // whole question (#3319) or a field's error line (#3097), above the sticky
+    // button row: the answer may be in view already, so focus alone scrolls
+    // nothing, while the row covers the message below it. Where a small
+    // window holds only one of the two, the answer is what shows.
+    if (!target) return;
+    target.focus();
+    (target.closest(".card-choice") || errorLineOf(target))?.scrollIntoView({block: "nearest"});
+    target.scrollIntoView({block: "nearest"});
   }
   function pageValid(page) {
     // Validate only this page before moving forward; the final Review step
@@ -2760,8 +2757,13 @@
       const target = reveal(stopTarget(invalid));
       // Next pressed (Enter) on the card answer it would focus: focus does not
       // move, so nothing would be read. The quiet note says it instead.
+      // Otherwise the question's own error is read as it takes focus, and the
+      // note adds only how many more are marked, which a screen reader would
+      // not know (#3097).
       const again = document.activeElement === target && Boolean(target.closest(".card-choice"));
-      navNote(inlineError(target) && !again ? "" : "Please check " + questionName(invalid) + ".", target, again);
+      const own = inlineError(target);
+      navNote(((own && !again ? "" : "Please check " + questionName(invalid) + ".") +
+        alsoToFix(page.element)).trim(), target, own);
       focusStop(target);
       return false;
     }
@@ -2847,11 +2849,8 @@
     // it reads as the thing to do here after however long a text.
     const worship = node("div", null, intro.element, {class: "panel welcome-panel"});
     node("h2", "Attending Mass and prayer services", worship);
-    const attend = node("label", null, worship, {for: "cannot-attend", class: "limitation"});
-    const attendBox = node("input", null, attend, {type: "checkbox", id: "cannot-attend"});
-    attendBox.checked = answers.cannot_attend;
-    attend.append(document.createTextNode(" Because of physical limitations, I/we cannot attend Mass or prayer services at this time."));
-    attendBox.addEventListener("change", () => { answers.cannot_attend = attendBox.checked; });
+    limitationBox(worship, "cannot-attend", "Because of physical limitations, I/we cannot attend Mass or prayer services at this time.",
+      answers.cannot_attend, (ticked) => { answers.cannot_attend = ticked; });
     if (form.household) {
       const household = addPage(editor, HOUSEHOLD, HOUSEHOLD_TITLE, "census");
       block("census", household.element);
@@ -2908,6 +2907,12 @@
     watchPresses(nav);
     node("p", null, nav, {class: "notice notice-danger family-nav-error", role: "alert",
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
+    // What screen readers alone are told of a stop (a quiet note) is true only
+    // until an answer changes: the error it names, or the count, may be fixed
+    // (#3097). It is unseen, so nothing moves as it goes.
+    editor.addEventListener("input", () => {
+      if (nav.querySelector("[data-nav-error].visually-hidden")) navNote("");
+    });
     // One three-slot row on every page (#1933): Back left, the action
     // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it
@@ -2979,9 +2984,9 @@
         // control's own error line is on screen: then the note is quiet (for
         // screen readers only), so sighted Families see one notice.
         if (invalid) {
-          const title = pages.find((page) => page.key === currentPage)?.title;
-          navNote("Please check " + questionName(invalid) + (title ? " on the “" + title + "” page" : "") + ".",
-            target, inlineError(target));
+          const page = pages.find((entry) => entry.key === currentPage);
+          navNote("Please check " + questionName(invalid) + " on the “" + page.title + "” page." +
+            alsoToFix(page.element), target, inlineError(target));
         }
         focusStop(target);
       }
@@ -3279,11 +3284,13 @@
   function memberCardAnswers(payload) {
     // How each Member's cards were answered (#3319), for the Members whose
     // page has that card: not a proposed Member, nor one who moved out or
-    // died. The server keeps them with the response, apart from ``payload``.
+    // died, nor one whose Ministry card "cannot participate" hides (#3459).
+    // The server keeps them with the response, apart from ``payload``.
     const chosen = (ids, suffix) => Object.fromEntries(ids.filter((id) => cardChoices.has(id + suffix))
       .map((id) => [id, cardChoices.get(id + suffix)]));
     return {members: chosen(form.household ? Object.keys(payload.members).filter((id) => !requests[id]) : [], ""),
-      ministries: chosen(Object.keys(payload.ministries?.members || {}), "-ministry")};
+      ministries: chosen(Object.keys(payload.ministries?.members || {}).filter(
+        (id) => !payload.service.members?.[id]?.cannot_serve), "-ministry")};
   }
   function responseRecap(payload) {
     // What this submission sends, for the Thank You page (#3092), read from

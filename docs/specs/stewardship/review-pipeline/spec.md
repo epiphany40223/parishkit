@@ -441,7 +441,7 @@ form shows the Family the baseline overlaid with the reviewed result:
 | Ignored | the current baseline value, where the form can show it as an answer; otherwise the Family's own latest answer ([per stream](#what-the-reviewed-form-shows)) |
 | Added by the parish | the reviewer's value (a Ministry the parish added appears selected) |
 | Ready to update, Updating, Updated in ParishSoft, To enter by hand, Entered by hand, Entered incorrectly, To handle, Handled | the carried-forward value |
-| Confirmed | the current baseline, which now holds the value |
+| Confirmed | the current baseline, which now holds the value (a [country](#what-the-reviewed-form-shows) aside) |
 
 A shown value is marked changed, with the form's existing marker, exactly
 when the field carries change markers today (census fields and Ministry
@@ -695,10 +695,12 @@ person:
 1. **Left as shown:** nothing happens, whatever Staff did meanwhile. A submit
    with no change changes nothing. While "cannot participate" is checked, the page
    sends a leave for each current Ministry. Left checked, it asks nothing again: a
-   leave the last response gave too, and Staff ignored or edited since, stays as
-   they left it. A Ministry ParishSoft lists since gets its request to leave. It
-   still joins none, so a request to join that the form shows again (Staff undid an
-   Ignore) is withdrawn. Unchecking it unticks the leaves the form shows.
+   leave that the Family's last answer for the person gave too, and Staff ignored or
+   edited since, stays as they left it, also when a later response had
+   [no answer for them](#what-the-reviewed-form-shows). A Ministry ParishSoft
+   lists since gets its request to leave. It still joins none, so a request to join
+   that the form shows again (Staff undid an Ignore) is withdrawn. Unchecking it
+   unticks the leaves the form shows.
 2. **Unticked:** every request the form showed as that choice is withdrawn. Two
    stay until Staff or a refresh settle them: one the parish added, and one
    Entered in ParishSoft. Their rows say "Family unticked" or "Family chose to
@@ -1128,6 +1130,25 @@ stream, as the table above says. Notes on the table:
   ([#3257](https://github.com/epiphany40223/parishkit/issues/3257)) and the
   email opt-out
   ([#3273](https://github.com/epiphany40223/parishkit/issues/3273)) have.
+- **A home address's country**
+  ([#3270](https://github.com/epiphany40223/parishkit/issues/3270)).
+  ParishSoft has no country, so its address alone would ask a Family
+  abroad again at every visit, and each answer would be a change with
+  nothing for Staff to enter. So a Confirmed or Ignored home address change
+  still shows its carried-forward address (for an Ignored one, the
+  Family's), unmarked, while ParishSoft's address differs from it only in
+  the country by the census comparison. It is then a shown item like any
+  other: left as shown it makes no change (rule 1), and another country is
+  a change To review. Once ParishSoft holds any other address, one that
+  gained a ZIP+4 included, the form shows that one, and asks for its country
+  unless it reads as a US address. An Entered by hand one is unmarked on the
+  same terms. Only the Family's newest change of the address counts, and not
+  once its last response gave another answer. An address in ParishSoft that
+  reads as a US one needs no country from the Family: it shows United States
+  when the change is Ignored, or once the Family has set it back to United
+  States, also over a country that Staff edited. Rejected: calling a
+  change of the country alone Confirmed once Staff had seen it, because the
+  form would still ask at every visit.
 - **An edited pledge set to $0.00** shows a zero pledge, so the frequency
   and share methods are hidden and cleared as the Family form already does
   for a zero pledge; the shown value is compared in that cleared form.
@@ -1170,6 +1191,22 @@ stream, as the table above says. Notes on the table:
   shows the Member as living here.
 - **Cannot participate and Cannot contribute.** Unchecking either restores
   the shown values of the answers it hides, not the Family's older ones.
+- **Cannot participate, when the latest response has no answer for the person**
+  ([#3491](https://github.com/epiphany40223/parishkit/issues/3491)): ParishSoft
+  did not list them then, or the Family had reported them as moved or deceased.
+  The box shows the newest answer that an earlier response of the same mode and
+  rehearsal gives for them, as the Ministry leaders'
+  [contact rule](../reports/spec.md#ministry-change-summary) does. So an answer
+  that [Limitations](../reports/spec.md#limitations) dropped after a report is
+  listed again only once the Family submits the box still checked. A No that
+  [nobody was asked for](../data/spec.md#last-submit-wins) is passed over. A
+  Member the Family added and the ParishSoft Member a refresh linked them to are
+  one person, and the newer of their answers shows; the contact rule is stricter
+  there and withholds while the last answer for either of the two is Yes. Shown
+  checked, each current Ministry stops, on the page and in Review. Left checked, it
+  asks for no leave again that Staff decided
+  ([rule 1](#ministry-requests-at-a-submit)); one withdrawn since, as by a report
+  that the Member moved, is asked again.
 - **A census change added by the parish**
   ([census Add](../reports/spec.md#census-add),
   [#1710](https://github.com/epiphany40223/parishkit/issues/1710)) is
@@ -1192,7 +1229,8 @@ stream, as the table above says. Notes on the table:
   Accept of the Family's own change of the field, which withdraws an open
   addition, #2041) returns the field to what it would otherwise show. A Family change of the
   field that is not Ignored and is newer than the addition, whatever its
-  stage (Confirmed included, which records no shown item of its own), or
+  stage (Confirmed included, which records no shown item of its own but for a
+  home address's country), or
   still open (a change reopened before Back to review was refused for it,
   [census Add](../reports/spec.md#census-add)), is shown instead, as the
   table says (the Family's later answer); an Ignored change the addition
@@ -1231,7 +1269,8 @@ When a form is drawn as the reviewed form, the form's
 - `shown_items`: one entry per census, Ministry or pledge item in force for
   the Family, the pledge always included, Confirmed or not; a census or
   Ministry item that is Confirmed, withdrawn or replaced has none, since
-  the form shows the plain baseline for it. A Ministry request has one only if
+  the form shows the plain baseline for it (but for a home address's
+  [country](#what-the-reviewed-form-shows)). A Ministry request has one only if
   the form draws it, so an Ignored one has none, nor has any request of a person
   the form lacks. Each entry holds the stream,
   the item's identity, the stream's item version (the one the
@@ -1242,8 +1281,7 @@ When a form is drawn as the reviewed form, the form's
   addition, whose shown value is the added value
   ([What the reviewed form shows](#what-the-reviewed-form-shows)). Cannot participate,
   cannot attend and Additional information record no entries: their shown
-  value is always the Family's own answer, which the response itself
-  holds.
+  value is always the Family's own answer, which its responses hold.
 
 No value is copied: the shown value is read back from the immutable rows
 the entry names (the Family's submitted answer, the decision row's
@@ -2372,17 +2410,19 @@ decision (`stewardship_limitation_review`,
 cannot participate and Families who cannot attend. Baseline is empty,
 nothing goes to ParishSoft. An item is one current answer (one Member's
 cannot-participate answer, one Family's cannot-attend answer), read from
-the Family's effective live response as the report always read it, so the
-Family submit path stores nothing new. Its decision is the latest review row
-for that answer while every later live response still gives the answer:
+the Family's live responses, so the Family submit path stores nothing new. A
+Member's is the one in the latest response that answers for them, until the Family
+reports them moved or deceased
+([which answer counts](../reports/spec.md#limitations)). Its decision is the
+latest review row for that answer while every later live response still gives the answer:
 none, or Back to review → To review; Accepted → To handle; Ignored →
 Ignored; Handled → Handled. Back to review of Handled records Accepted
 again, with its required note, so the answer is To handle
 ([undoing a terminal stage](#undoing-a-terminal-stage)). A response that
 answers the other way withdraws the item, and giving it again later is a new item, To review; one
-that leaves the answer out changes nothing
+that leaves a Member's answer out, without such a report, changes nothing
 ([rule 1 to 5](#resubmission-before-the-reviewed-form)), and neither does a No
-[that nobody gave](../reports/spec.md#limitations).
+[that nobody gave](../reports/spec.md#limitations): the item stays listed.
 
 ### Additional information stream
 

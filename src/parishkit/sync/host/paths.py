@@ -8,10 +8,11 @@ absolute path out of the package (but ``layout``'s, the paths every host
 has, which this table takes from there), and ``/proc`` to the host alone,
 except ``runtime``'s kernel-name check, which runs before this module may
 be imported. ``LAYOUT``, at the end, is what the shared modules are given
-of Sync's own (``layout.Layout``).
+of Sync's own (``layout.Layout``), its secrets' shape among them.
 Each later pull request adds the paths its flow uses.
 """
 
+import re
 from pathlib import PurePosixPath
 
 from parishkit.hosttools import layout
@@ -180,10 +181,30 @@ IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 # fixed names only).
 WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING, COSIGN})
 
+# Sync's secrets, which every message its tools write is scrubbed of
+# (``layout.Layout.secrets``). A setup code is ``secrets.token_urlsafe(32)``
+# (parishkit.sync.setup's TOKEN_BYTES): 43 characters of the URL-safe
+# base64 alphabet. Anything of that shape standing on its own is scrubbed,
+# whether or not this run saw it printed; a test ties the shape to the
+# real tokens.
+# A one-off container's name (``oneoff.NAME``'s pattern, which a test
+# holds this to) is never taken for one: with a seven-digit process ID it
+# is 43 such characters too, and a refusal that names a leftover one-off
+# and its removal must name it whole, on the terminal and in the log
+# (R-LCK-12, R-PROC-10). It is no secret, and no setup code has its shape.
+ONE_OFF = r"parishkit-sync-run-[1-9][0-9]*-[0-9a-f]{16}"
+_EDGE = r"(?![A-Za-z0-9_-])"
+SETUP_CODE = re.compile(
+    rf"(?<![A-Za-z0-9_-])(?!{ONE_OFF}{_EDGE})[A-Za-z0-9_-]{{43}}{_EDGE}"
+)
+# What messages say in place of one: the words Sync's logs have always had.
+SECRETS = layout.Secrets(SETUP_CODE, "[setup code removed]")
+
 # What the shared modules are given of Sync's own (``layout.Layout``):
 # its name in messages, the install log and what messages call it, the
-# three locks, and where its downloads and its pinned cosign go. Both of
-# Sync's tools write the install log, so one layout serves both.
+# three locks, where its downloads and its pinned cosign go, and its
+# secrets. Both of Sync's tools write the install log, so one layout
+# serves both.
 LAYOUT = layout.Layout(
     product="Sync",
     log=INSTALL_LOG,
@@ -192,4 +213,5 @@ LAYOUT = layout.Layout(
     work_dir=WORK_DIR,
     lib_dir=LIB_DIR,
     cosign=COSIGN,
+    secrets=SECRETS,
 )

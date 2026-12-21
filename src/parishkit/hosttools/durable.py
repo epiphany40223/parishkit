@@ -23,6 +23,9 @@ through here (R-DUR-2). What it provides:
   which writes into a file already there in place): the file is then
   checked to be the one made, with its owner and mode, and the caller's
   check reads it (``chunks_of``, bounded) before the flush and rename.
+  ``write_beside`` and ``put_in_place`` are ``write`` in two halves, for
+  content that must be tried under its temporary name before it replaces
+  anything (a new updater, HT-R-049).
 - **A new directory**, made with its mode set explicitly (so a setgid bit
   inherited from its parent is cleared), then flushed with its parent.
 - **Named flushes** (R-DUR-20): only the named paths, never ``syncfs`` or
@@ -35,7 +38,9 @@ through here (R-DUR-2). What it provides:
 - **The install log**, opened for appending, root's 0600, no link
   followed, never a file with another name, in a directory of root's
   alone that ``/var/log`` holds, reached through descriptors
-  (``open_log``); ``output.Output`` writes its lines through it.
+  (``open_log``); ``output.Output`` writes its lines through it. The
+  updater's is rotated by renames in that directory (``rotate_log``,
+  HT-R-030).
 - **Bounded copies and comparisons** (R-DUR-20): in chunks, checking the
   clock against a limit after every read (``TimedOut`` says what, the
   limit and the time taken). A flush of a local file has no time limit: none can
@@ -154,6 +159,13 @@ OTHERS_WRITE = 0o022
 # filesystem cannot (EOPNOTSUPP) or the kernel predates it (EISDIR: it
 # reads the flag as O_DIRECTORY): only these fall back to a named file.
 NO_TMPFILE = frozenset({errno.EOPNOTSUPP, errno.EISDIR})
+
+# The words for a file that could not be opened (``unopened_file``).
+UNOPENED = {
+    errno.ELOOP: "is a link, which is never followed",
+    NOT_REGULAR: "is not a regular file",
+    errno.ENOENT: "does not exist",
+}
 
 
 class Filesystem:
@@ -380,6 +392,13 @@ class Filesystem:
         anything in it ``ENOTEMPTY``."""
         raise NotImplementedError
 
+    def fs_rename_at(self, at, old, new):
+        """Rename the name ``old`` to ``new``, both in the directory open
+        at ``at``, replacing a file already at ``new`` (``renameat``; no
+        link is followed, a link at ``old`` renamed as itself). Nothing
+        at ``old`` raises ``FileNotFoundError``."""
+        raise NotImplementedError
+
     def fs_list_dir(self, fd):
         """Return the names in the directory open at ``fd``, in no
         particular order."""
@@ -482,6 +501,19 @@ class Replaced(NotRemoved):
     not, by device and inode, the one it looked at (or expected)."""
 
 
+class NotReopened(Exception):
+    """A log's rotation left the caller on its earlier file: ``rotated``
+    says whether this rotation moved the log to ``NAME.1`` (otherwise
+    another run had rotated it already), and ``error`` why no log could
+    then be opened at ``NAME``. The caller writes on through the
+    descriptor it has, which is no longer at ``NAME``."""
+
+    def __init__(self, error, rotated):
+        super().__init__(str(error))
+        self.error = error
+        self.rotated = rotated
+
+
 class Log:
     """The install log, open for appending: ``output.Output``'s ``log``.
 
@@ -501,6 +533,14 @@ class Log:
 
     def __call__(self, line):
         self._fs.fs_write(self._fd, line.encode("utf-8", "backslashreplace"))
+
+    def stat(self):
+        """The log's file, through its descriptor (``fstat``)."""
+        return self._fs.fs_fstat(self._fd)
+
+    def size(self):
+        """How many bytes the log's file holds, through its descriptor."""
+        return self.stat().st_size
 
     def close(self):
         """Close the log."""
@@ -531,6 +571,13 @@ class Durable:
         it, the new content, already flushed; the directory is flushed
         last, so once this returns a power cut keeps the new content.
         """
+        self.put_in_place(self.write_beside(path, data, mode, uid, gid), path)
+
+    def write_beside(self, path, data, mode=PRIVATE, uid=ROOT, gid=ROOT):
+        """Write ``data``, flushed, to a new temporary file beside
+        ``path``, ``write``'s first half, and return its name: an atomic
+        write's leftover until ``put_in_place`` renames it, so the sweep
+        removes one a power cut leaves (R-DUR-26). A failure removes it."""
         if not isinstance(data, bytes | bytearray | memoryview):
             raise TypeError(f"{path}: content must be bytes, not {type(data).__name__}")
         # As bytes, here: a view that is not contiguous is refused
@@ -539,6 +586,17 @@ class Durable:
         temp, fd = self._beside(path, mode, uid, gid)
         try:
             self._fill(fd, [data], temp, f"the new content of {path}")
+        except BaseException:
+            self._discard(temp)
+            raise
+        return temp
+
+    def put_in_place(self, temp, path):
+        """Rename ``temp``, which ``write_beside`` made, over ``path``,
+        then flush the directory: ``write``'s second half. A rename that
+        fails removes ``temp``; a flush that fails (``NotFlushed``) comes
+        after the rename, so ``path`` already has the new content."""
+        try:
             self.fs.fs_rename(temp, path)
         except BaseException:
             self._discard(temp)
@@ -700,6 +758,74 @@ class Durable:
         only root can make, remove or link a name, so the log's
         link-count check is not raced either.
         """
+        directory = self._open_log_directory(path, product, label)
+        return self._append_log(directory, path, product, label)
+
+    def rotate_log(self, log, path, product, label, cap, kept):
+        """Rotate the log ``path``, open at ``log`` (its ``Log``), once it
+        holds ``cap`` bytes or more, keeping ``kept`` earlier files.
+        Return ``(new log's Log, True)`` once rotated; below ``cap``,
+        None, with nothing changed; and ``(Log, False)`` when the file
+        ``log`` is open on is no longer the one at ``path``, so another
+        run rotated it since this one opened it: then nothing is renamed
+        (rotating again would move that run's new, nearly empty log up a
+        number and drop the oldest kept file early), and the caller
+        switches to the log at ``path`` now. ``product`` and ``label``
+        are ``open_log``'s.
+
+        The log's directory is reached as ``open_log`` reaches it, and
+        each earlier file moves up one number (``NAME.1`` to ``NAME.2``,
+        a gap passed over), the oldest, ``NAME.KEPT``, replaced, never
+        removed first; then ``NAME`` becomes ``NAME.1`` and a new log is
+        opened at ``NAME`` as ``open_log`` opens one. Each step is one
+        rename in a directory of root's alone, so a file is whole under
+        one name or another, and nothing is flushed, as no line of the
+        log is. ``log`` is left open: what is written through it lands
+        in ``NAME.1``, so nothing written before the rotation, or by
+        another run that has the old file open, is lost. A failure
+        before the log's own rename raises as it is, the log still at
+        ``NAME``; once that rename is done (or when switching), a new
+        log that cannot be opened raises ``NotReopened``, and the caller
+        writes on through ``log``. The caller rotates only while it
+        holds the locks that keep other runs from rotating at the same
+        time.
+        """
+        if kept < 1:
+            raise ValueError(f"a rotated log keeps at least one file, not {kept}")
+        opened = log.stat()
+        if opened.st_size < cap:
+            # A log below its cap was never rotated by another run either,
+            # which rotates only a log at or past it: nothing to do.
+            return None
+        name = _component(path.name)
+        directory = self._open_log_directory(path, product, label)
+        try:
+            try:
+                there = self.fs.fs_stat_at(directory, name)
+            except FileNotFoundError:
+                there = None
+            same = there is not None and (there.st_dev, there.st_ino) == (
+                opened.st_dev,
+                opened.st_ino,
+            )
+            if same:
+                for number in range(kept - 1, 0, -1):
+                    with contextlib.suppress(FileNotFoundError):
+                        self.fs.fs_rename_at(
+                            directory, f"{name}.{number}", f"{name}.{number + 1}"
+                        )
+                self.fs.fs_rename_at(directory, name, f"{name}.1")
+        except BaseException:
+            self._close_quietly(directory)
+            raise
+        try:
+            return self._append_log(directory, path, product, label), same
+        except Exception as error:
+            raise NotReopened(error, same) from error
+
+    def _open_log_directory(self, path, product, label):
+        """The log's directory, reached as ``open_log`` says and proved
+        root's alone; a descriptor of the caller's to close."""
         if not (isinstance(product, str) and isinstance(label, str)):
             raise TypeError("a log is opened with its product's name and label")
         logs = path.parent.parent
@@ -713,9 +839,14 @@ class Durable:
         finally:
             self._close_quietly(above)
         try:
-            directory = self._log_directory(at, path.parent, product, label)
+            return self._log_directory(at, path.parent, product, label)
         finally:
             self._close_quietly(at)
+
+    def _append_log(self, directory, path, product, label):
+        """Open the log ``path`` for appending in its directory, open at
+        ``directory`` (closed here, once the log is open), and return its
+        ``Log`` once it is proved root's alone (``_roots_alone``)."""
         try:
             fd = self.fs.fs_append_at(
                 directory, _component(path.name), PRIVATE, ROOT, ROOT
@@ -920,7 +1051,14 @@ class Durable:
         (``walk_trusted``), and return its descriptor."""
         return self.walk_trusted(path)[0]
 
-    def walk_trusted(self, path):
+    def open_unowned(self, path):
+        """Open the directory ``path`` by the same walk, still with no link
+        followed, but whoever owns or may write it or a directory on the
+        way: only for a question about its filesystem (``room``), never to
+        read or write what is in it."""
+        return self.walk_trusted(path, owned=False)[0]
+
+    def walk_trusted(self, path, owned=True):
         """Open the directory ``path`` by walking to it from ``/``, and
         return its descriptor and the names walked below ``/``, as a
         tuple (what a caller compares with a directory it refuses, rather
@@ -935,6 +1073,7 @@ class Durable:
         refused, never followed, and only root can rename or replace
         anything on the way: what the descriptor names, and every name
         under it that only root can change, stays what was checked.
+        Without ``owned`` the owner and the mode are not looked at.
         """
         # The root alone, never "//" (which POSIX leaves to the system).
         if len(path.root) != 1 or ".." in path.parts:
@@ -957,7 +1096,8 @@ class Durable:
                 if parent is not None:
                     self.fs.fs_close(parent)
                     walked.append(name)
-                self._trusted(fd, path, directory)
+                if owned:
+                    self._trusted(fd, path, directory)
         except BaseException:
             if fd is not None:
                 with contextlib.suppress(OSError):
@@ -978,6 +1118,46 @@ class Durable:
             raise Untrusted(
                 path, directory, f"is writable by others than root (mode {mode:04o})"
             )
+
+    def open_trusted_file(self, path):
+        """Open for reading the file ``path``, once it is proved one only
+        root can change, and return its descriptor; ``Untrusted`` names
+        what is wrong, the directory on the way or the file itself.
+
+        Its directory is walked to from ``/`` (``walk_trusted``), and the
+        file opened in it with no link followed. It must be root's, with
+        one name (another could be in a directory someone else can
+        change), writable by neither its group nor others: what each
+        tool's own zipapp must be, since Python reads it again by its
+        path while the tool runs.
+        """
+        try:
+            directory = self.open_trusted(path.parent)
+        except Untrusted as refusal:
+            # Said of the file, naming the directory on the way that fails.
+            raise Untrusted(path, refusal.component, refusal.why) from None
+        try:
+            fd = self.open_read_at(directory, path.name)
+        except OSError as error:
+            raise Untrusted(path, path, unopened_file(error)) from None
+        finally:
+            self._close_quietly(directory)
+        try:
+            found = self.fstat(fd)
+            why = None
+            if found.st_uid != ROOT:
+                why = f"belongs to user {found.st_uid}, not root"
+            elif found.st_nlink != 1:
+                why = "has another name too"
+            elif found.st_mode & OTHERS_WRITE:
+                mode = found.st_mode & 0o7777
+                why = f"is writable by others than root (mode {mode:04o})"
+            if why is not None:
+                raise Untrusted(path, path, why)
+        except BaseException:
+            self._close_quietly(fd)
+            raise
+        return fd
 
     def fstat(self, fd):
         """What an open descriptor is (``os.stat_result``)."""
@@ -1356,6 +1536,12 @@ def _unopened(error):
     if error.errno == errno.ENOENT:
         return "does not exist"
     return f"could not be opened ({reason(error)})"
+
+
+def unopened_file(error):
+    """Why a file could not be opened for reading with no link followed,
+    in words: ``UNOPENED``'s, or the system's error."""
+    return UNOPENED.get(error.errno, f"cannot be opened ({error.strerror})")
 
 
 def leftover_of(name):

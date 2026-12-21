@@ -43,9 +43,9 @@ TARGET_LABELS = {
 # credential (#2228) the box is In progress and its only detail is the live
 # count of acknowledged services (setup-finishing-step.html): nobody has to
 # act. Only once that is overdue (PICKUP_OVERDUE_AFTER after the
-# installation) does the box wait for the server operator, saying what to
-# ask; the operator's fallback steps are in the runtime guide, not on the
-# page.
+# installation) does the box wait for the server operator, and the line above
+# the boxes says what to ask (OPERATOR_REQUEST); the operator's fallback
+# steps are in the runtime guide, not on the page.
 CREDENTIAL_TEXT = {
     "missing": _("Waiting for the installer."),
     "staged": _("Queued to install."),
@@ -53,16 +53,13 @@ CREDENTIAL_TEXT = {
     "installing": _("Installing on the server."),
     # Plain "", never _(""): gettext of an empty string is the catalog header.
     "pickup": "",
-    "operator": _(
-        "Taking longer than expected. Ask the server operator to check the "
-        "worker and mail-dispatch services."
-    ),
+    "operator": "",
     "acknowledged": _("Installed and acknowledged."),
 }
 
 # Why a credential was not installed (#456 L2), keyed by its final state, or
 # by its cleanup reason while the installer is still removing it. A provider
-# rejection ("failed") is said per provider by ``rejected``.
+# rejection ("failed") is said per provider by ``failure_text``.
 CREDENTIAL_FAILURES = {
     "expired": _(
         "The credential was not installed in time, so it was removed. Cancel "
@@ -74,9 +71,35 @@ CREDENTIAL_FAILURES = {
         "start a new one."
     ),
 }
+# A refused ParishSoft key here may also be a good one for another
+# organization: the installer records both as "failed" (#1495), and this page
+# does not read which it was, so its words cover both. (On ParishSoft's
+# settings page ``integration_credentials.FAILED`` means only the first.)
+PARISHSOFT_REJECTED = _(
+    "ParishSoft did not accept the key, or the key does not reach the chosen "
+    "organization. Check the key, then try again."
+)
 FALLBACK_FAILURE = _(
     "The credential was not installed. Cancel this setup and start a new one."
 )
+# A failed step's box says only the word Failed and one short reason (#3420);
+# the explanation and what to do are in the panel below the boxes
+# (setup-finishing-failure.html). Each failure has its own reason, and every
+# box reserves the reasons its step can show, so a failure resizes no box.
+CREDENTIAL_REASONS = {
+    "expired": _("Failed: it was not installed in time"),
+    "cancelled": _("Failed: the installation was cancelled"),
+}
+# The short reason of a provider's refusal ("failed"), true for each cause the
+# check can refuse for, so it never calls a good key bad: ParishSoft's also
+# refuses a key for another organization, and Google's a mail relay that
+# refuses this server (#2541). Slack's checks only the token.
+REJECTED_REASONS = {
+    "parishsoft": _("Failed: the key did not pass ParishSoft's check"),
+    "google_workspace": _("Failed: the key or mail relay did not pass the check"),
+    "slack": _("Failed: Slack did not accept the bot token"),
+}
+FALLBACK_REASON = _("Failed: the credential was not installed")
 
 CHECKPOINT_FAILURES = {
     "stale_base": _(
@@ -92,6 +115,15 @@ CHECKPOINT_FAILURES = {
         "was not applied. Cancel this setup and start again."
     ),
 }
+CHECKPOINT_FALLBACK = _(
+    "The configuration was not applied. Cancel this setup and start a new one."
+)
+CHECKPOINT_REASONS = {
+    "stale_base": _("Failed: the configuration changed after you confirmed"),
+    "invalid_candidate": _("Failed: the configuration could not be validated"),
+    "actor_unauthorized": _("Failed: your access could not be confirmed"),
+}
+CHECKPOINT_FALLBACK_REASON = _("Failed: the configuration was not applied")
 
 # What the Start the load step, the configuration step and the final load
 # step say in each running state (#1916), each one short line (#2145). The
@@ -112,34 +144,33 @@ SOURCE_TEXT = {
     # The final load is queued and no worker has taken it yet.
     "queued": _("Waiting to start."),
     "active": _("Loading parish data."),
-    # Waiting to retry because ParishSoft's data changed while it was
-    # downloaded (#2911): the cause, then "Trying again (attempt n of m) at
-    # <time>." (setup-finishing-step.html, from the row's ``retry``).
-    "changed": CAUSE,
-    # The same wait after a dangling reference (#2911): its own cause.
-    "reference": REFERENCE_CAUSE,
     "done": _("Parish data loaded."),
 }
+# The final load's words when it ended before any worker took it: Start the
+# load then says it failed.
+SOURCE_NOT_STARTED = _("The load did not start.")
 # The final load's states in which it ended without loading anything.
 SOURCE_ENDED = frozenset({"failed", "cancelled", "abandoned"})
-# A failed final load, the only full ParishSoft load of setup since #2201,
-# says which kind of problem stopped it, from the closed failure word the
-# load logged (source.failures.classify_read_failure), and then the way back
-# to the ParishSoft connection (admin-portal spec "A final load that fails").
-SOURCE_FAILURES = {
-    "key": _(
-        "ParishSoft did not accept the saved key, or the key no longer reaches "
-        "the chosen organization."
-    ),
-    "data": _(
-        "ParishSoft's parish data could not be used: it was incomplete or "
-        "unreadable, or much smaller than expected."
-    ),
-    "slow": _("ParishSoft did not answer in time."),
-}
+# What the line above the boxes can say while setup runs (#3420), each as
+# (the notice's tone, its words), at most one at a time (``_line``): what to
+# ask the server operator once a pickup is overdue (#2228), why the final load
+# waits to retry (#2911), or that Load again set it running (#2506). With
+# nothing to say the line is empty. It reserves them all, so none moves the
+# boxes below it (setup-finishing-status.html).
+OPERATOR_REQUEST = _(
+    "Taking longer than expected. Ask the server operator to check the "
+    "worker and mail-dispatch services."
+)
+RUNNING_AGAIN = _("The final parish data load failed. It is running again.")
+LINES = (
+    ("warning", OPERATOR_REQUEST),
+    ("warning", CAUSE),
+    ("warning", REFERENCE_CAUSE),
+    ("info", RUNNING_AGAIN),
+)
 # ParishSoft's data changed while it was being downloaded, on every
 # automatic attempt (#2911): not unusable data, so its own words, with the
-# count the failure's log entry recorded (``changed_failure``).
+# count the failure's log entry recorded (``_attempts``).
 CHANGED_COUNTED = _(
     "All {count} attempts failed; this happens while someone is editing "
     "ParishSoft, so try again once nobody is."
@@ -161,21 +192,103 @@ REFERENCE_UNCOUNTED = _(
     "If it keeps happening, a record in ParishSoft needs correcting (ask the "
     "operator: the service logs name it)."
 )
-SOURCE_FAILURE_KINDS = {
-    "organization_mismatch": "key",
-    "invalid_payload": "data",
-    "incomplete_collection": "data",
-    "invalid_response": "data",
-    "destructive_change": "data",
-    "shifted_scan": "changed",
-    "provider_timeout": "slow",
-    "provider_unreachable": "slow",
+ATTEMPTS = {
+    "shifted_scan": (CHANGED_COUNTED, CHANGED_UNCOUNTED),
+    REFERENCE: (REFERENCE_COUNTED, REFERENCE_UNCOUNTED),
 }
 # A ParishSoft error answer's HTTP status: a refused key, or ParishSoft too
 # busy or down to answer; any other status gets the generic words.
 REFUSED_STATUSES = frozenset({401, 403})
 BUSY_STATUSES = frozenset({429, 502, 503, 504})
-SOURCE_FAILED = _("The final parish data load did not finish.")
+# Why the final load failed, as (the box's short reason, the panel's
+# sentence), which say the same thing: one pair for each closed failure word a
+# load that failed for good can log (source.failures.classify_read_failure),
+# and for a shifted read or a ParishSoft error answer one for each kind
+# ``source_failure`` tells apart. A run that logged no word has its state's,
+# or the last. A busy source lease and an unfinished configuration change
+# (``lease_unavailable``, ``configuration_activating``, and the worker's
+# ``configuration_busy``) have none: the load always retries those, so they
+# never end it.
+SOURCE_FAILURES = {
+    "organization_mismatch": (
+        _("Failed: the key does not reach the organization"),
+        _("The saved ParishSoft key does not reach the chosen organization."),
+    ),
+    "invalid_payload": (
+        _("Failed: the parish data could not be read"),
+        _("ParishSoft sent parish data that could not be read."),
+    ),
+    "invalid_response": (
+        _("Failed: ParishSoft's answer could not be read"),
+        _("ParishSoft sent an answer that could not be read."),
+    ),
+    "incomplete_collection": (
+        _("Failed: the parish data was incomplete"),
+        _("ParishSoft sent incomplete parish data."),
+    ),
+    "destructive_change": (
+        _("Failed: there was much less parish data than expected"),
+        _("ParishSoft sent much less parish data than expected."),
+    ),
+    "shifted_scan": (_("Failed: ParishSoft's data changed during the load"), CAUSE),
+    NOT_CHANGED: (
+        _("Failed: many Members' contact details were missing"),
+        _("Many Members' contact details were missing from ParishSoft's data."),
+    ),
+    REFERENCE: (
+        _("Failed: a ParishSoft record points to a missing one"),
+        REFERENCE_CAUSE,
+    ),
+    "provider_timeout": (
+        _("Failed: ParishSoft did not answer in time"),
+        _("ParishSoft did not answer in time."),
+    ),
+    "provider_unreachable": (
+        _("Failed: ParishSoft could not be reached"),
+        _("ParishSoft could not be reached."),
+    ),
+    "key_refused": (
+        _("Failed: ParishSoft did not accept the key"),
+        _("ParishSoft did not accept the saved key."),
+    ),
+    "busy": (
+        _("Failed: ParishSoft was busy or unavailable"),
+        _("ParishSoft was busy or unavailable."),
+    ),
+    "provider_status": (
+        _("Failed: ParishSoft answered with an error"),
+        _("ParishSoft answered with an error."),
+    ),
+    "scope_changed": (
+        _("Failed: the configuration changed during the load"),
+        _("The configuration changed while the final parish data load ran."),
+    ),
+    "credential_changed": (
+        _("Failed: the ParishSoft key changed during the load"),
+        _("The ParishSoft key changed while the final parish data load ran."),
+    ),
+    "credential_unreadable": (
+        _("Failed: the saved ParishSoft key could not be read"),
+        _("The saved ParishSoft key could not be read."),
+    ),
+    "cancelled": (
+        _("Failed: the load was cancelled"),
+        _("The final parish data load was cancelled."),
+    ),
+    "abandoned": (
+        _("Failed: the load stopped before it finished"),
+        _("The final parish data load stopped before it finished."),
+    ),
+    "failed": (
+        _("Failed: the load did not finish"),
+        _("The final parish data load did not finish."),
+    ),
+}
+# The same pair for a final load that ended before any worker took it.
+START_FAILURE = (
+    _("Failed: the load did not start"),
+    _("The final parish data load did not start."),
+)
 SOURCE_FAILED_NEXT = _(
     "Cancel this setup, then start a new setup. At its ParishSoft connection "
     "step, check the key and the organization, then check the parish data "
@@ -189,6 +302,7 @@ SOURCE_FAILED_NEXT = _(
 # holds, or SQL's predicate refuses for any cause). The last two keep the
 # button in place, unavailable, with their reason after it (UX
 # conventions, "Prerequisite gates"); the second's words fit every cause.
+# An offered one says how many of its runs are used on the same line.
 LOAD_AGAIN_READY = "ready"
 LOAD_AGAIN_LIMIT = "limit"
 LOAD_AGAIN_CHANGED = "changed"
@@ -201,6 +315,10 @@ SOURCE_LOAD_AGAIN_NEXT = _(
     "parish data again before you finish. If it still fails, ask the operator "
     "to check the service logs for the failed final parish data load."
 )
+LOAD_AGAIN_UNUSED = format_lazy(
+    _("You can load again up to {limit} times."), limit=MAX_MANUAL_RETRIES
+)
+LOAD_AGAIN_USED = _("Load again has been used {count} of {limit} times.")
 LOAD_AGAIN_UNAVAILABLE = {
     LOAD_AGAIN_LIMIT: format_lazy(
         _(
@@ -209,74 +327,75 @@ LOAD_AGAIN_UNAVAILABLE = {
         ),
         count=MAX_MANUAL_RETRIES,
     ),
-    # The step text above already says to cancel and start a new setup.
+    # The explanation above already says to cancel and start a new setup.
     LOAD_AGAIN_CHANGED: _("This setup can no longer load again."),
 }
 
 
-def source_failed(source, *, offered=False):
-    """What a failed final load's step says: what went wrong, then what to do.
+def load_again_used(count):
+    """How many of the runs Load again allows are used, as one line."""
+    if not count:
+        return LOAD_AGAIN_UNUSED
+    return format_lazy(LOAD_AGAIN_USED, count=count, limit=MAX_MANUAL_RETRIES)
+
+
+def source_failure(source):
+    """Which of ``SOURCE_FAILURES`` ended the final load ``source``, as its key.
 
     ``source`` is the final load's status (``finalization_status``), whose
-    ``failure`` and ``failure_status`` are the closed failure word and HTTP
-    status its last failure logged, when it logged one. A refused key (HTTP
-    401 or 403) counts as the key's problem, and a busy or down ParishSoft
-    (429, 502, 503 or 504) as ParishSoft not answering in time; any other
-    status gets the generic words. A shifted read is ParishSoft's data
+    ``failure``, ``failure_shift`` and ``failure_status`` are the closed
+    failure word, the shifted read's check and the HTTP status its last
+    failure logged, when it logged one. A shifted read is ParishSoft's data
     changing mid-download (#2911), except a contact list cut short
-    (``failure_shift``, ``failure_notice.NOT_CHANGED``), which can be a
-    lasting change and keeps the unusable-data words, and a dangling
-    reference (``failure_notice.REFERENCE``), which has its own. What to do
-    starts with Load again when the step offers it (``offered``, #2506).
+    (``failure_notice.NOT_CHANGED``), which can be a lasting change, and a
+    dangling reference (``failure_notice.REFERENCE``). Without a word it is
+    the state the load ended in, or "failed".
     """
-    failure = (source or {}).get("failure")
-    kind = SOURCE_FAILURE_KINDS.get(failure)
-    if kind == "changed" and source.get("failure_shift") == NOT_CHANGED:
-        kind = "data"
-    if failure == "provider_status":
+    reason = source.get("failure")
+    if reason == "shifted_scan" and source.get("failure_shift") in {
+        NOT_CHANGED,
+        REFERENCE,
+    }:
+        return source["failure_shift"]
+    if reason == "provider_status":
         status = source.get("failure_status")
-        kind = (
-            "key"
-            if status in REFUSED_STATUSES
-            else "slow"
-            if status in BUSY_STATUSES
-            else None
-        )
-    if kind == "changed":
-        return _failure_text(
-            changed_failure(
-                source.get("failure_attempts"),
-                reference=source.get("failure_shift") == REFERENCE,
-            ),
-            offered,
-        )
-    return _failure_text(SOURCE_FAILURES.get(kind, SOURCE_FAILED), offered)
+        if status in REFUSED_STATUSES:
+            return "key_refused"
+        if status in BUSY_STATUSES:
+            return "busy"
+    for key in (reason, source.get("state")):
+        if key in SOURCE_FAILURES:
+            return key
+    return "failed"
 
 
-def changed_failure(attempts, *, reference=False):
-    """A final load that failed on a shifted read: the cause, then how many
-    attempts failed.
+def source_advice(source, *, offered=False):
+    """What the panel says to do about a failed final load, after what happened.
 
-    ``attempts`` is the failed attempt the load's log entry recorded, the
-    count its Background task shows too (``failure_notice.changed_notice``),
-    never a fixed limit: the final load's allowance counts held claims as
-    well. Without a recorded count of two or more the count is left out.
-    ``reference`` gives a dangling reference's words (#2911).
+    Load again first when the step offers it (``offered``, #2506). Data that
+    changed mid-download, and a dangling reference, start with how many
+    attempts failed and when to try again (#2911).
     """
-    cause, counted, uncounted = (
-        (REFERENCE_CAUSE, REFERENCE_COUNTED, REFERENCE_UNCOUNTED)
-        if reference
-        else (CAUSE, CHANGED_COUNTED, CHANGED_UNCOUNTED)
-    )
-    if type(attempts) is int and attempts > 1:
-        return format_lazy("{} {}", cause, format_lazy(counted, count=attempts))
-    return format_lazy("{} {}", cause, uncounted)
-
-
-def _failure_text(what, offered):
-    """A failed final load's words: ``what`` went wrong, then what to do."""
     advice = SOURCE_LOAD_AGAIN_NEXT if offered else SOURCE_FAILED_NEXT
-    return format_lazy("{} {}", what, advice)
+    words = ATTEMPTS.get(source_failure(source))
+    if words is None:
+        return advice
+    return format_lazy("{} {}", _attempts(words, source), advice)
+
+
+def _attempts(words, source):
+    """How many attempts a shifted read failed, from its ``ATTEMPTS`` words.
+
+    The count is the failed attempt the load's log entry recorded, which its
+    Background task shows too (``failure_notice.changed_notice``), never a
+    fixed limit: the final load's allowance counts held claims as well.
+    Without a recorded count of two or more it is left out.
+    """
+    counted, uncounted = words
+    count = source.get("failure_attempts")
+    if type(count) is int and count > 1:
+        return format_lazy(counted, count=count)
+    return uncounted
 
 
 # Stand-ins for the counts of a reserved form (#1903) that the step cannot
@@ -290,35 +409,48 @@ def _failure_text(what, offered):
 # final load of the attempt in the service logs (#1969).
 SAMPLE_COUNT = {"done": 8, "total": 8}
 SAMPLE_PROGRESS = Percentage(888_888, 999_999)
-# Every form each step can take while the page still updates itself, as
-# (state, text, extras): a failure is left out, since it stops the updates
-# and brings its notice above the boxes, and a box reserved for a long
-# failure would stand tall the whole time setup runs. Setup complete
-# waits until the page shows its result instead of the boxes. "The load
-# did not start." is a failure's text too, so it needs no reserve.
+
+
+def _failed_forms(reasons):
+    """A step's failed forms, one for each of its short ``reasons``."""
+    return tuple(("failed", "", {"status": reason}) for reason in reasons)
+
+
+# Every form each step can take, as (state, text, extras), its failures
+# included (#3420): a failure is one short line here, so reserving it keeps
+# the boxes small and still, and its explanation goes in the panel below.
+# Setup complete waits until the page shows its result instead of the boxes.
 CREDENTIAL_FORMS = (
     ("waiting", CREDENTIAL_TEXT["missing"], {}),
     *(("active", CREDENTIAL_TEXT[s], {}) for s in ("staged", "testing", "installing")),
     ("active", CREDENTIAL_TEXT["pickup"], {"count": SAMPLE_COUNT}),
     ("operator", CREDENTIAL_TEXT["operator"], {"count": SAMPLE_COUNT}),
     ("done", CREDENTIAL_TEXT["acknowledged"], {}),
+    *_failed_forms(
+        (*REJECTED_REASONS.values(), *CREDENTIAL_REASONS.values(), FALLBACK_REASON)
+    ),
 )
-RUNNING_FORMS = {
-    "start": tuple((state, words, {}) for state, words in START_TEXT.items()),
-    "configuration": tuple(
-        (state, words, {}) for state, words in CONFIGURATION_TEXT.items()
+STEP_FORMS = {
+    "start": (
+        *((state, words, {}) for state, words in START_TEXT.items()),
+        *_failed_forms((START_FAILURE[0],)),
+    ),
+    "configuration": (
+        *((state, words, {}) for state, words in CONFIGURATION_TEXT.items()),
+        *_failed_forms((*CHECKPOINT_REASONS.values(), CHECKPOINT_FALLBACK_REASON)),
     ),
     "source": (
         ("waiting", SOURCE_TEXT["waiting"], {}),
         ("waiting", SOURCE_TEXT["queued"], {}),
-        ("active", SOURCE_TEXT["changed"], {"retry": SAMPLES["retrying"]}),
-        ("active", SOURCE_TEXT["reference"], {"retry": SAMPLES["retrying"]}),
+        ("waiting", SOURCE_NOT_STARTED, {}),
+        ("active", "", {"retry": SAMPLES["retrying"]}),
         (
             "active",
             SOURCE_TEXT["active"],
             {"progress": SAMPLE_PROGRESS},
         ),
         ("done", SOURCE_TEXT["done"], {}),
+        *_failed_forms(reason for reason, _sentence in SOURCE_FAILURES.values()),
     ),
     "completed": (),
 }
@@ -339,6 +471,20 @@ def _row(key, label, state, text):
         "state": state,
         "status": STATUS_LABELS[state],
         "text": text,
+    }
+
+
+def _failed(key, label, reason, explanation, advice=None):
+    """A failed step: its box says the short ``reason`` in the state's place,
+    and the panel below the boxes the ``explanation`` (#3420).
+
+    A failed final load's ``explanation`` is one sentence, what happened, and
+    ``advice`` what to do, which follows Load again's button.
+    """
+    return _row(key, label, "failed", "") | {
+        "status": reason,
+        "explanation": explanation,
+        "advice": advice,
     }
 
 
@@ -373,15 +519,23 @@ def _credential(target, item, now):
     ):
         return _row(target, label, "done", CREDENTIAL_TEXT["acknowledged"])
     reason = item["request__cleanup_reason"] if state == "cleanup_pending" else state
-    return _row(target, label, "failed", failure_text(target, reason))
+    return _failed(
+        target,
+        label,
+        REJECTED_REASONS.get(target, FALLBACK_REASON)
+        if reason == "failed"
+        else CREDENTIAL_REASONS.get(reason, FALLBACK_REASON),
+        failure_text(target, reason),
+    )
 
 
 def failure_text(target, reason):
     """Say why ``target``'s credential was not installed and what to do next.
 
     A provider rejection repeats what the integration's settings page says
-    about a rejected key (``integration_credentials.FAILED``), so both pages
-    name the same things to check; the provider's own error is never shown,
+    about a rejected key (``integration_credentials.FAILED``; ParishSoft's is
+    PARISHSOFT_REJECTED here), so both pages name the same things to check;
+    the provider's own error is never shown,
     because it can contain the key. Setup cannot take a corrected key once it
     is confirmed, so the shared advice's "try again" is spelled out as a new
     setup attempt.
@@ -389,10 +543,11 @@ def failure_text(target, reason):
     if reason == "failed":
         from .integration_credentials import FAILED
 
-        if target in FAILED:
+        rejected = FAILED | {"parishsoft": PARISHSOFT_REJECTED}
+        if target in rejected:
             return format_lazy(
                 "{} {}",
-                FAILED[target],
+                rejected[target],
                 _("To try again, cancel this setup and start a new one."),
             )
     return CREDENTIAL_FAILURES.get(reason, FALLBACK_FAILURE)
@@ -413,21 +568,28 @@ def _start(source, completed):
     if source is None:
         return _row("start", label, "waiting", START_TEXT["waiting"])
     if source["state"] in SOURCE_ENDED:
-        return _row("start", label, "failed", source_failed(source))
+        return _failed("start", label, *START_FAILURE, source_advice({}))
     return _row("start", label, "active", START_TEXT["active"])
 
 
 def finishing(status, *, completed=False):
-    """Return the step rows, the overall state and any failure explanation.
+    """Return the step rows, the overall state and what the panel below shows.
 
     ``status`` is ``finalization_status`` output; ``completed`` says the
     system is configured. The overall state is "completed", "failed",
     "operator" (a credential's pickup is overdue, so the page asks for the
     server operator) or "working". A credential's
     installation request records the original sign-in instant, of any age
-    (#1547). ``retried`` says the final load has run again (Load again,
-    #2506) and setup is not complete: the page then keeps the line above
-    the boxes and their natural row heights, so nothing moves.
+    (#1547).
+
+    The line above the boxes is ``lines``: each of LINES, the one that
+    matters now marked ``shown`` (``_line``); a failure shows none of them
+    but the page-level error. The panel below the boxes (#3420,
+    setup-finishing-failure.html) shows the failed steps (``failures``), that
+    the setup has ended (``ended``: it was cancelled or ran out of time while
+    the page was open), or that the final load is running again
+    (``rerunning``: its words, and how many of Load again's runs are used,
+    #2506).
     """
     installs = {item["target"]: item for item in status["credentials"]}
     targets = list(dict.fromkeys([*status["targets"], *installs]))
@@ -441,13 +603,13 @@ def finishing(status, *, completed=False):
     label = _("Apply the configuration")
     if checkpoint == "failed":
         rows.append(
-            _row(
+            _failed(
                 "configuration",
                 label,
-                "failed",
-                CHECKPOINT_FAILURES.get(
-                    status["failure_code"], _("The configuration was not applied.")
+                CHECKPOINT_REASONS.get(
+                    status["failure_code"], CHECKPOINT_FALLBACK_REASON
                 ),
+                CHECKPOINT_FAILURES.get(status["failure_code"], CHECKPOINT_FALLBACK),
             )
         )
     else:
@@ -471,17 +633,16 @@ def finishing(status, *, completed=False):
         rows.append(_failed_load(label, source))
     elif picked and source.get("notice"):
         # Waiting to retry because ParishSoft's data changed mid-download
-        # (#2911), or on a dangling reference (the notice's own cause, which
-        # SOURCE_TEXT holds for the box's reserve): say so, and which
-        # attempt comes next and when, rather than "Loading parish data."
-        # with the failed attempt's count.
-        rows.append(_row("source", label, "active", source["notice"].cause))
+        # (#2911), or on a dangling reference: the box says which attempt
+        # comes next and when, rather than "Loading parish data." with the
+        # failed attempt's count, and the line above the boxes why.
+        rows.append(_row("source", label, "active", ""))
         rows[-1]["retry"] = source["notice"]
     elif picked:
         rows.append(_row("source", label, "active", SOURCE_TEXT["active"]))
         rows[-1]["progress"] = source["progress"]
     elif source and source["state"] in SOURCE_ENDED:
-        rows.append(_row("source", label, "waiting", _("The load did not start.")))
+        rows.append(_row("source", label, "waiting", SOURCE_NOT_STARTED))
     elif source:
         rows.append(_row("source", label, "waiting", SOURCE_TEXT["queued"]))
     else:
@@ -500,116 +661,92 @@ def finishing(status, *, completed=False):
 
     for row in rows:
         row["reserve"] = reserve(row)
-    # Once Load again is offered or has run (#2506), the final load's box
-    # also reserves every failure it can show with Load again, so neither
-    # Load again nor a new failure resizes it. A Load again's step that has
-    # not failed takes focus once the button's answer is swapped in.
-    retried = bool(source and source.get("retry_sequence")) and not completed
     final = next(row for row in rows if row["key"] == "source")
-    if retried or final.get("load_again"):
-        final["reserve"].extend(_load_again_forms(label))
-    if retried and final["state"] != "failed":
-        final["focus"] = True
+    runs = (source or {}).get("retry_sequence", 0)
+    ended = status["attempt"].state == "expired"
+    # An ended setup's steps are not explained: their advice is to cancel it.
+    failures = [] if ended else [row for row in rows if row["state"] == "failed"]
     if completed:
         overall = "completed"
-    elif status["attempt"].state == "expired" or any(
-        row["state"] == "failed" for row in rows
-    ):
+    elif ended or failures:
         overall = "failed"
     elif any(row["state"] == "operator" for row in rows):
         overall = "operator"
     else:
         overall = "working"
+    rerunning = runs > 0 and overall not in {"completed", "failed"}
+    line = None if overall == "failed" else _line(overall, final, rerunning)
     return {
         "steps": rows,
         "overall": overall,
-        "retried": retried,
-        # The line above the boxes is reserved for the failure notice and
-        # the "running again" sentence alike once Load again is in play.
-        "notice_slot": retried or bool(final.get("load_again")),
+        "failures": failures,
+        "ended": ended,
+        "lines": [
+            {"tone": tone, "words": words, "shown": words is line}
+            for tone, words in LINES
+        ],
+        "rerunning": {"words": RUNNING_AGAIN, "used": load_again_used(runs)}
+        if rerunning
+        else None,
         # The final load's changed-data retry (#2911), which the region's
         # announcement names, or None.
         "load_notice": final.get("retry"),
-        "signature": signature(
-            rows, overall, retry_sequence=(source or {}).get("retry_sequence", 0)
-        ),
+        "signature": signature(rows, overall, retry_sequence=runs),
     }
+
+
+def _line(overall, final, rerunning):
+    """The one of LINES' words that matters now, or None (#3420).
+
+    What to ask the server operator first, since a person has to act; then
+    why the final load (its step ``final``) waits to retry; then that Load
+    again has it running.
+    """
+    if overall == "operator":
+        return OPERATOR_REQUEST
+    if final.get("retry"):
+        return final["retry"].cause
+    return RUNNING_AGAIN if rerunning else None
 
 
 def _failed_load(label, source):
     """The final load's failed step (``source`` ended after a worker took it).
 
-    It says what went wrong and what to do (``source_failed``) and carries
-    Load again's state (#2506, ``_load_again``): ``load_again`` is None when
-    the run did not fail for good (it was cancelled or abandoned), and an
-    offered step also carries the run to retry and a fresh request key for
-    its form.
+    It says what went wrong and what to do (``source_failure``,
+    ``source_advice``) and carries Load again's state (#2506):
+    ``load_again`` is None when the run did not fail for good (it was
+    cancelled or abandoned). An offered step also carries the line after the
+    button (how many of its runs are used, or why it is unavailable), the run
+    to retry and a fresh request key for its form.
     """
     offered = source.get("load_again")
-    row = _load_again(
-        _row(
-            "source",
-            label,
-            "failed",
-            source_failed(source, offered=offered == LOAD_AGAIN_READY),
-        ),
-        offered,
+    row = _failed(
+        "source",
+        label,
+        *SOURCE_FAILURES[source_failure(source)],
+        source_advice(source, offered=offered == LOAD_AGAIN_READY),
     )
+    row["load_again"] = offered
     if offered is not None:
+        row["note"] = LOAD_AGAIN_UNAVAILABLE.get(offered) or load_again_used(
+            source.get("retry_sequence", 0)
+        )
         row["task_id"] = source["id"]
         row["request_key"] = uuid4()
     return row
 
 
-def _load_again(row, offered):
-    """``row`` with Load again's state ``offered`` and its unavailable reason."""
-    row["load_again"] = offered
-    row["reason"] = LOAD_AGAIN_UNAVAILABLE.get(offered, "")
-    return row
-
-
-def _load_again_forms(label):
-    """Every form the final load's failed step can take with Load again.
-
-    Each failure's words (a shifted read's with the stand-in count of
-    ``failure_notice.SAMPLES``) with each of Load again's states, drawn as
-    invisible ghosts (``reserve``) with their button and reason, so the
-    box keeps its height when Load again turns it back to running, and
-    when the new run fails in another way (#2506).
-    """
-    return [
-        _load_again(
-            _row(
-                "source",
-                label,
-                "failed",
-                _failure_text(what, offered == LOAD_AGAIN_READY),
-            ),
-            offered,
-        )
-        for what in (
-            *SOURCE_FAILURES.values(),
-            # A shifted read's words with the most attempts a read gets,
-            # and a dangling reference's (#2911).
-            changed_failure(SAMPLES["failed"].attempts),
-            changed_failure(SAMPLES["failed"].attempts, reference=True),
-            SOURCE_FAILED,
-        )
-        for offered in (LOAD_AGAIN_READY, LOAD_AGAIN_LIMIT, LOAD_AGAIN_CHANGED)
-    ]
-
-
 def reserve(row):
-    """Every form ``row``'s box can take while setup runs (#1903).
+    """Every form ``row``'s box can take, a failure included (#1903, #3420).
 
     The box draws each as an invisible ghost in its one grid cell
-    (components/stage-boxes.html), so it is as tall as its longest running
-    form from the first poll and never grows or shrinks as the step moves
-    on. The form the row shows is reserved too, with the stand-in counts:
-    a shown final load with fewer records than the stand-in would
-    otherwise shrink the box it was reserved in.
+    (components/stage-boxes.html), so it is as tall as its longest form
+    from the first poll and never grows or shrinks as the step moves on.
+    The form the row shows is reserved too, with the stand-in counts: a
+    shown final load with fewer records than the stand-in would otherwise
+    shrink the box it was reserved in.
     """
-    forms = RUNNING_FORMS.get(row["key"], CREDENTIAL_FORMS)
+    forms = STEP_FORMS.get(row["key"], CREDENTIAL_FORMS)
     return [
         _row(row["key"], row["label"], state, words) | extras
         for state, words, extras in forms

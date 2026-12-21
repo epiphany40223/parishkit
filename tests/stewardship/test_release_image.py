@@ -1,5 +1,6 @@
 """The release tag publishes the immutable image the runtime admits, and only then."""
 
+import functools
 import hashlib
 import importlib.util
 import io
@@ -106,6 +107,7 @@ def test_pushed_digest_is_smoke_tested_and_attested_before_it_is_evidence():
         "reference": "${{ steps.push.outputs.reference }}",
         "digest": "${{ steps.push.outputs.digest }}",
         "services": "${{ steps.services.outputs.services }}",
+        "updater-sha256": "${{ steps.host-files.outputs.updater_sha256 }}",
     }
     push = steps["Push the image and record its digest"]
     assert push["id"] == "push"
@@ -234,11 +236,29 @@ TOP = "parishkit-stewardship"
 HOST_HALF = f"{TOP}/host/stewardship-upgrade-host.sh"
 PRUNE = f"{TOP}/host/stewardship-prune-images.sh"
 QUERY = f"{TOP}/host/predeploy.sql"
+UPDATER = f"{TOP}/host/parishkit-stewardship-update"
 READ_AND_REMOVED = [
     f"create {PUSHED}",
     f"cp c0ffee:/usr/local/share/{TOP} -",
     "rm c0ffee",
 ]
+
+
+def host_files_tool():
+    """tools/ci/release_host_files.py, loaded by its path."""
+    spec = importlib.util.spec_from_file_location(
+        "ci_release_host_files", ROOT / "tools" / "ci" / "release_host_files.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@functools.cache
+def zipapp():
+    """The updater's zipapp as the step rebuilds it (#3582), which
+    tests/stewardship/host/test_tools.py holds to the Dockerfile's build."""
+    return host_files_tool().rebuilt()
 
 
 def image_files():
@@ -259,12 +279,14 @@ def image_files():
             path: [tarfile.REGTYPE, 0o555, 0, 0, (tools / Path(path).name).read_bytes()]
             for path in (PRUNE, HOST_HALF)
         },
+        UPDATER: [tarfile.REGTYPE, 0o555, 0, 0, zipapp()],
     }
 
 
 def check_host_files(tmp_path, files, cut=None, **env):
     """Run release.yml's step on an image holding files (its archive cut to
-    that many bytes); return the result and docker's calls."""
+    that many bytes), its outputs written to tmp_path/output; return the
+    result and docker's calls."""
     archive = io.BytesIO()
     with tarfile.open(fileobj=archive, mode="w", format=tarfile.PAX_FORMAT) as tar:
         for path, (kind, mode, uid, gid, content) in files.items():
@@ -279,6 +301,7 @@ def check_host_files(tmp_path, files, cut=None, **env):
     docker.write_text(FAKE_DOCKER)
     docker.chmod(0o755)
     calls = tmp_path / "calls"
+    (tmp_path / "output").touch()
     step = steps_of(release()["jobs"]["publish-image"])[
         "Compare the image's host files with the checkout's"
     ]
@@ -286,7 +309,9 @@ def check_host_files(tmp_path, files, cut=None, **env):
         ["bash", "-e", "-c", step["run"]],
         cwd=ROOT,
         env={
-            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            # Its python3 rebuilds the updater, which needs a new one (#3582).
+            "PATH": f"{tmp_path}{os.pathsep}{PYTHON_PATH}",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
             "CALLS": str(calls),
             "ARCHIVE": str(tmp_path / "archive"),
             "REFERENCE": PUSHED,
@@ -314,6 +339,21 @@ def test_the_pushed_images_host_files_are_compared_before_anything_is_signed(tmp
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::" not in result.stdout
     assert calls == READ_AND_REMOVED
+    # The sha256 the release record names (#3582), of the bytes compared,
+    # handed to sign-release as a job output, which no other job can change.
+    sha256 = hashlib.sha256(zipapp()).hexdigest()
+    assert result.stdout.rstrip().endswith(f"the updater's sha256 is {sha256}.")
+    assert (tmp_path / "output").read_text() == f"updater_sha256={sha256}\n"
+    assert step["id"] == "host-files"
+    assert job["outputs"]["updater-sha256"] == (
+        "${{ steps.host-files.outputs.updater_sha256 }}"
+    )
+    taken = "${{ needs.publish-image.outputs.updater-sha256 }}"
+    steps = steps_of(jobs["sign-release"])
+    write, verified = steps["Write the release record"], steps["Verify as a host will"]
+    assert write["env"]["UPDATER_SHA256"] == verified["env"]["UPDATER_SHA256"] == taken
+    for step in (write, verified):
+        assert '--updater-sha256 "${UPDATER_SHA256}"' in step["run"]
 
 
 def test_the_file_types_bits_in_a_mode_are_no_difference(tmp_path):
@@ -343,6 +383,15 @@ FOURTH = f"{TOP}/host/x\n::set-output::y"
         (HOST_HALF, {MODE: 0o4555}, "has mode 4555, not 0555"),
         (f"{TOP}/host", {MODE: 0o777}, "host has mode 0777, not 0755"),
         (QUERY, {TYPE: tarfile.SYMTYPE, CONTENT: b""}, "predeploy.sql is not a file"),
+        # The updater's zipapp (#3582): one byte changed is not the
+        # rebuild's.
+        (UPDATER, None, "host/parishkit-stewardship-update is missing"),
+        (
+            UPDATER,
+            {CONTENT: lambda found: found[:-1] + bytes([found[-1] ^ 1])},
+            "does not have the content of a rebuild from the checkout",
+        ),
+        (UPDATER, {MODE: 0o755}, "has mode 0755, not 0555"),
     ],
 )
 def test_a_host_file_that_differs_stops_the_release(tmp_path, path, change, said):
@@ -353,13 +402,16 @@ def test_a_host_file_that_differs_stops_the_release(tmp_path, path, change, said
     else:
         entry = files.setdefault(path, [tarfile.REGTYPE, 0o444, 0, 0, b""])
         for field, value in change.items():
-            entry[field] = value
+            # A function changes what is there.
+            entry[field] = value(entry[field]) if callable(value) else value
     result, calls = check_host_files(tmp_path, files)
     assert result.returncode == 1
     (error,) = [line for line in result.stdout.splitlines() if line.startswith("::")]
     assert error.startswith("::error::The image's host files are not this checkout's:")
     assert error.endswith(said)
     assert calls == READ_AND_REMOVED
+    # No sha256 for a record that is never to be written.
+    assert (tmp_path / "output").read_text() == ""
 
 
 @pytest.mark.parametrize(
@@ -384,6 +436,7 @@ def test_a_docker_failure_is_not_blamed_on_the_image(tmp_path, env, calls_made):
     if "FAIL" in env:
         assert f"daemon: no {env['FAIL']}" in result.stderr
     assert calls == calls_made
+    assert (tmp_path / "output").read_text() == ""
 
 
 def test_a_container_left_behind_does_not_stop_the_release(tmp_path):
@@ -392,6 +445,60 @@ def test_a_container_left_behind_does_not_stop_the_release(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::warning::docker rm failed (exit 125" in result.stdout
     assert calls == READ_AND_REMOVED
+
+
+def test_an_updater_that_cannot_be_rebuilt_stops_the_release_first(
+    tmp_path, monkeypatch, capsys
+):
+    """Before the image is asked anything (#3582), and not blamed on it: a
+    version the build tool refuses stands for any failed rebuild."""
+    check = host_files_tool()
+    version = tmp_path / "version.py"
+    version.write_text('VERSION = "1.2"\n')
+    monkeypatch.setattr(check, "VERSION_FILE", version)
+    monkeypatch.setattr(check, "docker", lambda *a: pytest.fail(f"docker {a}"))
+    assert check.main([PUSHED]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("::error::The updater could not be rebuilt from this")
+    assert "the build tool failed (exit 2;" in out
+    assert "Nothing was asked of the image." in out
+
+
+def test_the_sha256_handed_on_is_the_image_copys(tmp_path, monkeypatch, capsys):
+    """The record names the bytes a host takes out of the image, not the
+    rebuild's (#3582): the two are only equal while the comparison holds,
+    so a looser comparison must not make the record name the rebuild."""
+    check = host_files_tool()
+    copy = b"PK the image's copy"
+    found = {check.DIRECTORY / "host" / check.UPDATER: ("file", "0:0", "0555", copy)}
+    monkeypatch.setattr(check, "rebuilt", lambda: b"PK the rebuild")
+    monkeypatch.setattr(check, "shipped", lambda image: found)
+    monkeypatch.setattr(check, "differences", lambda found, updater: iter(()))
+    output = tmp_path / "output"
+    assert check.main([PUSHED, "--output", str(output)]) == 0
+    sha256 = hashlib.sha256(copy).hexdigest()
+    assert output.read_text() == f"updater_sha256={sha256}\n"
+    assert capsys.readouterr().out.rstrip().endswith(f"sha256 is {sha256}.")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        # An option is never taken for the image.
+        ["--output"],
+        [PUSHED, "x"],
+        [PUSHED, "--out", "x"],
+        ["--output", "x", PUSHED],
+        [PUSHED] * 3,
+    ],
+)
+def test_the_host_files_check_takes_an_image_and_an_output_file_alone(
+    arguments, capsys
+):
+    assert host_files_tool().main(arguments) == 2
+    usage = "usage: release_host_files.py IMAGE [--output FILE]"
+    assert usage in capsys.readouterr().err
 
 
 # The signed release (#3216; host-tooling spec, HT-R-007, "The release record"
@@ -408,6 +515,7 @@ IMAGE = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
 PREVIOUS = record_tool.release_tags.tag_for(record_tool.release_tags.UPGRADE_FLOOR)
 _MAJOR, _MINOR, _ = record_tool.parts(record_tool.release_tags.UPGRADE_FLOOR)
 TAG = f"stewardship-v{_MAJOR}.{_MINOR + 1}.0"
+UPDATER_SHA256 = "f" * 64
 SIGNER = "https://github.com/epiphany40223/parishkit/.github/workflows/release.yml"
 PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
 
@@ -856,6 +964,8 @@ def verify(tmp_path, **env):
                 IMAGE,
                 "--services",
                 str(answer),
+                "--updater-sha256",
+                UPDATER_SHA256,
                 "--previous",
                 PREVIOUS,
                 "--fingerprint",
@@ -880,6 +990,7 @@ def verify(tmp_path, **env):
             "GITHUB_WORKSPACE": str(ROOT),
             "RUNNER_TEMP": str(tmp_path),
             "REFERENCE": IMAGE,
+            "UPDATER_SHA256": UPDATER_SHA256,
             **env,
         },
         capture_output=True,
@@ -959,6 +1070,8 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
         ({"FAIL_ON": "release.json.sigstore.json"}, 2, None),
         # The record names another image than the one pushed.
         ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 3, "not the pushed"),
+        # Or another updater than the one taken out of it (#3582).
+        ({"UPDATER_SHA256": "e" * 64}, 3, "but the pushed image's updater"),
         ({"FAIL_ON": "schema-fingerprint.json.sigstore.json"}, 3, None),
         ({"FAIL_ON": "spdx"}, 6, None),
         ({"ACCEPT_WRONG": "1"}, 7, "accepted another release's identity"),
@@ -1091,6 +1204,7 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
         cwd=ROOT,
         REFERENCE=IMAGE,
         SERVICES=json.dumps(answer),
+        UPDATER_SHA256=UPDATER_SHA256,
         PREVIOUS=PREVIOUS,
     )
     assert result.returncode == 0, result.stdout + result.stderr

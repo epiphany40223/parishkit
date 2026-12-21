@@ -14,14 +14,19 @@ The panel also lists the suggested report emails (#2038), each ticked with
 an empty time: Add is held, its reserved hint saying why, until each ticked
 row has a time; unticking a row greys its time in place, so nothing moves;
 the save posts the ticks, times and browser zone; and a refused save's
-redrawn page marks the missing time at its field.
+redrawn page marks the missing time at its field, directly under its box,
+where the time's own reading or refusal then takes its place (#3451).
 """
 
 import json
 import re
+from html import escape
 from urllib.parse import parse_qs
 
 import pytest
+
+from parishkit.stewardship.accounts.suggested_reports import TIME_MISSING
+from parishkit.stewardship.reports.report_email_editor import ZONE_MISSING
 
 from .stepper_components import (
     CONTENT,
@@ -324,4 +329,159 @@ def test_typing_a_report_time_moves_nothing(page, component_origin, width):
         has_text(reading, re.compile(re.escape(refusal)))
         after = placed(daily, weekly, weekly_row, add, keep)
         assert same_place(after[:shown], before[:shown], tolerance=1)
+    assert failures == []
+
+
+DAILY = "#suggested-report_daily_time"
+NOTE = "suggested-reports-zone-note"
+ERROR = "suggested-report_daily_time_error"
+READING = "suggested-report_daily_time_reading"
+# The narrow and wide windows, at the browser's own text size and twice it.
+SIZES = pytest.mark.parametrize(
+    ("width", "scale"), [(1366, 1), (1366, 2), (320, 1), (320, 2)]
+)
+
+# The Daily report's Time, read in one pass: how far under its box the
+# server's error line and the time's reading start, how tall the room they
+# share is, the words each shows, what follows the box in the markup (the
+# order a screen reader meets them in), what describes the box, and the
+# heights no state may change: both rows' and the Time field's own (on a
+# phone the row's summary is the taller cell and would hide its growth).
+TIME_CELL = """(box) => {
+  const field = box.parentElement;
+  const line = field.querySelector(".field-error-line");
+  const reading = document.getElementById(`${box.id}_reading`);
+  const list = document.getElementById(`${box.id}_error`);
+  const rect = (node) => node.getBoundingClientRect();
+  const under = (node) => rect(node).top - rect(box).bottom;
+  const shown = Boolean(list && list.getClientRects().length);
+  return {
+    gaps: [under(shown ? list : line), under(reading)],
+    room: [rect(line).height, rect(reading).height],
+    error: shown ? list.textContent.trim() : "",
+    reading: reading.textContent,
+    listIn: Boolean(list && line.contains(list)),
+    order: [...field.children].slice([...field.children].indexOf(box) + 1)
+      .map((node) => node === line ? "error" : node === reading ? "reading"
+        : node.getAttribute("aria-live") ? "live" : node.tagName),
+    described: box.getAttribute("aria-describedby").split(/\\s+/),
+    invalid: box.getAttribute("aria-invalid"),
+    heights: [...document.querySelectorAll("[data-suggested-report]"), field]
+      .map((node) => rect(node).height),
+  };
+}"""
+
+
+def time_cell(page, scale):
+    """The Daily report's Time cell, checked for what holds in every state.
+
+    The error line and the reading start the field's own gap (.25rem) under
+    the box, in one place of six lines of small text (.8125rem, 1.5 lines),
+    the error first in the markup; and only one of the two ever has words.
+    """
+    cell = page.locator(DAILY).evaluate(TIME_CELL)
+    assert same_place(cell["gaps"], [4 * scale] * 2, tolerance=1), cell
+    assert cell["order"] == ["error", "reading", "live"], cell
+    assert same_place(cell["room"], [6 * 19.5 * scale] * 2, tolerance=1), cell
+    assert not (cell["error"] and cell["reading"]), cell
+    return cell
+
+
+def open_at(page, origin, path, width, scale):
+    """Open ``path`` in a ``width`` window with text ``scale`` times as large."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(origin + path)
+    page.evaluate(
+        "(size) => { document.documentElement.style.fontSize = size; }",
+        f"{16 * scale}px",
+    )
+
+
+@SIZES
+def test_a_refused_time_shows_its_error_directly_under_its_box(
+    page, component_origin, width, scale
+):
+    """The server's refusal starts right under the Time's box (#3451), and
+    the page's own takes its place on the first edit, the row as tall.
+
+    Each refusal tried is as long as its kind gets: the seconds one, and one
+    quoting the field's full 32 characters, in wide letters and in words that
+    wrap worst (six lines). The server's words can be selected: the empty
+    reading that shares their place takes no pointer.
+    """
+    wide = "WWWWWWW WWWWWWW WWWWWWW WWWWWWWW"
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    open_at(page, component_origin, SUGGESTED_REFUSED, width, scale)
+    refused = time_cell(page, scale)
+    assert refused["error"] == str(TIME_MISSING)
+    assert refused["described"] == [NOTE, ERROR, READING]
+    assert refused["invalid"] == "true"
+    page.locator(f"#{ERROR} li").click(trial=True, timeout=5000)
+    daily = page.locator(DAILY)
+    reading = page.locator(f"#{READING}")
+    for entry, words in (
+        ("07:00:30", "“07:00:30” has seconds: these times are to the minute"),
+        (wide, f"“{wide}” isn't a time. Try 2:00 PM"),
+        ("7am", "Reads as 7:00 AM"),
+        ("", "For example 9am or 21:00"),
+    ):
+        daily.fill(entry)
+        has_text(reading, re.compile(re.escape(words)))
+        cell = time_cell(page, scale)
+        assert cell["described"] == [NOTE, READING], cell
+        assert cell["invalid"] == ("true" if "”" in words else "false"), cell
+        assert same_place(cell["heights"], refused["heights"], tolerance=1), cell
+    assert failures == []
+
+
+@SIZES
+def test_a_refused_add_gives_the_error_the_readings_place(
+    page, component_origin, width, scale
+):
+    """A refusal answered in place takes the reading's place, and gives it
+    back on the first edit, each time Add is refused (#3451).
+
+    The answer is the server's own page, with its longest refusal of a time
+    (a missing time zone): a reading ("Reads as 7:00 AM") shows until then,
+    and it must still describe the box once the refusal clears.
+    """
+    failures = []
+    page.on("pageerror", lambda error: failures.append(str(error)))
+    answer = page.request.get(component_origin + SUGGESTED_REFUSED).text()
+    assert str(TIME_MISSING) in answer
+    answer = answer.replace(str(TIME_MISSING), escape(str(ZONE_MISSING)))
+
+    def refuse(route):
+        """Answer the save with the redrawn page (400)."""
+        if route.request.method != "POST":
+            route.continue_()
+            return
+        route.fulfill(status=400, content_type="text/html", body=answer)
+
+    page.route(lambda url: url.split("#")[0] == component_origin + SUGGESTED, refuse)
+    open_at(page, component_origin, SUGGESTED, width, scale)
+    daily = page.locator(DAILY)
+    reading = page.locator(f"#{READING}")
+    _, _keep, add = row(page)
+    page.locator("#suggested-report_weekly_time").fill("8:30 AM")
+    empty = time_cell(page, scale)
+    for entry, words in (("7:00 AM", "7:00 AM"), ("7:15 AM", "7:15 AM")):
+        daily.fill(entry)
+        has_text(reading, reads(f"Reads as {words}"))
+        read = time_cell(page, scale)
+        assert read["described"] == [NOTE, READING], read
+        add.click()
+        has_text(page.locator(f"#{ERROR}"), str(ZONE_MISSING))
+        refused = time_cell(page, scale)
+        # In its reserved line the second time too, never before the box.
+        assert refused["listIn"], refused
+        assert refused["described"] == [NOTE, ERROR, READING], refused
+        assert refused["invalid"] == "true", refused
+        daily.fill("9xx")
+        has_text(reading, re.compile("“9xx” isn't a time"))
+        edited = time_cell(page, scale)
+        assert edited["described"] == [NOTE, READING], edited
+        for cell in (read, refused, edited):
+            assert same_place(cell["heights"], empty["heights"], tolerance=1), cell
     assert failures == []

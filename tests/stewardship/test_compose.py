@@ -941,9 +941,11 @@ def test_built_image_ships_stewardship_source_without_sync():
     reason="explicit opt-in required for built-image checks",
 )
 def test_built_image_ships_the_host_files():
-    """The image holds exactly the upgrade's host files (#3473), by the very
-    check release.yml makes of the pushed image, so what would stop a release
-    (a file, or the check itself on a hosted runner) stops a pull request."""
+    """The image holds exactly the upgrade's host files (#3473) and the
+    updater's zipapp, the same bytes as a rebuild from this checkout (#3582),
+    by the very check release.yml makes of the pushed image, so what would
+    stop a release (a file, or the check itself on a hosted runner) stops a
+    pull request."""
     result = subprocess.run(
         [sys.executable, HOST_FILE_CHECK, APPLICATION_IMAGE],
         capture_output=True,

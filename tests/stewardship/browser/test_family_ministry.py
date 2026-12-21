@@ -54,13 +54,14 @@ SERVE = (
 def test_the_ministry_choices_open_under_their_heading(
     page, component_origin, census, service
 ):
-    """The Ministry choices open with the "cannot participate" box first.
+    """The "cannot participate" box opens the card, and the choices follow it.
 
     The leader-contact notice that used to open the panel is gone
-    (Administrator, 2026-12-10, on #2998). Behind the Ministry card's Change
-    details, the panel's heading comes first, then the "cannot participate"
-    box (which stops every Ministry), then the first Ministry row, once per
-    Member page, at 320px with no horizontal overflow.
+    (Administrator, 2026-12-10, on #2998). The "cannot participate" box is in
+    the Ministry card, after its heading and before its question (#3459).
+    Behind the card's Change details, the panel's heading comes first, then
+    the first Ministry row, once per Member page, at 320px with no horizontal
+    overflow.
     """
     page.set_viewport_size({"width": 320, "height": 900})
     form = ministry_form(census=census)
@@ -79,11 +80,11 @@ def test_the_ministry_choices_open_under_their_heading(
     # Without census the form has only the person's whole name (#3090).
     serve = SERVE if census else SERVE.replace("Alex", "Alex Example")
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    order = [page.locator("#member-3-ministry-card"), heading]
+    card = page.locator("#member-3-ministry-card")
+    order = [card.get_by_role("heading"), card.get_by_role("group"), heading, choir]
     if service:
         expect(page.get_by_label(serve)).to_have_count(1)
-        order.append(page.get_by_label(serve))
-    order.append(choir)
+        order.insert(1, page.get_by_label(serve))
     tops = [item.bounding_box()["y"] for item in order]
     assert tops == sorted(tops) and len(set(tops)) == len(tops)
     # Reading order (screen readers) matches the visual order.

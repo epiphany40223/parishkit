@@ -625,8 +625,9 @@ def test_heavy_jobs_follow_their_group_and_decide_exports_every_group():
         ),
         # Whether Stewardship changed, for the help-check job (#3017).
         "stewardship": "${{ steps.paths.outputs.stewardship }}",
-        # ... and whether validate runs its whole baseline, which a release
-        # pull request alone does not (#3334).
+        # ... and whether validate runs its fast contracts and, with
+        # stewardship-baseline, the non-database suite (#3573), which a
+        # release pull request alone does not (#3334).
         "baseline": "${{ steps.paths.outputs.baseline }}",
         # tools/ci/affected.py's switch for the sync-tests job (#2207).
         "sync": "${{ steps.paths.outputs.sync }}",
@@ -813,7 +814,8 @@ def test_database_shards_check_out_the_release_history():
 
 
 def test_skipped_shards_are_replaced_by_the_non_database_suite():
-    """Shard one's complete non-database suite still runs when shards skip."""
+    """The carriers' complete non-database suite still runs when shards skip,
+    half in validate and half in stewardship-baseline (#3573)."""
     jobs = workflow()["jobs"]
     decide = {step["name"]: step for step in jobs["decide"]["steps"]}
     steps = jobs["validate"]["steps"]
@@ -832,13 +834,28 @@ def test_skipped_shards_are_replaced_by_the_non_database_suite():
         "needs.decide.outputs.baseline != 'false' }}"
     )
     assert complete["env"]["POSTGRESQL"] == "${{ needs.decide.outputs.postgresql }}"
-    # Every baseline part at once (#2860), beside the fast contracts (#3334):
-    # the whole suite under the test settings (quality_ci.run_baseline).
+    # The second carrier's baseline parts, beside the fast contracts (#3334),
+    # under the test settings (quality_ci.run_baseline) ...
     assert (
         'if test "$POSTGRESQL" = false; then\n'
         "  nice -n 10 python -m parishkit.stewardship.quality_ci baseline "
-        '--output "$RUNNER_TEMP/baseline" &\n'
+        '--index 2 --output "$RUNNER_TEMP/baseline" &\n'
     ) in complete["run"]
+    # ... and the first's, in a job of their own in exactly the same runs.
+    half = jobs["stewardship-baseline"]
+    assert half["needs"] == "decide"
+    assert half["if"] == (
+        "${{ github.event_name != 'push' && "
+        "needs.decide.outputs.postgresql == 'false' && "
+        "needs.decide.outputs.stewardship != 'false' && "
+        "needs.decide.outputs.baseline != 'false' }}"
+    )
+    (run,) = [s for s in half["steps"] if "quality_ci" in s.get("run", "")]
+    assert run["run"] == (
+        "python -m parishkit.stewardship.quality_ci baseline "
+        '--index 1 --output "$RUNNER_TEMP/baseline"'
+    )
+    assert "if" not in run and "continue-on-error" not in run
 
 
 def test_coverage_combination_runs_only_when_shards_ran():
@@ -846,11 +863,31 @@ def test_coverage_combination_runs_only_when_shards_ran():
     unless it is an unmeasured "affected" dispatch (#858) or applied a
     database test selection (#2844)."""
     steps = workflow()["jobs"]["stewardship-postgresql"]["steps"]
-    assert steps[0]["id"] == "gate"
+    named = {step["name"]: step for step in steps if "name" in step}
+    halves = (
+        "Download both halves' receipts",
+        "Require every part of the non-database suite once",
+    )
+    splits = ("Download the carriers' baseline splits", "Require one baseline split")
+    # Every check comes first, before anything is installed.
+    checks = (
+        "Require all database shards",
+        "Require both halves of the non-database suite",
+        *halves,
+        *splits,
+    )
+    assert [step.get("name") for step in steps[: len(checks)]] == list(checks)
+    assert named[checks[0]]["id"] == "gate"
+    # The other half of the suite is judged in every run (#3573), and the
+    # halves' receipts when it ran.
+    suite = named[checks[1]]
+    assert suite["id"] == "suite" and "if" not in suite
+    for name in halves:
+        assert named[name]["if"] == "${{ steps.suite.outputs.ran == 'true' }}"
     # The comparison of the carriers' splits runs whenever the shards did.
-    for step in steps[1:3]:
-        assert step["if"] == "${{ steps.gate.outputs.intentional != 'true' }}"
-    for step in steps[3:]:
+    for name in splits:
+        assert named[name]["if"] == "${{ steps.gate.outputs.intentional != 'true' }}"
+    for step in steps[len(checks) :]:
         assert step["if"] == (
             "${{ steps.gate.outputs.intentional != 'true' && "
             "inputs.jobs != 'affected' && "
@@ -1058,6 +1095,14 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
             STATIC,
         ),
         (["tests/stewardship/browser/a.py", "deploy/stewardship/compose.yaml"], ALL),
+        # Host tooling (#3526): no database or browser test loads it, so
+        # its tests need only validate, and its source compose-core, which
+        # builds the image from src/.
+        (["tests/hosttools/test_durable.py", "tests/hosttools/guard.py"], NONE),
+        (["tests/stewardship/host/test_update.py"], NONE),
+        (["tests/fixtures/hosttools/stewardship-v1.52.0/release.json"], NONE),
+        (["src/parishkit/hosttools/cosign.py"], COMPOSE),
+        (["src/parishkit/stewardship/host/update.py"], COMPOSE),
         # An empty diff is suspicious, never a free pass.
         ([], ALL),
         ([""], ALL),
@@ -1066,6 +1111,21 @@ DATABASE = frozenset({SHARED_SOURCE, "tests/stewardship/database/test_x.py"})
 def test_classify(changed, expected):
     """Skip a group only when no changed path needs it."""
     assert paths.classify(changed, REACHABLE, inputs(), database=DATABASE) == expected
+
+
+def test_no_database_or_browser_test_loads_host_tooling():
+    """The host tooling rule (#3526) runs neither the PostgreSQL group nor
+    the browser engines for the shared host modules, Stewardship's host
+    package or their tests: right only while neither group's tests can load
+    any of them. A test that comes to import host code fails here, and the
+    rule must then give that group back."""
+    for closure in (database(), reachable()):
+        loaded = sorted(
+            path for path in closure if paths._matches(path, paths.HOST_TOOLING)
+        )
+        assert loaded == []
+    # Mutation check: a closure holding one is caught.
+    assert paths._matches("tests/hosttools/fakehost.py", paths.HOST_TOOLING)
 
 
 def test_unknown_closures_run_their_group_for_top_level_tests():
@@ -1765,8 +1825,13 @@ CHECKOUT_READERS = {
     ),
     # The shell-text helper reads tools/stewardship-ops/ for the operator
     # script tests (test_ops_ssh_kex.py, test_ops_pid_checks.py), which run
-    # only in the non-database suite that validate always covers (#2890).
+    # only in the non-database suite, which every Stewardship run covers
+    # (#2890): the carriers, or validate and stewardship-baseline (#3573).
     "tests/stewardship/shell_text.py": None,
+    # The updater's state for the recovery tools' tests reads operator
+    # scripts for test_updater_recovery.py and host/test_recovery_tools.py,
+    # in the same non-database suite (#3550).
+    "tests/stewardship/updater_state.py": None,
 }
 CHECKOUT_DIRECTORIES = ("docs", "tools", "scripts", "deploy", ".github")
 
@@ -1793,7 +1858,7 @@ def test_database_and_browser_test_checkout_inputs_are_pinned():
         *(ROOT / "tests/stewardship/database").rglob("*.py"),
         *(ROOT / "tests/stewardship/browser").rglob("*.py"),
         # Shared helpers (factories, fakes, conftest); test modules here run
-        # only in the non-database suite, which validate always covers.
+        # only in the non-database suite, which every Stewardship run covers.
         *(
             path
             for path in (ROOT / "tests/stewardship").glob("*.py")

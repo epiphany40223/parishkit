@@ -79,6 +79,7 @@ sections:
     "Bootstrap and first-Admin wizard": [ADM-02]
     "ParishSoft organization choice": [ADM-02]
     "Checking the parish data during setup": [ADM-02]
+    "A failed step": [ADM-02]
     "A final load that fails": [ADM-02]
     "Turning Slack off during setup": [ADM-02]
     "Off-site backups during setup": [ADM-02, OPS-05]
@@ -288,6 +289,7 @@ sections:
     "Unresponsive web server": [BG-10]
     "A Family's submit that failed": [BG-10]
     "A response kept without its Ministry changes": [BG-10, FAM-06]
+    "The server's updates": [BG-10]
     "What went wrong, and recovery": [BG-10]
     "Shutdown and upgrade behavior": [BG-10]
   reports/spec.md:
@@ -339,6 +341,7 @@ sections:
     "Values in force on Financial stewardship": [RPT-08]
     "Pledges": [RPT-08]
     "Limitations": [RPT-04]
+    "Memberships to renew": [RPT-06]
     "System logs": [RPT-09]
     "Daily email report parity": [RPT-09]
   operations/spec.md:
@@ -556,6 +559,7 @@ sections:
     "Single campaign": [ADM-03, ADM-12]
     "Addresses and legacy URLs": [ADM-03, ADM-12]
     "Error page ways on": [ADM-03, ARC-08]
+    "Forms refused before any view": [ARC-03, ARC-08]
     "Not-found pages": [ARC-03]
     "Unavailable menu pages": [ADM-03, ADM-12]
     "Pages the role may not open": [ADM-03, ADM-12]

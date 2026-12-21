@@ -133,6 +133,7 @@ Line numbers are as of `main` on 2026-10-03 and are for orientation only.
 | `runtime_ingress.production_hostname` (`runtime_ingress.py:15`) | refuses non-PRODUCTION | unchanged; LOCAL uses a separate local Caddyfile renderer that never calls it |
 | `/app/src` mount exemption (`service_boundaries.py:250`) | DEVELOPMENT only | not admitted |
 | enumerated mounts (`service_boundaries.validate_mounts`) | each role's mounts only; anything else refused | unchanged for every existing role; LOCAL adds rules only for the two local services (`fake-parishsoft`: its one configuration file, read-write for [publication writes](#fake-parishsoft-writes); `mailpit`: its store directory, read-write) |
+| the updater's status directory in `web` and `worker` (`runtime_topology._update_status`, #3553) | mounted read-only for PRODUCTION; development and test mount none | mounted as in Production (`behind_proxy`); empty, since the VM has no updater, so Home says automatic updates are not set up and no alert about them opens |
 | development reload (`runtime_process.py:45`, `:174`) | DEVELOPMENT only | off |
 | existing `!= DEVELOPMENT` refusals (`services.py:25`, `cli.py:295`) | refuse outside DEVELOPMENT | unchanged (they refuse, the safe direction) |
 
@@ -2032,10 +2033,10 @@ the upload and that invocation. Local mode differs in exactly these ways:
   beside a mail redirect on the normal clock) alongside `uploaded`;
 - it runs the off-site uploader's contract checks (the backup profile's
   [route out](../../../guides/stewardship-backup-runbook.md#no-route-out-for-the-backup-profile),
-  the Docker Engine version, the host `INPUT` drop, the uploader's cron line
-  and a running release with `upload`) but only reports them: pk-local has
-  no off-site folder by default and no host firewall rule, so a refusal
-  there would only block local deploys;
+  the Docker Engine and Compose versions, the host `INPUT` drop, the
+  uploader's cron line and a running release with `upload`) but only reports
+  them: pk-local has no off-site folder by default and no host firewall
+  rule, so a refusal there would only block local deploys;
 - it keeps the services in the mode recorded by the
   [clock-mode marker](#fake-clock): the fake-clock override is applied when
   the marker says `fake`, and the derived fake-clock image of the new

@@ -74,6 +74,7 @@ PAGES = {
     "/ministry-requests-entry": "Ministry requests",
     "/ministry-requests-leader": "Review in bulk",
     "/pledges-wide": "Pledges",
+    "/memberships-to-renew-every-status": "Memberships to renew",
     "/review-wizard-pledge-wide": (
         "Family: Squyres, Jeff and Tracy (DUID 4123, envelope 312)"
     ),

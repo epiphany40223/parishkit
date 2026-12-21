@@ -204,6 +204,11 @@
 .page:has([data-review-nav="bottom"]) { padding-bottom: 0; }
 .page:has([data-review-nav="bottom"]) > .page-foot { display: none; }
 
+/* An Ask IT callout, the family's information notice (help/rendering.py), on
+   a topic's page and in the Help panel: a step from the text round it.
+   :where() lets a topic's last part keep no margin below it. */
+:where(.help-body, .help-panel-topic) > .notice { margin-block: var(--s4); }
+
 /* ---- Print: always the light scheme, with no Help control ----------------- */
 
 /* The shell hides its own parts when printing (shell.css). */

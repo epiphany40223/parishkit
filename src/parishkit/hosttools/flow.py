@@ -10,7 +10,8 @@ L drives both against the fake host:
    again on standard error once cleanup has ended, saying the log is
    incomplete, with the exit status unchanged (PS-R-014). A log that
    cannot be opened makes every message one it failed to take
-   (``Unopened``).
+   (``Unopened``). A run that changes nothing (``--check-host``) opens
+   none (``Unlogged``, ``Run.open_log``).
 2. The tool's own flow (``Run.go``), which takes its locks and says what
    it does through ``Run.say``.
 3. Whatever ends the flow is said: a refusal (``Run.REFUSALS``, which
@@ -40,11 +41,30 @@ nothing run.
 """
 
 from . import locks, output
+from .durable import NotReopened
 from .layout import ROOT, Layout
 from .supervise import Interrupted, NoTerminal, Unfinished, Unwatched
 
-# A holder mode's refusal, and a usage mistake's, status.
+# A holder mode's refusal, and a usage mistake's, status: Sync's tools'
+# (the updater's is EX_USAGE, ``updater.USAGE_STATUS``).
 USAGE_STATUS = 2
+# The update log's rotation (Proposed, HT-R-030; ``Run.rotate``): at the
+# start of a run that holds its product's locks, a log of this many bytes
+# or more becomes NAME.1, and this many earlier files are kept. A timer
+# run with nothing to do logs a few events, under 2 KiB, so at one every
+# 15 minutes a file holds about three weeks and the files some three to
+# four months, in about 20 MiB plus one run's events (rotation happens
+# only at a run's start, so NAME may pass the cap by one run).
+LOG_CAP = 4 << 20
+LOG_KEPT = 4
+
+
+def _why(error):
+    """What an error says, bounded: an ``OSError`` in the system's words
+    (``output.reason``), any other in its own, or its type's name."""
+    if isinstance(error, OSError):
+        return output.reason(error)
+    return output.shown(str(error) or type(error).__name__)
 
 
 class Unopened:
@@ -57,6 +77,18 @@ class Unopened:
 
     def __call__(self, line):
         raise self.error
+
+    def close(self):
+        """Nothing to close."""
+
+
+class Unlogged:
+    """The log of a run that writes none (``platforms.CheckHost``, which
+    changes nothing, HT-R-036): it takes every line and keeps none, so
+    its messages reach the terminal alone."""
+
+    def __call__(self, line):
+        """Keep nothing."""
 
     def close(self):
         """Nothing to close."""
@@ -105,23 +137,35 @@ class Run:
         self.supervisor.prepare()
         # A signal ends a bounded copy (a backup's) between its chunks.
         self.store = self.host.durable(self.supervisor.check)
-        try:
-            self.log = self.store.open_log(
-                self.layout.log, self.layout.product, self.layout.log_label
-            )
-        except OSError as error:
-            self.log = Unopened(error)
-        self.out = output.Output(
+        self.log = self.open_log()
+        self.out = self.output()
+        self.supervisor.report = self.out.say
+        self.locks = locks.Locks(
+            self.store, self.supervisor, self.say, self.layout.locks
+        )
+
+    def output(self):
+        """The run's output, over its log once that is open: plain lines,
+        unless a tool says otherwise (the updater's are JSON events)."""
+        return output.Output(
             self.host.now,
             self.log,
             terminal=self.terminal,
             errors=self.errors,
             log_name=self.layout.log_name,
+            secrets=self.layout.secrets,
         )
-        self.supervisor.report = self.out.say
-        self.locks = locks.Locks(
-            self.store, self.supervisor, self.say, self.layout.locks
-        )
+
+    def open_log(self):
+        """Open the tool's log (``Durable.open_log``), or, if it cannot be
+        opened, ``Unopened``; a tool that writes no log says otherwise
+        (``Unlogged``)."""
+        try:
+            return self.store.open_log(
+                self.layout.log, self.layout.product, self.layout.log_label
+            )
+        except OSError as error:
+            return Unopened(error)
 
     def perform(self, *arguments):
         """Start the run, run its flow (``go``) with ``arguments``, say
@@ -195,6 +239,70 @@ class Run:
         except Exception as error:
             self.supervisor.report_failures.append((text, error))
 
+    def rotate(self):
+        """Rotate the run's log once it holds ``LOG_CAP`` bytes, keeping
+        ``LOG_KEPT`` earlier files (``durable.Durable.rotate_log``), and
+        say what happened (``said_of_log``). Every run that writes the
+        update log calls it once it holds its product's intent and
+        deployment locks, which keep any other such run from rotating the
+        same log at the same time: the updater's engine, and each of the
+        update tool's modes that write the log (HT-R-030).
+
+        This run's lines before the rotation are in the earlier file. A
+        log another run rotated since this one opened it is not rotated
+        again: the run writes on to the log now at the name. A log that
+        could not be opened is left alone, and any failure is said, the
+        run writing on to the file it has, wherever that now is."""
+        if isinstance(self.log, Unopened):
+            return
+        layout = self.layout
+        label, name = layout.log_label, layout.log
+        try:
+            fresh, rotated = self.store.rotate_log(
+                self.log, name, layout.product, label, LOG_CAP, LOG_KEPT
+            ) or (None, False)
+        except NotReopened as error:
+            why = _why(error.error)
+            if error.rotated:
+                said = (
+                    f"The {label} was rotated to {name}.1, but a new one could "
+                    f"not be opened at {name} ({why}): this run writes on to "
+                    f"{name}.1."
+                )
+            else:
+                said = (
+                    f"The {label} was rotated by another run since this one "
+                    f"opened it, and the new one at {name} could not be opened "
+                    f"({why}): this run writes on to its earlier file."
+                )
+            self.said_of_log(said)
+            return
+        except Exception as error:
+            self.said_of_log(f"The {label} was not rotated: {_why(error)}.")
+            return
+        if fresh is None:
+            return
+        earlier, self.log = self.log, fresh
+        self.out.use_log(fresh)
+        if rotated:
+            said = f"The {label} was rotated: its earlier lines are in {name}.1."
+        else:
+            said = (
+                f"The {label} was rotated by another run since this one opened "
+                f"it: this run's earlier lines are in an earlier file, and it "
+                f"writes on to {name}."
+            )
+        try:
+            earlier.close()
+        except OSError as error:
+            said += f" That file could not be closed ({_why(error)})."
+        self.said_of_log(said)
+
+    def said_of_log(self, text):
+        """Say what ``rotate`` did: a message, unless a tool says
+        otherwise (the updater's engine logs it as its own event)."""
+        self.say(text)
+
     def plain_run(self, call):
         """Run a call unheld (a lookup), as the step in hand."""
         self.step = call.what
@@ -219,27 +327,41 @@ class Run:
         self.held = ()
 
 
-def hold(whose, check, arguments, syscalls, store, environment, stream, errors=None):
+def hold(
+    whose,
+    check,
+    arguments,
+    syscalls,
+    store,
+    environment,
+    stream,
+    errors=None,
+    refused=USAGE_STATUS,
+    *,
+    secrets,
+):
     """Run a lock holder for the call ``arguments`` name, once ``check``
     (the tool's ``held_call``) passes; return its exit status.
 
     A refusal is said on standard error (``errors`` in a test), starting
     with ``whose`` (whose use holder mode is for), starting nothing, and
-    the status is ``USAGE_STATUS``:
+    the status is ``refused``, the tool's usage mistake's (Sync's tools'
+    ``USAGE_STATUS``; the updater's is its own, ``updater.USAGE_STATUS``):
     ``hold`` is no command for an administrator. Otherwise the holder's
     messages go to the stream ``stream()`` opens (the tool's standard
     error, at ``syscalls.REPORT``), never to its own standard output or
     error; it is opened only once the checks pass, since a holder mode
-    started other than by its tool may have nothing at ``REPORT``.
+    started other than by its tool may have nothing at ``REPORT``. Both
+    are scrubbed of the product's ``secrets`` (its ``Layout.secrets``).
     """
     try:
         call = check(arguments, syscalls, store)
     except (locks.NotHeld, ValueError) as refusal:
-        output.Output(None, errors=errors).error(
+        output.Output(None, errors=errors, secrets=secrets).error(
             f"{whose}, and refuses: {refusal}. Nothing was run."
         )
-        return USAGE_STATUS
-    report = output.Output(None, terminal=stream()).say
+        return refused
+    report = output.Output(None, terminal=stream(), secrets=secrets).say
     return locks.Holder(syscalls, report, environment).run(call)
 
 
@@ -263,6 +385,7 @@ def held_call(arguments, syscalls, store, inherited, holds, programs):
     call = locks.holder_call(arguments)
     if call.argv[0] not in [str(program) for program in programs]:
         named = " or ".join(str(program) for program in programs)
+        named = named or "a program it holds"  # none: a module with no hooks
         raise ValueError(f"{output.shown(call.argv[0])} is not {named}")
     if not holds(call.argv, store):
         # The program by its name alone: its path was just proved.

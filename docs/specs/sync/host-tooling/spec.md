@@ -107,8 +107,8 @@ else of ParishKit is on the host; a later change should not "fix" them:
   direction, including that the package files the zipapps carry
   (`parishkit/__init__.py`, `parishkit/sync/__init__.py` and each
   package's own) stay standard-library only. The shared modules' tests,
-  the fake host and the guard are in `tests/hosttools/`, which only
-  Sync's test run collects for now.
+  the fake host and the guard are in `tests/hosttools/`, which both
+  Sync's and Stewardship's test runs collect.
 - **Zipapps:** the build tool composes one zipapp per tool from a named
   list of modules, with its entry point and the release stamped in (the
   installer refuses to install any release but its own). The packages stay
@@ -203,24 +203,37 @@ structural tests enforce.
 
 | Module | Owns |
 |---|---|
-| `runtime` | the checks of [Runtime](#runtime) |
-| `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, and cosign) to the shared modules |
-| `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`) |
-| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, setup-code scrubbing |
+| `runtime` | the checks of [Runtime](#runtime), whose refusals name the systems the tool's product supports, stamped in by the build |
+| `platforms` | the supported-platform table, from which each product's runtime words come, and the shared platform checks and their `--check-host` run ([host tooling](../../host-tooling/spec.md#checks-and-refusals)) |
+| `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, cosign, and its secrets' patterns) to the shared modules |
+| `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`), with its secrets (`paths.SECRETS`): a setup code's shape, one-off names spared (`paths.SETUP_CODE`), and "[setup code removed]" in its place |
+| `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, the scrubbing of every message with the product's secrets' patterns, in its words (its `Layout`'s); the shared updater's log as JSON events |
 | `supervise` | what to start, signal, wait for and reap, and when; the one reading of a program's answer (its status, and what its end said); the bounded answer at the terminal: pure logic over an injected `Syscalls` (see [Processes](#processes-and-signals)) |
 | `syscalls` | the real `Syscalls`: the only code that spawns, signals, waits or reaps |
 | `durable` | atomic writes, barriers, publishing, and the space left on a filesystem: pure logic over the host's filesystem primitives (see [Durability](#durability)) |
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
+| `records` | the strict reading and writing of the tools' JSON files, which `state` and the shared updater's `statefiles` use |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
+| `resolve` | the updater's: the release an update would install, found from GitHub's list and verified, with its image (HT-R-015); Sync's installer does not use it |
+| `policy` | the shared updater's policy file, its last good copy, and the timing decisions: the window, the deferral and the campaign hold (HT-R-029, P-4, P-6, P-9, P-17, P-21) |
+| `timer` | the shared updater's timer: where an update run reads, keeps and decides by the policy, its questions of systemd, what `--now` skips, and the timer's units ([#3574](https://github.com/epiphany40223/parishkit/issues/3574)) |
+| `statefiles` | the shared updater's own `state.json`, `changing` and `handoff` records and status file, in Sync's field names |
+| `hooks` | the shared updater's hook contract: the hooks' table, a product's module and the check that refuses a defective one |
+| `handoff` | a hand-off's receiving side: the locks it passed on, checked, and its record compared with the run |
+| `engine` | the shared updater's run of the stages and its product's hooks (the [host-tooling spec](../../host-tooling/spec.md)'s "A run") |
+| `entry` | what every tool's entry point shares: its first act, the real machine it builds and its holder mode's start |
+| `updater` | the shared updater's entry point: the update tool's one argument grammar (an update run's options, a product's own modes, its help), and its holder mode's check of the deployment and server-wide locks |
+| `selfupdate` | the shared updater replacing itself with a new release's: the new zipapp proved and tried, put in place with the old one kept, the old one put back, and the self-test mode (HT-R-049, HT-R-050, HT-R-052) |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |
 | `cosign` | cosign's pinned download and kept-check, a release's identity, and the calls that verify a release's image, given each product's cosign and signer |
 | `hostfiles` | extracting host files from the verified image, placeholders, the quadlet dry run, installing units, `sync.yaml` |
 | `oneoff` | one-off containers, for the host command and the installer alike |
 | `download` | downloads: curl's one call, its answer in words, and reading what it wrote, into the working directory or cosign's temporary file in `/usr/local/lib/parishkit-sync` (see [Processes](#processes-and-signals), Downloads) |
+| `workdir` | a tool's working directory in `/run` (R-PROC-11): made fresh after removing what a killed run left at its name, and removed at cleanup only if it is the one this run made |
 | `backup` | `backup DIR`'s working directory, re-checks and publishing, its one-off's call, and the restore's one-off and staging for the installer (see [Backup and restore](#backup-and-restore)) |
 | `flow` | what every tool's run shares: opening the install log, saying what ends a run and the lines the log lost, cleanup, and holder mode's check |
 | `packages` | the packages Sync needs (Podman, netavark, aardvark-dns, the CA certificates, curl): dpkg's answer read strictly, and apt-get's held calls with their bounded wait for apt's locks (see [The installer](#the-installer)) |
@@ -231,17 +244,24 @@ structural tests enforce.
 | `tools` | Sync's tools (`tools.TOOLS`): each zipapp's modules and entry point, and the command that builds them |
 
 `runtime`, `build`, `layout`, `output`, `supervise`, `syscalls`,
-`durable`, `locks`, `host`, `flow`, `download`, `cosign`, `jsondata` and
-`releases` are the modules every product's host tools will share
+`durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
+`handoff`, `engine`, `entry`, `updater`, `selfupdate`, `download`,
+`cosign`, `jsondata`, `releases`, `resolve`, `workdir`, `platforms`,
+`policy` and `timer` are the modules every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).
 What is Sync's reaches them as arguments: its `Layout`, which a run, the locks
 and each download are given; the log's name ("install log" and its
-path), which `output` is given with the log; the product's name and the
+path), which `output` is given with the log; its secrets' pattern and
+the words that replace one (`paths.SECRETS`, its `Layout`'s), which
+every `output` is given, since the shared modules know no product's;
+the product's name and the
 log's label, which `durable` says when the log or its directory is not
 root's; the check of every call (`oneoff.check`), which the host is
-given; the programs a call may run through a held descriptor, which the
+given; the systems its tools support in words (Ubuntu 24.04's, from
+`platforms`), which each tool is built with for `runtime`'s refusals;
+the programs a call may run through a held descriptor, which the
 supervisor is given; its cosign (version, `HOME`, what a person runs
 again) and release signer (workflow, tag and image), which `release`
 gives `cosign` (`release.PINNED`, `release.SIGNED_BY`); and its own
@@ -1308,7 +1328,8 @@ tests give it endings that are not that.
   one's removal (R-LCK-12's first look; `podman ps`, only when Podman is
   present). A one-off's name is said whole, on the terminal and in the
   log: with a seven-digit process ID it is as long as a setup code, and
-  the log's scrubbing leaves a name of the one-offs' exact pattern alone.
+  the scrubbing of messages leaves a name of the one-offs' exact pattern
+  alone.
 - **An unfinished change** (R-REF-4). Without `--rollback`, only the
   installer of the record's `to_release` goes on. If the record has
   `rollback_backup` and no `restored`, that installer too needs

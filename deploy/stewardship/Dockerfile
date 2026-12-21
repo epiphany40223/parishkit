@@ -57,7 +57,17 @@ RUN python -m pip install --no-cache-dir --no-deps --no-build-isolation -e . \
 # change them; the directories come first, since COPY --chmod would give ones
 # it makes the files' mode too. After the source's slow layers, so a change
 # to one of these files keeps the application's cached.
-RUN install -d -m 0755 /usr/local/share/parishkit-stewardship /usr/local/share/parishkit-stewardship/host
+# With the directories, the updater's zipapp (#3582), which a running updater
+# takes out of a verified image to update itself (host-tooling spec, HT-R-049):
+# built from this source with its Stewardship version (version.py, which
+# release.yml holds to the tag) and the build tool's fixed earliest time, so
+# the same source gives the same bytes and release_host_files.py can compare
+# them with a rebuild.
+RUN install -d -m 0755 /usr/local/share/parishkit-stewardship /usr/local/share/parishkit-stewardship/host \
+    && version="$(python -c 'import runpy; print(runpy.run_path("src/parishkit/stewardship/version.py")["VERSION"])')" \
+    && SOURCE_DATE_EPOCH=315532800 python -m parishkit.stewardship.host.tools parishkit-stewardship-update \
+        --release "${version}" --out /usr/local/share/parishkit-stewardship/host/parishkit-stewardship-update \
+    && chmod 0555 /usr/local/share/parishkit-stewardship/host/parishkit-stewardship-update
 COPY --chmod=0555 tools/stewardship-upgrade-host.sh tools/stewardship-prune-images.sh /usr/local/share/parishkit-stewardship/host/
 COPY --chmod=0444 tools/stewardship-ops/predeploy.sql /usr/local/share/parishkit-stewardship/host/
 USER 10001:10001

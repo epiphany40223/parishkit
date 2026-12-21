@@ -279,8 +279,9 @@ def test_the_familys_own_ministry_choices_are_no_change(response_service):
 def test_a_member_who_cannot_participate_is_asked_about_new_ministries_only(
     response_service, roster
 ):
-    """The form stops every current Ministry by itself, so Staff ignoring a
-    stop changes nothing on the card; a Ministry it did not list does."""
+    """A response sent before #3459 may hold a Ministry answer beside "cannot
+    participate". The form stopped every current Ministry by itself, so Staff
+    ignoring a stop changes nothing on the card; a Ministry it did not list does."""
     from .test_reviewed_form_postgresql import (
         current_requests,
         decide_request,
