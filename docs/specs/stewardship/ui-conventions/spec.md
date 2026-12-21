@@ -4136,7 +4136,9 @@ text size, so the page's own sheet doesn't repeat that
 form page (the shared `.form-fields`, and the report editor's form) a date
 or time box is at most 15rem wide, and never wider than what holds it (a
 phone with larger text), one rule in `stewardship-parts.css`, so
-Campaign settings' dates are as wide as the schedule pages'; a box a page
+Campaign settings' dates are as wide as the schedule pages'. Ministry
+follow-up's contact date and time take 15rem too, as the width of their
+`.field-row` columns, which are never wider than the row; a box a page
 lays out narrower in a line of words, such as the refresh schedule's rule
 rows (7.5rem), keeps its width, never wider than its field either. Refresh
 from ParishSoft's Full refresh times is a list of many times, not a time

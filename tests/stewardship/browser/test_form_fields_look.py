@@ -191,15 +191,17 @@ def open_form(page, origin, path, width, size):
 
 
 SCHEDULE_PANE = "/schedule-editor-mail"
-# Each shown date or time box on a form page (the shared .form-fields, and
-# the report editor's form): its name, its greatest width as drawn and in
-# rem, its own width in rem, how far it runs past the element holding it,
-# whether it sits in a refresh schedule row, which lays its boxes out in a
-# line of words, and whether in a table's cell, whose column sets its
-# width.
+# Each shown date or time box on a form page (the shared .form-fields, the
+# report editor's form, and Ministry follow-up's short fields): its name,
+# its greatest width as drawn and in rem, its own width in rem, how far it
+# runs past the element holding it and past the page, whether it sits in a
+# refresh schedule row, which lays its boxes out in a line of words, in a
+# follow-up column, whose 15rem sets its width, or in a table's cell, whose
+# column sets its width.
 DATE_BOXES = """() => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  return [...document.querySelectorAll(':is(.form-fields, .report-email-form)'
+  return [...document.querySelectorAll(
+      ':is(.form-fields, .report-email-form, .followup-page .field-row)'
       + ' :is(input[type=date], input[data-time-entry=time])')]
     .filter((box) => box.getClientRects().length > 0)
     .map((box) => {
@@ -209,7 +211,9 @@ DATE_BOXES = """() => {
         most: parseFloat(getComputedStyle(box).maxWidth) / rem,
         width: rect.width / rem,
         past: rect.right - box.parentElement.getBoundingClientRect().right,
+        pastPage: rect.right - document.documentElement.clientWidth,
         row: Boolean(box.closest('.schedule-row-fields')),
+        column: Boolean(box.closest('.followup-page')),
         cell: Boolean(box.closest('td'))};
     });
 }"""
@@ -217,8 +221,9 @@ DATE_BOXES = """() => {
 # Campaign settings and Create the campaign (the campaign dates), a
 # schedule's email (its send date and time), the New schedule pane while
 # Repeating (From, Until and Send time), New report email refused for a
-# one-time send (its date and time) and Refresh from ParishSoft's settings
-# (its rule rows' times).
+# one-time send (its date and time), Refresh from ParishSoft's settings
+# (its rule rows' times) and a Ministry request (its contact date and
+# time).
 DATE_PAGES = {
     "/campaign-settings-editor-refused": 2,
     "/campaign-create-refused": 2,
@@ -226,6 +231,7 @@ DATE_PAGES = {
     SCHEDULE_PANE: 3,
     "/report-email-new-refused": 2,
     "/integration-parishsoft-full": 1,
+    "/followup-item": 2,
 }
 
 
@@ -239,18 +245,22 @@ def test_a_date_or_time_box_is_15rem_on_every_form_page(
     #2804). At a laptop's width each is 15rem wide, but the refresh
     schedule's rule rows, which keep their 7.5rem boxes in a line of words,
     capped at their field's width instead, and a box in a table's cell, as
-    wide as its column lets it be; on a phone with doubled text none is
-    wider, nor runs past what holds it (New report email's date and the
-    rule rows' times did, by 70 to 131 px)."""
+    wide as its column lets it be. Ministry follow-up's contact date and
+    time, which were 12rem and 14rem, are 15rem too, as wide as their
+    columns. On a phone with doubled text none is wider, nor runs past
+    what holds it or the page (New report email's date and the rule rows'
+    times ran past their fields by 70 to 131 px, and the follow-up's 12rem
+    columns, 384 px there, past the page)."""
     failures = open_form(page, component_origin, path, width, size)
     boxes = page.evaluate(DATE_BOXES)
     assert len(boxes) >= DATE_PAGES[path], boxes
     for box in boxes:
         if box["row"]:
             assert box["cap"] == "100%", box
-        else:
+        elif not box["column"]:
             assert abs(box["most"] - 15) < 0.01, box
         assert box["past"] <= 0.5, box
+        assert box["pastPage"] <= 0.5, box
         assert box["width"] < 15.03, box
         if width == 1366 and box["row"]:
             assert abs(box["width"] - 7.5) < 0.03, box

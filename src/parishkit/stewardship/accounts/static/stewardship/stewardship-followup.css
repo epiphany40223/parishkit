@@ -74,14 +74,14 @@
 /* Short fields side by side (#1014): aligned at the top, since the time
    keeps its reading line under its box; every label takes the height of a
    label with an "i" button, so the boxes line up; and each field holds its
-   floating tip. A date is narrower; the time is wide enough for its
-   reading ("Reads as 9:30 AM EDT") on one line. On a phone each field
-   takes its own row, and is never wider than it: a phone with larger text
-   has less than 12rem. */
+   floating tip. The contact's date and time are 15rem, a date or time
+   box's width on every form page (decided 2026-12-21, #2804), which also
+   holds the time's reading ("Reads as 9:30 AM EDT") on one line. On a
+   phone each field takes its own row, and is never wider than it: a phone
+   with larger text has less than 12rem. */
 .followup-page .field-row { display: flex; flex-wrap: wrap; align-items: start; gap: var(--s2) var(--s4); margin: var(--s3) 0; }
 .followup-page .field-row > div { position: relative; flex: 0 1 16rem; min-width: min(12rem, 100%); }
-.followup-page .field-row > div.short { flex-basis: 12rem; }
-.followup-page .field-row > div.field-time { flex-basis: 14rem; }
+.followup-page .field-row > :is(div.short, div.field-time) { flex-basis: 15rem; }
 .followup-page .field-row > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.75rem; margin: 0 0 var(--s1); }
 .followup-page .field-row > div > .label-row > label { margin: 0; }
 @media (max-width: 40rem) { .followup-page .field-row > div { flex-basis: 100%; } }
