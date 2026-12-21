@@ -45,12 +45,18 @@ The image also carries three host files in
 `/usr/local/share/parishkit-stewardship/host/`: the upgrade's host half
 (`stewardship-upgrade-host.sh`), the image clean-up script
 (`stewardship-prune-images.sh`) and the read-only "is anything running" query
-(`predeploy.sql`), each byte for byte the checkout's. They are owned by root
-and writable by nobody; the scripts have mode 0555 and the query 0444. The
+(`predeploy.sql`), each byte for byte the checkout's. Beside them is the
+updater's zipapp (`parishkit-stewardship-update`), built in the image build
+from the same source with its Stewardship version stamped in, the same bytes
+as a rebuild from the checkout (#3582). They are owned by root and writable
+by nobody; the scripts and the zipapp have mode 0555 and the query 0444. The
 image's signature covers them, so a host that has verified the image can take
 them from it instead of from a checkout. The scripted upgrade still uploads
 its own; `parishkit-stewardship-update --now` takes them from the image
-(#3549), on a server set up for updates, which none is yet. The
+(#3549), on a server set up for updates, which none is yet. With them it
+takes the new updater, which nothing puts in place yet: a run's update of
+itself ([HT-R-049](../../host-tooling/spec.md#updating-itself-first)) comes
+with [#3584](https://github.com/epiphany40223/parishkit/issues/3584). The
 [host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
 shared updater takes from the image.
 
@@ -61,9 +67,10 @@ records the pushed digest in the GitHub Release, since the deployment names
 the image by digest. Before the digest is recorded, the workflow pulls the
 pushed digest back, runs it offline (its version, `collect-static` and the
 bundled `pg_dump`) and compares its host files with the tagged checkout's,
-since a host will run them as root: exactly those three, with the same bytes
-and the owner and modes above, read without running anything in the image
-(#3473). It then makes and proves the digest's schema fingerprint
+since a host will run them as root: exactly those three and the updater, with
+the same bytes (the updater's those of a rebuild from the checkout) and the
+owner and modes above, read without running anything in the image (#3473
+and #3582). It then makes and proves the digest's schema fingerprint
 ([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint), #3496), signs
 the digest and attests its build provenance and SBOM,
 and writes, attests and verifies the release record, as the host-tooling
@@ -1393,7 +1400,7 @@ scripted upgrade retires, and a hand-run upgrade is the updater run by
 hand
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
-The updater (not built yet) will run the same host half as the scripted
+The updater (on no server yet) will run the same host half as the scripted
 upgrade and the local environment's `deploy`. *Decided (2026-12-19, on #3216;
 written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
 it sets a run ID, and only then the host half differs, as

@@ -113,7 +113,7 @@ CHECK_HOST_HELP = (
 # narrows P-9's Decided owners (root or the product's account) until then.
 POLICY = policy.place(release.PRODUCT.name, (0,), campaigns=True)
 # The timer's two units, which this zipapp carries (#3574) and the
-# self-update's end of a run will install (#3551). *Proposed:* systemd
+# self-update's end of a run will install (#3584). *Proposed:* systemd
 # waits a quarter hour past the host half's own hour between its TERM and
 # its KILL (HT-R-047), so its clean-up and the run's records finish; and
 # the service is ordered after Docker's units, so a shutdown stops the

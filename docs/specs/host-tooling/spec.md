@@ -602,6 +602,31 @@ Caddy images it pins, each by digest) and every product adds:
   path in the image and its sha256, which the self-update checks
   ([HT-R-049](#updating-itself-first)). CI computes the sha256 from the
   zipapp copied out of the pushed image by its digest, as a host does.
+  *(Proposed, #3582)* It also names the zipapp's `release`, which is
+  always the record's own release (a host refuses a record that names
+  another), and its `handoffs`, the hand-off numbers it accepts
+  ([HT-R-050](#updating-itself-first)), a non-empty list of whole
+  numbers from 1, so that an updater can tell, before it copies
+  anything, whether the new one takes its hand-off. A host holds the
+  list to that form when it reads the record; the comparison with the
+  hand-off numbers the running updater can give comes with the hand-off
+  ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
+  Before it names the sha256, CI holds the copy out of the pushed image
+  to a rebuild of the zipapp from the tagged commit, and names the
+  sha256 of that copy, so the image never vouches for its own updater.
+  A host notes and ignores a field of `updater` it does not know, as it
+  does one at the top level or in `upgrade`.
+
+*(Proposed, #3582)* A record without `updater` of a release no newer
+than the running updater's own names no newer updater: a run does not
+update itself for that release ([HT-R-048](#updating-itself-first)).
+Every record from before the first release whose image carries the
+updater is one, and records are never rewritten, so this reading stays.
+A record without `updater` of a newer release is a defect, since every
+release from that first one on names its updater: the run refuses it
+rather than let the running updater run a release it does not know.
+That check compares the releases, so it comes with the hand-off
+([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
 
 *(Proposed)* The fields an updater reads to choose a release and update
 itself keep their names and meanings in every later release, since an
@@ -1119,7 +1144,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       stopped may still be stopped.
     - A failure marks the release it tried as failed (HT-R-032).
     - `--resume --to` refuses a release older than the record's target.
-    - Until the hand-off ([#3551](https://github.com/epiphany40223/parishkit/issues/3551)),
+    - Until the hand-off ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)),
       a target that needs a newer updater is refused before anything
       stops. Stewardship's needs one when its host half speaks a
       contract this updater does not know.
@@ -1936,7 +1961,7 @@ the engine collects them, and each product only declares its own.
     `timers.target`; the service is not enabled. Each updater's zipapp
     carries them ([The units](#updating-itself-first)); installing them,
     and making them the running updater's own, is the self-update's end
-    of a run ([#3551](https://github.com/epiphany40223/parishkit/issues/3551))
+    of a run ([#3584](https://github.com/epiphany40223/parishkit/issues/3584))
     and P-12's migration, not yet built.
   - **Stops the units do not govern.** *(Proposed, #3574; each to be
     shown on a real server)* A reboot or power-off may cut the
@@ -2302,7 +2327,11 @@ a newer contract (HT-R-048's **When**), which the Administrator decides.
      [R-DUR-26](../sync/host-tooling/spec.md#durability-and-power-cuts)).
      It must pass the checks the installed updater passes (Sync's
      `trusted_zipapp`): root's, one name, not writable by group or
-     others, in its trusted directory;
+     others, in its trusted directory. *(Proposed, #3582)* The product
+     takes it out, with the target's host files, and holds the path to
+     the directory its images may carry it in
+     ([Stewardship's](#stewardship)); what a record without `updater`
+     means is in [the release record](#the-release-record);
   2. checks its sha256 against `updater.sha256` in the verified
      `release.json` ([Verification](#verification) step 3), so the
      image's signature and the record's attestation vouch for the same
@@ -2963,6 +2992,20 @@ from the timer or by hand with `update --now`
     upgrade. The target's host half is taken out of its verified image the
     same way, with the pull, so that a target without one is refused with
     the site up.
+  - **The target's updater** *(Proposed, #3582)*. When the target's
+    verified record names its updater, the zipapp comes out of the same
+    container, after the host files, to one fixed name in the run's
+    working directory, where HT-R-049's proof reads it. The record's
+    path must be a plain path under `/usr/local/share/parishkit-stewardship/`,
+    where the image carries it today in `host/` beside the host files, so
+    a later release may move it within that directory but a record can
+    name nothing else in the image; any other path is refused before
+    anything is pulled or made. An image that does not carry it at that
+    path refuses the run before it stops anything. Every run that goes on
+    to install a release takes it out (`--now`, the timer's and
+    `--resume`), but nothing proves or installs it yet: the self-update's
+    run comes with the hand-off
+    ([#3584](https://github.com/epiphany40223/parishkit/issues/3584)).
   - **Where the installation is.** `state.json` records `root` and `yaml`
     (P-13), `project` (the Compose project) and `install_id` (the
     deployment UUID). The database's name and the backups directory come

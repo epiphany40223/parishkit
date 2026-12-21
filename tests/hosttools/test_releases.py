@@ -238,21 +238,41 @@ def test_a_good_record_is_read():
     assert found.fits("1.2.0") is None and found.fits("1.3.5") is None
 
 
+# The updater a record names (#3582): its path in the image, sha256, the
+# record's own release and the hand-off numbers it accepts.
+UPDATER = {
+    "path": "/usr/share/example/update.pyz",
+    "sha256": "c" * 64,
+    "release": "example-v1.4.0",
+    "handoffs": [1, 2],
+}
+
+
 def test_unknown_fields_are_noted_shown_and_ignored_and_known_ones_read():
     found = read(
         fields(
-            updater={"path": "/usr/share/example/update.pyz", "sha256": "c" * 64},
+            # One a later release adds to it is noted and ignored too.
+            updater=UPDATER | {"units": ["x.timer"], "\x1b[2Jz": 1},
             later={"anything": 1},
             **{"\x1b[2Jodd": 1},
             upgrade={"schema_change": False, "accepted_schema_differences": [], "z": 1},
         )
     )
-    assert found.unknown == ("\\x1b[2Jodd", "later", "upgrade.z")
-    assert found.updater == {
-        "path": "/usr/share/example/update.pyz",
-        "sha256": "c" * 64,
-    }
+    assert found.unknown == (
+        *("\\x1b[2Jodd", "later", "upgrade.z"),
+        *("updater.\\x1b[2Jz", "updater.units"),
+    )
+    assert found.updater == UPDATER
     assert (found.schema_change, found.unread) == (False, ())
+
+
+@pytest.mark.parametrize("updater", [None, "absent"])
+def test_a_record_from_before_the_updater_names_none(updater):
+    # Records are never rewritten: those from before the first release
+    # whose image carries the updater have no updater, which means no
+    # newer one (the running updater carries on).
+    found = read(fields() if updater == "absent" else fields() | {"updater": None})
+    assert found.updater is None and found.unknown == ()
 
 
 @pytest.mark.parametrize(
@@ -320,18 +340,39 @@ def test_a_prerequisite_in_a_later_form_still_waits_for_a_person():
             fields(example_image="ghcr.io/someone/example@sha256:" + "a" * 64),
             "example_image is not example's image by its digest",
         ),
-        (fields(updater="/x"), "updater is not a zipapp's path and sha256"),
         (
-            fields(updater={"path": "", "sha256": "c" * 64}),
-            "updater is not a zipapp's path and sha256",
+            fields(updater="/x"),
+            "updater does not have path, sha256, release, handoffs",
         ),
         (
-            fields(updater={"path": "/x\x1b.pyz", "sha256": "c" * 64}),
-            "updater is not a zipapp's path and sha256",
+            fields(updater={"path": "/x.pyz", "sha256": "c" * 64}),
+            "updater does not have path, sha256, release, handoffs",
+        ),
+        (fields(updater=UPDATER | {"path": ""}), "updater.path is not a plain path"),
+        (
+            fields(updater=UPDATER | {"path": "/x\x1b.pyz"}),
+            "updater.path is not a plain path",
+        ),
+        (fields(updater=UPDATER | {"path": 7}), "updater.path is not a plain path"),
+        (
+            fields(updater=UPDATER | {"sha256": "C" * 64}),
+            "updater.sha256 is not a sha256",
+        ),
+        # Another release's updater, though the image carries its own.
+        (
+            fields(updater=UPDATER | {"release": "example-v1.3.0"}),
+            "updater.release is not example-v1.4.0",
         ),
         (
-            fields(updater={"path": "/x.pyz", "sha256": "C" * 64}),
-            "updater is not a zipapp's path and sha256",
+            fields(updater=UPDATER | {"release": "1.4.0"}),
+            "updater.release is not example-v1.4.0",
+        ),
+        *(
+            (
+                fields(updater=UPDATER | {"handoffs": numbers}),
+                "updater.handoffs is not a list of hand-off numbers",
+            )
+            for numbers in ([], [0], [True], ["1"], [1.0], 1, None)
         ),
         (fields(upgrade=[]), "upgrade is not an object"),
         (

@@ -172,6 +172,15 @@ PINNED = {
             f"{WORK}/target-stewardship-upgrade-host.sh",
         ),
     ),
+    # The target's updater, from where its record names it (#3582).
+    "copy updater": (
+        {"zipapp": f"{IN_IMAGE}/parishkit-stewardship-update"},
+        (
+            *(D, "cp"),
+            f"parishkit-stewardship-update:{IN_IMAGE}/parishkit-stewardship-update",
+            f"{WORK}/target-parishkit-stewardship-update",
+        ),
+    ),
     "render": (
         {"root": "/srv/app", "yaml": "/srv/d.yaml", "uuid": UUID, "image": OWN},
         (
@@ -300,6 +309,7 @@ def test_every_call_is_pinned_here():
 
 def test_the_names_kept_here_are_their_sources():
     image = load("host_release_files", "tools/ci/release_host_files.py")
+    assert paths.IMAGE_FILES.parent == paths.IMAGE_SHARE == image.DIRECTORY
     assert {paths.IMAGE_FILES / name for name in docker.HOST_FILES} == {
         image.DIRECTORY / "host" / name.rpartition("/")[2] for name in image.HOST_FILES
     }
@@ -374,6 +384,18 @@ def test_each_call_is_exactly_this_and_is_one_the_holder_accepts(name):
         (D, *PINNED["host half"][1][1:]),
         # The clean-up without the option that spares the build cache.
         PINNED["prune"][1][:-1],
+        # The updater copied from outside the product's share, or to
+        # anywhere but its one place in the working directory.
+        (
+            D,
+            "cp",
+            "parishkit-stewardship-update:/etc/shadow",
+            PINNED["copy updater"][1][3],
+        ),
+        (
+            *PINNED["copy updater"][1][:3],
+            "/usr/local/sbin/parishkit-stewardship-update",
+        ),
     ],
 )
 def test_any_other_call_is_refused(argv):
@@ -442,6 +464,10 @@ def test_no_call_of_the_table_runs_through_a_held_descriptor():
         ("container", "web"),
         ("uuid", "not-one"),
         ("database", "db host=elsewhere"),
+        ("zipapp", "/usr/local/share/parishkit-stewardship"),
+        ("zipapp", "/usr/local/share/parishkit-stewardship/../../sbin/x"),
+        ("zipapp", "/usr/local/share/parishkit-stewardship-x/y"),
+        ("zipapp", "/usr/local/sbin/parishkit-stewardship-update"),
     ],
 )
 def test_a_value_of_another_form_is_refused_before_any_call(field, value):

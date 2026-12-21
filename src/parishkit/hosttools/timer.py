@@ -43,7 +43,7 @@ it. ``--record-running``, which installs nothing, has no ``Timing``.
 ``units`` gives the timer's two systemd units, which each updater's
 zipapp carries (HT-R-048, The units). Installing them, and making them
 the running updater's own at the end of a run, comes with the
-self-update's end of a run (#3551) and P-12's migration.
+self-update's end of a run (#3584) and P-12's migration.
 """
 
 import datetime

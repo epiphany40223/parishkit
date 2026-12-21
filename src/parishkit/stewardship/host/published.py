@@ -5,7 +5,8 @@ fetches them (#3549).
 first: its working directory and its pinned cosign, open. ``Releases`` is
 what the shared engine asks (``engine.Update``'s ``releases``): the
 release that runs, the one to install, and that one's images with the
-upgrade's host half taken out of its own. The walk over the releases is
+upgrade's host half, and the updater it names (#3582), taken out of its
+own. The walk over the releases is
 the shared one (``resolve``). Everything here happens with the site up,
 and any failure refuses the run.
 """
@@ -193,7 +194,8 @@ class Releases:
     def fetch(self, target, references):
         """Verify the target's own image, pull it and the images its
         verified record names by digest, and take its host half out of
-        it, which must speak a contract this updater knows (HT-R-047). An
+        it, which must speak a contract this updater knows (HT-R-047), and
+        the updater that record names, if any (``before.fetch``). An
         earlier run's report goes here: the host half makes its own new."""
         self.downloads.resolver(self.run, target.version).check_image(
             target.tag, target.version, target.record
@@ -204,7 +206,7 @@ class Releases:
         said = [number.decode("ascii", "replace") for number in numbers]
         if len(said) != 1 or said[0] not in KNOWN:
             named = f"contract {shown(', '.join(said))}" if said else "no contract"
-            # Until the hand-off (#3551) a newer updater cannot take over,
+            # Until the hand-off (#3584) a newer updater cannot take over,
             # so the runbook's section gives the scripted way (HT-R-033).
             # The engine shows at most 200 characters of it.
             raise Refused(

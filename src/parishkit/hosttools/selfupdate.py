@@ -4,7 +4,8 @@ The host-tooling spec's HT-R-049, the swap of HT-R-050 and the way back
 of HT-R-052. A later slice's run calls the first three, in order, holding
 its locks; until then nothing does:
 
-- ``prove``: the new zipapp, already taken out of the verified image, is
+- ``prove``: the new zipapp, already taken out of the verified image
+  (by the product, from the path ``offered`` gives), is
   written beside the installed one under an atomic write's temporary
   name, held to the check the installed one passes and to the sha256 its
   verified release record gives, then run once in its self-test mode;
@@ -86,6 +87,19 @@ def previous_of(installed):
     """Where the previous copy of the updater at ``installed`` is kept:
     beside it (Proposed, HT-R-050)."""
     return installed.with_name(f"{installed.name}.previous")
+
+
+def offered(release):
+    """What the verified record of ``release`` (a ``hooks.Release``) says
+    of the updater its image carries, the ``target`` ``prove`` takes: its
+    ``path`` in the image, ``sha256``, ``release`` and ``handoffs``
+    (``releases.Record.updater``, #3582). None when it names none: a
+    release without its record, or one from before the first release
+    whose image carries its updater, which names no newer updater. A
+    release newer than the running updater's whose record names none is
+    a defect, which the hand-off refuses when it compares the releases
+    (#3584)."""
+    return None if release.record is None else release.record.updater
 
 
 def prove(store, run, installed, source, target, launcher, environment):

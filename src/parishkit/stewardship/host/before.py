@@ -8,9 +8,12 @@ with ``LIMITS`` for those that change the host; ``change`` has the rest,
 and ``update.parts`` puts them together.
 
 ``fetch`` is for ``published.Releases.fetch``: the images, and the
-target's host half out of its own, all before anything stops. The run's
-working directory (``paths.WORK_DIR``, root's alone) is there by then,
-and before ``preflight`` and ``prune`` (``published.Releases.begin``).
+target's host half out of its own, with the updater it carries (#3582),
+all before anything stops. Nothing proves or installs that updater yet:
+the run's self-update (``selfupdate.prove``, HT-R-049) is a later
+slice's (#3584). The run's working directory (``paths.WORK_DIR``, root's
+alone) is there by then, and before ``preflight`` and ``prune``
+(``published.Releases.begin``).
 
 The running release's own clean-up script and busy query are used, taken
 out of its image, so a running release too old to carry them is refused
@@ -20,7 +23,7 @@ by the first hook that needs one, long before anything stops.
 import contextlib
 import re
 
-from parishkit.hosttools import jsondata
+from parishkit.hosttools import jsondata, selfupdate
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.layout import ROOT
 from parishkit.hosttools.output import shown
@@ -207,9 +210,11 @@ def one_off(run):
     docker.answer(run, "remove", "removing the one-off container")
 
 
-def take(run, image, whose):
+def take(run, image, whose, updater=None):
     """Copy the host files of ``image`` into the working directory, each
-    named for ``whose`` it is, out of a container that is never started."""
+    named for ``whose`` it is, out of a container that is never started;
+    then, given its ``updater``'s path in the image, that zipapp too
+    (``docker.UPDATER``)."""
     release_image = f"the {whose} release's image"
     with one_off(run):
         docker.answer(run, "create", f"opening {release_image}", image=image)
@@ -222,18 +227,36 @@ def take(run, image, whose):
                 raise HookFailed(f"{what} failed: {failed}")
             said = f"{release_image} does not carry {file}"
             raise HookFailed(said + (TOO_OLD if whose == docker.RUNNING else ""))
+        if updater is not None:
+            what = f"copying the updater from {release_image}"
+            ended = docker.result(run, "copy updater", what, zipapp=updater)
+            if not (failed := docker.why(ended)):
+                return
+            if not NO_FILE.search(docker.output(ended)):
+                raise HookFailed(f"{what} failed: {failed}")
+            raise HookFailed(f"{release_image} does not carry its updater at {updater}")
 
 
 def fetch(run, target, references):
     """Have the target's images on the host (``pull``), each of which the
     caller has verified, then take its host half and that one's helpers
-    out of its own; return the script's path. In ``releases.fetch`` a
-    failure refuses the run with the site up. In ``change`` it would leave
-    a failed release (HT-R-047 wants the script read before anything
-    stops)."""
+    out of its own, and the updater it carries when its verified record
+    names one (``selfupdate.offered``, #3582), for the self-update to
+    prove (``docker.UPDATER``), its path held to the image's share
+    directory before anything is pulled; return the script's path. In
+    ``releases.fetch`` a failure refuses the run with the site up. In
+    ``change`` it would leave a failed release (HT-R-047 wants the script
+    read before anything stops)."""
+    updater = selfupdate.offered(target)
+    path = None if updater is None else updater["path"]
+    if path is not None:
+        # Held to where an image may carry it before Docker is asked
+        # anything: a record that names another path pulls nothing.
+        what = "the updater's path the target's release record names"
+        docker.valid("zipapp", path, what)
     for reference in references:
         pull(run, reference)
-    take(run, target.image, docker.TARGET)
+    take(run, target.image, docker.TARGET, path)
     return paths.WORK_DIR / f"{docker.TARGET}-{docker.HOST_HALF}"
 
 
