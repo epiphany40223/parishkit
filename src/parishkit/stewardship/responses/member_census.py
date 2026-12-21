@@ -185,8 +185,14 @@ def _phone(value, source):
     return record
 
 
-def validate_member_value(field, raw, source=UNAVAILABLE, *, today):
-    """Normalize one explicit browser field against trusted current source only."""
+def validate_member_value(field, raw, source=UNAVAILABLE, *, today, held=False):
+    """Normalize one explicit browser field against trusted current source only.
+
+    ``held`` says that the page never showed the value, which is ParishSoft's
+    newer one (#3371). An email address then stands as it is, as a malformed phone
+    number does, and so does a required value that ParishSoft does not have
+    (#3472), as the submission guard (frozen file 0256) allows.
+    """
     value = clean_text(raw, field.max_length)
     if value is None or any(char in value for char in "\n\r\t\u0085\u2028\u2029"):
         raise InvalidMemberValue(
@@ -195,6 +201,8 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today):
     if field.kind is ValueKind.DATE:
         return _date(value, today)
     if field.required and not value:
+        if held and not (source.value or "").strip():
+            return None if source.value is None else value
         raise InvalidMemberValue("Complete this field before continuing.")
     if (
         field.choices
@@ -217,6 +225,8 @@ def validate_member_value(field, raw, source=UNAVAILABLE, *, today):
     if field.kind is ValueKind.PHONE and value:
         return _phone(value, source)
     if field.kind is ValueKind.EMAIL and value:
+        if held and source.available and value == clean_text(source.value, 254):
+            return value
         try:
             addresses = {
                 normalized_email(address)

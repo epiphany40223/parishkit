@@ -53,8 +53,8 @@ def impact(campaign, duids):
     """What changing these Ministries touches: open forms and retained answers.
 
     Every open Family form lists every offered Ministry, so the number of
-    Families with a form open now is the same for each changed Ministry; each
-    of them is asked to review their form before submitting. Per Ministry,
+    Families with a form open now is the same for each changed Ministry. Their
+    Submit leaves out a Ministry removed meanwhile (#3371). Per Ministry,
     ``answers`` counts current join and stop requests (not ones a Family later
     replaced or withdrew, or set aside with an ignored New Member, #3307), and
     ``open`` those still awaiting Staff follow-up.

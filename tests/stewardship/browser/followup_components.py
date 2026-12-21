@@ -844,7 +844,7 @@ def components(context, admin):
                 email_visibility="not_published",
                 emails=[],
                 phone_visibility="available",
-                phones={"mobile": "2025550123"},
+                phones={"mobile": "2025550123", "home": "+15025550100"},
                 current_role="Chairperson",
             ),
             resolved_outcomes=[

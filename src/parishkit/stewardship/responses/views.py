@@ -102,8 +102,8 @@ def submit(request):
 
     A submit that ends in an internal error is recorded for Administrators
     (#3317) once its transaction has rolled back. The Family's answer is the
-    same whether or not that works. A stale form, a validation error and an
-    ended session are refusals, not failures, and record nothing.
+    same whether or not that works. A refused out-of-date form, a validation
+    error and an ended session are refusals, not failures, and record nothing.
     """
     try:
         return _submit(request)
@@ -139,6 +139,10 @@ def _submit(request):
                 card_answers=body.get("card_answers"),
             )
             if result.refreshed is not None:
+                # Nothing was saved: the current form needs an answer the
+                # out-of-date one did not ask for (#3371). The page shows
+                # this, the current form, instead. The name stays as before,
+                # so a tab loaded before this release still takes the form.
                 return _json(
                     {
                         "error": "review_required",
@@ -154,11 +158,14 @@ def _submit(request):
         # the independently authenticated Admin cookie remains untouched.
         request.session = import_module(settings.SESSION_ENGINE).SessionStore()
         # The Thank You page names the confirmation email's From only when
-        # one was queued (#3092); the rest of its recap is the tab's own
-        # submitted answers, which this reply need not repeat. ``unsaved`` is what
-        # the page must say was not saved, and ``told`` whether Administrators
-        # have an entry that says so.
+        # one was queued (#3092). The rest of its recap is the tab's own
+        # submitted answers, unless they were put onto a newer form: the reply
+        # then says what was stored (``recap``, #3371). ``unsaved`` is what the
+        # page must say was not saved, and ``told`` whether Administrators have
+        # an entry that says so.
         reply = {"accepted": True, "confirmation": result.confirmation}
+        if result.recap is not None:
+            reply["recap"] = result.recap
         if unsaved is not None:
             reply |= {"unsaved": "ministry", "told": told}
         return _json(reply)

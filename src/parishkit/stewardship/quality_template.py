@@ -64,7 +64,7 @@ from . import quality_process
 # as runtime_topology.POSTGRES_IMAGE (test_build pins the two together).
 IMAGE = (
     "mirror.gcr.io/library/postgres:18.7-trixie@sha256:"
-    "768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1"
+    "5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579"
 )
 ENVIRONMENT = {
     "POSTGRES_USER": "stewardship_tests",

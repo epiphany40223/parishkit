@@ -33,6 +33,13 @@ class InvalidAnswers(ValueError):
         super().__init__("Please review the indicated Family form fields.")
 
 
+def _held(key, held, unasked):
+    """The fields of one Member that stand as ParishSoft has them
+    (``validate_answers``)."""
+    fields = {"email"} if f"members.{key}.email" in held else set()
+    return fields | ({"first_name", "last_name", "gender"} if key in unasked else set())
+
+
 def validate_answers(
     payload,
     inputs,
@@ -40,8 +47,16 @@ def validate_answers(
     additional_enabled,
     today,
     retained_terminal_members=frozenset(),
+    held=frozenset(),
+    unasked=frozenset(),
 ):
     """Validate all active Members' answers without persisting.
+
+    ``held`` are the paths (``members.3.email``) of records that a stale Submit's
+    page left alone, so that they are ParishSoft's newer ones (#3371): an email
+    address there stands as ParishSoft has it, valid or not.
+    ``unasked`` are the Members that page did not have: each may stay without a
+    name or gender where ParishSoft has none either (#3472).
 
     Text limits are part of the server-owned form definition. Known source
     multiple-address email fields remain usable; every nonblank address must
@@ -138,6 +153,7 @@ def validate_answers(
                     if duid == identifier
                 },
                 today=today,
+                held=_held(key, held, unasked),
             )
         except InvalidMemberAnswers as error:
             errors.update(

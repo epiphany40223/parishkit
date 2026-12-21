@@ -87,6 +87,7 @@ COLON_LISTS = (
     "stepper-steps.html",
     "stepper-step-list.html",
     "resave-list.html",
+    "resave-state.html",
     "artwork-settings.html",
     "campaign-comparison-bands.html",
 )
@@ -147,6 +148,9 @@ PUBLIC_KEPT_TERMS = {"ministry", "staff", "publish"}
 # The Family sign-in page's title, which Python builds; the Family portal
 # keeps its own wording there too.
 FAMILY_FUNCTIONS = {"family_login_title", "_login_title"}
+# A module whose only text is the Family form's: the Thank You page's lines on
+# what could not be kept (#3371).
+FAMILY_MODULES = {"stale.py"}
 # Removed before matching: wording kept on purpose, CLI option names
 # (``--ministry``) and placeholders. Google's roles and a shared drive's
 # members are Google's words; {{ members }} is a variable. IT staff, a help
@@ -345,8 +349,11 @@ def _python_strings(path):
     (``_constant_labels``). In a downloaded-file module (``*documents.py``)
     every string too, because its column headings are plain constants, except
     docstrings and identifiers such as data keys (``source["timezone"]``).
-    Family-portal functions (FAMILY_FUNCTIONS) are skipped.
+    Family-portal functions (FAMILY_FUNCTIONS) and modules (FAMILY_MODULES)
+    are skipped.
     """
+    if path.parent.name == "responses" and path.name in FAMILY_MODULES:
+        return []
     tree = ast.parse(path.read_text(encoding="utf-8"))
     skipped = _skipped_nodes(tree)
     if path.name.endswith("documents.py"):

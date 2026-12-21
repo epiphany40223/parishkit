@@ -16,14 +16,14 @@ import pytest
 
 from .campaign_work_components import HOME_HELD
 from .conftest import NOW
-from .home_overview_components import PATH
+from .home_overview_components import PATH, UPDATE_FAILED_PATH
 from .home_steps_components import HEALTH_PATH
 from .review_work_components import HOME_LATER_PATH as REVIEW_HOME_LATER
 from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
 from .test_family_response import expect
 from .test_in_place import MARK, MARKED
 from .test_review_live import TICK, answer_checks
-from .waits import has_text
+from .waits import has_text, painted, same_place
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -109,6 +109,88 @@ def test_overview_has_no_sideways_scroll_on_a_phone(page, component_origin):
     page.set_viewport_size({"width": 390, "height": 844})
     page.goto(component_origin + PATH)
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_updates_line_is_quiet_and_last(page, component_origin, axe_source, width):
+    """Home ends with the installed version and updates (#3553), its times in
+    the browser's own zone, one line on a laptop and wrapped on a phone; a
+    failed update is a Needs attention warning as well."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + PATH)
+    line = page.locator("[data-home-updates]")
+    # NOW less five hours, and less twelve days, in Los Angeles.
+    expect(line).to_contain_text("Last check for updates: Sep 10, 2026 12:00 AM")
+    expect(line).to_contain_text("Last update: Aug 29, 2026 5:00 AM")
+    steps = page.locator("[data-next-steps]").bounding_box()
+    assert line.bounding_box()["y"] >= steps["y"] + steps["height"]
+    if width == 1366:
+        tops = line.locator("div").evaluate_all(
+            "(all) => all.map((one) => one.getBoundingClientRect().top)"
+        )
+        assert len(tops) == 3 and len(set(tops)) == 1, tops
+    assert page.locator("[data-home-update-trouble]").count() == 0
+    page.goto(component_origin + UPDATE_FAILED_PATH)
+    alerts = page.get_by_role("list", name="Needs attention")
+    expect(alerts.locator("[data-home-update-trouble]")).to_contain_text(
+        "Warning The update to version 1.62.0 failed (September 10, 2026"
+    )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+# Each split card's box, its links' boxes in DOM order and its panel's box,
+# each as [left, top, right, bottom].
+SPLIT_CARDS = """() => {
+  const box = node => {
+    const r = node.getBoundingClientRect();
+    return [r.left, r.top, r.right, r.bottom];
+  };
+  return [...document.querySelectorAll('.link-card-split')].map(card => ({
+    card: box(card), links: [...card.querySelectorAll(':scope > a')].map(box),
+    panel: box(card.closest('.panel')),
+  }));
+}"""
+# Firefox and WebKit report client rectangles a fraction of a pixel apart.
+FRACTION = 0.5
+BORDER = 1
+
+
+def inside(inner, outer):
+    """Whether box ``inner`` lies in box ``outer``, give or take FRACTION."""
+    return (
+        inner[0] >= outer[0] - FRACTION
+        and inner[1] >= outer[1] - FRACTION
+        and inner[2] <= outer[2] + FRACTION
+        and inner[3] <= outer[3] + FRACTION
+    )
+
+
+@pytest.mark.parametrize(
+    ("width", "size", "stacked"),
+    [(320, "100%", True), (320, "200%", True), (1366, "100%", False)],
+)
+def test_split_card_holds_both_its_links(page, component_origin, width, size, stacked):
+    """Sent mail's card is as tall as both its links (#3568), on a phone, where
+    the second goes below the first, at 200% text too, and beside it on a
+    laptop: each link lies inside the card, the card inside its panel, and
+    the links leave no empty strip between them or under the last."""
+    page.set_viewport_size({"width": width, "height": 768})
+    page.goto(component_origin + PATH)
+    page.evaluate("size => { document.documentElement.style.fontSize = size; }", size)
+    page.evaluate("document.fonts.ready.then(() => true)")
+    painted(page)
+    cards = page.evaluate(SPLIT_CARDS)
+    assert len(cards) == 1, cards
+    card, (own, other), panel = cards[0]["card"], cards[0]["links"], cards[0]["panel"]
+    assert inside(own, card) and inside(other, card), cards
+    assert inside(card, panel), cards
+    # The second link starts where the first ends, below it or beside it,
+    # and reaches the card's bottom border.
+    edge = 1 if stacked else 0
+    assert same_place(other[edge], own[edge + 2]), cards
+    assert same_place(other[3], card[3] - BORDER), cards
 
 
 # Each Review work half's label as drawn: innerText applies text-transform,

@@ -6,6 +6,7 @@ has no ``-T``.
 """
 
 import functools
+import shutil
 import subprocess
 import sys
 
@@ -69,7 +70,12 @@ def gnu_ln_missing():
 
 
 def install_gnu_tools(bin_dir):
-    """Put GNU-compatible ``stat`` and ``ln`` on ``bin_dir`` where the host has none."""
+    """Put GNU-compatible ``stat`` and ``ln`` on ``bin_dir`` where the host has none.
+
+    Where the host has a ``gnutimeout`` (Ubuntu 26.04), a stand-in goes over
+    it: the host scripts prefer that name (#3563), so the host's own would
+    bypass a test's stand-in ``timeout``.
+    """
     for name, missing, source in (
         ("stat", gnu_stat_missing, GNU_STAT),
         ("ln", gnu_ln_missing, GNU_LN),
@@ -79,3 +85,17 @@ def install_gnu_tools(bin_dir):
             path = bin_dir / name
             path.write_text(f"#!{sys.executable} -I\n{source}")
             path.chmod(0o755)
+    if shutil.which("gnutimeout"):
+        install_gnutimeout(bin_dir)
+
+
+def install_gnutimeout(bin_dir):
+    """Put a ``gnutimeout`` on ``bin_dir`` that notes its call and runs ``timeout``."""
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    path = bin_dir / "gnutimeout"
+    path.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$*" >>"${0%/*}/gnutimeout.calls"\n'
+        'exec timeout "$@"\n'
+    )
+    path.chmod(0o755)

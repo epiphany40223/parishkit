@@ -8,7 +8,9 @@ from parishkit.stewardship.observability import Event, emit_failure
 from parishkit.stewardship.storage import StorageInvariantError
 from parishkit.stewardship.workflows.models import MinistryRequest
 
+from .card_answers import NOT_ASKED
 from .ministry_rule import decided_away, judge, stands_for
+from .models import AddedMemberLink, Submission
 from .reviewed import (
     CENSUS,
     MINISTRY,
@@ -18,6 +20,9 @@ from .reviewed import (
     standing,
     standing_requests,
 )
+
+# Each group of people in the answers, and how a request names one of them.
+PEOPLE = (("members", "member"), ("proposed_members", "proposed_member"))
 
 
 def ministry_presentation(
@@ -72,35 +77,88 @@ def sent_choices(answers):
         (entity, key): frozenset(
             (action, duid) for action, duids in choices.items() for duid in duids
         )
-        for group, entity in (
-            ("members", "member"),
-            ("proposed_members", "proposed_member"),
-        )
+        for group, entity in PEOPLE
         for key, choices in answers["ministries"][group].items()
     }
+
+
+def _answered(service, ministries, not_asked):
+    """``last_answers`` of one response, from these parts of it. An answer for a
+    person the submitted page did not ask about is nobody's (#3490)."""
+    if not service:
+        return {}
+    choices = sent_choices({"ministries": ministries})
+    return {
+        (entity, key): (entry["cannot_serve"], choices[entity, key])
+        for group, entity in PEOPLE
+        for key, entry in service[group].items()
+        if key not in (not_asked or ())
+    }
+
+
+def last_answers(prior, people, *, earlier=True):
+    """What the Family last answered for each of ``people`` (#3491), by (entity, key):
+    "cannot participate", and the choices sent with it.
+
+    It is the answer in their latest response, ``prior``, or else, with ``earlier``,
+    in the newest one before it, of the same mode and rehearsal, that answers for the
+    person. A Member the Family added and the ParishSoft Member a refresh linked them
+    to are one person. The earlier responses are read once, and only if ``prior``
+    lacks somebody.
+    """
+    if prior is None:
+        return {}
+    cards = prior.card_answers or {}
+    found = _answered(
+        prior.answers.get("service"),
+        prior.answers.get("ministries"),
+        cards.get(NOT_ASKED),
+    )
+    missing = people - found.keys()
+    if not (earlier and missing):
+        return found
+    links = AddedMemberLink.objects.filter(
+        family_id=prior.family_id, member_key__in={key for _, key in missing}
+    ).values_list("proposed_key", "member_key")
+    linked = {("proposed_member", added): ("member", key) for added, key in links}
+    for parts in (
+        Submission.objects.filter(
+            family_id=prior.family_id,
+            mode=prior.mode,
+            rehearsal_epoch_id=prior.rehearsal_epoch_id,
+            family_version__lte=prior.family_version,
+        )
+        .order_by("-family_version")
+        .values_list(
+            "answers__service", "answers__ministries", f"card_answers__{NOT_ASKED}"
+        )
+    ):
+        # A Member's own answer comes before their New Member's in one response.
+        for person, answer in _answered(*parts).items():
+            found.setdefault(linked.get(person, person), answer)
+    return found
 
 
 def repeated_choices(submission, prior):
     """The choices that "Cannot participate" alone repeats, by (entity, key).
 
     While it is checked the page sends "leave" for each of the Member's current
-    Ministries, whatever the form drew. For one it was checked for in ``prior``
-    too, what ``prior`` also said is nothing the Family did now. A Ministry
-    ParishSoft lists since is not among them: it needs its request.
+    Ministries, whatever the form drew. Where the Family's last answer for them, up
+    to ``prior``, was Yes too, what it also said is nothing the Family did now. A
+    Ministry ParishSoft lists since is not among them: it needs its request.
     """
-
-    def limited(response):
-        """The Members that a response says cannot participate."""
-        members = (response.answers.get("service") or {}).get("members") or {}
-        return {
-            ("member", key) for key, entry in members.items() if entry["cannot_serve"]
-        }
-
-    people = limited(submission) & limited(prior) if prior else ()
+    members = (submission.answers.get("service") or {}).get("members") or {}
+    people = {
+        ("member", key) for key, entry in members.items() if entry["cannot_serve"]
+    }
     if not people:
         return {}
-    before, now = sent_choices(prior.answers), sent_choices(submission.answers)
-    return {person: now[person] & before[person] for person in people}
+    before, now = last_answers(prior, people), sent_choices(submission.answers)
+    return {
+        person: now[person] & before[person][1]
+        for person in people
+        if person in before and before[person][0]
+    }
 
 
 def derive_ministry_requests(submission, validated):
@@ -122,7 +180,11 @@ def derive_ministry_requests(submission, validated):
         if answer is None and "census" not in current.modules:
             continue  # the form could not take anybody off
         rows = requests.get(person, [])
-        showed = person in on_form
+        # A stale Submit's page can have shown somebody the fresh form leaves out:
+        # a New Member Staff ignored meanwhile, whom it changed (#3371).
+        showed = person in on_form or (
+            answer is not None and any(str(row.pk) in shown for row, _ in rows)
+        )
         withdraw, make = judge(
             showed,
             answer,

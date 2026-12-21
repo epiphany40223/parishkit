@@ -1,0 +1,12 @@
+{
+  "product": "stewardship",
+  "version": "1.52.0",
+  "stewardship_image": "ghcr.io/epiphany40223/parishkit/stewardship@sha256:eb99fab2d2c357148fed0ac7502ba68ca340ec536a0234a5ff419b6903927cda",
+  "postgres_image": "postgres:18.7-trixie@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1",
+  "valkey_image": "valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
+  "caddy_image": "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0",
+  "upgrade": {
+    "min_from_version": "1.51.0",
+    "manual_prerequisites": []
+  }
+}

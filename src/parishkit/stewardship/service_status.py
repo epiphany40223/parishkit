@@ -9,7 +9,8 @@ and, for a mail consumer, its Family mail sender's state.
 The System health page reads the rows; a row more than three minutes old
 shows its process as not running.
 
-The record is for display only. A write that fails is logged once and
+The record is for display (``jobs.service_status_models`` names the one
+exception). A write that fails is logged once and
 skipped; it never stops or slows the process's real work beyond its short
 SQL limits, and a write those limits stop is recorded as a timeout (#287).
 Writes reuse a database connection the calling thread already holds (or,

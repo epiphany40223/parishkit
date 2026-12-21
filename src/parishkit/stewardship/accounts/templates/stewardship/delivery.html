@@ -73,7 +73,7 @@ whole.{% endcomment %}
 </div>
 {% for row in choice_rows %}{% if row.choice != "resend" and row.unavailable %}{% ifchanged row.unavailable %}<p class="help" id="reason-found-{{ row.unavailable }}">{{ row.reason }}</p>{% endifchanged %}{% endif %}{% endfor %}
 </fieldset>
-{# Every answer's fields share one reserved slot, so choosing never moves the button or what follows (#736). While no answer is allowed there is nothing to reserve. #}
+{# Each answer's fields open in one slot below the question, which holds a one-line prompt until then: the question and everything above it never move (UI-R-011, #3425). While no answer is allowed there is no slot. #}
 {% if not choices.sent.unavailable or not choices.unsure.unavailable %}<div class="choice-slot">
 <p class="help" data-choice-panel="found=">{% translate "Choose what you found to see what to enter." %}</p>
 {% if not choices.sent.unavailable %}{% translate "Where did you see that it was sent?" as prompt %}{% translate "Marked as delivered." as message %}{% translate "Mark as delivered" as label %}{% include "stewardship/delivery-answer.html" with row=choices.sent panel="found=sent" prompt=prompt message=message label=label  extra="" %}{% endif %}

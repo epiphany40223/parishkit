@@ -42,6 +42,7 @@ from .response_builders import (
 from .role_grants import web_login
 from .source_builders import prepare, promote
 from .task_logins import task_login
+from .test_census_additions_postgresql import add, address_form, campaign_of
 from .test_census_pipeline_review_postgresql import decide, mark
 from .test_census_refresh_sources_postgresql import answered
 from .test_census_review_postgresql import fresh
@@ -236,7 +237,7 @@ def test_an_edit_asks_staff_and_shows_them_the_old_address(live_response_service
         == row["parishsoft_now"]
         == ("1 Example Street, Town, KY, 40000")
     )
-    assert row["family_answer"] == "9 Elm Street, Town, KY, 40000, US"
+    assert row["family_answer"] == "9 Elm Street, Town, KY, 40000, United States"
     assert row["parishsoft_read"] and not row["already_held"]
 
 
@@ -311,9 +312,10 @@ def test_a_family_without_an_address_types_one(live_response_service, record):
 # --- Refreshes ---------------------------------------------------------------
 
 
-def test_an_address_changed_while_the_form_is_open_is_reviewed(live_response_service):
-    """A refresh that changes the address returns the fresh form, as for any
-    other field; one that only respells it does not."""
+def test_an_address_changed_while_the_form_is_open_is_accepted(live_response_service):
+    """A refresh that changes the address while the form is open: the Submit
+    is put onto the current form and accepted (#3371), as for any other
+    field, and the Family's own change is judged against the new address."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)
@@ -330,13 +332,10 @@ def test_an_address_changed_while_the_form_is_open_is_reviewed(live_response_ser
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-        assert stale.status_code == 409
-        assert stale.json()["error"] == "review_required"
-        fresh = stale.json()["form"]
-        assert home(fresh)["value"]["line1"] == "4 Oak Avenue"
-        send(harness, fresh, answers)
+        assert stale.status_code == 200, stale.content
     change = ProposedChange.objects.get()
     assert change.baseline_value["line1"] == "4 Oak Avenue"
+    assert change.submitted_value["line1"] == "9 Elm Street"
 
 
 def test_a_refresh_reconciles_an_open_address_change(live_response_service):
@@ -496,6 +495,278 @@ def test_the_old_address_back_takes_an_approval_over_a_conflict(response_service
     assert census_row(harness, found)["already_held"]
 
 
+# --- A country ParishSoft cannot hold (#3270) --------------------------------
+
+ABROAD = {
+    "primaryAddress1": "9 Elm Street",
+    "primaryCity": "Toronto",
+    "primaryState": "Ontario",
+    "primaryPostalCode": "M5V 2T6",
+}
+CANADA = address(
+    line1="9 Elm Street",
+    city="Toronto",
+    region="Ontario",
+    postal_code="M5V 2T6",
+    country="CA",
+)
+
+
+def homes():
+    """Every home address change, in the order the Family made them."""
+    return list(
+        ProposedChange.objects.filter(field="home_address").order_by(
+            "submission__family_version"
+        )
+    )
+
+
+def choose(country):
+    """The Family chooses only its home address's country."""
+    return lambda family: family["home_address"].update(country=country)
+
+
+def visit(harness, change=None):
+    """One later visit: the Family signs in, makes ``change`` and submits.
+
+    Returns the home address as the form drew it.
+    """
+    with web_login():
+        form = revisit(harness)
+        drawn = dict(home(form), value=dict(home(form)["value"]))
+        answers = answers_for(form)
+        if change is not None:
+            change(answers["family"])
+        send(harness, form, answers)
+    return drawn
+
+
+def gave_country(response_service, record=ABROAD, country="CA"):
+    """A Family that has given the country of its ParishSoft address ``record``:
+    its change, the harness and a Staff member."""
+    harness, staff, _ = answered(response_service, lambda answers: None)
+    refresh(harness, record, worker=True)
+    visit(harness, choose(country))
+    (change,) = homes()
+    assert change.submitted_value["country"] == country
+    assert census_row(harness, change)["already_held"]
+    return change, harness, staff
+
+
+def settle(stage, change, harness, staff, record=ABROAD, **family):
+    """Staff take the change to ``stage``; nothing for ``open``."""
+    if stage == "ignored":
+        decide(harness, staff, [change], "ignore")
+    elif stage == "edited":
+        parts = CANADA | {"line2": "Unit 2"}
+        decide(harness, staff, [change], "edit", value=parts)
+        record = record | {"primaryAddress2": "Unit 2"}
+        refresh(harness, record, worker=True)
+    if stage in {"entered", "confirmed", "edited"}:
+        mark(harness, staff, [change])
+    if stage in {"confirmed", "edited"}:
+        refresh(harness, record, worker=True, **family)
+        assert checks(proposal=change) == ["confirmed"]
+        assert census_row(harness, change)["stage"] == Stage.CONFIRMED
+
+
+@pytest.mark.parametrize("stage", ["open", "entered", "confirmed", "ignored", "edited"])
+def test_a_family_abroad_gives_its_country_once(response_service, stage):
+    """Whatever Staff did with the change, later visits show the country and ask
+    for nothing, and leaving it makes no new change. The database's own check
+    of each response admits that. Only an open change is marked."""
+    change, harness, staff = gave_country(response_service)
+    settle(stage, change, harness, staff)
+    before = fresh(change)
+    expected = CANADA | ({"line2": "Unit 2"} if stage == "edited" else {})
+    for _ in range(2):
+        drawn = visit(harness)
+        assert drawn["value"] == expected
+        assert (drawn["incomplete"], drawn["conflict"]) == (False, False)
+        assert drawn["changed"] is (stage == "open")
+    (after,) = homes()
+    assert (after.pk, after.version, after.execution, after.decision) == (
+        before.pk,
+        before.version,
+        before.execution,
+        before.decision,
+    )
+    refresh(harness, ABROAD | {"primaryCity": " TORONTO"}, worker=True)
+    if stage != "edited":
+        assert visit(harness)["value"] == expected
+        assert len(homes()) == 1
+
+
+@pytest.mark.parametrize("stage", ["confirmed", "ignored"])
+def test_another_address_in_parishsoft_asks_again(response_service, stage):
+    """The country was given for the old address, so it is not guessed for the
+    new one; the new answer is a change To review, and is remembered in turn."""
+    change, harness, staff = gave_country(response_service)
+    settle(stage, change, harness, staff)
+    refresh(harness, ABROAD | {"primaryAddress1": "4 Oak Avenue"}, worker=True)
+    moved_there = CANADA | {"line1": "4 Oak Avenue"}
+    drawn = visit(harness, choose("CA"))
+    assert drawn["value"] == moved_there | {"country": ""}
+    assert drawn["incomplete"]
+    old, new = homes()
+    assert old.execution == (
+        "resolved_external" if stage == "confirmed" else "superseded"
+    )
+    assert (new.decision, new.execution) == ("unreviewed", "pending")
+    assert new.baseline_value == moved_there | {"country": ""}
+    assert visit(harness)["value"] == moved_there
+    assert len(homes()) == 2
+
+
+@pytest.mark.parametrize("stage", ["confirmed", "ignored"])
+def test_a_family_that_changes_its_country_tells_staff(response_service, stage):
+    """Another country is another answer: a change To review, then shown."""
+    change, harness, staff = gave_country(response_service)
+    settle(stage, change, harness, staff)
+    assert visit(harness, choose("GB"))["value"] == CANADA
+    _, new = homes()
+    assert (new.decision, new.execution) == ("unreviewed", "pending")
+    assert new.submitted_value == CANADA | {"country": "GB"}
+    assert visit(harness)["value"]["country"] == "GB"
+    assert len(homes()) == 2
+
+
+def test_a_country_set_back_to_the_united_states_stays_so(response_service):
+    """An address that looks like a US one shows the country the Family gave.
+    Set back to United States it is ParishSoft's own, so nothing is left to
+    review, and the earlier country does not come back."""
+    change, harness, staff = gave_country(response_service, record=None)
+    settle("confirmed", change, harness, staff, record=None)
+    drawn = visit(harness, choose("US"))
+    assert (drawn["value"], drawn["changed"]) == (DRAWN | {"country": "CA"}, False)
+    for _ in range(2):
+        drawn = visit(harness)
+        assert (drawn["value"], drawn["changed"]) == (DRAWN, False)
+    (after,) = homes()
+    assert after.execution == "resolved_external"
+
+
+def test_an_edited_country_set_back_stays_so(response_service):
+    """Staff corrected the country of a new address that looks like a US one.
+    The Family sets it back to United States, its own first answer, and the
+    corrected country does not come back."""
+    harness, staff, rows = answered(
+        response_service, lambda answers: moved(answers["family"])
+    )
+    change = rows["home_address"]
+    there = DRAWN | {"line1": "9 Elm Street"}
+    decide(harness, staff, [change], "edit", value=there | {"country": "CA"})
+    mark(harness, staff, [change])
+    refresh(harness, worker=True, primaryAddress1="9 Elm Street")
+    assert checks(proposal=change) == ["confirmed"]
+    assert visit(harness)["value"] == there | {"country": "CA"}
+    assert visit(harness, choose("US"))["value"] == there | {"country": "CA"}
+    for _ in range(2):
+        drawn = visit(harness)
+        assert (drawn["value"], drawn["changed"]) == (there, False)
+    assert len(homes()) == 1
+
+
+def test_an_ignored_country_leaves_a_us_address_as_it_was(response_service):
+    """Staff ignored another country for an address that looks like a US one.
+    The form asks nothing there, so it shows United States again, as ParishSoft
+    has it, and the change stays Ignored."""
+    change, harness, staff = gave_country(response_service, record=None)
+    settle("ignored", change, harness, staff)
+    for _ in range(2):
+        drawn = visit(harness)
+        assert (drawn["value"], drawn["changed"]) == (DRAWN, False)
+    (after,) = homes()
+    assert (after.decision, after.execution) == ("ignored", "pending")
+
+
+def test_an_edit_with_no_review_shows_parishsofts_address(
+    response_service, monkeypatch
+):
+    """Staff's value cannot be read back without its review, so a Confirmed
+    change then shows ParishSoft's address, not the Family's earlier one."""
+    change, harness, staff = gave_country(response_service)
+    settle("edited", change, harness, staff)
+    monkeypatch.setattr(
+        "parishkit.stewardship.responses.reviewed.edit_review", lambda _: None
+    )
+    with web_login():
+        drawn = home(revisit(harness))
+    assert drawn["value"] == CANADA | {"line2": "Unit 2", "country": ""}
+    assert not drawn["changed"]
+
+
+def test_an_addition_over_a_remembered_country(response_service):
+    """Staff add another home address after the country was Confirmed: the form
+    shows theirs, and leaving it makes no change. The remembered address sent
+    instead is the Family's answer to it, a change To review."""
+    change, harness, staff = gave_country(response_service)
+    settle("confirmed", change, harness, staff)
+    rows = {"home_address": change}
+    add(harness, staff, campaign_of(rows), address_form(rows, line1="5 New St"))
+    drawn = visit(harness)
+    assert (drawn["value"]["line1"], drawn["added"]) == ("5 New St", True)
+    assert len(homes()) == 1
+    visit(harness, lambda family: family.update(home_address=dict(CANADA)))
+    _, new = homes()
+    assert (new.decision, new.execution) == ("unreviewed", "pending")
+    assert new.submitted_value == CANADA
+    assert visit(harness)["value"] == CANADA
+
+
+def test_an_address_changed_under_a_remembered_country(response_service):
+    """ParishSoft's address changes while the form is open. No response can hold
+    the new one, which has no country, so the address the page showed is kept as
+    a change To review (#3371)."""
+    change, harness, staff = gave_country(response_service)
+    settle("confirmed", change, harness, staff)
+    with web_login():
+        form = revisit(harness)
+    assert home(form)["value"] == CANADA
+    refresh(harness, ABROAD | {"primaryAddress1": "4 Oak Avenue"}, worker=True)
+    with web_login():
+        send(harness, form, answers_for(form))
+    _, new = homes()
+    assert (new.decision, new.execution) == ("unreviewed", "pending")
+    assert new.submitted_value == CANADA
+    assert new.baseline_value == CANADA | {"line1": "4 Oak Avenue", "country": ""}
+
+
+def test_a_form_open_while_staff_confirm_the_country_makes_no_change(
+    response_service,
+):
+    """The form was drawn with the change open; Staff entered it, and a refresh
+    changed something else. The Submit is put onto the current form (#3371),
+    which still has the country."""
+    change, harness, staff = gave_country(response_service)
+    with web_login():
+        form = revisit(harness)
+    settle("confirmed", change, harness, staff, sendNoMail=True)
+    with web_login():
+        send(harness, form, answers_for(form))
+    last = Submission.objects.order_by("-family_version").first()
+    assert str(last.baseline_id) != form["baseline"]
+    assert last.answers["family"]["home_address"] == CANADA
+    assert len(homes()) == 1
+
+
+def test_a_us_address_is_still_parishsofts_once_confirmed(response_service):
+    """Nothing is remembered for an address whose country ParishSoft's own
+    tells: the form shows ParishSoft's spelling and records no shown item."""
+    harness, staff, rows = answered(
+        response_service, lambda answers: moved(answers["family"])
+    )
+    mark(harness, staff, [rows["home_address"]])
+    refresh(harness, worker=True, primaryAddress1="9 ELM STREET")
+    assert checks(proposal=rows["home_address"]) == ["confirmed"]
+    drawn = visit(harness)
+    assert drawn["value"] == DRAWN | {"line1": "9 ELM STREET"}
+    assert (drawn["changed"], drawn["incomplete"]) == (False, False)
+    last = Submission.objects.order_by("-family_version").first()
+    assert "home_address" not in {entry.get("field") for entry in last.shown_items}
+    assert len(homes()) == 1
+
+
 # --- Answers and forms from before the change --------------------------------
 
 
@@ -639,8 +910,7 @@ def test_a_form_open_across_the_upgrade_is_reloaded_and_submits(
     live_response_service, before_the_change
 ):
     """Its Submit is refused with ``reload_required``, never an error page;
-    the fresh form takes the same edits (the page keeps them, as
-    ``test_family_response.py`` shows)."""
+    the fresh form takes the same edits, made again (#3371)."""
     harness = live_response_service
     with web_login():
         form = load_form(harness)

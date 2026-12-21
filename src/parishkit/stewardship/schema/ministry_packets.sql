@@ -110,6 +110,8 @@ WITH selected AS MATERIALIZED (
     -- deceased) does not clear it; a Member never answered is not hidden.
     -- Only an entry whose box is a JSON boolean is an answer, so a
     -- malformed one (which the guards refuse) cannot clear the box.
+    -- Nor can the No stored for a person the submitted page did not ask about,
+    -- whom the response names under 'not_asked' (#3490): nobody gave it.
     -- A Member the Family added and the ParishSoft Member a refresh linked
     -- them to (stewardship_added_member_link, #1670) are one person, so a
     -- checked box as either key's current answer also withholds the other
@@ -129,6 +131,7 @@ WITH selected AS MATERIALIZED (
         s.answers->'service'->g.grp)='object'
         THEN s.answers->'service'->g.grp END) e
     WHERE jsonb_typeof(e.value->'cannot_serve')='boolean'
+        AND (s.card_answers->'not_asked' OPERATOR(pg_catalog.?) e.key) IS NOT TRUE
         AND s.family_id IN (SELECT q.family_id FROM stewardship_submission q
         JOIN stewardship_ministry_request r ON r.submission_id=q.id
         JOIN ministries m ON m.duid IN (r.ministry_duid,r.reviewed_ministry_duid)

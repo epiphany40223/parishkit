@@ -130,16 +130,18 @@ SHARE_SHORTS = "share_shorts"
 # still in force when this row was written, that is, no response in the
 # scope from the one it was decided on up to this row's own answered the
 # other way, the rule of ``stewardship_limitation_in_force_v1`` bounded at
-# this row. An answer's rows are numbered across scopes (#3151), so the
-# previous one in the scope is the newest earlier row on a response of
-# ``subs``, not the row numbered one before: that can be an earlier
-# rehearsal's.
+# this row (a No that nobody gave, for a person ``not_asked`` names, is no
+# answer there either, #3495). An answer's rows are numbered across scopes
+# (#3151), so the previous one in the scope is the newest earlier row on a
+# response of ``subs``, not the row numbered one before: that can be an
+# earlier rehearsal's.
 # Takes %(family)s, %(campaign)s, %(response_mode)s and %(epoch)s
 # (``timelines.scope_values``).
 _HISTORY = (
     """
 WITH subs AS (
-    SELECT s.id, s.answers, s.reviewed_view, s.family_version, s.submitted_at
+    SELECT s.id, s.answers, s.card_answers, s.reviewed_view, s.family_version,
+        s.submitted_at
     FROM stewardship_submission s
     WHERE s.family_id=%(family)s AND s.campaign_id=%(campaign)s
       AND s.mode=%(response_mode)s
@@ -247,7 +249,9 @@ WITH subs AS (
                     AND stewardship_limitation_stated_v1(
                         later.answers, p.kind, p.member_key)
                     AND NOT stewardship_limitation_answer_v1(
-                        later.answers, p.kind, p.member_key))))::text,
+                        later.answers, p.kind, p.member_key)
+                    AND (later.card_answers->'not_asked'
+                        OPERATOR(pg_catalog.?) p.member_key) IS NOT TRUE)))::text,
         NULL, NULL, NULL, l.note, NULL
     FROM subs JOIN stewardship_limitation_review l ON l.submission_id=subs.id
     -- What each response asked for (#2023): a census change it did not

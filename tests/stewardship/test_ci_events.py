@@ -7,9 +7,11 @@ cancel stops a run's jobs and lets its gates finish.
 """
 
 import functools
+import itertools
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -17,7 +19,13 @@ import pytest
 import yaml
 
 from parishkit.stewardship import quality_ci, quality_paths
-from parishkit.stewardship.quality_sharding import carriers
+from parishkit.stewardship.quality_pytest import baseline_receipt
+from parishkit.stewardship.quality_sharding import (
+    DATABASE_PARTITIONS,
+    baseline_partition,
+    carriers,
+    node_summary,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 STEWARDSHIP_GATES = {
@@ -38,7 +46,10 @@ HEAVY = {
     "sync-browser-engine": "sync_browser",
     "sync-image": "sync_image",
 }
-STEWARDSHIP_OUTPUTS = (*quality_paths.GROUPS, "stewardship")
+# The first carrier's half of the non-database suite, where no shard runs it
+# and validate runs the other (#3573).
+HALF = "stewardship-baseline"
+STEWARDSHIP_OUTPUTS = (*quality_paths.GROUPS, "stewardship", "baseline")
 SYNC_OUTPUTS = ("sync", "sync_browser", "sync_image")
 # Statements' one output, which runs a validate step (#3413).
 STATEMENTS_OUTPUTS = ("statements",)
@@ -103,7 +114,7 @@ class Run:
             self.finish(need)
         if not self.starts(name):
             self.results[name] = "skipped"
-        elif self.stopped and name in HEAVY:
+        elif self.stopped and name in {*HEAVY, HALF}:
             self.results[name] = "cancelled"
         elif name in GATES:
             self.results[name] = self.judge(name)
@@ -207,6 +218,8 @@ SYNC_HEAVY = following(SYNC_OUTPUTS)
     [
         (READY, EVERY, set(HEAVY), set()),
         # Documentation: no heavy job, and every gate passes.
+        (READY, {"stewardship", "baseline"}, set(), set()),
+        # A release pull request's change alone.
         (READY, {"stewardship"}, set(), set()),
         # One product's change runs its own jobs alone.
         (READY, set(SYNC_OUTPUTS), SYNC_HEAVY, set()),
@@ -240,6 +253,8 @@ def test_each_event_runs_what_decide_says(event, on, ran, red):
     each event may make on purpose."""
     run = Run(**event, on=on)
     assert run.results["decide"] == run.results["validate"] == "success"
+    halved = on >= {"stewardship", "baseline"} and "postgresql" not in on
+    assert run.results[HALF] == ("success" if halved else "skipped")
     assert run.ran() == ran
     assert run.red() == red, run.said
     assert run.results["stop-heavy-jobs"] == "skipped"
@@ -314,9 +329,256 @@ def test_one_failed_heavy_job_fails_its_gate_alone():
         assert run.red() == own, name
 
 
+@pytest.mark.parametrize("event", [READY, dispatch("affected", ref="refs/heads/x")])
+def test_the_database_gate_needs_the_suites_other_half(event):
+    """Where no shard runs the non-database suite, the half outside validate
+    must pass (#3573): a failed or cancelled one fails the database gate
+    alone, and a failed validate stops it like the heavy jobs."""
+    on = {"stewardship", "baseline"}
+    assert Run(**event, on=on).red() == set()
+    for result in ("failure", "cancelled"):
+        run = Run(**event, on=on, forced={HALF: result})
+        assert run.results[HALF] == result
+        assert run.red() == {"stewardship-postgresql"}
+        assert f"ended '{result}'" in run.said["stewardship-postgresql"]
+    # The model cancels it in a stopped run (Run.finish), so its result there
+    # proves nothing; that GitHub cancels it too is the check after these.
+    run = Run(**event, on=on, stopped=True, forced={"validate": "failure"})
+    # Sync's browser gate is skipped: nothing of Sync's changed.
+    assert run.red() == GATES - {"sync-browser"}
+    # A cancel of the run reaches it: always() and !cancelled() survive one,
+    # and its condition has no status function at all.
+    assert "()" not in jobs()[HALF]["if"]
+
+
 def named_steps(job):
     """A job's named steps."""
     return {step["name"]: step for step in jobs()[job]["steps"] if "name" in step}
+
+
+def run_step(step, **env):
+    """Run a step's script as GitHub does, with ``env``."""
+    return subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        env={"PATH": os.environ["PATH"], **env},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+def test_the_database_gate_wants_the_other_half_exactly_when_validate_has_one(
+    tmp_path,
+):
+    """The gate's step for the halves, for every result and decision
+    (#3573): the other half passed where the suite runs without the shards,
+    and was skipped everywhere else; a decision that is neither true nor
+    false passes nothing. Only the first asks for the receipts."""
+    step = named_steps("stewardship-postgresql")[
+        "Require both halves of the non-database suite"
+    ]
+    assert step["id"] == "suite" and "if" not in step
+    assert "continue-on-error" not in step
+    assert step["env"] == {
+        "HALF_RESULT": f"${{{{ needs.{HALF}.result }}}}",
+        "SHARDS": "${{ needs.decide.outputs.postgresql }}",
+        "STEWARDSHIP": "${{ needs.decide.outputs.stewardship }}",
+        "BASELINE": "${{ needs.decide.outputs.baseline }}",
+    }
+    decided = ("true", "false", "")
+    results = ("success", "failure", "cancelled", "skipped", "")
+    output = tmp_path / "output"
+    for values in itertools.product(results, decided, decided, decided):
+        output.write_text("")
+        done = run_step(
+            step,
+            GITHUB_OUTPUT=str(output),
+            **dict(zip(step["env"], values, strict=True)),
+        )
+        result, *decision = values
+        halved = decision == ["false", "true", "true"]
+        passes = "" not in decision and result == ("success" if halved else "skipped")
+        assert (done.returncode == 0) is passes, values
+        assert output.read_text() == ("ran=true\n" if passes and halved else "")
+
+
+SUITE = [f"tests/test_{n}.py::test_{n}[{case}]" for n in range(12) for case in "abc"]
+
+
+@pytest.fixture
+def halves(tmp_path, monkeypatch):
+    """What validate and the other half leave for the gate (#3573): each
+    job's own ``quality_ci baseline`` command run here, with a stand-in for
+    each part's pytest that completes its share, and its artifact."""
+    root, kept, commands = tmp_path / "root", tmp_path / "baseline-parts", []
+    root.mkdir()
+    monkeypatch.setattr(quality_ci, "tree_digest", lambda root: "tree")
+    monkeypatch.setattr(quality_ci, "baseline_collection", lambda root: sorted(SUITE))
+
+    def part(command, **kwargs):
+        """Complete one part as its pytest does, by its options."""
+        options = dict(arg.split("=", 1) for arg in command if arg.startswith("--ci-"))
+        number, count = map(int, options["--ci-baseline"].split("/"))
+        share = baseline_partition(SUITE, number, count)
+        receipt = baseline_receipt(number, count, node_summary(SUITE), share, share)
+        Path(options["--ci-evidence"]).write_text(json.dumps(receipt))
+        kwargs["timings"][kwargs["phase"]] = 1.0
+        return subprocess.CompletedProcess(command, 0)
+
+    monkeypatch.setattr(quality_ci, "run_child", part)
+    for job in ("validate", HALF):
+        (text,) = [s["run"] for s in jobs()[job]["steps"] if "--index" in str(s)]
+        (line,) = [line for line in text.splitlines() if "--index" in line]
+        line = line.split("parishkit.stewardship.quality_ci ", 1)[1].removesuffix(" &")
+        output = tmp_path / job
+        command = line.replace('"$RUNNER_TEMP/baseline"', str(output)).split()
+        commands.append(command)
+        assert quality_ci.main([*command, "--root", str(root)]) == 0
+        keep = named_steps(job)["Retain this job's baseline receipts"]["with"]
+        directory, pattern = keep["path"].rsplit("/", 1)
+        assert directory == "${{ runner.temp }}/baseline"
+        (kept / keep["name"]).mkdir(parents=True)
+        for path in output.glob(pattern):
+            shutil.copy(path, kept / keep["name"])
+    assert sorted(command[:3] for command in commands) == [
+        ["baseline", "--index", "1"],
+        ["baseline", "--index", "2"],
+    ]
+    return kept
+
+
+def check_halves(kept):
+    """Run the gate's check of both halves' receipts under ``kept``."""
+    step = named_steps("stewardship-postgresql")[
+        "Require every part of the non-database suite once"
+    ]
+    assert step["if"] == "${{ steps.suite.outputs.ran == 'true' }}"
+    return run_step(step, RUNNER_TEMP=str(kept.parent))
+
+
+def test_the_two_halves_run_every_part_once(halves):
+    """validate's command and the other half's run every part of the suite
+    between them, each once, and the gate says so (#3573)."""
+    found = sorted(path.name for path in halves.glob("*/baseline-[0-9]*.json"))
+    parts = range(1, quality_ci.BASELINE_PARTS + 1)
+    assert found == [f"baseline-{part}.json" for part in parts]
+    done = check_halves(halves)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "ran all 36 non-database tests, in 6 parts, each once" in done.stdout
+    # As the carriers deal them, so each job has three.
+    assert quality_ci.baseline_parts(1, DATABASE_PARTITIONS) == [1, 3, 5]
+
+
+@pytest.mark.parametrize(
+    ("spoil", "says"),
+    [
+        ("lost part", "Parts [1, 2, 3, 5, 6] ran"),
+        ("part run twice", "Parts [1, 1, 2, 3, 4, 5, 6] ran"),
+        ("part in another's place", "Parts [1, 2, 3, 3, 5, 6] ran"),
+        ("short part", "must complete its whole share once"),
+        ("other split", "split the non-database tests differently"),
+        ("short split", "must complete its whole share once"),
+        # Each names the job, not only its artifact.
+        (
+            "no artifact",
+            f"{HALF}'s receipts ({HALF}-parts-1) are missing or unreadable",
+        ),
+        ("no split", "validate's receipts (stewardship-baseline-parts-2) are missing"),
+        ("cut receipt", "validate's receipts (stewardship-baseline-parts-2) are miss"),
+    ],
+)
+def test_the_database_gate_refuses_incomplete_halves(halves, spoil, says):
+    """Both jobs green is not enough: a part that is lost, repeated or short,
+    or two splits that differ, fails the gate (#3573)."""
+    first, second = (halves / f"stewardship-baseline-parts-{n}" for n in (1, 2))
+    fourth = second / "baseline-4.json"
+    splits = [half / quality_ci.BASELINE_SPLIT for half in (first, second)]
+    if spoil == "lost part":
+        fourth.unlink()
+    elif spoil == "part run twice":
+        shutil.copy(first / "baseline-1.json", second)
+    elif spoil == "part in another's place":
+        shutil.copy(first / "baseline-3.json", fourth)
+    elif spoil == "short part":
+        receipt = json.loads(fourth.read_text())
+        receipt["completed"]["count"] -= 1
+        fourth.write_text(json.dumps(receipt))
+    elif spoil == "no artifact":
+        shutil.rmtree(first)
+    elif spoil == "no split":
+        splits[1].unlink()
+    elif spoil == "cut receipt":
+        fourth.write_text(fourth.read_text()[:-9])
+    else:
+        split = json.loads(splits[1].read_text())
+        split["universe"]["count"] += 1
+        for path in splits if spoil == "short split" else splits[1:]:
+            path.write_text(json.dumps(split))
+        if spoil == "short split":
+            for path in halves.glob("*/baseline-[0-9]*.json"):
+                receipt = json.loads(path.read_text())
+                receipt["universe"] = split["universe"]
+                path.write_text(json.dumps(receipt))
+    done = check_halves(halves)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert "::error::" in done.stdout and says in done.stdout
+    assert "Re-run all jobs" in done.stdout
+
+
+def test_both_halves_receipts_reach_the_gate():
+    """Each job keeps its receipts whenever it ran parts, and the gate
+    fetches both and checks them before its other steps, forgiving
+    nothing (#3573)."""
+    keep = [
+        named_steps(job)["Retain this job's baseline receipts"]
+        for job in (HALF, "validate")
+    ]
+    assert "if" not in keep[0]
+    # In exactly the runs where the other half starts.
+    other = jobs()[HALF]["if"].replace("github.event_name != 'push' && ", "")
+    assert keep[1]["if"] == other
+    for number, step in enumerate(keep, start=1):
+        assert step["with"] == {
+            "name": f"stewardship-baseline-parts-{number}",
+            "path": "${{ runner.temp }}/baseline/baseline-*.json",
+            "if-no-files-found": "error",
+            "overwrite": True,
+            "retention-days": 7,
+        }
+    gate = named_steps("stewardship-postgresql")
+    fetch = gate["Download both halves' receipts"]
+    check = gate["Require every part of the non-database suite once"]
+    # In this order, and before anything is installed, as the carriers'
+    # splits are checked.
+    order = list(gate)
+    at = [
+        order.index(name)
+        for name in (
+            "Require all database shards",
+            "Require both halves of the non-database suite",
+            fetch["name"],
+            check["name"],
+            "Install dependencies",
+        )
+    ]
+    assert at == sorted(at)
+    assert fetch["with"] == {
+        "pattern": "stewardship-baseline-parts-*",
+        "path": "${{ runner.temp }}/baseline-parts",
+    }
+    assert fetch["if"] == check["if"] == "${{ steps.suite.outputs.ran == 'true' }}"
+    for step in (*keep, fetch, check):
+        assert "continue-on-error" not in step
+    # The same checkout, setup and time as validate's half.
+    half, validate = jobs()[HALF], jobs()["validate"]
+    # Which would report a failed half as a success.
+    assert "continue-on-error" not in half
+    setup = ("Check out repository", "Set up Python", "Install dependencies")
+    assert half["steps"][:3] == [named_steps("validate")[name] for name in setup]
+    assert half["timeout-minutes"] == validate["timeout-minutes"]
+    assert half["timeout-minutes"] * 60 >= (
+        quality_ci.ALONE_TIMEOUT + quality_ci.BASELINE_COLLECTION_SECONDS + 4 * 60
+    )
 
 
 SPLIT = {
@@ -381,8 +643,9 @@ def test_the_database_gate_requires_one_baseline_split(
 
 def test_every_carrier_keeps_its_split_for_the_gate():
     """Each carrier job, whatever the partition count, uploads the split its
-    parts ran from; the gate fetches and compares them right after its first
-    step, in every run whose shards ran, and no failure there is forgiven."""
+    parts ran from; the gate fetches and compares them before it installs
+    anything, in every run whose shards ran, and no failure there is
+    forgiven."""
     keep = named_steps("stewardship-postgresql-shard")[
         "Retain this carrier's baseline split"
     ]
@@ -399,12 +662,20 @@ def test_every_carrier_keeps_its_split_for_the_gate():
         "overwrite": True,
         "retention-days": 7,
     }
-    _, fetch, compare = jobs()["stewardship-postgresql"]["steps"][:3]
+    gate = named_steps("stewardship-postgresql")
+    fetch = gate["Download the carriers' baseline splits"]
+    compare = gate["Require one baseline split"]
+    # Fetched, then compared, before anything is installed.
+    order = list(gate)
+    at = [
+        order.index(name)
+        for name in (fetch["name"], compare["name"], "Install dependencies")
+    ]
+    assert at == sorted(at)
     assert fetch["with"] == {
         "pattern": "stewardship-baseline-split-*",
         "path": "${{ runner.temp }}/baseline-splits",
     }
-    assert compare["name"] == "Require one baseline split"
     for step in (fetch, compare):
         assert step["if"] == "${{ steps.gate.outputs.intentional != 'true' }}"
     for step in (keep, fetch, compare):
@@ -456,6 +727,7 @@ def test_the_coverage_gate_checks_the_parts_against_validates_split():
 
 FAST = "Fast contracts beside the non-database suite or its split"
 RETAIN = "Retain this job's baseline split"
+RECEIPTS = "Retain this job's baseline receipts"
 DRIFT = "Migration drift"
 
 
@@ -467,8 +739,8 @@ DRIFT = "Migration drift"
         # suite, which would pass and so undo the saving unseen.
         ({"stewardship"}, "false", {"Tests that read the release files", DRIFT}),
         # Any other change without the database group: the contracts and
-        # the complete non-database suite beside them.
-        ({"stewardship"}, "true", {FAST, DRIFT}),
+        # half the non-database suite beside them, whose receipts it keeps.
+        ({"stewardship"}, "true", {FAST, RECEIPTS, DRIFT}),
         # With it: the contracts and the split, which validate keeps.
         ({"stewardship", "postgresql"}, "true", {FAST, RETAIN, DRIFT}),
         # A Sync-only change: none of Stewardship's.
@@ -481,7 +753,7 @@ DRIFT = "Migration drift"
             {"Shared tests that read Statements' files"},
         ),
         # Beside a Stewardship change, the suite runs those tests.
-        ({"stewardship", "statements"}, "true", {FAST, DRIFT}),
+        ({"stewardship", "statements"}, "true", {FAST, RECEIPTS, DRIFT}),
         # Statements' release beside another product's: the release files'
         # tests, test_release_please.py among them.
         (

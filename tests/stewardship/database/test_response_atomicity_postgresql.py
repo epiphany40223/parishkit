@@ -157,27 +157,39 @@ def test_noop_derivation_owner_cannot_commit_incomplete_response(
         assert submit(harness, form, answers).submission is not None
 
 
-def test_two_separate_family_sessions_require_fresh_review_after_first_submit(
-    live_response_service,
-):
-    """A still-authorized second adult cannot silently overwrite the first response."""
+def test_two_family_sessions_the_later_submit_wins(live_response_service):
+    """A second adult's form, open across the first's Submit, is accepted (#3371).
+
+    Where both changed the same answer, the later Submit's counts. An answer the
+    second left as its page showed it keeps the first's: its old value never
+    undoes the newer response.
+    """
     first = live_response_service
     form1, answers1 = form_and_answers(first)
     client, response = login(first.code)
     second = replace(first, client=client, request=response.wsgi_request)
     form2, answers2 = form_and_answers(second)
     answers1["members"]["3"]["first_name"] = "First adult change"
+    answers1["members"]["3"]["last_name"] = "First adult surname"
     row1 = submit(first, form1, answers1).submission
-    stale = submit(second, form2, answers2)
-    assert stale.submission is None and stale.refreshed is not None
-    assert stale.refreshed.baseline.prior_submission_id == row1.pk
-    assert Submission.objects.count() == 1
-    # The next deliberate submission uses the refreshed opaque baseline and
-    # explicitly reviewed values, never an automatic server rebase.
-    answers2["members"]["3"]["first_name"] = "Second reviewed change"
-    row2 = submit(second, stale.refreshed, answers2).submission
+    answers2["members"]["3"]["first_name"] = "Second adult change"
+    result = submit(second, form2, answers2)
+    row2 = result.submission
+    assert row2 is not None and result.refreshed is None
     assert row2.prior_submission_id == row1.pk
     assert row2.family_version == 2
+    member = row2.answers["members"]["3"]
+    assert member["first_name"] == "Second adult change"
+    assert member["last_name"] == "First adult surname"
+    changes = {
+        (row.submission_id, row.field): row.execution
+        for row in ProposedChange.objects.all()
+    }
+    assert changes == {
+        (row1.pk, "first_name"): "superseded",
+        (row1.pk, "last_name"): "pending",
+        (row2.pk, "first_name"): "pending",
+    }
 
 
 @pytest.mark.parametrize("stage", ["followup", "receipt", "facts", "logout"])

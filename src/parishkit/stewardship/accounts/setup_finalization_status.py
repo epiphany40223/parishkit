@@ -50,7 +50,7 @@ def _last_failure(source):
         "failure": context["failure"],
         "failure_status": context.get("status"),
         # Which check a shifted read failed (#2911), so a contact list cut
-        # short keeps the unusable-data words (setup_finishing.source_failed).
+        # short keeps its own words (setup_finishing.source_failure).
         "failure_shift": context.get("shift"),
         # The failed attempt the entry counted, for "All n attempts
         # failed" after a shifted read (#2911), as its Background task says.

@@ -2473,9 +2473,13 @@ These stay as they are and are not wrapped by `pk-stewardship admin`. They act
 as the host operator (`actor_kind` `operator`), not as a portal user:
 
 - diagnostics: `health`, `load-check`, `source-form-check`, `healthcheck`,
-  `installer-healthcheck`, `upgrade-check`, and the database connection
+  `installer-healthcheck`, `upgrade-check`, `schema-fingerprint` (see the
+  [schema guide](../../../guides/stewardship-schema.md#the-fingerprint-of-a-live-database)),
+  and the database connection
   source checks `database-sources` and `hba-check` (see
   [database connection sources](../operations/spec.md#database-connection-sources));
+- the server's own notice that an update failed, which its updater starts:
+  `update-notice` (see [`notify`](../../host-tooling/spec.md#stewardship));
 - one-off data repair: `engagement-backfill`;
 - lifecycle: `bootstrap`, `migrate`, `database-roles`, `database-grants`,
   `provision-runtime`, `retarget-image`, `acknowledge-credential`,

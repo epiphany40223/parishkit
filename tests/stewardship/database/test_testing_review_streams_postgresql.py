@@ -1309,6 +1309,10 @@ def test_live_reads_find_each_familys_response_by_itself(response_service, googl
     loaded table the planner's costs favour a hash join even for the first
     bodies, so they stayed under the bound and the test would not catch
     them; with the dead rows they take the per-response scan and fail it.
+
+    At the end every response has a "cannot participate" answer, so the
+    Limitations read asks for each Family's current answers (0259, #3497). Twice
+    the bound allows for that work, still far below a scan per Family.
     """
     harness = response_service
     financial_source(
@@ -1361,3 +1365,15 @@ def test_live_reads_find_each_familys_response_by_itself(response_service, googl
         for name, (statement, params) in reads.items()
     }
     assert max(visited.values()) <= 200 * SEEDED, visited
+    with unguarded(), connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE stewardship_submission SET answers=jsonb_set(answers,'{service}',"
+            """'{"members":{"3":{"cannot_serve":true}},"proposed_members":{}}')"""
+        )
+    analyze_all()
+    statement, params = reads["limitations"]
+    with connection.cursor() as cursor:
+        cursor.execute(f"{statement}->'summary'->>'cannot_serve'", params)
+        assert cursor.fetchone() == (str(SEEDED + 1),)
+    worst = sum(map(rows_visited, nested_plans(statement, params)))
+    assert worst <= 400 * SEEDED, worst

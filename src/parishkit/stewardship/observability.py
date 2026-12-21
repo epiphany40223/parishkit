@@ -284,6 +284,9 @@ SHAPING_STEPS = frozenset(
         # An Admin error page drawn without its menu because the menu's
         # reads failed (#3382, web.error_pages.error_page).
         "error_page_menu",
+        # A refused form's page that could not be drawn, answered with the
+        # plain refusal instead (#3456, web.error_pages.refused_form_page).
+        "refused_form_page",
     }
 )
 # Why a consumer drained and exited to be admitted again
@@ -302,6 +305,20 @@ DRIVE_FAILURES = frozenset(
         "unavailable",
         "unexpected",
         "unanswered",
+    }
+)
+# What became of one message of the server's own notice of a failed update
+# that was not accepted (#3590, update_notice): its channel and the private
+# helper's closed word.
+NOTICE_FAILURES = frozenset(
+    {
+        "email_transient",
+        "email_unavailable",
+        "email_permanent",
+        "email_delivery_unknown",
+        "email_systemic",
+        "slack_not_sent",
+        "slack_delivery_unknown",
     }
 )
 # The time limits named in the process log with the limit and the elapsed
@@ -385,6 +402,9 @@ TIMEOUT_LIMITS = frozenset(
         # backup.DUMP_SECONDS): a durable timeout kind
         # (audit.schemas.TIMEOUT_KINDS, frozen migration 0221, #2889).
         "backup_dump",
+        # ``pk-stewardship update-notice`` stopped at its own time limit
+        # (#3590, update_notice.LIMIT_SECONDS); process log only.
+        "update_notice",
     }
 )
 
@@ -540,6 +560,7 @@ def emit(
     source_organizations: dict | None = None,
     source_unlisted_giving: dict | None = None,
     drive_failure: str | None = None,
+    notice_failure: str | None = None,
     timeout: str | None = None,
     limit_seconds: int | None = None,
     elapsed_seconds: int | None = None,
@@ -598,7 +619,9 @@ def emit(
 
     ``drive_failure`` is an off-site copy's Drive category; ``timeout`` names
     the limit that stopped work, with that limit and the elapsed time in
-    whole seconds. Each is a closed word or a number, never provider text.
+    whole seconds; ``notice_failure`` is what became of one message of the
+    notice of a failed update (``NOTICE_FAILURES``), with the time it took.
+    Each is a closed word or a number, never provider text.
     ``ministry_duid`` is a source Ministry's positive integer DUID, only with
     ``SOURCE_MINISTRY_NAME_REPAIRED``. ``shaping`` names the display-only
     comparison (``SHAPING_STEPS``), only with ``REPORT_SHAPING_FAILED``.
@@ -678,6 +701,8 @@ def emit(
         raise ValueError("Unlisted giving detail must be its numbers and dates.")
     if drive_failure is not None and drive_failure not in DRIVE_FAILURES:
         raise ValueError("Drive failure categories must be reviewed values.")
+    if notice_failure is not None and notice_failure not in NOTICE_FAILURES:
+        raise ValueError("Notice failures must be reviewed words.")
     if timeout is not None and timeout not in TIMEOUT_LIMITS:
         raise ValueError("Timeout limits must be reviewed names.")
     if any(
@@ -759,6 +784,7 @@ def emit(
                 "source_organizations": source_organizations,
                 "source_unlisted_giving": source_unlisted_giving,
                 "drive_failure": drive_failure,
+                "notice_failure": notice_failure,
                 "timeout": timeout,
                 "limit_seconds": limit_seconds,
                 "elapsed_seconds": elapsed_seconds,
@@ -1196,6 +1222,8 @@ class SafeJsonFormatter(JsonLogFormatter):
             # other fields so a hand-built record cannot smuggle text through.
             if context.get("drive_failure") in DRIVE_FAILURES:
                 safe.extra["drive_failure"] = context["drive_failure"]
+            if context.get("notice_failure") in NOTICE_FAILURES:
+                safe.extra["notice_failure"] = context["notice_failure"]
             if context.get("timeout") in TIMEOUT_LIMITS:
                 safe.extra["timeout"] = context["timeout"]
                 # What a watch was waiting for (#807): re-checked, and only

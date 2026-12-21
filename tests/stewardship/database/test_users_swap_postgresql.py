@@ -776,6 +776,21 @@ ACTIVE_ROLE_READS = (
 # 0255 (#3455) creates nothing: it replaces the operational alert content,
 # which 0248's and 0251's reruns bring back older, so it runs again whole,
 # after 0254.
+# 0256 (#3472) creates nothing: it replaces the submission guard, which 0231's
+# and 0240's reruns bring back older, so it runs again whole, after 0255.
+# 0257 (#3490) creates nothing: it replaces the Ministry packet and By Ministry
+# reports, which 0251's and 0253's reruns bring back older, so it runs again
+# whole, after 0256.
+# 0258 (#3495) creates nothing: it replaces whether a limitation decision holds,
+# which 0238's rerun brings back older, so it runs again whole, after 0257.
+# 0259 (#3497) creates the rule of which limitation answers count, which the list and
+# the guard it replaces ask: handled the same way, after 0258.
+LIMITATIONS_GIVEN = ("public.stewardship_limitations_given_v1(uuid)",)
+# 0260 (#3553) creates nothing: it replaces the incident kinds check, the safe
+# context and the alert content, which 0248's, 0251's and 0255's reruns bring
+# back older, so it runs again whole, last of all.
+# 0261 (#3590) creates the update notice table (in CLOSURE_TABLES) and its
+# guard (``CLOSURE_CREATED``), and replaces nothing.
 # The columns 0185 (#2202) adds, by table.
 SERIES_IN_FORCE_COLUMNS = (
     ("stewardship_daily_fact_set", "pledge_edits"),
@@ -1397,6 +1412,11 @@ CLOSURE_CREATED = {
     "public.stewardship_family_send_stop_carry_v1()": (
         "stewardship_campaigns",
         "0025_carry_send_stop",
+    ),
+    # 0261 (#3590): the update notice's guard. Its table is in CLOSURE_TABLES.
+    "public.stewardship_update_notice_guard_v1()": (
+        "stewardship_jobs",
+        "0053_update_notice",
     ),
 }
 # 0233's five functions (#3151); see the note above CLOSURE_CREATED.
@@ -2995,8 +3015,9 @@ def swap_pending():
         )
         # 0233's, 0234's, 0235's, 0238's (#3151), 0239's (#3173), 0242's
         # (#3257), 0244's (#3281), 0245's (#3292), 0246's (#3300), 0248's
-        # (#3317), 0249's (#3293) and 0253's (#3369), which a full migration in the test
-        # creates again too; ``finally`` runs their files again last.
+        # (#3317), 0249's (#3293), 0253's (#3369) and 0259's (#3497), which a full
+        # migration in the test creates again too; ``finally`` runs their files again
+        # last.
         for function in (
             *SCOPED_MINISTRY_READS,
             *SCOPED_PLEDGE_READS,
@@ -3010,6 +3031,7 @@ def swap_pending():
             *SUBMIT_FAILURE_READS,
             *VALUE_KEY_READS,
             *ACTIVE_ROLE_READS,
+            *LIMITATIONS_GIVEN,
         ):
             cursor.execute(f"DROP FUNCTION {function}")
         # 0236's and 0237's (#3151), for the same reason.
@@ -3245,7 +3267,13 @@ def swap_pending():
             # (#3369), which replaces 0251's By Ministry reports and the
             # roster read that 0189's rerun put back, 0254 (#3373), which
             # turns JIT off again on the leader definition 0070's rerun put
-            # back, and 0255 (#3455) last, which replaces 0251's alert content.
+            # back, 0255 (#3455), which replaces 0251's alert content, 0256
+            # (#3472), which replaces 0240's submission guard, 0257 (#3490),
+            # which replaces 0251's packet and 0253's reports, 0258 (#3495),
+            # which replaces 0238's rule of when a decision holds, 0259
+            # (#3497), which replaces 0238's Limitations list and guard, and
+            # 0260 (#3553) last, which replaces 0248's incident kinds, 0251's
+            # safe context and 0255's alert content.
             for function in (
                 *SCOPED_STREAM_READS,
                 *SCOPED_PLEDGE_EDITS,
@@ -3256,6 +3284,7 @@ def swap_pending():
                 *SUBMIT_FAILURE_READS,
                 *VALUE_KEY_READS,
                 *ACTIVE_ROLE_READS,
+                *LIMITATIONS_GIVEN,
             ):
                 cursor.execute(f"DROP FUNCTION IF EXISTS {function}")
             for key in (
@@ -3275,6 +3304,11 @@ def swap_pending():
                 ("stewardship_responses", "0046_active_ministry_roles"),
                 ("stewardship_accounts", "0048_leaders_no_jit"),
                 ("stewardship_jobs", "0051_signin_alert_titles"),
+                ("stewardship_responses", "0047_nameless_new_member"),
+                ("stewardship_reports", "0067_unseen_member_answer"),
+                ("stewardship_responses", "0048_keep_limitation_decision"),
+                ("stewardship_responses", "0049_limitation_answers_kept"),
+                ("stewardship_jobs", "0052_update_alerts"),
             ):
                 module = sys.modules[loader.disk_migrations[key].__module__]
                 cursor.execute(Path(module.FROZEN_SQL).read_text(encoding="utf-8"))
@@ -3504,6 +3538,9 @@ def test_database_grants_wait_for_the_swap_closures_functions(tmp_path, monkeypa
             # Clear the halt's halt records (0115, #530): mail dispatch
             # records them; web only reads them.
             "stewardship_mail_halt": ("pk_stewardship_mail_dispatch", "INSERT"),
+            # The server's own notices of a failed update (0261, #3590),
+            # which the one-off on mail dispatch's login records.
+            "stewardship_update_notice": ("pk_stewardship_mail_dispatch", "INSERT"),
             # Ministry leader emails (0120, #1592): web records the request;
             # the worker writes the cohort and recipient rows.
             **dict.fromkeys(

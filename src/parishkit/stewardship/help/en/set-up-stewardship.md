@@ -15,6 +15,8 @@ covers:
   - src/parishkit/stewardship/accounts/templates/stewardship/setup-cancel.html
   - src/parishkit/stewardship/accounts/templates/stewardship/setup-confirmation.html
   - src/parishkit/stewardship/accounts/templates/stewardship/setup-credential.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/setup-finishing-failure-step.html
+  - src/parishkit/stewardship/accounts/templates/stewardship/setup-finishing-failure.html
   - src/parishkit/stewardship/accounts/templates/stewardship/setup-finishing-status.html
   - src/parishkit/stewardship/accounts/templates/stewardship/setup-finishing-step.html
   - src/parishkit/stewardship/accounts/templates/stewardship/setup-mail.html
@@ -220,8 +222,9 @@ the page ask for whoever manages the server, whose steps are in the
 [operator guide](https://github.com/epiphany40223/parishkit/blob/main/docs/guides/stewardship-runtime.md#first-database-and-application-startup).
 This site can't restart containers.
 
-If the final parish data load fails, its step says what happened, and
-**Load again** runs it again when it can. **Cancel initial setup** ends the
+If a step fails, its box gives a short reason, and **What happened and what
+to do**, below the steps, explains it. If it was the final parish data load,
+**Load again** there runs it again when it can. **Cancel initial setup** ends the
 attempt for good and keeps your Administrator access; it can't undo a
 completed setup.
 

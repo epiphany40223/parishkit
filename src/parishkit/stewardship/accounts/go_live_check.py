@@ -261,6 +261,42 @@ def kept_check(request, campaign_id, actor_id, inputs):
     return kept.get("verified") is True
 
 
+@dataclass(frozen=True)
+class ResaveGroups:
+    """Check's saved pages and emails to re-save, by what each needs (#3416).
+
+    ``scheduled`` are the emails that stop going live, so the step never
+    lists one while it says everything is ready; ``unscheduled`` can't be
+    sent either, but no schedule sends them; ``recommended`` are the rest,
+    cleaned whenever they are shown or sent, whether anything sends them or
+    not.
+    """
+
+    scheduled: tuple = ()
+    unscheduled: tuple = ()
+    recommended: tuple = ()
+
+    def __bool__(self):
+        """Whether there is anything to list."""
+        return bool(self.scheduled or self.unscheduled or self.recommended)
+
+
+def resave_groups(items, unsendable):
+    """Split ``content_views.resave_recommended``'s ``items`` for Check.
+
+    ``unsendable`` is the readiness check's own answer, the IDs of the
+    scheduled emails that block going live (``ConfigurationReadiness
+    .unsendable_emails``). Nothing here decides again what is scheduled, so
+    the list and the block can't disagree.
+    """
+    blocked = [item for item in items if item["blocked"]]
+    return ResaveGroups(
+        scheduled=tuple(item for item in blocked if item["id"] in unsendable),
+        unscheduled=tuple(item for item in blocked if item["id"] not in unsendable),
+        recommended=tuple(item for item in items if not item["blocked"]),
+    )
+
+
 def check_state(problems, target, verified):
     """The Check step's readiness state when no go-live is in progress."""
     if target == "closed":

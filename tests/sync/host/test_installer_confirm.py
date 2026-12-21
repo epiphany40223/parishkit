@@ -13,19 +13,20 @@ import io
 import signal
 
 import pytest
+from hosttools.fakecurl import scripted
+from hosttools.test_supervise import START, Fake
 
-from parishkit.sync.host import installer as tool
-from parishkit.sync.host import paths
-from parishkit.sync.host.release import url
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools.supervise import (
     BadAnswer,
     Interrupted,
     NoTerminal,
     Supervisor,
     Unanswered,
 )
+from parishkit.sync.host import installer as tool
+from parishkit.sync.host import paths
+from parishkit.sync.host.release import url
 
-from .fakecurl import scripted
 from .fakepodman import Outcome
 from .test_command import FIELDS
 from .test_installer import (
@@ -51,7 +52,6 @@ from .test_installer_state import (
     refused,
     release,
 )
-from .test_supervise import START, Fake
 
 NOT_CONFIRMED = "Not confirmed (only y or yes confirms). Nothing was changed."
 HOST_CHANGES = (
@@ -131,7 +131,7 @@ def test_a_confirmation_unasked_or_unanswered_says_to_give_yes(raised, said):
 
 def test_an_interrupt_at_the_confirmation_ends_the_run_as_any_interrupt():
     host = host_with()
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
 
     def answer(what, text, limit=600.0, record=None):
         """A TERM while the question waits, as the supervisor counts it."""
@@ -301,7 +301,7 @@ def test_the_longest_question_is_one_printable_line_under_1024_bytes():
     # Run directly: the harness allows only the fixtures' names' lookups,
     # and this installer's release is the target's.
     arguments = ["--host", new, *ROLLBACK_ARG]
-    supervisor, out = Supervisor(Fake(), None), io.StringIO()
+    supervisor, out = Supervisor(Fake(), None, held=()), io.StringIO()
     with pinned():
         status = tool.run(arguments, host, supervisor, str(ZIPAPP), target, out)
     assert status == 1 and f"\n{tool.NOT_YET} Sync is held" in out.getvalue()
@@ -318,7 +318,7 @@ def test_the_question_names_where_the_list_is_when_output_is_a_file(tmp_path):
     host = host_with()
     host.answers = ["yes"]
     with (tmp_path / "out").open("w") as out, pinned():
-        tool.run([], host, Supervisor(Fake(), None), str(ZIPAPP), "1.2.3", out)
+        tool.run([], host, Supervisor(Fake(), None, held=()), str(ZIPAPP), "1.2.3", out)
     assert str(paths.INSTALL_LOG) in host.asked[0][1]
     assert "changes listed above" in host.asked[0][1]
     assert HOST_CHANGES in log_of(host)
@@ -335,7 +335,7 @@ def test_a_job_that_came_meanwhile_refuses_at_once_with_no_wait(arguments):
     host = host_with()
     host.answers = ["yes"]
     host.systemctl.scripted["list-jobs"] = [Outcome(0), Outcome(0, JOB)]
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     assert refused(host, *arguments, supervisor=supervisor) == (
         "systemd has a job for Sync's units that came after the installer's "
         "first look found none: parishkit-sync.service (start, running, job "

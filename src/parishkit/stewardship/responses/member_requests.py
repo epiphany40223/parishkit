@@ -55,8 +55,12 @@ def local_member_id(value):
         return False
 
 
-def ordinary_answers(raw, sources, *, today):
-    """Normalize all ordinary controls, including explicit Unknown birth date."""
+def ordinary_answers(raw, sources, *, today, held=frozenset()):
+    """Normalize all ordinary controls, including explicit Unknown birth date.
+
+    ``held`` names the fields that stand as ParishSoft has them
+    (``validate_member_value``).
+    """
     if type(raw) is not dict or set(raw) != ORDINARY_NAMES:
         raise InvalidMemberAnswers(
             {"": "Review every field for this household member."}
@@ -69,6 +73,7 @@ def ordinary_answers(raw, sources, *, today):
                 raw[field.name],
                 sources.get(field.name, KnownValue(False)),
                 today=today,
+                held=field.name in held,
             )
         except InvalidMemberValue as error:
             errors[field.name] = str(error)
@@ -77,10 +82,10 @@ def ordinary_answers(raw, sources, *, today):
     return normalized
 
 
-def existing_answers(raw, sources, *, today):
+def existing_answers(raw, sources, *, today, held=frozenset()):
     """Confirm one terminal request or validate the complete ordinary Member."""
     if type(raw) is not dict or not (set(raw) & TERMINAL_NAMES):
-        return ordinary_answers(raw, sources, today=today)
+        return ordinary_answers(raw, sources, today=today, held=held)
     moved = raw.get("moved_household") is True
     deceased = raw.get("deceased_status") is True
     expected = (

@@ -1,16 +1,22 @@
 """The release tag publishes the immutable image the runtime admits, and only then."""
 
+import functools
+import hashlib
 import importlib.util
+import io
 import json
 import os
 import re
 import shlex
 import subprocess
+import sys
+import tarfile
 from pathlib import Path
 
 import pytest
 import yaml
 
+from parishkit import schema_fingerprint
 from parishkit.stewardship.deployment import DeploymentProfile
 from parishkit.stewardship.runtime_topology import _image
 
@@ -46,6 +52,7 @@ def test_image_job_runs_after_validation_with_only_package_scope():
         "attestations": "write",
     }
     assert jobs["describe-image"]["permissions"] == {"contents": "read"}
+    assert jobs["schema-fingerprint"]["permissions"] == {"contents": "read"}
     for name, other in jobs.items():
         scopes = other.get("permissions", {})
         if name not in ("publish-image", "sign-release"):
@@ -100,6 +107,7 @@ def test_pushed_digest_is_smoke_tested_and_attested_before_it_is_evidence():
         "reference": "${{ steps.push.outputs.reference }}",
         "digest": "${{ steps.push.outputs.digest }}",
         "services": "${{ steps.services.outputs.services }}",
+        "updater-sha256": "${{ steps.host-files.outputs.updater_sha256 }}",
     }
     push = steps["Push the image and record its digest"]
     assert push["id"] == "push"
@@ -131,13 +139,19 @@ def test_pushed_digest_is_smoke_tested_and_attested_before_it_is_evidence():
     order = [
         names.index("Push the image and record its digest"),
         names.index("Smoke-test the pushed image"),
+        names.index("Compare the image's host files with the checkout's"),
         names.index("Ask the image which service images it pins"),
     ]
     assert order == sorted(order)
 
     # sign-release (#3216) signs and attests the digest publish-image pushed.
     signing = jobs["sign-release"]
-    assert signing["needs"] == ["check-tag", "publish-image", "describe-image"]
+    assert signing["needs"] == [
+        "check-tag",
+        "publish-image",
+        "describe-image",
+        "schema-fingerprint",
+    ]
     steps = steps_of(signing)
     attest = steps["Attest the image's build provenance"]
     assert attest["uses"].startswith("actions/attest-build-provenance@")
@@ -209,6 +223,284 @@ def test_release_publication_carries_the_digest_the_runtime_admits():
     assert _image(example, DeploymentProfile.PRODUCTION) == example
 
 
+# The host files of the pushed image (#3473). Stands in for docker: logs each
+# call, serves ARCHIVE as docker cp does, and fails the command FAIL names.
+PUSHED = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
+FAKE_DOCKER = """\
+#!/bin/sh
+echo "$*" >>"$CALLS"
+if [ "$1" = "${FAIL-}" ]; then echo "daemon: no $1" >&2; exit 125; fi
+case "$1" in create) echo c0ffee ;; cp) cat "$ARCHIVE" ;; esac
+"""
+TOP = "parishkit-stewardship"
+HOST_HALF = f"{TOP}/host/stewardship-upgrade-host.sh"
+PRUNE = f"{TOP}/host/stewardship-prune-images.sh"
+QUERY = f"{TOP}/host/predeploy.sql"
+UPDATER = f"{TOP}/host/parishkit-stewardship-update"
+READ_AND_REMOVED = [
+    f"create {PUSHED}",
+    f"cp c0ffee:/usr/local/share/{TOP} -",
+    "rm c0ffee",
+]
+
+
+def host_files_tool():
+    """tools/ci/release_host_files.py, loaded by its path."""
+    spec = importlib.util.spec_from_file_location(
+        "ci_release_host_files", ROOT / "tools" / "ci" / "release_host_files.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@functools.cache
+def zipapp():
+    """The updater's zipapp as the step rebuilds it (#3582), which
+    tests/stewardship/host/test_tools.py holds to the Dockerfile's build."""
+    return host_files_tool().rebuilt()
+
+
+def image_files():
+    """What docker cp gives for the image as the Dockerfile builds it: each
+    path's type, mode, owner, group and content."""
+    tools = ROOT / "tools"
+    return {
+        TOP: [tarfile.DIRTYPE, 0o755, 0, 0, b""],
+        f"{TOP}/host": [tarfile.DIRTYPE, 0o755, 0, 0, b""],
+        QUERY: [
+            tarfile.REGTYPE,
+            0o444,
+            0,
+            0,
+            (tools / "stewardship-ops/predeploy.sql").read_bytes(),
+        ],
+        **{
+            path: [tarfile.REGTYPE, 0o555, 0, 0, (tools / Path(path).name).read_bytes()]
+            for path in (PRUNE, HOST_HALF)
+        },
+        UPDATER: [tarfile.REGTYPE, 0o555, 0, 0, zipapp()],
+    }
+
+
+def check_host_files(tmp_path, files, cut=None, **env):
+    """Run release.yml's step on an image holding files (its archive cut to
+    that many bytes), its outputs written to tmp_path/output; return the
+    result and docker's calls."""
+    archive = io.BytesIO()
+    with tarfile.open(fileobj=archive, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        for path, (kind, mode, uid, gid, content) in files.items():
+            entry = tarfile.TarInfo(path)
+            entry.type, entry.mode, entry.uid, entry.gid = kind, mode, uid, gid
+            entry.size = len(content)
+            if kind == tarfile.SYMTYPE:
+                entry.linkname = "/etc/passwd"
+            tar.addfile(entry, io.BytesIO(content))
+    (tmp_path / "archive").write_bytes(archive.getvalue()[:cut])
+    docker = tmp_path / "docker"
+    docker.write_text(FAKE_DOCKER)
+    docker.chmod(0o755)
+    calls = tmp_path / "calls"
+    (tmp_path / "output").touch()
+    step = steps_of(release()["jobs"]["publish-image"])[
+        "Compare the image's host files with the checkout's"
+    ]
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]],
+        cwd=ROOT,
+        env={
+            # Its python3 rebuilds the updater, which needs a new one (#3582).
+            "PATH": f"{tmp_path}{os.pathsep}{PYTHON_PATH}",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+            "CALLS": str(calls),
+            "ARCHIVE": str(tmp_path / "archive"),
+            "REFERENCE": PUSHED,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    return result, calls.read_text().splitlines()
+
+
+def test_the_pushed_images_host_files_are_compared_before_anything_is_signed(tmp_path):
+    """The step reads the pushed digest, in the job sign-release waits for and
+    by the runner's own tools: the image's container is never started."""
+    jobs = release()["jobs"]
+    job = jobs["publish-image"]
+    step = steps_of(job)["Compare the image's host files with the checkout's"]
+    assert step["env"] == {"REFERENCE": "${{ steps.push.outputs.reference }}"}
+    assert 0 < step["timeout-minutes"] <= 5
+    assert not {"if", "continue-on-error"} & step.keys()
+    assert "continue-on-error" not in job
+    assert "publish-image" in jobs["sign-release"]["needs"]
+    result, calls = check_host_files(tmp_path, image_files())
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::" not in result.stdout
+    assert calls == READ_AND_REMOVED
+    # The sha256 the release record names (#3582), of the bytes compared,
+    # handed to sign-release as a job output, which no other job can change.
+    sha256 = hashlib.sha256(zipapp()).hexdigest()
+    assert result.stdout.rstrip().endswith(f"the updater's sha256 is {sha256}.")
+    assert (tmp_path / "output").read_text() == f"updater_sha256={sha256}\n"
+    assert step["id"] == "host-files"
+    assert job["outputs"]["updater-sha256"] == (
+        "${{ steps.host-files.outputs.updater_sha256 }}"
+    )
+    taken = "${{ needs.publish-image.outputs.updater-sha256 }}"
+    steps = steps_of(jobs["sign-release"])
+    write, verified = steps["Write the release record"], steps["Verify as a host will"]
+    assert write["env"]["UPDATER_SHA256"] == verified["env"]["UPDATER_SHA256"] == taken
+    for step in (write, verified):
+        assert '--updater-sha256 "${UPDATER_SHA256}"' in step["run"]
+
+
+def test_the_file_types_bits_in_a_mode_are_no_difference(tmp_path):
+    """Older Docker daemons write them into the archive; newer ones do not."""
+    files = image_files()
+    for entry in files.values():
+        entry[1] |= 0o040000 if entry[0] == tarfile.DIRTYPE else 0o100000
+    result, _ = check_host_files(tmp_path, files)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+# Each case: the path, what it becomes (None: it is missing), and what the
+# check says of it.
+TYPE, MODE, UID, GID, CONTENT = range(5)
+FOURTH = f"{TOP}/host/x\n::set-output::y"
+
+
+@pytest.mark.parametrize(
+    ("path", "change", "said"),
+    [
+        (QUERY, None, "host/predeploy.sql is missing"),
+        (HOST_HALF, {CONTENT: b"#!/bin/sh\n"}, "does not have the checkout's content"),
+        (FOURTH, {TYPE: tarfile.REGTYPE}, "x\\n::set-output::y' does not belong there"),
+        (PRUNE, {UID: 10001}, "is owned by 10001:0, not 0:0"),
+        (PRUNE, {GID: 50}, "is owned by 0:50, not 0:0"),
+        (HOST_HALF, {MODE: 0o755}, "has mode 0755, not 0555"),
+        (HOST_HALF, {MODE: 0o4555}, "has mode 4555, not 0555"),
+        (f"{TOP}/host", {MODE: 0o777}, "host has mode 0777, not 0755"),
+        (QUERY, {TYPE: tarfile.SYMTYPE, CONTENT: b""}, "predeploy.sql is not a file"),
+        # The updater's zipapp (#3582): one byte changed is not the
+        # rebuild's.
+        (UPDATER, None, "host/parishkit-stewardship-update is missing"),
+        (
+            UPDATER,
+            {CONTENT: lambda found: found[:-1] + bytes([found[-1] ^ 1])},
+            "does not have the content of a rebuild from the checkout",
+        ),
+        (UPDATER, {MODE: 0o755}, "has mode 0755, not 0555"),
+    ],
+)
+def test_a_host_file_that_differs_stops_the_release(tmp_path, path, change, said):
+    """One error names the one difference, and the container is removed."""
+    files = image_files()
+    if change is None:
+        del files[path]
+    else:
+        entry = files.setdefault(path, [tarfile.REGTYPE, 0o444, 0, 0, b""])
+        for field, value in change.items():
+            # A function changes what is there.
+            entry[field] = value(entry[field]) if callable(value) else value
+    result, calls = check_host_files(tmp_path, files)
+    assert result.returncode == 1
+    (error,) = [line for line in result.stdout.splitlines() if line.startswith("::")]
+    assert error.startswith("::error::The image's host files are not this checkout's:")
+    assert error.endswith(said)
+    assert calls == READ_AND_REMOVED
+    # No sha256 for a record that is never to be written.
+    assert (tmp_path / "output").read_text() == ""
+
+
+@pytest.mark.parametrize(
+    ("env", "calls_made"),
+    [
+        ({"FAIL": "create"}, READ_AND_REMOVED[:1]),
+        ({"FAIL": "cp"}, READ_AND_REMOVED),
+        ({"cut": 5000}, READ_AND_REMOVED),
+        ({"cut": 0}, READ_AND_REMOVED),
+    ],
+)
+def test_a_docker_failure_is_not_blamed_on_the_image(tmp_path, env, calls_made):
+    """It stops the release too, but says to re-run the job, which does not
+    spend the version, and shows docker's own message."""
+    result, calls = check_host_files(tmp_path, image_files(), **env)
+    assert result.returncode == 1
+    assert (
+        "::error::The image's host files could not be read: docker c" in result.stdout
+    )
+    assert "re-run this run's failed jobs" in result.stdout
+    assert "Traceback" not in result.stderr
+    if "FAIL" in env:
+        assert f"daemon: no {env['FAIL']}" in result.stderr
+    assert calls == calls_made
+    assert (tmp_path / "output").read_text() == ""
+
+
+def test_a_container_left_behind_does_not_stop_the_release(tmp_path):
+    """The runner is thrown away, and a failed release costs its version."""
+    result, calls = check_host_files(tmp_path, image_files(), FAIL="rm")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "::warning::docker rm failed (exit 125" in result.stdout
+    assert calls == READ_AND_REMOVED
+
+
+def test_an_updater_that_cannot_be_rebuilt_stops_the_release_first(
+    tmp_path, monkeypatch, capsys
+):
+    """Before the image is asked anything (#3582), and not blamed on it: a
+    version the build tool refuses stands for any failed rebuild."""
+    check = host_files_tool()
+    version = tmp_path / "version.py"
+    version.write_text('VERSION = "1.2"\n')
+    monkeypatch.setattr(check, "VERSION_FILE", version)
+    monkeypatch.setattr(check, "docker", lambda *a: pytest.fail(f"docker {a}"))
+    assert check.main([PUSHED]) == 1
+    out = capsys.readouterr().out
+    assert out.startswith("::error::The updater could not be rebuilt from this")
+    assert "the build tool failed (exit 2;" in out
+    assert "Nothing was asked of the image." in out
+
+
+def test_the_sha256_handed_on_is_the_image_copys(tmp_path, monkeypatch, capsys):
+    """The record names the bytes a host takes out of the image, not the
+    rebuild's (#3582): the two are only equal while the comparison holds,
+    so a looser comparison must not make the record name the rebuild."""
+    check = host_files_tool()
+    copy = b"PK the image's copy"
+    found = {check.DIRECTORY / "host" / check.UPDATER: ("file", "0:0", "0555", copy)}
+    monkeypatch.setattr(check, "rebuilt", lambda: b"PK the rebuild")
+    monkeypatch.setattr(check, "shipped", lambda image: found)
+    monkeypatch.setattr(check, "differences", lambda found, updater: iter(()))
+    output = tmp_path / "output"
+    assert check.main([PUSHED, "--output", str(output)]) == 0
+    sha256 = hashlib.sha256(copy).hexdigest()
+    assert output.read_text() == f"updater_sha256={sha256}\n"
+    assert capsys.readouterr().out.rstrip().endswith(f"sha256 is {sha256}.")
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        # An option is never taken for the image.
+        ["--output"],
+        [PUSHED, "x"],
+        [PUSHED, "--out", "x"],
+        ["--output", "x", PUSHED],
+        [PUSHED] * 3,
+    ],
+)
+def test_the_host_files_check_takes_an_image_and_an_output_file_alone(
+    arguments, capsys
+):
+    assert host_files_tool().main(arguments) == 2
+    usage = "usage: release_host_files.py IMAGE [--output FILE]"
+    assert usage in capsys.readouterr().err
+
+
 # The signed release (#3216; host-tooling spec, HT-R-007, "The release record"
 # and "Verification"): what release.yml adds after the smoke test.
 SPEC = importlib.util.spec_from_file_location(
@@ -217,7 +509,13 @@ SPEC = importlib.util.spec_from_file_location(
 record_tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(record_tool)
 IMAGE = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
-TAG = "stewardship-v1.51.0"
+# The release these tests make, one minor version above the committed floor,
+# and the release before it, the floor itself: the record tool holds every
+# record to the floor (HT-R-015, #3517), so they follow it as it rises.
+PREVIOUS = record_tool.release_tags.tag_for(record_tool.release_tags.UPGRADE_FLOOR)
+_MAJOR, _MINOR, _ = record_tool.parts(record_tool.release_tags.UPGRADE_FLOOR)
+TAG = f"stewardship-v{_MAJOR}.{_MINOR + 1}.0"
+UPDATER_SHA256 = "f" * 64
 SIGNER = "https://github.com/epiphany40223/parishkit/.github/workflows/release.yml"
 PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
 
@@ -264,7 +562,13 @@ def test_every_action_of_the_image_jobs_is_pinned_as_sync_release_pins_it():
     jobs = release()["jobs"]
     used = [
         step["uses"]
-        for name in ("publish-image", "describe-image", "sign-release", "publish")
+        for name in (
+            "publish-image",
+            "describe-image",
+            "schema-fingerprint",
+            "sign-release",
+            "publish",
+        )
         for step in jobs[name]["steps"]
         if "uses" in step
     ]
@@ -387,11 +691,12 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
     assert "release_evidence.py previous-release" in previous["run"]
     assert '--releasing "${GITHUB_REF_NAME}"' in previous["run"]
     names = [step.get("name") for step in check["steps"]]
-    # After the order check, which compares with the same release, and before
-    # the full CI run starts.
+    # After the order check, which compares with the same release, then the
+    # floor (#3517), which needs it, and before the full CI run starts.
     assert (
         names.index("Check the release order")
         < names.index("Name the release this one upgrades from")
+        < names.index("Check the floor and the manual prerequisites")
         < names.index("Start a full CI run unless one covers the release")
     )
     steps = steps_of(jobs["sign-release"])
@@ -400,6 +705,7 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
     assert "release_record.py write" in write["run"]
     for name, asset in (
         ("Attest the release record's build provenance", "release.json"),
+        ("Attest the schema fingerprint's build provenance", "schema-fingerprint.json"),
         ("Attest the checksums' build provenance", "SHA256SUMS"),
     ):
         step = steps[name]
@@ -514,6 +820,97 @@ def test_the_release_it_upgrades_from_must_be_published(tmp_path, env, named):
         assert calls.read_text() == ""
 
 
+# Stands in for gh release view: STATE, or a failure with GH_ERROR (by
+# default gh's own "release not found") when STATE is unset, recording the
+# calls.
+FAKE_GH = """
+gh() {
+    echo "$*" >>"$CALLS"
+    [ -z "${STATE-}" ] || { echo "$STATE"; return 0; }
+    echo "${GH_ERROR:-release not found}" >&2; return 1
+}
+"""
+# A previous release above the floor, and the release after it.
+LATER = f"stewardship-v{_MAJOR}.{_MINOR + 1}.0"
+AFTER_LATER = f"stewardship-v{_MAJOR}.{_MINOR + 2}.0"
+PUBLISHED = "draft=false prerelease=false"
+WITHDRAWN = "draft=false prerelease=true"
+
+
+@pytest.mark.parametrize(
+    ("tag", "env", "outcome"),
+    [
+        # The usual minor release, with the floor at the previous release:
+        # nothing more to ask of GitHub.
+        (TAG, {"PREVIOUS": PREVIOUS}, "the release before it"),
+        # The floor below the previous release: it must be a release, and a
+        # withdrawn one (a prerelease, P-5) counts, since hosts run it.
+        (AFTER_LATER, {"PREVIOUS": LATER, "STATE": PUBLISHED}, "or later"),
+        (AFTER_LATER, {"PREVIOUS": LATER, "STATE": WITHDRAWN}, "or later"),
+        (AFTER_LATER, {"PREVIOUS": LATER, "STATE": "draft=true"}, "is not a release"),
+        (AFTER_LATER, {"PREVIOUS": LATER}, "(missing)"),
+        (
+            AFTER_LATER,
+            {"PREVIOUS": LATER, "GH_ERROR": "HTTP 502: Bad Gateway"},
+            "the number is not spent",
+        ),
+        # The floor newer than the previous release.
+        (TAG, {"PREVIOUS": "stewardship-v1.0.0"}, "is newer than 1.0.0"),
+        # A new major version with no table in the prerequisites file.
+        (
+            "stewardship-v99.0.0",
+            {"PREVIOUS": "stewardship-v98.0.0"},
+            "[major.99] table",
+        ),
+    ],
+)
+def test_check_tag_stops_a_release_that_breaks_the_floor_rules(
+    tmp_path, tag, env, outcome
+):
+    """With the real record tool and the committed floor and prerequisites
+    file (HT-R-015, P-16; #3517): refused before anything is built, and a
+    minor release over the previous release still passes. Run as GitHub
+    runs a step with no shell named: bash -e, without pipefail."""
+    step = steps_of(release()["jobs"]["check-tag"])[
+        "Check the floor and the manual prerequisites"
+    ]
+    assert step["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "PREVIOUS": "${{ steps.previous.outputs.previous }}",
+    }
+    calls = tmp_path / "calls"
+    calls.touch()
+    result = subprocess.run(
+        ["bash", "-e", "-c", FAKE_GH + step["run"]],
+        cwd=ROOT,
+        env={
+            "PATH": PYTHON_PATH,
+            "CALLS": str(calls),
+            "GITHUB_REF_NAME": tag,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    output = result.stdout + result.stderr
+    assert outcome in output
+    asked = calls.read_text()
+    if env["PREVIOUS"] == LATER:
+        # Once, about the floor.
+        assert asked.count("\n") == 1
+        assert asked.startswith(f"release view {PREVIOUS} --json isDraft,isPrerelease")
+    else:
+        # GitHub is asked only about a floor below the previous release.
+        assert asked == ""
+    if outcome in ("the release before it", "or later"):
+        assert result.returncode == 0, output
+        assert "::error::" not in output
+        return
+    assert result.returncode == 1
+    assert "::error::" in result.stdout
+
+
 # Stands in for cosign: records each call, accepts every identity but the
 # other release's unless ACCEPT_WRONG, and fails a call naming FAIL_ON.
 FAKE_COSIGN = """
@@ -523,6 +920,27 @@ cosign() {
     if [ -n "${FAIL_ON-}" ]; then case "$*" in *"$FAIL_ON"*) return 1 ;; esac; fi
 }
 """
+
+
+# The steps' python3 is this one, as the runner's is new enough and a
+# developer's system Python may not be.
+PYTHON_PATH = os.pathsep.join([str(Path(sys.executable).parent), os.environ["PATH"]])
+
+
+def fingerprint_file(tmp_path):
+    """A schema fingerprint of TAG's version, as the schema job hands it over."""
+    path = tmp_path / "fingerprint" / "schema-fingerprint.json"
+    path.parent.mkdir()
+    objects = {"migrations": {"a.0001": "d" * 64}, "relations": {"t": "e" * 64}}
+    document = schema_fingerprint.build(
+        product="stewardship",
+        release=TAG.removeprefix("stewardship-v"),
+        engine="postgresql",
+        engine_version="18.7",
+        objects=objects,
+    )
+    path.write_text(schema_fingerprint.render(document))
+    return path
 
 
 def verify(tmp_path, **env):
@@ -546,8 +964,12 @@ def verify(tmp_path, **env):
                 IMAGE,
                 "--services",
                 str(answer),
+                "--updater-sha256",
+                UPDATER_SHA256,
                 "--previous",
-                "stewardship-v1.50.0",
+                PREVIOUS,
+                "--fingerprint",
+                str(fingerprint_file(tmp_path)),
                 "--out",
                 str(folder),
             ]
@@ -560,7 +982,7 @@ def verify(tmp_path, **env):
         ["bash", "-e", "-c", FAKE_COSIGN + step["run"]],
         cwd=folder,
         env={
-            "PATH": os.environ["PATH"],
+            "PATH": PYTHON_PATH,
             "CALLS": str(calls),
             "SIGNER": SIGNER,
             "OIDC_ISSUER": "https://token.actions.githubusercontent.com",
@@ -568,6 +990,7 @@ def verify(tmp_path, **env):
             "GITHUB_WORKSPACE": str(ROOT),
             "RUNNER_TEMP": str(tmp_path),
             "REFERENCE": IMAGE,
+            "UPDATER_SHA256": UPDATER_SHA256,
             **env,
         },
         capture_output=True,
@@ -610,6 +1033,14 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
             *exact,
             "release.json",
         ],
+        [
+            blob,
+            "--bundle",
+            "schema-fingerprint.json.sigstore.json",
+            *provenance,
+            *exact,
+            "schema-fingerprint.json",
+        ],
         ["verify", *exact, IMAGE],
         ["verify-attestation", *provenance, *exact, IMAGE],
         [
@@ -638,9 +1069,12 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
         # A bundle that does not verify: nothing of the record is read.
         ({"FAIL_ON": "release.json.sigstore.json"}, 2, None),
         # The record names another image than the one pushed.
-        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 2, "not the pushed"),
-        ({"FAIL_ON": "spdx"}, 5, None),
-        ({"ACCEPT_WRONG": "1"}, 6, "accepted another release's identity"),
+        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 3, "not the pushed"),
+        # Or another updater than the one taken out of it (#3582).
+        ({"UPDATER_SHA256": "e" * 64}, 3, "but the pushed image's updater"),
+        ({"FAIL_ON": "schema-fingerprint.json.sigstore.json"}, 3, None),
+        ({"FAIL_ON": "spdx"}, 6, None),
+        ({"ACCEPT_WRONG": "1"}, 7, "accepted another release's identity"),
     ],
 )
 def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
@@ -651,3 +1085,128 @@ def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
     assert len(calls) == calls_made
     if error:
         assert "::error::" in result.stdout and error in result.stdout
+
+
+def test_the_schema_is_proved_before_anything_is_signed():
+    """The pushed digest makes the fingerprint, and the published release that
+    check-tag names is upgraded to it, beside the SBOM; signing and so the
+    publication wait for both (#3496; host-tooling spec, HT-R-045)."""
+    jobs = release()["jobs"]
+    job = jobs["schema-fingerprint"]
+    assert job["needs"] == ["check-tag", "publish-image"]
+    assert "if" not in job and "continue-on-error" not in job
+    assert 0 < job["timeout-minutes"] <= 30
+    # The identity and the cosign that sign-release signs with.
+    assert job["env"] == jobs["sign-release"]["env"]
+    steps = steps_of(job)
+    assert [name for name, step in steps.items() if "run" in step] == [
+        "Pull Docker Hub images through a mirror",
+        "Make the schema fingerprint and prove the upgrade",
+    ]
+    prove = steps["Make the schema fingerprint and prove the upgrade"]
+    assert prove["env"] == {
+        "REFERENCE": "${{ needs.publish-image.outputs.reference }}",
+        "PREVIOUS": "${{ needs.check-tag.outputs.previous }}",
+    }
+    assert (
+        'release_fingerprint.py --image "${REFERENCE}" \\\n'
+        '  --previous-tag "${PREVIOUS}" --out schema-fingerprint.json\n'
+    ) in prove["run"]
+    # No step is given a token or a secret.
+    assert "github.token" not in json.dumps(job) and "secrets." not in json.dumps(job)
+    assert job["outputs"] == {"sha256": "${{ steps.prove.outputs.sha256 }}"}
+    assert prove["id"] == "prove"
+    upload = steps["Upload the schema fingerprint"]["with"]
+    assert upload["path"] == "schema-fingerprint.json"
+    assert upload["overwrite"] is True
+    download = steps_of(jobs["sign-release"])["Download the schema fingerprint"]
+    assert download["with"] == {
+        "name": upload["name"],
+        "path": "${{ runner.temp }}/fingerprint",
+    }
+
+
+def run_step(tmp_path, step, **env):
+    """Run a step's script as the runner does, in a directory of its own."""
+    return subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
+        cwd=env.pop("cwd", tmp_path),
+        env={
+            "PATH": PYTHON_PATH,
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_REF_NAME": TAG,
+            **env,
+        },
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+
+
+@pytest.mark.parametrize("same", [True, False])
+def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
+    """It comes through the artifact service, which describe-image's
+    third-party code could write to; its checksum is a job output, checked
+    before anything is signed."""
+    jobs = release()["jobs"]
+    content = fingerprint_file(tmp_path).read_bytes()
+    # The proving step's own script, with a tool that writes just the file.
+    proved = tmp_path / "proved"
+    proved.mkdir()
+    stand_in = proved / "python3"
+    stand_in.write_text('#!/bin/sh\ncp "$MADE" schema-fingerprint.json\n')
+    stand_in.chmod(0o755)
+    output = tmp_path / "output"
+    prove = steps_of(jobs["schema-fingerprint"])[
+        "Make the schema fingerprint and prove the upgrade"
+    ]
+    made = tmp_path / "fingerprint" / "schema-fingerprint.json"
+    result = run_step(
+        tmp_path,
+        prove,
+        cwd=proved,
+        PATH=f"{proved}:{PYTHON_PATH}",
+        MADE=str(made),
+        GITHUB_OUTPUT=str(output),
+        REFERENCE=IMAGE,
+        PREVIOUS=PREVIOUS,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    sha256 = output.read_text().removeprefix("sha256=").strip()
+    assert sha256 == hashlib.sha256(content).hexdigest()
+
+    signing = jobs["sign-release"]
+    names = [step.get("name") for step in signing["steps"]]
+    check = "Check that the schema fingerprint is the one that was proved"
+    assert (
+        names.index("Download the schema fingerprint")
+        < names.index(check)
+        < names.index("Sign the image")
+    )
+    step = steps_of(signing)[check]
+    assert step["env"] == {
+        "FINGERPRINT_SHA256": "${{ needs.schema-fingerprint.outputs.sha256 }}"
+    }
+    if not same:
+        made.write_bytes(content + b"\n")
+    result = run_step(tmp_path, step, FINGERPRINT_SHA256=sha256)
+    if not same:
+        assert result.returncode == 1
+        assert "is not the one the schema-fingerprint job made" in result.stdout
+        assert "re-run all of this run's jobs." in result.stdout
+        return
+    assert result.returncode == 0, result.stdout + result.stderr
+    # The same file then goes into the release.
+    answer = dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64)
+    result = run_step(
+        tmp_path,
+        steps_of(signing)["Write the release record"],
+        cwd=ROOT,
+        REFERENCE=IMAGE,
+        SERVICES=json.dumps(answer),
+        UPDATER_SHA256=UPDATER_SHA256,
+        PREVIOUS=PREVIOUS,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    written = tmp_path / "release-record" / "schema-fingerprint.json"
+    assert written.read_bytes() == content

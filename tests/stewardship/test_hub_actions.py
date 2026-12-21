@@ -5,6 +5,7 @@ worklist decorates them (``hub_actions``), and the panel draws them through
 the worklist's own includes, posting to the stream's page.
 """
 
+from dataclasses import replace
 from html import unescape
 
 from django.urls import reverse
@@ -13,6 +14,7 @@ from parishkit.stewardship.pipeline import Stage
 from parishkit.stewardship.reports.hub_actions import attach, census_subject
 from parishkit.stewardship.reports.hub_census import FieldRow
 from parishkit.stewardship.reports.hub_census import shape as hub_shape
+from parishkit.stewardship.reports.hub_streams import participate_label
 
 from .hub_samples import (
     ANSWERS,
@@ -49,6 +51,16 @@ def test_a_change_is_given_its_items_row_and_stage():
     unknown = FieldRow("Nickname", "B", True, item_id="none")
     assert attach(unknown, items) is unknown
     assert attach(None, items) is None
+
+
+def test_a_member_without_a_tab_has_the_worklists_name():
+    """Only then: a Member with a tab is named as the tab is (#3497)."""
+    item = {"member_name": "Hal Baker", "placement": None}
+    row = FieldRow(participate_label("as drawn"), "Yes", True, item_id="m1-8")
+    assert attach(row, {"m1-8": item}).label == row.label
+    unnamed = replace(row, unnamed=True)
+    assert attach(unnamed, {"m1-8": item}).label == participate_label("Hal Baker")
+    assert attach(unnamed, {}) is unnamed
 
 
 def test_the_family_tab_draws_the_census_pages_icons_and_dialogs():

@@ -32,6 +32,10 @@ welcome icon removed) once a removal is applied.
 Family pages draw a page icon, so its preview's width can be checked
 against theirs (#3001).
 
+``EMPTY`` is ``PAGE`` with no image in any slot, as a new campaign starts
+(#3425); an upload applied there redraws its slots from ``BANNER_SET``, with
+the banner alone.
+
 ``HELP_PAGE`` is ``PAGE`` with its Help control, which opens the
 campaign-images topic (#3196: no About panel).
 """
@@ -68,6 +72,8 @@ SETTLED = "/artwork-settled"
 STEP = "/artwork-step"
 STEP_SETTLED = "/artwork-step-settled"
 SMALL_ICON = "/artwork-small-icon"
+EMPTY = "/artwork-no-images"
+BANNER_SET = "/artwork-banner-set"
 HELP_PAGE = "/page-help/artwork-settings"
 # The answers the fixture server gives the page's POSTs; the upload's and
 # the refused upload's are added by ``components``.
@@ -198,5 +204,7 @@ def components(context, admin):
             ),
         ),
         SETTLED: ("text/html", page({"welcome": welcome, "banner": banner})),
+        EMPTY: ("text/html", page({}, refresh=BANNER_SET)),
+        BANNER_SET: ("text/html", page({"banner": banner}, refresh=BANNER_SET)),
         SMALL_ICON: ("text/html", page({"welcome": _asset("section", 64, 64, 3)})),
     }

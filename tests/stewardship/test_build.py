@@ -870,6 +870,27 @@ def test_release_long_steps_have_their_own_limits():
     assert 360 > job["timeout-minutes"] >= sum(limits.values()) + 15
 
 
+@pytest.mark.parametrize(("elapsed", "status"), [(0, 9), (200 * 60, 1)])
+def test_the_evidence_wait_prints_its_advice_before_its_limit(elapsed, status):
+    """Slow polls end the loop by itself, ten minutes before the step's limit,
+    which would end it without a word (#3454)."""
+    gate = release_gate()
+    assert gate["timeout-minutes"] == 200 + 10
+    stubs = f"""SECONDS={elapsed}
+    python() {{ echo "77 in_progress - abc 0 1"; }}
+    sleep() {{ exit 9; }}
+    """
+    ran = subprocess.run(
+        ["bash", "-e", "-c", stubs + gate["run"]],
+        env={"PATH": os.environ["PATH"]},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert ran.returncode == status, ran.stderr
+    assert ("The version is not spent." in ran.stdout) == (status == 1)
+
+
 def test_release_notes_name_rechecks_only_when_some_ran(tmp_path):
     """The notes name the re-check's checks only when some ran (#2208).
 

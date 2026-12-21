@@ -133,6 +133,41 @@ def test_compose_timeout_says_what_limit_and_elapsed(monkeypatch, tmp_path):
     )
 
 
+def test_each_compose_step_shows_its_time_and_limit(monkeypatch, compose_file, clock):
+    """One line per step, passed, failed or timed out, without its secrets."""
+    lines = []
+    monkeypatch.setattr(compose_commands, "show_step", lines.append)
+
+    def docker(command, **options):
+        """Take 71 s, then exit as the named service does, or time out."""
+        clock.now += 71.04
+        if "bootstrap" in command:
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        return subprocess.CompletedProcess(command, int("web" in command), "", "")
+
+    monkeypatch.setattr(subprocess, "run", docker)
+
+    def run(*arguments, **options):
+        """One Compose command of this project."""
+        compose_commands.compose_run(compose_file, PROJECT, *arguments, **options)
+
+    run("run", "--rm", "migration", timeout=240)
+    secret = ("-e", "PGPASSWORD=hidden", "web", "python", "-c", "script", "argument")
+    run("exec", "-T", *secret, check=False)
+    psql = ("exec", "-T", "postgres", "psql")
+    run(*psql, "-Atc", "SELECT hidden")
+    run(*psql, "-U", "user", "-d", "dropped", "-Atc", "SELECT hidden")
+    with pytest.raises(compose_commands.ComposeTimeout):
+        run("run", "--rm", "bootstrap", "bootstrap", "--config", "/b.yaml")
+    assert lines == [
+        "COMPOSE_STEP run migration: 71.0 s of 240 s, exit 0",
+        "COMPOSE_STEP exec web python: 71.0 s of 60 s, exit 1",
+        "COMPOSE_STEP exec postgres psql: 71.0 s of 60 s, exit 0",
+        "COMPOSE_STEP exec postgres psql user: 71.0 s of 60 s, exit 0",
+        "COMPOSE_STEP run bootstrap bootstrap: 71.0 s of 60 s, timed out",
+    ]
+
+
 def test_timed_out_scenario_is_torn_down_by_project(
     monkeypatch, compose_file, tmp_path
 ):

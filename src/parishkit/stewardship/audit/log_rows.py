@@ -383,6 +383,7 @@ ACTIVITY_TYPES = {
         "ministry_followup_exported",
         "ministry_leaders_exported",
         "talents_report_exported",
+        "memberships_to_renew_exported",
         "system_logs_exported",
     ),
     "security": (
@@ -464,6 +465,7 @@ UNGROUPED_REASONS = {
         "system_health_viewed",
         "system_logs_viewed",
         "talents_report_viewed",
+        "memberships_to_renew_viewed",
         "user_leader_emails_reviewed",
         "user_leaders_listed",
         "user_names_looked_up",

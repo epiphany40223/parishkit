@@ -126,6 +126,8 @@ requires. It needs `git` with the release tags reachable from the checkout:
 the nearest `stewardship-v*` tag before the tested commit, or an older `v*`
 one, leaving out releases that were never published (`UNPUBLISHED_TAGS` in
 `tools/release_tags.py`, whose every entry must be a tag in the checkout).
+`test_schema_fingerprint_postgresql.py` holds what the schema reader sees:
+changes to each kind of object, and that the order of grants does not count.
 
 ## Isolated parallel local coverage
 
@@ -185,7 +187,7 @@ docker run --detach --name parishkit-storage-tests \
   --env POSTGRES_DB=stewardship_tests \
   --env POSTGRES_PASSWORD=disposable-test-only \
   --tmpfs /var/lib/postgresql \
-  postgres:18.7-trixie@sha256:768da55bc59463b98ff61568830df30af8bd092a37cd58b96de65ce3ceb8b2a1
+  postgres:18.7-trixie@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
 docker exec parishkit-storage-tests pg_isready -U stewardship_tests
 ```
 

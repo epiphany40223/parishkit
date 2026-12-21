@@ -440,10 +440,11 @@ class FamilyWebDriver:
             if result.refreshed is None:
                 actor.form = None
                 return result
-            # The source moved under the form: review the refreshed baseline
-            # once, as the browser would, then submit again.
+            # Refused (#3371): the current form needs an answer this one did not
+            # ask for. Build the answers again from the current form once, as a
+            # Family whose page shows it would, then submit again.
             actor.form = result.refreshed
-        raise SeedWebRefused(f"Family {family_id}'s submission kept needing review.")
+        raise SeedWebRefused(f"Family {family_id}'s submission kept being refused.")
 
 
 def family_tests(request, service, campaign_id, revision_id, duids):

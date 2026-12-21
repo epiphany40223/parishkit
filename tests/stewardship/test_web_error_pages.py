@@ -43,6 +43,7 @@ def through(request, response):
         ({"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "same-origin"}, False),
         ({"HTTP_ACCEPT": "application/json"}, False),
         ({"HTTP_ACCEPT": "*/*"}, False),
+        ({"HTTP_ACCEPT": "text/html; a*=bogus'x'%ff"}, False),
         ({}, False),
         ({**PAGE, "HTTP_X_REQUESTED_WITH": "XMLHttpRequest"}, False),
     ],

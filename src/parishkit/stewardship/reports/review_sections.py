@@ -94,7 +94,8 @@ class Section:
     ``dialogs`` the stream worklists whose row dialogs the page draws.
     ``filtered_out`` counts the subject's other items in the stream, which
     the run's filters left out. ``census`` is the hub's census read, when
-    one was made, which the page's heading reuses for a Member's name.
+    one was made, which the page's heading reuses for a Member's name, and
+    ``name`` the one a Limitations page gives a Member the hub has no tab for.
     """
 
     listed: bool = False
@@ -102,6 +103,7 @@ class Section:
     dialogs: tuple = ()
     filtered_out: int = 0
     census: object = None
+    name: str = ""
 
     @property
     def count(self):
@@ -583,4 +585,5 @@ def _limitations_member(
     if not matched:
         return Section()
     part, dialogs = _answers_part(other, matched)
-    return Section(listed=True, parts=(part,), dialogs=dialogs)
+    name = matched[0].item["member_name"]
+    return Section(listed=True, parts=(part,), dialogs=dialogs, name=name)

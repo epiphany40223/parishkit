@@ -435,6 +435,82 @@ def test_syncs_own_documentation_skips_stewardship():
     }
 
 
+def test_the_shared_host_tests_run_both_products_tests():
+    """The shared host modules' tests (tests/hosttools, #3521) are shared
+    code's, and both products' runs collect them (tests/conftest.py,
+    #3526), so they run Sync's tests and Stewardship's validate steps, but
+    neither image: nothing in either image runs them. The shared host
+    package itself runs both products' jobs too, and Sync's image, whose
+    host command it builds. No database or browser test loads host
+    tooling (quality_paths' host tooling rule), so neither runs Stewardship's
+    heavy groups but compose-core, which builds its image from src/."""
+    tests = ["tests/hosttools/test_durable.py", "tests/hosttools/guard.py"]
+    for path in tests:
+        assert affected.product_of(path) == "shared", path
+        assert affected.affects("stewardship", path), path
+        assert affected.stewardship_needs(path), path
+    assert affected.decide_paths(tests, ROOT) == {
+        **pinned.NONE,
+        "stewardship": True,
+        "baseline": True,
+        "statements": False,
+        "sync": True,
+        "sync_browser": False,
+        "sync_image": False,
+    }
+    source = ["src/parishkit/hosttools/durable.py"]
+    assert affected.stewardship_needs(source[0])
+    decision = affected.decide_paths(source, ROOT)
+    assert decision["stewardship"] and decision["sync"] and decision["sync_image"]
+    assert not decision["sync_browser"]
+    assert stewardship_part(decision) == {**pinned.NONE, "compose": True}
+
+
+def test_stewardships_host_tooling_runs_only_validate_and_compose_for_src():
+    """Stewardship's host package and its tests (#3526) are Stewardship's
+    alone, and no database or browser test loads them: validate, and
+    compose-core for the source the image is built from."""
+    for path, compose in (
+        ("tests/stewardship/host/test_update.py", False),
+        ("src/parishkit/stewardship/host/update.py", True),
+    ):
+        decision = affected.decide_paths([path], ROOT)
+        assert decision["stewardship"] and decision["baseline"], path
+        assert not any(decision[name] for name in SYNC_OUTPUTS), path
+        assert stewardship_part(decision) == {**pinned.NONE, "compose": compose}
+
+
+def test_a_shared_host_module_nothing_imports_still_runs_syncs_tests(tmp_path):
+    """Sync's run holds the whole shared host package to its rules
+    (standard library only, the structural tests), reading the directory
+    rather than following imports, so a module of it that nothing imports
+    yet runs Sync's tests as when it was Sync's own (#3521). Other shared
+    Python outside Sync's closure still does not."""
+    files = {
+        "src/parishkit/__init__.py": "",
+        "src/parishkit/other.py": "",
+        "src/parishkit/sync/__init__.py": "",
+        "src/parishkit/sync/host/__init__.py": "",
+        "src/parishkit/sync/host/tool.py": "from parishkit.hosttools import used\n",
+        "src/parishkit/hosttools/__init__.py": "",
+        "src/parishkit/hosttools/used.py": "",
+        "src/parishkit/hosttools/unused.py": "import yaml\n",
+    }
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text)
+    closure = affected.sync_modules(tmp_path)
+    assert "src/parishkit/hosttools/used.py" in closure
+    assert "src/parishkit/hosttools/unused.py" not in closure
+    for path in ("src/parishkit/hosttools/unused.py", "src/parishkit/hosttools/x.py"):
+        decision = affected.decide_paths([path], tmp_path, no_stewardship_groups)
+        assert decision["sync"], path
+    decision = affected.decide_paths(
+        ["src/parishkit/other.py"], tmp_path, no_stewardship_groups
+    )
+    assert not decision["sync"]
+
+
 def test_only_test_prototypes_reads_syncs_documentation_outside_sync():
     """No Python file outside Sync's own trees names a path under Sync's
     documentation (affected.SYNC_DOCS) but tests/test_prototypes.py, which
@@ -473,6 +549,7 @@ DOCS_ROOT_NAMERS = {
     "src/parishkit/stewardship/quality_sharding.py": "tree_digest",
     # Each builds a path to a Stewardship guide or spec from pieces.
     "tests/stewardship/database/test_mail_send_report_postgresql.py": "guide",
+    "tests/stewardship/host/test_check_host.py": "guide",
     "tests/stewardship/test_local_branch_inventory.py": "spec",
     "tests/stewardship/test_local_script.py": "guide and spec",
     "tests/stewardship/test_ops_scripts.py": "guides; temporary trees",
@@ -484,6 +561,9 @@ DOCS_ROOT_NAMERS = {
     "tests/stewardship/test_release_evidence.py": "temporary trees",
     "tools/ci/affected.py": "classifier",
     "tools/stewardship-ops/release_evidence.py": "classifier",
+    # Checks that a manual prerequisite's guide is one named file under
+    # docs/ (#3517); it walks nothing.
+    "tools/ci/release_record.py": "guide path",
     # Reads Sync's prototypes; Sync's run collects it too.
     "tests/test_prototypes.py": "prototypes",
 }
@@ -745,8 +825,9 @@ def test_release_files_beside_another_change_run_what_they_did_before(
 ):
     """A release pull request's files beside any other path are no release
     pull request: the decision is the one made before #3334, compose-core
-    for Stewardship's version file included, and validate runs its whole
-    baseline."""
+    for Stewardship's version file included, and validate runs its fast
+    contracts and the baseline (half of it, with stewardship-baseline, when
+    the shards skip, #3573)."""
     changed = [
         ".release-please-manifest.json",
         f"src/parishkit/{product}/version.py",
@@ -856,6 +937,8 @@ NAMES_ONLY = {
     "tests/stewardship/test_release_evidence.py": "judges the paths as evidence",
     "tests/stewardship/test_build.py": "reads release.yml, which names one",
     "tests/stewardship/test_ops_scripts.py": "writes its own in temporary trees",
+    "tests/stewardship/test_release_fingerprint_container.py": "compose-core's, "
+    "needs Docker; the release makes the same comparison itself",
 }
 
 
@@ -1026,19 +1109,27 @@ SYNC_CLASSES = [
     # Any other file under docs/ errs toward running Sync's tests.
     ("docs/guides/diagram.png", True, False, False),
     # Host tooling: nothing the browsers load imports it, but the image's
-    # build stage runs build.py and ships the host command's zipapp, which
-    # packs runtime.py and the package's other modules (#2225 task 6.1).
+    # build stage runs Sync's tools.py and the shared build.py, and ships
+    # the host command's zipapp, which packs the shared runtime.py and
+    # modules of both packages (#2225 task 6.1, #3521).
     ("src/parishkit/sync/host/paths.py", True, False, True),
-    ("src/parishkit/sync/host/build.py", True, False, True),
-    ("src/parishkit/sync/host/runtime.py", True, False, True),
+    ("src/parishkit/sync/host/tools.py", True, False, True),
     ("src/parishkit/sync/host/command.py", True, False, True),
     ("src/parishkit/sync/host/__init__.py", True, False, True),
+    ("src/parishkit/hosttools/build.py", True, False, True),
+    ("src/parishkit/hosttools/runtime.py", True, False, True),
+    ("src/parishkit/hosttools/durable.py", True, False, True),
+    ("src/parishkit/hosttools/__init__.py", True, False, True),
+    ("src/parishkit/hosttools/layout.py", True, False, True),
     # Its tests: Sync's tests only; the image runs none of them.
     # A host module the checkout lacks (new or deleted) cannot be traced, so
     # it runs everything: the browser decision checks imports, not
     # directories (#2665 review S1).
     ("src/parishkit/sync/host/gone.py", True, True, True),
-    ("tests/sync/host/guard.py", True, False, False),
+    ("tests/sync/host/structure.py", True, False, False),
+    ("tests/hosttools/guard.py", True, False, False),
+    ("tests/hosttools/test_durable.py", True, False, False),
+    ("tests/hosttools/fakehost.py", True, False, False),
     ("tests/sync/host/test_command.py", True, False, False),
     ("tests/sync/host/fixtures/unit.json", True, False, False),
     # Tests the browser jobs do not load.
@@ -1127,7 +1218,7 @@ def test_a_change_runs_each_sync_job_any_of_its_paths_needs():
     """Outputs combine over a change's paths: host tooling's tests with
     docs stay tests-only, a host module adds the image, and adding a
     template runs the browsers and the image."""
-    tests_only = ["tests/sync/host/guard.py", "docs/specs/sync/spec.md"]
+    tests_only = ["tests/sync/host/structure.py", "docs/specs/sync/spec.md"]
     decision = affected.decide_paths(tests_only, ROOT, no_stewardship_groups)
     assert (decision["sync_browser"], decision["sync_image"]) == (False, False)
     image = [*tests_only, "src/parishkit/sync/host/paths.py"]
@@ -1626,6 +1717,8 @@ def test_sync_tests_are_their_own_job_outside_validate():
 
 
 SYNC_PROCESS_GATE = "PARISHKIT_RUN_SYNC_PROCESS_TESTS"
+# The shared host modules' own tier P (tests/hosttools/process, #3526).
+HOST_PROCESS_GATE = "PARISHKIT_RUN_HOST_PROCESS_TESTS"
 SYNC_PODMAN_GATE = "PARISHKIT_RUN_SYNC_PODMAN_TESTS"
 
 
@@ -1650,11 +1743,15 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     limit, contents: read only, a pinned image run with --init and a PID
     limit, and its gate, which nothing else in the workflow sets. Its
     image comes through the registry mirror and apt retries a slow mirror
-    (#892, #2053). It runs the whole of tests/sync/host with no skip
-    allowed, bounded inside the step so a hang fails with its log (#2912),
-    its output in a file a leftover process cannot hold open, and the
-    log, results and leftovers kept whatever the end; then it checks the
-    process tests were collected. Only the sync aggregate needs it.
+    (#892, #2053). It runs the whole of tests/sync/host and the shared
+    host modules' tests (tests/hosttools, #3521) with no skip allowed,
+    bounded inside the step so a hang fails with its log (#2912), its
+    output in a file a leftover process cannot hold open, and the log,
+    results and leftovers kept whatever the end; then it checks the
+    process tests and the guard's were collected. Only the sync aggregate
+    needs it. It also runs the shared host modules' tier P, real cosign
+    on a recorded release (#3526), under a gate of its own that nothing
+    else sets, with the cosign the hosts pin installed by its sha256.
     """
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
     jobs = workflow["jobs"]
@@ -1667,8 +1764,9 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     image = job["container"]["image"]
     assert image.startswith("mirror.gcr.io/library/ubuntu:24.04@sha256:")
     assert job["container"]["options"].split() == ["--init", "--pids-limit", "512"]
-    assert job["env"] == {SYNC_PROCESS_GATE: "1"}
+    assert job["env"] == {SYNC_PROCESS_GATE: "1", HOST_PROCESS_GATE: "1"}
     assert not process_gate_elsewhere(workflow)
+    assert not gate_elsewhere(workflow, HOST_PROCESS_GATE, "sync-process")
     # Mutation check: a workflow-level env, which every job inherits, is caught.
     assert process_gate_elsewhere({**workflow, "env": {SYNC_PROCESS_GATE: "1"}})
     steps = {step["name"]: step for step in job["steps"]}
@@ -1695,7 +1793,7 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     assert 0 < limit <= job["timeout-minutes"] * 60 - 180
     assert (
         'timeout --signal=INT --kill-after=60 "$LIMIT" '
-        "python -m pytest tests/sync/host " in run
+        "python -m pytest tests/hosttools tests/sync/host " in run
     )
     assert "--ds=parishkit.sync.settings.test" in run
     assert "--require-no-skips" in run
@@ -1732,7 +1830,32 @@ def test_sync_process_runs_the_host_process_tests_in_a_container():
     }
     check = steps["Check the process tests were collected"]["run"]
     assert "tests.sync.host.process." in check
+    assert 'classname="tests.hosttools.process.test_recorded_release"' in check
+    assert 'classname="tests.hosttools.test_guard"' in check
     assert needed_by(jobs, "sync-process") == ["sync"]
+
+
+def test_sync_process_installs_the_cosign_the_hosts_pin():
+    """The shared tier P runs real cosign (tests/hosttools/process, #3526):
+    sync-process installs the release and amd64 sha256 every product's host
+    tools pin, checks the download against that sha256 before keeping it,
+    and does so before the tests run."""
+    from test_host_cosign_pins import pinned
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    steps = workflow["jobs"]["sync-process"]["steps"]
+    names = [step["name"] for step in steps]
+    install = steps[names.index("Install the pinned cosign")]
+    assert names.index("Install the pinned cosign") < names.index(
+        "Sync host tests, process tests included"
+    )
+    for product in ("sync", "stewardship"):
+        version, pins = pinned(product)
+        assert install["env"]["COSIGN_VERSION"] == version
+        assert install["env"]["COSIGN_SHA256"] == pins["x86_64"][1]
+    run = install["run"]
+    assert "--proto =https" in run and "/cosign-linux-amd64" in run
+    assert run.index("sha256sum -c") < run.index("/usr/local/bin/cosign")
 
 
 def test_sync_podman_runs_only_the_podman_fact_on_the_runner():

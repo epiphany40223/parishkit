@@ -10,11 +10,21 @@
   announced on every page load, so screen reader users would hear the same
   banner again on each Admin page they open. The session's inactivity
   dialog is admin-session.html.
+
+  On a phone (#3426) the Testing banner reads "Testing mode · Operating
+  mode", on one line where it fits: the redirect sentence (words-full)
+  stays, visually hidden, so a screen reader hears what it hears on a
+  desktop, and the address is on Operating mode's section of Parish
+  settings. Its link is then inline after the title and a dot that keeps
+  the two apart (words-short; the dot is aria-hidden), and moves whole to
+  the next line where the line is too short, and the action at the
+  notice's end is hidden, so either width shows one Operating mode link.
+  The banner itself is never hidden.
 {% endcomment %}
 {% if admin_chrome.testing %}
-<aside data-admin-chrome class="notice notice-warning notice-slim page-notice" aria-label="{% translate 'Testing mode' %}">
+<aside data-admin-chrome class="notice notice-warning notice-slim page-notice" aria-label="{% translate 'Testing mode' %}" data-testing-banner>
   <svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-warning"/></svg>
-  <p class="notice-body"><strong class="notice-title">{% translate "Testing mode" %}</strong>{% if admin_chrome.admin %} {% translate "All outgoing email is redirected to:" %} {{ admin_chrome.testing_recipient }}.{% endif %}</p>
+  <p class="notice-body"><strong class="notice-title">{% translate "Testing mode" %}</strong>{% if admin_chrome.admin %}<span class="words-full"> {% translate "All outgoing email is redirected to:" %} {{ admin_chrome.testing_recipient }}.</span><span class="words-short"> <span aria-hidden="true">·</span> <a href="{% url 'admin:parish_settings' %}#testing-mode">{% translate "Operating mode" %}</a></span>{% endif %}</p>
   {% if admin_chrome.admin %}<a class="notice-action" href="{% url 'admin:parish_settings' %}#testing-mode">{% translate "Operating mode" %}</a>{% endif %}
 </aside>
 {% endif %}
