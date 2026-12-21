@@ -68,10 +68,14 @@
 /* ---- Sections: a module's settings and the Families ----------------------- */
 
 /* A legend floats so an "i" tip after it stays on its line; whatever
-   follows starts below them. A segmented pair's legend (Families'
-   Registered to this parish) is the shared sheet's, 4 px over its options
-   as on every page (decided 2026-12-21, #2804). */
+   follows starts below them. A section's heading (a module's, the
+   Families') keeps a step under it. A legend over a group of choices (the
+   leader roles, Family groups and Member statuses) stands 4 px over them,
+   as every legend over its choices does (decided 2026-12-21, #2804); a
+   segmented pair's (Families' Registered to this parish) is the shared
+   sheet's. */
 .campaign-form fieldset:not(.choice-pair) > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
+.campaign-form fieldset.choice-group > legend { margin-bottom: var(--s1); }
 .campaign-form fieldset > legend + :not(.toggletip), .campaign-form fieldset > legend + .toggletip + * { clear: both; }
 .campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) { margin: var(--s6) 0 0; padding: var(--s5) 0 0; border-top: 1px solid var(--border); }
 .campaign-form :is(fieldset[data-campaign-module], fieldset.campaign-families) > legend { font-size: var(--text-base); font-weight: 600; }

@@ -83,8 +83,13 @@
    stands clear of the help. */
 #refresh-schedule h3 + .help { margin-bottom: var(--s3); }
 #refresh-schedule .help { max-width: none; }
-#refresh-schedule fieldset.editor-mode-panel > legend { float: left; margin: 0 var(--s2) var(--s2) 0; }
+/* Basic schedule's legend, its "i" beside it, stands 4 px over its help
+   line and choices, as every legend over its choices does (decided
+   2026-12-21, #2804): the help line clears it, and drops its own top
+   margin, which would otherwise add its 4 px under the "i"'s line. */
+#refresh-schedule fieldset.editor-mode-panel > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
 #refresh-schedule fieldset.editor-mode-panel > legend ~ :not(.toggletip) { clear: both; }
+#refresh-schedule fieldset.editor-mode-panel > legend + .toggletip + .help { margin-top: 0; }
 /* Basic: one radio a line, its words under it. "Every [hours] hours" keeps
    its list on the line. */
 .schedule-basic-list { display: grid; gap: var(--s3); margin: var(--s3) 0 0; padding: 0; list-style: none; }

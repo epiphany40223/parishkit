@@ -430,3 +430,62 @@ def test_a_pairs_legend_room_and_segments_are_one_look(
     labels = page.locator("main fieldset.choice-pair > .choice-pair-options > label")
     assert labels.evaluate_all(BROKEN_WORDS) == []
     assert not failures
+
+
+# Each shown legend over a group of choices that is not a segmented pair,
+# by its words: its head (HEAD) over the first shown part after it and its
+# "i" (its choices, or the help line or note they start with). Create the
+# campaign's choice groups (leader roles, Family groups, Member statuses),
+# a series reminder's Apply this edit to and Delete, and Refresh from
+# ParishSoft's Basic schedule. A section's heading is no such legend.
+LEGENDS = (
+    """() => {
+  const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const shown = (el) => el && el.getClientRects().length > 0;"""
+    + HEAD
+    + """
+  const groups = ':is(.campaign-form fieldset.choice-group, fieldset.schedule-series,'
+    + ' .schedule-delete fieldset, #refresh-schedule fieldset.editor-mode-panel)';
+  const legends = [...document.querySelectorAll(`main ${groups} > legend`)]
+    .filter((legend) => shown(legend) && !legend.matches('.visually-hidden'))
+    .map((legend) => {
+      let next = legend.nextElementSibling;
+      while (next && (next.matches('.toggletip') || !shown(next))) {
+        next = next.nextElementSibling;
+      }
+      return {words: legend.textContent.trim(), head: head(legend, next)};
+    });
+  return {rem, legends};
+}"""
+)
+# The pages with such legends, each with the least it must draw: Create
+# the campaign's Families in Advanced (Family groups and Member statuses),
+# Edit of a series reminder (Apply this edit to and Delete) and Refresh
+# from ParishSoft's settings opened in Basic (Basic schedule).
+LEGEND_PAGES = {
+    "/campaign-create-families-groups-refused": 2,
+    "/schedule-edit-series": 2,
+    "/refresh-schedule-basic": 1,
+}
+
+
+@pytest.mark.parametrize("width, size", SIZES)
+@pytest.mark.parametrize("path", LEGEND_PAGES)
+def test_a_legend_stands_4px_over_its_choices(
+    page, component_origin, path, width, size
+):
+    """Every legend over a group of choices stands 4 px (.25rem) over them,
+    as a segmented pair's does (decided 2026-12-21, #2804): Create the
+    campaign's choice groups, a series reminder's Apply this edit to and
+    Delete, and Basic schedule had 8 px. An "i" beside the legend adds at
+    most a fraction of a pixel, and one with no room beside it takes the
+    line under it (check_legend_room()). Section headings (Campaign's
+    module and Families sections, Ministry follow-up's parts) keep their
+    step and are not read here."""
+    failures = open_form(page, component_origin, path, width, size)
+    found = page.evaluate(LEGENDS)
+    legends = found["legends"]
+    assert len(legends) >= LEGEND_PAGES[path], legends
+    for legend in legends:
+        check_legend_room(found["rem"], legend["head"], (path, legend))
+    assert not failures

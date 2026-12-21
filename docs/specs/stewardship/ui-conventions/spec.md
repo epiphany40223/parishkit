@@ -2970,9 +2970,11 @@ Testing rehearsal.
   no pair and keeps its own widths (decided 2026-12-21 under the
   Administrator's rule that a minor look follows the recommendation,
   [#2804](https://github.com/epiphany40223/parishkit/issues/2804)). Its
-  legend stands 4 px over its options, the room under every label and
-  legend, and a field group's 16 px is under the pair, or 4 px where its
-  own help line follows it (decided the same day, #2804).
+  legend stands 4 px over its options, the room under a field's label and
+  under every legend over a group of choices
+  ([Admin page layout](#admin-page-layout-and-help)), and a field group's
+  16 px is under the pair, or 4 px where its own help line follows it
+  (decided the same day, #2804).
   A segment that cannot be chosen in the page's present state stays where
   it is, unavailable, with the reason in a tip beside the legend. Its
   server refusal marks both radios and is shown in a reserved line after
@@ -4145,8 +4147,14 @@ from ParishSoft's Full refresh times is a list of many times, not a time
 box, and keeps its width (decided 2026-12-21 under the Administrator's rule
 that a minor look follows the recommendation, #2804). The repeat rule's
 "On these days" stands 4 px over its days on every page, as a
-[segmented pair](#binary-choices)'s legend does over its options. The
-Family portal keeps its own spacing.
+[segmented pair](#binary-choices)'s legend does over its options, and so
+does every other legend over a group of choices: Create the campaign's
+and Campaign settings' groups of boxes (leader roles, Family groups,
+Member statuses), a series reminder's Apply this edit to and Delete, and
+Refresh from ParishSoft's Basic schedule. A legend that heads a section
+rather than a group of choices keeps a step under it: Campaign's module
+and Families sections, Ministry follow-up's two parts and the schedule
+pages' panel bands. The Family portal keeps its own spacing.
 
 **One help line under a field.** An Admin field has at most one line of
 help or guidance under it: one short paragraph of plain language, about 25
