@@ -328,7 +328,7 @@ HOST_HALF_RUNS = {
     "jq": "$(jq -r ",
     "flock": 'flock -E 75 -w "$limit" 9 ||',
     "iptables": " iptables -w 5 -S INPUT); then",
-    "timeout": 'timeout --kill-after=30 "$limit" ',
+    "timeout": " || echo timeout)",
     "curl": "$(curl -",
     "ss": " ss -Htlnu); then",
     "ip": "$(ip -4 route show) ||",

@@ -1011,7 +1011,9 @@ the static files, rendering the check, `retarget-image`), an hour for the
 pull, 35 minutes for each stop (a service's stop grace of up to 30 minutes,
 and 5 more) and 50 for each start (`up --wait` with Compose's own
 `--wait-timeout 900`, after such a stop). The run then takes the path any
-failure there takes (below). The pre-upgrade backup runs in a named one-off
+failure there takes (below). GNU's `timeout` keeps these limits; where a
+system has it as `gnutimeout` (Ubuntu 26.04), the host scripts run that
+(#3563). The pre-upgrade backup runs in a named one-off
 container like step 4's commands, with a limit of about 2 hours 41 minutes
 (the backup's own limits, and 10 minutes more); a kill is logged, the
 container is removed by name, and the upgrade is abandoned with the
@@ -2586,9 +2588,9 @@ When a tool refuses because of the updater, it has changed nothing:
 
 - **"gave up" on a lock:** an update, or another of these tools, is running,
   or the last call of one that was killed. See it with `sudo fuser -v` and
-  the lock the message names (a killed tool's call shows as `timeout`,
-  sometimes with the tool itself beside it), let it finish, and repeat.
-  Never delete a lock file.
+  the lock the message names (a killed tool's call shows as `timeout`
+  (`gnutimeout` on Ubuntu 26.04), sometimes with the tool itself beside it),
+  let it finish, and repeat. Never delete a lock file.
 - **"is not marked failed":** an update was cut short. Run
   `sudo parishkit-stewardship-update --now`, or `--record-running` to settle
   it without updating. Either starts again what the cut-short run stopped
@@ -2632,9 +2634,10 @@ for the same reasons, with nothing removed, built or stopped.
   keeps the locks, as with the tools above. A deploy's call has no time
   limit, so one that hangs keeps them until you end it:
   1. `sudo fuser -v` and the lock shows the deploy as `bash`, with its
-     process ID; with a `timeout` beside it, it is another tool, so let that
-     finish. `ps -o pid,etime,args --ppid ID` shows the `docker` command it
-     waits for, and since when. Try each `bash` if there are several.
+     process ID; with a `timeout` (`gnutimeout` on Ubuntu 26.04) beside it,
+     it is another tool, so let that finish. `ps -o pid,etime,args --ppid ID`
+     shows the `docker` command it waits for, and since when. Try each `bash`
+     if there are several.
   2. A `run` has a container of its own, perhaps at work on the database, and
      ends with it: see
      [its section](#a-one-off-container-that-does-not-end).

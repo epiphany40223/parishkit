@@ -1420,7 +1420,8 @@ EXCUSED_LITERALS = {
 }
 LITERAL = re.compile(
     r'\b(limited|layout_limited|oneoff|hba_sql) (\d+) "([^"]*)"'
-    r"|\btimeout (--kill-after=\d+) (\d+) "
+    # A bare timeout is GNU's, called through "$timeout_cmd" (#3563).
+    r'|"\$timeout_cmd" (--kill-after=\d+) (\d+) '
     r"|\blimit=(\d+)\b"
 )
 
