@@ -34,8 +34,10 @@ from .fakefs import Clock, FakeFilesystem, Tokens
 
 # The wall clock's start: 2023-11-14T22:13:20Z, a fixed, plain moment.
 EPOCH = 1_700_000_000.0
-# The fake process's ID.
+# The fake process's ID, and its start time (HT-R-050's, which a
+# hand-off's test gives the engine it hands over to).
 PID = 4321
+START_TIME = 777
 # The kernel's tables of TCP sockets (Linux 6.8's): each family's
 # heading, and the width of an address in it.
 HEADINGS = {
@@ -81,7 +83,7 @@ HARNESS_ONLY = frozenset(
         *("read", "names", "stat", "snapshot", "reboots", "killed", "root"),
         *("operations", "operation_names", "failures", "cut", "cut_at", "short"),
         *("locks", "uid", "wall"),
-        *("process", "programs", "calls", "curl"),
+        *("process", "started", "programs", "calls", "curl"),
         *("architecture", "listeners", "tables", "swap"),
         *("mount", "space"),
         *("answers", "asked", "executed"),
@@ -134,6 +136,7 @@ class FakeHost(FakeFilesystem):
         self.token = Tokens()
         self.uid = uid
         self.process = PID
+        self.started = START_TIME
         self.architecture = "x86_64"
         self.listeners = []
         self.tables = {}
@@ -170,6 +173,10 @@ class FakeHost(FakeFilesystem):
     def pid(self):
         """The fake process ID."""
         return self.process
+
+    def start_time(self):
+        """The fake process's start time (``started``)."""
+        return self.started
 
     def machine(self):
         """The fake machine's architecture."""

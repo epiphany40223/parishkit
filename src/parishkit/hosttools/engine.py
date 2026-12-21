@@ -73,13 +73,32 @@ every run refuses, but two a person asks for by name (``kind``):
   the site serves as it, writes it to ``state.json`` and removes the
   failed record, marking a newer release it went back from.
 
+Updating itself first (HT-R-048 to HT-R-052, #3584): a run that will
+install a target whose verified record offers a newer updater
+(``selfupdate.chosen``) skips ``preflight``, prunes, checks the disk and
+pulls the target's own image alone, with that updater taken out of it
+(``releases.fetch``'s ``updater``); then proves it, writes the hand-off
+record, swaps it in and execs it with the locks still held
+(``hand_over``). The new updater, given ``handoff.Handoff``, checks the
+locks and the record, takes the run over and runs every stage again.
+Every run that will install, once its policy lets it, first makes the
+updater's units its own, deferring a timer's run whose unit gives less
+than its own (``own_units``): so the new updater's units go in at the
+take-over, and units that failed to are tried again by the next such
+run. A failure before the exec is a refusal that puts the old updater
+back (``self_update_failed``).
+``--install-self`` (``INSTALL``) installs the updater that runs, proved
+by its own release's verified record, and its units, and nothing else
+(``install_self``).
+
 Left to later slices of #3216: resolving and verifying the target (the
 engine is given a ``releases`` object that makes itself ready, names the
 target, names the running release from its digest or its image, fetches
 the target's images and compares schema fingerprints), the extra locks,
-the link and HTTPS checks (HT-R-041, HT-R-027), the next run's handling
-of a ``handoff`` record (a refusal that changes nothing), and the
-hand-off's sending side and cosign.
+the link and HTTPS checks (HT-R-041, HT-R-027), and the next run's
+handling of a ``handoff`` record that a run cut short left (HT-R-051;
+until then a refusal that changes nothing, notified once, which
+``--install-self`` clears: ``left_handoff``).
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
@@ -90,7 +109,7 @@ the earlier file, never lost.
 import dataclasses
 import json
 
-from . import flow, handoff, locks, records, statefiles
+from . import flow, handoff, locks, records, selfupdate, statefiles
 from .durable import Untrusted
 from .hooks import (
     ABANDONED,
@@ -112,10 +131,10 @@ from .hooks import (
     accepts,
     defects,
 )
-from .layout import SERVER_LOCK
+from .layout import SERVER_LOCK, SYSTEMCTL
 from .output import CRIT, Events, reason, shown, timestamp
 from .releases import tag_parts
-from .supervise import Interrupted, Unfinished
+from .supervise import Call, Interrupted, Unfinished, program_answer
 from .timer import NotYet
 
 # Exit statuses (Proposed, "A run"): 75 is EX_TEMPFAIL, which the timer's
@@ -140,6 +159,16 @@ NONE = object()
 # #3577*): a resume of a failed change, and the release that runs
 # recorded.
 RESUME, RECORD = "resume", "record-running"
+# And the way out by hand of a broken self-update, which installs the
+# updater that runs (HT-R-052, #3584).
+INSTALL = "install-self"
+# The step, and the cause notified once while it repeats, of a failed
+# self-update (HT-R-052).
+SELF_UPDATE = "self-update"
+# The step and cause of the units' part (HT-R-048, The units), notified
+# once while it repeats, and what a refusal there says of the next run.
+UNITS = "units"
+UNITS_AGAIN = "The next run that installs a release tries again, with nothing stopped."
 # What a person can run once the site is held for one (HT-R-046), the
 # engine's own options only: the product's ways back are its hooks' words.
 HELD_NEXT = (
@@ -154,6 +183,9 @@ TRIED_AGAIN = (
     "The change's record is not marked failed: the next firing of the timer "
     "tries again to undo it; to do it now: --record-running."
 )
+# The step and cause of a hand-off record that a run cut short left
+# (HT-R-051), notified once while it repeats.
+LEFT_HANDOFF = "handoff"
 
 
 def _release(record, side):
@@ -227,10 +259,15 @@ class Update(flow.Run):
     identity (its release and sha256); ``now`` says the run is a hand-run
     ``--now``, which waits briefly for the server-wide lock instead of
     deferring; ``kind`` is ``RESUME`` or ``RECORD`` for those runs (each
-    a hand-run), None for an update; ``timing`` is the update policy in
-    the run (``timer.Timing``: the timer's decisions, or what a hand-run
-    skips), or None for a run that reads no policy; ``options`` are
-    ``flow.Run``'s ``terminal`` and ``errors``."""
+    a hand-run), None for an update, or ``INSTALL``; ``timing`` is the
+    update policy in the run (``timer.Timing``: the timer's decisions, or
+    what a hand-run skips), or None for a run that reads no policy;
+    ``arguments`` are the run's own, which a hand-off record keeps for
+    the new updater, and ``environment`` the run's, which the new
+    updater is tried and started with (HT-R-049, HT-R-050); ``options``
+    are ``flow.Run``'s ``terminal`` and ``errors``. ``updater`` may leave
+    out its sha256, which is then read from the file the run started from
+    (``launcher``'s last argument) once it is needed (``identity``)."""
 
     def __init__(
         self,
@@ -244,12 +281,15 @@ class Update(flow.Run):
         now=False,
         kind=None,
         timing=None,
+        arguments=(),
+        environment=None,
         **options,
     ):
         super().__init__(module.layout, host, supervisor, launcher, **options)
         self.module, self.files, self.releases = module, module.files, releases
         self.run_id, self.updater, self.now = run_id, updater, now
         self.kind = kind
+        self.arguments, self.environment = list(arguments), dict(environment or {})
         # ``resolved``: whether the resolution succeeded (the release list
         # fetched and verified, whatever it found), the status file's last
         # successful check (HT-R-031, *Proposed, #3574*).
@@ -340,8 +380,9 @@ class Update(flow.Run):
         except Interrupted as interrupt:
             self.report(self.interrupted(interrupt), notify=False)
             raise
-        # ``--record-running`` sends no notice (HT-R-033).
-        self.report(ending, notify=self.kind != RECORD)
+        # ``--record-running`` sends no notice (HT-R-033), nor does a
+        # person's ``--install-self``, who sees its outcome.
+        self.report(ending, notify=self.kind not in (RECORD, INSTALL))
         return STATUS[ending.outcome]
 
     def interrupted(self, interrupt):
@@ -396,6 +437,8 @@ class Update(flow.Run):
                 raise Ending(REFUSED, "Defect of this release: " + "; ".join(found))
             self.take_locks(given)
             self.rotate()
+            if self.kind == INSTALL:
+                return self.install_self()
             if self.timing is not None:
                 self.timing.kept(self)
             self.records(given)
@@ -410,10 +453,18 @@ class Update(flow.Run):
                 raise Ending(NOTHING, said)
             if self.timing is not None and (why := self.timing.installs(self.target)):
                 raise Ending(DEFERRED, f"{why}.", "policy")
-            self.decide()
+            # Every run that will install makes the units its own first, so
+            # one that failed to is tried again at the next (HT-R-048).
+            self.own_units(defer=self.by_timer)
+            # An updater that will hand over leaves ``preflight`` and the
+            # rest to the new one, which runs every stage again (HT-R-048).
+            offer = self.offer()
+            if offer is None:
+                self.decide()
             self.room()
-            self.pull()
-            # Slice 11's hand-off goes here, after the product's image.
+            source = self.pull(offer)
+            if offer is not None:
+                self.hand_over(offer, source)
             self.checks()
             self.gate()
             self.change()
@@ -506,7 +557,7 @@ class Update(flow.Run):
         if found is not None:
             self.take_over(found)
         elif records.present(self.store, files.handoff):
-            raise Ending(REFUSED, f"{files.handoff} records an unfinished hand-off.")
+            raise self.left_handoff()
         record = self.unfinished()
         if record is None and self.kind == RESUME:
             said = "No change is unfinished, so there is nothing to resume."
@@ -804,22 +855,368 @@ class Update(flow.Run):
         except ValueError as error:
             raise Ending(REFUSED, f"{path} cannot be used: {error}.") from None
         wrong = handoff.differences(
-            found, self.run_id, self.host.pid(), self.updater, self.wanted, given
+            found, self.run_id, self.host.pid(), self.identity(), self.wanted, given
         )
         if wrong:
             said = f"{path} is not this run's: its {', '.join(wrong)} differ."
             raise Ending(REFUSED, said)
         return found
 
+    def left_handoff(self):
+        """The refusal of a run that finds a hand-off record that is not its
+        own, which a run cut short left (HT-R-051, whose handling of it is
+        not built yet): it names the updaters and the target the record
+        names, as far as it can be read, and the way on, ``--install-self``
+        (HT-R-052), first the installed updater's own, which is either
+        updater the record names, whether or not the swap happened. Notified
+        once while it repeats, since every run refuses until a person acts."""
+        path = self.files.handoff
+        installed = selfupdate.installed_path(self.module.name)
+        to = "the updater it names"
+        try:
+            found = statefiles.read_handoff(self.store, self.files)
+        except (OSError, ValueError) as error:
+            said = f"{path} records an unfinished hand-off, but cannot be read "
+            said += f"({_why(error)})."
+        else:
+            to = f"updater {shown(found['to']['release'])}"
+            said = (
+                f"{path} records a hand-off from updater "
+                f"{shown(found['from']['release'])} to {to}, for "
+                f"{shown(found['target']['release'])}, that a run cut short left."
+            )
+        said += (
+            " No run goes on until it is cleared. Run the installed updater's own "
+            f"{selfupdate.INSTALL_SELF} (sudo {installed} {selfupdate.INSTALL_SELF}): "
+            "once its own release's verified record names it, it installs its "
+            "units and removes the record, and the next run updates itself again "
+            f"if it must. If that refuses, run the {selfupdate.INSTALL_SELF} of "
+            f"{to}, copied out of its release's verified image."
+        )
+        return Ending(REFUSED, said, LEFT_HANDOFF, LEFT_HANDOFF)
+
     def take_over(self, found):
         """Take over a handed-over run: ``state.json``'s ``updater`` names
-        this updater, then the record goes, logged (HT-R-050)."""
+        this updater, then the record goes, logged (HT-R-050). Its units
+        are put in once the run is known to install (``own_units``)."""
         self.stage = "handoff"
         self.state = {**self.state, "updater": self.updater}
         statefiles.write_state(self.store, self.files, self.state)
         self.store.remove(self.files.handoff)
         given = found["from"]["release"]
         self.event(f"Took over the run from updater {shown(given)}.", "handoff")
+
+    def identity(self):
+        """This updater's identity, its release and sha256 (HT-R-051): the
+        sha256 read once, from the file the run started from, when it was
+        not given; one that cannot be read refuses the run."""
+        if "sha256" not in self.updater:
+            path = selfupdate.running_file(self.launcher)
+            try:
+                found = selfupdate.identity(self.store, self.updater["release"], path)
+            except (Untrusted, OSError, ValueError) as error:
+                why = f"The updater that runs, {path}, cannot be read: {_why(error)}."
+                raise Ending(REFUSED, why, SELF_UPDATE) from None
+            self.updater = found
+        return self.updater
+
+    def own_units(self, defer=False):
+        """Make the updater's units this updater's own (HT-R-048, The
+        units), in every run that will install and in ``--install-self``:
+        those that differ written, then systemd told to read them again.
+        So units that could not be put in, or a reload that failed, are
+        tried again by the next such run. With ``defer`` (a timer's run,
+        which lives in the service unit it was started in, perhaps the
+        updater's before), the limits that unit gives (``systemctl show``)
+        are compared first, and if they are less than this updater's own
+        declare, the units are put in and read again and the run ends
+        deferred, with nothing stopped: the next firing starts under them
+        (#3523's Q3). When they were in already, something else gives
+        less (a drop-in, or a reload owed), which a person may need to
+        see: that deferral, and any refusal here, is notified once while
+        it repeats (``UNITS``). A product with no units has nothing to
+        install."""
+        units = self.module.units
+        if not units:
+            return
+        self.stage = UNITS
+        short = self.short_limits() if defer else None
+        try:
+            written = selfupdate.install_units(self.store, units)
+        except (Untrusted, OSError, ValueError) as error:
+            why = f"The updater's units could not be written: {_why(error)}."
+            raise Ending(REFUSED, f"{why} {UNITS_AGAIN}", UNITS, UNITS) from None
+        if written or short is not None:
+            self.ask("telling systemd to read the units again", selfupdate.RELOAD)
+        if written:
+            said = f"The updater's units are now this one's: {', '.join(written)}."
+            self.event(said, UNITS, step=UNITS)
+        if short is not None:
+            said = (
+                "This run lives in a service unit that gives less than this "
+                f"updater's own: {short}. "
+            )
+            if written:
+                said += "This updater's units are in; "
+            else:
+                said += (
+                    "This updater's units were in already, so something else "
+                    "gives it less (a drop-in, or a reload not made till now); "
+                    "systemd has read them again, and "
+                )
+            said += "the next firing of the timer starts under them."
+            raise Ending(DEFERRED, said, UNITS, None if written else UNITS)
+
+    def short_limits(self):
+        """Why the service unit this run lives in gives less than this
+        updater's own (``selfupdate.short_limits``), or None."""
+        product = self.module.name
+        unit = selfupdate.service(product)
+        argv = (str(SYSTEMCTL), *selfupdate.LIMITS_ASKED, unit)
+        said = self.ask(f"asking systemd how {unit} stops", argv)
+        return selfupdate.short_limits(self.module.units, product, said)
+
+    def ask(self, what, argv):
+        """Run one of the units' calls of systemd, unheld; return what it
+        wrote, or refuse the run saying why it gave no answer."""
+        call = Call(what, argv, selfupdate.ASK, selfupdate.ASK_GRACE, env=())
+        try:
+            result = self.plain_run(call)
+        except (Interrupted, Unfinished):
+            raise
+        except Exception as error:
+            said = f"{what} failed: {_why(error)}. {UNITS_AGAIN}"
+            raise Ending(REFUSED, said, UNITS, UNITS) from None
+        code, words = program_answer(result, "systemctl")
+        if code != 0:
+            said = f"{what} failed: {words}. {UNITS_AGAIN}"
+            raise Ending(REFUSED, said, UNITS, UNITS)
+        return (result.output or b"").decode("utf-8", "replace")
+
+    def offer(self):
+        """The updater the target's verified record offers when this run is
+        to update itself to it first (HT-R-048, ``selfupdate.chosen``), or
+        None. One that may not be (no updater named, a hand-off number it
+        does not take, another of this updater's own release) refuses the
+        run with nothing copied; it is notified once while it repeats."""
+        self.stage = SELF_UPDATE
+        release = self.updater["release"]
+        try:
+            return selfupdate.chosen(
+                release, self.target, lambda: self.identity()["sha256"]
+            )
+        except selfupdate.Failed as failed:
+            raise Ending(REFUSED, str(failed), SELF_UPDATE, SELF_UPDATE) from None
+
+    def hand_over(self, offer, source):
+        """Update itself to ``offer``, the target's updater, which the
+        product took out of its verified image to ``source``, and hand the
+        run over to it (HT-R-049, HT-R-050): proved and tried, the hand-off
+        record written, swapped in with this one kept as the previous copy,
+        then this process replaced by it, its three locks inherited. It
+        returns only by raising: a failure is HT-R-052's refusal
+        (``self_update_failed``). A signal counted before the rename
+        removes the new file and the record; one counted after it leaves
+        both, for the next run (HT-R-051). An exec that fails with a signal
+        counted meanwhile is still a failed exec, undone and reported."""
+        installed = selfupdate.installed_path(self.module.name)
+        running = selfupdate.running_file(self.launcher)
+        to = {"release": offer["release"], "sha256": offer["sha256"]}
+        new, step, swapped = None, "prove", False
+        self.identity()  # the hand-off record's ``from``
+        # What earlier writes cut short left beside the installed updater
+        # goes first (R-DUR-26).
+        self.sweep(installed, SELF_UPDATE)
+        try:
+            new, _ = selfupdate.prove(
+                self.store,
+                self.plain_run,
+                installed,
+                source,
+                to,
+                self.launcher[:-1],
+                self.environment,
+            )
+            self.event(f"Updater {to['release']} passed its self-test.", SELF_UPDATE)
+            step = "record"
+            statefiles.write_handoff(self.store, self.files, self.handoff_fields(to))
+            step = "swap"
+            selfupdate.swap(self.store, installed, new, running, self.supervisor.check)
+            new, swapped, step = None, True, "exec"
+            self.event(f"Handing the run over to updater {to['release']}.", "handoff")
+            # What ``begin`` made (the working directory) goes now: the new
+            # updater makes its own, and nothing after the exec cleans up.
+            self.begun = False
+            self.releases.end()
+            fds = [lock.fd for lock in self.held]
+            argv = selfupdate.handoff_argv(
+                self.launcher[:-1], installed, self.run_id, fds
+            )
+            self.supervisor.replace(argv, self.environment, fds)
+        except Interrupted:
+            if not swapped:
+                self.undo_self_update(installed, new, swapped)
+            raise
+        except Exception as error:
+            if isinstance(error, selfupdate.Failed):
+                swapped = swapped or error.swapped
+            failed = self.self_update_failed(step, error, installed, new, swapped)
+            raise failed from None
+        raise Ending(REFUSED, "The exec of the new updater returned.", SELF_UPDATE)
+
+    def sweep(self, installed, step):
+        """Remove what atomic writes cut short left beside the installed
+        updater (``selfupdate.sweep``, R-DUR-26), logged at ``step``, before
+        a self-update or ``--install-self`` writes there."""
+        if removed := selfupdate.sweep(self.store, installed):
+            said = f"Removed what writes cut short left: {', '.join(removed)}."
+            self.event(said, step)
+
+    def handoff_fields(self, to):
+        """The hand-off record's fields (HT-R-051), but its number."""
+        target = self.target
+        fields = {"run": self.run_id, "time": timestamp(self.host.now())}
+        fields["options"] = {"arguments": self.arguments}
+        fields["target"] = {"release": target.tag, "sha256": target.record.sha256}
+        fields |= {"from": self.updater, "to": to, "pid": self.host.pid()}
+        locked = [lock.fd for lock in self.held]
+        return fields | {"start_time": self.host.start_time(), "locks": locked}
+
+    def undo_self_update(self, installed, new, swapped):
+        """HT-R-052's step 1: the new file removed, the previous copy put
+        back if it was swapped in, and the hand-off record removed; return
+        what could not be undone, in words (empty when all was). It runs
+        as a cleanup, signals only counted (``Supervisor.cleanup``): an
+        exec that failed unblocks the signals, and one pending then would
+        otherwise stop the read that puts the previous copy back, leaving
+        the new updater, the record, and no word of the failure."""
+        left = []
+
+        def put_back():
+            """The previous copy back, or why not, in ``left``."""
+            try:
+                selfupdate.put_back(self.store, installed)
+            except selfupdate.Failed as failed:
+                left.append(str(failed))
+
+        def forget():
+            """The hand-off record removed, or why not, in ``left``."""
+            try:
+                self.store.remove(self.files.handoff)
+            except Exception as error:
+                said = f"{self.files.handoff} could not be removed ({_why(error)})."
+                left.append(said)
+
+        steps = [lambda: selfupdate.discard(self.store, new)]
+        steps += [put_back] if swapped else []
+        for _, error in self.supervisor.cleanup([*steps, forget]):
+            left.append(f"The undo failed ({_why(error)}).")
+        return " ".join(left)
+
+    def self_update_failed(self, step, error, installed, new, swapped):
+        """A self-update that failed before the exec, or an exec that
+        returned an error (HT-R-052): undone (``undo_self_update``), and a
+        refusal saying where, why and what runs, notified once while it
+        repeats. The site is as this run found it: this run stopped
+        nothing, and in a resume the failed record stays as it was, the
+        site held for a person (HT-R-052's "What it leaves")."""
+        left = self.undo_self_update(installed, new, swapped)
+        why = str(error) if isinstance(error, selfupdate.Failed) else _why(error)
+        said = (
+            f"The updater could not update itself to {self.target.tag} at {step}: "
+            f"{why.removesuffix('.')}."
+        )
+        if swapped and not left:
+            said += f" The updater before it is back at {installed}."
+        said += f" {left}" if left else ""
+        if self.resuming:
+            said += (
+                " The site is as the failed change left it, held for a person; "
+                "its record is unchanged by this run."
+            )
+        else:
+            said += f" The site runs {self.running.tag}, unchanged by this run."
+        return Ending(REFUSED, said, SELF_UPDATE, SELF_UPDATE)
+
+    def install_self(self):
+        """``--install-self`` (HT-R-052's way out by hand), under the locks:
+        with ``state.json`` there and no ``changing`` record but one marked
+        failed, and its own pinned cosign in place (``releases.begin``),
+        the updater that runs is installed once its own release's verified
+        record (``releases.record``) names its sha256 and its release is no
+        older than the installed updater's; then its units, ``state.json``'s
+        ``updater`` and the hand-off record removed. Nothing else changes,
+        and the status file says the site as it was: held for a person
+        while a failed record is there, with no release named as running
+        once one failed at ``change`` (HT-R-031), and its last check kept
+        (``last_check``), since no release was checked.
+        Return how the run ended."""
+        files, self.stage = self.files, INSTALL
+        self.held_for_person = self.record_there()
+        try:
+            self.state = self.load(statefiles.read_state, files.state)
+        except FileNotFoundError:
+            how = "Record the running release with update --record-running first."
+            raise Ending(REFUSED, f"{files.state} is missing. {how}") from None
+        if self.held_for_person:
+            record = self.load(statefiles.read_changing, files.changing, "held")
+            self.lost = record["failed"] and record["stage"] == "change"
+            if not record["failed"]:
+                raise self.held_refusal(record)
+        self.ready()
+        own = self.identity()
+        tag = own["release"]
+        found = self.checked("This updater's own release", self.releases.record, tag)
+        offered = found.updater or {}
+        if offered.get("sha256") != own["sha256"]:
+            raise Ending(
+                REFUSED,
+                f"This updater is not the one {tag}'s verified release record "
+                f"names (its sha256 is {own['sha256']}).",
+                INSTALL,
+            )
+        installed = selfupdate.installed_path(self.module.name)
+        self.older(installed, own)
+        running = selfupdate.running_file(self.launcher)
+        if running != installed:
+            self.sweep(installed, INSTALL)
+            try:
+                selfupdate.install(
+                    self.store, installed, running, own["sha256"], self.supervisor.check
+                )
+            except selfupdate.Failed as failed:
+                raise Ending(REFUSED, str(failed), INSTALL) from None
+            self.event(f"Installed updater {tag} at {installed}.", INSTALL)
+        self.own_units()
+        self.state = {**self.state, "updater": own}
+        statefiles.write_state(self.store, files, self.state)
+        if self.store.remove(files.handoff):
+            self.event(f"Removed the hand-off record {files.handoff}.", INSTALL)
+        return Ending(DONE, f"Updater {tag} is installed, with its units.")
+
+    def older(self, installed, own):
+        """Refuse ``--install-self`` of an updater (``own``, its identity)
+        older than the one installed (HT-R-048's "Never older"), whose
+        release is read from the file itself, never from ``state.json``
+        alone: a hand-off cut short past the swap leaves that naming the
+        updater before (``selfupdate.installed_release``). The identities
+        the records name (the hand-off record's, ``state.json``'s) count
+        only for the file whose sha256 they give."""
+        named = [self.state.get("updater") or {}]
+        if records.present(self.store, self.files.handoff):
+            try:
+                found = statefiles.read_handoff(self.store, self.files)
+                named += [found["to"], found["from"]]
+            except (OSError, ValueError):
+                pass  # damaged: it names nothing this run trusts
+        try:
+            there = selfupdate.installed_release(self.store, installed, own, named)
+        except selfupdate.Failed as failed:
+            raise Ending(REFUSED, str(failed), INSTALL) from None
+        tag = own["release"]
+        if there is not None and (tag_parts(tag) or ()) < (tag_parts(there) or ()):
+            why = f"The installed updater, {there}, is newer than this one, {tag}."
+            raise Ending(REFUSED, why, INSTALL)
 
     def decide(self):
         """Stage 2's ``preflight``, given the target: any reason refuses.
@@ -838,12 +1235,24 @@ class Update(flow.Run):
         self.hook("prune", self.running, self.target)
         self.disk(self.hook("disk_needs", self.target))
 
-    def pull(self):
+    def pull(self, offer=None):
         """The target's images (``images``, given its verified record),
-        verified and pulled by digest. Slice 11's updater that will hand
-        over pulls the product's own image alone here (HT-R-048)."""
-        digests = self.hook("images", self.target)
-        self.checked("The target's images", self.releases.fetch, self.target, digests)
+        verified and pulled by digest. An updater that will hand over to
+        the target's ``offer`` (HT-R-048) pulls the product's own image
+        alone, reads nothing else of the record, and has the product take
+        that updater out of it, instead of the target's other files;
+        return where it is, else None."""
+        if offer is None:
+            digests = self.hook("images", self.target)
+            fetch = self.releases.fetch
+            self.checked("The target's images", fetch, self.target, digests)
+            return None
+        self.stage = SELF_UPDATE
+        return self.checked(
+            "The target's image and its updater",
+            lambda: self.releases.fetch(self.target, [self.target.image], offer),
+            cause=SELF_UPDATE,
+        )
 
     def checks(self):
         """The rest of stage 3: the database compared with the running
@@ -1449,10 +1858,15 @@ class Update(flow.Run):
         show to be over: one busy firing a night must not hide an update
         that then fails each night. Not so with checking turned off, when
         no later check would ever end the trouble; nor is a time still to
-        come kept, which the portal refuses."""
+        come kept, which the portal refuses. ``--install-self`` checks no
+        release, so it keeps the last one too, whatever its outcome: a
+        check that never happened must not end a trouble (#3553); only a
+        server with none yet gets this run's, as the portal needs one."""
         kept = last.get("last_check")
         kept = kept if isinstance(kept, dict) else {}
         then, how = kept.get("time"), (ending.outcome, ending.step)
+        if self.kind == INSTALL and isinstance(then, str) and then <= now:
+            return kept
         keeps = how == (NOTHING, "policy")
         if self.timing is not None and how in BUSY:
             keeps = kept.get("result") in TROUBLES

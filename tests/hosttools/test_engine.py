@@ -20,16 +20,27 @@ whole with its ``format`` (HT-R-031). The real locks, and a real engine
 killed, are tier P's (``tests/sync/host/process/test_engine.py``).
 """
 
+import dataclasses
 import errno
+import hashlib
 import json
 import os
+import signal
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import engine, flow, handoff, hooks, output, statefiles
-from parishkit.hosttools.layout import SERVER_LOCK
+from parishkit.hosttools import (
+    engine,
+    flow,
+    handoff,
+    hooks,
+    output,
+    releases,
+    statefiles,
+)
+from parishkit.hosttools.layout import SERVER_LOCK, UNIT_DIR
 from parishkit.hosttools.supervise import Call, Interrupted, Unfinished
 
 from .fakefs import BLOCK, PowerCut
@@ -41,14 +52,18 @@ from .fakeproduct import (
     LIMITS,
     NEWER,
     RUNNING,
+    TAKEN,
     TARGET,
     UPDATER,
     Machine,
     holds_only,
     installed,
 )
+from .fakeprogram import Outcome
+from .fakeprogram import ended as ended_as
 from .neutral import EXAMPLE, secret
-from .test_supervise import Fake
+from .test_selfupdate import stamped_zipapp
+from .test_supervise import Execed, Fake
 
 # The hooks a whole run calls, in order: prune and the disk check before
 # the images are pulled (HT-R-020).
@@ -916,7 +931,10 @@ def test_a_damaged_changing_record_holds_the_site_too():
             ),
             "update --record-running",
         ),
-        (lambda host: host.plant(FILES.handoff, b"{}\n"), "unfinished hand-off"),
+        (
+            lambda host: host.plant(FILES.handoff, b"{}\n"),
+            "records an unfinished hand-off, but cannot be read",
+        ),
     ],
 )
 def test_state_that_does_not_match_is_refused_with_nothing_changed(change, why):
@@ -1753,6 +1771,27 @@ def test_a_hand_off_that_is_not_this_runs_is_refused_leaving_the_record(
     assert "updater" not in state(machine.host)
 
 
+def test_a_hand_off_record_a_run_cut_short_left_is_refused_and_notified_once():
+    # Review A's P2-2: every later run refuses until a person clears it,
+    # so it is notified, once, naming the updaters and the way on.
+    machine = handed_over()
+    left = machine.host.read(FILES.handoff)
+    for sent in (1, 0):
+        machine.product.calls.clear()
+        _, code = machine.update(timing=TimerRun())
+        assert code == 1
+        assert len(notices(machine)) == sent
+    said = ended(machine.host)["message"]
+    assert (
+        f"records a hand-off from updater {RUNNING.tag} to updater "
+        f"{UPDATER['release']}, for {TARGET.tag}, that a run cut short left"
+    ) in said
+    assert "sudo /usr/local/sbin/parishkit-example-update --install-self" in said
+    assert status(machine.host)["notified"]["cause"] == "handoff"
+    assert machine.product.names() == []
+    assert machine.host.read(FILES.handoff) == left
+
+
 def test_a_hand_offs_record_is_checked_before_state_json_is_read():
     machine = handed_over(pid=PID + 1)
     machine.host.plant(FILES.state, b"{")
@@ -2257,3 +2296,680 @@ def test_record_running_first_undoes_a_change_cut_short_before_it_began():
     assert code == 0
     assert machine.product.names() == ["barrier_off", "running_release", "serving"]
     assert record(machine.host) is None
+
+
+# Updating itself first (HT-R-048 to HT-R-052, #3584): the target's
+# verified record offers a newer updater, which the run proves, swaps in
+# and execs, the locks kept.
+OWN = PurePosixPath("/usr/local/sbin/parishkit-example-update")
+PREVIOUS = PurePosixPath("/usr/local/sbin/parishkit-example-update.previous")
+SELF = ("/usr/bin/python3", "-IS", str(OWN))
+OLD, NEW = b"PK the running updater", b"PK the target's updater"
+UNIT = "parishkit-example-update.service"
+UNITS = {UNIT: "[Service]\nTimeoutStopSec=900\nKillMode=mixed\n"}
+
+
+def offering(data=NEW, handoffs=(1,), named=True, release=NEWER):
+    """``release`` with a verified record naming its updater, with the
+    sha256 of ``data``, taking the hand-off numbers ``handoffs`` (or
+    naming none, unless ``named``)."""
+    updater = {
+        "path": "/usr/share/example/update",
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "release": release.tag,
+        "handoffs": list(handoffs),
+    }
+    found = releases.Record(
+        version=release.version,
+        image=release.image,
+        min_from=RUNNING.version,
+        updater=updater if named else None,
+        paired={},
+        prerequisites=(),
+        schema_change=None,
+        unread=(),
+        unknown=(),
+        sha256="d" * 64,
+    )
+    return dataclasses.replace(release, record=found)
+
+
+def self_test(host, release=NEWER.tag, code=0, calls=None):
+    """The host's Python answering the self-test as ``release``'s updater
+    would, with ``code``; each call noted in ``calls``."""
+    line = {"self_test": 1, "release": release, "handoffs": [1]}
+    output = (json.dumps(line | {"cosign_pinned": True}) + "\n").encode()
+
+    def run(argv, call):
+        if calls is not None:
+            calls.append(call)
+        return ended_as(Outcome(code, output), call)
+
+    host.programs["/usr/bin/python3"] = run
+
+
+def updating(fake=None):
+    """A machine whose installed updater is ``OLD``, the one that runs,
+    with ``NEW`` where the product takes the target's updater out to and
+    the self-test answering."""
+    machine = Machine(fake=fake)
+    machine.host.plant(OWN, OLD, mode=0o755)
+    machine.host.plant(TAKEN, NEW, mode=0o644)
+    machine.host.plant_dir(UNIT_DIR)
+    self_test(machine.host)
+    return machine
+
+
+def at_exec(machine):
+    """What the world is when the run execs the new updater: filled in by
+    the fake's ``replace``."""
+    seen = {}
+
+    def look(argv, keep):
+        host = machine.host
+        seen["argv"], seen["keep"] = tuple(argv), tuple(keep)
+        seen["installed"], seen["previous"] = host.read(OWN), host.read(PREVIOUS)
+        seen["record"] = json.loads(host.read(FILES.handoff))
+        exclusive = [
+            fd for held in host.locks.values() for fd, ex in held.items() if ex
+        ]
+        seen["locked"] = sorted(exclusive)
+        seen["hooks"] = machine.product.names()
+        seen["ready"] = list(machine.releases.ready)
+
+    machine.fake.on_replace = look
+    return seen
+
+
+def test_a_newer_updater_is_proved_swapped_in_and_handed_the_run_with_the_locks():
+    machine = updating()
+    seen = at_exec(machine)
+    target = offering()
+    with pytest.raises(Execed):
+        machine.update(target=target, launcher=SELF, now=True, run_id="run-s")
+    # The new updater is installed, the old one kept as the previous copy.
+    assert (seen["installed"], seen["previous"]) == (NEW, OLD)
+    # Nothing of the site was touched: no preflight, no images but the
+    # product's own, with the updater taken out of it; prune and the disk
+    # check first; the working directory gone before the exec.
+    assert seen["hooks"] == ["running_release", "prune", "disk_needs"]
+    offer = target.record.updater
+    assert ("fetch", target, [target.image], offer) in machine.releases.seen
+    assert seen["ready"][-1][0] == "end"
+    # The exec: the interpreter and options it ran with, the installed
+    # path, and the three locks it holds, which it keeps across it.
+    fds = seen["record"]["locks"]
+    assert seen["argv"] == (
+        *SELF[:-1],
+        str(OWN),
+        "handoff",
+        "run-s",
+        "--locks",
+        ",".join(map(str, fds)),
+    )
+    assert seen["keep"] == tuple(fds) and len(fds) == 3
+    assert set(fds) <= set(seen["locked"])
+    to = {"release": NEWER.tag, "sha256": hashlib.sha256(NEW).hexdigest()}
+    assert seen["record"] == {
+        "handoff": 1,
+        "run": "run-s",
+        "time": seen["record"]["time"],
+        "options": {"arguments": ["--now"]},
+        "target": {"release": NEWER.tag, "sha256": "d" * 64},
+        "from": UPDATER,
+        "to": to,
+        "pid": PID,
+        "start_time": START_TIME,
+        "locks": fds,
+    }
+    replaced = machine.fake.kinds("replace")
+    assert replaced == [("replace", seen["argv"], {"LANG": "C"}, tuple(fds))]
+
+
+def test_the_new_updater_takes_over_from_the_record_the_old_one_wrote():
+    # The two sides held to each other: the record the sending side wrote
+    # is the one the receiving side accepts, with the locks it was given.
+    machine = updating()
+    seen = at_exec(machine)
+    target = offering()
+    with pytest.raises(Execed):
+        machine.update(target=target, launcher=SELF, now=True, run_id="run-s")
+    store = machine.host.durable()
+    fake = Handed()
+    paths = (SERVER_LOCK, EXAMPLE.locks.intent, EXAMPLE.locks.deployment)
+    for fd, path in zip(seen["keep"], paths, strict=True):
+        fake.inherited[fd] = (store.lstat(path), frozenset({"exclusive"}))
+    after = Machine(machine.host, fake)
+    to = seen["record"]["to"]
+    given = handoff.Handoff(seen["keep"], START_TIME)
+    _, code = after.update(
+        target=target, run_id="run-s", handoff=given, updater=to, launcher=SELF
+    )
+    assert code == 0
+    assert state(machine.host)["updater"] == to
+    assert state(machine.host)["release"] == NEWER.tag
+    assert machine.host.read(FILES.handoff) is None
+    assert "preflight" in after.product.names()
+
+
+def test_a_new_updater_that_then_refuses_is_kept():
+    # #3523's Q2: the newer updater stays, whatever its run then decides.
+    machine = updating()
+    seen = at_exec(machine)
+    target = offering()
+    with pytest.raises(Execed):
+        machine.update(target=target, launcher=SELF, now=True, run_id="run-s")
+    store = machine.host.durable()
+    fake = Handed()
+    paths = (SERVER_LOCK, EXAMPLE.locks.intent, EXAMPLE.locks.deployment)
+    for fd, path in zip(seen["keep"], paths, strict=True):
+        fake.inherited[fd] = (store.lstat(path), frozenset({"exclusive"}))
+    after = Machine(machine.host, fake)
+    after.product.returns["preflight"] = ["not now"]
+    given = handoff.Handoff(seen["keep"], START_TIME)
+    to = seen["record"]["to"]
+    _, code = after.update(
+        target=target, run_id="run-s", handoff=given, updater=to, launcher=SELF
+    )
+    assert code == 1
+    assert machine.host.read(OWN) == NEW
+    assert state(machine.host)["updater"] == to
+    assert state(machine.host)["release"] == RUNNING.tag
+
+
+@pytest.mark.parametrize(
+    ("target", "said"),
+    [
+        (offering(handoffs=(2,)), "does not accept this one's hand-off number, 1"),
+        (offering(named=False), "its release record names no updater"),
+        (
+            offering(data=b"another", release=TARGET),
+            "names another updater of this release",
+        ),
+    ],
+)
+def test_an_updater_that_cannot_be_the_next_refuses_with_nothing_copied(target, said):
+    machine = updating()
+    _, code = machine.update(target=target, launcher=SELF)
+    assert code == 1
+    assert said in ended(machine.host)["message"]
+    assert not [seen for seen in machine.releases.seen if seen[0] == "fetch"]
+    assert machine.product.names() == ["running_release", "notify"]
+    assert machine.host.read(OWN) == OLD
+    assert machine.host.read(FILES.handoff) is None
+    assert status(machine.host)["notified"]["cause"] == "self-update"
+    # The same refusal again is not notified again.
+    machine.product.calls.clear()
+    machine.update(target=target, launcher=SELF)
+    assert notices(machine) == []
+
+
+def test_a_target_of_this_updaters_own_release_copies_no_updater():
+    # The running updater installs it itself: copy-out only when needed.
+    machine = updating()
+    target = offering(release=TARGET)
+    target.record.updater["sha256"] = UPDATER["sha256"]
+    _, code = machine.update(target=target, launcher=SELF)
+    assert code == 0
+    fetches = [seen for seen in machine.releases.seen if seen[0] == "fetch"]
+    assert len(fetches) == 1 and len(fetches[0]) == 3
+    assert machine.host.read(OWN) == OLD
+    assert not machine.fake.kinds("replace")
+
+
+def test_a_self_test_that_fails_keeps_the_old_updater_and_the_site():
+    machine = updating()
+    self_test(machine.host, code=1)
+    _, code = machine.update(target=offering(), launcher=SELF)
+    assert code == 1
+    said = ended(machine.host)["message"]
+    assert said.startswith(f"The updater could not update itself to {NEWER.tag}")
+    assert "The site runs example-v1.0.0, unchanged by this run." in said
+    assert machine.host.read(OWN) == OLD
+    assert machine.host.names(OWN.parent) == [OWN.name]
+    assert machine.host.read(FILES.handoff) is None
+    assert machine.product.names() == [
+        "running_release",
+        "prune",
+        "disk_needs",
+        "notify",
+    ]
+    assert state(machine.host)["release"] == RUNNING.tag
+
+
+def test_an_exec_that_fails_puts_the_old_updater_back():
+    machine = updating()
+    machine.fake.fail_replace = PermissionError(errno.EACCES, "Permission denied")
+    _, code = machine.update(target=offering(), launcher=SELF)
+    assert code == 1
+    said = ended(machine.host)["message"]
+    assert "at exec: Permission denied" in said
+    assert f"The updater before it is back at {OWN}." in said
+    assert machine.host.read(OWN) == OLD
+    assert machine.host.read(FILES.handoff) is None
+    assert state(machine.host)["release"] == RUNNING.tag
+
+
+def test_a_self_update_first_removes_leftovers_beside_the_updater():
+    # Review A's P3: what writes cut short left beside the installed
+    # updater goes before a self-update writes there (R-DUR-26).
+    machine = updating()
+    leftover = OWN.parent / f".{OWN.name}.{'1' * 16}.tmp"
+    machine.host.plant(leftover, b"PK cut short")
+    machine.fake.fail_replace = PermissionError(errno.EACCES, "Permission denied")
+    machine.update(target=offering(), launcher=SELF)
+    assert machine.host.read(leftover) is None
+    assert machine.host.read(OWN) == OLD
+
+
+def test_an_exec_that_fails_with_a_signal_pending_is_still_undone_and_said():
+    # Review A's P3-1: the TERM counted as the signals are unblocked must
+    # not stop the read that puts the old updater back.
+    machine = updating()
+    machine.fake.fail_replace = PermissionError(errno.EACCES, "Permission denied")
+    machine.fake.pending = signal.SIGTERM
+    _, code = machine.update(target=offering(), launcher=SELF)
+    assert code == 128 + signal.SIGTERM
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("refused", "self-update")
+    assert "at exec: Permission denied" in end["message"]
+    assert f"The updater before it is back at {OWN}." in end["message"]
+    assert machine.host.read(OWN) == OLD
+    assert machine.host.read(FILES.handoff) is None
+    assert status(machine.host)["notified"]["cause"] == "self-update"
+
+
+def test_a_self_update_that_fails_in_a_resume_says_the_site_is_held():
+    # Review A's P3-7: in a resume the site is as the failed change left it.
+    machine = updating()
+    failed_change(machine)
+    self_test(machine.host, code=1)
+    _, code = machine.update(target=offering(), kind=engine.RESUME, launcher=SELF)
+    assert code == 1
+    said = ended(machine.host)["message"]
+    assert said.startswith(f"The updater could not update itself to {NEWER.tag}")
+    assert "held for a person" in said
+    assert "unchanged by this run" in said
+    assert "The site runs" not in said
+    assert record(machine.host)["failed"] is True
+
+
+def test_a_signal_before_the_swap_undoes_the_self_update():
+    machine = updating()
+
+    def run(argv, call):
+        # The self-test answers, and a TERM is counted meanwhile.
+        machine.fake.handler(signal.SIGTERM)
+        return ended_as(Outcome(0, answer), call)
+
+    line = {"self_test": 1, "release": NEWER.tag, "handoffs": [1]}
+    answer = (json.dumps(line | {"cosign_pinned": True}) + "\n").encode()
+    machine.host.programs["/usr/bin/python3"] = run
+    machine.update(target=offering(), launcher=SELF)
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", "self-update")
+    assert machine.host.read(OWN) == OLD
+    assert machine.host.names(OWN.parent) == [OWN.name]
+    assert machine.host.read(FILES.handoff) is None
+    assert not machine.fake.kinds("replace")
+
+
+class TimerRun:
+    """A timer's run whose policy lets everything by."""
+
+    timer, loaded = True, None
+
+    def kept(self, run):
+        """Nothing to keep."""
+
+    def timed(self, run):
+        """Never put off."""
+
+    def asleep(self, run):
+        """Docker always runs."""
+
+    def installs(self, target):
+        """Every target may be installed."""
+
+    def last_look(self, run):
+        """Nothing changed meanwhile."""
+
+    def off(self):
+        return True
+
+    def turn(self):
+        return None
+
+
+def systemd(host, limits, calls):
+    """systemd answering ``show`` with ``limits`` and every reload, each
+    call noted in ``calls``."""
+
+    def run(argv, call):
+        calls.append(tuple(argv[1:]))
+        output = limits.encode() if argv[1] == "show" else b""
+        return ended_as(Outcome(0, output), call)
+
+    host.programs["/usr/bin/systemctl"] = run
+
+
+@pytest.mark.parametrize(
+    ("limits", "deferred"),
+    [
+        ("TimeoutStopUSec=15min\nKillMode=mixed\n", False),
+        ("TimeoutStopUSec=1min 30s\nKillMode=mixed\n", True),
+        ("TimeoutStopUSec=15min\nKillMode=control-group\n", True),
+        ("TimeoutStopUSec=soon\nKillMode=mixed\n", True),
+    ],
+)
+def test_a_handed_over_timer_run_under_shorter_limits_installs_units_and_defers(
+    limits, deferred
+):
+    # #3523's Q3: the run lives in the old updater's unit; with less time
+    # or another stop than the new one's, it puts the new units in and
+    # ends deferred, nothing stopped, for the next firing.
+    machine = handed_over()
+    machine.host.plant_dir(UNIT_DIR)
+    calls = []
+    systemd(machine.host, limits, calls)
+    given = handoff.Handoff(HANDED, START_TIME)
+    _, code = machine.update(
+        run_id="run-h", handoff=given, timing=TimerRun(), units=UNITS
+    )
+    unit = machine.host.read(UNIT_DIR / UNIT)
+    assert unit == UNITS[UNIT].encode()
+    assert calls == [
+        ("show", "--property=TimeoutStopUSec", "--property=KillMode", UNIT),
+        ("daemon-reload",),
+    ]
+    assert state(machine.host)["updater"] == UPDATER
+    if deferred:
+        assert code == engine.STATUS["deferred"]
+        assert ended(machine.host)["outcome"] == "deferred"
+        assert "quiesce" not in machine.product.names()
+    else:
+        assert code == 0
+        assert "quiesce" in machine.product.names()
+
+
+def test_a_handed_over_run_by_hand_installs_units_without_asking_their_limits():
+    machine = handed_over()
+    calls = []
+    systemd(machine.host, "", calls)
+    machine.host.plant(UNIT_DIR / UNIT, UNITS[UNIT].encode(), mode=0o644)
+    given = handoff.Handoff(HANDED, START_TIME)
+    _, code = machine.update(run_id="run-h", handoff=given, units=UNITS)
+    # Units already as this updater's: nothing written, nothing reloaded.
+    assert (code, calls) == (0, [])
+
+
+def systemd_answers(host, answers, calls):
+    """systemd answering each call with the next of ``answers`` (an exit
+    status and what it writes; the last kept for every call after),
+    each call noted in ``calls``."""
+
+    def run(argv, call):
+        calls.append(tuple(argv[1:]))
+        code, output = answers.pop(0) if len(answers) > 1 else answers[0]
+        return ended_as(Outcome(code, output), call)
+
+    host.programs["/usr/bin/systemctl"] = run
+
+
+SHORT = (0, b"TimeoutStopUSec=1min 30s\nKillMode=mixed\n")
+LONG = (0, b"TimeoutStopUSec=15min\nKillMode=mixed\n")
+NO_BUS = (1, b"Failed to connect to bus")
+
+
+@pytest.mark.parametrize(
+    ("first", "written"),
+    # No answer to ``show``: nothing written. A reload that fails: the
+    # units written, but systemd still has the old ones.
+    [([NO_BUS], False), ([SHORT, NO_BUS], True)],
+)
+def test_units_a_take_over_could_not_put_in_are_tried_again_by_the_next_run(
+    first, written
+):
+    # Review A's and B's P2-1: the take-over's units refused, notified;
+    # the next run that installs puts them in, has them read again and
+    # defers, under no unit with less than its own; the one after goes on.
+    machine = handed_over()
+    machine.host.plant_dir(UNIT_DIR)
+    calls = []
+    systemd_answers(machine.host, list(first), calls)
+    given = handoff.Handoff(HANDED, START_TIME)
+    _, code = machine.update(
+        run_id="run-h", handoff=given, timing=TimerRun(), units=UNITS
+    )
+    end = ended(machine.host)
+    assert (code, end["outcome"], end["step"]) == (1, "refused", "units")
+    assert "The next run that installs a release tries again" in end["message"]
+    assert status(machine.host)["notified"]["cause"] == "units"
+    assert len(notices(machine)) == 1
+    assert state(machine.host)["updater"] == UPDATER
+    assert machine.host.read(FILES.handoff) is None
+    assert (machine.host.read(UNIT_DIR / UNIT) is not None) is written
+    # The next firing: an ordinary run, still under the old unit.
+    calls.clear()
+    systemd_answers(machine.host, [SHORT], calls)
+    machine.product.calls.clear()
+    _, code = machine.update(timing=TimerRun(), units=UNITS)
+    assert code == engine.STATUS["deferred"]
+    assert ended(machine.host)["step"] == "units"
+    assert machine.host.read(UNIT_DIR / UNIT) == UNITS[UNIT].encode()
+    assert calls == [
+        ("show", "--property=TimeoutStopUSec", "--property=KillMode", UNIT),
+        ("daemon-reload",),
+    ]
+    assert "quiesce" not in machine.product.names()
+    # A deferral with the units in already is notified, but this one is the
+    # same trouble as the refusal before it: not sent again.
+    assert notices(machine) == []
+    # The firing after it runs under the new unit and goes on.
+    calls.clear()
+    systemd_answers(machine.host, [LONG], calls)
+    _, code = machine.update(timing=TimerRun(), units=UNITS)
+    assert code == 0
+    assert "quiesce" in machine.product.names()
+    assert calls == [
+        ("show", "--property=TimeoutStopUSec", "--property=KillMode", UNIT)
+    ]
+
+
+def test_a_unit_that_gives_less_with_its_units_in_is_notified_once():
+    # A drop-in, say: the units are this updater's, yet the unit gives less.
+    # Each firing reads them again and defers; a person is told once.
+    machine = Machine()
+    machine.host.plant_dir(UNIT_DIR)
+    machine.host.plant(UNIT_DIR / UNIT, UNITS[UNIT].encode(), mode=0o644)
+    calls = []
+    systemd_answers(machine.host, [SHORT], calls)
+    for _ in range(2):
+        _, code = machine.update(timing=TimerRun(), units=UNITS)
+        assert code == engine.STATUS["deferred"]
+    assert "were in already" in ended(machine.host)["message"]
+    assert calls.count(("daemon-reload",)) == 2
+    assert len(notices(machine)) == 1
+    assert "quiesce" not in machine.product.names()
+
+
+def test_a_run_by_hand_puts_in_units_that_differ_before_it_installs():
+    machine = Machine()
+    machine.host.plant_dir(UNIT_DIR)
+    calls = []
+    systemd_answers(machine.host, [LONG], calls)
+    _, code = machine.update(now=True, units=UNITS)
+    assert code == 0
+    assert machine.host.read(UNIT_DIR / UNIT) == UNITS[UNIT].encode()
+    assert calls == [("daemon-reload",)]
+
+
+# ``--install-self`` (HT-R-052's way out by hand, #3523's Q4).
+COPY = PurePosixPath("/root/parishkit-example-update")
+
+
+def installing(data=NEW, release=NEWER, kept=None, installed=OLD):
+    """A machine where a person runs ``--install-self`` from ``COPY``
+    (holding ``data``), the updater of ``release``, whose verified record
+    names NEW; ``installed`` (``OLD``) at the installed path, and
+    ``kept`` as state.json's updater (by default naming it)."""
+    machine = Machine()
+    machine.host.plant(OWN, installed, mode=0o755)
+    machine.host.plant(COPY, data, mode=0o755)
+    machine.host.plant_dir(UNIT_DIR)
+    machine.releases.records[release.tag] = offering(release=release).record
+    store = machine.host.durable()
+    fields = json.loads(machine.host.read(FILES.state))
+    fields["updater"] = kept or {"release": RUNNING.tag, "sha256": sha(OLD)}
+    statefiles.write_state(store, FILES, fields)
+    return machine
+
+
+def sha(data):
+    """The sha256 of ``data``, as an updater's identity gives it."""
+    return hashlib.sha256(data).hexdigest()
+
+
+def install_self(machine, release=NEWER, **module):
+    """One ``--install-self`` run of ``release``'s updater at ``COPY``."""
+    launcher = ("/usr/bin/python3", "-IS", str(COPY))
+    return machine.update(
+        target=engine.Wanted(None),
+        kind=engine.INSTALL,
+        updater={"release": release.tag},
+        launcher=launcher,
+        **module,
+    )[1]
+
+
+def test_install_self_installs_the_updater_its_release_names_with_its_units():
+    machine = installing()
+    calls = []
+    systemd(machine.host, "", calls)
+    machine.host.plant(FILES.handoff, b"{}")
+    assert install_self(machine, units=UNITS) == 0
+    assert (machine.host.read(OWN), machine.host.read(PREVIOUS)) == (NEW, OLD)
+    own = {"release": NEWER.tag, "sha256": hashlib.sha256(NEW).hexdigest()}
+    assert state(machine.host)["updater"] == own
+    assert state(machine.host)["release"] == RUNNING.tag
+    assert machine.host.read(FILES.handoff) is None
+    assert machine.host.read(UNIT_DIR / UNIT) == UNITS[UNIT].encode()
+    assert calls == [("daemon-reload",)]
+    assert ("record", NEWER.tag) in machine.releases.seen
+    # Nothing of the site: no hook but none, no notice.
+    assert machine.product.names() == []
+
+
+def test_install_self_first_removes_leftovers_beside_the_updater():
+    # What writes cut short left beside the installed updater, and beside
+    # its previous copy, goes before --install-self writes there.
+    machine = installing()
+    leftovers = [
+        OWN.parent / f".{OWN.name}.{'1' * 16}.tmp",
+        OWN.parent / f".{PREVIOUS.name}.{'2' * 16}.tmp",
+    ]
+    for leftover in leftovers:
+        machine.host.plant(leftover, b"PK cut short")
+    assert install_self(machine) == 0
+    assert [machine.host.read(each) for each in leftovers] == [None, None]
+    assert machine.host.read(OWN) == NEW
+
+
+NEWEST = b"PK a newer updater than the copy"
+
+
+@pytest.mark.parametrize(
+    ("change", "said"),
+    [
+        ({"data": b"PK not the release's"}, "is not the one example-v1.2.0's"),
+        (
+            {"kept": {"release": "example-v1.3.0", "sha256": sha(OLD)}},
+            "The installed updater, example-v1.3.0, is newer than this one",
+        ),
+        # state.json names an updater, but not the installed one: its own
+        # stamp says it is newer (a state.json from before a hand-off).
+        (
+            {"installed": stamped_zipapp("1.3.0")},
+            "The installed updater, 1.3.0, is newer than this one",
+        ),
+        # Nothing names it and nothing is stamped in it: no guess.
+        ({"installed": NEWEST}, "cannot be told whether this one is older"),
+    ],
+)
+def test_install_self_refuses_an_updater_not_proved_or_older(change, said):
+    machine = installing(**change)
+    there = machine.host.read(OWN)
+    before = machine.host.read(FILES.state)
+    assert install_self(machine) == 1
+    assert said in ended(machine.host)["message"]
+    assert machine.host.read(OWN) == there
+    assert machine.host.read(PREVIOUS) is None
+    assert machine.host.read(FILES.state) == before
+
+
+def test_install_self_after_a_hand_off_cut_short_never_installs_an_older_one():
+    # Review A's case: the swap happened, the new updater (9.0.0) never took
+    # over, so state.json still names the one before it. A person runs a
+    # 1.2.0 copy's --install-self: the record names the installed file.
+    machine = installing(installed=NEWEST)
+    store = machine.host.durable()
+    fields = {"handoff": 1, "run": "run-x", "time": "2026-12-20T03:00:00Z"}
+    fields |= {"options": {"arguments": ["--timer"]}}
+    fields |= {"target": {"release": "example-v9.0.0", "sha256": "d" * 64}}
+    fields |= {"from": {"release": RUNNING.tag, "sha256": sha(OLD)}}
+    fields |= {"to": {"release": "example-v9.0.0", "sha256": sha(NEWEST)}}
+    fields |= {"pid": PID, "start_time": START_TIME, "locks": list(HANDED)}
+    statefiles.write_handoff(store, FILES, fields)
+    left = machine.host.read(FILES.handoff)
+    assert install_self(machine) == 1
+    said = ended(machine.host)["message"]
+    assert "The installed updater, example-v9.0.0, is newer than this one" in said
+    assert machine.host.read(OWN) == NEWEST
+    assert machine.host.read(FILES.handoff) == left
+
+
+@pytest.mark.parametrize(("stamp", "code"), [("1.1.0", 0), ("1.2.0", 0), ("1.3.0", 1)])
+def test_install_self_with_no_updater_in_state_json_reads_the_installed_ones_stamp(
+    stamp, code
+):
+    # P-12's state.json names no updater: the installed file's own stamp
+    # says which it is.
+    machine = installing(installed=stamped_zipapp(stamp))
+    fields = json.loads(machine.host.read(FILES.state))
+    del fields["updater"]
+    statefiles.write_state(machine.host.durable(), FILES, fields)
+    assert install_self(machine) == code
+    assert (machine.host.read(OWN) == NEW) is (code == 0)
+
+
+def test_install_self_keeps_the_site_held_and_the_last_check():
+    # Review A's P2-4: a failed change at ``change`` holds the site and
+    # names no release as running; --install-self changes neither, and
+    # checks no release, so the last check stays as it was.
+    machine = installing()
+    store = machine.host.durable()
+    fields = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    fields |= {"stage": "change", "failed": True}
+    statefiles.write_changing(store, FILES, fields)
+    check = {"time": "2020-01-01T00:00:00Z", "result": "refused"}
+    statefiles.write_status(store, FILES, {"last_check": check})
+    assert install_self(machine) == 0
+    after = status(machine.host)
+    assert after["held_for_person"] is True
+    assert after["running"] is None
+    assert after["last_check"] == check
+    assert after["updater"]["release"] == NEWER.tag
+
+
+@pytest.mark.parametrize("failed", [False, True])
+def test_install_self_refuses_while_a_change_is_not_marked_failed(failed):
+    machine = installing()
+    store = machine.host.durable()
+    fields = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    statefiles.write_changing(store, FILES, fields | {"failed": failed})
+    # One marked failed is a person's to resume: installing goes on.
+    assert install_self(machine) == (0 if failed else 1)
+    assert machine.host.read(OWN) == (NEW if failed else OLD)
+    asked = [seen for seen in machine.releases.seen if seen[0] == "record"]
+    assert bool(asked) is failed
+    assert record(machine.host)["failed"] is failed

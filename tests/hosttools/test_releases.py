@@ -10,6 +10,7 @@ nothing passes only on one product's names. Nothing here starts a
 program.
 """
 
+import hashlib
 import json
 import re
 from datetime import UTC, datetime
@@ -224,6 +225,7 @@ def test_the_products_prefix_and_image_are_its_signers():
 
 def test_a_good_record_is_read():
     found = read(fields())
+    data = json.dumps(fields()).encode()
     assert found == releases.Record(
         version="1.4.0",
         image=IMAGE,
@@ -234,6 +236,8 @@ def test_a_good_record_is_read():
         schema_change=None,
         unread=(),
         unknown=(),
+        # The record's own sha256, which a hand-off record names (#3584).
+        sha256=hashlib.sha256(data).hexdigest(),
     )
     assert found.fits("1.2.0") is None and found.fits("1.3.5") is None
 

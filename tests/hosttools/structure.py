@@ -179,6 +179,9 @@ SHARED_TABLE = {
             "datetime.datetime.fromtimestamp"
         )
     ),
+    # The distribution layer (#3611): pure logic over the run, durable
+    # store and supervisor it is given.
+    "distro": set(),
     # What every tool's run shares (its skeleton, holder mode's check):
     # pure logic over the host, supervisor and durable it is given.
     "flow": set(),
@@ -214,8 +217,15 @@ SHARED_TABLE = {
     "updater": {"import:parishkit.hosttools.entry"},
     # The updater replacing itself (#3551): pure logic over the run and
     # the durable store it is given; it removes its new file whatever
-    # happened.
-    "selfupdate": set(words("import:contextlib contextlib.suppress")),
+    # happened, and names the file the updater runs from (#3584). It reads
+    # the release stamped into the installed zipapp from bytes already
+    # read, parsed as source and never run (``stamped``).
+    "selfupdate": set(
+        words(
+            "import:contextlib contextlib.suppress pathlib.PurePosixPath "
+            "import:ast ast.parse ast.Call ast.Constant"
+        )
+    ),
     # A tool's working directory (#3526): pure logic over the durable
     # store it is given; it reads a stat result's type and mode.
     "workdir": set(words("import:stat stat.S_ISDIR stat.S_IMODE")),
@@ -288,6 +298,7 @@ SHARED_TABLE = {
             "os.O_RDONLY os.O_WRONLY os.POSIX_SPAWN_CLOSE os.POSIX_SPAWN_DUP2 "
             "os.POSIX_SPAWN_OPEN "
             "os.P_PID os.P_PIDFD os.WEXITED os.WNOHANG os.WNOWAIT os.close "
+            "os.execve "
             "os.fstat os.getpgid os.getpgrp os.getpid os.isatty os.killpg os.listdir "
             "os.pidfd_open os.pipe os.posix_spawn os.read os.set_blocking "
             "os.set_inheritable os.tcgetpgrp os.tcsetpgrp os.waitid path:/proc "
