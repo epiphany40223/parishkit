@@ -176,12 +176,21 @@ if you use it:
   working, but newer versions, security fixes among them, may not be
   installed. Ask your IT person to look at the updater on the server.
 
-An alert comes again once a day while somebody must act on it. A version that
-failed is told once, since the server then waits for a newer one. If it then
-can't install any update, the alert comes again.
+An alert comes again, once a day at most, while somebody must act on it. A
+version that failed is told once, since the server then waits for a newer one.
+If it then can't install any update, the alert comes again.
 
 When the server no longer reports the problem, one more alert says RESOLVED.
 An update put off because the site was busy sends nothing.
+
+If an update fails or stops partway and somebody must put it right, the server
+tells you itself, even while the site is down. That alert says how the update
+ended, the versions, and whether the site is running. “Stewardship is not
+working after an update” means nobody can use the site: call your IT person at
+once.
+
+The site alerts you again only if the problem lasts a day. The server's own
+alert isn't in Sent mail, and no RESOLVED alert follows it.
 
 ## Related {#related}
 

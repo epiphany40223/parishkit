@@ -84,10 +84,12 @@ def test_no_call_of_the_host_half_outlasts_the_updaters_grace():
 
 def test_the_scripts_name_the_updaters_state():
     """Its directory, and every file it writes there but the status file,
-    which says nothing of a change."""
+    the update policy's last good copy and the notice it keeps (#3590),
+    which say nothing that a tool must wait for."""
     shell = block(HOST)
     assert f"\nupdater_dir={paths.STATE_DIR}\n" in shell
-    state = [path.name for path in paths.FILES.written if path != paths.FILES.status]
+    quiet = (paths.FILES.status, paths.FILES.policy, paths.FILES.notice)
+    state = [path.name for path in paths.FILES.written if path not in quiet]
     assert f"for name in {' '.join(state)}; do" in shell
 
 

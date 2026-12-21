@@ -5,13 +5,15 @@ Each hook is called with a ``Context`` whose ``run`` refuses any call the
 module does not hold, as the engine's does: what it answers, and that a
 Docker that fails, a call stopped at its limit and an answer that is
 missing or malformed each refuse, in words. Then the shared engine runs
-them all, with stand-ins for the hooks that are not written yet
-(``REST``): a run abandoned before the change has the scheduler running
-again.
+them all, with stand-ins for the other hooks (``REST``): a run abandoned
+before the change has the scheduler running again. ``test_change`` has
+the change itself and whole runs.
 """
 
+import dataclasses
 import io
 import json
+from pathlib import Path
 
 import pytest
 from hosttools.fakeprogram import Outcome
@@ -20,7 +22,7 @@ from hosttools.test_supervise import Fake
 from parishkit.hosttools import engine, hooks, statefiles
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.supervise import Supervisor
-from parishkit.stewardship.host import before, docker, paths, release, update
+from parishkit.stewardship.host import before, docker, paths, release
 
 from .fakedocker import BACKUPS, FAILED, PROJECT, SCRIPTS, DockerHost, Image
 
@@ -47,23 +49,29 @@ STATE = {
     "yaml": "/srv/app/config/deployment.yaml",
     "install_id": "0f5e3c1a-1111-4222-8333-123456789abc",
 }
+# The first and last lines of the scripts' shared crontab block (#235).
+BLOCK_BEGIN = "# BEGIN host crontab collection"
+BLOCK_END = "# END host crontab collection"
+# The calls that see the site serve as a release (``before.check_serving``):
+# web, worker, mail-dispatch and the scheduler found, each one's image and
+# health read, then the scheduler's debug setting and database logins.
+SERVED = (*("ps",) * 4, *("inspect", "health") * 4, "debug", "sources")
 INPUTS = {
     "preflight": (TARGET,),
     "prune": (RUNNING, TARGET),
     "disk_needs": (TARGET,),
     "images": (TARGET,),
+    "serving": (RUNNING,),
 }
 
 
-@pytest.fixture
-def host():
+def server():
     """A server that runs release 1.60.0, with 1.61.0's images in the
-    registry, and the run's working directory."""
+    registry."""
     found = DockerHost()
     for directory in ("/run", "/var", "/srv", "/var/lib/docker", CONTAINERD):
         found.plant_dir(directory)
     found.plant_dir("/var/log", mode=0o775, gid=102)
-    found.plant_dir(paths.WORK_DIR, mode=0o700)
     # The runbook makes the runtime root the application account's.
     for directory in ("/srv/app", BACKUPS):
         found.plant_dir(directory, mode=0o700, uid=10001, gid=10001)
@@ -77,16 +85,32 @@ def host():
     return found
 
 
-def context(host, **state):
+@pytest.fixture
+def host():
+    """``server``, and the run's working directory."""
+    found = server()
+    found.plant_dir(paths.WORK_DIR, mode=0o700)
+    return found
+
+
+def context(host, record=None, **state):
     """What the engine gives a hook, its ``run`` refusing a call the
-    module does not hold."""
+    module does not hold, with the ``changing`` record ``record``, which
+    the hook's reports go into."""
 
     def run(call):
         assert docker.holds(call.argv), call.argv
         return host.run(call)
 
+    def report(**fields):
+        """The engine's, into the test's own record if it gave one."""
+        ({} if record is None else record).update(fields)
+
     state = {k: v for k, v in (STATE | state).items() if v is not None}
-    return hooks.Context("run-1", RUNNING, TARGET, state, None, run, None)
+    return hooks.Context(
+        *("run-1", RUNNING, TARGET, state, record, run, report, lambda text: None),
+        *(host.durable(), host.now),
+    )
 
 
 def call(host, name, hooked=None, **state):
@@ -136,6 +160,68 @@ def test_a_running_release_without_its_host_files_is_refused_saying_what_to_do(
     assert "too old for the updater. Upgrade it once with the scripted" in said
     assert host.docker.one_off is None
     assert "compose stop" not in host.docker.done
+
+
+@pytest.mark.parametrize("said", ["f\n", ""])
+def test_a_site_without_off_site_copies_is_refused_with_nothing_stopped(host, said):
+    # P-8: the host half would abandon it, but only after a backup.
+    host.docker.offsite = said
+    end = updated(host)
+    assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    assert "off-site backup copies are not set up" in end["message"]
+    assert "compose stop" not in host.docker.done
+
+
+def test_a_cron_with_no_uploader_where_an_update_reads_is_refused_up_front(host):
+    # HT-R-047, #3574: the host half would refuse it too, but only once the
+    # scheduler was stopped, and the timer would stop it again each firing.
+    host.docker.uploader = ""
+    end = updated(host)
+    assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    assert before.NO_UPLOADER in end["message"]
+    assert "compose stop" not in host.docker.done and "render" not in host.docker.done
+
+
+def test_a_resume_past_a_migration_still_needs_the_uploaders_line(host):
+    # #3574 and #3577: the host half a resume runs again looks for the line
+    # too (HT-R-047); only the running release's upgrade check is left out.
+    hooked = before.Before().hooks()["preflight"]
+    found = context(host, record=failed_record("partial"))
+    assert hooked(found, TARGET) == []
+    done = host.docker.done
+    assert "uploader" in done and "render" not in done
+    host.docker.uploader = ""
+    assert hooked(found, TARGET) == [before.NO_UPLOADER]
+
+
+def test_the_uploaders_lines_are_counted_never_logged(host):
+    host.docker.uploader += "0 * * * * root docker compose run backup-uploader\n"
+    noted = []
+    hooked = before.Before().hooks()["preflight"]
+    found = dataclasses.replace(context(host), note=noted.append)
+    assert hooked(found, TARGET) == []
+    assert noted == [
+        "This server's cron runs the off-site uploader (2 line(s) in root's "
+        "crontab or the system's)."
+    ]
+    # Asked of the running release's own copy, after it was taken.
+    done = host.docker.done
+    assert done.index("cp") < done.index("uploader") < done.index("render")
+
+
+def test_the_uploader_call_runs_the_host_halfs_own_crontab_block():
+    # The block the call takes out of the script, by its first and last
+    # lines, defines the function it then runs; that the real crontabs are
+    # read as cron reads them is test_database_layout's to show.
+    text = (Path(__file__).parents[3] / "tools" / docker.HOST_HALF).read_text()
+    lines = text.splitlines()
+    begins = [n for n, line in enumerate(lines) if line.startswith(BLOCK_BEGIN)]
+    ends = [n for n, line in enumerate(lines) if line.startswith(BLOCK_END)]
+    assert len(begins) == len(ends) == 1 and begins[0] < ends[0]
+    assert "uploader_cron_lines() {" in lines[begins[0] : ends[0]]
+    assert f"\\%^{BLOCK_BEGIN}%," in docker.UPLOADER
+    assert f"\\%^{BLOCK_END}%p" in docker.UPLOADER
+    assert docker.UPLOADER.endswith(' "$1")" && uploader_cron_lines')
 
 
 @pytest.mark.parametrize("service", ["mail-dispatch", "worker", "scheduler"])
@@ -225,12 +311,151 @@ def test_the_barrier_stops_the_scheduler_and_its_undo_starts_it(host):
     call(host, "barrier_on")
 
 
-def test_the_barriers_undo_keeps_what_the_scheduler_was_started_with(host):
-    host.docker.env["scheduler"] = {"PARISHKIT_DEBUG_LOGGING": "1"}
+@pytest.mark.parametrize("ran", [True, False])
+def test_the_next_runs_undo_starts_only_a_scheduler_the_barrier_stopped(host, ran):
+    # #3574: a scheduler a person had stopped stays stopped, as after an
+    # abandoned update, though the run that found it so was cut short.
+    if not ran:
+        host.docker.stop([])
+    record = {}
+    before.Before().barrier_on(context(host, record=record))
+    assert record == ({} if ran else {"barrier": False})
+    before.Before().barrier_off(context(host, record=record))
+    assert ("scheduler" in host.docker.running) is ran
+
+
+@pytest.mark.parametrize(
+    ("began", "stops"),
+    [
+        ("2026-12-20T02:00:00.5Z", 1),  # since before the record
+        ("2026-12-20T03:00:00.5Z", 1),  # in its own second, so perhaps before
+        ("2026-12-20T03:15:00Z", 0),  # by a try before this one, or a reboot
+        ("", 1),
+    ],
+)
+def test_the_next_runs_undo_stops_only_a_scheduler_that_may_be_stopping(
+    host, began, stops
+):
+    # #3574: the signal the cut-short run sent may still be stopping it,
+    # when a start alone would do nothing: it is stopped first. One started
+    # since is left to run.
+    host.docker.began["scheduler"] = began
+    record = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    before.Before().barrier_off(context(host, record=record))
+    acts = [kind for kind in host.docker.done if kind.startswith("compose ")]
+    assert acts == ["compose ls", *["compose stop"] * stops, "compose up"]
+
+
+def test_a_runs_own_undo_stops_nothing_again(host):
     hooked = before.Before()
     call(host, "barrier_on", hooked)
     call(host, "barrier_off", hooked)
-    assert host.docker.env["scheduler"] == {"PARISHKIT_DEBUG_LOGGING": "1"}
+    assert host.docker.done.count("compose stop") == 1
+
+
+def test_the_barriers_undo_keeps_what_the_scheduler_was_started_with(host):
+    host.docker.env["scheduler"] = {"SOMETHING": "1"}
+    hooked = before.Before()
+    call(host, "barrier_on", hooked)
+    call(host, "barrier_off", hooked)
+    assert host.docker.env["scheduler"] == {"SOMETHING": "1"}
+    # Then the site is seen to serve as the running release (#3577).
+    assert host.docker.done[-len(SERVED) :] == list(SERVED)
+
+
+@pytest.mark.parametrize(
+    ("change", "why"),
+    [
+        (lambda d: d.env.update(scheduler={docker.DEBUG: "1"}), "has PARISHKIT_DEBUG"),
+        (lambda d: d.health.update(web="unhealthy"), "web is not healthy: unhealthy"),
+        (lambda d: d.health.update(scheduler="none"), "scheduler is not healthy"),
+        (lambda d: d.running.update(web=NEXT), f"web runs {NEXT}, not"),
+        (lambda d: d.running.pop("web"), "0 containers of web run"),
+        (lambda d: d.ends.update(sources=FAILED), "database logins failed"),
+        # Every service of the product's image, the senders too (#3577).
+        (lambda d: d.running.pop("mail-dispatch"), "0 containers of mail-dispatch"),
+        (lambda d: d.running.update(worker=NEXT), f"worker runs {NEXT}, not"),
+        (lambda d: d.health.update(worker="unhealthy"), "worker is not healthy"),
+        (lambda d: d.health.update({"mail-dispatch": "starting"}), "dispatch is not"),
+    ],
+)
+def test_the_site_must_serve_as_the_running_release_after_the_barrier(
+    host, change, why
+):
+    # HT-R-047, "The scheduler after an abandonment" (#3577), and the same
+    # check before --record-running records a release.
+    change(host.docker)
+    assert why in refused(host, "barrier_off")
+    assert why in refused(host, "serving")
+
+
+def test_the_site_serves_as_the_running_release(host):
+    assert call(host, "serving") == []
+    assert host.docker.done == list(SERVED)
+
+
+def failed_record(migrations):
+    """A failed change's record, as ``--record-running`` gives it to
+    ``serving``."""
+    found = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    return found | {"failed": True, "stage": "change", "migrations": migrations}
+
+
+@pytest.mark.parametrize(("answer", "reasons"), [("t\n", []), ("f\n", ["says f"])])
+def test_serving_after_a_migration_began_asks_the_releases_upgrade_check(
+    host, answer, reasons
+):
+    # #3577: the old containers back on a partly migrated database do not
+    # serve as the old release.
+    host.docker.checked = answer
+    found = context(host, record=failed_record("partial"))
+    said = before.Before().serving(found, RUNNING)
+    assert [reason[-6:] for reason in said] == reasons
+    assert host.docker.done[: len(SERVED)] == list(SERVED)
+    asked = host.docker.done[len(SERVED) :]
+    assert "render" in asked and asked[-1] == "check" and host.docker.one_off is None
+    if reasons:
+        assert said[0].startswith(
+            f"the database is not as {RUNNING.tag} expects: {RUNNING.tag}'s upgrade"
+        )
+
+
+def test_serving_without_a_migration_asks_no_upgrade_check(host):
+    found = context(host, record=failed_record("none"))
+    assert before.Before().serving(found, RUNNING) == []
+    assert host.docker.done == list(SERVED)
+
+
+def test_nothing_is_busy_while_no_writer_runs(host):
+    # #3577: a resume asks this of a site its failed change left with the
+    # writers stopped, where the database may no longer answer the query.
+    for service in before.WRITERS:
+        del host.docker.running[service]
+    notes = []
+    found = dataclasses.replace(context(host), note=notes.append)
+    assert before.Before().busy(found) == []
+    assert host.docker.done == ["ps", "ps", "ps"]
+    assert notes == ["No worker, mail-dispatch or scheduler runs: nothing is busy."]
+
+
+@pytest.mark.parametrize("service", ["worker", "mail-dispatch", "scheduler"])
+def test_any_writer_that_runs_has_the_busy_query_asked(host, service):
+    for other in before.WRITERS:
+        if other != service:
+            del host.docker.running[other]
+    host.docker.blocking = "predeploy: blocking=2\n"
+    assert call(host, "busy") == ["2 task(s) running or message(s) being sent"]
+
+
+def test_an_image_says_which_release_it_is_in_the_one_off(host):
+    host.docker.versions[OWN] = "1.60.0"
+    assert before.version_of(context(host).run, OWN) == "1.60.0"
+    assert host.docker.one_off is None
+    for wrong in ("1.60", "1.60.0 extra", "x 1.60.0"):
+        host.docker.versions[OWN] = wrong
+        with pytest.raises(HookFailed, match="gave no version"):
+            before.version_of(context(host).run, OWN)
+        assert host.docker.one_off is None
 
 
 def test_a_scheduler_that_did_not_run_is_not_started_by_a_run_put_off(host):
@@ -249,8 +474,10 @@ def test_a_scheduler_that_did_not_run_is_not_started_by_a_run_put_off(host):
 # takes less on a real host must not be cut short.
 CALL_LIMITS = {
     **dict.fromkeys(("ps", "inspect", "env", "jq", "info", "size", "find"), 60.0),
-    **dict.fromkeys(("compose ls", "compose config", "digests"), 60.0),
-    **dict.fromkeys(("rm", "create", "cp"), 60.0),
+    **dict.fromkeys(("compose ls", "compose config", "digests", "offsite"), 60.0),
+    "uploader": 60.0,
+    **dict.fromkeys(("rm", "create", "cp", "health", "debug", "sources"), 60.0),
+    "started": 60.0,
     **dict.fromkeys(("render", "check", "busy"), 120.0),
     "compose stop": 2100.0,
     "compose up": 3000.0,
@@ -264,6 +491,10 @@ def test_every_call_has_its_limit_and_each_hook_time_for_its_calls(host):
     for name in before.Before().hooks():
         # Each starts anew, as after a hand-off, so it makes all its calls.
         hooked.taken, host.docker.done = False, []
+        if name == "barrier_off":
+            # The next run's makes more than this run's own: it stops a
+            # scheduler that still runs first.
+            hooked.stopped, host.docker.running["scheduler"] = None, OWN
         call(host, name, hooked)
         least[name] = sum(CALL_LIMITS[kind] for kind in host.docker.done)
     before.fetch(context(host).run, TARGET, [NEXT])
@@ -279,14 +510,18 @@ def test_every_call_has_its_limit_and_each_hook_time_for_its_calls(host):
 RESTS_ON = {
     "running_release": ("ps", "inspect"),
     "preflight": (
-        *("compose ls", "compose config", "ps", "env"),
-        *("create", "cp", "render", "jq", "check"),
+        *("compose ls", "compose config", "ps", "env", "offsite"),
+        *("create", "cp", "uploader", "render", "jq", "check"),
     ),
     "prune": ("create", "cp", "prune"),
     "disk_needs": ("info", "size", "jq", "find"),
     "busy": ("create", "cp", "jq", "ps", "busy"),
     "barrier_on": ("compose ls", "compose stop", "ps"),
-    "barrier_off": ("compose ls", "compose up"),
+    "barrier_off": (
+        *("compose ls", "started", "compose stop", "compose up"),
+        *dict.fromkeys(SERVED),
+    ),
+    "serving": tuple(dict.fromkeys(SERVED)),
 }
 
 
@@ -415,13 +650,12 @@ def test_a_pull_that_fails_or_brings_another_image_is_refused(host, ends, said):
         before.pull(host.run, NEXT)
 
 
-# What the rest of Stewardship's module is to bring: the engine refuses a
-# module without it. ``rollback`` may be left out.
+# The module's other hooks, each a stand-in here.
 REST = ("change", "notify", "schema_read")
 
 
 def module(rest):
-    """Stewardship's module, with ``rest`` for the hooks not written yet."""
+    """Stewardship's module, with ``rest`` for the other hooks."""
     covered = ("quiesce", "backup", "start", "health", "resume")
     return hooks.Module(
         release.PRODUCT.name,
@@ -436,20 +670,17 @@ def module(rest):
     )
 
 
-def test_the_engine_still_refuses_the_module_for_what_is_not_written():
-    assert hooks.defects(module(dict.fromkeys(REST, lambda *_: None))) == []
-    missing = {f"the required hook {name} is missing" for name in REST}
-    assert missing <= set(hooks.defects(module({})))
-    # And the one the updater has is not given any of these hooks yet.
-    updaters = update.parts("1.60.0").module
-    assert updaters.hooks == {} and missing <= set(hooks.defects(updaters))
-
-
 class Releases:
     """The engine's ``releases``, its fetch by ``before.fetch``."""
 
     def __init__(self, host):
         self.host = host
+
+    def begin(self, run):
+        """Nothing to make: the test made the working directory."""
+
+    def end(self):
+        """Nothing to undo."""
 
     def identify(self, digest):
         """The running release, by its image."""
@@ -561,7 +792,9 @@ def test_compose_that_stops_answering_at_the_barrier_only_defers(host, monkeypat
 def test_a_scheduler_that_does_not_stop_defers_and_is_started_again(host):
     host.docker.ends["compose stop"] = STOPPED
     assert updated(host)["outcome"] == "deferred"
-    assert host.docker.done[-1] == "compose up"
+    done = host.docker.done
+    # Started again, then seen to serve (#3577).
+    assert "compose up" in done and done[-1] == "sources"
 
 
 def test_too_little_disk_refuses_before_the_pull(host):

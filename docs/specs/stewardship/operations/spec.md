@@ -48,9 +48,9 @@ The image also carries three host files in
 (`predeploy.sql`), each byte for byte the checkout's. They are owned by root
 and writable by nobody; the scripts have mode 0555 and the query 0444. The
 image's signature covers them, so a host that has verified the image can take
-them from it instead of from a checkout. No command uses these copies yet
-(#3473): the scripted upgrade still uploads its own, and the shared
-updater's hooks that read them (#3549) are not reached by any command. The
+them from it instead of from a checkout. The scripted upgrade still uploads
+its own; `parishkit-stewardship-update --now` takes them from the image
+(#3549), on a server set up for updates, which none is yet. The
 [host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
 shared updater takes from the image.
 
@@ -146,7 +146,11 @@ installer renames into place. They mount them in every rendered topology,
 setup needs no recreation either
 ([setup credential pickup](#setup-credential-pickup)). Each service still
 mounts only the targets it consumes: `worker` the ParishSoft and Slack
-directories, `mail-dispatch` the Google Workspace one. That subdirectory
+directories, `mail-dispatch` the Google Workspace one. *(Proposed,
+[#3590](https://github.com/epiphany40223/parishkit/issues/3590))* The one-off
+that tells Administrators of a failed update runs in the `mail-dispatch`
+service and may be given the Slack directory too, read-only, for that run alone
+([`notify`](../../host-tooling/spec.md#stewardship)). Each such subdirectory
 holds only the target's working credential and its sealed replacement
 journal, which the consumer cannot
 decrypt. See
@@ -1398,7 +1402,12 @@ Everything below describes the run without it. On a server that has the
 updater's state, which none has before the updater is in use, the scripted
 upgrade refuses, and the scripted rollback and `pk-restore` first take the
 updater's locks
-([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). After an
+updater run that failed or was cut short, the updater's `--resume` goes on
+with the change, and its `--record-running` records the release that runs
+once one of those tools has gone back
+([HT-R-046](../../host-tooling/spec.md#host-state-and-locks); the runbook's
+[On a server with the updater](../../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade
@@ -3604,21 +3613,24 @@ A [service status record](../admin-portal/spec.md#service-status-records)
 write stopped by its own statement or lock limit is a WARNING
 `task_timed_out` that names no task, even when the write ran on a task's
 thread, because no task was stopped. Each one is recorded; a process tries
-the write at most once a minute, which spaces them. There are four
+the write at most once a minute, which spaces them. There are five
 exceptions to the durable entry, which go to the process log only:
 
 - an online service's `startup_database_wait` timeout, because the database
   is what is unavailable (see [online service startup](#online-service-startup));
 - a configuration or credential installer's service status write timeout,
-  because the installers' logins have no operational-log grant, and the
-  record is for display only, so it does not justify giving them one;
+  because the installers' logins have no operational-log grant, and their
+  records are for display only, so they do not justify giving them one;
 - a refused Admin input's durable write stopped by its own limits
   (`refusal_log_write`), because a second durable write would most likely
   meet the same limit and delay the refused answer again (see
   [Admin input refusals](#admin-input-refusals));
 - a failed Family submit's durable write (`submit_log_write`), for the same
   reason (see
-  [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed)).
+  [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed));
+- the limit of the one-off that tells of a failed update (`update_notice`),
+  because the site is down and the updater keeps that command's own log (see
+  [`notify`](../../host-tooling/spec.md#stewardship)).
 
 Process safety follows ParishKit's
 [process-safety rules](../../process-safety/spec.md) (the `PS-R-…` IDs are

@@ -14,13 +14,16 @@ names (HT-R-019), so Sync's own readers accept what the engine writes:
 - the ``changing`` record (HT-R-046): Sync's change-record fields (the
   release, version and image it goes from and to) and HT-R-046's: the
   run, the time, the stage, whether the writers are stopped, how far the
-  migrations got, whether a background service started, and whether it
-  was marked failed (``changing_record``);
+  migrations got, whether a background service started, whether it was
+  marked failed (``changing_record``), and, once ``barrier_on`` found
+  nothing to stop, ``barrier`` as false;
 - the ``handoff`` record (HT-R-051): its form, number 1, is the one
   interface between two releases' updaters;
 - the status file (HT-R-031): what the product's portal shows, with its
   ``format`` number, written whole each run (``write_status``), in a
-  directory of its own, which the portal mounts.
+  directory of its own, which the portal mounts;
+- what the product's hooks keep of a notice (HT-R-026, *Proposed, #3590*):
+  its fields, and their check, are the product's.
 
 Every reader accepts a field it does not know, and ``state.json``'s
 writer keeps one, so an older updater reads what a newer one wrote
@@ -42,9 +45,15 @@ HANDOFF_FORM = 1
 STAGES = ("barrier", "backup", "change")
 MIGRATIONS = ("none", "partial", "finished")
 # The status fields a run carries over from the last status file when it
-# does not make its own: the last update, and the last refusal notified
-# (sent once while its cause repeats).
-CARRIED = ("last_update", "notified")
+# does not make its own: the last update, the last refusal notified (sent
+# once while its cause repeats), the last check (``engine.Update``'s
+# ``last_check``), and the timer's three (#3574): the last successful
+# check, when the first status file of this format was written, and the
+# turn last used (``engine.Update.timed_status``).
+CARRIED = (
+    *("last_update", "notified", "last_check", "last_successful_check"),
+    *("first_written", "turn_used"),
+)
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # The status file and its directory: the product's account's group may read
 # them (Proposed, HT-R-031); with no group given, anyone may. Nothing secret
@@ -103,6 +112,10 @@ def _changing_problem(fields):
     for name in ("writers_stopped", "background", "failed"):
         if not isinstance(fields.get(name), bool):
             return f"{name} is not true or false"
+    if not isinstance(fields.get("barrier", True), bool):
+        return "barrier is not true or false"
+    if "turn" in fields and (problem := _text(fields, "turn")):
+        return problem
     return None
 
 
@@ -147,30 +160,38 @@ def write_state(store, files, fields):
     _write(store, files.state, fields, _state_problem)
 
 
-def succeeded(state, release, image_field):
+def succeeded(state, release, image_field, turn=None):
     """``state.json`` once ``release`` (a ``hooks.Release``) runs: its
     tag, version, the product's own image (``image_field``) and its
     paired images, from its verified record, every other field kept; a
-    failed mark for that release cleared (HT-R-032). Returns the fields
-    and whether a mark was cleared."""
+    failed mark for that release cleared (HT-R-032); and the timer's
+    ``turn`` the change was in, if any, as ``turn_used`` (#3574), so a
+    run that installed and then lost its status file's write still used
+    it. Returns the fields and whether a mark was cleared."""
     fields = {**state, "release": release.tag, "version": release.version}
     fields |= {image_field: release.image, **release.paired}
+    if turn is not None:
+        fields["turn_used"] = turn
     cleared = fields.get("failed", {}).get("release") == release.tag
     if cleared:
         del fields["failed"]
     return fields, cleared
 
 
-def changing_record(run_id, running, target, time):
+def changing_record(run_id, running, target, time, turn=None):
     """A new ``changing`` record (HT-R-046) of a change from ``running``
     to ``target`` (each a ``hooks.Release``), written before
-    ``barrier_on``: nothing stopped, no migration, not failed."""
+    ``barrier_on``: nothing stopped, no migration, not failed; with the
+    timer's ``turn`` the change is in, if it is the timer's (#3574),
+    which ``succeeded`` carries into ``state.json``."""
     record = {"run": run_id, "time": time}
     for side, release in (("from", running), ("to", target)):
         record[f"{side}_release"] = release.tag
         record[f"{side}_version"] = release.version
         record[f"{side}_image"] = release.image
     record |= {"stage": "barrier", "migrations": "none", "failed": False}
+    if turn is not None:
+        record["turn"] = turn
     return record | {"writers_stopped": False, "background": False}
 
 
@@ -228,6 +249,16 @@ def write_status(store, files, fields, gid=None):
         store.make_dir(files.status_dir, directory, gid=gid or 0)
     whole = {**fields, "format": STATUS_FORMAT}
     _write(store, files.status, whole, _status_problem, mode, gid or 0)
+
+
+def read_notice(store, files, checked):
+    """The notice the product's hooks keep, checked by their ``checked``."""
+    return records.load(store, files.notice, checked)
+
+
+def write_notice(store, files, fields, checked):
+    """Write the notice the product's hooks keep, checked first."""
+    _write(store, files.notice, fields, checked)
 
 
 def _write(store, path, fields, checked, mode=PRIVATE, gid=0):
