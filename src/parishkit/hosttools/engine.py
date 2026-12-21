@@ -2008,24 +2008,45 @@ class Update(flow.Run):
         elif "last_update" in last:
             status["last_update"] = last["last_update"]
         self.timed_status(status, ending, last, now)
-        if notified is None and self.shows_nothing(ending, status, last):
+        if notified is None and self.shows_nothing(ending, last, now):
             notified = last.get("notified")
         if notified is not None:
             status["notified"] = notified
         return status
 
-    def shows_nothing(self, ending, status, last):
+    def shows_nothing(self, ending, last, now):
         """Whether this run, which names no cause of its own, carries the
-        last refusal notified over (*Proposed, #3619*, HT-R-031): one
-        that kept the last check (``last_check``: a timer's run that
-        checked nothing, or put off a busy site after a trouble), or that
-        a signal ended, shows nothing of that trouble over. Else a firing
-        outside the window would drop it, and the same refusal would be
-        notified again each night. Any other run drops it, so the same
-        trouble back after it is notified again."""
-        # ``last_check`` returns the last file's own check when it keeps it.
-        kept = status["last_check"] is last.get("last_check")
-        return kept or ending.outcome == INTERRUPTED
+        last refusal notified over (*Proposed, #3619*, HT-R-031). It does
+        when it keeps the last check (``keeps_check``: a timer's run that
+        checked nothing, one put off as busy after a trouble, at stage 2
+        or 4, or ``--install-self``), and when a signal ended it, which is
+        taken to show nothing wherever it came. Else a firing outside the
+        window would drop it, and the same refusal would be notified again
+        each night. A run that writes a last check of its own shows the
+        trouble over, so it drops it (one that installs, one that only
+        checks, one put off at the last look or at the units, one with
+        checking off), and the same trouble back after it is notified
+        again. A busy deferral at stage 4 keeps it although the run went
+        past the step that refused: no notice told anyone that it was
+        over."""
+        return self.keeps_check(ending, last, now) or ending.outcome == INTERRUPTED
+
+    def keeps_check(self, ending, last, now):
+        """Whether this run keeps the last check as it was, as
+        ``last_check`` says when; only one in its form, whose time is not
+        still to come, is kept."""
+        kept = last.get("last_check")
+        kept = kept if isinstance(kept, dict) else {}
+        then, how = kept.get("time"), (ending.outcome, ending.step)
+        if not (isinstance(then, str) and then <= now):
+            return False
+        if self.kind == INSTALL:
+            return True
+        keeps = how == (NOTHING, "policy")
+        if self.timing is not None and how in BUSY:
+            keeps = kept.get("result") in TROUBLES
+        # Only a timer's run keeps it either way (a ``Timing`` is there).
+        return keeps and not self.timing.off()
 
     def last_check(self, ending, last, now):
         """The status file's last check (*Proposed, #3574*): this run's time
@@ -2042,16 +2063,8 @@ class Update(flow.Run):
         release, so it keeps the last one too, whatever its outcome: a
         check that never happened must not end a trouble (#3553); only a
         server with none yet gets this run's, as the portal needs one."""
-        kept = last.get("last_check")
-        kept = kept if isinstance(kept, dict) else {}
-        then, how = kept.get("time"), (ending.outcome, ending.step)
-        if self.kind == INSTALL and isinstance(then, str) and then <= now:
-            return kept
-        keeps = how == (NOTHING, "policy")
-        if self.timing is not None and how in BUSY:
-            keeps = kept.get("result") in TROUBLES
-        if keeps and not self.timing.off() and isinstance(then, str) and then <= now:
-            return kept
+        if self.keeps_check(ending, last, now):
+            return last["last_check"]
         return {"time": now, "result": ending.outcome}
 
     def turn(self):

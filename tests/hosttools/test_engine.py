@@ -3260,6 +3260,28 @@ def test_units_a_take_over_could_not_put_in_are_tried_again_by_the_next_run(
     ]
 
 
+def test_a_units_deferral_that_puts_them_in_drops_the_refusal_notified():
+    # Review A P3-3 (#3619): a timer's run that puts in the units an
+    # updater's upgrade brought, and defers, names no cause and writes a
+    # last check of its own (HT-R-031): it drops the refusal notified, so
+    # the same refusal after it is notified once more.
+    machine = Machine()
+    machine.host.plant_dir(UNIT_DIR)
+    machine.product.returns["preflight"] = ["no uploader line"]
+    calls = []
+    systemd_answers(machine.host, [LONG], calls)
+    machine.update(units=UNITS)
+    assert cause(machine) == "preflight"
+    machine.host.plant(UNIT_DIR / UNIT, b"[Service]\n", mode=0o644)
+    systemd_answers(machine.host, [SHORT], calls)
+    _, code = machine.update(timing=TimerRun(), units=UNITS)
+    assert (code, ended(machine.host)["step"]) == (75, "units")
+    assert "notified" not in status(machine.host)
+    systemd_answers(machine.host, [LONG], calls)
+    machine.update(units=UNITS)
+    assert len(notices(machine)) == 2
+
+
 def test_a_unit_that_gives_less_with_its_units_in_is_notified_once():
     # A drop-in, say: the units are this updater's, yet the unit gives less.
     # Each firing reads them again and defers; a person is told once.
@@ -3342,6 +3364,20 @@ def test_install_self_installs_the_updater_its_release_names_with_its_units():
     assert ("record", NEWER.tag) in machine.releases.seen
     # Nothing of the site: no hook but none, no notice.
     assert machine.product.names() == []
+
+
+def test_install_self_keeps_the_refusal_notified():
+    # Review B P3-3 (#3619): --install-self checks no release, so it keeps
+    # the last check and, with it, the refusal notified (HT-R-031).
+    machine = installing()
+    systemd(machine.host, "", [])
+    machine.product.returns["preflight"] = ["no uploader line"]
+    machine.update()
+    notified = status(machine.host)["notified"]
+    assert notified["cause"] == "preflight"
+    assert install_self(machine) == 0
+    assert status(machine.host)["notified"] == notified
+    assert len(notices(machine)) == 1
 
 
 def test_install_self_first_removes_leftovers_beside_the_updater():
