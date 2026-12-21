@@ -52,7 +52,16 @@ Each hook is called with a ``Context`` and the inputs its row names:
 ``running_release`` is asked in a resume too, whose failure there means
 only that nothing answers as running (the failed change left the site
 down); ``busy`` is asked in a resume whatever the failed change stopped,
-so it answers at once when nothing that could be busy runs.
+so it answers at once when nothing that could be busy runs. ``busy`` is
+asked three times in a run that reaches the barrier: once in stage 2,
+before ``preflight``, the units and any self-update (HT-R-048's cheap
+check, #3616, whose failure is only logged), then before and behind
+``barrier_on`` (HT-R-022, HT-R-023), where no answer counts as busy. So
+it reads only the running release, and a failure it shares with a later
+hook is that hook's to refuse: ``preflight``, or ``prune`` in a run that
+will hand over and so skips ``preflight`` (HT-R-048). That refusal is a
+trouble the status file keeps, where a busy deferral would carry the
+last check over (HT-R-031).
 
 Any hook may raise ``HookFailed`` with its plain reason, which gives its
 row's outcome; a coarse hook that covers a stage before the point of no

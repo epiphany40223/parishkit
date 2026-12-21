@@ -611,13 +611,13 @@ def test_a_resume_runs_the_host_half_again_whole_to_the_same_target(host):
     assert {host.docker.running[name] for name in SITE_UP} == {NEXT}
     done = host.docker.done
     # What runs is seen first (web is down, so the record says), then the
-    # busy checks and the barrier as in any run, whatever the record says
-    # of the writers (#3577): the worker still runs, so busy is asked;
-    # the scheduler was stopped, so nothing is stopped. The running
-    # release's upgrade check is not made, since the failed change began
-    # to migrate.
+    # busy checks (stage 2's cheap one too, #3616) and the barrier as in
+    # any run, whatever the record says of the writers (#3577): the worker
+    # still runs, so busy is asked; the scheduler was stopped, so nothing
+    # is stopped. The running release's upgrade check is not made, since
+    # the failed change began to migrate.
     assert any("What runs cannot be read" in text for text in said(host, "check"))
-    assert done.count("busy") == 2 and "compose stop" not in done
+    assert done.count("busy") == 3 and "compose stop" not in done
     assert "render" not in done and "check" not in done
     assert "failed change's migrations began" in out
     assert done.count("host half") == 1

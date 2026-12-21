@@ -877,12 +877,46 @@ def test_the_engine_runs_them_all_with_the_scheduler_stopped_for_the_change(host
     end = updated(host, change)
     assert (end["outcome"], seen) == ("done", [False])
     done = host.docker.done
-    # The disk is asked after the clean-up and before the pull, and what
-    # is busy before and after the scheduler stopped.
-    order = [done.index(kind) for kind in ("check", "prune", "info", "pull", "busy")]
+    # What is busy is asked first, before the upgrade check (stage 2's
+    # cheap busy, HT-R-048, #3616); the disk after the clean-up and before
+    # the pull; and what is busy again before and after the scheduler
+    # stopped.
+    order = [done.index(kind) for kind in ("busy", "check", "prune", "info", "pull")]
     assert order == sorted(order)
-    stop = done.index("compose stop")
-    assert "busy" in done[:stop] and "busy" in done[stop:]
+    pulled, stop = done.index("pull"), done.index("compose stop")
+    assert "busy" in done[pulled:stop] and "busy" in done[stop:]
+    assert done.count("busy") == 3
+
+
+def test_a_site_busy_at_the_first_check_pulls_nothing(host):
+    # HT-R-048's order (#3616): the cheap busy spares a busy site the
+    # upgrade check, the clean-up, the disk check and the pull.
+    host.docker.blocking = "predeploy: blocking=2\n"
+    end = updated(host)
+    assert (end["outcome"], end["step"]) == ("deferred", "busy")
+    assert end["message"] == (
+        "The site is busy (2 task(s) running or message(s) being sent)."
+    )
+    done = host.docker.done
+    assert done.count("busy") == 1
+    for kind in ("check", "prune", "info", "pull", "compose stop"):
+        assert kind not in done, kind
+
+
+def test_a_running_release_too_old_for_the_updater_is_refused_not_put_off(host):
+    # *Proposed, #3616*: stage 2's cheap busy fails on it (its busy query
+    # is not in its image), which is logged and defers nothing; preflight
+    # then refuses, saying what to do, rather than every firing deferring
+    # at busy.
+    host.docker.images[OWN].files = {}
+    end = updated(host)
+    assert (end["outcome"], end["step"]) == ("refused", "preflight")
+    assert "too old for the updater" in end["message"]
+    events = [json.loads(line) for line in host.read(paths.UPDATE_LOG).splitlines()]
+    (check,) = [e for e in events if (e["event"], e.get("step")) == ("check", "busy")]
+    assert check["message"].startswith("The first busy check could not tell")
+    assert "too old for the updater" in check["message"]
+    assert "compose stop" not in host.docker.done
 
 
 def test_a_run_abandoned_before_the_change_starts_the_scheduler_again(host):
