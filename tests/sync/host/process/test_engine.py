@@ -63,7 +63,7 @@ from .test_syscalls import SOURCE, tool, wait_for_end  # noqa: E402
 # Started again as its lock holder, it gets the holder's arguments there
 # instead, as Locks.held writes them after its launcher.
 ENGINE = """
-import json, os, sys, time
+import json, os, re, sys, time
 from pathlib import PurePosixPath
 from parishkit.hosttools import hooks, layout, policy, updater
 from parishkit.hosttools.supervise import Call
@@ -80,6 +80,7 @@ LAYOUT = layout.Layout(
     root / "work",
     root / "lib",
     root / "lib" / "cosign",
+    layout.Secrets(re.compile("example-[0-9a-f]{20}"), "[secret removed]"),
 )
 IMAGE = "ghcr.io/example/example@sha256:"
 RUNNING = hooks.Release("example-v1.0.0", "1.0.0", IMAGE + "a" * 64)

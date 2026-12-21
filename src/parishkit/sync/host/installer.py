@@ -508,7 +508,9 @@ def run(arguments, host, supervisor, zipapp, release, terminal=None, errors=None
     ``terminal`` and ``errors`` are standard output and error unless a
     test gives others.
     """
-    out = output.Output(host.now, terminal=terminal, errors=errors)
+    out = output.Output(
+        host.now, terminal=terminal, errors=errors, secrets=paths.LAYOUT.secrets
+    )
     if arguments in HELP:
         out.say(usage(release))
         return 0
@@ -702,7 +704,7 @@ def untrusted(refusal, release):
             "and that neither its group nor others can write to. Then run "
             "the installer again."
         )
-    source = shlex.quote(given) if output.shown(given) == given else "FILE"
+    source = shlex.quote(given) if printed(given) else "FILE"
     unchecked = paths.INSTALLER_DIR / fresh(name)
     return (
         f"{said} Make a fresh copy of it in root's own directory, check that "
@@ -780,9 +782,11 @@ def rerun(release, options="", then=": "):
 
 def printed(path):
     """Whether a message can give ``path`` exactly: ``output.shown``
-    would not cut, escape or scrub it (nor the log's scrubbing after it).
-    One it would change is never given as a path to use."""
-    return output.shown(path) == path
+    would not cut or escape it, nor the output's scrubbing take a part
+    of it for a setup code (Sync's ``Layout.secrets``). One it would
+    change is never given as a path to use."""
+    scrubbed = output.Scrubber(paths.LAYOUT.secrets)(path)
+    return output.shown(path) == path and scrubbed == path
 
 
 def again(record):
@@ -1731,6 +1735,7 @@ def hold(arguments, syscalls, store, environment, stream, errors=None):
         environment,
         stream,
         errors,
+        secrets=paths.LAYOUT.secrets,
     )
 
 

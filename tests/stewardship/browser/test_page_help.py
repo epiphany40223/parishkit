@@ -87,6 +87,7 @@ from .setup_help_components import GOOGLE as SETUP_GOOGLE
 from .setup_help_components import OVERVIEW as SETUP_OVERVIEW
 from .setup_help_components import PARISH as SETUP_PARISH
 from .signed_in_components import HELP_PAGE as SESSIONS_HELP
+from .test_help_centre import check_borders, step_above
 from .timeline_components import HELP_PAGE as TIMELINE_HELP
 from .user_components import HELP_LIST as USERS_HELP
 from .user_components import HELP_NEW as USER_NEW_HELP
@@ -639,6 +640,25 @@ def test_the_open_panel_fits_and_is_accessible(
         assert box["width"] < width / 2
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_an_ask_it_callout_in_the_panel_is_the_notice(
+    page, component_origin, reads, width
+):
+    """The same notice as on the topic's page, its text across its whole
+    line, since the panel takes out a topic's icons (#3428)."""
+    page.set_viewport_size({"width": width, "height": 800})
+    _control, panel = opened(page, component_origin + GO_LIVE_HELP[GO_LIVE])
+    callout = panel.get_by_role("note").filter(has_text="Ask IT")
+    visible(callout)
+    check_borders(callout)
+    assert step_above(callout) == "16px"
+    assert callout.locator(".icon").count() == 0
+    box = callout.bounding_box()
+    text = callout.locator(".notice-body").bounding_box()
+    assert text["width"] > box["width"] - 40
+    assert callout.evaluate("notice => notice.scrollWidth <= notice.clientWidth")
 
 
 # The System health group's pages (#3196), in the IT voice.

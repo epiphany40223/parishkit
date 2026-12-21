@@ -97,6 +97,13 @@ real image in the platform-layer PR, which updates this table.
 | Rocky Linux 10 | 2030-05-31 (active support) | 3.12 | 9.9 | as RHEL 10 |
 | AlmaLinux 10 | 2030-05-31 (active support) | 3.12 | 9.9 | as RHEL 10 |
 
+Ubuntu 26.04's `timeout` is uutils', which may leave part of a call running
+past its limit; Stewardship's host scripts run GNU's `gnutimeout` there, so
+for their limits that release is settled
+([#3563](https://github.com/epiphany40223/parishkit/issues/3563)). The check
+of [Stewardship's needs](#stewardship) still wants `timeout` itself to be
+GNU's, which must change before the tools support that release.
+
 - **P-2a, the version table.** *Decided (2026-12-15, #3216):* the six
   releases above: Ubuntu 24.04 and 26.04, Debian 13, and RHEL, Rocky
   Linux and AlmaLinux 10. Ubuntu 22.04 (Python 3.10) and Debian 12
@@ -2742,7 +2749,19 @@ notices.
   product's update log and in the journal: the UTC time, product, run
   ID, event, step, outcome, releases from and to, and a plain message.
   Every time limit that ends a step logs what, the limit and the time
-  taken. No secret is ever logged. The tool rotates its own log (a size
+  taken. No secret is ever logged. *(Proposed, #3538)* Each product
+  names what its secrets look like in its own layout, and the words a
+  message says in place of one (Sync: a setup code's shape, its one-off
+  containers' names spared, "[setup code removed]"; Stewardship: a
+  token's, 43 URL-safe characters, "[secret removed]"); the shared tools
+  know no product's.
+  Every message is scrubbed of them wherever it goes: the terminal or
+  journal, standard error, the log and the status file. Only a
+  program's own output that a tool passes to the terminal is not
+  (Sync's R-OTH-3). A value from outside is shown escaped and cut
+  short, never through a word (letters, digits, `_` and `-`), which a
+  secret's pattern must keep within, so its scrubbing still finds a
+  secret there whole. The tool rotates its own log (a size
   cap, a few kept files). *(Proposed)* The journal, which is the
   updater's standard output, gets each event's plain message rather
   than its JSON line, so `journalctl` and a `--now` at a terminal read

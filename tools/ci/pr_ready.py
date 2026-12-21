@@ -97,7 +97,8 @@ DECISION_JOBS = ("decide", "validate")
 STOP = "stop-heavy-jobs"
 # decide's group outputs, in ci.yml's order, and baseline: false when a
 # release pull request's validate ran only the tests that read its files
-# instead of its whole non-database suite (#3334).
+# instead of its fast contracts and its half of the non-database suite, and
+# stewardship-baseline, the other half, was skipped (#3334, #3573).
 OUTPUTS = (
     "postgresql",
     "browser",
@@ -115,11 +116,14 @@ AGGREGATES = (
     "sync",
 )
 # Jobs whose skip their aggregate judges: sync-browser's engines through
-# sync-browser, and sync-browser itself through sync.
+# sync-browser, sync-browser itself through sync, and stewardship-baseline,
+# half of a skipped database group's non-database suite (#3573), through
+# stewardship-postgresql.
 AGGREGATED = (
     "stewardship-compose-core",
     "stewardship-operational",
     "stewardship-browser-engine",
+    "stewardship-baseline",
     "stewardship-postgresql-shard",
     "sync-tests",
     "sync-process",

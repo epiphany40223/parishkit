@@ -697,10 +697,37 @@ def test_a_topics_page_ends_with_linked_from_and_its_panel_does_not(monkeypatch)
     assert "Linked from" not in html
 
 
-def test_ask_it_callouts_are_drawn():
-    topic = topics.load_topics()["before-the-campaign"]
-    html = help_views.topic_context(ADMINISTRATOR, topic)["body"]
-    assert "<blockquote>" in html and "<strong>Ask IT:</strong>" in html
+@pytest.mark.parametrize("panel", [False, True])
+def test_every_ask_it_callout_is_the_info_notice(panel):
+    """Each is drawn as the family's notice, titled in a paragraph, so a
+    topic's headings stay its own; the panel's has no icon, which help.js
+    would take out (#3428)."""
+    icon = '<svg class="icon" aria-hidden="true"><use href="/static/parishkit/'
+    found = 0
+    for slug, topic in topics.load_topics().items():
+        quotes = sum(
+            token.type == "blockquote_open"
+            for section in topic.sections
+            for token in section.tokens
+        )
+        html = rendering.topic_html(slug, ADMINISTRATOR, panel=panel)
+        assert html.count('<div class="notice notice-info" role="note">') == quotes
+        assert html.count('<p class="notice-title">Ask IT</p>\n<p>') == quotes
+        assert html.count(icon) == (0 if panel else quotes)
+        assert "blockquote" not in html and "Ask IT:" not in html, slug
+        assert html.count("<div") == html.count("</div>"), slug
+        found += quotes
+    assert found
+
+
+def test_only_an_ask_it_quote_becomes_a_callout():
+    """Another quote keeps its tag and gets no title, beside a callout too."""
+    other = "<blockquote>\n<p><strong>Note:</strong> a</p>\n</blockquote>\n"
+    callout = "<blockquote>\n<p><strong>Ask IT:</strong> b</p>\n</blockquote>\n"
+    html = rendering.callouts(other + callout + other, icon=False)
+    assert html.startswith(other) and html.endswith(other)
+    assert html.count("notice-title") == 1
+    assert '<p class="notice-title">Ask IT</p>\n<p>b</p>\n</div></div>' in html
 
 
 @pytest.mark.parametrize("actor", EVERYONE)

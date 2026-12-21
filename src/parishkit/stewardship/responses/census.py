@@ -92,6 +92,15 @@ def country_choices():
     )
 
 
+def country_name(code):
+    """The country's name as the Country controls show it, for display only.
+
+    An address on one line names its country with it, since the code "CA"
+    reads as California (#3587). A code the list lacks stays as it is.
+    """
+    return dict(country_choices()).get(code.upper(), code)
+
+
 @cache
 def us_regions():
     """Include states, district, territories and USPS military routing regions."""

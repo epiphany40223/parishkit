@@ -250,6 +250,8 @@ PIN = f"uses: actions/cache@{SHA} # v6.1.0"
 @pytest.mark.parametrize(
     ("line", "pinned"),
     [
+        # Dependabot rewrites a pin in this form too, the commit and the
+        # comment's version together (#3475).
         (PIN, True),
         (f"uses: actions/cache/restore@{SHA} # v6.1.0", True),
         ("uses: ./.github/actions/setup", True),
@@ -302,6 +304,39 @@ def test_every_action_is_pinned_by_commit():
     assert not unpinned_uses(ROOT / ".github"), (
         "write each as: uses: OWNER/NAME@<40-character commit> # vX.Y.Z"
     )
+
+
+def test_dependabot_proposes_new_pins_once_a_month_in_one_pull_request():
+    """The Administrator's decision (#3475): GitHub Actions alone, monthly,
+    every action in one group, at most one open pull request that is never
+    rebased, outside the nightly release's hours (04:00-07:00 UTC), with a
+    header prefix the commit rules accept. The intro spec's "Updating GitHub
+    Actions" says what happens to the pull request."""
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())
+    assert config == {
+        "version": 2,
+        "updates": [
+            {
+                "package-ecosystem": "github-actions",
+                "directory": "/",
+                "schedule": {
+                    "interval": "monthly",
+                    "time": "14:00",
+                    "timezone": "Etc/UTC",
+                },
+                "groups": {"actions": {"patterns": ["*"]}},
+                "open-pull-requests-limit": 1,
+                "rebase-strategy": "disabled",
+                "commit-message": {"prefix": "ci(deps)"},
+            }
+        ],
+    }
+    # Dependabot adds ": " after a prefix that ends in ")", so its headers
+    # start "ci(deps): ", a listed type and scope.
+    conventions = json.loads(
+        (ROOT / "tools" / "ci" / "commitlint" / "conventions.json").read_text()
+    )
+    assert "ci" in conventions["types"] and "deps" in conventions["scopes"]
 
 
 def test_a_release_pull_request_changes_only_what_evidence_ignores():
@@ -442,18 +477,32 @@ def test_a_push_only_tags_and_a_build_follows_the_tagging():
                 "skip-github-pull-request": True,
             }
     assert tagged == list(PACKAGES)
-    assert build["steps"][-1]["with"] == {
+    *_, once, rebuild, warn = build["steps"]
+    assert rebuild["with"] == {
         "token": "${{ steps.token.outputs.token }}",
         "config-file": ".github/release-please/${{ env.PRODUCT }}.json",
         "skip-github-release": True,
     }
     # The depth is checked before Release Please reads anything.
-    _, fresh, depth, *rest = build["steps"]
+    _, fresh, depth, *rest, _ = build["steps"]
     assert depth["run"] == 'python3 tools/ci/release_please.py depth "$PRODUCT"'
     # A scheduled build leaves a current pull request, and its checks, alone.
     assert fresh["if"] == "${{ github.event_name == 'schedule' }}"
     for step in (depth, *rest):
         assert step["if"] == "${{ steps.fresh.outputs.fresh != 'true' }}"
+    # The pinned action runs as it is, with the changelog's clean-up loaded
+    # into it (#3444). A build without it still succeeds, which release.sh
+    # needs, and warns.
+    assert once["id"] == "once"
+    assert "/tools/ci/changelog-once.cjs" in once["run"]
+    assert (ROOT / "tools/ci/changelog-once.cjs").is_file()
+    assert rebuild["env"] == {"NODE_OPTIONS": "${{ steps.once.outputs.option }}"}
+    assert rebuild["id"] == "rebuild"
+    assert warn["if"] == (
+        "${{ steps.rebuild.outputs.prs_created == 'true' && "
+        "steps.rebuild.outputs.changelog_once != 'true' }}"
+    )
+    assert warn["run"].startswith('echo "::warning::${PRODUCT}')
     checkout = build["steps"][0]["with"]
     assert checkout["fetch-depth"] == 0 and checkout["persist-credentials"] is False
     # main now, with its manifest, never behind the tags fetched with it.
@@ -515,7 +564,9 @@ def test_the_apps_token_is_narrow_and_reaches_only_pinned_actions():
             if "create-github-app-token@" in step.get("uses", ""):
                 minted += 1
                 assert step["with"] == {
-                    "app-id": "${{ vars.RELEASE_PLEASE_APP_ID }}",
+                    # client-id, not app-id: the action deprecated app-id
+                    # in v3.4.0 (#3481).
+                    "client-id": "${{ vars.RELEASE_PLEASE_CLIENT_ID }}",
                     "private-key": "${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}",
                     "permission-contents": "write",
                     "permission-pull-requests": "write",

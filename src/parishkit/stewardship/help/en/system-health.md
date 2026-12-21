@@ -125,15 +125,15 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
 
 - Families the form cannot open: see [its
   topic](help:families-the-form-cannot-open).
-- Pages and emails to re-save: a page or email saved earlier keeps markup that
-  sending now removes. It still sends, cleaned; re-save it to store what
-  Families receive. An invitation or reminder whose
-  Family code or link is only in that markup can't be sent: going live waits
-  for it, and a live campaign refuses its sends.
+- Pages and emails to re-save: a saved page or email has markup that is cleaned
+  whenever it is shown or sent; re-save it to store the cleaned version. An
+  invitation or reminder whose Family code or link is only in that markup
+  can't be sent: going live waits for a scheduled one, and a live campaign
+  refuses its sends.
 - Version and services: each service's version and last start. Different
   versions usually mean an upgrade did not finish. A service removed from the
   server is listed as not running for up to a day. A Family whose submit
-  failed shows here too: see below.
+  failed, and a Slack alert that failed, show here too: see below.
 
 ## A Family could not submit {#submit-failed}
 
@@ -161,6 +161,23 @@ response is saved. Version and services says so.
    takes only Members in ParishSoft.
 4. Report the problem to the server operator, then acknowledge it. It doesn't end
    when the Family submits again.
+
+## A Slack alert failed {#slack-alert}
+
+When the newest alert to Slack failed, Version and services turns to Warning.
+Alerts are also emailed to every Administrator. If the Mail tile shows a
+problem too, those emails may be late.
+
+1. In Slack, check that the channel still exists and that your app is in it.
+   If the app was removed, invite it again.
+2. If the channel is gone, or that isn't the cause, open
+   [Slack notifications](help:integrations#slack) and check the channel ID, or
+   paste a new bot token.
+
+The warning ends when a later alert arrives in Slack, or when you change the
+channel or the bot token. A change doesn't prove that alerts arrive: the next
+alert does. After a repair in Slack alone the warning stays until that alert,
+which may be a while.
 
 ## Alerts about updates {#update-alerts}
 

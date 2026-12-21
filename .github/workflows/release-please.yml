@@ -101,7 +101,7 @@ jobs:
         if: ${{ steps.start.outputs.ready == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_PLEASE_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
           # This repository only, and only what Release Please uses: its
           # branches, tags and drafts; its pull requests; their labels.
@@ -189,16 +189,36 @@ jobs:
         if: ${{ steps.fresh.outputs.fresh != 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RELEASE_PLEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_PLEASE_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
           permission-issues: write
 
+      # changelog-once.cjs, loaded into the action's process, leaves out the
+      # changelog entries that repeat another just before the action sends
+      # them (#3444). One that cannot be loaded would stop the action, so it
+      # is tried first. Without it, or if it fails, the action sends them all,
+      # and the last step warns.
+      - name: Try the changelog clean-up
+        id: once
+        if: ${{ steps.fresh.outputs.fresh != 'true' }}
+        run: |
+          option="--require=${GITHUB_WORKSPACE}/tools/ci/changelog-once.cjs"
+          if node "${option}" -e 0; then echo "option=${option}" >> "$GITHUB_OUTPUT"; fi
+
       - name: Rebuild the release pull request
+        id: rebuild
         if: ${{ steps.fresh.outputs.fresh != 'true' }}
         uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
+        env:
+          NODE_OPTIONS: ${{ steps.once.outputs.option }}
         with:
           token: ${{ steps.token.outputs.token }}
           config-file: .github/release-please/${{ env.PRODUCT }}.json
           skip-github-release: true
+
+      - name: Warn when the changelog kept its repeats
+        if: ${{ steps.rebuild.outputs.prs_created == 'true' && steps.rebuild.outputs.changelog_once != 'true' }}
+        run: |
+          echo "::warning::${PRODUCT}'s release pull request may list a change twice: its changelog could not be cleaned (the steps before say why). Nothing is missing from it, and it can be released as it is."

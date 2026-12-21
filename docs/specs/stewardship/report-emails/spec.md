@@ -1407,7 +1407,9 @@ both fields and are said once, after the time; an edit of either clears
 both ([field errors](../ui-conventions/spec.md#field-errors-and-live-checks)).
 The time field's reserved error line keeps its list hidden until there is
 an error, as every field's does, so a valid time such as "7am" is never
-marked.
+marked. The first edit hides the list again, in its line, so a second
+refusal is said there too and the box never moves
+([#3451](https://github.com/epiphany40223/parishkit/issues/3451)).
 
 ### Next sends table
 
@@ -1977,7 +1979,10 @@ it once both are. Each row has:
   points have no time), required while the row is ticked and greyed in
   place while it is not
   ([conditional fields](../ui-conventions/spec.md#conditional-fields)), so
-  ticking moves nothing;
+  ticking moves nothing. The server's refusal and the time's reading never
+  show together, so they share one place directly under the box, which keeps
+  the height of the longest of them: the row's height never changes
+  ([#3451](https://github.com/epiphany40223/parishkit/issues/3451));
 - the status "Not saved yet".
 
 While a ticked row's time is empty or unreadable, Add these schedules and

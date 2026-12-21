@@ -9,7 +9,7 @@ problem's tile. Checked at phone and desktop widths with axe.
 
 import pytest
 
-from .home_steps_components import HEALTH_PATH, SHARED_PATH
+from .home_steps_components import HEALTH_PATH, SHARED_PATH, SLACK_PATH
 from .test_family_response import expect
 from .test_home_next_steps import AXE
 
@@ -75,3 +75,23 @@ def test_home_counts_the_shared_kinds(page, component_origin, axe_source, width)
     expect(page.get_by_role("link", name="Set up off-site backups")).to_have_count(0)
     assert "Encrypted copies of every backup" not in page.locator("main").inner_text()
     assert errors == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_home_counts_a_failed_slack_alert_as_a_warning(
+    page, component_origin, axe_source, width
+):
+    """#3457: the count line is a warning that links System health, which
+    says what to do; the failed task's own line stays beside it."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + SLACK_PATH)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+    line = page.locator("[data-home-health]")
+    expect(line).to_have_text("Warning 1 system problem. See System health")
+    expect(line).to_have_class("notice notice-warning")
+    expect(page.locator("[data-home-failed-tasks]")).to_contain_text(
+        "1 background task failed in the past 24 hours."
+    )
+    assert "Slack" not in page.locator(".home-alerts").inner_text()

@@ -183,7 +183,7 @@ def main(parts, arguments, launcher):
     entry.start()
     if arguments[:1] == [locks.HOLD]:
         return entry.holder(arguments, holder_mode(parts), parts.check)
-    out = Output(None)
+    out = Output(None, secrets=parts.module.layout.secrets)
     if arguments[:1] == [selfupdate.SELF_TEST]:
         return self_test(parts, arguments[1:], out)
     if arguments[:1] == [selfupdate.HANDOFF]:
@@ -363,6 +363,7 @@ def holder_mode(parts):
             stream,
             errors,
             refused=USAGE_STATUS,
+            secrets=module.layout.secrets,
         )
 
     return hold

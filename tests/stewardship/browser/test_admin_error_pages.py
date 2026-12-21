@@ -24,6 +24,7 @@ says, and which page each way on opens, is checked where it was before:
 import pytest
 
 from . import admin_error_components as pages
+from .keyboard import tab_to_next
 from .test_admin_javascript_gate import _assert_only_panel
 from .test_admin_notices import open_page
 from .test_components import axe_violations
@@ -49,6 +50,10 @@ NOTICES = {
     pages.SIGNED_OUT: DANGER,
     pages.OUTAGE: WARNING,
     pages.LOCAL: WARNING,
+    pages.FORM_OLD: DANGER,
+    pages.FORM_OLD_CARD: DANGER,
+    pages.FORM_NO_COOKIE: DANGER,
+    pages.FORM_REFUSED: DANGER,
     pages.NO_ACCESS: DANGER,
     pages.GONE: DANGER,
     pages.NOT_AVAILABLE: DANGER,
@@ -97,6 +102,10 @@ WAYS = {
     pages.SIGNED_OUT: ("Sign in", None),
     pages.OUTAGE: (BACK, HOME),
     pages.LOCAL: (BACK, HOME),
+    pages.FORM_OLD: (BACK, None),
+    pages.FORM_OLD_CARD: (BACK, HOME),
+    pages.FORM_NO_COOKIE: (BACK, HOME),
+    pages.FORM_REFUSED: (HOME, None),
     pages.NO_ACCESS: (HOME, None),
     pages.GONE: (BACK, None),
     pages.NOT_AVAILABLE: (BACK, "Go to Campaign settings"),
@@ -139,6 +148,31 @@ def test_one_primary_button_and_no_one_item_list(page, component_origin, path, w
     assert [c["words"] for c in controls if c["small"]] == []
     assert len({c["fill"] for c in controls}) == len(controls)
     assert found["items"] == (2 if path == pages.MANY else 0)
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize(
+    "path",
+    [pages.FORM_OLD, pages.FORM_OLD_CARD, pages.FORM_NO_COOKIE, pages.FORM_REFUSED],
+)
+def test_a_refused_forms_way_on_works_by_keyboard(page, component_origin, path, width):
+    """#3456: past the skip link, Tab reaches the page's first button, whose
+    focus shows, and Enter follows it."""
+    from playwright.sync_api import expect
+
+    open_page(page, component_origin, path, width=width)
+    styled(page)
+    button = page.locator(".error-page a.btn-primary")
+    address = button.get_attribute("href")
+    page.locator("#main").focus()
+    tab_to_next(page)
+    while not page.evaluate("document.activeElement.closest('.error-page')"):
+        assert page.evaluate("document.activeElement !== document.body")
+        tab_to_next(page)
+    expect(button).to_be_focused()
+    assert button.evaluate("(el) => getComputedStyle(el).outlineStyle") != "none"
+    page.keyboard.press("Enter")
+    page.wait_for_url(component_origin + address)
 
 
 @pytest.mark.parametrize("path", [pages.SIGNED_OUT, pages.OUTAGE, pages.SETUP])

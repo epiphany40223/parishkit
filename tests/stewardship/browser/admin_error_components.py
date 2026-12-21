@@ -29,6 +29,7 @@ from parishkit.stewardship.web.contracts import (
     validation_response,
 )
 from parishkit.stewardship.web.refusals import gone_response, unavailable_response
+from parishkit.stewardship.web.security import FORM_CAUSE, RefusedForm, csrf_failure
 
 from .menu_components import BRANDING
 
@@ -47,6 +48,13 @@ INVALID = "/admin-error/invalid"
 SIGNED_OUT = "/admin-error/signed-out"
 OUTAGE = "/admin-error/outage"
 LOCAL = "/admin-error/local"
+# A form its CSRF check refused (#3456): out of date, with the menu and, with
+# no session, without it; one sent without its cookie; and one that may be
+# forged. The last two never have a menu.
+FORM_OLD = "/admin-error/form-old"
+FORM_OLD_CARD = "/admin-error/form-old-signed-out"
+FORM_NO_COOKIE = "/admin-error/form-no-cookie"
+FORM_REFUSED = "/admin-error/form-refused"
 # Signed in (the menu): a page the reader's role lacks, a retired address, a
 # page the menu greys out with its way forward, and a form refused for two
 # reasons (the one notice that is a list, #3417).
@@ -71,6 +79,10 @@ HEADINGS = {
     SIGNED_OUT: "Access unavailable",
     OUTAGE: "Temporarily unavailable",
     LOCAL: "Temporarily unavailable",
+    FORM_OLD: "This page is out of date",
+    FORM_OLD_CARD: "This page is out of date",
+    FORM_NO_COOKIE: "This website needs cookies",
+    FORM_REFUSED: "Request not accepted",
     NO_ACCESS: "Access unavailable",
     GONE: "Page unavailable",
     NOT_AVAILABLE: "Share options isn't available right now",
@@ -79,7 +91,14 @@ HEADINGS = {
     RESTORING_SIGNED_IN: "The site is being restored",
 }
 # The states drawn with the menu.
-SIGNED_IN = {NO_ACCESS, GONE, NOT_AVAILABLE, MANY, RESTORING_SIGNED_IN}
+SIGNED_IN = {
+    NO_ACCESS,
+    GONE,
+    NOT_AVAILABLE,
+    MANY,
+    RESTORING_SIGNED_IN,
+    FORM_OLD,
+}
 
 
 def middleware(path, response, *, method="get", **headers):
@@ -122,6 +141,24 @@ def signed_in(context, admin, path, response, *, method="get", **headers):
     live = response.stewardship_errors[0].code == ErrorCode.DENIED
     with mock.patch.object(error_pages, "render_to_string", draw):
         page = error_pages.error_page(request, response, live=live)
+    return page.content.decode()
+
+
+def refused_form(cause, chrome=None):
+    """The page for a form posted from Users that the CSRF check refused
+    (#3456), beside the menu when the fixture's ``chrome`` is given."""
+
+    def draw(name, values, request=None):
+        """The template, with the fixture's chrome as the menu."""
+        return render_to_string(name, (chrome or {}) | values)
+
+    request = RequestFactory().post(
+        "/admin/users/save", **PAGE, HTTP_REFERER="http://testserver/admin/users"
+    )
+    setattr(request, FORM_CAUSE, cause)
+    with mock.patch.object(error_pages, "render_to_string", draw):
+        page = error_pages.refused_form_page(request, csrf_failure(request))
+    assert page.status_code == 403
     return page.content.decode()
 
 
@@ -191,6 +228,12 @@ def components(context, admin):
         # parish, whoever asked.
         OUTAGE: outage({"csrf_token": context["csrf_token"]}),
         LOCAL: outage(context, local_environment=True),
+        FORM_OLD: refused_form(
+            RefusedForm.OUT_OF_DATE, chrome=context | {"admin_chrome": admin}
+        ),
+        FORM_OLD_CARD: refused_form(RefusedForm.OUT_OF_DATE),
+        FORM_NO_COOKIE: refused_form(RefusedForm.NO_COOKIE),
+        FORM_REFUSED: refused_form(RefusedForm.OTHER),
         NO_ACCESS: signed_in(
             context, admin, "/admin/system/logs", typed(ErrorCode.DENIED, 403)
         ),

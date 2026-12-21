@@ -81,7 +81,13 @@ def test_display_words_each_value_shape():
         "postal_code": "62701",
         "country": "US",
     }
-    assert display(address) == "1 Main St, Springfield, IL, 62701, US"
+    street = "1 Main St, Springfield, IL, 62701"
+    assert display(address) == f"{street}, United States"
+    # A country by its name, since "CA" reads as California (#3587); a code
+    # no list has stays, and ParishSoft's address has no country.
+    assert display(address | {"country": "CA"}) == f"{street}, Canada"
+    assert display(address | {"country": "XX"}) == f"{street}, XX"
+    assert display(address | {"country": ""}) == street
     assert display({"display": "(555) 010-0199", "normalized": "+15550100199"}) == (
         "(555) 010-0199"
     )
@@ -100,6 +106,32 @@ def test_family_answer_words_an_unknown_birth_date():
     assert family_answer({"field": "nickname", "submitted_value": None}) == ""
     assert family_answer({"field": "birth_date", "submitted_value": "2001-02-03"}) == (
         "2001-02-03"
+    )
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "names"),
+    [
+        ("CA", "US", ("Canada", "United States")),
+        ("US", "CA", ("United States", "Canada")),
+    ],
+)
+def test_a_change_of_country_alone_is_seen(old, new, names):
+    """#3587: United States is always named, so Staff see a change that differs
+    only in the country."""
+    found = shape(
+        row(
+            entity_kind="family",
+            field="home_address",
+            handling="manual",
+            baseline_available=True,
+            baseline_value=address(country=old),
+            submitted_value=address(country=new),
+        )
+    )
+    line = "123 Sample Street, Louisville, KY, 40223, "
+    assert (found["baseline"], found["family_answer"]) == tuple(
+        line + name for name in names
     )
 
 
@@ -122,7 +154,7 @@ def test_a_home_address_shows_parishsofts_beside_the_answer():
         == found["parishsoft_now"]
         == ("123 Sample Street, Louisville, KY, 40223")
     )
-    assert found["family_answer"] == "9 Elm St, Louisville, KY, 40223, US"
+    assert found["family_answer"] == "9 Elm St, Louisville, KY, 40223, United States"
     assert found["parishsoft_read"] and not found["already_held"]
     held = address(line1="9 ELM ST", country="")
     assert shape(row(**values, current_value=held))["already_held"]

@@ -10,6 +10,7 @@ from parishkit.stewardship.responses.census import (
     InvalidHousehold,
     blank_address,
     country_choices,
+    country_name,
     us_region_choices,
     us_regions,
     validate_address,
@@ -40,6 +41,18 @@ def test_country_and_region_choices_are_stable_immutable_public_data():
     assert type(us_regions()) is frozenset
     assert {"KY", "DC", "PR", "AA", "AE", "AP"} <= us_regions()
     assert "ON" not in us_regions()
+
+
+def test_a_country_is_shown_by_its_name():
+    """#3587: the Country controls' own name, in any capitals; a code they do
+    not list stays as it is, and no country stays blank."""
+    assert [country_name(code) for code in ("US", "CA", "ca", "XX", "")] == [
+        "United States",
+        "Canada",
+        "Canada",
+        "XX",
+        "",
+    ]
 
 
 def test_us_state_choices_offer_exactly_the_accepted_codes():

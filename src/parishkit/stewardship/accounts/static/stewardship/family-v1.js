@@ -1276,8 +1276,7 @@
     facts.hidden = choice.hidden = choice.disabled = gated;
     node("legend", question + " (required)", choice);
     const radios = answerBoxes(choice, id + "-card", [["ok", words[0]], ["edit", words[1]]],
-      {required: "", "data-group-check": "", "aria-describedby": id + "-card-error"},
-      (value, label) => { navNote(""); choose(value, label); });
+      {required: "", "data-group-check": "", "aria-describedby": id + "-card-error"}, choose);
     radios.edit.setAttribute("aria-controls", id + "-details");
     // The status line keeps room for every wording this card can show
     // (invisible copies in one grid cell), so choosing moves nothing
@@ -1784,9 +1783,10 @@
     // A fresh form's "cannot participate" Member stops every current
     // Ministry and joins none, and its "cannot contribute" leaves no pledge.
     // Unchecking either brings back nothing (the choices set aside are
-    // empty), as the form never held other choices for them.
+    // empty), as the form never held other choices for them. A Member drawn
+    // as moved or deceased too: the Family can take that back (#3491).
     allMembers().forEach((member) => {
-      if (ministryEligible(member) && cannotServe(member)) lockMinistries(member, noMinistryChoices(member));
+      if (cannotServe(member)) lockMinistries(member, noMinistryChoices(member));
     });
     if (!form.financial || !answers.financial?.cannot_give) return;
     setAside.set("financial", {annual_pledge: "", frequency: "", shares: {}});
@@ -2288,11 +2288,16 @@
     node("span", " from parish records", badge, {class: "visually-hidden"});
     return badge;
   }
+  function countryName(code) {
+    // A country as the Country control names it (#3587): the code "CA" reads
+    // as California. A code the list lacks stays as it is.
+    return form.household.countries.find(([known]) => known === code.toUpperCase())?.[1] || code;
+  }
   function householdDisplay(value) {
     if (value === null) return MISSING;
     if (typeof value === "boolean") return value ? "Yes" : "No";
     return [value.line1, value.line2, value.city, value.region, value.postal_code,
-      value.country].filter(Boolean).join(", ") || MISSING;
+      countryName(value.country)].filter(Boolean).join(", ") || MISSING;
   }
   // The Family information page's panel headings (#2690): an address's is
   // its label; the opt-out's names its subject, since the box's own words
@@ -2622,7 +2627,7 @@
   }
   function navButton(short, rest, parent, attributes, chevron = "") {
     // A bar button whose label shortens on a phone (#1933): short, then rest
-    // in a span stewardship-family-form.css hides below 40rem, so the row
+    // in a span stewardship-family-form.css hides in a narrow bar, so the row
     // stays one line. The full label is its name, which holds the visible
     // words (WCAG label in name). Back's chevron points left, Next's right
     // (#2648), decorative.
@@ -2715,6 +2720,15 @@
     const text = shownText(legend || input.labels?.[0]);
     return text ? "“" + text.replace(/\s*\(.*\)$/, "") + "”" : "the highlighted question";
   }
+  function alsoToFix(page) {
+    // How many more answers on the page need the Family, after the one Next
+    // or Review stopped on, or "" (#3097). For screen readers: each field
+    // shows its own error. One card's two radio buttons are one answer.
+    const left = new Set([...page.querySelectorAll(":is(input, select, textarea):invalid")].map(
+      (input) => input.name || input.id)).size - 1;
+    return left < 1 ? "" : left === 1 ? " 1 more answer on this page needs checking." :
+      " " + left + " more answers on this page need checking.";
+  }
   function stopTarget(control) {
     // What Next or Review focuses for an invalid control: itself, or the
     // button that confirms the household answer waiting on it (#3051), its
@@ -2723,12 +2737,15 @@
     return button && !button.hidden ? button : control;
   }
   function focusStop(target) {
-    // Focus what Next or Review stopped on. A card's question (#3319) is
-    // also brought wholly above the sticky button row: its answer may be in
-    // view already, so focus alone scrolls nothing, while the row covers the
-    // message below it.
-    target?.focus();
-    target?.closest(".card-choice")?.scrollIntoView({block: "nearest"});
+    // Focus what Next or Review stopped on, and bring its message, a card's
+    // whole question (#3319) or a field's error line (#3097), above the sticky
+    // button row: the answer may be in view already, so focus alone scrolls
+    // nothing, while the row covers the message below it. Where a small
+    // window holds only one of the two, the answer is what shows.
+    if (!target) return;
+    target.focus();
+    (target.closest(".card-choice") || errorLineOf(target))?.scrollIntoView({block: "nearest"});
+    target.scrollIntoView({block: "nearest"});
   }
   function pageValid(page) {
     // Validate only this page before moving forward; the final Review step
@@ -2740,8 +2757,13 @@
       const target = reveal(stopTarget(invalid));
       // Next pressed (Enter) on the card answer it would focus: focus does not
       // move, so nothing would be read. The quiet note says it instead.
+      // Otherwise the question's own error is read as it takes focus, and the
+      // note adds only how many more are marked, which a screen reader would
+      // not know (#3097).
       const again = document.activeElement === target && Boolean(target.closest(".card-choice"));
-      navNote(inlineError(target) && !again ? "" : "Please check " + questionName(invalid) + ".", target, again);
+      const own = inlineError(target);
+      navNote(((own && !again ? "" : "Please check " + questionName(invalid) + ".") +
+        alsoToFix(page.element)).trim(), target, own);
       focusStop(target);
       return false;
     }
@@ -2885,6 +2907,12 @@
     watchPresses(nav);
     node("p", null, nav, {class: "notice notice-danger family-nav-error", role: "alert",
       id: "family-nav-error", "data-nav-error": "", hidden: ""});
+    // What screen readers alone are told of a stop (a quiet note) is true only
+    // until an answer changes: the error it names, or the count, may be fixed
+    // (#3097). It is unseen, so nothing moves as it goes.
+    editor.addEventListener("input", () => {
+      if (nav.querySelector("[data-nav-error].visually-hidden")) navNote("");
+    });
     // One three-slot row on every page (#1933): Back left, the action
     // (Cancel and sign out) centered, Next right (Submit on Review, #3087).
     // Each button names its slot and stewardship-family-form.css places it
@@ -2956,9 +2984,9 @@
         // control's own error line is on screen: then the note is quiet (for
         // screen readers only), so sighted Families see one notice.
         if (invalid) {
-          const title = pages.find((page) => page.key === currentPage)?.title;
-          navNote("Please check " + questionName(invalid) + (title ? " on the “" + title + "” page" : "") + ".",
-            target, inlineError(target));
+          const page = pages.find((entry) => entry.key === currentPage);
+          navNote("Please check " + questionName(invalid) + " on the “" + page.title + "” page." +
+            alsoToFix(page.element), target, inlineError(target));
         }
         focusStop(target);
       }

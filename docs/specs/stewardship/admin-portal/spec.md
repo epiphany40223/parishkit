@@ -677,7 +677,8 @@ acknowledged"), and it names no server operator: nobody has to act. Only when a
 credential has waited 10 minutes after its installation without every
 acknowledgement does its box change, still in place, to the Waiting for the
 server operator state of the
-[stage boxes](../ui-conventions/spec.md#stage-boxes), with the words "Taking
+[stage boxes](../ui-conventions/spec.md#stage-boxes), and
+[the line above the boxes](#a-failed-step) says "Taking
 longer than expected. Ask the server operator to check the worker and
 mail-dispatch services." The count stays live, and the box returns to done by itself if
 the acknowledgements then arrive, whether the services caught up or the
@@ -696,9 +697,11 @@ Its notice says nothing is needed; the Set up Stewardship help topic's
 Finishing setup section ([page help](../ui-conventions/spec.md#page-help))
 names recreating them again only for the operator who finished a key step
 by hand for a credential with its own overridden file path, which keeps a
-single-file mount. A failed step stops the updates. A failed step explains
-what to do: a credential the provider rejected repeats the integration
-page's per-provider advice on what to check, one that did not finish in time
+single-file mount. [A failed step](#a-failed-step) stops the updates, and
+the page says what happened and what to do: a credential the provider
+rejected repeats the integration
+page's per-provider advice on what to check (for ParishSoft also that the
+key may not reach the chosen organization), one that did not finish in time
 asks the operator to check the credential installers, and each says to
 cancel and start a new setup (#456). No step shows a background task's
 reference
@@ -1086,6 +1089,66 @@ that check. Ending setup also disposes of a final load's staging when no
 earlier load ran. Like the lookup, the check needs a forward migration under the
 [post-launch schema policy](../operations/spec.md#post-launch-schema-policy).
 
+#### A failed step
+
+A step that fails on Finishing setup says so in two places
+([#3420](https://github.com/epiphany40223/parishkit/issues/3420)):
+
+- **Its box** keeps its place and size, with the word Failed and one short
+  reason in its state's place, such as "Failed: the parish data was
+  incomplete". Each failure that can end a step has its own reason, and a
+  test reads them from where they are produced, so a new one cannot be
+  missed. A reason is true for every cause it covers: a credential's never
+  calls a good key bad, since Google's check also fails when the mail relay
+  refuses this server, and ParishSoft's when the key does not reach the
+  organization.
+- **A panel below the boxes**, "What happened and what to do", as wide as
+  the boxes: for each failed step its name (left out for a final load with
+  Load again, when no other step failed), what happened, what to do and
+  any action. Only a failed final load has one, Load again
+  ([below](#a-final-load-that-fails)). What happened says the same as the
+  box's reason, as a sentence.
+
+The line above the boxes says only what matters now, one thing at a time:
+
+- what to ask the server operator, once a credential's pickup is overdue (a
+  warning notice);
+- why the final load waits to retry (a warning notice);
+- "The final parish data load failed. It is running again.", after Load
+  again (an information notice); or
+- the page-level error: "Setup could not finish. What happened and what to
+  do is below the steps." Its link, the panel's own heading, moves focus to
+  that heading.
+
+While setup simply runs it says nothing: the boxes and the page's heading
+already say so. It always keeps the room of its tallest message, so no
+message moves the boxes, and its words take its whole width, so that room is
+small ([no layout shift](../ui-conventions/spec.md#no-layout-shift)).
+
+The panel is as tall as its words and never gets shorter while the page is
+open, so Cancel setup below it never moves up. When the panel first appears,
+Cancel setup moves down by the panel's height. Load again comes right after
+the sentence saying what happened, with no name above that and the rest of
+the advice after it, so it is drawn clear above the spot Cancel initial setup
+had, however the sentence wraps: a press on its way to
+that button when a failure arrives starts nothing.
+The page's announcer says "Setup could not finish." once; neither the error
+nor the panel is a live region.
+
+A setup that was cancelled in another tab, or that ran out of time, while
+the page was open has no step to explain: the panel says that, with a link
+to the setup status, and Cancel setup goes, since nothing is left to cancel.
+
+Rejected:
+
+- Reserving the longest failure and the longest message Load again can show
+  inside the panel, so that nothing below ever moves: at 320 px more than
+  half of the panel was then blank.
+- The panel below Cancel setup: nothing could move then, but the red button
+  would come before the explanation.
+- A sentence such as "Setup is finishing. This page updates itself." in the
+  line while setup runs: it stayed there when a person had to act.
+
 #### A final load that fails
 
 The final load can still fail on what the first load used to find earlier:
@@ -1093,40 +1156,58 @@ a key ParishSoft refuses or that no longer reaches the chosen organization,
 data that cannot be used (malformed, incomplete, or empty), a contact list
 cut short, a destructive change, or ParishSoft answering too slowly for the
 load's time budget. Setup is frozen by then, so its steps cannot be edited.
-Finishing setup's failed final parish data load step says, from the closed
-failure word the load logged when it failed for good, which of these it
-was, in plain language (a load that was abandoned or cancelled, or logged
-no reason, gets the last words):
+Its short reason and the panel's sentence for it
+([a failed step](#a-failed-step)) come from the closed
+failure word the load logged when it failed for good, or, when it logged
+none, from how it ended:
 
-- The key was refused (HTTP 401 or 403), or no longer reaches the
-  organization: "ParishSoft did not accept the saved key, or the key no
-  longer reaches the chosen organization."
-- Unusable, incomplete, cut-short or destructively changed data: "ParishSoft's
-  parish data could not be used: it was incomplete or unreadable, or much
-  smaller than expected."
+| What ended the load | The box, after "Failed:" | The panel's sentence |
+|---|---|---|
+| The key no longer reaches the organization | the key does not reach the organization | The saved ParishSoft key does not reach the chosen organization. |
+| HTTP 401 or 403 | ParishSoft did not accept the key | ParishSoft did not accept the saved key. |
+| Malformed data | the parish data could not be read | ParishSoft sent parish data that could not be read. |
+| A malformed answer | ParishSoft's answer could not be read | ParishSoft sent an answer that could not be read. |
+| Incomplete data | the parish data was incomplete | ParishSoft sent incomplete parish data. |
+| A destructive change | there was much less parish data than expected | ParishSoft sent much less parish data than expected. |
+| A contact list cut short | many Members' contact details were missing | Many Members' contact details were missing from ParishSoft's data. |
+| Data that changed while it was downloaded | ParishSoft's data changed during the load | ParishSoft's data changed while it was being downloaded, so this download was not used. |
+| A dangling reference | a ParishSoft record points to a missing one | A ParishSoft record points to a Family, Member or Ministry that ParishSoft's own lists don't include, so this download was not used. |
+| ParishSoft too slow | ParishSoft did not answer in time | ParishSoft did not answer in time. |
+| ParishSoft unreachable | ParishSoft could not be reached | ParishSoft could not be reached. |
+| HTTP 429, 502, 503 or 504 | ParishSoft was busy or unavailable | ParishSoft was busy or unavailable. |
+| Any other error status | ParishSoft answered with an error | ParishSoft answered with an error. |
+| A configuration change during the load | the configuration changed during the load | The configuration changed while the final parish data load ran. |
+| A key change during the load | the ParishSoft key changed during the load | The ParishSoft key changed while the final parish data load ran. |
+| A saved key that cannot be read | the saved ParishSoft key could not be read | The saved ParishSoft key could not be read. |
+| A cancelled load | the load was cancelled | The final parish data load was cancelled. |
+| An abandoned load | the load stopped before it finished | The final parish data load stopped before it finished. |
+| Anything else | the load did not finish | The final parish data load did not finish. |
+
+A load that ended before any worker took it fails on Start the load: "Failed:
+the load did not start", and "The final parish data load did not start." A
+read held by another ParishSoft load or by an unfinished configuration
+change is always retried, so it never ends a load and has no reason.
+
+Two of them say more after the sentence (and after Load again):
+
 - ParishSoft's data changing while it was downloaded, on every automatic
-  attempt ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)): "ParishSoft's data changed while it was being
-  downloaded, so this download was not used. All n attempts failed; this
+  attempt ([#2911](https://github.com/epiphany40223/parishkit/issues/2911)): "All n attempts failed; this
   happens while someone is editing ParishSoft, so try again once nobody
   is.", n being the failed attempt its log entry records, as on its
-  Background task (without a recorded count, the sentence starts at
-  "This happens"). A contact list cut short is a shifted read too, but
-  keeps the words above.
+  Background task (without a recorded count, it starts at
+  "This happens"). A contact list cut short is a shifted read too, but has
+  its own words.
 - A dangling reference on every automatic attempt (a shifted read that
   is not data changing; see
-  [Manual ParishSoft refresh](#manual-parishsoft-refresh)): its cause,
-  then "All n attempts failed. This can happen briefly if someone adds a
+  [Manual ParishSoft refresh](#manual-parishsoft-refresh)): "All n attempts
+  failed. This can happen briefly if someone adds a
   record during the download. If it keeps happening, a record in
   ParishSoft needs correcting (ask the operator: the service logs name
   it).", the count as above (without one, it starts at "This can
   happen"). It names the service logs, not System logs, which setup
   keeps closed.
-- ParishSoft too slow, unreachable, or busy (HTTP 429, 502, 503 or 504):
-  "ParishSoft did not answer in time."
-- Anything else, another ParishSoft error status included: "The final
-  parish data load did not finish."
 
-Each then says what to do, Load again first
+Each failure then says what to do, Load again first
 ([#2506](https://github.com/epiphany40223/parishkit/issues/2506)): "Load
 again to run the final parish data load once more. If it keeps failing,
 cancel this setup, then start a new setup. At its ParishSoft connection
@@ -1137,16 +1218,17 @@ available (below), the advice starts at "Cancel this setup". Cancel setup
 stays on the page as the fallback.
 
 While the final load waits to retry because ParishSoft's data changed
-while it was downloaded, its step says that cause and "Trying again
-(attempt n of m) at" the time it starts, as
+while it was downloaded, or on a dangling reference, its step says "Trying
+again (attempt n of m) at" the time it starts, as
 [Manual ParishSoft refresh](#manual-parishsoft-refresh) describes,
-instead of "Loading parish data." with the failed attempt's count. Its
-box reserves that form, so the line appearing moves nothing.
+instead of "Loading parish data." with the failed attempt's count, and
+[the line above the boxes](#a-failed-step) says the cause. Both keep that
+room from the start, so the words appearing move nothing.
 
 **Load again.** A failed final load is often passing: records edited in
 ParishSoft while the load paged through them, or ParishSoft busy for a
-moment. So the failed final parish data load step, and no other step, ends
-with **Load again**, which runs the same final load once more. It reads
+moment. So a failed final parish data load in the panel, and no other step,
+has **Load again**, which runs the same final load once more. It reads
 ParishSoft afresh for the same frozen setup: the same preparation,
 readiness binding, configuration version, key and organization. Nothing
 is edited and setup does not return to collecting, since the frozen
@@ -1174,20 +1256,28 @@ and its completion marker.
   place, unavailable, with its reason on the line after it ("The final
   parish data load has already run again 3 times, the most one setup
   allows." or "This setup can no longer load again."), and only Cancel setup
-  remains; the step's own text already says to cancel and start a new setup.
+  remains; the panel's own text already says to cancel and start a new
+  setup. While Load again is available, that line says "You can load again
+  up to 3 times.", and once it was used, how often: "Load again has been
+  used 1 of 3 times."
 - **In place.** Load again posts in place
   ([in-place controls](../ui-conventions/spec.md#in-place-controls)): the
-  page neither reloads nor moves. Its answer turns the step back to
+  page does not reload, and scrolls only as far as the panel's heading,
+  which takes focus, needs to be in view. Its answer turns the step back to
   running (Start the load In progress until a worker takes the new run,
   then the final load In progress), and the page updates itself again.
-  Focus moves to the step's own line, where the button was. A line
-  reserved above the boxes says "The final parish data load failed. It is
-  running again." in place of the failure notice, the boxes keep their
-  natural row heights, and the step's box keeps its height, since it
-  reserves every failure it can show with Load again (each kind of
-  failure, with the button available or not). So nothing moves under the
-  pointer when Load again answers, or when the new run fails again
-  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)).
+  The panel stays while the new run works, and says "The final parish data
+  load failed. It is running again." and how often Load again was used.
+  Focus moves to the panel's heading, which that sentence describes, and
+  stays there when the new run fails too; when setup completes it moves to
+  the result's heading. When the press is refused or gets no answer, the
+  message comes after the button and its line. The panel gets taller for
+  longer words and never shorter (`data-grow-only`), for a press and for a
+  poll alike. So nothing above the message moves, what follows only ever
+  moves down
+  ([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
+  red Cancel initial setup button never comes under the pointer that
+  pressed Load again.
 - **Request keys.** Each Load again carries a request key drawn with the
   page. The same key again returns the run it queued; a key already used
   for an earlier run of the load is refused as out of date. A run that is
@@ -2948,7 +3038,7 @@ Needs attention has, beside its badge, a link to the place that says why:
 | Off-site backups | The newest copy to the folder now set failed, and System health does not list it yet | Its own page |
 | Backup encryption key | System health lists `backup_key_unusable`, `backup_key_changed` or `backup_key_mismatch` | System health's Backups tile |
 | Backup encryption key | The configured key cannot be read (`backup_key_unchecked`), which keeps System health from opening | Home |
-| Slack | The newest finished Slack alert failed | That alert's page in Background work |
+| Slack | System health lists `slack_alert_failed` | System health's Version and services tile |
 
 - **One rule for a changed setting.** The newest backup must have used the
   off-site folder or the key as now set. One just changed is therefore Not
@@ -2960,10 +3050,10 @@ Needs attention has, beside its badge, a link to the place that says why:
   (`source_late`) or refused for its counts (`source_destructive_change`),
   an overdue backup and a stopped service other than the mail sender are
   not an integration's own problem, so only System health shows them.
-- **Slack.** System health has no problem for an alert Slack did not take,
-  so the list reads the alert's task. A failure stays until a later alert
-  arrives, since there is no Slack test; while no alert has been sent,
-  Configured says only that Slack is set up.
+- **Slack.** The [failed Slack alert](#health-problem-registry) says when
+  it starts and ends. While no alert has been sent, or none since the
+  channel or the bot token changed, Configured says only that Slack is set
+  up.
 - The problems are System health's own, read the way Home reads them. An
   off-site copy's failure can show here before Home counts it, because
   System health lists it only at its next check.
@@ -7200,9 +7290,33 @@ each linking to its editor
 ([#838](https://github.com/epiphany40223/parishkit/issues/838)). Only an
 invitation or reminder that a mail schedule selects and that is marked
 "Can't be sent until fixed" is a readiness problem
-(`family_email_unsendable`), because sending refuses it; the rest send their
-cleaned form, so they are listed without blocking. Production confirmation
-re-reads the same check.
+(`family_email_unsendable`), because sending refuses it. Check lists all these
+rows in up to three parts, each row with its state's icon
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status);
+[#3416](https://github.com/epiphany40223/parishkit/issues/3416)):
+
+- **Scheduled emails that can't be sent**: the ones that block, so they never
+  appear under "Everything is ready.";
+- **Not scheduled: fix before you use them**: invitations and reminders that
+  can't be sent either, but that no mail schedule sends; and
+- **Pages and emails to re-save**: the rest, which are cleaned whenever they
+  are shown or sent. An old draft that nothing sends is here too, so the
+  part says that an email isn't sent just because it is listed.
+
+The problem line names the first part, where the emails to fix are. Each
+state has one icon wherever it is drawn (Pages and emails, the editor's
+notice, Check and System health): the warning for "Can't be sent until
+fixed", the information icon for "Re-save recommended".
+
+One rule says which emails are scheduled, for the block and for the list
+(`scheduled_family_emails` in `go_live_configuration.py`): the ones a saved
+invitation or reminder schedule of this campaign sends. A schedule whose
+Testing send was stopped or already went out still counts, because a Testing
+send doesn't count once live; a removed schedule does not. Production
+confirmation re-reads the same check. Rejected: blocking on any email that
+can't be sent (an unused draft would stop a campaign for no reason), and not
+listing the unscheduled ones (they would surprise whoever schedules one
+later).
 
 The Admin-only Family list (the **Testing responses** page, named by the
 [responses and submissions](../ui-conventions/spec.md#responses-and-submissions)
@@ -7687,7 +7801,10 @@ outcome.
      go-live on Production activation brings Testing back.", or, for a
      campaign that would start at once, "Going live ends Testing for good:
      the campaign starts at once, so Testing cannot come back."
-     ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). A
+     ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). The
+     second is the family's irreversible caution
+     ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)); the
+     first says what can still be done, so it is plain text. A
      problem's links are separated by commas. Campaign setup's summary
      words its Preview and test email line by the same rule as the test
      email check. The Family and Admin mail counts and
@@ -7697,7 +7814,17 @@ outcome.
      included) are in one
      [disclosure](../ui-conventions/spec.md#disclosures). Primary: **Check
      readiness and public web address**, which runs the DNS and origin
-     check and shows its result in place, beside the button.
+     check and shows its result in place, above the action row, as a notice
+     with its outcome's icon: still to be checked, passed or failed
+     ([#3416](https://github.com/epiphany40223/parishkit/issues/3416)). The
+     notice keeps the tallest outcome's room and focus stays in the row, on
+     **Start go-live** once that takes the button's place, so nothing moves
+     when the result arrives
+     ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Focus
+     left there doesn't stop the step from updating itself
+     ([pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves)),
+     so "Everything is ready." goes once an email or a date changes
+     elsewhere.
    - **Ready, web address not yet checked** (or its check is out of date):
      "Everything else is ready." Primary: Check readiness and public web
      address.
@@ -9974,12 +10101,19 @@ the server's own. The diagnosis reads only columns the web login already
 reads (the campaign's state, dates and pause, and the Family's eligibility
 and response) in one query. No schema change.
 
-The answers' fields share one reserved slot (a CSS grid cell holding every
-answer's panel), so the slot is as tall as its tallest answer before any
-choice is made; the answers not chosen are invisible and inert, and each
-answer's button sits at the bottom of the slot. Choosing, or changing, an
-answer therefore never moves the button or anything below the panel
-([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The radio
+The answers open in one slot below the question. Until one is chosen the
+slot holds its shortest panel, the one-line prompt ("Choose whether it
+reached its recipient."), and reserves no more, so nothing blank stands
+between the question and the notice after it
+([#3425](https://github.com/epiphany40223/parishkit/issues/3425)). Like a
+disclosure, an answer opens after the radio buttons: choosing or changing one
+never moves them or anything above them, and moves only what follows the slot
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)). The notice
+that a later send waits stays after the question, since it points back to it
+and holds no control. For a reader scrolled to the foot of the page, a
+shorter answer keeps the slot's height as far as needed, so the browser does
+not pull the radio buttons down under the pointer. The answers not chosen
+take no room and are inert. The radio
 buttons themselves are never in a form, so nothing but the chosen answer's
 own form is sent. Each button is unavailable until its note (and, for a
 resend, the tick) is complete, with the hint after it
@@ -11713,12 +11847,17 @@ repeats the row header as the reader moves across a row's cells repeats
 them too; they are short, so this is accepted rather than splitting the
 name and the lines into separate cells of the shared worklist.
 The name's two-line clamp is the name's alone; a long email may break
-anywhere rather than widen the column, and a phone number stays on one
-line. Where the table has room (a 1366 px laptop window) the column is
-wide enough for a typical line, kind and value, on one line, and the name
-above may use that width before it wraps; the cell's lines are set a
-little tighter than other text. So a typical Member's first row (one
-email, two phones) still ends inside that window, with room to spare
+anywhere rather than widen the column (or the page, wherever the shared
+component draws it), and a phone number stays on one line. Where the table
+has room (a 1366 px laptop window) the column is wide enough for a typical
+line, kind and value, on one line, and the name above may use that width
+before it wraps. Each line is 24 px high and its
+link fills that height, here and wherever the shared component draws
+them, so a tap on one cannot hit the next
+([UI-A-004](../../ui-conventions/spec.md#accessibility),
+[#3485](https://github.com/epiphany40223/parishkit/issues/3485)). A typical
+Member's first row (one email, two phones) still ends inside that window,
+with room to spare
 ([#1950](https://github.com/epiphany40223/parishkit/issues/1950)); a
 Member with more contact lines (more phones, or a longer email) may run
 past the first screen. A narrower table wraps the kind above its value. The request page, this cell and
@@ -13054,7 +13193,7 @@ Working with a summary that says so ("No current campaign").
 | **Debug logging** | none | in Production, debug logging is in effect in any service (`debug_logging`; a warning because nothing stops working, [decision 11](#administrator-decisions-2026-10-13)) | "Off"; "Turned off from this page by … at …"; "On in 4 services, as expected in Testing" | the [debug logging panel](#debug-logging-panel) | **Turn off debug logging**, drawn only while some service has debug logging in effect; once the switch is set, its status line and, only in Testing, **Allow debug logging again** ([clearing the switch](#turn-off-debug-logging)). |
 | **Families the form cannot open** | none | at least one Family cannot open the form; the check could not run | "Every Family can open the form"; "No current campaign" | the sentence and the link of [Families the form cannot open](#system-health-page) | none; the list's link is in the sentence |
 | **Pages and emails to re-save** | an invitation or reminder cannot be sent until it is fixed (the list's `blocked` items) | other items are marked "Re-save recommended"; the check could not run | "Nothing to re-save"; "No current campaign" | the sentence and the linked list of [pages and emails to re-save](#system-health-page) | none; each item links its editor |
-| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the deployment runbook's upgrade link is in the versions sentence |
+| **Version and services** | a core service other than mail dispatch is not running or has not reported (the rest of `not_running` and `not_reported`); a Family's submit ended in an internal error (`submit_failed`, [#3317](../background-processing/spec.md#a-familys-submit-that-failed)); the services run different versions (`versions_differ`); the database does not match (`schema_mismatch`) | an installer that reports is not running (the installers' part of `not_running`); the newest Slack alert failed (`slack_alert_failed`, [#3457](https://github.com/epiphany40223/parishkit/issues/3457)) | "Version 1.12.0, Production, all services running" | the [version panel](#version-panel), then the links to System logs and Background work | none; the deployment runbook's upgrade link is in the versions sentence |
 
 Each action region is drawn when the page loads, whatever the tile's
 state, and never removed: when its action does not apply it stays greyed
@@ -13123,6 +13262,29 @@ in registry order, so the page and Home cannot disagree.
     newer request or (when it failed or did not finish) the next nightly
     backup, hours away, so a command-line watch of the page stops once
     only they remain (`WAIT_CANNOT_CLEAR` in `system_health.py`).
+- **A failed Slack alert** ([#3457](https://github.com/epiphany40223/parishkit/issues/3457)).
+  `slack_alert_failed` is a warning, since alerts are also sent by email.
+  Email has problems of its own, so the sentence promises nothing of it. It
+  has no CRITICAL event of its own: that entry would itself be sent as an
+  alert, for the failing Slack to refuse.
+  - **It starts** when the newest finished Slack alert, the last to finish
+    whenever it was raised, failed: Slack refused it, gave no answer, or it
+    failed before anything was sent. The alert's task is what the web login
+    reads; it has no grant on Slack's results, so the sentence never says
+    why, and links the task instead.
+  - **It ends** when a later alert arrives, or once the Slack channel or the
+    bot token in use is no longer the one set when its last try began, or
+    Slack is removed. The failure says nothing of a new setting. That is
+    not proof that the new one works: saving checks only that Slack knows a
+    new token, never the channel, so the next alert tells. Going back to
+    the channel and token that failed brings the problem back. An alert
+    still on its way, or cancelled, ends nothing. There is no Slack test
+    after setup, so a fault repaired in Slack alone (the app invited back
+    to the channel) ends it only with the next alert, as the sentence says.
+  - **The read** is one column of `HEALTH_SQL`, so Home's query count stays
+    the same. It reads the Slack alerts alone, never the whole task
+    history. The configuration applied when the alert's last try began, and
+    the one applied now, give the channel and the token's fingerprint.
 - **Backup key, one warning per cause.** `backup_key_mismatch` holds only
   when the newest backup started after the configured key was activated
   (the time the configuration that set it was applied) and was sealed to

@@ -1,0 +1,8 @@
+{% load i18n static %}{% comment %}
+  The public web address check's result on Go live's Check step (#3416): the
+  family notice, with the icon and colour of its ``outcome`` (UI-R-022):
+  "passed", "failed" or "unchecked" (never checked, or not since something it
+  covers changed). ``ghost`` draws an invisible copy that only keeps the room
+  the outcome would need (.reserve-ghost, stewardship-parts.css). No role: the
+  step's own sentence (go-live-check-said) is what is read out.
+{% endcomment %}<div class="notice notice-{% if outcome == 'passed' %}success{% elif outcome == 'failed' %}danger{% else %}info{% endif %}{% if ghost %} reserve-ghost{% endif %}"{% if ghost %} aria-hidden="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{% if outcome == 'passed' %}ok{% elif outcome == 'failed' %}error{% else %}info{% endif %}"/></svg><p class="notice-body">{% if outcome == 'passed' %}{% translate "The public web address passed the URL and DNS checks. Still check separately that the site's HTTPS certificate works and that the site opens in a browser." %}{% elif outcome == 'failed' %}{% translate "The public web address check failed or timed out. Check the site's configured URL and its DNS record, then try again." %}{% else %}{% translate "The public web address still needs to be checked." %}{% endif %}</p></div>

@@ -28,6 +28,12 @@ the release but in no changelog. It prints them as a section for the release
 notes (nothing when there are none), and refuses a breaking one, which would
 ship under a version that does not say so.
 
+    release_please.py once < SECTION
+
+changelog-once.cjs, beside this file, while Release Please rebuilds a release
+pull request: prints a version's changelog section with each change listed
+once (#3444; once()).
+
 Each exits 0, or 1 with an ``::error::`` line per problem. Standard library
 only: the jobs that run it install no Python packages.
 """
@@ -53,6 +59,12 @@ COMMIT_MARK = "commit:/"
 # A commit header as Release Please reads it, whatever its type.
 HEADER = re.compile(r"(?P<type>\w+)(?:\([^()\s]+\))?(?P<breaking>!)?: \S.*")
 BREAKING = re.compile(r"^BREAKING[ -]CHANGE: ", re.MULTILINE)
+# A changelog entry as Release Please writes it: its words, its commit, and
+# links to the issues the commit refers to.
+ENTRY = re.compile(
+    r"(?P<entry>(?P<words>\* .+) \(\[[0-9a-f]+\]\(\S+/commit/(?P<sha>[0-9a-f]{40})\)\))"
+    r"(?:, refs (?P<issues>\[\S+\]\(\S+\)(?: \[\S+\]\(\S+\))*))?"
+)
 # What a change does to the version, weakest first. Release Please lists fix,
 # perf and revert in a changelog and raises the patch number; a product with
 # nothing above "none" gets no release.
@@ -177,9 +189,10 @@ def problems(title, body, messages, paths=None):
 
 
 def git(*args):
-    """A git command's standard output, in the current checkout."""
+    """A git command's standard output, in the current checkout. One still
+    running after a minute, half of changelog-once.cjs's limit, is killed."""
     return subprocess.run(
-        ["git", *args], check=True, capture_output=True, text=True
+        ["git", *args], check=True, capture_output=True, text=True, timeout=60
     ).stdout
 
 
@@ -402,6 +415,49 @@ def check_missed(product, commit):
     return lines, found
 
 
+def once(section):
+    """A version's changelog section without the entries that repeat another.
+
+    Release Please lists a pull request's merge commit, by its title, and each
+    commit in it that is newer than the last release, so a pull request whose
+    one commit its title repeats is there twice. An entry goes only when a
+    merge commit that brought its commit in has an entry under the same
+    heading with the same words. That one then also shows the issues the
+    other referred to. Every other line stays as it is: two pull requests
+    with one title, a commit that says something its title does not, and a
+    breaking change's note, which names no commit.
+    """
+    lines = section.split("\n")
+    heading, entries, issues = "", {}, {}
+    for number, line in enumerate(lines):
+        if line.startswith("### "):
+            heading = line
+        elif match := ENTRY.fullmatch(line):
+            entries[number] = (heading, match["words"]), match["sha"], match["entry"]
+            issues[number] = (match["issues"] or "").split()
+    # What each listed commit brought in: nothing, unless it is a merge.
+    brought = {
+        sha: set(git("rev-list", f"{sha}^1..{sha}").split()) - {sha}
+        for _, sha, _ in entries.values()
+    }
+    repeats = set()
+    for number, (words, sha, _) in entries.items():
+        twins = {
+            other: len(brought[merge])
+            for other, (same, merge, _) in entries.items()
+            if words == same and sha in brought[merge]
+        }
+        if not twins:
+            continue
+        repeats.add(number)
+        # The outermost, where a merged branch held merges of its own.
+        kept = max(twins, key=twins.get)
+        if new := [link for link in issues[number] if link not in issues[kept]]:
+            issues[kept] += new
+            lines[kept] = f"{entries[kept][2]}, refs {' '.join(issues[kept])}"
+    return "\n".join(line for n, line in enumerate(lines) if n not in repeats)
+
+
 def main(argv=None):
     """Run one check; the module docstring describes each."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -411,7 +467,11 @@ def main(argv=None):
     missed = sub.add_parser("missed")
     missed.add_argument("product", choices=PRODUCTS)
     missed.add_argument("commit")
+    sub.add_parser("once")
     args = parser.parse_args(argv)
+    if args.command == "once":
+        sys.stdout.write(once(sys.stdin.read()))
+        return 0
     if args.command == "title":
         found = check_title(json.loads(args.record.read_text()))
         what, then = "Pull request title", f" ({SPEC}); then re-run this job."

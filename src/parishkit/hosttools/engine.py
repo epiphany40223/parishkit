@@ -340,6 +340,7 @@ class Update(flow.Run):
             errors=self.errors,
             log_name=self.layout.log_name,
             journal=self.by_timer,
+            secrets=self.layout.secrets,
         )
 
     def event(self, text, event, **details):

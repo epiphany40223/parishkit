@@ -179,7 +179,8 @@ def fallback(context):
             what = f"looking for a runtime fallback of {service}"
             said = docker.answer(context.run, "fallbacks", what, container=found)
             # Compose gives a variable that is not set an empty value. The
-            # whole name is as long as a setup code, which messages hide.
+            # whole name is as long as a token, which messages hide
+            # (``paths.TOKEN``).
             for line in said.split():
                 if not line.endswith("="):
                     named = shown(line.removeprefix("PARISHKIT_STEWARDSHIP_"))

@@ -1860,8 +1860,10 @@ Every final click creates an immutable `Submission` version containing:
   ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). Each is left
   out when there are none, so an older response has neither, and they stand alone
   when the form sent no card answers. Only the
-  [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them, and
-  the [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
+  [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them both.
+  The Family's next form
+  ([#3491](https://github.com/epiphany40223/parishkit/issues/3491)), the
+  [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
   and the rules of [which Limitations answers count](../reports/spec.md#limitations)
   and when a decision on one ends read `not_asked`.
 
@@ -2276,8 +2278,8 @@ configuration changes. Rendering likewise re-sanitizes retained HTML with
 today's sanitizer instead of refusing it; plain text stays as stored, and the
 placeholder and credential rules still refuse. The Pages and emails list
 marks a retained page or email whose HTML today's sanitizer would change as
-"Re-save recommended", and its editor names the markup that sending already
-removes and any placeholder found only inside it. An invitation or reminder
+"Re-save recommended", and its editor names the markup that is removed
+whenever it is shown or sent and any placeholder found only inside it. An invitation or reminder
 whose Family code or link is only inside removed markup is marked "Can't be
 sent until fixed" instead, because sending refuses it. Previewing and applying
 the form stores the cleaned version through the normal configuration change
@@ -2748,7 +2750,8 @@ name instead: the Family's own answer by the rules above (so its change
 and conflict markers are these), a reviewer's value marked changed when it
 differs from the current ParishSoft value, and an Ignored item's current
 ParishSoft value unmarked; a field with no shown item (none in force, or
-Confirmed) shows the current ParishSoft value
+Confirmed) shows the current ParishSoft value; and a Confirmed or Ignored home
+address can keep its change's country, which ParishSoft cannot hold
 ([What the reviewed form shows](../review-pipeline/spec.md#what-the-reviewed-form-shows)).
 
 Every equality test uses the field type's canonical comparison value, not its
@@ -2918,10 +2921,14 @@ nothing it typed or chose for the parish is dropped silently:
 - **Ministries the page did not ask about.** The response holds an answer for
   everybody who has a Ministry page now. A person who had none on the submitted
   page, because it did not have them or had them as moved or deceased, takes
-  what the current form shows, so "Cannot participate" is No unless the Family's
-  earlier response says Yes. Where that response does not itself answer for the
-  person, nobody gave the No, and `card_answers` names them under `not_asked`
-  ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)).
+  the choices the current form shows, and "Cannot participate" from the Family's
+  latest response. Where that one does not itself answer for the person, No is
+  stored, nobody gave it, and `card_answers` names them under `not_asked`
+  ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). A Yes in an
+  older response is not copied, since it would stop each current Ministry without
+  anybody asking. The next form
+  [shows it again](../review-pipeline/spec.md#what-the-reviewed-form-shows)
+  ([#3491](https://github.com/epiphany40223/parishkit/issues/3491)).
 - **All correct** over facts that are not the ones stored (the Member's details,
   the household's or the Ministries changed meanwhile) confirmed something
   else, so it is not stored and the next form asks again. Change details is

@@ -34,8 +34,8 @@ CASES = {
     "parish-logos-empty": (BRANDING, "body", "#branding-current"),
     "parish-logos-saved": (SETTLED, "body", "#branding-current"),
     "parish-logos-advanced": (ADVANCED_PAGE, "body", "#branding-current"),
-    "campaign-images": (ARTWORK, ".artwork-slot", ".artwork-frame"),
-    "campaign-images-wizard": (ARTWORK_STEP, ".artwork-slot", ".artwork-frame"),
+    "campaign-images": (ARTWORK, ".artwork-slot", ".artwork-current"),
+    "campaign-images-wizard": (ARTWORK_STEP, ".artwork-slot", ".artwork-current"),
     "setup-logo": ("/setup-branding", "body", "#logo-choice-preview"),
     "setup-logo-saved": ("/setup-branding-saved", "body", "#logo-choice-preview"),
 }

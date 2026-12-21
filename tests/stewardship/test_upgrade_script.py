@@ -35,7 +35,7 @@ import pytest
 
 from parishkit.parishsoft import DEFAULT_API_BASE_URL
 
-from .host_stubs import install_gnu_tools
+from .host_stubs import install_gnu_tools, install_gnutimeout
 from .test_ops_ssh_kex import (
     NO_PQ,
     SSH_OPTIONS,
@@ -1455,7 +1455,7 @@ def run_host(
         # containing FAKE_SHORTEN to a 2 s limit and a 1 s --kill-after, so
         # a test sees the real TERM, KILL and process group at its limit
         # without waiting for it; every other call is passed on unchanged.
-        real = shutil.which("timeout")
+        real = shutil.which("gnutimeout") or shutil.which("timeout")
         executable_stub(
             bin_dir,
             "timeout",
@@ -5336,6 +5336,18 @@ def test_every_docker_call_runs_under_a_time_limit(tmp_path, case):
     assert calls
     unlimited = tmp_path / "state" / "unlimited"
     assert not unlimited.exists(), unlimited.read_text()
+
+
+def test_every_limited_call_prefers_gnus_timeout(tmp_path):
+    """With a `gnutimeout` on the host (Ubuntu 26.04), each call runs under it
+    (#3563). It hands over to the stand-in `timeout`, which notes it too."""
+    run_host(
+        tmp_path,
+        "upgrade",
+        prepare=lambda root: install_gnutimeout(root.parent / "bin"),
+    )
+    asked = (tmp_path / "bin" / "gnutimeout.calls").read_text()
+    assert asked and asked == (tmp_path / "state" / "limited").read_text()
 
 
 def test_every_up_wait_has_a_wait_timeout(tmp_path):

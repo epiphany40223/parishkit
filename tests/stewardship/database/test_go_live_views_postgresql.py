@@ -222,7 +222,7 @@ def test_explicit_origin_check_does_not_mistake_dns_for_complete_readiness(
             assert page.context["origin_verified"] is True
             assert page.context["preview"].problems
             assert page.context["state"] == "not_ready"
-            assert b"passed the URL and DNS checks" in page.content
+            assert b'data-go-live-check-result="passed"' in page.content
         assert not ProductionTransitionRequest.objects.exists()
         # Start go-live's review refuses while a problem remains.
         review = post(browser, path, {"action": "review"})

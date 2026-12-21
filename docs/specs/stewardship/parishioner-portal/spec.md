@@ -123,8 +123,9 @@ server refuses a stale tab's sign-out before the sign-out runs: it ends
 nothing, the newer session keeps working, and no session, emailed Family
 code or link changes. A sign-out with no token is refused the same way;
 that is the safe failure, since a sign-out the server cannot tie to the
-current session must not end it. So that the stale tab does not stop on that
-bare refusal, **Cancel and sign out** first sends the answer-free keepalive
+current session must not end it. So that the stale tab does not stop on the
+[refused form's page](../ui-conventions/spec.md#forms-refused-before-any-view),
+**Cancel and sign out** first sends the answer-free keepalive
 below with the same token. If the server refuses it, the tab shows the
 session-ended screen below with the reason for a session the server ended
 first, and sends no sign-out. Any other answer, or none within ten seconds,
@@ -354,12 +355,20 @@ Each step is its own page. Back/Next controls preserve the in-memory state,
 move focus to the step heading, and never send the response; Next on every page
 but the last first checks only the current page and keeps the Family there with
 inline errors and focus on the first unanswered question, scrolled into view
-above the sticky navigation. Each
-problem is reported once: a question with its own visible error line (the red
-outline and message under it) gets no second notice. Only a problem with no
+with its message above the sticky navigation. Each problem is reported once: a
+question with its own visible error line (the red outline and message under it)
+gets no second notice. Only a problem with no
 error line of its own, such as a page not yet gone through, gets a note
 beside the navigation buttons, which also describes the focused control for
-assistive technology.
+assistive technology. When more answers on the page need the Family than the
+focused one, a screen reader also hears how many ("2 more answers on this page
+need checking."), in a note that is not seen. On Next it says only that, since
+the focused question's own error is read with it; Enter on a card's answer that
+already has focus, where nothing else would be read, names the question too.
+The unseen note goes as soon as any answer changes, so it never says what is no
+longer true. There is no visible summary, a
+[recorded exception](../ui/spec.md#exceptions) to UI-R-015
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Only a choice group (share methods) is outlined in red, never a whole section.
 The context line's "Step N of M" names the current step (screen readers also
 hear its title), and a segmented [step bar](../ui-conventions/spec.md#step-bars) like the
@@ -381,9 +390,10 @@ viewed: otherwise it opens the first page not yet viewed and says so. It then
 checks every page and, if an answer is missing, opens that page and focuses the
 question, so the response cannot be completed until all steps are done.
 Because Review may change pages, its note always names the question and its
-page ("Please check “First name” on the “Alex Sample” page.") and describes the
-focused control; under the one-notice rule it is visible only when the question
-has no error line of its own, and otherwise is for screen readers only. Browser
+page ("Please check “First name” on the “Alex Sample” page."), then any count
+of more answers, and describes the focused control; under the one-notice rule
+it is visible only when the question has no error line of its own, and otherwise
+is for screen readers only. Browser
 Back/Forward move between pages. Every page shows the
 Family's name (for example "The Squyres Family") so the Family can confirm the
 right household is open, in one quiet context line with the step ("The
@@ -408,12 +418,16 @@ text is always shown in full, exactly as the Administrator wrote it, with no
 "Read more" collapse; only its headings are drawn lower, so that none
 outranks the page's own heading (the highest becomes a second-level heading,
 the rest keep their order beneath it), and the stored text is unchanged.
+Their sizes step by 1.25: the text, a second-level heading, the page's own
+heading. Lower levels are the text's size in bold, muted from the fourth
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Occasional field help (phone formats, death-date review, the email opt-out)
 sits behind a small "i" toggletip beside the label: the shared ParishKit
 toggletip ([family components](../../ui-conventions/spec.md#family-components)),
 which opens on click, tap, Enter or Space, never on hover, closes with Escape,
 a press elsewhere or focus moving on, and floats over the page, moving
-nothing.
+nothing. Its target is 44 px square and covers no part of another control or
+label ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 Help that every Family needs stays visible, including the birth-date Unknown
 explanation below and the pledge's "intention only" statement.
 
@@ -511,8 +525,11 @@ Member's field has one line for both: its status (Updated, "Not available in par
 returns when the error clears, the
 [recorded exception](../ui/spec.md#exceptions) to UI-R-015
 ([#2668](https://github.com/epiphany40223/parishkit/issues/2668)). The line always keeps
-room for the longest message or status its field can show
-([no layout shift](../ui-conventions/spec.md#no-layout-shift)), and the
+room for the longest message or status its field can show, at each width and
+text size, and no more
+([no layout shift](../ui-conventions/spec.md#no-layout-shift)); that room is
+most of the space before the next field, whose label follows closely
+([#3097](https://github.com/epiphany40223/parishkit/issues/3097)). The
 browser's message names the field ("Enter a first name.", "Choose a
 country."), except one short line for a pasted tab or other control character
 ("Retype as plain text."), for which nearly every field keeps room. A server refusal takes the same line, in place of the browser's
@@ -568,6 +585,13 @@ clears as it is filled. Under All correct, a field with an error is listed
 with it on the card, shown in the field yet or not, and Next opens Change
 details on that field; while Change details shows the fields, they say it and
 the card does not.
+
+An address on one line, here and on Review, ends with its country's name as
+the Country control shows it, never the code: "CA" reads as California
+([#3587](https://github.com/epiphany40223/parishkit/issues/3587)). United
+States is named too, so that a change of the country alone shows, and an
+address with no country is not taken for a US one. A code the list does not
+have stays a code.
 
 How the household's card was answered is sent and stored like a Member's
 ([#3376](https://github.com/epiphany40223/parishkit/issues/3376);
@@ -640,7 +664,10 @@ home one. The rules:
   otherwise Country shows none and the Family chooses. The country shown is
   never recorded as ParishSoft's: the old value names none. A Family that
   chooses another country, or chooses one the form could not tell, has made
-  a change, which Staff see.
+  a change, which Staff see. Later visits show the country of its newest
+  change while ParishSoft still has that address
+  ([the rule](../review-pipeline/spec.md#what-the-reviewed-form-shows),
+  [#3270](https://github.com/epiphany40223/parishkit/issues/3270)).
 - **An address the form cannot take as drawn** (a part missing, a state or
   ZIP code it does not know, a country it cannot tell) is still filled in
   as far as it goes. Its status reads "Please complete this address." until
@@ -753,8 +780,13 @@ answer ("Household: Lives in this household",
 [#3051](https://github.com/epiphany40223/parishkit/issues/3051)), then birth
 date, marital status, language, email and mobile phone, and every other
 field the form marks (Updated, awaiting parish review, or Added by the
-parish), each with its mark. The card asks "Are these details right?",
-answered **All correct** or **Change details**. Change details shows the
+parish), each with its mark. Each value stands beside its name, or under it
+where the card is narrow for the text's size, as on a 320 px phone or with
+larger text ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
+The card asks "Are these details right?",
+answered **All correct** or **Change details**. An answer's words go under
+its radio button where the card is too narrow for them beside it, as with
+larger text on a phone. Change details shows the
 household question and the Name, About and Contact panels directly after
 the card; All correct hides them again, keeps any edit made meanwhile, and
 the card then lists the edited fields as Updated. A field that shows an error
@@ -923,8 +955,11 @@ decides this:
 - **Family information.** The same, for the home address and the parish emails
   answer. The address is compared as one
   [entered in ParishSoft](../review-pipeline/spec.md#refresh-checks) is,
-  ignoring the country and a ZIP+4 suffix. The envelope number and the
-  registration date, which a Family cannot change, are not compared.
+  ignoring a ZIP+4 suffix, and by the country the form shows, which Staff may
+  have changed
+  ([#3270](https://github.com/epiphany40223/parishkit/issues/3270)). The
+  envelope number and the registration date, which a Family cannot change, are
+  not compared.
 - **Ministries.** The Ministries the Member ends up in must be the same: the
   current ones, less the stops, plus the joins. So the Family's own join or
   stop, made in ParishSoft, does not ask again, nor does a Ministry's new
@@ -1384,7 +1419,11 @@ information. Each is a panel with, in this order:
 
 1. **Its heading row,** which ends with its Edit button. The button shows
    "Edit" and is named for its section ("Edit Family information")
-   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)).
+   ([#2681](https://github.com/epiphany40223/parishkit/issues/2681)). Where
+   the name's longest word does not fit beside it, as with larger text on a
+   phone, Edit goes under the name, still at the row's end, so a word breaks
+   only where it is wider than the card
+   ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
 2. **Any notice** that belongs to it, never inside the box or the details.
 3. **The box,** headed "Your changes" for the household and people, and
    "Your answer" for Mass, the pledge and the note, which have no parish

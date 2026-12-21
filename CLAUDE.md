@@ -141,6 +141,10 @@ ParishKit contains reusable Python automation for Catholic parishes.
   Do not merge one unless a human has authorized that release. Never create or
   push a release tag by hand, and never edit a version file or changelog by
   hand.
+- Never merge Dependabot's monthly GitHub Actions pull request: take its
+  pins into a signed-off pull request of your own and close it, as
+  [Updating GitHub Actions](docs/specs/intro/spec.md#updating-github-actions)
+  describes.
 - Sign off every commit. Each commit needs a `Signed-off-by:` line per the
   Contributor's Declaration; use `git commit -s`. Commits without it are not
   accepted. This applies to AI-assisted work too: the human submitter certifies

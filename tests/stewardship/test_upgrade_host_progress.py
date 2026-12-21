@@ -734,6 +734,7 @@ set -euo pipefail
 job=""
 cd "$1"
 trap ': >signalled' TERM
+timeout_cmd=timeout
 timeout() {
     /bin/sleep 0.3
     : >started

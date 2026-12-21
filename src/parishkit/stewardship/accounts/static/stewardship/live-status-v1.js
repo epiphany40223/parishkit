@@ -20,6 +20,14 @@
 // so a keyboard reader keeps their place. Only the region is swapped; the
 // page itself is never reloaded, so a POST response is never re-sent.
 //
+// A button marked data-live-yield="<id>" doesn't hold the swap by having
+// focus, for a page whose own action leaves focus there (Go live's Check
+// step, #3416): its status would otherwise stay as it was until the reader
+// left the button. It holds the swap only while it is pressed or its request
+// is out. After the swap, focus is on the fresh control with the same id,
+// kept where it was in the window if it was in view, so nothing moves under
+// the pointer (UI-R-011); if there is none, on the element with the id named.
+//
 // When the work finishes while the page is watching, a terminal region may
 // ask for one follow-up: an a[data-live-follow] link is opened, or a
 // form[data-live-autosubmit] (such as a ready download) is submitted once.
@@ -124,6 +132,11 @@
 // the tile's summary and buttons elsewhere would otherwise keep their old
 // state until the next poll, up to 10 seconds later. Another region's
 // answer, which redraws this one too, does not check again.
+//
+// A part of the region marked data-grow-only, with an id (Finishing setup's
+// failure panel, #3420), never gets shorter in a swap while the page is
+// open, as ui-v1.js holds one through an in-place answer (its holdGrowOnly
+// says what such a part must be), so nothing after it moves up.
 //
 // A mirror target marked data-live-mirror-enhance is wired by ui-v1.js
 // (ParishRegions.enhance) each time a copy is put in, as a swapped region
@@ -560,9 +573,13 @@
       }
       heldBack = false;
       // A control in a kept element never holds it: the swap moves that
-      // element and focuses the control again (adopt()).
-      return edited || Boolean(holding) || Boolean(active && active !== region
-        && region.contains(active) && !active.closest("[data-live-keep]")
+      // element and focuses the control again (adopt()). Nor does a focused
+      // button that yields, except while it is pressed or its request is out
+      // (ui-v1.js marks the button, its form or the region aria-busy).
+      const acting = [...region.querySelectorAll("[data-live-yield]")].some((button) =>
+        button.matches(":active") || button.closest('[aria-busy="true"]'));
+      return edited || acting || Boolean(holding) || Boolean(active && active !== region
+        && region.contains(active) && !active.closest("[data-live-keep], [data-live-yield]")
         && active.matches("input, select, textarea, button, [contenteditable]"));
     }
 
@@ -583,14 +600,57 @@
       if (match && region.contains(match)) match.focus({ preventScroll: true });
     }
 
+    function yielding(node) {
+      // Where the focused button ``node`` is, if it yields (data-live-yield):
+      // its top in the window, or null while it is out of view, and the id
+      // of what takes focus when the fresh region has no such control. Null
+      // for anything else.
+      const button = node && region.contains(node) ? node.closest("[data-live-yield]") : null;
+      if (!button) return null;
+      const box = button.getBoundingClientRect();
+      const seen = box.bottom > 0 && box.top < window.innerHeight;
+      return { top: seen ? box.top : null, instead: button.getAttribute("data-live-yield") };
+    }
+
+    function settleYield(held) {
+      // After a swap, keep the fresh control that took focus where the
+      // button was in the window, or focus what stands in for it.
+      if (!held) return;
+      const active = document.activeElement;
+      if (region.contains(active)) {
+        if (held.top !== null) window.scrollBy({
+          top: active.getBoundingClientRect().top - held.top, behavior: "instant" });
+        return;
+      }
+      const instead = document.getElementById(held.instead);
+      if (!instead || !region.contains(instead)) return;
+      instead.tabIndex = -1;
+      instead.focus({ preventScroll: true });
+    }
+
+    function freshTokens(fresh) {
+      // An unchanged status still takes the fresh copy's CSRF tokens, so its
+      // forms keep working after the token changes (a new sign-in in another
+      // tab), without rebuilding the region.
+      const name = 'input[name="csrfmiddlewaretoken"]';
+      const inputs = fresh.querySelectorAll(name);
+      region.querySelectorAll(name).forEach((input, index) => {
+        if (inputs[index]?.value) input.value = inputs[index].value;
+      });
+    }
+
     function markup(node) {
       // What the server said, without how this browser worded its times:
       // ui-v1.js and this script rewrite <time> text in place (local dates,
       // "2 minutes ago"), so comparing raw HTML would rebuild the region on
-      // the first poll even when nothing changed. A kept element's contents
-      // are the reader's, not the status, so they never count either.
+      // the first poll even when nothing changed. A form's CSRF token differs
+      // in every answer, so it never counts (freshTokens). A kept element's
+      // contents are the reader's, not the status, so they never count either.
       const copy = node.cloneNode(true);
       copy.querySelectorAll("time").forEach((time) => { time.textContent = ""; });
+      copy.querySelectorAll('input[name="csrfmiddlewaretoken"]').forEach((input) => {
+        input.removeAttribute("value");
+      });
       copy.querySelectorAll("[data-live-keep]").forEach((kept) => { kept.replaceChildren(); });
       return copy.innerHTML;
     }
@@ -768,6 +828,7 @@
       const freshMarkup = markup(fresh);
       if (freshMarkup === lastMarkup
           && fresh.hasAttribute("data-live-pending") === region.hasAttribute("data-live-pending")) {
+        freshTokens(fresh);
         return;
       }
       lastMarkup = freshMarkup;
@@ -779,6 +840,7 @@
       const keptFocus = active && region.contains(active)
         && active.closest("[data-live-keep]") ? active : null;
       const key = keptFocus ? null : focusKey(active);
+      const held = keptFocus ? null : yielding(active);
       // Wide tables scroll sideways inside .table-scroll; keep each one's
       // offset, matching tables by their caption (a table can come or go
       // above another one), else by position. The page's own scroll is left
@@ -803,6 +865,13 @@
       }
       const nodes = document.createDocumentFragment();
       nodes.append(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+      // A data-grow-only part keeps at least the height it has now (see the
+      // header), so what follows it doesn't rise under the pointer (UI-R-011).
+      region.querySelectorAll("[data-grow-only][id]").forEach((node) => {
+        const copy = nodes.querySelector(`[data-grow-only]#${CSS.escape(node.id)}`);
+        const height = node.getBoundingClientRect().height;
+        if (copy && height) copy.style.minHeight = `${height}px`;
+      });
       region.replaceChildren(keepLive(nodes));
       // Mirror the fresh region's attributes (pending, state markers such as
       // data-export-state) so the page and its tests see the current state.
@@ -824,6 +893,7 @@
         const offset = sideways.get(scrollKey(node, index));
         if (offset) node.scrollLeft = offset;
       });
+      settleYield(held);
       announce();
       // A poll that brings a ready Download in starts its window check: this
       // swap is the region's own, so no parishkit:swap event (whose listener
