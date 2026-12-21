@@ -39,6 +39,7 @@ Pure logic over the bytes it is given: the downloads are a product's
 tool's (``download``), so all of it is tested on any machine.
 """
 
+import hashlib
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -180,6 +181,9 @@ class Record:
     schema_change: object
     unread: tuple
     unknown: tuple
+    # The sha256 of the verified record itself, which the hand-off record
+    # names its target by (HT-R-051); None where none was read.
+    sha256: object = None
 
     def below_floor(self, running):
         """Why this release cannot be installed over the version
@@ -373,6 +377,7 @@ def record(data, product, version):
         schema_change=schema_change,
         unread=tuple(unread),
         unknown=tuple(shown(name) for name in unknown),
+        sha256=hashlib.sha256(data).hexdigest(),
     )
 
 

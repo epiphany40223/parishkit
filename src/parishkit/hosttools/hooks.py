@@ -162,7 +162,10 @@ class Module:
     those (``updater.holder_mode``), and the engine refuses any other
     before it is run (``accepts``), so what the hooks call and what the
     holder accepts are one declaration. A module whose hooks hold no
-    call gives neither."""
+    call gives neither. ``units`` are the updater's two systemd units by
+    file name (``timer.units``), which an updater installs as it takes a
+    run over or installs itself (HT-R-048, #3584); None for a product
+    with no timer."""
 
     name: str
     layout: object
@@ -174,6 +177,7 @@ class Module:
     status_gid: object = None
     programs: tuple = ()
     holds: object = None
+    units: object = None
 
     def covered(self):
         """The stages a coarse hook covers, each once if declared right."""

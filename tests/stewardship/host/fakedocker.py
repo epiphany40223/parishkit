@@ -127,9 +127,17 @@ class FakeDocker:
         self.notices, self.replies, self.told = [], {}, set()
         # Services in Docker's restart loop, which run between restarts.
         self.restarting = set()
+        # What systemd says of the updater's service (#3584).
+        self.limits_shown = "TimeoutStopUSec=1h 15min\nKillMode=mixed\n"
 
     def systemctl(self, argv, call):
-        """Whether Docker runs, which asks Docker itself nothing."""
+        """Whether Docker runs, which asks Docker itself nothing; and the
+        units' two calls of a new updater (#3584): the limits of its
+        service, ``limits``, and the units read again."""
+        if argv[1] == "daemon-reload":
+            return self.act("daemon-reload", lambda: None, call)
+        if argv[1] == "show":
+            return self.act("show", lambda: self.limits_shown, call)
         assert tuple(argv[1:]) == ("is-active", "docker.service")
         said = Outcome(0 if self.unit == "active" else 3, f"{self.unit}\n".encode())
         return self.act("is-active", lambda: said, call)

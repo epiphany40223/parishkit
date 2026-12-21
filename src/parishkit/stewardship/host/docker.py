@@ -18,7 +18,7 @@ file a rendered query is written to (``WRITE``).
 
 import re
 
-from parishkit.hosttools import platforms, supervise, timer
+from parishkit.hosttools import platforms, selfupdate, supervise, timer
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.locks import program
 from parishkit.hosttools.output import shown
@@ -338,8 +338,14 @@ HOST_HALF_ENV = ("PARISHKIT_UPDATE_RUN_ID", "PARISHKIT_UPDATE_PROGRESS_FILE")
 # The programs of the calls held (``hooks.Module.programs``).
 PROGRAMS = (paths.DOCKER, paths.BASH, paths.JQ, paths.FIND, paths.SYSTEMCTL)
 # The calls of systemd's programs a run with an update policy makes: the
-# policy's two questions, and whether Docker runs (``timer.Timing.asleep``).
-ASKED = timer.CALLS | {CALLS["awake"]}
+# policy's two questions, and whether Docker runs (``timer.Timing.asleep``);
+# and the two of the units' part of updating itself (#3584).
+ASKED = timer.CALLS | {CALLS["awake"]} | selfupdate.unit_calls(release.PRODUCT.name)
+# The new updater's self-test (HT-R-049): the host's Python, isolated (as
+# ``update.main``'s launcher starts it), runs the file written beside the
+# installed updater.
+TRIAL = (str(paths.PYTHON), "-IS")
+INSTALLED = selfupdate.installed_path(release.PRODUCT.name)
 FIELD = re.compile("<([a-z]+)>")
 
 
@@ -373,11 +379,15 @@ def check(call):
     through a held descriptor, and none with a variable but the host half,
     which must have its own two and no output to fill. No other call may
     be silent (HT-R-047, *Proposed, #3549*), so no other output is lost.
-    The timer's three questions of systemd (``ASKED``, #3574) pass as they
-    are, with nothing else given."""
+    The timer's three questions of systemd (``ASKED``, #3574) and the two
+    calls of updating the units (#3584) pass as they are, with nothing
+    else given; so does the new updater's self-test (``trial``), which
+    is given the run's environment."""
     plain = not (call.env or call.locks or call.silent)
     plain = plain and call.program_fd is None
     if plain and call.argv in ASKED:
+        return
+    if trial(call):
         return
     argv = program(call)
     held = call.program_fd is None and holds(argv)
@@ -387,6 +397,17 @@ def check(call):
         raise programs.Unsafe(f"{call.what}: not as the updater makes this call")
     if not held:
         programs.check(call)
+
+
+def trial(call):
+    """Whether ``call`` is the new updater's self-test as the updater
+    makes it (``selfupdate.is_trial``): the host's Python, isolated,
+    running an atomic write's new file of the installed updater's name
+    beside it, in the one form asked, unheld, with output, and through no
+    held descriptor."""
+    if call.locks or call.silent or call.program_fd is not None:
+        return False
+    return selfupdate.is_trial(call.argv, TRIAL, INSTALLED)
 
 
 def valid(field, value, what):
