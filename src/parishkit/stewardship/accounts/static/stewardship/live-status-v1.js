@@ -133,6 +133,11 @@
 // state until the next poll, up to 10 seconds later. Another region's
 // answer, which redraws this one too, does not check again.
 //
+// A part of the region marked data-grow-only, with an id (Finishing setup's
+// failure panel, #3420), never gets shorter in a swap while the page is
+// open, as ui-v1.js holds one through an in-place answer (its holdGrowOnly
+// says what such a part must be), so nothing after it moves up.
+//
 // A mirror target marked data-live-mirror-enhance is wired by ui-v1.js
 // (ParishRegions.enhance) each time a copy is put in, as a swapped region
 // is: Change status's Cancel this change form and dialog (#2808), whose
@@ -860,6 +865,13 @@
       }
       const nodes = document.createDocumentFragment();
       nodes.append(...[...fresh.childNodes].map((node) => document.importNode(node, true)));
+      // A data-grow-only part keeps at least the height it has now (see the
+      // header), so what follows it doesn't rise under the pointer (UI-R-011).
+      region.querySelectorAll("[data-grow-only][id]").forEach((node) => {
+        const copy = nodes.querySelector(`[data-grow-only]#${CSS.escape(node.id)}`);
+        const height = node.getBoundingClientRect().height;
+        if (copy && height) copy.style.minHeight = `${height}px`;
+      });
       region.replaceChildren(keepLive(nodes));
       // Mirror the fresh region's attributes (pending, state markers such as
       // data-export-state) so the page and its tests see the current state.

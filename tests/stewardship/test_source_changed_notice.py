@@ -511,8 +511,9 @@ def test_the_refresh_health_notice_names_the_cause():
 
 
 def test_the_final_load_waiting_after_changed_data_says_why_and_attempt_n_of_m():
-    """Its step says the cause and the next attempt, not "Loading parish
-    data." with the failed attempt's count, in a box reserved for it."""
+    """Its step says the next attempt, not "Loading parish data." with the
+    failed attempt's count, in a box reserved for it, and the line above the
+    boxes the cause (#3420)."""
     from parishkit.stewardship.accounts.setup_finishing import finishing
 
     from .test_setup_finishing import status as finishing_status
@@ -531,15 +532,29 @@ def test_the_final_load_waiting_after_changed_data_says_why_and_attempt_n_of_m()
     step = rows["source"]
     assert (step["state"], str(step["text"]), step["retry"]) == (
         "active",
-        str(CAUSE),
+        "",
         RETRYING,
     )
+    assert [line["words"] for line in result["lines"] if line["shown"]] == [CAUSE]
     assert "progress" not in step
     assert any(form.get("retry") == SAMPLES["retrying"] for form in step["reserve"])
     html = render_to_string(
         "stewardship/setup-finishing-step.html", {"step": step, "ghost": False}
     )
-    assert f"{CAUSE_TEXT} <span data-source-changed>{TRYING}</span>" in html
+    assert f"<p><span data-source-changed>{TRYING}</span></p>" in html
+
+
+def final_failure(offered="limit", **facts):
+    """What a final load that failed on a shifted read says happened, and what
+    to do, with Load again ``offered``."""
+    from parishkit.stewardship.accounts.setup_finishing import finishing
+
+    from .test_setup_finishing import status as finishing_status
+    from .test_setup_load_again import failed
+
+    source = failed(offered, failure="shifted_scan", **facts)
+    (step,) = finishing(finishing_status(prepared=True, source=source))["failures"]
+    return str(step["explanation"]), str(step["advice"])
 
 
 @pytest.mark.parametrize(
@@ -547,41 +562,32 @@ def test_the_final_load_waiting_after_changed_data_says_why_and_attempt_n_of_m()
     [
         ("total_changed", "ParishSoft's data changed while it was being downloaded"),
         (None, "ParishSoft's data changed while it was being downloaded"),
-        # A contact list cut short keeps the unusable-data words.
-        ("contact_list_short", "ParishSoft's parish data could not be used"),
+        # A contact list cut short keeps its own words.
+        ("contact_list_short", "Many Members' contact details were missing"),
     ],
 )
 def test_a_final_load_that_failed_after_changed_data_says_so(shift, first):
     """No longer "incomplete or unreadable" for this cause (#2911)."""
-    from parishkit.stewardship.accounts.setup_finishing import source_failed
-
-    text = str(
-        source_failed(
-            {"failure": "shifted_scan", "failure_shift": shift, "failure_attempts": 6}
-        )
-    )
-    assert text.startswith(first)
-    if shift != "contact_list_short":
-        assert "All 6 attempts failed" in text and "incomplete" not in text
+    what, advice = final_failure(failure_shift=shift, failure_attempts=6)
+    assert what.startswith(first) and "incomplete" not in what + advice
+    assert ("All 6 attempts failed" in advice) == (shift != "contact_list_short")
 
 
 @pytest.mark.parametrize(
     ("attempts", "words"),
     [
-        (6, "not used. All 6 attempts failed; this happens"),
-        (5, "not used. All 5 attempts failed; this happens"),
-        (1, "not used. This happens"),
-        (None, "not used. This happens"),
-        ("5", "not used. This happens"),
+        (6, "All 6 attempts failed; this happens"),
+        (5, "All 5 attempts failed; this happens"),
+        (1, "This happens"),
+        (None, "This happens"),
+        ("5", "This happens"),
     ],
 )
 def test_a_final_load_says_the_logged_number_of_failed_attempts(attempts, words):
     """The count is the failed attempt its log entry recorded, as its
     Background task says, never a fixed limit: held claims count too."""
-    from parishkit.stewardship.accounts.setup_finishing import source_failed
-
-    source = {"failure": "shifted_scan", "failure_attempts": attempts}
-    assert words in str(source_failed(source))
+    what, advice = final_failure(failure_attempts=attempts)
+    assert what == str(CAUSE) and advice.startswith(words)
 
 
 def test_the_final_loads_failure_read_takes_the_logged_attempt(log):
@@ -1073,8 +1079,8 @@ def test_the_other_steps_and_the_health_notice_name_a_dangling_reference():
 
 
 def test_the_final_load_waiting_after_a_dangling_reference_says_so():
-    """Finishing setup: its step says the reference cause and the next
-    attempt, in a box that reserves that form too."""
+    """Finishing setup: its step says the next attempt, and the line above
+    the boxes the reference cause."""
     from parishkit.stewardship.accounts.setup_finishing import finishing
 
     from .test_setup_finishing import status as finishing_status
@@ -1086,19 +1092,16 @@ def test_the_final_load_waiting_after_a_dangling_reference_says_so():
         "progress": None,
         "notice": REFERENCE_RETRYING,
     }
-    step = {
-        row["key"]: row
-        for row in finishing(finishing_status(prepared=True, source=source))["steps"]
-    }["source"]
-    assert (step["state"], str(step["text"])) == ("active", str(REFERENCE_CAUSE))
-    assert any(
-        str(form["text"]) == str(REFERENCE_CAUSE) and form.get("retry")
-        for form in step["reserve"]
-    )
+    result = finishing(finishing_status(prepared=True, source=source))
+    step = {row["key"]: row for row in result["steps"]}["source"]
+    assert (step["state"], step["text"]) == ("active", "")
+    assert any(form.get("retry") for form in step["reserve"])
+    shown = [line["words"] for line in result["lines"] if line["shown"]]
+    assert shown == [REFERENCE_CAUSE]
     html = render_to_string(
         "stewardship/setup-finishing-step.html", {"step": step, "ghost": False}
     )
-    assert f"{REFERENCE_TEXT} <span data-source-changed>{TRYING}</span>" in html
+    assert f"<p><span data-source-changed>{TRYING}</span></p>" in html
 
 
 @pytest.mark.parametrize(
@@ -1106,16 +1109,16 @@ def test_the_final_load_waiting_after_a_dangling_reference_says_so():
     [
         (
             6,
-            True,
-            "not used. All 6 attempts failed. This can happen briefly if someone "
+            "ready",
+            "All 6 attempts failed. This can happen briefly if someone "
             "adds a record during the download. If it keeps happening, a record "
             "in ParishSoft needs correcting (ask the operator: the service logs "
             "name it). Load again to run",
         ),
         (
             None,
-            False,
-            "not used. This can happen briefly if someone adds a record during "
+            "limit",
+            "This can happen briefly if someone adds a record during "
             "the download. If it keeps happening, a record in ParishSoft needs "
             "correcting (ask the operator: the service logs name it). Cancel "
             "this setup",
@@ -1127,26 +1130,9 @@ def test_a_final_load_that_failed_on_a_dangling_reference_says_so(
 ):
     """Its failed step: the reference cause, the count, the service logs
     (System logs is closed during setup), then Load again or Cancel."""
-    from parishkit.stewardship.accounts.setup_finishing import source_failed
-
-    text = str(
-        source_failed(
-            {
-                "failure": "shifted_scan",
-                "failure_shift": "dangling_reference",
-                "failure_attempts": attempts,
-            },
-            offered=offered,
-        )
+    what, advice = final_failure(
+        offered, failure_shift="dangling_reference", failure_attempts=attempts
     )
-    assert text.startswith(str(REFERENCE_CAUSE))
-    assert words in text
-    assert "editing ParishSoft" not in text and "changed while" not in text
-
-
-def test_the_final_loads_failed_box_reserves_the_dangling_reference_words():
-    """Once Load again is in play, the box reserves its failure too."""
-    from parishkit.stewardship.accounts.setup_finishing import _load_again_forms
-
-    texts = [str(form["text"]) for form in _load_again_forms("Final load")]
-    assert any(text.startswith(str(REFERENCE_CAUSE)) for text in texts)
+    assert what == str(REFERENCE_CAUSE)
+    assert advice.startswith(words)
+    assert "editing ParishSoft" not in advice and "changed while" not in what

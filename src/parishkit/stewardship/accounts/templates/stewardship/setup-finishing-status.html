@@ -1,6 +1,7 @@
 {% load i18n static stewardship %}{% comment %}
-  Finishing setup's live status region (#1354): each step, and a failure's
-  notice, or, once setup is complete, the result with Continue. A step
+  Finishing setup's live status region (#1354): the line above the boxes,
+  each step's box, and a failure's panel below them (#3420), or, once setup
+  is complete, the result with Continue. A step
   that is working shows only the shared working spinner in its box; the
   region draws no time since confirmation and no line under the boxes,
   and the server operator's own steps are in the runtime guide, not on
@@ -14,28 +15,33 @@
   poll never discards a focused button; the polled copies here leave their
   CSRF tokens empty for live-status-v1.js to fill from the page's own.
   The region is also an in-place region (#2506): a failed final load's Load
-  again (setup-finishing-step.html) posts in place and its answer, this
-  page again, swaps in the region, which is then watched anew. Once Load
-  again is in play (notice_slot), the line above the boxes is one grid
-  cell holding the failure notice and the "running again" sentence, the
-  one not shown as an invisible copy, so neither change moves the boxes;
-  data-finishing-retried keeps their natural row heights
-  (stewardship-setup.css).
+  again (setup-finishing-failure-step.html) posts in place and its answer,
+  this page again, swaps in the region, which is then watched anew.
+  The line above the boxes says what matters now (lines, setup_finishing's
+  LINES): what to ask the server operator, why the final load waits to
+  retry, or that it is running again, and otherwise nothing; a failure puts
+  the page-level error there. It is one grid cell holding them all, those
+  not shown as invisible copies, so none moves the boxes (UI-R-011). The error links
+  the panel by its heading, which takes focus. The heading's id
+  (setup-finishing-outcome) is the result's too, so focus there stays on
+  the outcome through every swap.
   While the final load waits to retry because ParishSoft's data changed
   while it was downloaded (load_notice, #2911), the announced sentence adds
   the cause and the attempt that comes next, without the time.
-{% endcomment %}<div id="setup-finishing-run" class="setup-finishing-region" data-in-place-region data-live-status="setup-finishing"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-announce="{% if overall == 'completed' %}{% translate 'Setup is complete.' %}{% elif overall == 'failed' %}{% translate 'Setup could not finish.' %}{% elif overall == 'operator' %}{% translate 'Waiting for the server operator.' %}{% else %}{% translate 'Setup is finishing.' %}{% if load_notice %} {{ load_notice.spoken }}{% endif %}{% endif %}" data-finishing-state="{{ overall }}"{% if retried %} data-finishing-retried{% endif %}{% if overall != 'completed' and overall != 'failed' %} data-live-pending data-live-running{% endif %}>
+{% endcomment %}<div id="setup-finishing-run" class="setup-finishing-region" data-in-place-region data-live-status="setup-finishing"{% if status_url %} data-live-url="{{ status_url }}"{% endif %} data-live-announce="{% if overall == 'completed' %}{% translate 'Setup is complete.' %}{% elif overall == 'failed' %}{% translate 'Setup could not finish.' %}{% elif overall == 'operator' %}{% translate 'Waiting for the server operator.' %}{% else %}{% translate 'Setup is finishing.' %}{% if load_notice %} {{ load_notice.spoken }}{% endif %}{% endif %}" data-finishing-state="{{ overall }}"{% if overall != 'completed' and overall != 'failed' %} data-live-pending data-live-running{% endif %}>
 {% if overall == 'completed' %}<div data-finishing-done>
-<div class="notice notice-success"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-ok"/></svg><div class="notice-body"><h2 class="notice-title">{% translate "Setup is complete" %}</h2>
+<div class="notice notice-success"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-ok"/></svg><div class="notice-body"><h2 class="notice-title" id="setup-finishing-outcome" tabindex="-1">{% translate "Setup is complete" %}</h2>
 <p>{% translate "The system is configured. Continue to the administration home." %}</p></div></div>
 <div class="setup-actions">{% button href="/admin/" data-nav-slot="next" %}{% translate "Continue" %}{% endbutton %}</div>
-</div>{% else %}{% if notice_slot or overall == 'failed' %}<div class="setup-finishing-notice">
-<div class="notice notice-danger{% if overall != 'failed' %} reserve-ghost{% endif %}"{% if overall != 'failed' %} aria-hidden="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% translate "Setup could not finish. The failed step below explains what happened and what to do." %}</p></div></div>
-{% if notice_slot %}<div class="notice notice-info{% if overall == 'failed' %} reserve-ghost{% endif %}"{% if overall == 'failed' %} aria-hidden="true"{% else %} data-load-again-notice{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-info"/></svg><div class="notice-body"><p>{% translate "The final parish data load failed. It is running again." %}</p></div></div>{% endif %}</div>{% endif %}
+</div>{% else %}<div class="setup-finishing-notice">
+<div class="notice notice-danger{% if overall != 'failed' %} reserve-ghost{% endif %}"{% if overall != 'failed' %} aria-hidden="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body"><p>{% blocktranslate trimmed %}Setup could not finish. <a href="#setup-finishing-outcome">What happened and what to do</a> is below the steps.{% endblocktranslate %}</p></div></div>
+{% for line in lines %}<div class="notice notice-{{ line.tone }}{% if not line.shown %} reserve-ghost{% endif %}"{% if not line.shown %} aria-hidden="true"{% endif %}><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-{{ line.tone }}"/></svg><div class="notice-body"><p>{{ line.words }}</p></div></div>
+{% endfor %}</div>
 <section class="panel" data-finishing>
 <div class="panel-header"><h2>{% translate "Progress" %}</h2></div>
 <div class="panel-body">{% translate "Steps to finish setup" as steps_label %}{% include 'stewardship/components/stage-boxes.html' with stages=steps label=steps_label key_attribute="finishing-step" detail="stewardship/setup-finishing-step.html" %}</div>
 </section>
+{% if overall == 'failed' or rerunning %}{% include 'stewardship/setup-finishing-failure.html' %}{% endif %}
 {% endif %}
-<template data-live-mirror="setup-cancel">{% if overall != 'completed' %}{% include 'stewardship/setup-cancel-form.html' with mirrored=True %}{% endif %}</template>
+<template data-live-mirror="setup-cancel">{% if overall != 'completed' and not ended %}{% include 'stewardship/setup-cancel-form.html' with mirrored=True %}{% endif %}</template>
 </div>

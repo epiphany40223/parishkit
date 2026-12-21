@@ -1861,7 +1861,19 @@
   // instead, until the next attempt.
   const UNREACHABLE = "The server could not be reached, so this page was not updated. "
     + "Your change may or may not have been saved: reload the page to check before trying again.";
-  const clearUnreachable = (form) => form?.querySelector("[data-in-place-error]")?.remove();
+  // Take away a message a press added, or make room for the next one's. In a
+  // part marked data-grow-only (Finishing setup's panel, #3420) its room
+  // stays, so what follows doesn't rise under the pointer before the answer
+  // comes (UI-R-011; holdGrowOnly then holds it through the swap).
+  const holdRoom = (note) => {
+    const slot = note?.closest("[data-grow-only]");
+    if (slot) slot.style.minHeight = `${slot.getBoundingClientRect().height}px`;
+  };
+  const clearUnreachable = (form) => {
+    const note = form?.querySelector("[data-in-place-error]");
+    holdRoom(note);
+    note?.remove();
+  };
   const showUnreachable = (form) => {
     clearUnreachable(form);
     const note = document.createElement("p");
@@ -1966,7 +1978,9 @@
   };
   const clearRefusal = (key) => {
     unmarkRefused(key);
-    refusalNotes.get(key)?.remove();
+    const note = refusalNotes.get(key);
+    holdRoom(note);
+    note?.remove();
     refusalNotes.delete(key);
   };
   const markRefused = (key, note, text) => {
@@ -2075,6 +2089,7 @@
     if (!claimed && level === REFUSAL_WARNING) announce(line.textContent);
     const old = refusalNotes.get(key);
     if (old?.isConnected) {
+      holdRoom(old);
       old.replaceWith(note);
     } else if (control instanceof HTMLFormElement || !(control instanceof Element)) {
       key.append(note);

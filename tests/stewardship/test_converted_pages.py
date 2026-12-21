@@ -348,6 +348,8 @@ CONVERTED_PARTS_GROUPS = {
     "setup": {
         "setup-finishing-status.html",
         "setup-finishing-step.html",
+        "setup-finishing-failure.html",
+        "setup-finishing-failure-step.html",
         # Slice 2: the step bar, the action rows, and the parts only those
         # pages draw, with the test pages' status region their polls redraw
         # (#3075).
