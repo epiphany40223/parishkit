@@ -13,9 +13,9 @@
  * apply stay in place greyed, a field's tip floats below it, and the
  * reserved lines (a field's error line, the contact time's reading and the
  * future-time message's line) keep their room, so editing the form moves
- * nothing (UI-R-011, UI-R-014). The shared partials (the label row, the
- * toggletip, the error lines, the time reading, the roster tick's toggle and
- * its confirmation dialog, the Edited chip, the contact lines, the Testing
+ * nothing (UI-R-011, UI-R-014). The shared partials (the label row,
+ * the error lines, the time reading, the roster tick's toggle and its
+ * confirmation dialog, the Edited chip, the contact lines, the Testing
  * answers notice) are stewardship-parts.css's. Behaviour stays in ui-v1.js,
  * through data attributes. Linked from these pages' head blocks only;
  * tokens only (test_converted_pages.py). Specification:

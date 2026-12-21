@@ -462,9 +462,16 @@ NOTICE_PARTS = {
     "full-refresh-status.html",
 }
 # The templates that may name the family's icons (parishkit/icons.svg): the
-# shell's parts, the converted pages, the partials only they draw and the
-# notice partials.
-ICON_USERS = SHELL_PARTS | set(CONVERTED) | CONVERTED_PARTS | NOTICE_PARTS
+# shell's parts, the converted pages, the partials only they draw, the
+# notice partials and the toggletip, whose button draws the family's info
+# icon (#2804).
+ICON_USERS = (
+    SHELL_PARTS
+    | set(CONVERTED)
+    | CONVERTED_PARTS
+    | NOTICE_PARTS
+    | {"components/toggletip.html"}
+)
 # The Admin base's own Stewardship sheets.
 BASE_SHEETS = {"stewardship-accent.css", "stewardship-admin.css"}
 # The sheets only converted pages load (#2756): every other stewardship-*.css,

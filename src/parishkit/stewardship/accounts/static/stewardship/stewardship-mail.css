@@ -9,7 +9,7 @@
  *
  * Only these pages link it, from their head blocks, after the sheets
  * admin-page.html links; no classic page loads it. The shared partials they
- * draw (tables, the toggletip, the stat tiles, the table navigator) are
+ * draw (tables, the stat tiles, the table navigator) are
  * stewardship-parts.css's. Behaviour stays in ui-v1.js and
  * live-status-v1.js, through data attributes. Tokens only: family, accent
  * and nothing of its own (test_converted_pages.py).
