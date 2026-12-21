@@ -515,7 +515,9 @@ def test_the_apps_token_is_narrow_and_reaches_only_pinned_actions():
             if "create-github-app-token@" in step.get("uses", ""):
                 minted += 1
                 assert step["with"] == {
-                    "app-id": "${{ vars.RELEASE_PLEASE_APP_ID }}",
+                    # client-id, not app-id: the action deprecated app-id
+                    # in v3.4.0 (#3481).
+                    "client-id": "${{ vars.RELEASE_PLEASE_CLIENT_ID }}",
                     "private-key": "${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}",
                     "permission-contents": "write",
                     "permission-pull-requests": "write",

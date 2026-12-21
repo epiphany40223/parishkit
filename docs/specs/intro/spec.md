@@ -663,9 +663,12 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   release. A published release is never changed
   ([HT-R-007](../host-tooling/spec.md#release-assets)). The workflow must
   start from the tag, because an image's provenance names the workflow at that
-  tag; so Release Please uses a GitHub App's token
-  (`RELEASE_PLEASE_APP_ID`, `RELEASE_PLEASE_APP_PRIVATE_KEY`), since GitHub
-  starts no workflow for what the default token creates.
+  tag; so Release Please uses a GitHub App's token, since GitHub starts no
+  workflow for what the default token creates. The App's client ID, shown on
+  its General settings page, is the repository variable
+  `RELEASE_PLEASE_CLIENT_ID`
+  ([#3481](https://github.com/epiphany40223/parishkit/issues/3481)), and its
+  private key the secret `RELEASE_PLEASE_APP_PRIVATE_KEY`.
 - **Stewardship merges first, then tests.** The tag fixes the commit, so
   `main` never holds still for a release
   ([#2659](https://github.com/epiphany40223/parishkit/issues/2659)).
