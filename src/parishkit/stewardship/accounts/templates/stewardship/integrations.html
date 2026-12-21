@@ -31,6 +31,6 @@
 {% else %}<span class="help">{% translate "It is normally set up during initial setup." %}</span>{% endif %}</div></td>
 </tr>{% endfor %}</tbody>
 </table></div>
-<p class="help">{% translate "A new key is checked with its service before use, but that check does not prove email or Slack alerts will be delivered; send a test to be sure." %}</p>
+<p class="help">{% translate "A new key is checked with its service before use, but that check does not prove email or Slack alerts will be delivered. For email, send a test to be sure. Slack has no test here: the next alert shows whether alerts arrive." %}</p>
 </div>
 {% endblock %}

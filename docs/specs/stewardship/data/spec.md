@@ -1860,8 +1860,10 @@ Every final click creates an immutable `Submission` version containing:
   ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). Each is left
   out when there are none, so an older response has neither, and they stand alone
   when the form sent no card answers. Only the
-  [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them, and
-  the [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
+  [Family's page](../admin-portal/spec.md#family-and-member-tabs) reads them both.
+  The Family's next form
+  ([#3491](https://github.com/epiphany40223/parishkit/issues/3491)), the
+  [Ministry leader contact rule](../reports/spec.md#ministry-change-summary)
   and the rules of [which Limitations answers count](../reports/spec.md#limitations)
   and when a decision on one ends read `not_asked`.
 
@@ -2919,10 +2921,14 @@ nothing it typed or chose for the parish is dropped silently:
 - **Ministries the page did not ask about.** The response holds an answer for
   everybody who has a Ministry page now. A person who had none on the submitted
   page, because it did not have them or had them as moved or deceased, takes
-  what the current form shows, so "Cannot participate" is No unless the Family's
-  earlier response says Yes. Where that response does not itself answer for the
-  person, nobody gave the No, and `card_answers` names them under `not_asked`
-  ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)).
+  the choices the current form shows, and "Cannot participate" from the Family's
+  latest response. Where that one does not itself answer for the person, No is
+  stored, nobody gave it, and `card_answers` names them under `not_asked`
+  ([#3490](https://github.com/epiphany40223/parishkit/issues/3490)). A Yes in an
+  older response is not copied, since it would stop each current Ministry without
+  anybody asking. The next form
+  [shows it again](../review-pipeline/spec.md#what-the-reviewed-form-shows)
+  ([#3491](https://github.com/epiphany40223/parishkit/issues/3491)).
 - **All correct** over facts that are not the ones stored (the Member's details,
   the household's or the Ministries changed meanwhile) confirmed something
   else, so it is not stored and the next form asks again. Change details is

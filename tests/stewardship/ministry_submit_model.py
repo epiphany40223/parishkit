@@ -53,8 +53,9 @@ Request = namedtuple("Request", (*Standing._fields, "shown"))
 # person: for a Member "here", "gone" (the Family said they moved or died) or
 # "unlisted" (ParishSoft stopped listing them); for a New Member "none" (never
 # added), "open", "accepted", "ignored", "entered" or "removed".
-# limited: what the last response said under "Cannot participate", checked for the
+# limited: what the Family last answered under "Cannot participate", checked for the
 # Member (a leave for each Ministry it could give), or None where it was not checked.
+# A response without an answer for the Member changes nothing (#3491).
 World = namedtuple("World", "new_member person offered listed requests forms limited")
 
 
@@ -238,7 +239,11 @@ def answered(world, tab, answer, withdraw, make):
         person=person,
         requests=tuple(r._replace(shown=none) for r in (*kept, *made)),
         forms=none,
-        limited=tuple(sorted(answer)) if isinstance(answer, Limited) else None,
+        limited=world.limited
+        if answer is None
+        else tuple(sorted(answer))
+        if isinstance(answer, Limited)
+        else None,
     )
     return (after,)
 
@@ -368,7 +373,7 @@ def check(world, tab, answer, after, withdrawn, made):
     sent = answer or frozenset()
     unticked = shown - sent
     # A checkbox left checked is no choice made now, whatever it sends: not for a
-    # Ministry the last response left under it too.
+    # Ministry the Family's last answer left under it too.
     # Nor one that never got a request, as the database refused that response's.
     again = {
         c
@@ -591,7 +596,7 @@ def every_combination(new_member, most):
 
 
 def every_answer(world):
-    """Every answer, and for "Cannot participate" all that the last response can have
+    """Every answer, and for "Cannot participate" all that the last answer can have
     said under it (only that answer reads it): ``(world, answer)`` pairs."""
     for answer in answers(world, 0):
         yield world, answer

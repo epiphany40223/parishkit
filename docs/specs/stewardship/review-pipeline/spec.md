@@ -695,10 +695,12 @@ person:
 1. **Left as shown:** nothing happens, whatever Staff did meanwhile. A submit
    with no change changes nothing. While "cannot participate" is checked, the page
    sends a leave for each current Ministry. Left checked, it asks nothing again: a
-   leave the last response gave too, and Staff ignored or edited since, stays as
-   they left it. A Ministry ParishSoft lists since gets its request to leave. It
-   still joins none, so a request to join that the form shows again (Staff undid an
-   Ignore) is withdrawn. Unchecking it unticks the leaves the form shows.
+   leave that the Family's last answer for the person gave too, and Staff ignored or
+   edited since, stays as they left it, also when a later response had
+   [no answer for them](#what-the-reviewed-form-shows). A Ministry ParishSoft
+   lists since gets its request to leave. It still joins none, so a request to join
+   that the form shows again (Staff undid an Ignore) is withdrawn. Unchecking it
+   unticks the leaves the form shows.
 2. **Unticked:** every request the form showed as that choice is withdrawn. Two
    stay until Staff or a refresh settle them: one the parish added, and one
    Entered in ParishSoft. Their rows say "Family unticked" or "Family chose to
@@ -1189,6 +1191,22 @@ stream, as the table above says. Notes on the table:
   shows the Member as living here.
 - **Cannot participate and Cannot contribute.** Unchecking either restores
   the shown values of the answers it hides, not the Family's older ones.
+- **Cannot participate, when the latest response has no answer for the person**
+  ([#3491](https://github.com/epiphany40223/parishkit/issues/3491)): ParishSoft
+  did not list them then, or the Family had reported them as moved or deceased.
+  The box shows the newest answer that an earlier response of the same mode and
+  rehearsal gives for them, as the Ministry leaders'
+  [contact rule](../reports/spec.md#ministry-change-summary) does. So an answer
+  that [Limitations](../reports/spec.md#limitations) dropped after a report is
+  listed again only once the Family submits the box still checked. A No that
+  [nobody was asked for](../data/spec.md#last-submit-wins) is passed over. A
+  Member the Family added and the ParishSoft Member a refresh linked them to are
+  one person, and the newer of their answers shows; the contact rule is stricter
+  there and withholds while the last answer for either of the two is Yes. Shown
+  checked, each current Ministry stops, on the page and in Review. Left checked, it
+  asks for no leave again that Staff decided
+  ([rule 1](#ministry-requests-at-a-submit)); one withdrawn since, as by a report
+  that the Member moved, is asked again.
 - **A census change added by the parish**
   ([census Add](../reports/spec.md#census-add),
   [#1710](https://github.com/epiphany40223/parishkit/issues/1710)) is
@@ -1263,8 +1281,7 @@ When a form is drawn as the reviewed form, the form's
   addition, whose shown value is the added value
   ([What the reviewed form shows](#what-the-reviewed-form-shows)). Cannot participate,
   cannot attend and Additional information record no entries: their shown
-  value is always the Family's own answer, which the response itself
-  holds.
+  value is always the Family's own answer, which its responses hold.
 
 No value is copied: the shown value is read back from the immutable rows
 the entry names (the Family's submitted answer, the decision row's

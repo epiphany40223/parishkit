@@ -30,6 +30,7 @@ from parishkit.stewardship.system_health import (
     DebugSwitchStatus,
     DropAcceptanceStatus,
     DropCount,
+    Problem,
     SystemHealth,
     dashboard,
     find_problems,
@@ -125,6 +126,9 @@ ACCEPT_LAPSED_STATUS = "/system-health-accept-lapsed/status"
 # that names a Family ParishSoft does not list, an unavailable email provider
 # and a failed off-site copy that is not yet an incident.
 NOTICES = "/system-health-notices"
+# A healthy deployment whose newest Slack alert failed (#3457): the one
+# problem, in Version and services.
+SLACK = "/system-health-slack"
 # Take a backup now's line in each state a request can leave it in, besides
 # held (BACKUP_HELD), each on a page of its own.
 BACKUP_LINE = "/system-health-backup-line-"
@@ -752,6 +756,15 @@ def components(context, admin):
             "organizations": ORGANIZATIONS,
             "unlisted_giving": UNLISTED_GIVING,
         }
+    )
+    failed = Problem(
+        "slack_alert_failed",
+        at=now - timedelta(minutes=25),
+        task_id=str(UUID(int=3457)),
+    )
+    unheard = replace(health(now, troubled=False), problems=(failed,))
+    extra[SLACK] = page(
+        values(False) | {"health": unheard, "dashboard": dashboard(unheard, loaded={})}
     )
     for state in BACKUP_LINES:
         extra[BACKUP_LINE + state] = page(values(False, request=state))

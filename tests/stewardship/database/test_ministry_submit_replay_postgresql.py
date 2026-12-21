@@ -161,8 +161,9 @@ class Replay:
             world.forms[number] is None or not model.fresh(world, number)
             for world in self.worlds.values()
         )
+        not_asked = ()
         if stale:
-            answers = self.submit_stale(tab, number, answers)
+            answers, not_asked = self.submit_stale(tab, number, answers)
         else:
             answers = {k: self.untouched(k, number) for k in self.worlds} | answers
             for key, answer in answers.items():
@@ -182,6 +183,9 @@ class Replay:
         for key, answer in answers.items():
             world = self.worlds[key]
             after, withdrawn, made = model.submit(world, number, answer)
+            if key in not_asked and not isinstance(answer, model.Limited):
+                # Nobody gave that No (#3490): the last answer stays (#3491).
+                after = after._replace(limited=world.limited)
             broken = model.check(world, number, answer, after, withdrawn, made)
             assert not broken, (key, broken)
             self.reached["withdrawn"] += len(withdrawn)
@@ -219,7 +223,8 @@ class Replay:
     def submit_stale(self, tab, number, answers):
         """Submit a form that is out of date, with the ``answers`` its page could
         give and the rest as drawn. Brings each world to the new form the server
-        put the submit onto, and returns the answers it stored."""
+        put the submit onto, and returns the answers it stored, and for whom the
+        page gave none."""
         options = {row["id"] for row in tab.form["ministries"]["options"]}
         for key in self.worlds:
             drawn = self.on_page(tab, key)
@@ -304,7 +309,7 @@ class Replay:
                     self.reached["left out again"] += 1
             self.worlds[key] = onto
             self.check_stale(key, sent[key], stored[key])
-        return stored
+        return stored, {key for key in sent if sent[key] is None}
 
     def check_stale(self, key, sent, kept):
         """The stored answer ``kept`` is what the page ``sent``, whole, less what
@@ -522,6 +527,7 @@ class Replay:
         form = self.tabs[number].form
         items = FamilyFormBaseline.objects.get(pk=form["baseline"]).shown_items
         recorded = shown_choices(entries_of(items, MINISTRY))
+        latest = Submission.objects.order_by("-family_version").first()
         for key, world in self.worlds.items():
             kind, _ = entity(key)
             group = "members" if kind == "member" else "proposed_members"
@@ -554,6 +560,10 @@ class Replay:
                 assert set(choices) == self.drawn(key, number), (key, world)
                 limited = form["service"][group][key]["cannot_serve"]
                 assert limited == (world.limited is not None), (key, world)
+                if limited and not latest.answers["service"][group].get(key, {}).get(
+                    "cannot_serve"
+                ):
+                    self.reached["box from an older response"] += 1
 
     def check_list(self):
         """Ministry requests lists every request, at its own stage, until the Family

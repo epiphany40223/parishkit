@@ -182,7 +182,7 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
             )
             check_page(payload, shown)
             refreshed = issue_baseline(request, service, replacing=opened, sent=payload)
-            current = form_presentation(refreshed)
+            current = form_presentation(refreshed, earlier_boxes=False)
             new_members = [person["id"] for person in shown["proposed_members"]]
             onto = rebased(
                 payload,

@@ -1784,9 +1784,10 @@
     // A fresh form's "cannot participate" Member stops every current
     // Ministry and joins none, and its "cannot contribute" leaves no pledge.
     // Unchecking either brings back nothing (the choices set aside are
-    // empty), as the form never held other choices for them.
+    // empty), as the form never held other choices for them. A Member drawn
+    // as moved or deceased too: the Family can take that back (#3491).
     allMembers().forEach((member) => {
-      if (ministryEligible(member) && cannotServe(member)) lockMinistries(member, noMinistryChoices(member));
+      if (cannotServe(member)) lockMinistries(member, noMinistryChoices(member));
     });
     if (!form.financial || !answers.financial?.cannot_give) return;
     setAside.set("financial", {annual_pledge: "", frequency: "", shares: {}});
