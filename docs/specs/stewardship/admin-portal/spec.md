@@ -13962,7 +13962,8 @@ server?" (ADM-35):
 - **Problems:** the open `backup_rpo_breach`, `backup_offsite_failed` and
   `backup_key_changed` incidents are the tile's problems, as below.
 - **Requested backups:** the newest backup requested from this page, with
-  its state: waiting for the server, held for a Family email send, running,
+  its state: waiting for the server, held for a Family email send, held
+  for an update (*Proposed, #3622*), running,
   finished, failed (its category is in System logs), did not finish,
   not picked up (it waited 30 minutes), or cancelled by a restore. The page
   applies the lapse rules before the next poll records them. See
@@ -14289,7 +14290,72 @@ remove it is in the page's help topic.
 
 **Unavailable when** (greyed, with the reason): a request is already waiting
 or running ("A backup was requested at 10:42 AM and is running; it started
-at 10:45 AM"), or the system is in restore review.
+at 10:45 AM"), the system is in restore review, or *(Decided 2026-12-21,
+#3622)* the server's update intent is live (below).
+
+**While an update is being prepared or is under way.** *Decided
+(2026-12-21, [#3622](https://github.com/epiphany40223/parishkit/issues/3622),
+the Administrator):* while the server's update intent is live, the button
+is unavailable, with a visible reason beside it, in place: "The server is
+preparing an update, which takes its own backup first. You can take a
+backup again once the update ends." *(Proposed, #3622; not built yet)* The
+details:
+
+- **What the page reads.** The update intent, `update-intent.json` in the
+  updater's status directory, which `web` already mounts read-only, as a
+  directory, for Home
+  ([HT-R-031](../../host-tooling/spec.md#logging-and-status)'s **Who
+  reads it**; the status directory in
+  [Stewardship's module](../../host-tooling/spec.md#stewardship)). The
+  file is root's, mode 0640, with the group of the account `web` runs as,
+  so `web` reads it and never writes it, and needs no new mount or grant.
+  The page judges it live as every holder does
+  ([HT-R-053](../../host-tooling/spec.md#maintenance-barrier): this boot,
+  its end not passed, whatever its `format`). A missing, past or
+  unreadable intent leaves the button offered, as a holder fails open;
+  request mode, which reads the same file, still holds a request made
+  then.
+- **When.** The page reads it as it is drawn and again with each
+  10-second status, so the button turns unavailable, and is offered again
+  once the intent is gone, in place, with no reload and no jump
+  ([UI-R-010](../../ui-conventions/spec.md#controls-and-saving),
+  [UI-R-012](../../ui-conventions/spec.md#controls-and-saving)). From
+  `change` on, `web` is stopped and the maintenance page serves, so the
+  page shows the reason while the update is prepared and until the change
+  begins.
+- **Where the reason shows.** Always in one place: the line under the
+  button, the reserved line that already carries a request's progress
+  (**Progress**, below). Its reserved room fits the longest of its
+  sentences, so the reason coming or going never moves the button or what
+  follows
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). The
+  button has the product's one unavailable look, stays focusable and
+  takes the reason as its description
+  ([UI-R-013](../../ui-conventions/spec.md#controls-and-saving)).
+- **With a request already there.** One reason at a time, in that line: a
+  request that is running keeps its running line (the update waits for
+  it), and a waiting one says it is held for the update ("A backup was
+  requested at 10:42 AM and is held while the server prepares an update;
+  it runs once the update ends."). Otherwise the update's reason shows,
+  and restore review keeps its own.
+- **A page loaded before the intent.** Until its next status read, the
+  page may still offer the button. A request confirmed then is recorded
+  and held for the update, as **Held during an update** (step 5, above)
+  says, which stays the backstop: the server does not refuse a request
+  for a live intent (**Checks**, below, are unchanged), since the request
+  is held anyway and a refusal would race the updater's write. The
+  preview the server draws for it adds that the backup will wait until
+  the update ends, as it does for a bulk send.
+- **Help.** The [System health](#health-dashboard) help topic's Backups
+  section (`system-health`, `#backups`) says so, in the pull request that
+  builds it.
+- *Test:* the button and its line with a live, a past, a missing and an
+  unreadable update intent (unavailable with the reason; offered in the
+  other three); the status poll turns it unavailable and back in place,
+  the line keeping its room; a waiting request under a live intent shows
+  its held line; a request confirmed from a page drawn before the intent
+  is recorded, held and not lapsed; in the browser, at 320 px and on the
+  desktop, with axe.
 
 **Progress.** The line under the button follows the newest request through
 the 10-second status, whatever the pointer is doing: while it waits, is held
@@ -14303,7 +14369,8 @@ each step's answer, so the line shows the request from the start. There is no da
 is the only bound ([decision 6](#system-health-decisions)).
 
 **Checks (server):** the [shared rules](#shared-rules-for-health-actions)
-and the same two conditions.
+and the same two conditions (a request waiting or running, restore
+review); a live update intent is not one (above).
 
 **Confirmation:** a confirm button. Nothing typed.
 

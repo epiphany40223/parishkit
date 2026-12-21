@@ -2310,7 +2310,10 @@ bound is the update intent's own end. Every check that judges a request
 lapsed (request mode, the scheduled run and the page) reads the same
 update intent and status file, which `backup-worker` and `web` mount. The
 first poll after the update intent is gone runs the request, with any
-owed scheduled backup.
+owed scheduled backup. *Decided (2026-12-21, #3622):* while an update
+intent is live, the page offers no new request (its button is unavailable,
+with the reason beside it, as Take a backup now says), so this rule is the
+backstop for a request made from a page drawn before the intent.
 
 Each data-backup manifest records its encryption-key ID. Rotation stages a new
 data-backup key, successfully escrows and verifies the updated credential set,
