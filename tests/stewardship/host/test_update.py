@@ -45,6 +45,11 @@ from parishkit.stewardship.host import docker, paths, programs, release, update
 from .stewardshiphost import StewardshipHost
 
 RUNNING = "1.50.0"
+# The updater an update run is (``started``): the newest release the
+# tests install, so it updates itself to none of them; and the options of
+# such a run.
+UPDATES = "1.62.0"
+RUNS = {"--now", "--timer", "--resume", "--record-running"}
 SYSLOG = 102
 PIN = hashlib.sha256(fakecosign.BINARY).hexdigest()
 COSIGN_URL = release.PINNED.url("amd64")
@@ -153,12 +158,18 @@ def pinned(pin=PIN):
         release.COSIGN_PINS = real
 
 
-def started(host, *arguments, running=RUNNING, check=docker.check):
+def started(host, *arguments, running=None, check=docker.check, tool=TOOL):
     """Run the tool of release ``running`` with ``arguments`` from its own
     ``main``, the shared entry point's real machine replaced by ``host``
     and a supervisor over a fake ``Syscalls``; return its status, output
     and errors. ``check`` is the check of every call the tool must give
-    it, the update run's unless a mode has its own."""
+    it, the update run's unless a mode has its own. Unless given,
+    ``running`` is ``UPDATES`` for an update run (``RUNS``), no older than
+    any release the tests install, whose records name no updater, which a
+    newer release's must (#3584); else ``RUNNING``. ``tool`` is the
+    file it runs from."""
+    if running is None:
+        running = UPDATES if RUNS & set(arguments) else RUNNING
 
     def machine(given, held):
         """``entry.machine``, given Stewardship's check and cosign."""
@@ -169,7 +180,7 @@ def started(host, *arguments, running=RUNNING, check=docker.check):
     with pytest.MonkeyPatch.context() as patched, pinned():
         patched.setattr(updater.entry, "start", lambda: None)
         patched.setattr(updater.entry, "machine", machine)
-        patched.setattr(sys, "argv", [TOOL, *arguments])
+        patched.setattr(sys, "argv", [tool, *arguments])
         patched.setattr(sys, "stdout", out)
         patched.setattr(sys, "stderr", errors)
         status = update.main(running)

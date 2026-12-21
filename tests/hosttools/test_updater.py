@@ -28,6 +28,7 @@ from parishkit.hosttools import engine, locks, policy, statefiles, updater
 from parishkit.hosttools.layout import SERVER_LOCK
 from parishkit.hosttools.supervise import Supervisor
 
+from .fakehost import PID
 from .fakeproduct import (
     FILES,
     LAUNCHER,
@@ -38,6 +39,7 @@ from .fakeproduct import (
     holds_only,
 )
 from .neutral import EXAMPLE
+from .test_engine import HANDED, START_TIME, Handed, offering
 from .test_supervise import Fake
 
 
@@ -88,6 +90,8 @@ CHECK = {"--check": updater.Mode(lambda host, supervisor: 0, "say what it would 
         (["--now", "--resume"], ("--resume", True, None)),
         (["--resume", "--to", "example-v1.2.0"], ("--resume", False, "example-v1.2.0")),
         (["--record-running"], ("--record-running", False, None)),
+        # #3584's way out by hand, given alone.
+        (["--install-self"], ("--install-self", False, None)),
         # All three together: --to needs a person's run, either kind.
         (
             ["--now", "--resume", "--to", "example-v1.2.0"],
@@ -128,6 +132,10 @@ def test_an_update_runs_arguments_are_its_options(arguments, found):
         ["--resume", "--record-running"],
         ["--record-running", "--to", "example-v1.2.0"],
         ["--record-running", "--record-running"],
+        ["--install-self", "--now"],
+        ["--install-self", "--to", "example-v1.2.0"],
+        ["--resume", "--install-self"],
+        ["--install-self", "--timer"],
         # The timer's run is never one of a person's, in either order.
         ["--timer", "--resume"],
         ["--resume", "--timer"],
@@ -147,7 +155,7 @@ def test_any_other_arguments_are_refused(arguments):
     "option",
     [
         *("--now", "--to", "--timer", "--help", "-h", "hold", "check"),
-        *("--resume", "--record-running"),
+        *("--resume", "--record-running", "--install-self"),
     ],
 )
 def test_a_mode_cannot_take_the_update_runs_own_options(machine, option):
@@ -183,6 +191,7 @@ def test_help_is_said_on_standard_output_and_touches_nothing(machine, capsys, op
         "usage: parishkit-example-update --now [--to TAG]\n"
         "       parishkit-example-update --resume [--to TAG]\n"
         "       parishkit-example-update --record-running\n"
+        "       parishkit-example-update --install-self\n"
         "       parishkit-example-update --check\n"
         "       parishkit-example-update -h | --help\n"
         "The timer runs parishkit-example-update --timer: an update when the "
@@ -195,6 +204,8 @@ def test_help_is_said_on_standard_output_and_touches_nothing(machine, capsys, op
         "target or with --to to a newer release, running its change again\n"
         "  --record-running  by hand, record the release that runs, and remove a "
         "failed change's record once the site serves as it\n"
+        "  --install-self    by hand, from a copy taken out of a verified release "
+        "image, install that copy as this server's updater, with its units\n"
         "  --check           say what it would do\n"
         "  -h, --help        show this help\n"
         f"(parishkit-example-update {UPDATER['release']})\n"
@@ -413,3 +424,101 @@ def test_a_run_reads_the_policy_its_parts_name(
         assert found == (where, timer, not timer)
         named = "--resume" if "--resume" in arguments else "--now"
         assert timer or run.timing.by_hand == named
+
+
+# The hand-off's form (HT-R-050, #3584): ``handoff RUN_ID --locks S,I,D``,
+# the run an updater handed over by exec.
+
+
+def handed(machine, **changes):
+    """A hand-off record for the run ``run-h`` (with ``changes``), as the
+    updater before wrote it, and the descriptors it passed on, each
+    holding its lock, in the supervisor's fake."""
+    store = machine.host.durable()
+    fake = Handed()
+    paths = (SERVER_LOCK, EXAMPLE.locks.intent, EXAMPLE.locks.deployment)
+    for path in paths:
+        store.write(path, b"", mode=0o600)
+    for fd, path in zip(HANDED, paths, strict=True):
+        fake.inherited[fd] = (store.lstat(path), frozenset({"exclusive"}))
+    fields = {"run": "run-h", "time": "2026-12-19T03:00:00Z"}
+    fields["options"] = {"arguments": ["--now"]}
+    fields |= {"target": {"release": TARGET.tag, "sha256": "d" * 64}}
+    fields |= {"from": {"release": RUNNING.tag, "sha256": "e" * 64}, "to": UPDATER}
+    fields |= {"pid": PID, "start_time": START_TIME, "locks": list(HANDED)}
+    statefiles.write_handoff(store, FILES, fields | changes)
+    machine.fake = fake
+
+
+def test_a_handed_over_run_goes_on_under_its_own_run_id(machine):
+    handed(machine)
+    status = updater.main(
+        parts(machine), ["handoff", "run-h", "--locks", "3,4,5"], LAUNCHER
+    )
+    assert status == 0
+    lines = [json.loads(line) for line in machine.host.read(EXAMPLE.log).splitlines()]
+    assert {line["run"] for line in lines} == {"run-h"}
+    assert json.loads(machine.host.read(FILES.state))["release"] == TARGET.tag
+    assert machine.host.read(FILES.handoff) is None
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        [],
+        ["run-h"],
+        ["run-h", "--locks"],
+        ["", "--locks", "3,4,5"],
+        ["run-h", "--lock", "3,4,5"],
+        ["run-h", "--locks", "3,4"],
+        ["run-h", "--locks", "3,4,5", "--now"],
+    ],
+)
+def test_a_hand_off_in_another_form_runs_nothing(machine, capsys, arguments):
+    handed(machine)
+    status = updater.main(parts(machine), ["handoff", *arguments], LAUNCHER)
+    assert status == 64
+    said = capsys.readouterr().err
+    assert said.startswith("parishkit-example-update handoff is for an updater's own")
+    assert said.endswith("Nothing was run.\n")
+    assert machine.built == ["start"]
+    assert machine.host.read(EXAMPLE.log) is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"arguments": "--now"},
+        {"arguments": [1]},
+        {"arguments": ["-x"]},
+        {"arguments": {"--now": True}},
+    ],
+)
+def test_a_hand_off_record_that_names_no_run_refuses_with_nothing_changed(
+    machine, capsys, options
+):
+    handed(machine, options=options)
+    before = machine.host.read(FILES.handoff)
+    status = updater.main(
+        parts(machine), ["handoff", "run-h", "--locks", "3,4,5"], LAUNCHER
+    )
+    assert status == 1
+    assert "the hand-off record cannot be used" in capsys.readouterr().err
+    assert machine.host.read(FILES.handoff) == before
+    assert machine.host.read(EXAMPLE.log) is None
+
+
+def test_install_self_reads_no_policy_and_sends_no_notice(machine):
+    # Its updater's release record names no updater: refused, unnotified.
+    where = policy.place("example")
+    machine.releases.records[UPDATER["release"]] = offering(release=TARGET).record
+    status = updater.main(parts(machine, where=where), ["--install-self"], LAUNCHER)
+    assert status == 1
+    lines = [json.loads(line) for line in machine.host.read(EXAMPLE.log).splitlines()]
+    assert (
+        "is not the one example-v1.1.0's verified release record"
+        in lines[-1]["message"]
+    )
+    assert "notify" not in machine.product.names()
+    assert ("record", UPDATER["release"]) in machine.releases.seen

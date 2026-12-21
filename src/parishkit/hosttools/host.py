@@ -69,6 +69,8 @@ SOCKETS = {"tcp": "/proc/net/tcp", "tcp6": "/proc/net/tcp6"}
 # The kernel's table of the swap in use (proc_swaps(5)): what the
 # installer's disk check reads (``Host.swaps``, B-21).
 SWAPS = "/proc/swaps"
+# This process's own line, whose field 22 is when it started (HT-R-050).
+OWN_STAT = "/proc/self/stat"
 
 
 class Disk(Filesystem):
@@ -452,6 +454,14 @@ class Host(Disk):
     def pid(self):
         """This process's ID."""
         return os.getpid()
+
+    def start_time(self):
+        """When this process started, in clock ticks after boot: field 22
+        of ``/proc/self/stat``, which an exec keeps and no other process
+        has (HT-R-050). The command's name, field 2, may hold anything, so
+        the fields are read after its last parenthesis."""
+        line = _table(OWN_STAT, 4096) or b""
+        return int(line.rpartition(b")")[2].split()[19])
 
     def clock(self):
         """Monotonic seconds, for limits and deadlines."""

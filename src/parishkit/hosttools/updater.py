@@ -40,18 +40,28 @@ says its help and refuses a mistake alike:
   finish (``engine.RESUME``, ``engine.RECORD``), each a hand-run.
   ``--resume`` skips the update policy as ``--now`` does;
   ``--record-running``, which installs nothing, reads none.
+- ``--install-self`` alone (``selfupdate.INSTALL_SELF``, HT-R-052,
+  #3584): the way out by hand when the installed updater cannot update
+  itself, run from a copy taken out of a verified image
+  (``engine.INSTALL``); it reads no policy.
+- ``handoff RUN_ID --locks S,I,D`` (``selfupdate.HANDOFF``, HT-R-050):
+  the run an updater handed over by exec, the locks' descriptors still
+  open. The hand-off record names the run's own arguments, which are read
+  as above for the run's kind, and its target, to which the run is pinned
+  (HT-R-048); the engine then proves the locks and checks the record
+  before anything else. Like ``hold``, it is the updater's own, so the
+  usage does not show it.
 
 Any other arguments are a usage mistake: said on standard error with the
 usage, nothing touched, and status ``USAGE_STATUS`` (64, ``EX_USAGE``),
-which no outcome of a run gives (``engine.STATUS``). The hand-off's
-``handoff`` form comes with its slice, into this grammar. Tier P runs this
+which no outcome of a run gives (``engine.STATUS``). Tier P runs this
 with a fake product, two engines against real locks and an engine killed
 at each stage.
 """
 
 import dataclasses
 
-from . import engine, entry, flow, locks, selfupdate, timer
+from . import engine, entry, flow, handoff, locks, selfupdate, statefiles, timer
 from .layout import SERVER_LOCK
 from .output import Output, shown
 
@@ -63,7 +73,11 @@ HELP = ("-h", "--help")
 # The runs besides an update that a person asks for by name (#3577), by
 # option, as the engine knows them; each is a hand-run. ``--record-running``
 # is given alone; ``--resume`` takes ``--to`` and ``--now``.
-RUNS = {"--resume": engine.RESUME, "--record-running": engine.RECORD}
+RUNS = {
+    "--resume": engine.RESUME,
+    "--record-running": engine.RECORD,
+    selfupdate.INSTALL_SELF: engine.INSTALL,
+}
 # The update run's own options, which no product's mode may take.
 OPTIONS = ("--now", "--to", timer.OPTION, *RUNS, locks.HOLD, *HELP)
 
@@ -138,13 +152,18 @@ def usage(parts):
             "by hand, record the release that runs, and remove a failed "
             "change's record once the site serves as it",
         ),
+        (
+            selfupdate.INSTALL_SELF,
+            "by hand, from a copy taken out of a verified release image, "
+            "install that copy as this server's updater, with its units",
+        ),
         *((option, mode.help) for option, mode in parts.modes.items()),
         ("-h, --help", "show this help"),
     ]
     width = max(len(option) for option, _ in rows)
     lines = [f"usage: {name} --now [--to TAG]"]
     lines += [f"       {name} --resume [--to TAG]"]
-    alone = ("--record-running", *parts.modes)
+    alone = ("--record-running", selfupdate.INSTALL_SELF, *parts.modes)
     lines += [f"       {name} {option}" for option in alone]
     lines += [
         f"       {name} -h | --help",
@@ -167,6 +186,8 @@ def main(parts, arguments, launcher):
     out = Output(None)
     if arguments[:1] == [selfupdate.SELF_TEST]:
         return self_test(parts, arguments[1:], out)
+    if arguments[:1] == [selfupdate.HANDOFF]:
+        return handed_over(parts, arguments[1:], launcher, out)
     if len(arguments) == 1 and arguments[0] in HELP:
         out.say(usage(parts))
         return 0
@@ -177,30 +198,73 @@ def main(parts, arguments, launcher):
     except ValueError as error:
         out.error(f"{tool(parts)}: {error}.\n{usage(parts)}")
         return USAGE_STATUS
-    chosen, kind = parts.modes.get(mode), RUNS.get(mode)
+    chosen = parts.modes.get(mode)
     check = chosen.check if chosen and chosen.check else parts.check
     host, supervisor = entry.machine(check, parts.module.layout.held_programs)
     if chosen is not None:
         return chosen.run(host, supervisor)
-    timing = None
-    if parts.policy is not None and kind != engine.RECORD:
+    run = update(parts, (host, supervisor), launcher, (mode, now), arguments)
+    return run.perform(engine.Wanted(tag), None)
+
+
+def update(parts, machine, launcher, how, arguments, run_id=None):
+    """The engine's run (``engine.Update``) over ``machine`` (the host and
+    its supervisor), of the kind ``how`` says (``options``' mode and
+    ``--now``) under a fresh run ID, or a handed-over run's ``run_id``;
+    ``arguments`` are the run's own, which a hand-off record keeps."""
+    (host, supervisor), (mode, now) = machine, how
+    kind, timing = RUNS.get(mode), None
+    if parts.policy is not None and kind not in (engine.RECORD, engine.INSTALL):
         # A resume is a person's run, with ``--now`` or without it.
         by_timer = not now and kind is None
         by_hand = mode or "--now"
         timing = timer.Timing(parts.policy, by_timer, by_hand, parts.runtime)
-    run = engine.Update(
+    return engine.Update(
         parts.module,
         host,
         supervisor,
         launcher,
         parts.releases,
-        host.token(),
+        run_id or host.token(),
         parts.updater,
         now=now or kind is not None,
         kind=kind,
         timing=timing,
+        arguments=arguments,
+        environment=entry.environment(),
     )
-    return run.perform(engine.Wanted(tag), None)
+
+
+def handed_over(parts, arguments, launcher, out):
+    """``handoff RUN_ID --locks S,I,D`` (HT-R-050): the run an updater
+    handed over by exec; return the exit status. Arguments in any other
+    form are refused as a usage mistake, with nothing run. The hand-off
+    record says the run's own arguments and its target; one that cannot
+    be read refuses the run, with nothing changed. The engine proves the
+    locks first of all, then reads the record again under them and
+    checks that it names this run, this process and this updater, before
+    anything else (``engine.Update.records``)."""
+    whose = f"{tool(parts)} {selfupdate.HANDOFF} is for an updater's own use"
+    try:
+        if len(arguments) != 3 or arguments[1] != selfupdate.LOCKS or not arguments[0]:
+            raise ValueError(f"it takes a run's ID and {selfupdate.LOCKS} S,I,D")
+        fds = handoff.parse_locks(arguments[2])
+    except ValueError as error:
+        out.error(f"{whose}, and refuses: {error}. Nothing was run.")
+        return USAGE_STATUS
+    host, supervisor = entry.machine(parts.check, parts.module.layout.held_programs)
+    try:
+        found = statefiles.read_handoff(host.durable(), parts.module.files)
+        given = found["options"].get("arguments")
+        if not isinstance(given, list) or not all(isinstance(a, str) for a in given):
+            raise ValueError("its options name no arguments")
+        how = options(given)[:2]
+    except (OSError, ValueError) as error:
+        out.error(f"{whose}, and the hand-off record cannot be used: {error}.")
+        return 1
+    run = update(parts, (host, supervisor), launcher, how, given, arguments[0])
+    target = engine.Wanted(found["target"]["release"])
+    return run.perform(target, handoff.Handoff(fds, host.start_time()))
 
 
 def self_test(parts, arguments, out):
@@ -227,7 +291,7 @@ def options(arguments, modes=()):
     or ``--timer`` with anything else, or a missing tag (``--to`` with
     nothing, or with an option, after it) is a ``ValueError`` saying
     which."""
-    alone = (*modes, "--record-running")
+    alone = (*modes, "--record-running", selfupdate.INSTALL_SELF)
     if len(arguments) == 1 and arguments[0] in alone:
         return arguments[0], False, None
     if arguments == [timer.OPTION]:

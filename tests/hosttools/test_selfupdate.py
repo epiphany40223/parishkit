@@ -19,6 +19,7 @@ import hashlib
 import importlib
 import io
 import json
+import math
 import signal
 import sys
 import traceback
@@ -986,3 +987,212 @@ def test_a_real_zipapp_that_speaks_first_is_refused(tmp_path, monkeypatch):
     data = zipapp(tmp_path, tool="print('hello')\n" + TOOL)
     host, run = built(tmp_path, monkeypatch, data)
     assert "it is not one line: hello" in refused(host, run, data=data)
+
+
+# Whether to update itself first, and the units (HT-R-048, #3584).
+OURS = {"release": "example-v1.1.0", "sha256": hashlib.sha256(OLD).hexdigest()}
+
+
+def chosen(target, asked=None):
+    """``selfupdate.chosen`` for the updater ``OURS``, noting in ``asked``
+    each time its sha256 is asked for."""
+
+    def own():
+        if asked is not None:
+            asked.append(True)
+        return OURS["sha256"]
+
+    return selfupdate.chosen(OURS["release"], target, own)
+
+
+def at(tag, data=NEW, handoffs=(1,), **record):
+    """``offering``, as the release ``tag``, its updater taking the hand-off
+    numbers ``handoffs``."""
+    found = offering(data, **record)
+    if found.record.updater is not None:
+        found.record.updater["handoffs"] = list(handoffs)
+    return dataclasses.replace(found, tag=tag)
+
+
+def test_a_newer_target_offers_its_updater():
+    target = at("example-v1.4.0")
+    assert chosen(target) == target.record.updater
+
+
+@pytest.mark.parametrize(
+    "target",
+    [
+        TARGET,
+        at("example-v1.0.9"),
+        at("example-v1.1.0", OLD),
+        at("example-v1.1.0", updater=None),
+    ],
+)
+def test_no_newer_updater_is_offered_by_an_older_or_the_same_release(target):
+    # Never older; the same release of the same updater: this one runs it.
+    # Its own sha256 is read only to compare it with its own release's.
+    asked = []
+    assert chosen(target, asked) is None
+    same = target.tag == OURS["release"] and selfupdate.offered(target) is not None
+    assert asked == ([True] if same else [])
+
+
+@pytest.mark.parametrize(
+    ("target", "words"),
+    [
+        (at("example-v1.4.0", updater=None), "names no updater to update itself to"),
+        (at("example-v1.4.0", handoffs=(2,)), "does not accept this one's hand-off"),
+        (at("example-v1.1.0"), "names another updater of this release"),
+        (at("example-v1.x"), "cannot be compared"),
+    ],
+)
+def test_an_updater_that_may_not_be_the_next_is_refused(target, words):
+    with pytest.raises(selfupdate.Failed, match=words) as failed:
+        chosen(target)
+    assert str(failed.value).endswith(selfupdate.NOTHING)
+
+
+def test_the_exec_names_the_installed_updater_and_the_three_locks():
+    assert selfupdate.handoff_argv(LAUNCHER, INSTALLED, "r-1", [3, 7, 9]) == (
+        *LAUNCHER,
+        str(INSTALLED),
+        "handoff",
+        "r-1",
+        "--locks",
+        "3,7,9",
+    )
+
+
+def test_an_updaters_identity_is_its_files_sha256():
+    host = world()
+    found = selfupdate.identity(host.durable(), "example-v1.1.0", INSTALLED)
+    assert found == OURS
+
+
+@pytest.mark.parametrize(
+    ("argv", "ok"),
+    [
+        (
+            (
+                *LAUNCHER,
+                f"{INSTALLED.parent}/.{INSTALLED.name}.new-ab12",
+                "self-test",
+                "1",
+            ),
+            None,
+        ),
+        ((*LAUNCHER, str(INSTALLED), "self-test", "1"), False),
+        ((*LAUNCHER, f"/tmp/.{INSTALLED.name}.new-ab12", "self-test", "1"), False),
+        ((*LAUNCHER, f"{INSTALLED.parent}/.other.new-ab12", "self-test", "1"), False),
+        (("/usr/bin/python3", "-I", f"{INSTALLED.parent}/x", "self-test", "1"), False),
+    ],
+)
+def test_the_self_test_is_known_by_its_whole_form(argv, ok):
+    if ok is None:
+        # What ``prove`` really runs: a leftover name of the installed one.
+        host, calls = world(), []
+        prove(host, saying(calls=calls))
+        argv = calls[0].argv
+        ok = True
+    assert selfupdate.is_trial(argv, LAUNCHER, INSTALLED) is ok
+    assert not selfupdate.is_trial((*argv, "more"), LAUNCHER, INSTALLED)
+
+
+def test_install_puts_the_updater_that_runs_in_place_keeping_the_old():
+    host = world()
+    store = host.durable()
+    sha256 = hashlib.sha256(NEW).hexdigest()
+    selfupdate.install(store, INSTALLED, SOURCE, sha256, lambda: None)
+    assert (host.read(INSTALLED), host.read(PREVIOUS)) == (NEW, OLD)
+    assert host.stat(INSTALLED) == ("file", 0o755, 0, 0)
+
+
+def test_install_on_a_server_with_no_updater_keeps_nothing():
+    host = world()
+    store = host.durable()
+    store.remove(INSTALLED)
+    sha256 = hashlib.sha256(NEW).hexdigest()
+    selfupdate.install(store, INSTALLED, SOURCE, sha256, lambda: None)
+    assert host.read(INSTALLED) == NEW
+    assert host.names(INSTALLED.parent) == [INSTALLED.name]
+
+
+def test_install_refuses_bytes_its_record_does_not_name():
+    host = world()
+    with pytest.raises(selfupdate.Failed, match="is not the one its release names"):
+        selfupdate.install(host.durable(), INSTALLED, SOURCE, "0" * 64, lambda: None)
+    whole(host)
+
+
+UNIT_DIR = PurePosixPath("/etc/systemd/system")
+SERVICE = "[Service]\nTimeoutStopSec=900\nKillMode=mixed\n"
+UNITS = {
+    "parishkit-example-update.service": SERVICE,
+    "parishkit-example-update.timer": "[Timer]\nOnCalendar=daily\n",
+}
+
+
+def test_only_units_that_differ_are_written():
+    host = world()
+    host.plant(
+        UNIT_DIR / "parishkit-example-update.timer", b"[Timer]\nOnCalendar=daily\n"
+    )
+    store = host.durable()
+    written = selfupdate.install_units(store, UNITS)
+    assert written == ["parishkit-example-update.service"]
+    service = UNIT_DIR / "parishkit-example-update.service"
+    assert host.read(service) == UNITS["parishkit-example-update.service"].encode()
+    assert host.stat(service) == ("file", 0o644, 0, 0)
+    assert selfupdate.install_units(store, UNITS) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [
+        ("15min", 900),
+        ("1h 15min", 4500),
+        ("1min 30.5s", 90.5),
+        ("500ms", 0.5),
+        ("infinity", math.inf),
+        ("0", 0),
+        ("", None),
+        ("soon", None),
+        ("15 min", None),
+        ("15min x", None),
+    ],
+)
+def test_a_systemd_time_span_is_read_whole_or_not_at_all(text, seconds):
+    assert selfupdate.span(text) == seconds
+
+
+@pytest.mark.parametrize(
+    ("answer", "words"),
+    [
+        ("TimeoutStopUSec=15min\nKillMode=mixed\n", None),
+        ("TimeoutStopUSec=infinity\nKillMode=mixed\n", None),
+        ("TimeoutStopUSec=14min 59s\nKillMode=mixed\n", "is shorter than 900 s"),
+        ("TimeoutStopUSec=15min\nKillMode=process\n", "stops as process, not mixed"),
+        ("KillMode=mixed\n", "(none) is shorter"),
+        ("TimeoutStopUSec=15min\n", "stops as nothing, not mixed"),
+        ("", "is shorter"),
+    ],
+)
+def test_the_old_units_limits_are_compared_with_the_new_ones(answer, words):
+    found = selfupdate.short_limits(UNITS, "example", answer)
+    if words is None:
+        assert found is None
+    else:
+        assert words in found
+
+
+def test_the_units_calls_are_two_whole_ones():
+    assert selfupdate.unit_calls("example") == {
+        (
+            "/usr/bin/systemctl",
+            "show",
+            "--property=TimeoutStopUSec",
+            "--property=KillMode",
+            "parishkit-example-update.service",
+        ),
+        ("/usr/bin/systemctl", "daemon-reload"),
+    }

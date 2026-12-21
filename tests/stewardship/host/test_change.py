@@ -26,11 +26,20 @@ import pytest
 from hosttools import fakecosign
 from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome
+from hosttools.fakeprogram import ended as ending
+from hosttools.test_supervise import Execed
 from hosttools.test_timer import systemd
 
-from parishkit.hosttools import cosign, engine, hooks, statefiles
+from parishkit.hosttools import cosign, engine, hooks, selfupdate, statefiles
 from parishkit.hosttools.supervise import Interrupted
-from parishkit.stewardship.host import change, docker, paths, published, release
+from parishkit.stewardship.host import (
+    change,
+    docker,
+    paths,
+    published,
+    release,
+    update,
+)
 
 from .fakedocker import FAILED, GOOD, PROJECT, SCRIPTS, Image
 from .test_before import (
@@ -879,32 +888,100 @@ def names_its_updater(host, carried=True):
     return taken
 
 
+# An updater older than the target's (#3584): the one that runs here.
+OLDER = "1.50.0"
+INSTALLED = selfupdate.installed_path("stewardship")
+
+
+def self_tests(host):
+    """The host's Python answering the new updater's self-test as the
+    target's updater would."""
+    line = {"self_test": 1, "release": TARGET.tag, "handoffs": [1]}
+    output = (json.dumps(line | {"cosign_pinned": True}) + "\n").encode()
+    host.programs[str(paths.PYTHON)] = lambda argv, call: ending(
+        Outcome(0, output), call
+    )
+
+
 @pytest.mark.parametrize("arguments", [("--now",), ("--timer",), ("--resume",)])
-def test_every_run_that_installs_takes_out_the_targets_updater(host, arguments):
-    # #3582, before anything stops; what proves and installs it is #3584's.
+def test_every_run_to_a_newer_updaters_release_hands_over_before_anything_stops(
+    host, arguments
+):
+    # #3584: the target's updater comes out of its image, is tried (a call
+    # Stewardship's check lets by) and swapped in, and the run handed to it.
     if arguments == ("--resume",):
         failed_once(host)
+    taken = names_its_updater(host)
+    host.plant(INSTALLED, b"PK the running updater", mode=0o755)
+    self_tests(host)
+    host.wall.now = datetime.datetime.fromisoformat(
+        "2027-01-15T04:00-05:00"
+    ).timestamp()
+    with pytest.raises(Execed):
+        started(host, *arguments, running=OLDER)
+    assert taken == [ZIPAPP] and host.read(INSTALLED) == ZIPAPP
+    assert not {"compose stop", "host half"} & set(host.docker.done)
+    found = read(host, paths.FILES.handoff)
+    assert found["options"]["arguments"] == list(arguments)
+    assert found["target"]["release"] == TARGET.tag
+
+
+@pytest.mark.parametrize("arguments", [("--now",), ("--timer",)])
+def test_a_run_whose_updater_is_as_new_takes_no_updater_out(host, arguments):
+    # #3584: copy-out only for an update of itself.
     taken = names_its_updater(host)
     host.wall.now = datetime.datetime.fromisoformat(
         "2027-01-15T04:00-05:00"
     ).timestamp()
     assert started(host, *arguments)[0] == 0
-    assert ended(host)["outcome"] == "done" and taken == [ZIPAPP]
-    done = host.docker.done
-    last = len(done) - 1 - done[::-1].index("cp")
-    assert "compose stop" not in done[:last] and last < done.index("host half")
+    assert ended(host)["outcome"] == "done" and taken == []
 
 
 @pytest.mark.parametrize("resumed", [False, True])
 def test_an_image_without_the_updater_its_record_names_stops_nothing(host, resumed):
     kept = failed_once(host) if resumed else None
     taken = names_its_updater(host, carried=False)
-    status, out, _ = started(host, "--resume" if resumed else "--now")
+    host.plant(INSTALLED, b"PK the running updater", mode=0o755)
+    status, out, _ = started(host, "--resume" if resumed else "--now", running=OLDER)
     assert (status, ended(host)["outcome"]) == (1, "refused")
     assert f"does not carry its updater at {paths.IMAGE_UPDATER}" in out
     assert taken == [None]
     assert not {"compose stop", "host half"} & set(host.docker.done)
     assert read(host, paths.FILES.changing) == kept
+
+
+# ``--install-self`` (HT-R-052, #3584): a copy taken out of a verified
+# image, run by hand.
+COPY = "/root/parishkit-stewardship-update"
+SERVICE = "parishkit-stewardship-update.service"
+
+
+@pytest.mark.parametrize("named", [True, False])
+def test_install_self_installs_the_copy_its_own_release_names(host, named):
+    copy = b"PK the copy taken out"
+    sha256 = hashlib.sha256(copy if named else b"PK another").hexdigest()
+    updater = {"path": str(paths.IMAGE_UPDATER), "sha256": sha256}
+    updater |= {"release": TARGET.tag, "handoffs": [1]}
+    release_of(host, "1.61.0", NEXT, updater=updater)
+    host.plant(Path(COPY), copy, mode=0o755)
+    host.plant(INSTALLED, b"PK the running updater", mode=0o755)
+    host.plant_dir(selfupdate.UNIT_DIR)
+    before = read(host, paths.FILES.state)
+    status, out, _ = started(host, "--install-self", running="1.61.0", tool=COPY)
+    if not named:
+        assert status == 1 and "is not the one stewardship-v1.61.0's" in out
+        assert host.read(INSTALLED) == b"PK the running updater"
+        assert read(host, paths.FILES.state) == before
+        assert host.read(selfupdate.UNIT_DIR / SERVICE) is None
+        return
+    assert status == 0, out
+    assert host.read(INSTALLED) == copy
+    own = {"release": TARGET.tag, "sha256": sha256}
+    assert read(host, paths.FILES.state) == before | {"updater": own}
+    unit = host.read(selfupdate.UNIT_DIR / SERVICE).decode()
+    assert unit == update.UNITS[SERVICE]
+    # Nothing of the site: no Docker call but systemd's reload.
+    assert host.docker.done == ["daemon-reload"]
 
 
 def test_the_last_runs_report_is_gone_before_the_next_begins(host):

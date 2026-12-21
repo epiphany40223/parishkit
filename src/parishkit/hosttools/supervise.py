@@ -461,6 +461,26 @@ class Syscalls:
         descriptor ``fd``."""
         raise NotImplementedError
 
+    # For the hand-off between two updaters (HT-R-050 step 6, #3584):
+    # ``Supervisor.replace`` only.
+
+    def block_interrupts(self):
+        """Block HUP, INT and TERM: one sent now stays pending."""
+        raise NotImplementedError
+
+    def unblock_interrupts(self):
+        """Unblock them again: one pending is handled (counted) now."""
+        raise NotImplementedError
+
+    def replace(self, argv, environment, keep, handler):
+        """Replace this process with ``argv`` (an absolute program and its
+        arguments) and ``environment``, the interrupts still blocked: the
+        handlers back at their defaults, the wakeup descriptor let go, and
+        the descriptors ``keep`` inherited across it, every other one
+        close-on-exec. Returns only by raising: an ``OSError`` once all of
+        that is undone (``handler`` counting the interrupts again)."""
+        raise NotImplementedError
+
     # For an answer at the terminal (``Supervisor.read_answer``): ``fd``
     # is the descriptor the host opened for it, non-blocking.
 
@@ -676,6 +696,25 @@ class Supervisor:
         signals there are only counted (R-PROC-9)."""
         if self._acts_on_interrupts():
             raise Interrupted(self.interrupts.first)
+
+    def replace(self, argv, environment, keep):
+        """Hand the run over by replacing this process (HT-R-050 step 6):
+        with HUP, INT and TERM blocked, a signal counted by then raises
+        ``Interrupted`` instead; else ``syscalls.replace``, which returns
+        only by raising ``OSError`` once it has undone what it changed.
+        Either way the signals are unblocked again, so one sent meanwhile
+        is counted then. A blocked signal stays pending across a
+        successful exec, for the new updater to take once its own
+        handlers are in. Every child must have been reaped (step 1)."""
+        if any(child.state != "reaped" for child in self.children):
+            raise RuntimeError("a call this run started has not been reaped")
+        self.syscalls.block_interrupts()
+        try:
+            if self.interrupts.first is not None:
+                raise Interrupted(self.interrupts.first)
+            self.syscalls.replace(argv, environment, keep, self.interrupts.handle)
+        finally:
+            self.syscalls.unblock_interrupts()
 
     def pause(self, until):
         """Wait until ``until``, or until a signal comes, interruptibly.

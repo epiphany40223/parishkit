@@ -68,6 +68,11 @@ CONFIG_ROOT = PurePosixPath("/etc")
 # (``parishkit-PRODUCT-update``, as Sync's host command is), which its
 # timer's service runs.
 TOOLS_DIR = PurePosixPath("/usr/local/sbin")
+# Where an updater installs its two systemd units, and the program it asks
+# about the one it runs in and reloads them with (HT-R-048, The units;
+# #3584).
+UNIT_DIR = PurePosixPath("/etc/systemd/system")
+SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
 
 
 def product_dirs(product):
