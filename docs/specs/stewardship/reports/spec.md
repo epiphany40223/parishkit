@@ -3537,7 +3537,9 @@ badge), with its Family DUID on the line under it, then:
   mark), then the row's action icons, sharing cells as the
   [review work tables](../ui-conventions/spec.md#review-work-tables) do.
   Values appear in full (a long one under Show all): Staff need them
-  to type into ParishSoft, and every view and download is audited. A blank
+  to type into ParishSoft, and every view and download is audited. An
+  address names its country, as
+  [on the Family form](../parishioner-portal/spec.md#family-census). A blank
   Family's answer means the Family removed the value: remove it in
   ParishSoft, or Ignore the row to keep it. A birth date the Family gave as
   Unknown shows *Unknown*.
