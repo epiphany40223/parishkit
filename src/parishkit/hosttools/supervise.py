@@ -477,8 +477,9 @@ class Syscalls:
         arguments) and ``environment``, the interrupts still blocked: the
         handlers back at their defaults, the wakeup descriptor let go, and
         the descriptors ``keep`` inherited across it, every other one
-        close-on-exec. Returns only by raising: an ``OSError`` once all of
-        that is undone (``handler`` counting the interrupts again)."""
+        close-on-exec. Returns only by raising (an ``OSError``, or any
+        error of a step before the exec) once all of that is undone
+        (``handler`` counting the interrupts again)."""
         raise NotImplementedError
 
     # For an answer at the terminal (``Supervisor.read_answer``): ``fd``
@@ -701,7 +702,7 @@ class Supervisor:
         """Hand the run over by replacing this process (HT-R-050 step 6):
         with HUP, INT and TERM blocked, a signal counted by then raises
         ``Interrupted`` instead; else ``syscalls.replace``, which returns
-        only by raising ``OSError`` once it has undone what it changed.
+        only by raising once it has undone what it changed.
         Either way the signals are unblocked again, so one sent meanwhile
         is counted then. A blocked signal stays pending across a
         successful exec, for the new updater to take once its own
