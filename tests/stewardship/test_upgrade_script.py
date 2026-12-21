@@ -1216,10 +1216,18 @@ def lay_out(tmp_path, local, current, target, clock, bulk, batch, kept, prepare)
         "deployment": {
             "postgres": {"name": "stewardship"},
             "public_origin": origin,
-            "paths": {"backups": str(root / "backups")},
+            "paths": {
+                "backups": str(root / "backups"),
+                # The upgrade lock's directory and the startup interlock's
+                # (#3622); the interlock is a plain file, as provisioned.
+                "config": str(root / "config"),
+                "run": str(root / "run"),
+            },
         }
     }
     (root / "backups").mkdir(mode=0o700)
+    (root / "run").mkdir()
+    (root / "run" / "startup.lock").write_text("parishkit-stewardship-startup-v1\n")
     (services / "web.yaml").write_text(json.dumps(web))
     yaml = tmp_path / "deployment.yaml"
     build = tmp_path / "build"
@@ -1375,16 +1383,20 @@ def run_host(
             f'read -r start <"$began"; {read_clock}echo $((start + clock))',
             shell="sh",
         )
-    # The off-site copy lock and crontabs (#235): util-linux flock is not on
-    # every test host, so the stand-in records each call and exits with
-    # FAKE_FLOCK_FAIL when set (75 is `flock -E 75 -w`'s expired wait);
+    # The off-site copy lock, the upgrade lock, the startup interlock's test
+    # and crontabs (#235, #3622): util-linux flock is not on every test
+    # host, so the stand-in records each call and exits with FAKE_FLOCK_FAIL
+    # when set (75 is `flock -E 75 -w`'s expired wait and `-n`'s held lock),
+    # only for a call ending in FAKE_FLOCK_FAIL_ON when that is set too;
     # crontab answers FAKE_CRONTAB, and the system crontab and cron.d are
     # the test's own (below). The lock needs GNU stat and ln.
     executable_stub(
         bin_dir,
         "flock",
         'echo "$*" >>"$FAKE_STATE/flock"; '
-        '[ -z "$FAKE_FLOCK_FAIL" ] || exit "$FAKE_FLOCK_FAIL"',
+        '[ -z "$FAKE_FLOCK_FAIL" ] || '
+        '[[ -n "${FAKE_FLOCK_FAIL_ON-}" && "$*" != *"$FAKE_FLOCK_FAIL_ON" ]] || '
+        'exit "$FAKE_FLOCK_FAIL"',
     )
     install_gnu_tools(bin_dir)
     executable_stub(bin_dir, "crontab", 'echo "${FAKE_CRONTAB:-}"')
@@ -1812,6 +1824,9 @@ def test_a_backup_that_prints_no_json_abandons_before_web_stops(tmp_path, profil
     assert "restarting the background services" in output
     assert not any(" stop web" in call for call in calls)
     assert not any(" retarget-image " in call for call in calls)
+    # Nor is the upgrade lock taken (#3622): only a recorded backup takes it.
+    assert flock_calls(tmp_path) == []
+    assert "Holding the upgrade lock" not in output
 
 
 def test_a_failed_stop_of_web_starts_everything_again(tmp_path):
@@ -2694,6 +2709,8 @@ def test_a_local_upgrade_still_requires_the_backup(tmp_path):
     assert "did not complete with its off-host copy; abandoning" in output
     assert "restarting the background services" in output
     assert not any(" stop web" in call for call in calls)
+    # An unrecorded backup takes no upgrade lock (#3622).
+    assert flock_calls(tmp_path / "unrecorded") == []
     # An off-site copy that was configured but failed is not "not configured".
     calls, output, _ = run_host(
         tmp_path / "failed", "upgrade", status=1, profile="local", backup_fail=True
@@ -4770,8 +4787,12 @@ def flock_calls(tmp_path):
 
 
 def assert_lock_waits(calls, limit):
-    """The directory lock alone (since the contract release, #235), bounded."""
-    assert calls == [f"-E 75 -w {limit} 9"], calls
+    """The upgrade lock on the configuration directory (#3622), then the
+    copy lock on the backups directory alone (since the contract release,
+    #235), each bounded, then the startup interlock tested without waiting,
+    on the descriptor the host half opened (10), never by name."""
+    expected = [f"-E 75 -w {limit} 8", f"-E 75 -w {limit} 9"]
+    assert calls == [*expected, "-n -E 75 10"], calls
 
 
 def test_the_host_holds_the_copy_lock_for_the_offline_work(tmp_path):
@@ -4815,12 +4836,15 @@ def test_a_planted_backups_directory_refuses_before_web_stops(tmp_path, plant):
     assert "is not a directory" in output
     assert "abandoning the upgrade" in output
     assert not any(" stop web" in call for call in calls)
-    assert flock_calls(tmp_path) == []
+    # Only the upgrade lock (#3622), taken before the copy, was taken.
+    assert flock_calls(tmp_path) == ["-E 75 -w 1800 8"]
 
 
 def test_an_expired_copy_lock_wait_is_logged_and_abandons(tmp_path):
     """A copy started since step 1 and still running: no web stop."""
-    calls, output, _ = run_host(tmp_path, "upgrade", status=1, flock_fail=75)
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, flock_fail=75, flock_fail_on=" 9"
+    )
     assert "TIMEOUT: waiting for the off-site copy lock on" in output
     assert "(limit 1800s)" in output
     assert "holds the copy lock; abandoning the upgrade" in output
@@ -4832,12 +4856,165 @@ def test_an_expired_copy_lock_wait_is_logged_and_abandons(tmp_path):
 
 def test_a_failed_copy_lock_call_is_not_logged_as_a_timeout(tmp_path):
     """Only flock's 75 is an expired wait; another failure says it failed."""
-    calls, output, _ = run_host(tmp_path, "upgrade", status=1, flock_fail=1)
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, flock_fail=1, flock_fail_on=" 9"
+    )
     assert "FAILED: flock on the off-site copy lock on" in output
     assert "exited with status 1" in output
     assert "TIMEOUT" not in output
     assert "abandoning the upgrade" in output
     assert not any(" stop web" in call for call in calls)
+
+
+# The upgrade lock and the startup interlock's test (#3622): a backup that
+# cron starts after step 1's must not hold the interlock when the retarget,
+# which refuses at once past the point of no return, takes it. The backup's
+# side is in test_backup.py.
+
+
+def test_the_upgrade_lock_is_held_from_the_backup_to_the_end(tmp_path):
+    """Taken once step 1's backup has ended (it takes the lock too) and before
+    its off-site copy, on descriptor 8, which no one-off inherits; the
+    interlock is tested after web stops, last before the retarget."""
+    calls, output, _ = run_host(tmp_path, "upgrade")
+    assert_lock_waits(flock_calls(tmp_path), 1800)
+    order = [
+        "1. Backup (required) and its off-host copy",
+        "1. Holding the upgrade lock: no backup starts until this run ends",
+        "1. Holding the off-site copy lock for the offline work",
+        "2. Stopping web",
+        "2. Checking that nothing holds the startup interlock",
+        "3. Retargeting the image",
+    ]
+    assert [output.index(step) for step in order] == sorted(
+        output.index(step) for step in order
+    )
+    assert any(" run --name " in call for call in calls)
+    assert not (tmp_path / "state" / "held-fds").exists()
+
+
+def assert_abandoned_at_the_upgrade_lock(calls, output, tmp_path):
+    """Abandoned at the upgrade lock: the background services started again,
+    web never stopped, the copy lock never taken."""
+    assert "restarting the background services" in output
+    assert not any(" stop web" in call for call in calls)
+    assert not any(call.endswith(" 9") for call in flock_calls(tmp_path))
+
+
+def test_a_backup_still_running_at_the_upgrade_lock_abandons_before_web_stops(
+    tmp_path,
+):
+    """One that began during step 1's and outlives the wait (the copy's,
+    within the shared window under the updater): logged as a timeout, and
+    only this says a backup still runs."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, flock_fail=75, flock_fail_on=" 8"
+    )
+    assert "TIMEOUT: waiting for the upgrade lock on" in output
+    assert "(limit 1800s)" in output
+    assert "still runs; abandoning the upgrade" in output
+    assert "Could not take the upgrade lock" not in output
+    assert_abandoned_at_the_upgrade_lock(calls, output, tmp_path)
+
+
+def test_a_failed_upgrade_lock_call_does_not_blame_a_backup(tmp_path):
+    """Only flock's 75 is an expired wait; another failure says it failed,
+    and the run says it could not take the lock, not that a backup runs."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, flock_fail=1, flock_fail_on=" 8"
+    )
+    assert "FAILED: flock on the upgrade lock on" in output
+    assert "exited with status 1" in output
+    assert "TIMEOUT" not in output
+    assert "Could not take the upgrade lock; abandoning the upgrade" in output
+    assert "still runs" not in output
+    assert_abandoned_at_the_upgrade_lock(calls, output, tmp_path)
+
+
+@pytest.mark.parametrize("plant", ["link", "file"])
+def test_a_planted_configuration_directory_is_never_locked(tmp_path, plant):
+    """A link or a file at web.yaml's configuration directory: refused before
+    web stops, never opened or locked, and no backup blamed."""
+
+    def prepare(root):
+        planted = root / "planted"
+        if plant == "link":
+            planted.symlink_to(root / "config")
+        else:
+            planted.write_text("")
+        web = root / "config" / "services" / "web.yaml"
+        document = json.loads(web.read_text())
+        document["deployment"]["paths"]["config"] = str(planted)
+        web.write_text(json.dumps(document))
+
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, prepare=prepare)
+    assert "is not a directory" in output
+    assert "Could not take the upgrade lock; abandoning the upgrade" in output
+    assert "still runs" not in output
+    assert flock_calls(tmp_path) == []
+    assert_abandoned_at_the_upgrade_lock(calls, output, tmp_path)
+
+
+@pytest.mark.parametrize("status", [75, 1])
+def test_a_held_interlock_abandons_before_the_retarget(tmp_path, status):
+    """A one-off of an older release, or a person's, holding the interlock
+    after web stopped: nothing retargeted, everything started again, rather
+    than the retarget's refusal leaving the site down."""
+    calls, output, _ = run_host(
+        tmp_path, "upgrade", status=1, flock_fail=status, flock_fail_on=" 10"
+    )
+    if status == 75:
+        assert "Something still holds the startup interlock" in output
+        assert "Find it with: sudo fuser -v " in output
+    else:
+        assert "FAILED: flock on the startup interlock" in output
+        assert "fuser" not in output
+    assert "nothing was retargeted" in output
+    assert "Failed with web stopped but nothing retargeted" in output
+    assert any(" stop web" in call for call in calls)
+    assert not any("retarget-image" in call for call in calls)
+
+
+@pytest.mark.parametrize("plant", ["link", "directory", "missing"])
+def test_a_planted_interlock_is_never_locked(tmp_path, plant):
+    """A link, a directory or nothing at the interlock's name: refused before
+    the retarget, never opened or made."""
+
+    def prepare(root):
+        interlock = root / "run" / "startup.lock"
+        interlock.unlink()
+        if plant == "link":
+            (root / "elsewhere").write_text("")
+            interlock.symlink_to(root / "elsewhere")
+        elif plant == "directory":
+            interlock.mkdir()
+
+    calls, output, root = run_host(tmp_path, "upgrade", status=1, prepare=prepare)
+    assert "is not a plain file; nothing was retargeted" in output
+    assert not any("retarget-image" in call for call in calls)
+    assert not any(call.endswith(" 10") for call in flock_calls(tmp_path))
+    assert plant != "missing" or not (root / "run" / "startup.lock").exists()
+
+
+@pytest.mark.parametrize(
+    ("name", "word"), [("config", "configuration"), ("run", "run")]
+)
+def test_a_document_without_the_lock_paths_refuses_before_web_stops(
+    tmp_path, name, word
+):
+    """web.yaml must name both directories; read before web stops."""
+
+    def prepare(root):
+        web = root / "config" / "services" / "web.yaml"
+        document = json.loads(web.read_text())
+        del document["deployment"]["paths"][name]
+        web.write_text(json.dumps(document))
+
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, prepare=prepare)
+    assert f"Could not read the {word} directory from" in output
+    assert "abandoning the upgrade" in output
+    assert not any(" stop web" in call for call in calls)
+    assert flock_calls(tmp_path) == []
 
 
 def test_one_off_containers_do_not_inherit_the_copy_lock(tmp_path):

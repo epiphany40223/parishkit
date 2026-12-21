@@ -114,8 +114,8 @@ by its own release's verified record, and its units, and nothing else
 Left to later slices of #3216: resolving and verifying the target (the
 engine is given a ``releases`` object that makes itself ready, names the
 target, names the running release from its digest or its image, fetches
-the target's images and compares schema fingerprints), the extra locks,
-the link and HTTPS checks (HT-R-041, HT-R-027), and the next run's
+the target's images and compares schema fingerprints), the link and
+HTTPS checks (HT-R-041, HT-R-027), and the next run's
 handling of a ``handoff`` record that a run cut short left (HT-R-051;
 until then a refusal that changes nothing, notified once, which
 ``--install-self`` clears: ``left_handoff``).

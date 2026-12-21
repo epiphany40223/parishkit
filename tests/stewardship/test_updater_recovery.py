@@ -406,11 +406,20 @@ def assert_let_go_at_the_end(tmp_path, *, limited=False):
     assert not (tmp_path / "state" / "updater-fds").exists()
 
 
-def assert_held(tmp_path, waits, calls):
-    """The three locks came first, then the copy lock, and no docker call was
-    given one."""
+# What follows the updater's three locks: the host half's upgrade lock (8)
+# and copy lock (9), then its test of the startup interlock on descriptor 10
+# (#3622); pk-restore's copy lock alone.
+HOST_TAIL = (" 8", " 9", "-n -E 75 10")
+RESTORE_TAIL = (" 9",)
+
+
+def assert_held(tmp_path, waits, calls, tail):
+    """The three locks came first, then the run's own (``tail``, each the end
+    of one call, in order), and no docker call was given one."""
     assert waits[:3] == [f"-E 75 -w 5 {fd}" for fd in (4, 5, 6)]
-    assert len(waits) == 4 and waits[3].endswith(" 9")
+    assert len(waits) == 3 + len(tail), waits
+    pairs = zip(waits[3:], tail, strict=True)
+    assert all(wait.endswith(end) for wait, end in pairs), waits
     assert calls and not (tmp_path / "state" / "updater-fds").exists()
 
 
@@ -433,7 +442,8 @@ def test_an_empty_state_directory_changes_nothing_in_either_mode(server, mode):
     state_dir(server).mkdir()
     _, output, _ = run_host(server, mode)
     assert "updater" not in output
-    assert len(flock_calls(server)) == 1 and locks_made(server) == []
+    # Only the run's own: the upgrade lock, the copy lock, the interlock's test.
+    assert len(flock_calls(server)) == 3 and locks_made(server) == []
 
 
 @pytest.mark.parametrize("mode", ["upgrade", "rollback"])
@@ -459,7 +469,7 @@ def test_a_rollback_holds_the_updaters_locks_and_names_the_next_command(server, 
     """With no change recorded, or a failed one, which it leaves as it is."""
     before = contents(updater(server, failed))
     calls, output, _ = run_host(server, "rollback")
-    assert_held(server, flock_calls(server), calls)
+    assert_held(server, flock_calls(server), calls, HOST_TAIL)
     assert_named_next(output)
     assert ("is marked failed" in output) is bool(failed)
     assert contents(state_dir(server)) == before
@@ -499,7 +509,7 @@ def test_the_variable_upgrades_under_the_updaters_locks(server):
     updater(server)
     calls, output, _ = run_host(server, "upgrade", env=BESIDE)
     assert "STEWARDSHIP_BESIDE_UPDATER=1: upgrading although" in output
-    assert_held(server, flock_calls(server), calls)
+    assert_held(server, flock_calls(server), calls, HOST_TAIL)
     assert_named_next(output)
 
 
@@ -612,7 +622,7 @@ def test_a_restore_holds_the_locks_and_names_the_next_command(deployed, server, 
     before = contents(updater(server, failed))
     status, output, calls = restore(deployed)
     assert status == 0, output
-    assert_held(server, pk_restore.flock_calls(deployed), calls)
+    assert_held(server, pk_restore.flock_calls(deployed), calls, RESTORE_TAIL)
     assert NEXT in output.splitlines()[-1]
     assert contents(state_dir(server)) == before
 

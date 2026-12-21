@@ -270,7 +270,8 @@ def test_the_updaters_own_run_leaves_its_state_and_locks_to_it(server, mode):
     before = recovery.contents(recovery.updater(server, failed=False))
     _, output, _ = update(server, mode)
     assert progress(server)[-1] == "outcome=done"
-    assert len(flock_calls(server)) == 1 and recovery.locks_made(server) == []
+    # Only the run's own: the upgrade lock, the copy lock, the interlock's test.
+    assert len(flock_calls(server)) == 3 and recovery.locks_made(server) == []
     assert recovery.NEXT not in output and "The updater" not in output
     assert recovery.contents(recovery.state_dir(server)) == before
 
@@ -1632,6 +1633,30 @@ def test_the_shared_limit_abandons_and_starts_the_services_again(tmp_path, call)
     assert not any(" stop web" in call for call in calls)
     assert calls[-1].endswith(START_BACKGROUND)
     assert progress(tmp_path) == [*STOPS[:-1], "undone=yes", "outcome=abandoned"]
+
+
+# ---------------------------------------------------------------------------
+# A backup that cron starts during the run (#3622): each collision ends
+# before the point of no return, so the updater reads an abandonment.
+
+
+def test_a_backup_still_at_the_upgrade_lock_abandons_with_web_serving(tmp_path):
+    """One that began during step 1's and outlives the wait, in the window."""
+    calls, output, _ = update(tmp_path, status=1, flock_fail=75, flock_fail_on=" 8")
+    assert "TIMEOUT: waiting for the upgrade lock on" in output
+    assert not any(" stop web" in call for call in calls)
+    assert calls[-1].endswith(START_BACKGROUND)
+    assert progress(tmp_path) == [*STOPS[:-1], "undone=yes", "outcome=abandoned"]
+
+
+def test_a_held_interlock_abandons_before_phase_offline(tmp_path):
+    """A one-off of an older release holds it: nothing retargeted, all started."""
+    # The test's call, on the interlock's descriptor 10.
+    calls, output, _ = update(tmp_path, status=1, flock_fail=75, flock_fail_on=" 10")
+    assert "Something still holds the startup interlock" in output
+    assert "Find it with: sudo fuser -v" in output
+    assert not any(" retarget-image " in call for call in calls)
+    assert progress(tmp_path) == [*STOPS, "undone=yes", "outcome=abandoned"]
 
 
 # ---------------------------------------------------------------------------

@@ -500,6 +500,38 @@ def copy_lock_free(backups):
         os.close(descriptor)
 
 
+@contextmanager
+def upgrade_lock_free(configuration):
+    """Hold the upgrade lock shared unless an upgrade holds it; yield which.
+
+    The upgrade lock (#3622) is a flock on the deployment's configuration
+    directory. The upgrade's host half (``tools/stewardship-upgrade-host.sh``)
+    holds it exclusively from just after its own step-1 backup to the end
+    of its run, the offline work included. Every backup run takes it shared
+    without waiting, before the startup interlock, and keeps it until it has
+    let the interlock go, so once the host half holds it no backup holds the
+    interlock or can take it: the offline commands' exclusive lease, which
+    never waits (``startup_interlock``), cannot meet one. Backups share it
+    with each other. Opened like the copy lock, so no link is followed and
+    the backup profile's read-only mount of the directory is enough. A
+    directory that cannot be opened is a refusal, never "free".
+    """
+    config = configuration.paths["config"]
+    try:
+        descriptor = os.open(config, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError:
+        raise ConfigError("The upgrade lock is unavailable.") from None
+    try:
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH | fcntl.LOCK_NB)
+        except BlockingIOError:
+            yield False
+            return
+        yield True
+    finally:
+        os.close(descriptor)
+
+
 def _prune(backups, now):
     """Remove complete local sets that ``retained`` does not keep.
 

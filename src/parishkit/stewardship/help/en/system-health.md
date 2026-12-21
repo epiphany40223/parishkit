@@ -102,9 +102,13 @@ sealed to a different key than the one before it, or than the one set, is a
 Warning until someone checks it.
 
 **Take a backup now** asks the server, which checks for requests every five
-minutes and waits for a Family email send to finish. A request not picked up
-within 30 minutes never runs. A backup follows the usual retention rules, and
-adds to the server's disk use until they remove it.
+minutes and waits for a Family email send, or an update of the server, to
+finish. A request not picked up within 30 minutes never runs. An update
+usually takes longer, so a request made during one usually never runs: ask
+again after it.
+
+A backup follows the usual retention rules, and adds to the server's disk use
+until they remove it.
 
 ## Debug logging {#debug}
 

@@ -186,6 +186,8 @@ def command(monkeypatch, capsys):
         "StartupLease",
         lambda path, offline: nullcontext(),
     )
+    # No upgrade holds the upgrade lock (#3622; test_backup.py runs the real one).
+    monkeypatch.setattr(backup, "upgrade_lock_free", lambda c: nullcontext(True))
     monkeypatch.setattr(backup, "run_backup", run_backup)
 
     def run(*options):

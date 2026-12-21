@@ -614,22 +614,29 @@ def _backup(config, *, request_mode=False, users_upgrade_resume=False):
     """Run one backup set in the admitted backup profile and record it.
 
     ``request_mode`` is the host cron's five-minute poll for Take a backup
-    now (ADM-13 PR 3): it reads for a waiting request before it takes any
-    lock, and returns None (exit 0, no output, no log line) when there is
-    none, the database cannot be read, another backup holds the lock,
-    offline work holds the startup interlock, or a bulk send holds it.
+    now (ADM-13 PR 3): once it holds the upgrade lock (below), it reads for
+    a waiting request before it takes any other lock, and returns None
+    (exit 0, no output, no log line) when there is none, the database
+    cannot be read, another backup holds the lock, offline work holds the
+    startup interlock, or a bulk send holds it.
 
     ``users_upgrade_resume`` (the scripted upgrade's repeated users-upgrade
     run only) reports the earlier run's backup instead when the users
     upgrade's base migration stopped partway (``reusable_upgrade_backup``);
     in every other state it backs up as usual. The two modes never combine.
-    """
-    from django.db import DatabaseError, OperationalError
 
+    Neither mode starts while an upgrade holds the upgrade lock (#3622,
+    ``backup.upgrade_lock_free``), taken before the database or the startup
+    interlock and kept, shared, until the interlock is let go. The upgrade
+    has just taken its own backup, and a backup holding the interlock would
+    make the upgrade's offline step refuse past its point of no return. A
+    scheduled run then logs that it skipped (``backup_skipped_upgrade``,
+    exit 0); request mode returns None as for any held lock, its request
+    left waiting. An upgrade usually outlasts a request's 30 minutes, so a
+    request made during one usually lapses rather than runs afterwards.
+    """
+    from .backup import upgrade_lock_free
     from .backup_boundaries import admit_backup_service
-    from .operator_commands import configure_operator_database
-    from .runtime_paths import RuntimeLayout
-    from .startup_interlock import StartupBusy, StartupLease
 
     if config is None:
         raise ConfigError("Explicit backup configuration is required.")
@@ -637,6 +644,34 @@ def _backup(config, *, request_mode=False, users_upgrade_resume=False):
         raise ConfigError("--request and --users-upgrade-resume do not combine.")
     configuration = load_deployment(config)
     admit_backup_service(configuration)
+    with upgrade_lock_free(configuration) as free:
+        if not free:
+            if not request_mode:
+                emit(
+                    Event.TASK_FAILED,
+                    level=logging.INFO,
+                    failure_kind=FailureKind.BACKUP_SKIPPED_UPGRADE,
+                )
+            return None
+        return _admitted_backup(
+            configuration,
+            request_mode=request_mode,
+            users_upgrade_resume=users_upgrade_resume,
+        )
+
+
+def _admitted_backup(configuration, *, request_mode, users_upgrade_resume):
+    """``_backup``'s run once its profile is admitted, under the upgrade lock.
+
+    The caller holds the upgrade lock shared until this returns, so the
+    startup interlock taken here is always let go first.
+    """
+    from django.db import DatabaseError, OperationalError
+
+    from .operator_commands import configure_operator_database
+    from .runtime_paths import RuntimeLayout
+    from .startup_interlock import StartupBusy, StartupLease
+
     if request_mode:
         configure_operator_database(configuration)
         from .backup_requests import waiting

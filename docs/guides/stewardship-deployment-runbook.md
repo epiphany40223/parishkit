@@ -920,7 +920,12 @@ cron line, a new enough Docker Engine and Compose or the one-shot networks'
 [Upgrading to the contract release](stewardship-backup-runbook.md#upgrading-to-the-contract-release)).
 It then stops the background services and takes the required backup; a
 backup without a recorded off-host copy abandons the upgrade and restarts
-those services. When the running release has the off-site uploader, the
+those services. Once its backup is recorded it holds the upgrade lock for
+the rest of the run, so that no backup starts until the run ends, waiting
+first, within the copy's limit, for one that began meanwhile (#3622,
+backup runbook,
+[The nightly backup](stewardship-backup-runbook.md#the-nightly-backup)).
+When the running release has the off-site uploader, the
 uploader copies the step-1 set and its answer decides instead, and the host
 then holds the off-site copy lock for the rest of the run (backup runbook,
 [Upgrading to the expand release](stewardship-backup-runbook.md#upgrading-to-the-expand-release)). There is no separate drain step: as in step 1, stopping

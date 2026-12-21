@@ -2292,6 +2292,28 @@ applied `(app, name)` migration set, read in the backup's own session under
 the shared startup lease
 ([#608](https://github.com/epiphany40223/parishkit/issues/608)).
 
+No backup starts during an upgrade's offline work
+([#3622](https://github.com/epiphany40223/parishkit/issues/3622)). The
+*upgrade lock* is a `flock` on the deployment's configuration directory,
+which the backup worker has mounted read-only and nothing else locks. The
+upgrade's host half (`tools/stewardship-upgrade-host.sh`, run by the
+scripted upgrade and by the updater) holds it exclusively from just after
+its own pre-upgrade backup to the end of its run. Every backup takes it
+shared, without waiting, before it touches the database or the startup
+interlock, and keeps it until it has let the interlock go, so a backup
+never holds the interlock when the upgrade's offline commands take it.
+When an upgrade holds it, a scheduled backup does not start and logs
+`backup_skipped_upgrade` at INFO (the next scheduled run backs up as
+usual, and the upgrade's own backup, made at its start, stands in for
+the skipped one), and a requested backup stays waiting, as it does for
+any held lock; since an upgrade usually outlasts a request's 30 minutes,
+a request made during one usually lapses. A configuration
+directory that cannot be opened refuses the backup. The host half's side,
+and why no other overlap needs anything, are in the host-tooling
+specification's
+[Stewardship module](../../host-tooling/spec.md#stewardship)
+(**Backups during a change**).
+
 The web process never receives backup credentials or performs the backup
 inline; `backup-worker` reads the existing credential reference. Verification
 failures are recorded durably with sanitized diagnostics; no backup
