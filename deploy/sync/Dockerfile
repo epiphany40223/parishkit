@@ -34,7 +34,7 @@ RUN python -m pip wheel --no-deps --no-build-isolation --wheel-dir /wheels .
 # earliest (SOURCE_DATE_EPOCH), so the same source and version give the
 # same bytes on any machine.
 RUN mkdir /host && SOURCE_DATE_EPOCH=315532800 PYTHONPATH=src \
-    python -m parishkit.sync.host.build parishkit-sync --release "${VERSION}" --out /host/parishkit-sync
+    python -m parishkit.sync.host.tools parishkit-sync --release "${VERSION}" --out /host/parishkit-sync
 
 # The image: the slim base, Sync's hash-locked runtime dependencies and the
 # wheel, with no compiler, build backend or pip left behind, and no console

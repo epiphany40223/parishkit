@@ -14,6 +14,7 @@ from uuid import uuid4
 import pytest
 
 from parishkit.stewardship.campaigns.domain import Percentage
+from parishkit.stewardship.source.failure_notice import SAMPLES
 
 from .conftest import (
     NOW,
@@ -58,8 +59,10 @@ def test_finishing_setup_boxes_keep_their_place(page, component_origin, width):
     from waiting through installing, the services' acknowledgement and its
     overdue form that asks for the server operator (#2228), preparing the
     configuration, the final load waiting for a worker and the worker
-    picking it up (#1903, #1916); the running final load shows no task
-    reference (#1969)."""
+    picking it up (#1903, #1916), and the load waiting to retry (#2911); the
+    running final load shows no task reference (#1969). The line above the
+    boxes says what to ask the operator and why the load waits, and nothing
+    else, and neither it nor Cancel setup moves (#3420)."""
     page.set_viewport_size({"width": width, "height": 900})
     page.clock.install(time=NOW)
 
@@ -100,8 +103,17 @@ def test_finishing_setup_boxes_keep_their_place(page, component_origin, width):
         ("configuration", "active", both, None),
         ("start", "active", both, queued),
         ("start", "done", both, claimed),
+        *(
+            ("source", "active", both, load | {"state": "retry_wait", "notice": one})
+            for one in (SAMPLES["retrying"], SAMPLES["retrying_reference"])
+        ),
         ("source", "active", both, load),
     ]
+    said = {
+        2: "Taking longer than expected. Ask the server operator",
+        6: "ParishSoft's data changed while it was being downloaded",
+        7: "A ParishSoft record points to a Family, Member or Ministry",
+    }
     contexts = [
         finishing_context(
             checkpoint="validating",
@@ -118,6 +130,9 @@ def test_finishing_setup_boxes_keep_their_place(page, component_origin, width):
     page.evaluate(MARK)
     steps = "[data-finishing-step]"
     boxes = places(page, steps)
+    around = places(page, ".setup-finishing-notice, .setup-cancel")
+    line = page.locator(".setup-finishing-notice > .notice:not(.reserve-ghost)")
+    assert line.count() == 0
     assert len(boxes) == 6
     # Every row of the list has one height, so a wrapped second row is never
     # shorter than the first (#2145).
@@ -132,6 +147,12 @@ def test_finishing_setup_boxes_keep_their_place(page, component_origin, width):
             page.locator(f'[data-finishing-step="{key}"]'), "data-stage-state", state
         )
         assert same_place(places(page, steps), boxes), (key, state)
+        now = places(page, ".setup-finishing-notice, .setup-cancel")
+        assert same_place(now, around), (key, state)
+        shown = [text.strip() for text in line.all_inner_texts()]
+        words = said.get(count - 1)
+        assert len(shown) == (1 if words else 0), (key, state, shown)
+        assert not words or shown[0].startswith(words)
         active = page.locator(f'[data-finishing-step="{key}"] > .spinner')
         assert active.count() == (1 if state == "active" else 0), (key, state)
     # The running final load, its reserved forms included, names no task.
@@ -142,14 +163,12 @@ def test_finishing_setup_boxes_keep_their_place(page, component_origin, width):
     assert page.evaluate(MARKED) == "kept"
 
 
-def test_a_failed_box_makes_only_its_own_row_taller(page, component_origin):
-    """A failure's long explanation is never reserved (#1903), so a list with
-    a failed box keeps natural rows: the row below it is not stretched to
-    the failure's height (#2145)."""
+def test_a_failed_box_is_no_taller_than_the_others(page, component_origin):
+    """A failed box holds one short reason, so every box keeps one height and
+    one width; the explanation is in the panel below (#3420)."""
     page.set_viewport_size({"width": 1280, "height": 900})
     page.goto(component_origin + "/setup-credential-rejected")
     boxes = places(page, "[data-finishing-step]")
     failed = places(page, '[data-finishing-step][data-stage-state="failed"]')
     assert len(failed) == 1
-    last_row = [box for box in boxes if box[1] == boxes[-1][1]]
-    assert all(box[3] < failed[0][3] for box in last_row), boxes
+    assert same_place([box[2:] for box in boxes], [failed[0][2:]] * len(boxes)), boxes

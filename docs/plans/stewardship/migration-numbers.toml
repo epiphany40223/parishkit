@@ -260,3 +260,39 @@ number = 255
 issue = 3455
 branch = "pr/alert-titles-sign-in"
 status = "reserved"
+
+[[reservation]]
+number = 256
+issue = 3472
+branch = "pr/nameless-new-member"
+status = "reserved"
+
+[[reservation]]
+number = 257
+issue = 3490
+branch = "pr/withhold-after-unseen-no"
+status = "reserved"
+
+[[reservation]]
+number = 258
+issue = 3495
+branch = "pr/keep-limitation-decision"
+status = "reserved"
+
+[[reservation]]
+number = 259
+issue = 3497
+branch = "pr/open-limitation-stays"
+status = "reserved"
+
+[[reservation]]
+number = 260
+issue = 3553
+branch = "pr/update-alerts"
+status = "reserved"
+
+[[reservation]]
+number = 261
+issue = 3590
+branch = "pr/update-notice"
+status = "reserved"

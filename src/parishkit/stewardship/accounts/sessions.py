@@ -29,6 +29,7 @@ from parishkit.automation.requests import is_automation_request
 from parishkit.stewardship.audit.models import AuditEvent
 from parishkit.stewardship.web.namespaces import ADMIN_PREFIX, cookie_namespace
 from parishkit.stewardship.web.refusals import AccessDenied, TypedRefusal, mark_recorded
+from parishkit.stewardship.web.security import FORM_CAUSE, RefusedForm
 
 from .admin_caller import AUTOMATION, WEB, as_caller
 from .admin_session_store import STORED_FORM, stored_key
@@ -114,6 +115,8 @@ class NamespacedSessionMiddleware:
 # The request attribute that marks a view's request for the header-only token
 # check (``csrf_header_only``).
 HEADER_TOKEN_ONLY = "stewardship_csrf_header_only"
+# Its refusal of a well-formed token made for another secret.
+REASON_HEADER_TOKEN_OLD = "CSRF token incorrect."
 
 
 def csrf_header_only(view):
@@ -168,6 +171,46 @@ class NamespacedCsrfMiddleware(CsrfViewMiddleware):
         return super().process_view(request, callback, callback_args, callback_kwargs)
 
     def _check_token(self, request):
+        """Check the token, marking a refused form whose cause is known.
+
+        The check itself is ``_compare_token``'s, and its refusal always goes
+        on. The mark (``FORM_CAUSE``) only picks the words of the page that
+        answers a person (``web.error_pages``, #3456), and needs both:
+
+        - the form is known to come from this site. Django runs this step
+          only after a sent Origin, or over HTTPS without one the Referer,
+          has passed. A plain HTTP post with neither was never checked, so
+          it is not marked;
+        - the browser sent no CSRF cookie, or the token was missing (or not
+          received, its upload cut short) or a well-formed one for another
+          secret (``_known_causes``). Anything else, such as a malformed
+          token, is not marked.
+
+        An unmarked refusal gets the neutral words, so a reason that Django
+        adds or rewords is neutral too.
+        """
+        try:
+            return self._compare_token(request)
+        except RejectRequest as refused:
+            own_site = "HTTP_ORIGIN" in request.META or request.is_secure()
+            cause = self._known_causes().get(refused.reason)
+            if own_site and cause is not None:
+                setattr(request, FORM_CAUSE, cause)
+            raise
+
+    def _known_causes(self):
+        """The closed refusal reasons that have a page of their own words."""
+        old_tokens = (
+            REASON_CSRF_TOKEN_MISSING,
+            REASON_HEADER_TOKEN_OLD,
+            self._bad_token_message("incorrect", "POST"),
+            self._bad_token_message("incorrect", settings.CSRF_HEADER_NAME),
+        )
+        return dict.fromkeys(old_tokens, RefusedForm.OUT_OF_DATE) | {
+            REASON_NO_CSRF_COOKIE: RefusedForm.NO_COOKIE
+        }
+
+    def _compare_token(self, request):
         """Django's token check, or for a marked view its header-only form.
 
         The header-only form is Django's own check with the ``request.POST``
@@ -190,7 +233,7 @@ class NamespacedCsrfMiddleware(CsrfViewMiddleware):
         except InvalidTokenFormat as exc:
             raise RejectRequest(f"CSRF token {exc.reason}.") from None
         if not _does_token_match(token, secret):
-            raise RejectRequest("CSRF token incorrect.")
+            raise RejectRequest(REASON_HEADER_TOKEN_OLD)
         return None
 
     def _get_secret(self, request):

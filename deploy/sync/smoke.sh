@@ -219,6 +219,9 @@ case "$(basename "$RT")" in
 podman) subnets='{{ range .Subnets }}{{ .Subnet }} {{ end }}' ;;
 *) subnets='{{ range .IPAM.Config }}{{ .Subnet }} {{ end }}' ;;
 esac
+# The || true and the check on the next line already cover a grep that ends
+# early (SIGPIPE to the writer), so SC2337 does not apply here.
+# shellcheck disable=SC2337
 SUBNET=$(limited "reading the network's subnet" "$CALL_LIMIT" \
     "$RT" network inspect --format "$subnets" "$NET" | tr ' ' '\n' | grep -m1 '\.' || true)
 [ -n "$SUBNET" ] || fail "the network $NET has no IPv4 subnet"

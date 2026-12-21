@@ -1,4 +1,4 @@
-"""The fake systemctl: what ``FakeHost.run`` answers a systemctl call with.
+"""The fake systemctl: what ``SyncHost.run`` answers a systemctl call with.
 
 The host-tooling spec's Testing (The host boundary). It keeps systemd's
 jobs, each ``(number, unit, type, state)``, and the units that are
@@ -27,7 +27,7 @@ rules.
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from .fakepodman import Outcome, ended
+from hosttools.fakeprogram import Outcome, ended
 
 LIST_JOBS = ("list-jobs", "--no-legend", "--no-pager")
 

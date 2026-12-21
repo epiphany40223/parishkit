@@ -14,9 +14,10 @@
 #   is production; `local BUILD` selects local mode, BUILD being the packed
 #   checkout in the VM (for deploy/stewardship/Dockerfile.faketime).
 #
-# Production mode must stay byte-identical: a run with eight arguments behaves
-# and prints exactly as the heredoc it was extracted from. Local mode differs in
-# exactly these ways (local-environment specification, "Operator script"):
+# Production mode must stay byte-identical: a good run with eight arguments
+# and without the updater's run ID (below) behaves and prints exactly as the
+# heredoc it was extracted from; one that fails says more (#3492). Local mode differs in exactly these ways
+# (local-environment specification, "Operator script"):
 #   - it refuses unless ROOT carries the local marker and YAML says
 #     `profile: local`, so it can never run on another deployment;
 #   - IMAGE is the LOCAL image tag built inside the VM, which must exist
@@ -25,8 +26,9 @@
 #   - the backup is still required, but LOCAL has no off-host target, so
 #     an off-site state of not_configured is accepted alongside uploaded;
 #   - the off-site uploader's contract checks (#235: the backup profile's
-#     route out, the Engine version, the INPUT drop, the uploader's cron
-#     line, a running release with `upload`) only report, never refuse;
+#     route out, the Engine and Compose versions, the INPUT drop, the
+#     uploader's cron line, a running release with `upload`) only report,
+#     never refuse;
 #   - the services keep the deployment's clock mode (the faketime override
 #     is added when the marker says fake, and the derived fake-clock image
 #     of the new application image is built after the retarget);
@@ -83,6 +85,27 @@
 # up, and the run is repeated with them. A repeat after a base migration
 # that stopped partway reuses the first run's backup (step 1). No address
 # is ever written here.
+#
+# Run by the updater (#3216; the ParishKit host-tooling specification,
+# HT-R-047, which holds the progress file's contract): the updater sets
+# PARISHKIT_UPDATE_RUN_ID, its run ID, and PARISHKIT_UPDATE_PROGRESS_FILE, the
+# absolute path of a file that does not exist yet. Both are its alone: without
+# the run ID nothing below that asks `under_update` does anything, and the
+# second variable is never read. With it, and only then, this script
+#   - writes its progress to that file, each line on disk before the step it
+#     announces (`announce`);
+#   - pulls nothing, and refuses an image that is not on the host;
+#   - asks for the public address at the local proxy, not through DNS;
+#   - neither stops nor starts the scheduler, which the updater stopped;
+#   - starts no background service before web is healthy, and stops a web
+#     that is not, so that the maintenance page shows;
+#   - gives the backup and its off-site copy one limit of 45 minutes;
+#   - keeps a shell waiting beside it until its last call has ended;
+#   - leaves the updater's state and locks to the updater (next).
+#
+# On a server with the updater's state, and only there, a run the updater did
+# not start refuses an upgrade unless STEWARDSHIP_BESIDE_UPDATER=1, and
+# otherwise takes the updater's locks first (#3550; HT-R-033; `updater_hold`).
 
 set -euo pipefail
 # shellcheck disable=SC2034 # REPO is validated by the laptop half; kept for the fixed argument order
@@ -94,6 +117,8 @@ case "$profile" in
     local) [ -n "$build" ] || { echo "local mode needs the packed checkout directory; refusing." >&2; exit 2; } ;;
     *) echo "usage: $0 REPO IMAGE ROOT PROJECT YAML UUID SCHEMA_CHANGE MODE [local BUILD]" >&2; exit 2 ;;
 esac
+[ "$profile" = production ] || [ -z "${PARISHKIT_UPDATE_RUN_ID+set}" ] ||
+    { echo "the updater runs only the production profile; refusing." >&2; exit 2; }
 # STEWARDSHIP_LOG_DIR lets the tests run this half without /var/log. ssh
 # does not forward environment variables by default, so a real run logs
 # under /var/log unless the operator deliberately set it on the host.
@@ -114,71 +139,193 @@ phase=prepare
 resumed=0
 # Where the last lines send whoever rolls back a run that left web down.
 roll_back="runbook, Rollback"
+# What those lines say of a web that started healthy.
+web_now="is serving"
 work=$(mktemp -d)
+
+# Under the updater (header): the run ID makes `under_update` 1. Set but empty
+# is a fault of the updater's, refused by `start_progress`, never an ordinary
+# run, which would pull.
+under_update=0
+[ -z "${PARISHKIT_UPDATE_RUN_ID+set}" ] || under_update=1
+if [ "$under_update" = 1 ]; then
+    # The updater's lock holder keeps the locks until nothing in its process
+    # group runs (R-LCK-8), but each call's `timeout` leads a group of its own,
+    # so it would not see a call that goes on once this script is killed
+    # (#3561). This shell, in the holder's group, waits for them all: every
+    # command started from here on inherits descriptor 7, and the `read` ends
+    # with the last one that has it. So never close 7 for a command. It waits
+    # through a signal to the group, as the clean-up's calls do, and keeps
+    # nothing of the log's, whose tee would otherwise wait for it.
+    exec 7> >(
+        trap : HUP INT TERM
+        exec >/dev/null 2>&1 3>&-
+        while read -r _ || [ "$?" -gt 128 ]; do :; done
+    )
+fi
+# The contract of the progress file (HT-R-047). The updater reads this line
+# from its copy of the script before it runs it: a number, alone on its line.
+progress_contract=1
+# Empty until the file exists, in every other run, and again once a line could
+# not be written: the functions below then do nothing.
+progress_file=""
+# One small file flushed to disk, behind whatever the disk still has to write.
+progress_limit=120
+# Whether `finish` could not start again something this run had stopped.
+undo_failed=0
+progress() {
+    # progress LINE: append LINE to the progress file and flush it to disk.
+    # Returns 1 when that failed. Nothing is written after a failure, so the
+    # file never has a gap or a line after a torn one, and no `outcome=` line
+    # tells its reader that a line may be missing.
+    [ -n "$progress_file" ] || return 0
+    if printf '%s\n' "$1" 2>/dev/null >>"$progress_file" &&
+        limited "$progress_limit" "flushing the progress file to disk" sync "$progress_file"; then
+        return 0
+    fi
+    echo "Could not write '$1' to the progress file $progress_file." >&2
+    progress_file=""
+    return 1
+}
+announce() {
+    # announce LINE: `progress` for a line that names the next act, called
+    # before `phase` moves on (but after it for phase=online, which states a
+    # fact). A line that cannot be written ends the run while all it stopped
+    # can be started again, and never from the retarget on (phase offline),
+    # where stopping would only leave the site down.
+    progress "$1" && return 0
+    case "$phase" in
+        offline | online) echo "    the run goes on; nothing more is written there." >&2 ;;
+        *) echo "Stopping before the next step; nothing was retargeted." >&2; exit 1 ;;
+    esac
+}
+report_outcome() {
+    # The last lines, from `finish` with the run's exit status RC: what it
+    # started again, then how the run ended (HT-R-035's outcomes). A run that
+    # found web down (`resumed`) is never `abandoned`: nothing is started.
+    local outcome=failed
+    case "$1:$phase:$resumed" in
+        0:*) outcome="done" ;;
+        *:prepare:0) outcome=abandoned ;;
+        *:background:0 | *:stopped:0)
+            if [ "$undo_failed" = 0 ]; then
+                progress undone=yes || true
+                outcome=abandoned
+            fi ;;
+    esac
+    progress "outcome=$outcome" || true
+}
+stop_unseen_web() {
+    # Under the updater, a run that fails before web was seen healthy leaves
+    # the maintenance page up, not a web that does not work. Stopping a web
+    # that never started does nothing.
+    [ "$under_update" = 1 ] || return 0
+    echo "==> Stopping web if it runs: it was not seen healthy, and the maintenance page must show."
+    compose_quiet "$stop_limit" "stopping web, not seen healthy" stop web ||
+        echo "    that failed: if web runs, the site may show errors, not the maintenance page." >&2
+}
+told=()
+tell() {
+    # tell LINE: print a line of the clean-up, which `finish` then looks for
+    # in the log.
+    echo "$1"
+    told+=("$1")
+}
+start_again() {
+    # start_again WHAT SERVICE...: the clean-up starts again what the run
+    # stopped, and says last how that ended and what is left to do.
+    local what=$1 service running down="" site="The site is down."
+    shift
+    if compose_quiet "$up_limit" "$what" up --detach --wait --wait-timeout "$wait_timeout" "$@"; then
+        tell "==> Started again, on the release they ran before: $*."
+        return 0
+    fi
+    undo_failed=1
+    if running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running); then
+        for service in "$@"; do grep -qxF "$service" <<<"$running" || down+=" $service"; done
+        : "${down:= none, but not all of them are healthy}"
+        ! grep -qxF web <<<"$running" || site="Web runs."
+    else
+        down=" not known" site="Nor is it known whether web runs: Docker does not answer."
+    fi
+    tell "==> NOT everything started again. Still stopped:$down. $site Once \`docker ps\` answers: ${dc[*]} up --detach --wait $*"
+}
 finish() {
     rc=$?
+    # Nothing cuts this clean-up short, which would leave services stopped: a
+    # first signal during it is caught and only noted (PS-R-016), and a line
+    # that cannot be printed, its reader gone with that signal, does not end
+    # it. Each limit of a call here counts towards the updater's grace: add a
+    # new one to test_no_call_of_the_host_half_outlasts_the_updaters_grace.
+    trap 'echo "    a signal came during the clean-up, which goes on" >>"$log"' HUP INT TERM
+    trap : PIPE
+    set +e
     # Output back to the log first: bash runs a trap, and an exit, inside
     # the call it interrupted with that call's redirections in place, so
     # after a signal during `oneoff ... >/dev/null` these lines would
     # otherwise be lost. Through the tee (fd 3, its copy of the tee pipe)
     # while it runs; once a dropped ssh session has ended it (SIGPIPE),
     # straight to the file, so the restarts below, whose signals are no
-    # longer ignored, do not die writing to its pipe. fd 3 goes to the file
-    # too then: `limited` records a restart's expired limit there (PS-R-014).
+    # longer ignored, do not die writing to its pipe. fd 3 is the file from
+    # here on, since the tee may still die: `limited` records a restart's
+    # expired limit there (PS-R-014).
     if [ "${output_gone-0}" = 0 ] && kill -0 "$tee_pid" 2>/dev/null; then
         exec >&3 2>&3 || true
     else
-        exec >>"$log" 2>&1 3>&1 || true
+        exec >>"$log" 2>&1 || true
     fi
+    exec 3>>"$log"
     if [ "$rc" -ne 0 ]; then
         case "$phase" in
-            prepare) echo "==> Failed before anything stopped; nothing changed." ;;
+            prepare) tell "==> Failed before anything stopped; nothing changed." ;;
             background | stopped) if [ "$resumed" = 1 ]; then
                 # Web was already down when this run began (below): the
                 # database may be in a state the services refuse, so nothing
                 # is started and the maintenance page stays up.
-                echo "==> Failed before the retarget, with web already stopped when this run began:"
-                echo "    nothing is started; caddy serves the maintenance page. Re-run with the same"
-                echo "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
-                echo "    the users upgrade), or roll back ($roll_back)."
+                tell "==> Failed before the retarget, with web already stopped when this run began:"
+                tell "    nothing is started; caddy serves the maintenance page. Re-run with the same"
+                tell "    digest (with the STEWARDSHIP_USERS_* variables if the release notes announce"
+                tell "    the users upgrade)$beside_again, or roll back ($roll_back)."
             elif [ "$phase" = background ]; then
-                echo "==> Failed before web stopped; restarting the background services."
+                tell "==> Failed before web stopped; restarting the background services."
                 restart_background
             else
                 # Nothing was retargeted, so the current release's documents
                 # are intact: start every online service of the file again,
                 # including any that restarted meanwhile and was stopped too.
-                echo "==> Failed with web stopped but nothing retargeted; starting everything again."
-                compose_quiet "$up_limit" "starting every online service again" \
-                    up --detach --wait --wait-timeout "$wait_timeout" "${wanted[@]}" || true
+                tell "==> Failed with web stopped but nothing retargeted; starting everything again."
+                start_again "starting every online service again" "${wanted[@]}"
             fi ;;
             online)
-                echo "==> Failed after web started healthy: $image is serving."
+                tell "==> Failed after web started healthy: $image $web_now."
                 if [ "$mode" = rollback ]; then
-                    echo "    Fix forward with a corrected release (runbook, Rollback)."
+                    tell "    Fix forward with a corrected release (runbook, Rollback)."
                 else
-                    echo "    Fix forward or roll back (runbook, Rollback)."
-                fi ;;
+                    tell "    Fix forward or roll back (runbook, Rollback)."
+                fi
+                [ -z "$updater_next" ] || tell "$updater_next" ;;
             offline)
-                echo "==> Failed with web stopped: caddy serves the maintenance page."
+                stop_unseen_web
+                tell "==> Failed with web stopped: caddy serves the maintenance page."
                 if [ "$mode" = rollback ]; then
-                    echo "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
-                    echo "    refused, see the runbook's Rollback section (a field the newer release added)."
+                    tell "    Re-run the rollback with the same digest, or upgrade again; if retarget-image"
+                    tell "    refused, see the runbook's Rollback section (a field the newer release added)."
                 else
-                    echo "    Re-run with the same digest, or roll back ($roll_back)."
+                    tell "    Re-run with the same digest$beside_again, or roll back ($roll_back)."
                 fi ;;
         esac
     fi
+    report_outcome "$rc"
     # Only now: the restarts above write their output there.
     rm -rf "$work"
-    # Let tee flush the last lines before ssh exits (fd 3 is its copy of
-    # stderr, which `oneoff` writes to). Closing these lets it end, except
-    # after an exit inside a redirected call: bash then still holds the
-    # copy of the pipe it keeps to restore when that call returns, so the
-    # tee ends only once this shell has. It is given at most 5 s, and
+    # Let tee flush the last lines before ssh exits. Closing these lets it
+    # end, except after an exit inside a redirected call: bash then still
+    # holds the copy of the pipe it keeps to restore when that call returns,
+    # so the tee ends only once this shell has. It is given at most 5 s, and
     # waited for only once it has ended (a wait would never return). Its
-    # number came straight from $!, and kill -0 sends no signal.
-    exec >&- 2>&- 3>&-
+    # number came straight from $!, and kill -0 sends no signal. Closing 7 lets
+    # the shell that waits for the calls end meanwhile (under the updater).
+    exec >&- 2>&- 3>&- 7>&-
     tries=0
     while kill -0 "$tee_pid" 2>/dev/null; do
         [ "$tries" -lt 50 ] || exit "$rc"
@@ -186,6 +333,11 @@ finish() {
         tries=$((tries + 1))
     done
     wait "$tee_pid" 2>/dev/null || true
+    # A dropped session's tee dies before it writes a line to the file. `cat`,
+    # since after a failed write bash's own echo may print the line twice.
+    for line in ${told[@]+"${told[@]}"}; do
+        grep -qxF -- "$line" "$log" || cat <<<"$line" >>"$log"
+    done
     exit "$rc"
 }
 trap finish EXIT
@@ -246,6 +398,11 @@ stop_job() {
     fi
     wait "$pid" 2>/dev/null || true
 }
+# The program that ends a call at its limit: GNU's timeout. Where `timeout` is
+# uutils' (Ubuntu 26.04), GNU's is `gnutimeout`: the KILL of uutils' reaches
+# only its own child, so what that started may go on, and $(...) would wait
+# for it past the limit (#3563). Everywhere else this is plain `timeout`.
+timeout_cmd=$(command -v gnutimeout || echo timeout)
 # Time limits for the Docker and Compose calls (PS-R-012). Each is far above
 # what its call takes on a slow host: a limit only ends a call that hangs,
 # and a deploy must never be killed while it is merely slow. A call past its
@@ -287,6 +444,33 @@ up_limit=$((stop_limit + wait_timeout))
 # step and manifest. This file is shipped alone and cannot read that
 # constant: keep the two in step.
 backup_limit=$((9075 + 600))
+# The off-site uploader's run: its wait for the copy lock, the four-hour copy
+# budget and a margin.
+copy_wait=1800
+uploader_limit=$((copy_wait + 4 * 3600 + 600))
+# Under the updater, one limit for the backup, its off-site copy and the waits
+# for the copy lock, counted from the backup's start: the background services
+# are stopped meanwhile, and the window is short. It is below the backup's own
+# limit, so a backup that reaches it is killed and its container removed: a
+# recorded exception (operations specification, at
+# BACKUP_RUN_MIN_OUTER_SECONDS).
+copy_window=2700
+copy_began=""
+share_copy_window() {
+    # Cut the limits above to what is left of copy_window, at least a second
+    # (0 would mean no limit to `timeout`). The wait for the copy lock ends
+    # half a minute earlier, so that a copy still running is reported as one
+    # and not as a kill. A clock set back gives no more than the whole window.
+    [ "$under_update" = 1 ] || return 0
+    local now left
+    now=$(date -u +%s)
+    [ -n "$copy_began" ] || copy_began=$now
+    left=$((copy_window - (now - copy_began)))
+    [ "$left" -le "$copy_window" ] || left=$copy_window
+    [ "$left" -ge 1 ] || left=1
+    backup_limit=$left uploader_limit=$left
+    [ "$copy_wait" -le $((left - 30)) ] || copy_wait=$((left > 31 ? left - 30 : 1))
+}
 limited() {
     # limited SECONDS WHAT COMMAND...: run COMMAND under GNU timeout
     # (TERM at SECONDS, KILL 30 s later) and return its status. It runs as
@@ -298,6 +482,7 @@ limited() {
     # limit and the elapsed time (PS-R-014), and the one-off container a
     # caller named in `oneoff_name` is killed and removed by that name,
     # since killing its client leaves it running.
+    # `without_locks`, here and in every timed call, is `updater_hold`'s.
     #
     # The call becomes `job` only when the run is waiting for no other: a
     # signal's trap calls this through stop_oneoff while `job` still holds
@@ -313,13 +498,18 @@ limited() {
     shift 2
     [ -z "${job-}" ] || nested=1
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" "$@" <&0 8<&- 9<&- &
+    "$timeout_cmd" --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" <&0 8<&- 9<&- &
     [ "$nested" = 1 ] || job=$!
     wait "$!" || rc=$?
     while job_running "$!"; do
         rc=0
         wait "$!" || rc=$?
     done
+    if [ "$rc" -gt 128 ]; then
+        # A signal's, if it came as the call ended: the shell kept the call's.
+        rc=0
+        wait "$!" || rc=$?
+    fi
     [ "$nested" = 1 ] || job=""
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
@@ -327,6 +517,22 @@ limited() {
         [ -z "${oneoff_name-}" ] || stop_oneoff "time limit" >&3
     fi
     return "$rc"
+}
+# The one-off container that runs, by name; empty when none does.
+oneoff_name=""
+stop_oneoff() {
+    # stop_oneoff WHY: kill and remove the running one-off container, if
+    # there is one, saying so. Its `docker compose run` client ends with it;
+    # a signal's trap then stops the client too (stop_job).
+    local name=$oneoff_name
+    [ -n "$name" ] || return 0
+    oneoff_name=""
+    limited "$query_limit" "killing the one-off container $name" docker kill "$name" >/dev/null 2>&1 || true
+    if limited "$query_limit" "removing the one-off container $name" docker rm --force "$name" >/dev/null 2>&1; then
+        echo "    one-off container $name killed and removed ($1)"
+    else
+        echo "    one-off container $name was already gone, or could not be removed ($1): look with \`docker ps\` before a repeat"
+    fi
 }
 # A signal (Ctrl-C or kill on the host; SIGPIPE once a dropped ssh session
 # has taken tee's output away) ends the run like a failure, but first kills
@@ -421,6 +627,10 @@ fi
 isolated=(docker run --rm --init --network none --user 10001:10001 --read-only
     --cap-drop ALL --security-opt no-new-privileges:true
     --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777)
+# Under the updater no `docker run` may pull.
+no_pull=()
+[ "$under_update" = 0 ] || no_pull=(--pull never)
+isolated+=(${no_pull[@]+"${no_pull[@]}"})
 runbook=docs/guides/stewardship-deployment-runbook.md
 
 began=$(date -u +%s)
@@ -450,21 +660,25 @@ compose_quiet() {
 # Each one-off container `oneoff` starts is named after this run and its
 # step, so a kill can reach the container itself by name.
 oneoff_prefix="$project-$mode-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-oneoff_name=""
-stop_oneoff() {
-    # stop_oneoff WHY: kill and remove the running one-off container, if
-    # there is one, saying so. Its `docker compose run` client ends with it;
-    # a signal's trap then stops the client too (stop_job).
-    local name=$oneoff_name
-    [ -n "$name" ] || return 0
-    oneoff_name=""
-    limited "$query_limit" "killing the one-off container $name" docker kill "$name" >/dev/null 2>&1 || true
-    if limited "$query_limit" "removing the one-off container $name" docker rm --force "$name" >/dev/null 2>&1; then
-        echo "    one-off container $name killed and removed ($1)"
-    else
-        echo "    one-off container $name was already gone ($1)"
+start_progress() {
+    # Under the updater, before anything is read or asked: make the progress
+    # file, new and 0600. The updater keeps its directory for itself.
+    [ "$under_update" = 1 ] || return 0
+    local file=${PARISHKIT_UPDATE_PROGRESS_FILE-} why=""
+    if [ -z "$PARISHKIT_UPDATE_RUN_ID" ]; then
+        why="PARISHKIT_UPDATE_RUN_ID is empty"
+    elif ! (umask 077 && set -o noclobber && : >"$file") 2>/dev/null; then
+        # noclobber opens a file that is not there with O_EXCL.
+        why="could not make the progress file '$file', which must be new"
+    elif ! limited "$progress_limit" "flushing the progress file's directory to disk" sync "${file%/*}"; then
+        why="could not flush the progress file's directory to disk"
     fi
+    [ -z "$why" ] || { echo "$why; refusing." >&2; exit 2; }
+    progress_file=$file
+    announce "contract=$progress_contract"
+    announce phase=prepare
 }
+start_progress
 withhold_values() {
     # Copy a failed command's output, withholding what may carry database
     # values such as addresses: a PostgreSQL DETAIL line, and each Python
@@ -504,7 +718,8 @@ oneoff() {
     started=$(date -u +%s)
     # The copy lock's descriptors stay with this shell: a client left
     # behind by a killed shell would otherwise hold the lock until it exits.
-    timeout --kill-after=30 "$limit" "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
+    "$timeout_cmd" --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+        "${dc[@]}" run --name "$oneoff_name" --rm -T "$@" \
         </dev/null >"$work/oneoff.out" 2>&1 8<&- 9<&- &
     job=$!
     wait "$job" || rc=$?
@@ -543,7 +758,7 @@ layout_limited() {
     local limit=$1 what=$2 started rc=0
     shift 2
     started=$(date -u +%s)
-    timeout --kill-after=30 "$limit" "$@" 2>"$work/layout.err" || rc=$?
+    "$timeout_cmd" --kill-after=30 "$limit" ${without_locks[@]+"${without_locks[@]}"} "$@" 2>"$work/layout.err" || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
     elif [ "$rc" -ne 0 ]; then
@@ -732,7 +947,8 @@ hba_sql() {
     [ "$3" != read-only ] || options=(-e PGOPTIONS='-c default_transaction_read_only=on')
     shift 3
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 "$limit" "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
+    out=$("$timeout_cmd" --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+        "${dc[@]}" exec -T ${options[@]+"${options[@]}"} postgres \
         psql -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 "$@" 2>&1) || rc=$?
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $(( $(date -u +%s) - started )) -ge "$limit" ]; }; then
         echo "TIMEOUT: $what killed after $(( $(date -u +%s) - started ))s (limit ${limit}s)" >&2
@@ -746,7 +962,7 @@ hba_render() {
     # A time limit like every other step; an expiry is logged.
     local started rc=0
     started=$(date -u +%s)
-    timeout --kill-after=10 300 "${isolated[@]}" \
+    "$timeout_cmd" --kill-after=10 300 ${without_locks[@]+"${without_locks[@]}"} "${isolated[@]}" \
         --mount "type=bind,source=$root,target=$root,readonly" \
         --mount "type=bind,source=$yaml,target=/run/operator.yaml,readonly" \
         "$image" hba-check --config /run/operator.yaml >"$work/hba-check.sql" || rc=$?
@@ -946,6 +1162,111 @@ copy_lock_take() {
     fi
 }
 # END off-site copy lock (#235).
+# BEGIN updater state and locks (#3550). This block is kept identical in
+# tools/stewardship-upgrade-host.sh, tools/stewardship-ops/pk-restore and
+# tools/stewardship-prune-images.sh
+# (tests/stewardship/host/test_recovery_tools.py compares the copies).
+# On a server with the updater, a recovery tool takes the updater's locks and
+# never writes its files (HT-R-033 of the ParishKit host-tooling
+# specification). These are the files and locks, in the updater's order, of
+# src/parishkit/stewardship/host/paths.py and src/parishkit/hosttools.
+updater_dir=/var/lib/parishkit-stewardship
+updater_locks=(/run/parishkit-server.lock /run/parishkit-stewardship-install.intent
+    /run/parishkit-stewardship-install.lock)
+# How long to wait for each lock, in seconds.
+updater_wait=5
+updater_runbook=docs/guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater
+# What a run that held the locks says at its end; empty on any other server.
+updater_next=""
+# What each call's `timeout` starts its command through, once updater_hold has
+# the locks (#3555). Empty on any other server, whose calls it leaves alone.
+without_locks=()
+updater_here() {
+    # Whether this server has the updater's state. Its directory alone, which
+    # is made before the updater is in use, is not state; one that cannot be
+    # looked into may hold some, which updater_hold then refuses.
+    local name
+    [ -e "$updater_dir" ] || [ -L "$updater_dir" ] || return 1
+    [ -d "$updater_dir" ] && [ -x "$updater_dir" ] || return 0
+    for name in state.json changing handoff; do
+        if [ -e "$updater_dir/$name" ] || [ -L "$updater_dir/$name" ]; then return 0; fi
+    done
+    return 1
+}
+updater_json() {
+    # updater_json NAME PROGRAM: print what the jq PROGRAM makes of the JSON
+    # object in the updater's file NAME. Returns 1, having said so, unless the
+    # file is whole and only this script's user (root) can change it, as the
+    # updater itself asks of it, and PROGRAM finds what it needs there.
+    local file=$updater_dir/$1 sound
+    sound=$(find "$updater_dir" "$file" -maxdepth 0 -uid "$EUID" ! -perm /022 \
+        \( -type d -o -type f -links 1 -size -65537c \) 2>/dev/null | wc -l) || sound=0
+    if [ "$sound" -eq 2 ] &&
+        jq -ers "select(length == 1) | .[0] | select(type == \"object\") | $2" "$file" 2>/dev/null; then
+        return 0
+    fi
+    echo "The updater's $file is missing, damaged or not root's alone, so it cannot be known" >&2
+    echo "whether an update is unfinished. See $updater_runbook" >&2
+    return 1
+}
+updater_hold() {
+    # Take the updater's three locks, which this shell keeps until it exits
+    # (descriptors 4, 5 and 6), then read its records. Returns 1, having said
+    # why it refuses. A hand-off record is no reason to: that run stopped
+    # nothing (HT-R-051).
+    #
+    # A script killed outright leaves the call it waits for working, so the
+    # locks must outlast it. The call's own `timeout` sees to that: it has
+    # them too, waits for the call, and ends it at its limit. Its command gets
+    # none, or a client left in the background would keep them for good; the
+    # `sh` closes them and becomes the command, so the process that gets a
+    # signal, and the status, are the same as without it. It closes them
+    # first: where `sh` is bash, `exec "$@" 4<&-` may hand on a copy.
+    without_locks=(sh -c 'exec 4<&- 5<&- 6<&-; exec "$@"' sh)
+    local path fd=4 rc mask change
+    mask=$(umask)
+    umask 077
+    for path in "${updater_locks[@]}"; do
+        rc=1
+        # Opened for writing, which makes a missing file and empties none.
+        if case $fd in
+            4) exec 4<>"$path" ;;
+            5) exec 5<>"$path" ;;
+            6) exec 6<>"$path" ;;
+        esac 2>/dev/null &&
+            [ -n "$(find "$path" -maxdepth 0 -type f -links 1 -uid "$EUID" ! -perm /077 2>/dev/null)" ]; then
+            rc=0
+            flock -E 75 -w "$updater_wait" "$fd" || rc=$?
+        fi
+        if [ "$rc" -eq 75 ]; then
+            echo "TIMEOUT: waiting for the updater's lock $path gave up after ${updater_wait}s (limit ${updater_wait}s)." >&2
+            echo "An install, update, recovery tool, image clean-up or development deploy is running, or" >&2
+            echo "the last Docker call of one that was killed. Only one runs at a time: let it finish." >&2
+            echo "Find it with: sudo fuser -v $path" >&2
+            return 1
+        elif [ "$rc" -ne 0 ]; then
+            echo "The updater's lock $path could not be taken. It must be root's own plain file," >&2
+            echo "mode 0600. Never remove a lock file: another run may hold it." >&2
+            return 1
+        fi
+        fd=$((fd + 1))
+    done
+    umask "$mask"
+    updater_json state.json '.release | select(type == "string" and . != "")' >/dev/null || return 1
+    if [ -e "$updater_dir/changing" ] || [ -L "$updater_dir/changing" ]; then
+        change=$(updater_json changing 'select((.failed | type) == "boolean" and
+            ([.to_release, .stage] | map(type) == ["string", "string"])) |
+            "\(.failed) \(.to_release | tojson) (at \(.stage | tojson))"') || return 1
+        if [ "${change%% *}" != true ]; then
+            echo "The updater's change to ${change#* } did not finish and is not marked failed: the" >&2
+            echo "updater must undo it or mark it failed first. See $updater_runbook" >&2
+            return 1
+        fi
+        echo "    the updater's change to ${change#* } is marked failed; this run goes on from there"
+    fi
+    updater_next="    Next: the updater still has the release it recorded before this run, and refuses every update while another one runs. When $updater_runbook says so, record the one that runs with: sudo parishkit-stewardship-update --record-running (if its --help does not list that option yet, leave the updater as it is)."
+}
+# END updater state and locks (#3550).
 
 # The images of postgres, valkey and caddy (#3126; operations specification,
 # "Production upgrades", *Service images*). Nothing else in an upgrade
@@ -1025,6 +1346,7 @@ image_fetch() {
     # when it is missing (a repeat or a rollback needs no registry for it),
     # and leave its inspection in $work/image.json for image_can_move.
     limited "$query_limit" "looking for $1" docker image inspect "$1" >"$work/image.json" 2>/dev/null && return 0
+    [ "$under_update" = 0 ] || { echo "$1 is not on this host; the updater fetches every image first." >&2; return 1; }
     limited "$pull_limit" "pulling $1" docker pull --quiet "$1" >/dev/null &&
         limited "$query_limit" "inspecting $1" docker image inspect "$1" >"$work/image.json"
 }
@@ -1226,6 +1548,23 @@ limiter_note() {
 # pk-restore does, rather than find it missing hours later.
 command -v flock >/dev/null || { echo "flock is not installed (util-linux); refusing." >&2; exit 1; }
 
+# On a server with the updater (header). Run by the updater, this script asks
+# nothing: the updater holds these locks, and the unfinished change is its own.
+beside_again=""  # what a failed run beside the updater adds to "Re-run"
+if [ "$under_update" = 0 ] && updater_here; then
+    if [ "$mode" = upgrade ]; then
+        if [ "${STEWARDSHIP_BESIDE_UPDATER:-0}" != 1 ]; then
+            echo "The updater upgrades this server (its state is in $updater_dir); refusing." >&2
+            echo "Use it: sudo parishkit-stewardship-update --now. Only if that updater cannot, run" >&2
+            echo "this again with STEWARDSHIP_BESIDE_UPDATER=1." >&2
+            exit 1
+        fi
+        echo "    STEWARDSHIP_BESIDE_UPDATER=1: upgrading although the updater upgrades this server"
+        beside_again=", with STEWARDSHIP_BESIDE_UPDATER=1 again"
+    fi
+    updater_hold || exit 1
+fi
+
 # The project keeps whichever Compose file it already runs under; an upgrade
 # or a rollback changes images and the documents rendered for them (once,
 # #2111, the database networks too: the full stop after step 3).
@@ -1255,13 +1594,25 @@ esac
 # What names the kept static trees: the digest's hex in Production, the
 # tag's <commit>[-dirty]-<epoch> part for a LOCAL image.
 if [ "$profile" = local ]; then image_id=${image##*:}; else image_id=${image##*sha256:}; fi
+# Under the updater the scheduler is the updater's, which stopped it, and is
+# never in the lists of services this script stops, starts and checks.
+not_ours='postgres|valkey'
+[ "$under_update" = 0 ] || not_ours+='|scheduler'
+unanswered() {
+    # unanswered WHAT: Docker did not answer what the run must know before it
+    # stops a service, or before the retarget. A refusal, never "nothing
+    # runs": a later failure would then start nothing again, a fallback be
+    # undone unseen, or an old service run on through a migration.
+    echo "Docker did not say $1; refusing. Repeat the $mode once \`docker ps\` answers." >&2
+    exit 1
+}
 # The current file's online services: what the stopped-phase trap starts
 # again. Step 6 re-reads the list from the re-rendered file, since the
 # target release may add or remove a service. grep's `|| true` on an empty
 # list is caught by the non-empty check that follows.
 # shellcheck disable=SC2207 # service names hold no whitespace
 wanted=($(limited "$query_limit" "listing the Compose file's services" "${dc[@]}" config --services |
-    grep -vxE 'postgres|valkey' || true))
+    grep -vxE "$not_ours" || true))
 [ "${#wanted[@]}" -gt 0 ] || { echo "$(basename "$compose") lists no online services; refusing." >&2; exit 1; }
 # A run that finds web stopped repeats one that ended with the maintenance
 # page up, most often a users upgrade stopped in step 4 (#952) with only the
@@ -1269,10 +1620,46 @@ wanted=($(limited "$query_limit" "listing the Compose file's services" "${dc[@]}
 # starts a service before its own step 6: a failure before the retarget
 # leaves the maintenance page up rather than starting services into a state
 # they refuse (or restarting what was down for another reason).
-running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running || true)
+running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
+    unanswered "which services run"
 grep -qxF web <<<"$running" || resumed=1
+[ "$resumed" = 0 ] || announce resumed=yes
+if [ "$under_update" = 1 ] && grep -qxF scheduler <<<"$running"; then
+    echo "The scheduler still runs; the updater stops it before this script. Refusing." >&2
+    exit 1
+fi
 [ "$resumed" = 0 ] ||
     echo "    web is not running: repeating a run that left the maintenance page up; a failure before the retarget starts nothing"
+# Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
+# consumer) would be lost when the services are recreated below; the
+# runbook says to repeat them by hand, so refuse and let the operator
+# decide rather than silently undo one. The v1.33.0 bulk send quick-stop
+# (PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND) is not such a fallback any more:
+# since #2520 the bulk Family send is the only path and no release from
+# here on can honour the variable, so a set value is only reported. An
+# empty value (what a v1.33.0 render with the switch on passes) is ignored.
+# A stopped container counts too, since its service is started again below;
+# a one-off does not, and a service that never had a container has none.
+# Asked before the full stop below, which removes the containers.
+for role in mail-dispatch worker scheduler; do
+    ids=$(limited "$query_limit" "finding the $role container" docker ps --all --quiet \
+        --filter "label=com.docker.compose.project=$project" \
+        --filter "label=com.docker.compose.service=$role" \
+        --filter "label=com.docker.compose.oneoff=False") ||
+        unanswered "whether $role has a container"
+    [ -n "$ids" ] || continue
+    # shellcheck disable=SC2086 # one container id per word
+    container_env=$(limited "$query_limit" "inspecting the $role container" \
+        docker inspect --format '{{join .Config.Env "\n"}}' $ids) ||
+        unanswered "how $role's container runs"
+    if grep -E '^PARISHKIT_STEWARDSHIP_(FAMILY_MAIL_TRANSPORT|MAIL_CONSUMERS)=.' <<<"$container_env"; then
+        echo "$role has a container, running or stopped, with a runtime fallback (above); $mode by hand per the runbook." >&2
+        exit 1
+    fi
+    quickstop=$(grep -m1 '^PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=.' <<<"$container_env" || true)
+    [ -z "$quickstop" ] ||
+        echo "    $role ran with $quickstop; this release has no such switch and always sends in bulk"
+done
 if [ "$resumed" = 1 ]; then
     # A run whose full stop (after step 3, below) failed partway left
     # postgres stopped or removed, or on networks the current file does not
@@ -1280,6 +1667,7 @@ if [ "$resumed" = 1 ]; then
     # that run's target, so finishing its full stop first is what that run
     # would have done (phase stopped: web is down, and on a failure
     # nothing is started).
+    announce phase=stopped
     phase=stopped
     changes=$(layout_changes) ||
         { echo "Could not compare the database layout with what Docker runs; refusing." >&2; exit 1; }
@@ -1309,29 +1697,6 @@ fi
 
 database=$(jq -er '.deployment.postgres.name' "$services/web.yaml")
 origin=$(jq -er '.deployment.public_origin' "$services/web.yaml")
-
-# Runtime fallbacks set by a prefixed `up` (per-message transport, one mail
-# consumer) would be lost when the services are recreated below; the
-# runbook says to repeat them by hand, so refuse and let the operator
-# decide rather than silently undo one. The v1.33.0 bulk send quick-stop
-# (PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND) is not such a fallback any more:
-# since #2520 the bulk Family send is the only path and no release from
-# here on can honour the variable, so a set value is only reported. An
-# empty value (what a v1.33.0 render with the switch on passes) is ignored.
-for role in mail-dispatch worker scheduler; do
-    id=$(limited "$query_limit" "finding the $role container" "${dc[@]}" ps -q "$role" 2>/dev/null || true)
-    [ -n "$id" ] || continue
-    # A container gone between ps and inspect has no fallback to keep.
-    container_env=$(limited "$query_limit" "inspecting the $role container" \
-        docker inspect --format '{{join .Config.Env "\n"}}' "$id") || container_env=
-    if grep -E '^PARISHKIT_STEWARDSHIP_(FAMILY_MAIL_TRANSPORT|MAIL_CONSUMERS)=.' <<<"$container_env"; then
-        echo "$role runs with a runtime fallback (above); $mode by hand per the runbook." >&2
-        exit 1
-    fi
-    quickstop=$(grep -m1 '^PARISHKIT_STEWARDSHIP_BULK_FAMILY_SEND=.' <<<"$container_env" || true)
-    [ -z "$quickstop" ] ||
-        echo "    $role ran with $quickstop; this release has no such switch and always sends in bulk"
-done
 
 [ -r "$services/worker.yaml" ] || { echo "Cannot read $services/worker.yaml; refusing." >&2; exit 1; }
 switches=()
@@ -1493,6 +1858,12 @@ if [ "$profile" = local ]; then
     # The LOCAL image was built inside the VM a moment ago (checked above);
     # there is no registry to pull from and no digest to verify.
     step "1. Using the local image $image (built in the VM; nothing to pull)"
+elif [ "$under_update" = 1 ]; then
+    step "1. Using the image the updater fetched"
+    limited "$query_limit" "looking for $image" \
+        docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" >"$work/digests" || true
+    grep -xF "$image" "$work/digests" >/dev/null ||
+        { echo "$image is not on this host by its digest; the updater fetches it first. Refusing." >&2; exit 1; }
 else
     if [ "$mode" = upgrade ]; then pulled="the release"; else pulled="the previous release"; fi
     step "1. Pulling $pulled"
@@ -1561,6 +1932,15 @@ else
     [ "$rc" -eq 0 ] || exit "$rc"
     static_src="$root/cache/static.next"
 fi
+
+# The updater's status directory, which the Compose file of #3553 and later
+# mounts read-only into web and worker (HT-R-031 of the host-tooling
+# specification): made here, while the site is up, with the owner, group and
+# modes the updater gives it (src/parishkit/stewardship/host/paths.py), so that
+# the application's group alone reads it. Most servers have no updater yet, and it then stays empty. A rollback to
+# a release that does not mount it leaves it there, unused.
+[ -d "$updater_dir" ] || install -d -o 0 -g 0 -m 0700 "$updater_dir"
+install -d -o 0 -g 10001 -m 0750 "$updater_dir/status"
 
 step "1. Rendering the upgrade check"
 # Named like a one-off, so a kill at the limit or a signal's trap removes
@@ -1673,7 +2053,8 @@ image_has_file() {
     # not, anything else when it could not be asked (124 or 137 at the limit).
     local rc=0 started elapsed
     started=$(date -u +%s)
-    timeout --kill-after=10 60 "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
+    "$timeout_cmd" --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        "${isolated[@]}" --entrypoint test "$image" -f "$1" </dev/null || rc=$?
     elapsed=$(( $(date -u +%s) - started ))
     if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge 60 ]; }; then
         echo "TIMEOUT: looking for ${1##*/} in $image killed after ${elapsed}s (limit 60s)" >&3
@@ -1796,7 +2177,8 @@ command_list() {
     # Prints $1's command list; fails when it does not answer with one.
     local out rc=0 started
     started=$(date -u +%s)
-    out=$(timeout --kill-after=10 60 "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
+    out=$("$timeout_cmd" --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+        "${isolated[@]}" "$1" --help 2>/dev/null) || rc=$?
     if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
         echo "TIMEOUT: listing the commands of $1 killed after $(( $(date -u +%s) - started ))s (limit 60s)" >&3
     fi
@@ -1852,7 +2234,10 @@ fi
 #   or copies would stop with this release. The lines are logged as
 #   evidence;
 # - Docker Engine has the embedded-DNS fix for internal networks
-#   (CVE-2024-29018: 26.0.0, 25.0.5 or 23.0.11 and later; any 24.x refused);
+#   (CVE-2024-29018) and the start_interval the services' health checks
+#   use, new in 25 (#3560): 26.0.0 or later, or 25.0.5 or a later 25;
+# - Docker Compose sends that start_interval to the Engine: 2.24.0 or later
+#   (#3572);
 # - the host INPUT drop for runtime_network.offline is in place AHEAD of
 #   every rule that could admit that block (iptables -S INPUT), and its
 #   systemd unit (the backup runbook's one persistence procedure) is
@@ -1867,21 +2252,35 @@ fi
 # Every failure to ask refuses too. LOCAL (pk-local) has no off-site target
 # and no host firewall rule, so there the same checks only report.
 engine_fixed() {
-    # Whether Docker Engine version $1 has the CVE-2024-29018 fix: 26.0.0
-    # or later, 25.0.5 or a later 25, 23.0.11 or a later 23. Only a `+`
-    # suffix (build metadata, such as a distribution's `+dfsg1`) may follow
-    # the three numbers: a `-` suffix is a pre-release in semantic
-    # versioning (-rc1, -RC1, -beta.1, -dev) and `~` is how Debian packages
-    # spell one (~rc1, ~beta), so either refuses, whatever its case.
+    # Whether Docker Engine version $1 has the CVE-2024-29018 fix and the
+    # health checks' start_interval: 26.0.0 or later, or 25.0.5 or a later
+    # 25. 23.0.11 has the fix too, but not start_interval, so Compose
+    # refuses to start the services there (#3560). The updater's check of a
+    # host has the same floors (host/needs.py).
+    # Only a `+` suffix (build metadata, such as a distribution's `+dfsg1`)
+    # may follow the three numbers: a `-` suffix is a pre-release in
+    # semantic versioning (-rc1, -RC1, -beta.1, -dev) and `~` is how Debian
+    # packages spell one (~rc1, ~beta), so either refuses, whatever its
+    # case.
     local major minor patch
     [[ $1 =~ ^([0-9]{1,4})\.([0-9]{1,4})\.([0-9]{1,4})(\+[0-9A-Za-z.+]*)?$ ]] || return 1
     major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]})) patch=$((10#${BASH_REMATCH[3]}))
     if [ "$major" -ge 26 ]; then return 0; fi
     case "$major" in
         25) [ "$minor" -gt 0 ] || [ "$patch" -ge 5 ] ;;
-        23) [ "$minor" -gt 0 ] || [ "$patch" -ge 11 ] ;;
         *) return 1 ;;
     esac
+}
+compose_new_enough() {
+    # Whether Docker Compose version $1 is 2.24.0 or later, the first that
+    # sends start_interval to the Engine (#3560). The floor and the form of
+    # a version are those of the updater's check of a host (host/needs.py).
+    # Any suffix may follow the three numbers, so a pre-release counts as
+    # its release: distributions' own suffixes start with the same signs
+    # (+ds1, -0ubuntu1), and no security fix depends on this one.
+    [[ $1 =~ ^v?([0-9]+)\.([0-9]+)\.[0-9]+([+~-].*)?$ ]] || return 1
+    [ "${BASH_REMATCH[1]}" -gt 2 ] ||
+        { [ "${BASH_REMATCH[1]}" -eq 2 ] && [ "${BASH_REMATCH[2]}" -ge 24 ]; }
 }
 input_drop_unit=stewardship-offline-input-drop.service
 input_drop_first() {
@@ -1979,7 +2378,14 @@ if has_command "$new_commands" egress-probe; then
     if engine_fixed "$engine"; then
         echo "    Docker Engine ${engine} has the embedded-DNS fix for internal networks"
     else
-        contract_problems+=("Docker Engine '${engine:-unknown}' lacks the embedded-DNS fix for internal networks (CVE-2024-29018): upgrade it to 26.0.0 or later (or 25.0.5 / 23.0.11), with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
+        contract_problems+=("Docker Engine '${engine:-unknown}' will not do: 26.0.0 or later is needed (or 25.0.5 or a later 25), not a pre-release. An older one cannot start the site, or lets a container that should have no internet access send data out (CVE-2024-29018). Upgrade it, with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
+    fi
+    compose_version=$(layout_limited 30 "asking Docker Compose for its version" \
+        docker compose version --short) || compose_version=""
+    if compose_new_enough "$compose_version"; then
+        echo "    Docker Compose ${compose_version} is new enough for the services' health checks"
+    else
+        contract_problems+=("Docker Compose '${compose_version:-unknown}' will not do: 2.24.0 or later is needed. With an older one each service takes a minute to count as healthy, so the upgrade's downtime is much longer. Upgrade it, with the Administrator's approval (docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).")
     fi
     offline=$(jq -r '.deployment.runtime_network.offline // "172.29.242.0/24"' "$services/web.yaml")
     [[ $offline =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}/(24|25)$ ]] ||
@@ -2023,7 +2429,7 @@ if has_command "$new_commands" egress-probe; then
         oneoff_name=$oneoff_prefix-egress-probe
         probe_rc=0
         # shellcheck disable=SC2054 # the tmpfs options are one comma-separated word
-        limited 120 "the egress probe" docker run --rm --init --name "$oneoff_name" \
+        limited 120 "the egress probe" docker run --rm --init ${no_pull[@]+"${no_pull[@]}"} --name "$oneoff_name" \
             --network "$probe_network" --user 10001:10001 --read-only --cap-drop ALL \
             --security-opt no-new-privileges:true \
             --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
@@ -2096,7 +2502,7 @@ if has_command "$new_commands" uploader-password-check; then
             oneoff_name=$oneoff_prefix-uploader-password-check
             check_rc=0
             limited 120 "the off-site uploader's password check" docker run -i --rm --init --network none \
-                --name "$oneoff_name" \
+                ${no_pull[@]+"${no_pull[@]}"} --name "$oneoff_name" \
                 --user 10001:10001 --read-only --cap-drop ALL \
                 --security-opt no-new-privileges:true \
                 --tmpfs /tmp:rw,nosuid,nodev,noexec,mode=1777 \
@@ -2200,17 +2606,18 @@ if has_command "$new_commands" uploader-password-check; then
 fi
 
 step "1. Stopping the background services (web keeps serving)"
-background=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running |
-    grep -vxE 'web|caddy|postgres|valkey' || true)
+running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
+    unanswered "which services run"
+background=$(grep -vxE "web|caddy|$not_ours" <<<"$running" || true)
 restart_background() {
     # Abandon the run before anything was retargeted: bring the services
     # that were stopped back, unless web was already down when the run
     # began (a repeated run; see `resumed`), when nothing is started.
     [ "$resumed" = 0 ] || return 0
     # shellcheck disable=SC2086
-    [ -z "$background" ] || compose_quiet "$up_limit" "restarting the background services" \
-        up --detach --wait --wait-timeout "$wait_timeout" $background || true
+    [ -z "$background" ] || start_again "restarting the background services" $background
 }
+announce phase=background
 phase=background
 # shellcheck disable=SC2086 # one service name per word
 [ -z "$background" ] || compose_quiet "$stop_limit" "stopping the background services" stop $background
@@ -2220,6 +2627,7 @@ if [ "$testing_mail" = 1 ]; then
 fi
 
 step "1. Backup (required) and its off-host copy"
+share_copy_window
 # A repeated users upgrade (#952) whose earlier run already retargeted to
 # this image may find that run's base migration stopped partway, with
 # migrations outside the swap pending, which the backup refuses. Asked to
@@ -2272,15 +2680,18 @@ if [ "$recorded" = true ] && has_command "$running_commands" upload &&
     digest=$(jq -r '.manifest_digest // .reused_backup.manifest_digest // empty' <<<"$backup" 2>/dev/null || true)
     offsite_ok=0
     if [[ $digest =~ ^[0-9a-f]{64}$ ]]; then
-        step "1. Off-site copy by the uploader (waiting up to 1800s for a running copy)"
-        # The lock wait, the four-hour copy budget and a margin. Not inside
-        # $(...): that subshell would hide the one-off's container name and
-        # client from a signal's trap, which would also run only once the
-        # copy ended. The result is the last line of its output (`oneoff`).
+        share_copy_window
+        step "1. Off-site copy by the uploader (waiting up to ${copy_wait}s for a running copy)"
+        # Under the updater: a copy that cannot end in time is not begun.
+        [ "$uploader_limit" -ge 60 ] ||
+            { echo "The ${copy_window}s for the backup and its off-site copy are used up; abandoning the $mode." >&2; exit 1; }
+        # Not inside $(...): that subshell would hide the one-off's container
+        # name and client from a signal's trap, which would also run only once
+        # the copy ended. The result is the last line of its output (`oneoff`).
         uploaded=""
-        if oneoff $((1800 + 4 * 3600 + 600)) "the off-site uploader" uploader \
+        if oneoff "$uploader_limit" "the off-site uploader" uploader \
             backup-uploader upload --config "$services/backup-uploader.yaml" \
-            --wait-lock 1800 --require-digest "$digest" >/dev/null; then
+            --wait-lock "$copy_wait" --require-digest "$digest" >/dev/null; then
             uploaded=$(tail -1 "$work/oneoff.out")
         fi
         echo "    ${uploaded:-the uploader printed no result}"
@@ -2316,7 +2727,8 @@ fi
 step "1. Holding the off-site copy lock for the offline work"
 copy_backups=$(jq -er '.deployment.paths.backups' "$services/web.yaml" 2>/dev/null) ||
     { echo "Could not read the backups directory from $services/web.yaml; abandoning the $mode." >&2; exit 1; }
-if ! copy_lock_take "$copy_backups" 1800; then
+share_copy_window
+if ! copy_lock_take "$copy_backups" "$copy_wait"; then
     echo "An off-site copy is still running and holds the copy lock; abandoning the $mode." >&2
     echo "Try again later (a whole catch-up can take up to four hours)." >&2
     exit 1
@@ -2324,11 +2736,13 @@ fi
 
 # Step 2: the site is down from here; caddy serves its maintenance page.
 step "2. Stopping web"
+announce phase=stopped
 stopped_at=$(date -u +%s)
 phase=stopped
 compose_quiet "$stop_limit" "stopping web" stop web
-still=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running |
-    grep -vxE 'caddy|postgres|valkey' || true)
+running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running) ||
+    unanswered "which services run"
+still=$(grep -vxE 'caddy|postgres|valkey' <<<"$running" || true)
 if [ -n "$still" ]; then
     echo "Online services restarted meanwhile ($still); stopping them too."
     # shellcheck disable=SC2086
@@ -2362,6 +2776,7 @@ if [ "$mode" = rollback ]; then
 fi
 
 step "3. Retargeting the image"
+announce phase=offline
 phase=offline
 # Named like a one-off, so a kill at the limit or a signal's trap removes the
 # container. An interrupted retarget is finished by running it again
@@ -2495,6 +2910,7 @@ if [ "$mode" = upgrade ]; then
         echo "    skipped: the upgrade check answered t (schema and grants already match)"
     else
         echo "    running migration and grants: the check answered: $(head -3 <<<"$answer")"
+        announce migrations=started
         # The System logs search's indexes (#765, migration file 0117) need
         # pg_trgm, and creating an extension needs CREATE on the database,
         # which only the operator superuser holds (runbook, Text search
@@ -2506,7 +2922,8 @@ if [ "$mode" = upgrade ]; then
         step "4. Text search extension (pg_trgm)"
         started=$(date -u +%s)
         rc=0
-        extension=$(timeout --kill-after=10 60 "${dc[@]}" exec -T postgres psql \
+        extension=$("$timeout_cmd" --kill-after=10 60 ${without_locks[@]+"${without_locks[@]}"} \
+            "${dc[@]}" exec -T postgres psql \
             -U pk_stewardship_operator -d "$database" -At -v ON_ERROR_STOP=1 \
             -c "CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public" 2>&1) || rc=$?
         if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
@@ -2597,6 +3014,7 @@ if [ "$mode" = upgrade ]; then
             exit 1
         fi
         grants grants
+        announce migrations=finished
     fi
     # Report emails (#1786): the offline conversion of the Daily and Weekly
     # digests, after the migrations and grants of the release that brings
@@ -2653,36 +3071,74 @@ else
     compose_quiet "$up_limit" "starting caddy" up --detach --wait --wait-timeout "$wait_timeout" caddy || true
 fi
 echo "    web was down for $(( $(date -u +%s) - stopped_at ))s (healthy: $web_ok)"
+check_web() {
+    # Ask web for its health, twelve times, 5 s apart (each under
+    # query_limit); sets `healthy`.
+    healthy=0
+    for attempt in $(seq 1 12); do
+        if limited "$query_limit" "the web health check" \
+            "${dc[@]}" exec -T web pk-stewardship health --config "$services/web.yaml" >/dev/null; then
+            healthy=1; break
+        fi
+        [ "$attempt" -eq 12 ] || sleep 5
+    done
+}
+if [ "$under_update" = 1 ]; then
+    # The new release's background services write data, after which there is
+    # no automatic way back: none is started before web is healthy. A web
+    # that is not is stopped by the EXIT trap (stop_unseen_web).
+    step "6. Checking web before any background service starts"
+    check_web
+    [ "$healthy" -eq 1 ] ||
+        { echo "web is not healthy; no background service was started." >&2; exit 1; }
+    # First the phase: a signal while the line is flushed must not stop a
+    # healthy web.
+    phase=online
+    announce phase=online
+fi
 
+ask() {
+    # ask WHAT COMMAND...: get Docker's `answer`. An error, an expired limit or an
+    # empty one is none (#3494): asks again after 5 s (PS-R-012), then returns 1.
+    local what=$1 try; shift
+    for try in 1 2; do
+        limited "$query_limit" "$what" "$@" >"$work/answer" && answer=$(<"$work/answer") &&
+            [ -n "$answer" ] && return 0
+        [ "$try" = 2 ] || sleep 5
+    done
+    answer=""
+    return 1
+}
+look="First look by hand ($runbook, \"A check that could not look\")"
+# By hand too: nothing stops a web that started healthy from here on.
+[ "$web_ok" = 0 ] || phase=online
 step "6. Starting the other online services"
 # Re-read the list from the re-rendered file: the target release may have
 # added or removed a service, and `up` would fail wholesale for a name the
 # file no longer has. Checked for emptiness like the first list.
+ask "listing the Compose file's services" "${dc[@]}" config --services || true
 # shellcheck disable=SC2207 # service names hold no whitespace
-online=($(limited "$query_limit" "listing the Compose file's services" "${dc[@]}" config --services |
-    grep -vxE 'postgres|valkey' || true))
-[ "${#online[@]}" -gt 0 ] || { echo "$(basename "$compose") now lists no online services." >&2; exit 1; }
+online=($(grep -vxE "$not_ours" <<<"$answer" || true))
+[ "${#online[@]}" -gt 0 ] || { echo "$(basename "$compose") now lists no online services, or Compose could not read it (above)." >&2; exit 1; }
 # shellcheck disable=SC2207
 rest=($(printf '%s\n' "${online[@]}" | grep -vxE 'web|caddy' || true))
+[ "${#rest[@]}" -eq 0 ] || announce background=started
 [ "${#rest[@]}" -eq 0 ] || compose_quiet "$up_limit" "starting the other online services" \
     up --detach --wait --wait-timeout "$wait_timeout" "${rest[@]}" || true
 
 step "6. Checking"
-healthy=0
-for attempt in $(seq 1 12); do
-    if limited "$query_limit" "the web health check" \
-        "${dc[@]}" exec -T web pk-stewardship health --config "$services/web.yaml" >/dev/null; then
-        healthy=1; break
-    fi
-    [ "$attempt" -eq 12 ] || sleep 5
-done
-problems=()
-[ "$healthy" -eq 1 ] || problems+=("web health check failing")
-# From here a failure leaves the new release serving, not the maintenance
-# page (decision 7 on #2138: a source-check failure keeps the site up).
+check_web
+problems=() unread=""
+[ "$healthy" -eq 1 ] || { problems+=("web health check failing"); web_now="was left up, but its last health check failed"; }
+# A web that turned healthy only now stays up too, not the maintenance page
+# (decision 7 on #2138: a source-check failure keeps the site up).
 [ "$healthy" -eq 0 ] || phase=online
-states=$(limited "$query_limit" "listing the services' states" "${dc[@]}" ps --all --format json | jq -rs 'flatten | .[] |
-    "\(.Service) \(.State) \(if .Health == "" then "none" else .Health end)"')
+# No answer ends the run: each question after it may then take its whole limit.
+# One-offs are left out: one may sort before its service's own container.
+ask "listing the services' states" "${dc[@]}" ps --all --format json ||
+    { printf '    %s\n' ${problems[@]+"${problems[@]}"} "Could not check the services, nor anything after them: no answer from Docker, asked twice. $look: ${dc[*]} ps --all" >&2; exit 1; }
+states=$(jq -rs 'flatten | .[] | select(.Labels | tostring | contains("com.docker.compose.oneoff=True") | not) |
+    "\(.Service) \(.State) \(if .Health == "" then "none" else .Health end)"' <<<"$answer")
 for service in "${online[@]}"; do
     line=$(awk -v s="$service" '$1 == s' <<<"$states" | head -1)
     case "$line" in
@@ -2692,12 +3148,16 @@ for service in "${online[@]}"; do
 done
 # Debug logging off everywhere (launch runbook, Production activation step
 # 1); in local mode, the deployment's own setting everywhere.
-for id in $(limited "$query_limit" "listing the project's containers" "${dc[@]}" ps --quiet); do
-    name=$(limited "$query_limit" "inspecting container $id" docker inspect --format '{{.Name}}' "$id")
-    value=$(limited "$query_limit" "inspecting container $id" docker inspect --format '{{join .Config.Env "\n"}}' "$id" |
-        grep '^PARISHKIT_DEBUG_LOGGING=' || true)
+ask "listing the project's containers" "${dc[@]}" ps --quiet || unread="any container"
+for id in $answer; do
+    name="container $id"
+    if ! { ask "inspecting container $id" docker inspect --format '{{.Name}}' "$id" && name=$answer &&
+        ask "inspecting container $id" docker inspect --format '{{join .Config.Env "\n"}}' "$id"; }; then
+        unread="$name and those after it"; break; fi
+    value=$(grep '^PARISHKIT_DEBUG_LOGGING=' <<<"$answer" || true)
     case "$value" in ""|"PARISHKIT_DEBUG_LOGGING=$debug") ;; *) problems+=("$name: $value") ;; esac
 done
+[ -z "$unread" ] || problems+=("could not check debug logging in $unread: no answer from Docker, asked twice. $look: docker inspect --format '{{println .Name}}{{range .Config.Env}}{{println .}}{{end}}' \$(docker ps --quiet --filter label=com.docker.compose.project=$project) | grep -E '^(/|PARISHKIT_DEBUG_LOGGING=)'")
 [ "$(jq -r '.services.web.image' "$compose")" = "$image" ] || problems+=("web does not name $image")
 # What postgres, valkey and caddy really run (#3126), from Docker and not
 # from the Compose file, which names the new image whether or not it runs.
@@ -2764,21 +3224,24 @@ fi
 # and the operator chooses a fix-forward release or the rollback.
 if [ -n "$hba_rules" ]; then
     step "6. Checking the database sources from every service"
-    running=$(limited "$query_limit" "listing the running services" "${dc[@]}" ps --services --status running || true)
+    # No answer, or two checks in a row at their limit: the rest is not asked (40 min).
+    hung=0 unasked="" rc=none
+    ask "listing the running services" "${dc[@]}" ps --services --status running || hung=2
     while read -r service config oneshot; do
         rc=0 limit=60
         started=$(date -u +%s)
-        if [ "$oneshot" = true ]; then
+        if [ "$hung" -lt 2 ] && [ "$oneshot" = true ]; then
             limit=120
             oneoff "$limit" "the source check from $service" "sources-$service" "$service" \
                 database-sources --config "$config" || rc=$?
-        elif grep -qxF "$service" <<<"$running"; then
+        elif [ "$hung" -lt 2 ] && grep -qxF "$service" <<<"$answer"; then
             # </dev/null: `compose exec` would otherwise read this loop's list.
-            timeout --kill-after=10 "$limit" "${dc[@]}" exec -T "$service" \
+            "$timeout_cmd" --kill-after=10 "$limit" ${without_locks[@]+"${without_locks[@]}"} \
+                "${dc[@]}" exec -T "$service" \
                 pk-stewardship database-sources --config "$config" </dev/null >"$work/sources.out" 2>&1 || rc=$?
             elapsed=$(( $(date -u +%s) - started ))
             if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
-                if [ "$phase" = online ]; then serving="Web keeps serving."; else serving="Web is not healthy."; fi
+                if [ "$healthy" = 1 ]; then serving="Web keeps serving."; else serving="Web is not healthy."; fi
                 echo "TIMEOUT: the source check from $service killed after ${elapsed}s (limit ${limit}s). $serving" >&3
             fi
             if [ "$rc" -eq 0 ]; then
@@ -2787,23 +3250,26 @@ if [ -n "$hba_rules" ]; then
                 sed 's/^/    | /' "$work/sources.out" >&2
             fi
         else
-            # Not running: the state check above already names it.
+            # The updater checks its own scheduler, not `online`, once started.
+            [[ $oneshot = false && " ${online[*]} " != *" $service "* ]] || unasked+=" $service"
             continue
         fi
         # Only exit 1 is a found difference (named above with its login and
         # source); a kill or a refusal to run means nothing was proved.
         elapsed=$(( $(date -u +%s) - started ))
         case "$rc" in
-            0) ;;
-            1) problems+=("$service: database sources differ from the rendered rules (see above)") ;;
+            0) hung=0 ;;
+            1) hung=0; problems+=("$service: database sources differ from the rendered rules (see above)") ;;
             *) if [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ "$elapsed" -ge "$limit" ]; }; then
-                   problems+=("$service: the source check did not finish within ${limit}s")
+                   problems+=("$service: the source check did not finish within ${limit}s") hung=$((hung + 1))
                else
-                   problems+=("$service: the source check could not run (status $rc)")
+                   problems+=("$service: the source check could not run (status $rc)") hung=0
                fi ;;
         esac
     done < <(jq -r '.services | to_entries[] | select(.value.command[1]? == "--config")
         | "\(.key) \(.value.command[2]) \(.value.profiles != null)"' "$compose")
+    [ -z "$unasked" ] || problems+=("could not check the database sources from$unasked: not listed as running, or Docker hangs (above). $look, which also says how for a one-shot service: ${dc[*]} exec -T SERVICE pk-stewardship database-sources --config $services/SERVICE.yaml")
+    [ "$rc" != none ] || problems+=("could not check the database sources: $compose names no service to ask, a fault to report")
 fi
 version=$(limited "$query_limit" "reading the application version" \
     "${dc[@]}" exec -T web pk-stewardship --version 2>/dev/null || echo unknown)
@@ -2814,8 +3280,19 @@ echo "    application version: ${version#pk-stewardship }"
 # 503 (as caddy's maintenance page does), so there the Server header is
 # what shows the application answered through caddy.
 if [ "$profile" = local ]; then
-    curl -ksSI --max-time 20 "$origin/" 2>/dev/null | grep -qi '^server: gunicorn' ||
+    # The headers are read into a variable first: under pipefail, a grep -q
+    # that ends early would kill curl with SIGPIPE (shellcheck SC2337).
+    headers=$(curl -ksSI --max-time 20 "$origin/" 2>/dev/null) || headers=
+    grep -qi '^server: gunicorn' <<<"$headers" ||
         problems+=("public origin $origin does not answer from the application")
+elif [ "$under_update" = 1 ]; then
+    # HT-R-027: the public name and its real certificate, asked of this host's
+    # own Caddy, so that neither DNS, a router nor a proxy setting decides.
+    address=${origin#https://}
+    [[ $address == *:* ]] || address+=:443
+    curl -q -fsS -o /dev/null --max-time 20 --noproxy '*' --proto =https \
+        --resolve "$address:127.0.0.1" "$origin/" ||
+        problems+=("the local proxy does not answer for the public origin $origin")
 else
     curl -fsS -o /dev/null --max-time 20 "$origin/" || problems+=("public origin $origin does not answer")
 fi
@@ -2830,4 +3307,6 @@ if [ "${#problems[@]}" -gt 0 ]; then
     exit 1
 fi
 step "$done_word to $image in $(( $(date -u +%s) - began ))s; all ${#online[@]} online services healthy"
+# Before the last line, which the laptop half reads.
+[ -z "$updater_next" ] || echo "$updater_next"
 echo "    Record in the operators' notes. Replaced release: $previous"

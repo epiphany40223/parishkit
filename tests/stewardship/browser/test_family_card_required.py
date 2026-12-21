@@ -28,6 +28,7 @@ from .test_family_response import (
     prepare,
     review,
     show,
+    unseen,
 )
 from .test_family_service import service_form
 
@@ -36,6 +37,8 @@ pytestmark = pytest.mark.parametrize(
 )
 
 ASK = "Choose All correct or Change details."
+# What the note adds when both of a page's cards are unanswered (#3097).
+LEFT = "1 more answer on this page needs checking."
 QUESTIONS = {
     "3": "Are these details right?",
     "3-ministry": "Are these ministries right?",
@@ -73,7 +76,12 @@ def choose_next(page):
 
 
 def stopped(page, key):
-    """The card ``key`` asks for its answer and has focus; nothing else says so."""
+    """The card ``key`` asks for its answer and has focus. With another card
+    unanswered on the page, a screen reader also hears that (#3097)."""
+    unanswered = page.locator(
+        "[data-page]:not([hidden]) .card-choice:enabled:not(:has(input:checked))"
+    )
+    note = "" if unanswered.count() == 1 else LEFT
     error = page.locator(f"#member-{key}-card-error")
     expect(error).to_have_text(ASK)
     expect(error).to_be_in_viewport()
@@ -83,11 +91,14 @@ def stopped(page, key):
         radio = option(page, value, key)
         expect(radio).not_to_be_checked()
         expect(radio).to_have_attribute("aria-invalid", "true")
-        expect(radio).to_have_accessible_description(ASK)
+        expect(radio).to_have_accessible_description(
+            f"{ASK} {note}".strip() if value == "ok" else ASK
+        )
     # Read once: the message is no live region, the status stays empty, and
-    # no second note shows beside the buttons.
+    # no second note is seen beside the buttons.
     says(page, "", key)
-    expect(page.locator("[data-nav-error]")).to_be_hidden()
+    expect(page.locator("[data-nav-error]")).to_have_text(note)
+    assert unseen(page.locator("[data-nav-error]"))
     # Stopping never opens the details.
     expect(page.locator(f"#member-{key}-details")).to_be_hidden()
 
@@ -254,7 +265,7 @@ def with_nickname(form, value):
 
 def test_browser_history_cannot_skip_a_card(page, component_origin):
     """Back goes from Review to the last page, past a Member whose answer a
-    refresh cleared; the check before Review opens that Member's page."""
+    refused Submit cleared; the check before Review opens that Member's page."""
     form = form_payload()
     second = deepcopy(form["members"][0])
     second["id"] = "4"
@@ -271,16 +282,23 @@ def test_browser_history_cannot_skip_a_card(page, component_origin):
     page.evaluate("history.back()")
     expect(page.locator('[data-page="additional"]')).to_be_visible()
     choose_next(page)
+    # Nothing was saved, so Family information asks again too (#3371).
+    expect(page.locator('[data-page="household"]')).to_be_visible()
+    option(page, "ok", "household").check()
+    page.locator('[data-step-link="additional"]').dispatch_event("click")
+    choose_next(page)
     expect(page.locator('[data-page="member-3"]')).to_be_visible()
     expect(option(page, "ok", "3")).to_be_focused()
     expect(page.locator("#member-3-card-error")).to_have_text(ASK)
-    cleared(page, "4")
+    # The second Member's card asks again too: nothing was saved.
+    expect(page.locator("#member-4-card-error")).to_have_text(ASK)
     assert errors == []
 
 
 def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
-    """A refresh that changed what All correct confirmed asks again, and Review
-    stops there from any page, saying which question and where."""
+    """A refused Submit saved nothing, so the current form's cards ask again
+    (#3371), and Review stops there from any page, saying which question and
+    where."""
     form = ministry_form()
     fresh = with_nickname(form, "Lex")
     errors = open_member(page, component_origin, form, refused_with(fresh))
@@ -292,18 +310,23 @@ def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
     # The last page, reached by the step bar: no Next passes the Member.
     page.locator('[data-step-link="additional"]').dispatch_event("click")
     page.locator("[data-page-review]").click()
+    # Nothing was saved, so Family information asks again first (#3371).
+    expect(page.locator('[data-page="household"]')).to_be_visible()
+    option(page, "ok", "household").check()
+    page.locator('[data-step-link="additional"]').dispatch_event("click")
+    page.locator("[data-page-review]").click()
     expect(page.locator('[data-page="member-3"]')).to_be_visible()
     expect(option(page, "ok", "3")).to_be_focused()
     expect(page.locator("#member-3-card-error")).to_have_text(ASK)
     note = page.locator("[data-nav-error]")
     expect(note).to_have_text(
-        "Please check “Are these details right?” on the “Alex Sample” page."
+        f"Please check “Are these details right?” on the “Alex Sample” page. {LEFT}"
     )
     expect(note).to_have_class("notice notice-danger family-nav-error visually-hidden")
-    # The Ministry answer stands: nothing it confirmed changed.
-    expect(option(page, "ok")).to_be_checked()
-    cleared(page, "3-ministry")
+    # The Ministry card asks again too.
+    expect(option(page, "ok")).not_to_be_checked()
     option(page, "ok", "3").check()
+    option(page, "ok").check()
     page.locator('[data-step-link="additional"]').dispatch_event("click")
     page.locator("[data-page-review]").click()
     expect(page.get_by_role("button", name="Submit to Sample Parish")).to_be_visible()
@@ -312,16 +335,18 @@ def test_a_cleared_all_correct_must_be_answered_again(page, component_origin):
 
 def test_a_redrawn_page_keeps_no_old_message(page, component_origin):
     """The "cannot participate" box redraws the page: the message goes, the
-    card is still unanswered, and Next stops on it again."""
+    census card is still unanswered, and Next stops on it again. The Ministry
+    card, which the box hides, asks nothing."""
     errors = open_member(page, component_origin, service_form())
     choose_next(page)
     stopped(page, "3")
-    option(page, "edit").check()
     page.get_by_label(SERVE).check()
     cleared(page, "3")
-    expect(option(page, "edit")).to_be_checked()
     choose_next(page)
     stopped(page, "3")
+    option(page, "ok", "3").check()
+    choose_next(page)
+    expect(page.locator('[data-page="additional"]')).to_be_visible()
     assert errors == []
 
 
@@ -389,6 +414,7 @@ def test_the_answers_are_sent_beside_the_form(page, component_origin, assisted):
     assert bodies[0]["card_answers"] == {
         "members": {"3": "edit"},
         "ministries": {"3": "ok"},
+        "household": "ok",
     }
 
 

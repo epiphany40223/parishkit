@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pytest
 
+from . import updater_state
 from .test_ops_ssh_kex import (
     NO_PQ,
     SSH_OPTIONS,
@@ -173,6 +174,15 @@ class Calls(list):
         )
 
 
+def host_part():
+    """The shell that runs on the host: the block that meets the updater, from
+    the upgrade's host half (#3556), then the deploy's own."""
+    text = SCRIPT.read_text()
+    begin = text.index("<<'REMOTE'\n") + len("<<'REMOTE'\n")
+    own = text[begin : text.index("\nREMOTE\n", begin) + 1]
+    return updater_state.block(updater_state.HOST) + own
+
+
 def run_remote(
     tmp_path,
     noop,
@@ -202,9 +212,6 @@ def run_remote(
     probe = subprocess.run([bash, "-c", "type mapfile"], capture_output=True)
     if probe.returncode != 0 or shutil.which("jq") is None:
         pytest.skip("the host-side script needs bash 4 or newer and jq")
-    text = SCRIPT.read_text()
-    begin = text.index("<<'REMOTE'\n") + len("<<'REMOTE'\n")
-    remote = text[begin : text.rindex("REMOTE")]
     root = tmp_path / "root"
     services = root / "config" / "services"
     services.mkdir(parents=True)
@@ -226,7 +233,7 @@ def run_remote(
     log = tmp_path / "docker.log"
     log.touch()
     script = tmp_path / "remote.sh"
-    script.write_text(remote)
+    script.write_text(host_part())
     args = [
         bash,
         str(script),
@@ -512,7 +519,7 @@ def run_local(tmp_path, status=0, ssh_q=SSH_Q, **env):
     """Run the local half with stand-ins for ssh, git and docker.
 
     Returns the recorded calls and the script's output. The stand-in ssh
-    swallows its input, so nothing runs on a host.
+    keeps its last input in `calls.log.sent`, so nothing runs on a host.
     """
     import os
     import subprocess
@@ -524,7 +531,7 @@ def run_local(tmp_path, status=0, ssh_q=SSH_Q, **env):
     stubs = {
         # FAKE_SSH_HANG: the ssh never ends (exec, so the limit's TERM
         # reaches the sleep itself).
-        "ssh": ssh_q + 'echo "ssh $*" >>"$FAKE_LOG"; cat >/dev/null\n'
+        "ssh": ssh_q + 'echo "ssh $*" >>"$FAKE_LOG"; cat >"$FAKE_LOG.sent"\n'
         '[ -z "$FAKE_SSH_HANG" ] || exec sleep 30',
         "docker": 'echo "docker $*" >>"$FAKE_LOG"',
         "git": 'echo "git $*" >>"$FAKE_LOG"\n'
@@ -574,6 +581,8 @@ def test_the_local_side_sends_a_valid_image_without_git(tmp_path):
     # build repo tag(empty) root project yaml uuid debug image, %q-quoted.
     assert " 00000000-0000-4000-8000-000000000000 0 " + OFFICIAL + " ; rc=" in calls[0]
     assert " '' /opt/parishkit " in calls[0]
+    # What the host runs: the updater's block (#3556), then the deploy's own.
+    assert (tmp_path / "calls.log.sent").read_text() == host_part()
 
 
 def test_the_post_quantum_exchange_this_ssh_knows_is_required(tmp_path):

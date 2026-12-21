@@ -20,7 +20,8 @@ from pathlib import PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import supervise, syscalls  # noqa: E402
+from parishkit.hosttools import supervise, syscalls  # noqa: E402
+from parishkit.sync.host import paths  # noqa: E402
 
 from . import harness  # noqa: E402
 
@@ -45,7 +46,10 @@ def machine():
     saved = {signum: signal.getsignal(signum) for signum in supervise.INTERRUPTS}
     real = syscalls.Syscalls()
     reports = []
-    supervisor = supervise.Supervisor(real, reports.append)
+    # Sync's held program (cosign), as its tools' entry points give it.
+    supervisor = supervise.Supervisor(
+        real, reports.append, held=paths.LAYOUT.held_programs
+    )
     supervisor.prepare()
     try:
         yield supervisor, reports

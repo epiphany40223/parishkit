@@ -33,6 +33,7 @@ import textwrap
 
 import pytest
 
+from tests.stewardship.host_stubs import install_gnutimeout
 from tests.stewardship.test_ops_ssh_kex import SSH_Q
 from tests.stewardship.test_upgrade_script import (
     OFFICIAL_REPO,
@@ -379,6 +380,19 @@ def test_a_hung_docker_call_is_killed_and_logged(tmp_path):
     assert "WARNING: could not clear the build cache" in result.stdout
     (log,) = (tmp_path / "logs").glob("stewardship-prune-*.log")
     assert line in log.read_text()
+
+
+def test_every_docker_call_prefers_gnus_timeout(tmp_path):
+    """With a `gnutimeout` on the host (Ubuntu 26.04), each call runs under it
+    (#3563)."""
+    install_gnutimeout(tmp_path / "bin")
+    rel = releases()
+    result, calls, _ = run_prune(
+        tmp_path, rel, "--keep", "1", containers=[rel[7]["id"]]
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    asked = (tmp_path / "bin" / "gnutimeout.calls").read_text().splitlines()
+    assert calls and asked == [f"--kill-after=10 600 docker {call}" for call in calls]
 
 
 # ---------------------------------------------------------------------------

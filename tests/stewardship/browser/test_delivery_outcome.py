@@ -3,9 +3,10 @@
 The page (delivery_components) asks "What did you find?" for an email that
 may not have arrived and "Send it again?" for a failed one. These check the
 progressive disclosure, that choosing or changing an answer moves neither
-the answer's button nor anything after the panel (no layout shift), that
-an unavailable answer stays in view with its reason, and the radio groups'
-names. The in-place answers themselves are in test_export_resolve_in_place.py.
+the question nor anything above it (no layout shift; test_reserved_space.py
+measures the room it takes, #3425), that an unavailable answer stays in view
+with its reason, and the radio groups' names. The in-place answers themselves
+are in test_export_resolve_in_place.py.
 """
 
 import pytest
@@ -61,16 +62,17 @@ def test_choosing_an_answer_reveals_only_its_fields(page, component_origin):
         assert button.is_enabled()
 
 
-def test_changing_the_answer_moves_nothing(page, component_origin):
-    """Every answer's button sits in the same place, and the question, the
-    lines after the panel and the panel itself keep their places and sizes
-    whichever answer is chosen (#736, #1563)."""
+def test_changing_the_answer_never_moves_the_question(page, component_origin):
+    """The panel's heading and every radio button keep their places and
+    sizes whichever answer is chosen; the answer opens below them (#1563,
+    #3425)."""
     page.goto(component_origin + "/delivery")
     fixed = [
-        page.get_by_role("radio", name="I can't tell yet", exact=True),
         page.locator("#outcome-heading"),
-        page.locator("#delivery-state > p").first,
-        page.locator(".outcome-panel"),
+        *(
+            page.get_by_role("radio", name=name, exact=True)
+            for name in ("It was sent", "It was not sent", "I can't tell yet")
+        ),
     ]
 
     def places():
@@ -78,15 +80,12 @@ def test_changing_the_answer_moves_nothing(page, component_origin):
         return [value for node in fixed for value in node.evaluate(PLACE)]
 
     before = places()
-    buttons = []
     for radios, choice, label in ANSWERS:
         choose(page, radios)
         button = page.locator(f"#answer-{choice}").get_by_role("button", name=label)
         visible(button)
-        buttons.append(button.evaluate(PLACE)[:2])
         assert places() == pytest.approx(before, abs=1), choice
-    for place in buttons[1:]:
-        assert place == pytest.approx(buttons[0], abs=1)
+        assert button.evaluate(PLACE)[1] > before[-3]
 
 
 def test_an_unavailable_answer_stays_with_its_reason(page, component_origin):
@@ -140,7 +139,7 @@ def test_a_notice_asks_without_sending_again(page, component_origin, path):
     """An operational notice or Ministry leader email that may not have
     arrived explains itself and offers its three answers, none unavailable
     and no send-again question; each answer reveals only its own form, and
-    choosing moves nothing."""
+    choosing moves neither the question nor what is above it."""
     page.goto(component_origin + path)
     visible(page.locator("#notice-about"))
     found = page.get_by_role("group", name="What did you find?")
@@ -148,12 +147,8 @@ def test_a_notice_asks_without_sending_again(page, component_origin, path):
     # No answer is unavailable (each button waits only for its note).
     assert page.locator(".outcome-panel input[type=radio][disabled]").count() == 0
     assert page.get_by_role("group", name="Send it again?").count() == 0
-    fixed = [
-        page.locator("#outcome-heading"),
-        page.locator("#delivery-state > p").first,
-    ]
+    fixed = [page.locator("#outcome-heading"), found]
     before = [value for node in fixed for value in node.evaluate(PLACE)]
-    buttons = []
     for radio, choice, label in NOTICE_ANSWERS:
         choose(page, (radio,))
         form = page.locator(f"#answer-{choice}")
@@ -165,8 +160,5 @@ def test_a_notice_asks_without_sending_again(page, component_origin, path):
         assert button.is_disabled()
         form.locator("textarea").fill("Checked the Sent folder")
         assert button.is_enabled()
-        buttons.append(button.evaluate(PLACE)[:2])
         after = [value for node in fixed for value in node.evaluate(PLACE)]
         assert after == pytest.approx(before, abs=1), choice
-    for place in buttons[1:]:
-        assert place == pytest.approx(buttons[0], abs=1)

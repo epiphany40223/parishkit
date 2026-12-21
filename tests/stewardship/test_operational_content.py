@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
+from html import escape
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -160,6 +161,12 @@ def test_times_follow_the_parish_zone_and_date_format(alert, zone, style, shown)
     """The configured zone and date format, not a hard-coded parish, decide the text."""
     body = render_alert(replace(alert, timezone=zone, date_format=style))
     assert f"First observed: {shown}\n" in body.text
+
+
+@pytest.mark.parametrize("words", [TITLES, INSTRUCTIONS, RESOLVED_INSTRUCTIONS])
+def test_no_fixed_words_need_escaping(words):
+    """The SQL twin puts them into the HTML as they are."""
+    assert [text for text in words.values() if escape(text) != text] == []
 
 
 @pytest.mark.parametrize("kind", sorted(INSTRUCTIONS))

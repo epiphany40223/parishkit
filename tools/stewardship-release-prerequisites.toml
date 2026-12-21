@@ -1,0 +1,40 @@
+# Each Stewardship major version's manual prerequisites (host-tooling spec,
+# P-16 and HT-R-015; #3517). tools/ci/release_record.py reads this file.
+#
+# Every major version above the floor's (UPGRADE_FLOOR in
+# tools/release_tags.py) needs its table here; without one, release.sh
+# refuses to merge the release pull request, and release.yml's check-tag job
+# stops the release before anything is built. The table goes into the
+# record of the release that starts the major version as its
+# manual_prerequisites. An empty list says, on purpose, that the major
+# version has none. Never remove a table once its major version is out.
+#
+# Add the table in the pull request that makes the breaking change, or at
+# the latest before its release pull request merges. Each entry has an id,
+# unique in the list; guide, the guide section that says what to do (a file
+# in this repository must exist); kind, "input" (a value to supply) or
+# "action" (an external action to confirm); secret, true or false; and
+# phase, "before" (needed before the site goes down: strongly preferred) or
+# "during" (possible only while it is down). The host-tooling spec's "The
+# release record" describes them and the fields the updater adds (an
+# input's validation; a during one's step and time limit).
+#
+# Once a major version with prerequisites is published, raise the floor to
+# that release before the next release pull request merges: until then
+# every later release is refused, since a host on an older major version
+# could install it and skip the prerequisites.
+#
+# For example:
+#
+# [major.2]
+# manual_prerequisites = []
+#
+# [major.3]
+# [[major.3.manual_prerequisites]]
+# id = "an-example"
+# guide = "docs/guides/stewardship-deployment-runbook.md#upgrade"
+# kind = "action"
+# secret = false
+# phase = "before"
+
+[major]

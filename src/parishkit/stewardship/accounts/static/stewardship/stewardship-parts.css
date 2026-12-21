@@ -2,7 +2,7 @@
  * Shared partials on a converted Admin page, in the family look (#2756).
  *
  * The shared partials (the Family hub's section components, the row
- * dialogs, link cards, the binary choice, the toggletip, the export row,
+ * dialogs, link cards, the binary choice, the export row,
  * the filter templates, the table's navigator, sort
  * headings and selection bar, stat tiles, charts, the inactivity dialog)
  * keep the classic classes and plain elements they were written with,
@@ -111,22 +111,27 @@
 .page :where(.help:not(.field > .help)) { margin-block: var(--s1) 0; }
 /* A complete gate's hint keeps its line while empty (ui-v1.js). */
 [data-complete-hint="reserve"] { min-height: 1lh; }
-/* The money field's $ before its box, as one control. */
+/* The money field's $ before its box, as one control (#2192): the box's
+   border and height, and its border colour as it is hovered or focused
+   (colour only, so nothing moves). */
 .money-input { display: grid; grid-template-columns: auto minmax(0, 1fr); max-width: 36rem; }
 .money-input > :not(.money-prefix, input) { grid-column: 1 / -1; }
-.money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-radius: var(--radius) 0 0 var(--radius); background: var(--surface-subtle); color: var(--text-muted); font-weight: 600; }
+.money-prefix { display: flex; align-items: center; padding-inline: var(--s3); border: 1px solid var(--border-control); border-inline-end: 0; border-start-start-radius: var(--radius); border-end-start-radius: var(--radius); background: var(--surface-sunken); color: var(--text-muted); font-weight: 600; }
 .money-input > input { border-start-start-radius: 0; border-end-start-radius: 0; }
+.money-input:has(> input:hover) > .money-prefix { border-color: var(--text-muted); }
+.money-input:has(> input:focus-visible) > .money-prefix { border-color: var(--focus); }
 /* A refused amount's $ takes its box's mark: the error edge, doubled on its
    three outer sides as the box's inset shadow doubles the rest, so the two
    still read as one control and the mark is not colour alone (UI-A-006,
    #2944); in forced colours the box's own outline marks the field. The
-   body in front lets it beat a page sheet's later hover and focus colours
-   for the $ (stewardship-reports.css) whatever the sheets' order (#2804).
+   body in front lets it beat the hover and focus colours above whatever
+   the rules' order (#2804).
    "inset 1px 0 0" is the left edge: no Admin page is right-to-left. */
 body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-color: var(--danger); box-shadow: inset 0 1px 0 var(--danger), inset 0 -1px 0 var(--danger), inset 1px 0 0 var(--danger); }
-/* A field's error and refusal lines: the family's .field-error, reserved.
+/* A field's error and refusal lines: the family's .field-error, reserved
+   at one line of its own text, whatever the text's size (UI-R-011).
    It takes its box's width, never widening it (a binary choice's). */
-.field-error-line { width: 0; min-width: 100%; min-height: 1.25rem; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
+.field-error-line { width: 0; min-width: 100%; min-height: 1lh; margin: var(--s1) 0 0; font-size: var(--text-sm); color: var(--danger); }
 .errorlist { margin: 0; padding: 0; list-style: none; color: var(--danger); font-size: var(--text-sm); font-weight: 600; }
 /* A control's reserved status line (UI-R-010): the family's .status-line. */
 .action-status { min-height: 2lh; margin: var(--s2) 0; color: var(--text); font-size: var(--text-sm); font-weight: 600; }
@@ -203,14 +208,14 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 
 /* ---- The "i" toggletip ----------------------------------------------------
    The shared toggletip (parishkit/toggletip.js and toggletip.css, which
-   admin-page.html links before this sheet; UI-R-005, #2728) opens, places
-   and closes the note. These rules keep the look the converted pages had
-   before it: the "i" in the accent colour in a ring. */
+   admin-page.html links before this sheet; UI-R-005, #2728) opens, places,
+   closes and draws the "i" and its note, on every Admin page alike
+   (#2804). This sheet only places the button: the rows, tiles and cells
+   that hold one are laid out for its whole 1.5rem, so it keeps no negative
+   margin. */
 
 .toggletip { display: inline-block; vertical-align: middle; }
-.tip-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; margin: 0; padding: 0; border: 1px solid var(--border-control); border-radius: 50%; background: var(--surface); color: var(--accent-text); font: inherit; font-size: var(--text-sm); font-weight: 700; line-height: 1; cursor: pointer; }
-.tip-toggle:hover, .tip-toggle[aria-expanded="true"] { background: var(--accent-soft); }
-.tip-note { position: fixed; inset: auto; z-index: 30; width: max-content; max-width: min(20rem, calc(100vw - 2rem)); padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); font-size: var(--text-sm); font-weight: 400; line-height: 1.45; box-shadow: var(--shadow-pop); }
+.tip-toggle { margin: 0; }
 /* The tip an unavailable control shows on hover, focus or a tap
    (admin-menu-v1.js); hidden until it is shown. */
 .admin-tip { display: none; position: fixed; z-index: 30; left: 0; top: 0; width: max-content; max-width: min(20rem, calc(100vw - 1rem)); padding: var(--s1) var(--s2); border-radius: var(--radius); background: var(--text); color: var(--surface); font-size: var(--text-sm); line-height: 1.4; box-shadow: var(--shadow-pop); }
@@ -290,7 +295,19 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 .data-table tbody tr:last-child > * { border-bottom: 0; }
 .data-table td.table-actions { width: 1%; padding-block: .35rem; }
 .cell-blank, .contact-kind, .contact-none { color: var(--text-muted); }
-.contact-line { display: block; }
+/* A Member's email and phone lines (member-contact.html): each line is 24 px
+   high and its link fills it, every line of an address that wraps, so a tap
+   on one cannot hit the next (UI-A-004, #3485). An email may break anywhere
+   rather than widen its column or the page.
+   A link too wide to follow its kind ("Email:") moves down whole. pre-wrap
+   keeps the space before it, which WebKit would otherwise drop from the
+   line's text ("Email:maximilian…"). Only the line's own text (that space,
+   Not published) takes it: the kind and the value, which comes from
+   ParishSoft, keep the usual white space. */
+.contact-line { display: block; line-height: 1.5rem; white-space: pre-wrap; }
+.contact-line > * { white-space: normal; }
+.contact-line > a { display: inline-block; }
+.contact-email { overflow-wrap: anywhere; }
 .money { white-space: nowrap; }
 @media (max-width: 36rem) {
   .data-table :is(th, td) { padding-inline: var(--s3); }
@@ -362,7 +379,7 @@ th:not([aria-sort]) .sort-indicator { opacity: .5; }
 table .nowrap, table td.numeric { white-space: nowrap; }
 .data-table .numeric { text-align: end; }
 .data-table :is(td, tbody th, tfoot th).numeric { white-space: nowrap; }
-.data-table .numeric :is(.help, .tip-note) { white-space: normal; }
+.data-table .numeric .help { white-space: normal; }
 .data-table .select-col { width: 2.75rem; }
 .cell-clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: break-word; min-width: 14rem; max-width: 18rem; }
 .cell-with-badge { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .4rem; }
@@ -477,8 +494,9 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 
 /* ---- Stages, badges and the status icons --------------------------------- */
 
-/* A stage chip and a status badge: the family's .badge. */
-:is(.stage-chip, .status-badge) { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-sunken); color: var(--text); font-size: var(--text-xs); font-weight: 600; line-height: 1.5; white-space: nowrap; }
+/* A stage chip and a status badge: the family's neutral badge, its muted
+   words included (.badge-neutral; #2804). */
+:is(.stage-chip, .status-badge) { display: inline-flex; align-items: center; gap: .3rem; padding: .05rem .5rem; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-sunken); color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; line-height: 1.5; white-space: nowrap; }
 .stage-chip.status-warning { border-color: var(--warning-border); background: var(--warning-soft); color: var(--warning); }
 .stage-chip.status-error { border-color: var(--danger-border); background: var(--danger-soft); color: var(--danger); }
 .stage-chip.status-working { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
@@ -488,6 +506,13 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 .level-icon-error, .level-icon-critical { color: var(--danger); }
 .level-icon-unknown { color: var(--text-muted); }
 :is(.stage-chip, .status-badge) .level-icon { width: .8rem; height: .8rem; color: currentColor; }
+/* A Member tab's mark on the Family hub (hub-census-panel.html), such as
+   "Joined in ParishSoft after the Family opened the form": a whole phrase,
+   longer still once translated, so it wraps inside its badge rather than
+   widening the page past a phone (every page works at 320 px, #3483), as a
+   ParishSoft status badge in a name cell does. Short of the line's width it
+   stays on one line. */
+.hub-mark > .status-badge { max-width: 100%; white-space: normal; }
 /* The tag a redrawn row shows when someone else changed it (#2174). In a
    cell it goes under the stage as a block that fills the cell and wraps
    its words; contain: inline-size keeps its width out of the column's
@@ -641,8 +666,11 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .link-card-off { color: var(--text-muted); background: var(--surface-subtle); }
 .link-card-off .link-card-label { color: var(--text-muted); }
 .link-card-split { display: flex; flex-wrap: wrap; }
+/* Neither link of a split card keeps a lone link's height: 100%. The flex
+   line already stretches each beside the other, and where they wrap, a
+   link as tall as the whole card would end below it (#3568). */
 .link-card-split > a:first-child { flex: 1 1 auto; height: auto; }
-.link-card > a.link-card-other { display: flex; align-items: center; padding: var(--s2); border-inline-start: 1px solid var(--border); font-size: var(--text-sm); }
+.link-card > a.link-card-other { display: flex; align-items: center; height: auto; padding: var(--s2); border-inline-start: 1px solid var(--border); font-size: var(--text-sm); }
 
 /* ---- The export row (Downloaded files, Export actions) -------------------- */
 
@@ -936,8 +964,9 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
    Reminder 2") never paints past its box and scrolls a phone's page
    sideways in WebKit. */
 .page :where(select:not(.select, [multiple], [size])) { overflow: hidden; text-overflow: ellipsis; }
-/* An upcoming schedule's status badge, in the accent. */
-.status-badge-on { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
+/* An upcoming schedule's status badge and the Edited chip (edited-chip.html),
+   in the accent on every page (#2804). */
+:is(.status-badge-on, .edited-chip) { border-color: transparent; background: var(--accent-soft); color: var(--accent-text); }
 /* The typed time entry's reading line (data-time-entry, ui-v1.js): it keeps
    its line while empty, and a refusal reads as an error. */
 .time-reading { min-height: 1lh; margin: var(--s1) 0 0; color: var(--text-muted); font-size: var(--text-sm); }

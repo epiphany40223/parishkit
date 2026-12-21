@@ -19,9 +19,9 @@ import socket  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import host as real  # noqa: E402
-from parishkit.sync.host import preflight  # noqa: E402
-from parishkit.sync.host.supervise import Ended, Result  # noqa: E402
+from parishkit.hosttools import host as real  # noqa: E402
+from parishkit.hosttools.supervise import Ended, Result  # noqa: E402
+from parishkit.sync.host import oneoff, preflight  # noqa: E402
 
 FOUR_MIB = 4194304
 
@@ -44,7 +44,9 @@ def listener(family, address, port=0):
 
 def listening(family):
     """The ports the kernel's table of ``family`` shows listeners on."""
-    return preflight.listening(real.Host().sockets(family, FOUR_MIB), family)
+    return preflight.listening(
+        real.Host(oneoff.check).sockets(family, FOUR_MIB), family
+    )
 
 
 def inactive(call):
@@ -54,19 +56,19 @@ def inactive(call):
 
 def test_the_kernels_table_lists_what_listens_on_80_and_443_and_no_more():
     assert not {80, 443} & listening("tcp")
-    preflight.ports(None, real.Host().sockets)
+    preflight.ports(None, real.Host(oneoff.check).sockets)
     with listener(socket.AF_INET, "127.0.0.1", 80) as local:
         with listener(socket.AF_INET, "0.0.0.0", 443):  # noqa: S104
             assert {80, 443} <= listening("tcp")
             with pytest.raises(preflight.Refused, match="on port 80 and port 443 "):
-                preflight.ports(inactive, real.Host().sockets)
+                preflight.ports(inactive, real.Host(oneoff.check).sockets)
         # A connected socket's port is not one that listens.
         with socket.create_connection(("127.0.0.1", 80)) as client:
             connected, _ = local.accept()
             with connected:
                 assert client.getsockname()[1] not in listening("tcp")
         with pytest.raises(preflight.Refused, match="listens on port 80 [(]"):
-            preflight.ports(inactive, real.Host().sockets)
+            preflight.ports(inactive, real.Host(oneoff.check).sockets)
     assert not {80, 443} & listening("tcp")
 
 
@@ -77,8 +79,11 @@ def test_a_table_longer_than_one_read_is_read_whole_and_bounded():
     try:
         assert {sock.getsockname()[1] for sock in opened} <= listening("tcp")
         # At most the limit and one byte more, so "too large" can be told.
-        cut = real.Host().sockets("tcp", 10)
-        assert cut == b"  sl  local" and len(real.Host().sockets("tcp", 4095)) == 4096
+        cut = real.Host(oneoff.check).sockets("tcp", 10)
+        assert (
+            cut == b"  sl  local"
+            and len(real.Host(oneoff.check).sockets("tcp", 4095)) == 4096
+        )
     finally:
         for sock in opened:
             sock.close()
@@ -86,8 +91,8 @@ def test_a_table_longer_than_one_read_is_read_whole_and_bounded():
 
 def test_a_table_the_kernel_does_not_have_is_none(monkeypatch):
     monkeypatch.setitem(real.SOCKETS, "tcp6", "/proc/net/tcp6-of-no-kernel")
-    assert real.Host().sockets("tcp6", FOUR_MIB) is None
-    preflight.ports(None, real.Host().sockets)
+    assert real.Host(oneoff.check).sockets("tcp6", FOUR_MIB) is None
+    preflight.ports(None, real.Host(oneoff.check).sockets)
 
 
 def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
@@ -97,7 +102,7 @@ def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
     # without a network) refuses the bind, and lists nothing there; a
     # real host's lo has ::1, and its listener is listed (8.1's fact).
     if not os.path.exists(real.SOCKETS["tcp6"]):
-        assert real.Host().sockets("tcp6", FOUR_MIB) is None
+        assert real.Host(oneoff.check).sockets("tcp6", FOUR_MIB) is None
         with pytest.raises(OSError) as refused:
             socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
         assert refused.value.errno == errno.EAFNOSUPPORT
@@ -114,10 +119,10 @@ def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
         both.bind(("::", 80))
         both.listen()
         assert 80 in listening("tcp6") and 80 not in listening("tcp")
-        table = real.Host().sockets("tcp6", FOUR_MIB)
+        table = real.Host(oneoff.check).sockets("tcp6", FOUR_MIB)
         assert b" 00000000000000000000000000000000:0050 " in table
         with pytest.raises(preflight.Refused, match="listens on port 80 [(]"):
-            preflight.ports(inactive, real.Host().sockets)
+            preflight.ports(inactive, real.Host(oneoff.check).sockets)
     assert 80 not in listening("tcp6")
     try:
         sock = listener(socket.AF_INET6, "::1", 443)
@@ -127,7 +132,7 @@ def test_ipv6_listeners_are_read_whatever_this_kernel_and_its_lo_give():
         return
     with sock:
         assert 443 in listening("tcp6") and 443 not in listening("tcp")
-        table = real.Host().sockets("tcp6", FOUR_MIB)
+        table = real.Host(oneoff.check).sockets("tcp6", FOUR_MIB)
         assert b" 00000000000000000000000001000000:01BB " in table
     assert 443 not in listening("tcp6")
 
@@ -143,7 +148,7 @@ def test_the_kernels_table_of_swap_is_read_whole_strictly_and_bounded():
     # two reads, so the names are compared, not the whole table.
     with open("/proc/swaps", "rb") as table:
         independent = table.read()
-    host = real.Host()
+    host = real.Host(oneoff.check)
     found = host.swaps(65536)
     assert names(found) == names(independent)
     heading = (b"Filename", b"Type", b"Size", b"Used", b"Priority")
@@ -158,5 +163,5 @@ def test_the_kernels_table_of_swap_is_read_whole_strictly_and_bounded():
 
 def test_a_host_without_the_table_of_swap_cannot_tell(monkeypatch):
     monkeypatch.setattr(real, "SWAPS", "/proc/swaps-of-no-kernel")
-    assert real.Host().swaps(65536) is None
-    assert preflight.swaps(real.Host().swaps) is None
+    assert real.Host(oneoff.check).swaps(65536) is None
+    assert preflight.swaps(real.Host(oneoff.check).swaps) is None

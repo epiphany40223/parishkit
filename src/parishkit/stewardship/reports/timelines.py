@@ -852,7 +852,8 @@ def read_timeline(
             submissions,
             skips=skips,
             sign_ins=sign_ins,
-            forms=sorted(forms),
+            # One form put onto the current one (#3371) has the same time twice.
+            forms=sorted(set(forms)),
             engagement=engagement,
             workgroup_skips=workgroup_skips,
             session_ends=ends,

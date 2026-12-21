@@ -1,7 +1,7 @@
 """The installer through its built zipapp, and its trust check on a real
 disk (tier P, task 7.1a).
 
-The zipapp ``build`` makes for the installer (``build.TOOLS``), run as
+The zipapp ``build`` makes for the installer (``tools.TOOLS``), run as
 the installer and as a lock holder in holder mode, as
 process/test_command.py runs the host command's: a held restore through
 it keeps the holder's messages on the tool's standard error
@@ -38,17 +38,11 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import (  # noqa: E402
-    backup,
-    build,
-    durable,
-    locks,
-    paths,
-    state,
-)
+from parishkit.hosttools import build, durable, locks  # noqa: E402
+from parishkit.hosttools.host import Disk, Host  # noqa: E402
+from parishkit.hosttools.supervise import Call  # noqa: E402
+from parishkit.sync.host import backup, oneoff, paths, state, tools  # noqa: E402
 from parishkit.sync.host import installer as tool  # noqa: E402
-from parishkit.sync.host.host import Disk, Host  # noqa: E402
-from parishkit.sync.host.supervise import Call  # noqa: E402
 
 from .harness import HARNESS  # noqa: E402
 
@@ -106,7 +100,7 @@ def lock_files():
     will do. The tier P job's container is its own, run as root."""
     assert os.geteuid() == 0, "tier P runs as root, as its CI job's container does"
     assert Path(paths.OUTPUT_DIR).is_dir()
-    return locks.Files()
+    return paths.LAYOUT.locks
 
 
 @pytest.fixture
@@ -126,7 +120,7 @@ def rolling_back():
     try:
         assert not path.exists(), "tier P's container must have no Sync installed"
         written = True
-        state.write_record(Host().durable(), ROLLBACK)
+        state.write_record(Host(oneoff.check).durable(), ROLLBACK)
         yield path
     finally:
         if written:
@@ -139,7 +133,7 @@ def rolling_back():
 def zipapp(tmp_path):
     """The installer's zipapp, built as the release will build it."""
     path = tmp_path / "parishkit-sync-install-1.2.3.pyz"
-    built = build.TOOLS["parishkit-sync-install"]
+    built = tools.TOOLS["parishkit-sync-install"]
     path.write_bytes(build.zipapp(built, "1.2.3", Path(SOURCE), build.ZIP_EPOCH))
     return path
 

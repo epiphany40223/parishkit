@@ -635,7 +635,15 @@ def test_a_limitations_member_page_draws_the_members_answer(monkeypatch):
     def acted(campaign_id, family_duid, other, principal, scope):
         """Each row given a Limitations row with no icons."""
         rows = tuple(
-            replace(row, item={"id": row.item_id, "icons": [], "hub_row": row.item_id})
+            replace(
+                row,
+                item={
+                    "id": row.item_id,
+                    "icons": [],
+                    "hub_row": row.item_id,
+                    "member_name": "Requested Adams",
+                },
+            )
             for row in other.subject.rows
         )
         return replace(other, subject=replace(other.subject, rows=rows))
@@ -649,6 +657,8 @@ def test_a_limitations_member_page_draws_the_members_answer(monkeypatch):
     assert [row.label for row in part.rows] == [
         "Cannot participate in Ministries: Adams, Requested"
     ]
+    # For the heading, should the hub have no tab for the Member (#3497).
+    assert section.name == "Requested Adams"
     assert section.count == 1
     section = member_page(monkeypatch, "limitations", "member", "3", ["other"])
     assert not section.listed and section.parts == ()

@@ -4,7 +4,9 @@
 reach. Here the real form, Staff's services, refreshes and the campaign take the
 same steps in PostgreSQL, and after each one the stored rows, what the form shows
 and what Ministry requests lists are the model's. So the rule, the readers and the
-database's guards agree, and no submit is refused.
+database's guards agree, and no submit is refused. A submit of a form that is out of
+date is put onto a new one (#3371): the model takes the same step from that form with
+the answer stored, and ``check_stale`` judges that answer by what the page sent.
 
 First come the cases of the issues and their reviews, then random sequences over a
 household: each person is a sequence of its own, as the rule reads one at a time.
@@ -103,6 +105,11 @@ class Replay:
         self.rows = {key: [] for key in members}  # each world's requests, by id
         self.tabs = [None, None]
         self.old = [None, None]  # a tab that another one's submit left behind
+        # How many of each New Member's changes Staff marked Entered and have not
+        # undone. An undo reverts only the newest entry; one made before the Family
+        # took the person off and added them again still stands. While any stands
+        # they are never proposed again (``reviewed.entered_members``).
+        self.entered = Counter()
         self.steps, self.reached = [], Counter()
 
     def join(self):
@@ -124,13 +131,9 @@ class Replay:
     # --- The Family ---
 
     def open(self, number):
-        """Open a tab; one left behind by another's submit gets a fresh form."""
-        tab, self.old[number] = self.old[number], None
-        if tab is None:
-            tab = Tab(self.home)
-        else:
-            assert tab.submit() is False
-        self.tabs[number] = tab
+        """Open a tab, in place of one left behind by another's submit."""
+        self.old[number] = None
+        self.tabs[number] = Tab(self.home)
         for key, world in self.worlds.items():
             self.worlds[key] = model.open_form(world, number)
         self.check_form(number)
@@ -151,24 +154,21 @@ class Replay:
 
     def submit(self, number, answers, *, refused=False):
         """Send each person's answer in ``answers``, everybody else as drawn.
-        Returns whether it was accepted; else the tab has a fresh form. ``refused``
-        has the database refuse the Ministry part, which changes no request."""
-        tab = self.tabs[number]
-        answers = {key: self.untouched(key, number) for key in self.worlds} | answers
-        for key, answer in answers.items():
-            self.give(tab, key, answer)
-        if any(
+        ``refused`` has the database refuse the Ministry part, which changes no
+        request; not on a form that is out of date."""
+        tab = self.tabs[number] or self.old[number]
+        stale = any(
             world.forms[number] is None or not model.fresh(world, number)
             for world in self.worlds.values()
-        ):
-            assert tab.submit() is False
-            self.reached["fresh form"] += 1
-            for key, world in self.worlds.items():
-                take = model.refetch if world.forms[number] else model.open_form
-                self.worlds[key] = take(world, number)
-            self.check_form(number)
-            return False
-        if refused:
+        )
+        not_asked = ()
+        if stale:
+            answers, not_asked = self.submit_stale(tab, number, answers)
+        else:
+            answers = {k: self.untouched(k, number) for k in self.worlds} | answers
+            for key, answer in answers.items():
+                self.give(tab, key, answer)
+        if refused and not stale:
             with ministry_part_refused():
                 assert tab.submit()
             for key, answer in answers.items():
@@ -176,12 +176,16 @@ class Replay:
             self.reached["refused"] += 1
             self.settle(number)
             return True
-        assert tab.submit()
+        if not stale:
+            assert tab.submit()
         response = Submission.objects.order_by("-family_version").first()
         self.reached["submits"] += 1
         for key, answer in answers.items():
             world = self.worlds[key]
             after, withdrawn, made = model.submit(world, number, answer)
+            if key in not_asked and not isinstance(answer, model.Limited):
+                # Nobody gave that No (#3490): the last answer stays (#3491).
+                after = after._replace(limited=world.limited)
             broken = model.check(world, number, answer, after, withdrawn, made)
             assert not broken, (key, broken)
             self.reached["withdrawn"] += len(withdrawn)
@@ -215,6 +219,133 @@ class Replay:
             self.worlds[key] = after
         self.settle(number)
         return True
+
+    def submit_stale(self, tab, number, answers):
+        """Submit a form that is out of date, with the ``answers`` its page could
+        give and the rest as drawn. Brings each world to the new form the server
+        put the submit onto, and returns the answers it stored, and for whom the
+        page gave none."""
+        options = {row["id"] for row in tab.form["ministries"]["options"]}
+        for key in self.worlds:
+            drawn = self.on_page(tab, key)
+            if drawn is None and not (
+                self.worlds[key].person == "none" and answers.get(key)
+            ):
+                continue  # not on the page, or reported moved there: as drawn
+            group = "members" if key.isdecimal() else "proposed_members"
+            entry = tab.form["ministries"][group].get(key, {})
+            current = set(entry.get("current", ())) & options
+            possible = {("leave", m) for m in current} | {
+                ("join", m) for m in options - current
+            }
+            answer = answers.get(key, drawn)
+            if isinstance(answer, model.Limited):
+                answer = model.Limited(c for c in possible if c[0] == "leave")
+            elif answer is not None:
+                answer = answer & possible
+            self.give(tab, key, answer)
+        baseline = FamilyFormBaseline.objects.get(pk=tab.form["baseline"])
+        drawn_after = baseline.prior_submission
+        since = drawn_after.family_version if drawn_after else 0
+        page = shown_choices(entries_of(baseline.shown_items, MINISTRY))
+        sent = {key: self.said(tab.now, key) for key in self.worlds}
+        assert tab.submit()
+        response = Submission.objects.order_by("-family_version").first()
+        self.reached["stale submits"] += 1
+        self.reached["after another submit"] += since + 1 < response.family_version
+        stored = {}
+        for key, world in self.worlds.items():
+            stored[key] = self.said(response.answers, key)
+            later = MinistryRequest.objects.filter(
+                pk__in=self.rows[key],
+                parish_added=False,
+                submission__family_version__gt=since,
+            ).values_list("pk", flat=True)
+            onto = model.refetch(
+                world,
+                number,
+                [page.get(str(pk)) for pk in self.rows[key]],
+                {i for i, pk in enumerate(self.rows[key]) if pk in later},
+                sent[key],
+                stored[key],
+            )
+            took_off = sent[key] is None and self.on_page(tab, key) is not None
+            if took_off and world.person == "entered":
+                # Taking back a New Member Staff entered since reaches Staff.
+                onto = onto._replace(
+                    forms=model.put(
+                        onto.forms, number, (True, world.offered, world.listed)
+                    )
+                )
+                self.reached["entered, taken back"] += 1
+            if (
+                world.person in ("ignored", "removed")
+                and world.forms[number] is None
+                and sent[key] is not None
+            ):
+                # Another response came after the page was drawn, so the form the
+                # Submit is put onto is drawn afresh, and it leaves out a New Member
+                # Staff ignored or another response removed. The page sends only
+                # the New Members it drew, so it had this one, and it decides: one
+                # it changed (a Ministry is enough; the replay never edits a New
+                # Member's details) is proposed again, To review, unless any entry
+                # of Staff's for them still stands
+                # (test_an_ignored_new_members_unticked_ministry); one it left as
+                # drawn stays as Staff or that response left them (the data spec's
+                # "unless this page changed that person", in the spirit of #3371's
+                # 2026-12-19 decision; test_an_ignored_new_member_left_alone).
+                # Decided here from the page alone, then the product must agree
+                # (#3529).
+                changed = sent[key] != self.on_page(tab, key)
+                again = changed and self.entered[key] == 0
+                assert (stored[key] is not None) == again, (key, world, sent[key])
+                if again:
+                    # The refetch's ``showed`` only says the page had their requests.
+                    onto = onto._replace(person="open")
+                    self.reached["proposed again"] += 1
+                elif changed:
+                    self.reached["changed but entered, left out"] += 1
+                else:
+                    self.reached["left out again"] += 1
+            self.worlds[key] = onto
+            self.check_stale(key, sent[key], stored[key])
+        return stored, {key for key in sent if sent[key] is None}
+
+    def check_stale(self, key, sent, kept):
+        """The stored answer ``kept`` is what the page ``sent``, whole, less what
+        can't be asked any more; whatever Staff or another tab did since."""
+        if sent is None or kept is None:
+            return  # moved, gone or not asked about: the model judges that
+        world = self.worlds[key]
+        if isinstance(sent, model.Limited):
+            assert kept == model.limit(world), (key, sent, kept)
+            return
+        assert kept == {c for c in sent if model.can_show(world, c)}, (key, sent, kept)
+        self.reached["decided meanwhile"] += sum(
+            r.own in sent and model.stands_for(r) != r.own for r in world.requests
+        )
+
+    def said(self, answers, key):
+        """A person's choices in some answers, sent or stored; None without any."""
+        group = "members" if key.isdecimal() else "proposed_members"
+        entry = answers["ministries"][group].get(key)
+        if entry is None:
+            return None
+        service = (answers.get("service") or {}).get(group, {}).get(key, {})
+        limited = group == "members" and service.get("cannot_serve")
+        return (model.Limited if limited else frozenset)(
+            (action, ministry)
+            for action in ("join", "leave")
+            for ministry in entry.get(action, ())
+            if ministry in model.MINISTRIES
+        )
+
+    def on_page(self, tab, key):
+        """The choices a tab's own form drew for a person, whatever came since; None
+        for one it did not ask about."""
+        if any(row["id"] == key and row["request"] for row in tab.form["members"]):
+            return None
+        return self.said(tab.form, key)
 
     def settle(self, number):
         """A response is stored: no tab has a form that counts, and all is checked."""
@@ -265,6 +396,12 @@ class Replay:
         after = taken[-1 if newest else 0]
         if what[0] == "person":
             self.decide_person(key, world.person, what[1])
+            # Entered is reached only from open or accepted, and left only for
+            # accepted, Staff's undo of the newest change's entry.
+            if what[1] == "entered":
+                self.entered[key] += 1
+            elif world.person == "entered":
+                self.entered[key] -= 1
         elif what[0] == "add":
             action, ministry = what[1]
             request = self.home.add_request(ministry, action, member=key)
@@ -390,6 +527,7 @@ class Replay:
         form = self.tabs[number].form
         items = FamilyFormBaseline.objects.get(pk=form["baseline"]).shown_items
         recorded = shown_choices(entries_of(items, MINISTRY))
+        latest = Submission.objects.order_by("-family_version").first()
         for key, world in self.worlds.items():
             kind, _ = entity(key)
             group = "members" if kind == "member" else "proposed_members"
@@ -422,6 +560,10 @@ class Replay:
                 assert set(choices) == self.drawn(key, number), (key, world)
                 limited = form["service"][group][key]["cannot_serve"]
                 assert limited == (world.limited is not None), (key, world)
+                if limited and not latest.answers["service"][group].get(key, {}).get(
+                    "cannot_serve"
+                ):
+                    self.reached["box from an older response"] += 1
 
     def check_list(self):
         """Ministry requests lists every request, at its own stage, until the Family
@@ -502,7 +644,11 @@ def read_lists(cursor, campaign, scope):
 
 def compare_set_aside(replay, now, now_counts, before, before_counts):
     """Frozen file 0251 takes the requests set aside, and nothing else, out of every
-    list of current ones; the worklist's every-revision reading marks them."""
+    list of current ones; the worklist's every-revision reading marks them.
+
+    By Ministry and the packet list a Ministry the campaign dropped only while a
+    current request holds it there, and one set aside does not. So with the last of
+    them the whole Ministry goes, the requests withdrawn from it included (#3557)."""
     aside = {
         str(pk)
         for key, world in replay.worlds.items()
@@ -510,9 +656,29 @@ def compare_set_aside(replay, now, now_counts, before, before_counts):
         if model.set_aside(world, request)
     }
     replay.reached["set aside"] += len(aside)
+    # From the earlier lists and the model, not from today's, which must agree.
+    every_row = before["By Ministry, all"]
+    held = {
+        row["ministry_duid"]
+        for key, row in every_row.items()
+        if key not in aside and row["state"] not in ("cancelled", "superseded")
+    }
+    left_out = {
+        duid for (_, duid), was in before_counts.items() if was["in_campaign"] is False
+    } - held
+    with_ministry = {
+        key for key, row in every_row.items() if row["ministry_duid"] in left_out
+    }
+    replay.reached["left with their Ministry"] += len(with_ministry - aside)
     for name, rows in now.items():
-        every = name.startswith(("worklist, all", "By Ministry, all"))
-        assert rows.keys() == before[name].keys() - (set() if every else aside), name
+        gone_rows = aside
+        if name.startswith("worklist, all"):
+            gone_rows = set()
+        elif name == "By Ministry, all":
+            gone_rows = with_ministry
+        elif name == "packet":  # current requests, and the latest withdrawn ones
+            gone_rows = aside | with_ministry
+        assert rows.keys() == before[name].keys() - gone_rows, name
         for key, row in rows.items():
             assert row.get("set_aside", False) == (
                 key in aside and name.startswith("worklist")
@@ -534,7 +700,7 @@ def compare_set_aside(replay, now, now_counts, before, before_counts):
         assert was["joining"] - left["joining"] == taken, place
         assert was["requests"] - left["requests"] == taken, place
         # Only a Ministry the campaign dropped goes with its last request.
-        assert place in now_counts or was["in_campaign"] is False
+        assert (place not in now_counts) == (place[1] in left_out), place
 
 
 def compare_lists(replay):
@@ -647,6 +813,69 @@ def test_the_cases_of_the_issues(response_service, new_member):
     replay.check_list()
 
 
+def test_an_older_tab_proposes_an_ignored_new_member_again(response_service):
+    """Another tab submits, then Staff ignore a New Member; the older tab unticks
+    their Ministry. They are proposed again, To review, and the request goes: the
+    path of a random sequence that once failed (#3371)."""
+    members = ["100"]
+    replay = Replay(Home(response_service, members=members), members)
+    replay.open(0)
+    replay.submit(0, {})
+    key = replay.join()
+    replay.open(0)
+    replay.submit(0, {key: frozenset({("join", 11)})})
+    replay.open(0)
+    replay.open(1)
+    replay.submit(0, {})
+    replay.staff(key, ("person", "ignored"))
+    replay.submit(1, {key: frozenset()})
+    assert replay.worlds[key].person == "open"
+    assert replay.reached["proposed again"] == 1
+    assert MinistryRequest.objects.get(entity_key=key).state == "cancelled"
+
+
+def test_an_older_tab_leaves_an_ignored_new_member_ignored(response_service):
+    """The same, but the older tab leaves the New Member as drawn: Staff's Ignore
+    stands, and so does their request, set aside with them (#3529)."""
+    members = ["100"]
+    replay = Replay(Home(response_service, members=members), members)
+    replay.open(0)
+    replay.submit(0, {})
+    key = replay.join()
+    replay.open(0)
+    replay.submit(0, {key: frozenset({("join", 11)})})
+    replay.open(0)
+    replay.open(1)
+    replay.submit(0, {})
+    replay.staff(key, ("person", "ignored"))
+    replay.submit(1, {})
+    assert replay.worlds[key].person == "ignored"
+    assert replay.reached["left out again"] == 1
+    assert MinistryRequest.objects.get(entity_key=key).state == "new"
+
+
+def test_a_dropped_ministry_leaves_with_its_last_request_set_aside(response_service):
+    """The campaign drops a Ministry that one Member withdrew from, and Staff ignore
+    the New Member who still asks for it: By Ministry and the packet list neither
+    request any more, a case that a random sequence met only by chance (#3557)."""
+    members = ["100"]
+    replay = Replay(Home(response_service, members=members), members)
+    replay.open(0)
+    replay.submit(0, {})
+    key = replay.join()
+    asks = frozenset({("join", 11)})
+    replay.open(0)
+    replay.submit(0, {"100": asks, key: asks})
+    replay.open(0)
+    replay.submit(0, {"100": frozenset()})
+    replay.campaign(11)
+    compare_lists(replay)
+    assert replay.reached["left with their Ministry"] == 0
+    replay.staff(key, ("person", "ignored"))
+    compare_lists(replay)
+    assert replay.reached["left with their Ministry"] == 1
+
+
 # --- Random sequences ----------------------------------------------------------
 
 
@@ -712,6 +941,25 @@ class Walk(Replay):
         self.note("submit", number, answers)
         return answers
 
+    def answer_late(self, tab):
+        """Answers of a tab that another one's submit left behind: for some people
+        one choice changed, "Cannot participate", or taken off the page."""
+        answers = {}
+        for key in self.worlds:
+            drawn, move = self.on_page(tab, key), self.chance.random()
+            if drawn is None or move < 0.5:
+                continue
+            if move > 0.93:
+                answers[key] = None
+            elif move > 0.88 and key.isdecimal():
+                answers[key] = model.Limited()
+            else:
+                ministry = self.chance.choice(model.MINISTRIES)
+                action = self.chance.choice(("join", "leave"))
+                answers[key] = frozenset(drawn) ^ {(action, ministry)}
+        self.note("late submit", answers)
+        return answers
+
     def round(self):
         """One thing happens to the household."""
         move = self.chance.random()
@@ -729,11 +977,13 @@ class Walk(Replay):
                 (key, self.chance.choice(model.MINISTRIES))
                 for key in members
                 if self.chance.random() < 0.4
-            ]
+            ] or [(members[0], 9)]  # none would leave the model's forms fresh
             here = [k for k in members if self.worlds[k].person in ("here", "unlisted")]
             moved = [key for key in here if self.chance.random() < 0.08]
             self.note("refresh", listed, moved)
             self.refresh(listed, moved)
+        elif self.tabs[number] is None and self.old[number] and move < 0.75:
+            self.submit(number, self.answer_late(self.old[number]))
         elif self.tabs[number] is None or move < 0.5:
             self.note("open", number)
             self.open(number)

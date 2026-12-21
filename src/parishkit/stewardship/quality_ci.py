@@ -33,6 +33,7 @@ from .quality import FLOOR, coverage_percentages, load_scope
 from .quality_pytest import STACK_DUMP_SIGNAL
 from .quality_select import SNAPSHOT_USE, TEMPLATE_USE, build_map, file_contexts
 from .quality_sharding import (
+    DATABASE_PARTITIONS,
     PARTITIONS_PER_JOB,
     carriers,
     job_count,
@@ -99,24 +100,21 @@ BASELINE_SPLIT = "baseline-split.json"
 # slow runners, not a slower suite: when a partition nears it, add
 # partitions; when a baseline part does, add parts (BASELINE_PARTS).
 SHARD_TIMEOUT = 30 * 60
-# Each baseline part's deadline when validate runs them all at once, in
-# place of the carriers, because the database group is skipped
-# (run_baseline, #2860). On 2026-12-07 the six parts at once took 103 to
-# 386 s in a 4-CPU Linux container on a developer's machine (51,090 tests);
-# the carriers' parts, measured under coverage on hosted runners, took 344
-# to 879 s, and coverage roughly doubles a part's time, so hosted runners
-# were projected at about 10 minutes. In ten pull request runs of
-# 2026-12-17 and 18, started after validate's fast contracts, all six
-# parts took 9.8 to 17.8 minutes, and twice passed the margin warning of
-# the former 22-minute deadline. Since #3334 they start about 4 minutes
-# into validate, beside those contracts, which keep one of the runner's
-# four CPUs for 4 to 8 more minutes. That adds about a quarter of that
-# time to the parts, so the slowest of those runs is projected at about
-# 1,180 s, 76% of this deadline, and validate's 35-minute limit still
-# leaves room for a stop's grace and the migration drift check. Like
-# SHARD_TIMEOUT it absorbs slow runners: the margin report (report_margins)
-# warns at MARGIN_WARNING_FRACTION, and then add parts (BASELINE_PARTS) or
-# move the parts back to the carriers.
+# Each baseline part's deadline when validate and stewardship-baseline run
+# them, three each, in place of the carriers, because the database group is
+# skipped (run_baseline, #2860, #3573). In four runs of 2026-12-20, all six
+# on validate's four CPUs, beside its fast contracts (seven processes), took
+# up to 1,509 s, 97% of this. On the carriers, also three beside one other
+# process but with coverage, they took 501 to 1,329 s in four full runs of
+# 2026-12-18 and 19. Split three a job, four processes in validate and three
+# in stewardship-baseline, they are projected at about half of this: the
+# six-part runs' slowest parts, 969 to 1,505 s, scaled by 4/7 come to about
+# 550 to 860 s. Both jobs' 35-minute limits leave room for the steps around
+# the parts. Like SHARD_TIMEOUT it absorbs slow runners: when report_margins
+# warns, add a carrier (quality_sharding.BASELINE_CARRIERS) and a CI job for
+# its parts, which the stewardship-postgresql gate's list of halves must
+# then name too, so that no runner holds more than three parts. More parts
+# (BASELINE_PARTS) alone would put more processes on each of the two jobs.
 ALONE_TIMEOUT = 26 * 60
 # The share of SHARD_TIMEOUT at which a child that still passed is flagged:
 # the job log gets a `::warning::` annotation and its summary a margin table,
@@ -319,8 +317,8 @@ def write_baseline_split(root, path):
 
     With the new file ``path`` (outside the checkout) each baseline part
     collects only its own files (#2789). CI's validate job writes it for
-    ``combine``; a carrier, or validate's own parts, not given one, as in
-    CI (#3334), write their own. Return the number of tests split.
+    ``combine``; a carrier or ``run_baseline`` not given one, as in CI
+    (#3334), writes its own. Return the number of tests split.
     """
     path = outside(root, path)
     split = collect_baseline_split(root)
@@ -829,20 +827,21 @@ def check_baseline(output, parts):
     return total
 
 
-def run_baseline(root, output, *, split=None):
-    """Run every baseline part at once on one runner, without coverage.
+def run_baseline(root, output, *, split=None, index=None):
+    """Run baseline parts at once on one runner, without coverage.
 
-    validate runs this in place of the database shards' carriers when the
-    database group is skipped (#2860): the whole baseline in one pytest
-    process took over 30 minutes in December 2026, past validate's
-    35-minute limit. Each part has its own temporary root under ``output``
+    When the database group is skipped, two CI jobs run this in place of the
+    database shards' carriers (#2860, #3573): ``index`` 1 or 2 runs the
+    parts of that carrier (``baseline_parts``), and none runs every part.
+    Each part has its own temporary root under ``output``
     and ALONE_TIMEOUT, its output relayed whole with its ``[baseline N/K]``
     prefix, as on a carrier. ``split`` is a split made beforehand
-    (``write_baseline_split``); given none, as in validate, which starts
-    this beside its fast contracts (#3334), the baseline is collected here
-    first, into ``output``. Return 0 only when every part passed and their
-    receipts are together the exact split of one collected baseline
-    (``check_baseline``). Every part's failure is named once all have
+    (``write_baseline_split``); given none, as in CI, the baseline is
+    collected here first, into ``output``. Return 0 only when every part
+    passed and its receipt is its share of one collected baseline
+    (``check_baseline``); that the two jobs' parts are together the whole
+    baseline, each once, is for the stewardship-postgresql gate to check,
+    from their splits and receipts. Every part's failure is named once all have
     stopped; then a late part's TimeoutExpired, already logged by
     run_child, is raised. Each part's elapsed time is reported against
     ALONE_TIMEOUT (``report_margins``), so a part creeping towards it warns
@@ -851,6 +850,11 @@ def run_baseline(root, output, *, split=None):
     running, the time they had run and their limit, rather than leaving
     them to run out their deadlines.
     """
+    parts = list(range(1, BASELINE_PARTS + 1))
+    if index is not None:
+        parts = baseline_parts(index, DATABASE_PARTITIONS)
+    if not parts:
+        raise ValueError("No carrier of this index has baseline parts")
     digest = tree_digest(root)
     output = outside(root, output)
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -868,7 +872,6 @@ def run_baseline(root, output, *, split=None):
             flush=True,
         )
     split = check_baseline_split(root, split, digest)
-    parts = list(range(1, BASELINE_PARTS + 1))
     lock = threading.Lock()
     timings = {}
     # The parts' Popens, once started, and whether an interrupt has
@@ -938,7 +941,8 @@ def run_baseline(root, output, *, split=None):
     finally:
         pool.shutdown(wait=True)
         write_timings(output, 0, timings, limit=ALONE_TIMEOUT)
-        report_margins("validate", [output])
+        # GitHub sets the job's id; this runs in two of them.
+        report_margins(os.environ.get("GITHUB_JOB", "validate"), [output])
     # Name every part's failure (a signal, say) before returning or raising.
     status, late = [], None
     for future in futures.values():
@@ -953,7 +957,7 @@ def run_baseline(root, output, *, split=None):
     if tree_digest(root) != digest:
         raise ValueError("Repository changed during the baseline run")
     total = check_baseline(output, parts)
-    print(f"Baseline: {BASELINE_PARTS} parts ran {total:,} tests", flush=True)
+    print(f"Baseline: {len(parts)} parts ran {total:,} tests", flush=True)
     return 0
 
 
@@ -1005,7 +1009,7 @@ def write_timings(output, index, timings, limit=SHARD_TIMEOUT):
     finished. Like the report, it is advice: a failed write is printed and
     never fails the shard (or hides the error it is unwinding from).
     ``limit`` is the children's deadline: SHARD_TIMEOUT on a shard,
-    ALONE_TIMEOUT for validate's own baseline parts (``run_baseline``).
+    ALONE_TIMEOUT for the parts of ``run_baseline``.
     """
     records = [
         {
@@ -1613,8 +1617,8 @@ def write_map(root, path, universe, count, partitions, *, templates=False):
 
 def main(argv=None):
     """Run isolated CI shards, a packed job of them, the coverage gate, the
-    baseline's part split, or every baseline part at once (validate's
-    replacement for skipped shards, #2860)."""
+    baseline's part split, or baseline parts without a database run (in
+    place of skipped shards, #2860)."""
     parser = StewardshipArgumentParser(
         "python -m parishkit.stewardship.quality_ci",
         description="Run isolated test shards and verify their combined coverage.",
@@ -1658,14 +1662,20 @@ def main(argv=None):
             if args.output is None or any(
                 value is not None and value is not False
                 for name, value in vars(args).items()
-                if name not in {"operation", "root", "output", "baseline_split"}
+                if name
+                not in {"operation", "root", "output", "baseline_split", "index"}
             ):
-                parser.usage_error("baseline requires --output (and --baseline-split)")
+                parser.usage_error(
+                    "baseline takes --output, and optionally --index and "
+                    "--baseline-split, nothing else"
+                )
             # As for a shard: a TERM to this process becomes an exception, so
             # run_baseline stops its parts, which run in sessions of their own.
             previous = signal.signal(signal.SIGTERM, terminated)
             try:
-                return run_baseline(root, args.output, split=args.baseline_split)
+                return run_baseline(
+                    root, args.output, split=args.baseline_split, index=args.index
+                )
             finally:
                 signal.signal(signal.SIGTERM, previous)
         if args.count is None:

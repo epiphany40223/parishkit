@@ -38,8 +38,11 @@ from .service import TALENT_TEXT_LIMIT, configured_talent_options
 FORM_SCHEMA = "family-response-v1"
 # Raise this when a source value reads differently while definition_digest()
 # stays the same (a changed comparison rule raises COMPARISON_VERSION instead):
-# a form already open then gets a fresh one and keeps its edits. Otherwise only
-# its projection digest differs, and its submission is an internal error. A
+# a form already open then gets a fresh one, without its edits. Otherwise only
+# its projection digest differs, and its submission is an internal error. Raise
+# it too when form_presentation() draws a household or Member value otherwise
+# from the same inputs: a stale Submit is compared with the open form drawn again
+# (stale.py, #3371), and an untouched value would pass for the Family's change. A
 # changed definition needs no new version: the form is out of date by itself
 # (#3265). v10: the primary spoken language is optional (#3258). v11: the home
 # address is ParishSoft's (#3257). v12: so is the email opt-out (#3273). v13:

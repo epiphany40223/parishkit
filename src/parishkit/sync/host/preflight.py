@@ -53,9 +53,11 @@ import ipaddress
 import re
 import stat
 
-from . import download, durable, oneoff, paths, state
-from .output import reason, shown
-from .supervise import OUTPUT_LIMIT, Call, Result, program_answer
+from parishkit.hosttools import download, durable
+from parishkit.hosttools.output import reason, shown
+from parishkit.hosttools.supervise import OUTPUT_LIMIT, Call, Result, program_answer
+
+from . import oneoff, paths, state
 
 # The one system the installer supports (B-17): os-release's ID and
 # VERSION_ID, and the kernel's names for its machine. Not aarch64 until an

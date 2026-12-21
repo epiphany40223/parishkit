@@ -63,8 +63,9 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import backup, durable, oneoff  # noqa: E402
-from parishkit.sync.host.host import Disk  # noqa: E402
+from parishkit.hosttools import durable  # noqa: E402
+from parishkit.hosttools.host import Disk  # noqa: E402
+from parishkit.sync.host import backup, oneoff  # noqa: E402
 
 from .test_syscalls import read, tool  # noqa: E402
 

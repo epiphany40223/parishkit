@@ -1,7 +1,5 @@
 """Real ordinary Member controls and tab-only review under the production CSP."""
 
-from copy import deepcopy
-
 import pytest
 
 from .test_family_response import (
@@ -186,44 +184,6 @@ def test_unavailable_required_choice_is_not_defaulted(page, component_origin):
     expect(
         show(page, page.locator(".family-step", has_text="Review and submit"))
     ).to_be_visible()
-
-
-@pytest.mark.parametrize("use_edit", [False, True])
-def test_stale_birth_unknown_choice_requires_explicit_resolution(
-    page, component_origin, use_edit
-):
-    """The date/Unknown widget resolves both ways without hidden stale field values."""
-    fresh = form_payload()
-    member_field(fresh, "birth_date")["value"] = "1970-01-01"
-    submissions = []
-
-    def submit(route):
-        submissions.append(deepcopy(route.request.post_data_json))
-        route.fulfill(status=409, json={"error": "review_required", "form": fresh})
-
-    start(page, component_origin, submit=submit)
-    show(page, page.locator("#member-3-birth_date-unknown")).check()
-    review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(page.locator("#member-3-birth_date-unknown")).to_be_disabled()
-    group = page.locator('[data-conflict="members.3.birth_date"]')
-    group.get_by_label(
-        "Use my edit" if use_edit else "Use updated records", exact=False
-    ).check()
-    expect(page.locator("#member-3-birth_date-unknown")).to_be_enabled()
-    expect(page.locator("#member-3-birth_date-unknown")).to_be_checked(checked=use_edit)
-    # A chosen Unknown keeps the birth date greyed (#1674).
-    expect(page.locator("#member-3-birth_date")).to_be_enabled(enabled=not use_edit)
-    review(page)
-    # Clicking finishes before a fetch necessarily reaches the route callback.
-    # Await the second response so this cannot inspect the earlier submission.
-    with page.expect_response("**/family/submit") as response:
-        page.get_by_role("button", name="Submit to Sample Parish").click()
-    assert response.value.status == 409
-    assert len(submissions) == 2
-    assert submissions[-1]["answers"]["members"]["3"]["birth_date"] == (
-        "unknown" if use_edit else "1970-01-01"
-    )
 
 
 def test_member_inline_errors_do_not_show_on_initial_render(page, component_origin):

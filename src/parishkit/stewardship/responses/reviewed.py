@@ -25,9 +25,13 @@ value. A Testing form is drawn this way from its own rehearsal's items
 """
 
 from dataclasses import replace
+from typing import NamedTuple
+
+from django.db.models import F
 
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.pipeline import (
+    Decision,
     Shown,
     Stage,
     Stream,
@@ -35,10 +39,14 @@ from parishkit.stewardship.pipeline import (
     shown_value,
 )
 
-from .census import FAMILY_FIELDS
+from .census import FAMILY_FIELDS, inferred_country
 from .comparison import ValueKind, value_key
-from .effective import CLOSED_EXECUTIONS, effective_household
-from .home_address import counted_value, mailing_answers
+from .effective import (
+    CLOSED_EXECUTIONS,
+    answered_otherwise,
+    effective_household,
+)
+from .home_address import counted_value, mailing_answers, only_country_differs
 from .member_census import MEMBER_FIELDS
 from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
@@ -81,6 +89,22 @@ PARISH_FIELDS = frozenset(
 # A census answer the response does not give (a field it does not present,
 # a proposed Member it no longer lists), told apart from a known null.
 ABSENT = object()
+
+
+class SubmittedPage(NamedTuple):
+    """What a Submit says of the items its own page showed, when the form is out of
+    date and the Submit is put onto a fresh one (#3371).
+
+    ``shown`` are the page's Ministry entries, by request id, and ``since`` the
+    Family's response it was drawn after (its ``family_version``). ``choices`` are
+    the Ministry choices it sends, by (entity, key), and ``removed`` the New
+    Members it showed and no longer has.
+    """
+
+    shown: dict
+    since: int
+    choices: dict
+    removed: frozenset
 
 
 def census_key(entry):
@@ -134,12 +158,68 @@ def edit_review(row):
     return None
 
 
-def census_entries(inputs, prior, family=None):
+def entered_members(family, keys):
+    """The New Members among ``keys`` (local ids) whom Staff have entered in
+    ParishSoft: their changes, by id."""
+    from .effective import ENTERED_EXECUTIONS
+
+    return {
+        row.entity_key: row
+        for row in ProposedChange.objects.filter(
+            submission__family=family,
+            entity_kind="proposed_member",
+            entity_key__in=keys,
+            execution__in=ENTERED_EXECUTIONS,
+        ).order_by("submission__family_version")
+    }
+
+
+def remembered_country(row, placement, source, last):
+    """Which value a Confirmed or Ignored home address change still shows, or None.
+
+    ParishSoft has no country, so its address alone would ask a Family abroad
+    for it at every visit, and each answer would be a change with nothing for
+    Staff to enter (#3270). While ``source``, ParishSoft's address, is the
+    change's but for the country, the form shows the change's: the reviewer's
+    once Staff edited it, else the Family's. Any other address there is shown as
+    it is. Not for a change that ``last``, the Family's latest census response,
+    answered otherwise.
+
+    An address that reads as a US one asks for nothing, so it stays United States
+    when Staff ignored the change, or once a later response gave ParishSoft's own:
+    the Family set an edited country back, which makes no change of its own.
+    """
+    if row.field != "home_address" or placement.stage not in (
+        Stage.CONFIRMED,
+        Stage.IGNORED,
+    ):
+        return None
+    edited = placement.decision is Decision.ACCEPTED_EDITED
+    carried = row.admin_value if edited else row.submitted_value
+    if not only_country_differs(source.value, carried) or answered_otherwise(last, row):
+        return None
+    if inferred_country(source.value) and (
+        placement.stage is Stage.IGNORED
+        or (
+            row.submission_id != last.pk
+            and same(
+                ValueKind.ADDRESS,
+                last.answers["family"]["home_address"],
+                source.value,
+            )
+        )
+    ):
+        return None
+    return Shown.REVIEWER if edited else Shown.FAMILY
+
+
+def census_entries(inputs, prior, family=None, removed=frozenset()):
     """One shown item per census item in force for the Family's form.
 
     ``prior`` is the Family's latest live response. An item is a change of
     ``effective.proposal_index``'s selection that is not history; Confirmed
-    and report-only changes record none (the form shows the plain baseline).
+    and report-only changes record none (the form shows the plain baseline),
+    but for a country only the change has (``remembered_country``, #3270).
     A refresh check places a final change, as the Census changes page does.
     An Ignored item shows the baseline where the form shows it as an answer
     (a Member's field, request or New Member, or the home address or email
@@ -150,11 +230,13 @@ def census_entries(inputs, prior, family=None):
     answered otherwise records none: the last answer wins (#3295; "One open
     change for each field").
     With ``family`` (the ``FamilyCampaign``), a field with a standing change
-    the parish added has one more entry (``parish_entries``).
+    the parish added has one more entry (``parish_entries``). ``removed`` are the
+    New Members a Submit takes off its page: one that Staff entered meanwhile has
+    an entry, so that taking them back reaches Staff (#3292, #3371).
     """
     if prior is None or "census" not in inputs.modules:
         return []
-    from .effective import answered_otherwise, census_submission, proposal_index
+    from .effective import census_submission, proposal_index
     from .refresh_checks import FINAL_EXECUTIONS, check_states
 
     last = census_submission(prior)
@@ -175,6 +257,8 @@ def census_entries(inputs, prior, family=None):
             and row.execution in ("published", "resolved_external")
         )
     ]
+    if removed:
+        rows += entered_members(family, removed).values()
     final = [row for row in rows if row.execution in FINAL_EXECUTIONS]
     checks = check_states(
         proposals=[row.pk for row in final],
@@ -208,15 +292,21 @@ def census_entries(inputs, prior, family=None):
             row.entity_kind in {"member", "family"} and source.available
         )
         found = shown_value(Stream.CENSUS, placement, baseline_shown=showable)
-        if found is None:
+        shown = remembered_country(row, placement, source, last) or (
+            found and found.shown
+        )
+        if shown is None:
             continue
-        shown, decision = found.shown, None
+        decision = None
         if takes_report_back(row):
             shown = Shown.BASELINE
         if shown is Shown.REVIEWER:
             review = edit_review(row)
             # A reviewer's value with no review row behind it cannot be read
-            # back; the form shows the Family's answer rather than guess.
+            # back; the form shows the Family's answer rather than guess, or
+            # ParishSoft's value once that is Confirmed.
+            if review is None and placement.stage is Stage.CONFIRMED:
+                continue
             if review is None:
                 shown = Shown.FAMILY
             else:
@@ -334,28 +424,29 @@ def census_rows(entries):
     }
 
 
-def census_additions(entries):
+def census_additions(entries, *, withdrawn=False):
     """The additions the ``parish`` census ``entries`` name, by id text.
 
     A withdrawn addition is left out: the form never draws one, and its
     entry is never left as shown (a form that shows one is stale,
-    ``withdrawn_shown``). One query, none when no entry names one.
+    ``withdrawn_shown``). ``withdrawn`` keeps it, to draw an open form as its
+    page did (#3371). One query, none when no entry names one.
     """
     ids = [entry["item"] for entry in entries if entry["shown"] == Shown.PARISH]
     if not ids:
         return {}
-    rows = CensusAddition.objects.filter(pk__in=ids).exclude(
-        resolutions__action="withdrawn"
-    )
+    rows = CensusAddition.objects.filter(pk__in=ids)
+    if not withdrawn:
+        rows = rows.exclude(resolutions__action="withdrawn")
     return {str(row.pk): row for row in rows}
 
 
 def withdrawn_shown(shown_items):
     """Whether a form's ``shown_items`` name a change the parish added since withdrawn.
 
-    Its submit is then a stale-form review (review pipeline spec, "Reviewed
-    form concurrency"): the Family never sends, as if it were still the
-    parish's, a value Staff took back while the form was open.
+    Its submit is then put onto the current form (review pipeline spec,
+    "Reviewed form concurrency"): the Family never sends, as if it were still
+    the parish's, a value Staff took back while the form was open.
     """
     entries = entries_of(shown_items, CENSUS)
     named = {entry["item"] for entry in entries if entry["shown"] == Shown.PARISH}
@@ -422,6 +513,17 @@ def left_as_shown(entry, row, review, source, answer):
     return answer is not ABSENT and same(kind, answer, shown)
 
 
+def _country_settled(field, row, value):
+    """Whether Staff have nothing left to do for ``row``, a home address change
+    whose ``value`` ParishSoft holds but for the country (#3270): it is then
+    drawn unmarked."""
+    return (
+        field.field == "home_address"
+        and row.execution in CLOSED_EXECUTIONS
+        and only_country_differs(field.source.value, value)
+    )
+
+
 def census_draw(field, entry, row, review):
     """The effective value a reviewed form draws for one census field.
 
@@ -476,15 +578,19 @@ def census_draw(field, entry, row, review):
                 mailing_answers([row.submission_id]).get(row.submission_id),
             )
             drawn = merge_value(field.kind, source, prior)
-        if row.decision == "ignored":
-            # An Ignored item shown as the Family's own answer (a field
-            # ParishSoft has no value for) is never marked.
+        if row.decision == "ignored" or _country_settled(
+            field, row, row.submitted_value
+        ):
+            # An Ignored item shown as the Family's own answer (a field or a
+            # country ParishSoft has no value for) is never marked.
             return EffectiveValue(drawn.value, MergeState.CURRENT, False, False)
         return drawn
     if entry["shown"] in (Shown.REVIEWER, Shown.PARISH):
         value = review.admin_value if entry["shown"] == Shown.REVIEWER else row.value
         changed = not (
             field.source.available and same(field.kind, value, field.source.value)
+        ) and not (
+            entry["shown"] == Shown.REVIEWER and _country_settled(field, row, value)
         )
         return EffectiveValue(
             KnownValue(True, value),
@@ -684,7 +790,8 @@ def standing_requests(submission):
             submission__family_version__lte=submission.family_version,
         )
         .exclude(state__in=MINISTRY_HISTORY)
-        .order_by("submission__family_version", "ministry_duid")
+        .annotate(family_version=F("submission__family_version"))
+        .order_by("family_version", "ministry_duid")
     )
     entered = _entered(row.pk for row in rows)
     checks = check_states(
@@ -745,7 +852,7 @@ def ministry_people(inputs, prior, census):
     }
 
 
-def ministry_entries(inputs, prior, census):
+def ministry_entries(inputs, prior, census, page=None):
     """One shown item for each Ministry request the Family's form draws.
 
     Each open or accepted request of a person the form has (``census`` are its
@@ -754,31 +861,67 @@ def ministry_entries(inputs, prior, census):
     it alone: an Ignored or Confirmed one, one whose Ministry the campaign no
     longer offers, and one the roster makes impossible (a join of a Ministry the
     Member is in, a leave of one they are not in).
+
+    With ``page``, the form is one that a stale Submit is put onto, and a person
+    the Submit answers for has the entries of their own page (``page_entry``).
     """
     if prior is None or inputs.ministries is None:
         return []
     people = ministry_people(inputs, prior, census)
     offered = frozenset(option.duid for option in inputs.ministries.options)
     rosters = {str(member): duids for member, duids in inputs.ministries.memberships}
-    return [
-        {
-            "stream": MINISTRY,
-            "entity": row.entity_kind,
-            "key": row.entity_key,
-            "ministry": row.ministry_duid,
-            "action": row.action,
-            "item": str(row.pk),
-            "version": row.version,
-            "decision": edit_decision(row),
-            "shown": shown_value(Stream.MINISTRY, placement).shown.value,
-        }
-        for person, requests in standing_requests(prior).items()
-        if person in people
-        for row, placement in requests
-        if (choice := stands_for(standing(row, placement)))
-        and choice[1] in offered
-        and drawable(*choice, rosters.get(row.entity_key, ()))
-    ]
+    result = []
+    for person, requests in standing_requests(prior).items():
+        answered = page is not None and person in page.choices
+        if person not in people and not answered:
+            continue
+        for row, placement in requests:
+            entry = {
+                "stream": MINISTRY,
+                "entity": row.entity_kind,
+                "key": row.entity_key,
+                "ministry": row.ministry_duid,
+                "action": row.action,
+                "item": str(row.pk),
+                "version": row.version,
+            }
+            if answered:
+                entry = page_entry(page, row, entry, placement)
+                choice = entry and shown_choices([entry])[entry["item"]]
+            elif choice := stands_for(standing(row, placement)):
+                shown = shown_value(Stream.MINISTRY, placement).shown.value
+                entry |= {"shown": shown, "decision": edit_decision(row)}
+            if (
+                choice
+                and choice[1] in offered
+                and drawable(*choice, rosters.get(row.entity_key, ()))
+            ):
+                result.append(entry)
+    return result
+
+
+def page_entry(page, row, entry, placement):
+    """What a stale Submit's own ``page`` showed for the request ``row``, or None.
+
+    So each choice is judged by its own request, as on a form that is not out of
+    date: one the page showed and still sends stays as Staff decided it, and one
+    it takes back goes, with an Edit of it. A request the Family made on another
+    device since counts as shown with the Family's own choice: sent here too, it
+    is the same wish, and otherwise the last page takes it back (one Staff have
+    ignored stays so). One the parish added since the page was drawn, or one the
+    page could not draw, was not on it, so the Submit says nothing of it.
+    """
+    if entry["item"] in page.shown:
+        return page.shown[entry["item"]]
+    ignored = placement.stage is Stage.IGNORED
+    own = (row.action, row.ministry_duid)
+    if (
+        row.parish_added
+        or row.family_version <= page.since
+        or (ignored and own not in page.choices[row.entity_kind, row.entity_key])
+    ):
+        return None
+    return entry | {"shown": Shown.FAMILY.value, "decision": None}
 
 
 def shown_choices(entries):
@@ -904,18 +1047,18 @@ def financial_draw(entries, prior):
 # --- Recording and carrying over -------------------------------------------
 
 
-def shown_items(inputs, prior, family, carry=list):
+def shown_items(inputs, prior, family, carry=list, page=None):
     """Every shown item a reviewed form records, in a stable order.
 
-    ``carry`` gives the entries that a form replacing an open one records
-    (``carry_over``). The census ones come first: they say whom the form has.
+    ``carry`` gives the census and pledge entries that a form replacing an open
+    one records (``carry_over``), and ``page`` is what the Submit put onto it says
+    (``SubmittedPage``). The census ones come first: they say whom the form has.
     """
-    census = carry(census_entries(inputs, prior, family))
-    others = [
-        *ministry_entries(inputs, prior, census),
-        *financial_entries(family, prior),
-    ]
-    return sorted([*census, *carry(others)], key=identity)
+    removed = page.removed if page else frozenset()
+    census = carry(census_entries(inputs, prior, family, removed))
+    ministries = ministry_entries(inputs, prior, census, page)
+    pledge = carry(financial_entries(family, prior))
+    return sorted([*census, *ministries, *pledge], key=identity)
 
 
 def identity(entry):
@@ -938,29 +1081,20 @@ def _relevant(stream_entry, inputs):
             if (field.entity, str(field.identity), field.field) == key:
                 return field.comparison()
         return None
-    if stream == MINISTRY:
-        if inputs.ministries is None:
-            return None
-        rosters = dict(inputs.ministries.memberships)
-        offered = tuple(option.duid for option in inputs.ministries.options)
-        roster = rosters.get(
-            int(stream_entry["key"]) if stream_entry["entity"] == "member" else None
-        )
-        return (offered, roster)
     return inputs.financial.comparison() if inputs.financial is not None else None
 
 
 def carry_over(earlier, fresh, earlier_inputs, inputs):
-    """The shown items of a form that replaces an open one after a refresh.
+    """The shown items of a form that replaces an open one, when it is submitted.
 
-    The tab keeps its unsaved edits and tracks them against the values it
-    was drawn with, so an item whose relevant baseline inputs did not
-    change keeps the earlier form's entry: the form still shows the value
-    the Family saw, even if a decision was recorded meanwhile, and rule 1
-    then keeps that newer decision. An item the refresh changed (its
-    baseline value, its Ministry's roster or offer, the pledge's inputs)
-    takes its fresh entry, as do items new to the form. ``earlier`` is the
-    replaced baseline's entries and ``earlier_inputs`` its inputs.
+    The Submit is put onto this one (``stale.rebased``, #3371), so an item
+    whose relevant baseline inputs did not change keeps the earlier form's
+    entry: the value the Family saw stays the shown value, even if a
+    decision was recorded meanwhile, and rule 1 then keeps that newer
+    decision. An item whose inputs changed (its baseline value, the pledge's
+    inputs) takes its fresh entry, as do items new to the form. A Ministry
+    request has a rule of its own (``page_entry``). ``earlier`` is the replaced
+    baseline's entries and ``earlier_inputs`` its inputs.
     """
     kept = {(identity(entry), entry["item"]): entry for entry in earlier or ()}
     result = []

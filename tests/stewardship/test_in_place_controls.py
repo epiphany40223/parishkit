@@ -979,8 +979,15 @@ def test_campaign_images_review_in_the_dialog():
     upload = next(form for form in forms if "artwork-upload-" in form)
     assert 'enctype="multipart/form-data"' in upload
     assert "data-require-complete" in upload
-    # Remove this image is drawn only when the slot has an image.
-    assert text.index("{% if entry.asset %}<form") < text.index("artwork-remove-")
+    # Remove this image is drawn only when the slot has an image, and an
+    # empty slot is one line (#3425).
+    current = text[text.index("{% if entry.asset %}<figure") :]
+    current = current[: current.index("</p>{% endif %}</div>")]
+    shown, empty = current.rsplit("{% else %}", 1)
+    assert 'id="artwork-remove-{{ entry.slot }}"' in shown
+    assert empty.startswith('<p class="artwork-empty">') and "<form" not in empty
+    # The redraw after Apply moves nothing under the reader (UI-R-011).
+    assert "data-hold-outcome" in text and "data-grow-only" in text
     assert 'data-refresh-url="{{ refresh_url }}"' in text
     assert "settings-review" not in text
     assert 'dialog_id="artwork-review"' in text and "review=True" in text

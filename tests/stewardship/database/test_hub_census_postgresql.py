@@ -21,6 +21,10 @@ from parishkit.stewardship.campaigns.credential_models import FamilyCampaign
 from parishkit.stewardship.campaigns.work_locks import work_transaction
 from parishkit.stewardship.deployment import ServiceRole
 from parishkit.stewardship.reports.hub_census import read_hub_census
+from parishkit.stewardship.reports.hub_streams import (
+    read_hub_other,
+    read_member_ministry,
+)
 from parishkit.stewardship.responses.effective import proposal_index
 from parishkit.stewardship.responses.models import ProposedChange, Submission
 
@@ -28,6 +32,7 @@ from ..census_factory import address, member
 from ..policy_factory import address as rule_address
 from .auth_builders import signed_in
 from .campaign_builders import change
+from .census_decisions import decide
 from .response_builders import answers_for, load_form, response_source
 from .role_grants import web_login
 from .source_builders import prepare, promote
@@ -35,7 +40,9 @@ from .task_logins import task_login
 from .test_census_resolution_postgresql import prepared, resolve
 from .test_census_review_postgresql import review
 from .test_member_requests_postgresql import revisit, send
+from .test_ministry_submit_postgresql import Home, joins
 from .test_report_workspace_postgresql import read as get
+from .test_stale_submit_postgresql import Device, two_members
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -317,6 +324,119 @@ def test_a_member_parishsoft_adds_after_the_response_gets_a_joined_tab(
         (item.key, item.mark, item.duid, bool(item.rows)) for item in census.members
     ] == [("member-1", "", 3, True), ("member-2", "joined", 4, False)]
     assert census.members[1].label == "Example, Second"
+
+
+def test_a_member_the_submitted_page_did_not_show_is_marked(live_response_service):
+    """#3483: ParishSoft lists Member 4 while the form is open. The response names
+    them, and the tab still says that the Family did not answer for them, until a
+    Submit from a page that shows them. ParishSoft's refresh of Member 3, whom the
+    page did show, marks nobody."""
+    harness = live_response_service
+    device = Device.open(harness)
+    data = two_members()
+    data.members[3]["nickName"] = "Newer"
+    promote(*prepare(data), harness.campaign, harness.rings)
+    cards = {"members": {"3": "ok"}, "ministries": {}}
+    row, _ = device.submit(card_answers=cards)
+    assert set(row.answers["members"]) == {"3", "4"}
+    assert row.card_answers == {"members": {}, "ministries": {}, "unseen": ["4"]}
+
+    def marks():
+        """Each Member tab's DUID and mark, and the count of statements."""
+        census, statements = hub(harness, row.family_id)
+        return [(item.duid, item.mark) for item in census.members], statements
+
+    assert marks() == ([(3, ""), (4, "joined")], 2)
+    later = Device.open(harness)
+    assert later.form["card_answers"] == {"members": {}, "ministries": {}}
+    cards = {"members": {"3": "ok", "4": "ok"}, "ministries": {}}
+    row, _ = later.submit(card_answers=cards)
+    assert row.card_answers == cards
+    assert marks() == ([(3, ""), (4, "")], 2)
+
+
+def additional(home, row, census):
+    """The lines of the Additional tab, as the restricted web login reads them."""
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True), transaction.atomic():
+        other = read_hub_other(
+            home.harness.campaign.pk,
+            row.family_id,
+            census.members,
+            ministry=True,
+            information=False,
+        )
+    return [str(line.label) for line in other.subject.rows]
+
+
+def test_an_unseen_member_keeps_a_request_from_before(response_service):
+    """#3483: the first response asks for a Ministry for Member 4, whom ParishSoft
+    then leaves out, as does the second response, and lists again while the form is
+    open. The request stays on the tab and in its list, and nobody answered No."""
+    home = Home(response_service, members=("4",))
+    home.submit(joins("4", 9))
+    home.refresh(missing=("4",))
+    assert set(home.submit().answers["members"]) == {"3"}
+    device = Device.open(home.harness)
+    home.refresh()
+    row, _ = device.submit()
+    assert row.card_answers == {"unseen": ["4"], "not_asked": ["4"]}
+    assert row.answers["service"]["members"]["4"]["cannot_serve"] is False
+    census, _ = hub(home.harness, row.family_id)
+    four = next(item for item in census.members if item.duid == 4)
+    assert four.mark == "joined"
+    campaign = home.harness.campaign.pk
+    with task_login(ServiceRole.WEB, exact=True, reconnect=True), transaction.atomic():
+        asked = read_member_ministry(campaign, row.family_id, four.entity)
+    assert [(line.answer, line.stage_label) for line in asked] == [
+        ("Join", "To review")
+    ]
+    assert home.stages() == {str(home.request("4", 9).pk): "to_review"}
+    labels = additional(home, row, census)
+    assert len(labels) == 2 and "Member 4" not in labels[1]
+
+
+def test_nobody_answered_no_for_a_member_both_pages_had_as_moved(response_service):
+    """#3490: the laptop and the phone show the Family's report that Member 4 moved,
+    so neither asks about their Ministries. The phone submits, Staff ignore the
+    report, and the laptop's Submit then stores a No for the Member, whom its page
+    did show: no Joined mark, and no No on the Additional tab."""
+    home = Home(response_service, members=("4",))
+
+    def moved(answers):
+        """Report the move, which takes the Member's Ministries off the page."""
+        answers["members"]["4"] = {"moved_household": True, "confirmed": True}
+        del answers["ministries"]["members"]["4"]
+
+    home.submit(moved)
+    laptop, phone = Device.open(home.harness), Device.open(home.harness)
+    assert phone.submit()[0].card_answers is None
+    reports = ProposedChange.objects.filter(field="moved_household")
+    report = reports.latest("submission__family_version")
+    decide(home.harness, home.admin, [report], "ignore")
+    row, _ = laptop.submit()
+    assert "4" in laptop.answers["members"]
+    assert row.answers["service"]["members"]["4"]["cannot_serve"] is False
+    assert row.card_answers == {"not_asked": ["4"]}
+    census, _ = hub(home.harness, row.family_id)
+    assert "joined" not in [item.mark for item in census.members]
+    labels = additional(home, row, census)
+    assert len(labels) == 2 and "Member 4" not in labels[1]
+
+
+def test_a_member_answered_for_on_the_other_device_is_not_marked(live_response_service):
+    """#3483: the phone's page shows Member 4, the laptop's, opened earlier, does
+    not. The laptop's response holds what the phone said of them."""
+    harness = live_response_service
+    laptop = Device.open(harness)
+    promote(*prepare(two_members()), harness.campaign, harness.rings)
+    phone = Device.open(harness)
+    phone.answers["members"]["4"]["nickname"] = "Phone"
+    phone.submit()
+    row, _ = laptop.submit()
+    assert row.answers["members"]["4"]["nickname"] == "Phone"
+    assert row.card_answers is None
+    census, _ = hub(harness, row.family_id)
+    assert [(item.duid, item.mark) for item in census.members] == [(3, ""), (4, "")]
 
 
 def test_an_added_member_entered_by_hand_keeps_one_tab(response_service):

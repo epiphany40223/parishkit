@@ -1,11 +1,15 @@
-"""The explicit tier lists, and the collection gate built on them."""
+"""Sync's explicit tier lists, and the shared collection gate as Sync's
+host tests use it, gated directories included; and the shared guard's
+rules for the files it guards here."""
 
 import ast
 from pathlib import Path
 
 import pytest
+from hosttools import guard, nested
+from hosttools.guarded import conftest_imports, ffi_users, wide_fixtures
 
-from . import nested, tiers
+from . import tiers
 
 HERE = tiers.HERE
 
@@ -86,12 +90,12 @@ LISTED = tiers.LOGIC | tiers.STRUCTURAL | tiers.HELPERS
         ),
         # Off Linux, only listed Python files; anything else fails closed,
         # whatever its name.
-        ("test_guard.py", "darwin", {}, False),
-        ("guard.py", "darwin", {}, False),
+        ("test_command.py", "darwin", {}, False),
+        ("structure.py", "darwin", {}, False),
         ("test_unlisted.py", "darwin", {}, True),
         ("unlisted_test.py", "darwin", {}, True),
         ("helper.py", "darwin", {}, True),
-        ("sub/test_guard.py", "darwin", {}, True),
+        ("sub/test_command.py", "darwin", {}, True),
         ("test_unlisted.py", "linux", {}, False),
         ("sub", "darwin", {}, True),
         ("sub/conftest.py", "darwin", {}, True),
@@ -358,3 +362,44 @@ def test_the_scripts_tier_p_runs_in_a_child_compile():
         "test_syscalls.py:LOUD",
     }
     assert expected <= checked, sorted(checked)
+
+
+# The guard over this directory: the shared guard's rules for the files it
+# guards (tests/hosttools/test_guard.py checks its own directory).
+
+
+def test_no_fixture_here_outlives_a_module():
+    # The process and end-to-end tests' directories are not guarded.
+    gated = [HERE / directory for directory, _, _ in tiers.GATED]
+    for path in HERE.rglob("*.py"):
+        if any(path.is_relative_to(directory) for directory in gated):
+            continue
+        assert wide_fixtures(path.read_text(encoding="utf-8")) == [], path.name
+
+
+def test_no_file_here_uses_a_foreign_function_interface():
+    # Only the guard's own files may (they are in tests/hosttools).
+    assert ffi_users(HERE.rglob("*.py")) == set()
+
+
+def test_the_conftest_imports_only_the_guard_and_the_gate():
+    # It runs, with all it imports, before anything can be armed; and so
+    # do this package's __init__.py, which imports nothing and only
+    # defines functions, and Sync's tiers, which imports only the shared
+    # gate.
+    assert conftest_imports(HERE / "conftest.py") == {
+        *("hosttools", "guard", ".", "tiers")
+    }
+    assert conftest_imports(HERE / "tiers.py") == {
+        *("os", "sys", "pathlib", "Path", "PurePosixPath"),
+        *("hosttools", "tiers", ".", "words"),
+    }
+    package = ast.parse((HERE / "__init__.py").read_text(encoding="utf-8"))
+    for node in package.body:
+        docstring = isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
+        assert docstring or isinstance(node, ast.FunctionDef), ast.dump(node)[:80]
+
+
+def test_this_test_is_armed():
+    # conftest.py wires the guard for this directory: its run's frame.
+    assert len(guard._armed) == 1

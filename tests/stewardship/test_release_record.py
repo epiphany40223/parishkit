@@ -1,6 +1,8 @@
 """Stewardship's release record (#3216; host-tooling spec, HT-R-007, "The
 release record" and "Verification" step 3): tools/ci/release_record.py
 writes release.json and SHA256SUMS, and refuses what a host must refuse.
+Its upgrade field holds the floor and a major version's manual
+prerequisites (HT-R-015, P-16; #3517).
 
 release.yml's use of it, and the cosign checks around it, are in
 test_release_image.py.
@@ -13,7 +15,9 @@ from pathlib import Path
 
 import pytest
 
+from parishkit import schema_fingerprint
 from parishkit.stewardship import runtime_topology
+from parishkit.stewardship import version as stewardship_version
 from parishkit.stewardship.deployment import DeploymentProfile
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,13 +28,45 @@ tool = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(tool)
 
 TAG = "stewardship-v1.51.0"
+# The committed floor, before the fixture below replaces it.
+COMMITTED_FLOOR = tool.release_tags.UPGRADE_FLOOR
 IMAGE = "ghcr.io/epiphany40223/parishkit/stewardship@sha256:" + "a" * 64
+# A manual prerequisite of the form the spec decided (HT-R-037, HT-R-038).
+GUIDE = "docs/guides/stewardship-deployment-runbook.md#upgrade"
+ENTRY = {
+    "id": "an-input",
+    "guide": GUIDE,
+    "kind": "input",
+    "secret": False,
+    "phase": "before",
+}
+# The same, in the prerequisites file's form.
+ENTRY_TOML = (
+    f'id = "an-input"\nguide = "{GUIDE}"\nkind = "input"\nsecret = false\n'
+    'phase = "before"\n'
+)
+# The sha256 of the updater's zipapp taken out of the pushed image (#3582),
+# and the record's updater field the writer makes of it.
+UPDATER_SHA256 = "f" * 64
+UPDATER = {
+    "path": "/usr/local/share/parishkit-stewardship/host/parishkit-stewardship-update",
+    "sha256": UPDATER_SHA256,
+    "release": TAG,
+    "handoffs": [1],
+}
 # What the pushed image prints when asked which service images it pins.
 PINNED = {
     "postgres": runtime_topology.POSTGRES_IMAGE,
     "valkey": runtime_topology.VALKEY_IMAGE,
     "caddy": runtime_topology.CADDY_IMAGE,
 }
+
+
+@pytest.fixture(autouse=True)
+def floor(monkeypatch):
+    """A floor below TAG's predecessor, so these tests hold whatever the
+    committed floor is; a test that needs another sets its own."""
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", "1.50.0")
 
 
 def services(tmp_path, answer=None):
@@ -40,7 +76,31 @@ def services(tmp_path, answer=None):
     return str(path)
 
 
-def write(tmp_path, *extra, previous="stewardship-v1.50.0", answer=None):
+def fingerprint(tmp_path, *, objects=None, **header):
+    """A schema fingerprint of this release (or not), as a file."""
+    if objects is None:
+        objects = {"migrations": {"a.0001": "d" * 64}, "relations": {"t": "e" * 64}}
+    header = {
+        "product": "stewardship",
+        "release": "1.51.0",
+        "engine": "postgresql",
+        "engine_version": "18.7",
+    } | header
+    path = tmp_path / "made.json"
+    document = schema_fingerprint.build(objects=objects, **header)
+    path.write_text(schema_fingerprint.render(document))
+    return str(path)
+
+
+def write(
+    tmp_path,
+    *extra,
+    previous="stewardship-v1.50.0",
+    answer=None,
+    made=None,
+    tag=TAG,
+    updater=UPDATER_SHA256,
+):
     """Run write into tmp_path/out; return its exit status."""
     out = tmp_path / "out"
     out.mkdir(exist_ok=True)
@@ -48,13 +108,17 @@ def write(tmp_path, *extra, previous="stewardship-v1.50.0", answer=None):
         [
             "write",
             "--tag",
-            TAG,
+            tag,
             "--image",
             IMAGE,
             "--services",
             services(tmp_path, answer),
+            "--updater-sha256",
+            updater,
             "--previous",
             previous,
+            "--fingerprint",
+            made or fingerprint(tmp_path),
             "--out",
             str(out),
             *extra,
@@ -68,17 +132,27 @@ def check(tmp_path, *extra, tag=TAG):
 
 
 def reseal(out, record):
-    """Replace release.json with record and SHA256SUMS to match it, as a
-    record forged with a matching checksum would be."""
-    data = (json.dumps(record) + "\n").encode()
+    """Replace release.json with record (or its bytes) and SHA256SUMS to match
+    it, as a record forged with a matching checksum would be."""
+    data = record if isinstance(record, bytes) else json.dumps(record).encode()
     (out / "release.json").write_bytes(data)
-    digest = hashlib.sha256(data).hexdigest()
-    (out / "SHA256SUMS").write_text(f"{digest}  release.json\n")
+    reseal_sums(out)
+
+
+def reseal_sums(out):
+    """SHA256SUMS of the two files that are there now."""
+    (out / "SHA256SUMS").write_text(
+        "".join(
+            f"{hashlib.sha256((out / name).read_bytes()).hexdigest()}  {name}\n"
+            for name in ("release.json", "schema-fingerprint.json")
+        )
+    )
 
 
 def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, capsys):
     """Only fields whose values exist today; each image by digest; the
-    checksum file in sha256sum's own form, so `sha256sum --check` reads it."""
+    updater the image carries (#3582); the checksum file in sha256sum's own
+    form, so `sha256sum --check` reads it."""
     assert write(tmp_path) == 0
     assert capsys.readouterr().out == f"{IMAGE}\n"
     out = tmp_path / "out"
@@ -91,18 +165,26 @@ def test_the_record_names_the_release_its_images_and_its_predecessor(tmp_path, c
         "valkey_image": runtime_topology.VALKEY_IMAGE,
         "caddy_image": runtime_topology.CADDY_IMAGE,
         "upgrade": {"min_from_version": "1.50.0", "manual_prerequisites": []},
+        "updater": UPDATER,
     }
-    sums = (out / "SHA256SUMS").read_text()
-    assert sums == f"{hashlib.sha256(data).hexdigest()}  release.json\n"
-    assert sorted(path.name for path in out.iterdir()) == ["SHA256SUMS", "release.json"]
+    # The fingerprint is the very file it was given.
+    made = (out / "schema-fingerprint.json").read_bytes()
+    assert made == (tmp_path / "made.json").read_bytes()
+    assert (out / "SHA256SUMS").read_text() == (
+        f"{hashlib.sha256(data).hexdigest()}  release.json\n"
+        f"{hashlib.sha256(made).hexdigest()}  schema-fingerprint.json\n"
+    )
+    assert len(list(out.iterdir())) == 3
     # What a host and the workflow's verification then check.
-    assert check(tmp_path, "--image", IMAGE, "--services", services(tmp_path)) == 0
+    pushed = ("--image", IMAGE, "--services", services(tmp_path))
+    assert check(tmp_path, *pushed, "--updater-sha256", UPDATER_SHA256) == 0
     assert check(tmp_path) == 0
     assert capsys.readouterr().out == f"{IMAGE}\n{IMAGE}\n"
 
 
-def test_a_release_up_to_1_23_counts_as_the_predecessor(tmp_path):
+def test_a_release_up_to_1_23_counts_as_the_predecessor(tmp_path, monkeypatch):
     """Those were tagged vX.Y.Z (tools/release_tags.py)."""
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", "1.23.0")
     assert write(tmp_path, previous="v1.23.0") == 0
     record = json.loads((tmp_path / "out" / "release.json").read_text())
     assert record["upgrade"]["min_from_version"] == "1.23.0"
@@ -113,33 +195,52 @@ def test_a_record_already_written_is_never_replaced(tmp_path, capsys):
     assert write(tmp_path) == 0
     first = (tmp_path / "out" / "release.json").read_bytes()
     capsys.readouterr()
-    assert write(tmp_path, previous="stewardship-v1.49.0") == 1
+    assert write(tmp_path) == 1
     assert "::error::" in capsys.readouterr().out
     assert (tmp_path / "out" / "release.json").read_bytes() == first
 
 
 @pytest.mark.parametrize(
-    ("previous", "answer", "image"),
+    ("previous", "answer", "image", "updater"),
     [
         # Not older than the release, or no release tag.
-        ("stewardship-v1.51.0", None, IMAGE),
-        ("stewardship-v2.0.0", None, IMAGE),
-        ("sync-v1.0.0", None, IMAGE),
-        ("stewardship-v1.50.0\n", None, IMAGE),
+        ("stewardship-v1.51.0", None, IMAGE, UPDATER_SHA256),
+        ("stewardship-v2.0.0", None, IMAGE, UPDATER_SHA256),
+        ("sync-v1.0.0", None, IMAGE, UPDATER_SHA256),
+        ("stewardship-v1.50.0\n", None, IMAGE, UPDATER_SHA256),
         # A service image by tag alone, or one missing.
-        ("stewardship-v1.50.0", {**PINNED, "caddy": "caddy:2.11.9-alpine"}, IMAGE),
-        ("stewardship-v1.50.0", {"postgres": PINNED["postgres"]}, IMAGE),
+        (
+            "stewardship-v1.50.0",
+            {**PINNED, "caddy": "caddy:2.11.9-alpine"},
+            IMAGE,
+            UPDATER_SHA256,
+        ),
+        (
+            "stewardship-v1.50.0",
+            {"postgres": PINNED["postgres"]},
+            IMAGE,
+            UPDATER_SHA256,
+        ),
         # The application image by tag, or from another package.
         (
             "stewardship-v1.50.0",
             None,
             "ghcr.io/epiphany40223/parishkit/stewardship:1.51.0",
+            UPDATER_SHA256,
         ),
-        ("stewardship-v1.50.0", None, IMAGE.replace("/stewardship@", "/other@")),
+        (
+            "stewardship-v1.50.0",
+            None,
+            IMAGE.replace("/stewardship@", "/other@"),
+            UPDATER_SHA256,
+        ),
+        # No sha256 of the updater (#3582): an output the image job never set.
+        ("stewardship-v1.50.0", None, IMAGE, ""),
+        ("stewardship-v1.50.0", None, IMAGE, "F" * 64),
     ],
 )
 def test_a_record_that_would_be_wrong_is_not_written(
-    tmp_path, capsys, previous, answer, image
+    tmp_path, capsys, previous, answer, image, updater
 ):
     """The workflow fails before anything is attested or published."""
     out = tmp_path / "out"
@@ -153,8 +254,12 @@ def test_a_record_that_would_be_wrong_is_not_written(
             image,
             "--services",
             services(tmp_path, answer),
+            "--updater-sha256",
+            updater,
             "--previous",
             previous,
+            "--fingerprint",
+            fingerprint(tmp_path),
             "--out",
             str(out),
         ]
@@ -179,7 +284,43 @@ def test_a_record_that_would_be_wrong_is_not_written(
         {"upgrade": {"min_from_version": "1.50", "manual_prerequisites": []}},
         {"upgrade": {"min_from_version": "1.50.0"}},
         {"upgrade": {"min_from_version": "1.50.0", "manual_prerequisites": [{}]}},
+        {"upgrade": {"min_from_version": "1.50.0", "manual_prerequisites": {}}},
+        {
+            "upgrade": {
+                "min_from_version": "1.50.0",
+                "manual_prerequisites": [{"id": "a", "guide": " "}],
+            }
+        },
+        {
+            "upgrade": {
+                "min_from_version": "1.50.0",
+                "manual_prerequisites": [ENTRY] * 2,
+            }
+        },
+        {
+            "upgrade": {
+                "min_from_version": "1.50.0",
+                "manual_prerequisites": [{**ENTRY, "kind": "imput"}],
+            }
+        },
         {"extra": True},
+        # The updater (#3582): missing, another place, another release, other
+        # hand-off numbers, no sha256, or a field more.
+        {"updater": None},
+        {"updater": {"path": tool.UPDATER_PATH, "sha256": UPDATER_SHA256}},
+        {"updater": "updater:path=/x"},
+        *(
+            {"updater": updater}
+            for updater in (
+                *(UPDATER | {"path": path} for path in ("/x", tool.UPDATER_PATH + "/")),
+                UPDATER | {"release": "stewardship-v1.50.0"},
+                UPDATER | {"release": "1.51.0"},
+                *(UPDATER | {"handoffs": n} for n in ([], [True], [1, 2], 1, ["1"])),
+                UPDATER | {"sha256": "F" * 64},
+                UPDATER | {"sha256": None},
+                UPDATER | {"units": []},
+            )
+        ),
     ],
 )
 def test_a_downloader_refuses_a_record_that_is_not_this_release(
@@ -212,18 +353,29 @@ def test_a_downloader_refuses_a_record_for_another_tag(tmp_path, capsys):
     ("sums", "why"),
     [
         ("{digest}  release.json\n{digest}  other.json\n", "does not name"),
-        ("{digest} release.json\n", "does not name"),
-        ("{digest}  other.json\n", "does not name"),
+        ("{digest}  release.json\n", "does not name"),
+        ("{other}  schema-fingerprint.json\n{digest}  release.json\n", "does not name"),
+        ("{digest} release.json\n{other}  schema-fingerprint.json\n", "does not name"),
         ("", "does not name"),
-        ("0" * 64 + "  release.json\n", "is not the one SHA256SUMS names"),
+        (
+            "0" * 64 + "  release.json\n{other}  schema-fingerprint.json\n",
+            "release.json's sha256 is not the one SHA256SUMS names",
+        ),
+        (
+            "{digest}  release.json\n{digest}  schema-fingerprint.json\n",
+            "schema-fingerprint.json's sha256 is not the one SHA256SUMS names",
+        ),
     ],
 )
-def test_a_downloader_holds_the_record_to_its_checksum(tmp_path, capsys, sums, why):
-    """SHA256SUMS names release.json alone, by the sha256 of its bytes."""
+def test_a_downloader_holds_the_files_to_their_checksums(tmp_path, capsys, sums, why):
+    """SHA256SUMS names the two files alone, each by the sha256 of its bytes."""
     assert write(tmp_path) == 0
     out = tmp_path / "out"
-    digest = hashlib.sha256((out / "release.json").read_bytes()).hexdigest()
-    (out / "SHA256SUMS").write_text(sums.format(digest=digest))
+    digest, other = (
+        hashlib.sha256((out / name).read_bytes()).hexdigest()
+        for name in ("release.json", "schema-fingerprint.json")
+    )
+    (out / "SHA256SUMS").write_text(sums.format(digest=digest, other=other))
     capsys.readouterr()
     assert check(tmp_path) == 1
     assert why in capsys.readouterr().out
@@ -242,14 +394,37 @@ def test_a_downloader_reads_the_record_strictly(tmp_path, capsys, text):
     """A key given twice, NaN, bytes that are not UTF-8, or no object."""
     assert write(tmp_path) == 0
     out = tmp_path / "out"
-    data = text if isinstance(text, bytes) else text.encode()
-    (out / "release.json").write_bytes(data)
-    (out / "SHA256SUMS").write_text(
-        f"{hashlib.sha256(data).hexdigest()}  release.json\n"
-    )
+    reseal(out, text if isinstance(text, bytes) else text.encode())
     capsys.readouterr()
     assert check(tmp_path) == 1
     assert capsys.readouterr().out.startswith("::error::")
+
+
+@pytest.mark.parametrize(
+    ("header", "why"),
+    [
+        ({"release": "1.50.0"}, "is not stewardship 1.51.0's"),
+        ({"product": "sync"}, "is not stewardship 1.51.0's"),
+        # Two databases that could not be read at all would compare equal.
+        ({"objects": {}}, "lists no migrations or no tables"),
+        ({"objects": {"migrations": {"a.0001": "d" * 64}}}, "or no tables"),
+        ({"objects": {"relations": {"t": "short"}}}, "cannot be used"),
+    ],
+)
+def test_the_fingerprint_must_be_this_releases(tmp_path, capsys, header, why):
+    """Refused before anything is written, and by a downloader as well."""
+    wrong = fingerprint(tmp_path, **header)
+    assert write(tmp_path, made=wrong) == 1
+    assert why in capsys.readouterr().out
+    out = tmp_path / "out"
+    assert not list(out.iterdir())
+    assert write(tmp_path) == 0
+    wrong = fingerprint(tmp_path, **header)
+    (out / "schema-fingerprint.json").write_bytes(Path(wrong).read_bytes())
+    reseal_sums(out)
+    capsys.readouterr()
+    assert check(tmp_path) == 1
+    assert why in capsys.readouterr().out
 
 
 def test_a_record_too_large_is_not_read(tmp_path, capsys):
@@ -272,6 +447,10 @@ def test_the_workflow_holds_the_record_to_the_image_it_pushed(tmp_path, capsys):
     moved = {**PINNED, "valkey": PINNED["valkey"].replace("9.2.2", "9.2.3")}
     assert check(tmp_path, "--services", services(tmp_path, moved)) == 1
     assert "but the image pins" in capsys.readouterr().out
+    # And to the updater taken out of that image (#3582).
+    assert check(tmp_path, "--updater-sha256", "e" * 64) == 1
+    said = capsys.readouterr().out
+    assert f"updater.sha256 is {UPDATER_SHA256}, but the pushed image's updater" in said
 
 
 def test_the_record_rules_admit_what_the_runtime_admits():
@@ -283,3 +462,349 @@ def test_the_record_rules_admit_what_the_runtime_admits():
     for image in PINNED.values():
         assert tool.BY_DIGEST.fullmatch(image), image
     assert sorted(tool.SERVICES) == sorted(PINNED)
+
+
+# The floor and a major version's manual prerequisites (HT-R-015, P-16;
+# #3517).
+
+
+def prerequisites_file(tmp_path, monkeypatch, text):
+    """Use text as the committed prerequisites file."""
+    path = tmp_path / "prerequisites.toml"
+    path.write_text(text)
+    monkeypatch.setattr(tool, "PREREQUISITES", path)
+
+
+def floor_of(tag, previous, capsys):
+    """Run the floor subcommand; return its status and standard output."""
+    capsys.readouterr()
+    status = tool.main(["floor", "--tag", tag, "--previous", previous])
+    return status, capsys.readouterr().out
+
+
+def test_the_record_names_the_floor_not_the_previous_release(tmp_path, monkeypatch):
+    """So that withdrawing a release never leaves a host without a way
+    forward, and a host held back may skip the releases in between."""
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", "1.48.0")
+    assert write(tmp_path) == 0
+    record = json.loads((tmp_path / "out" / "release.json").read_text())
+    assert record["upgrade"] == {
+        "min_from_version": "1.48.0",
+        "manual_prerequisites": [],
+    }
+    assert check(tmp_path) == 0
+
+
+@pytest.mark.parametrize(
+    ("tag", "previous", "refusal"),
+    [
+        # Above the floor, which may be the previous release itself.
+        ("stewardship-v1.51.0", "stewardship-v1.50.0", None),
+        ("stewardship-v1.52.3", "stewardship-v1.52.2", None),
+        # At the floor or below it: the floor is newer than the previous
+        # release, which the record would then never let a host leave.
+        ("stewardship-v1.50.0", "stewardship-v1.49.0", "is newer than 1.49.0"),
+        ("stewardship-v1.49.1", "stewardship-v1.49.0", "is newer than 1.49.0"),
+        # The previous release is never the release itself or a later one.
+        ("stewardship-v1.51.0", "stewardship-v1.51.0", "is not older than"),
+    ],
+)
+def test_the_floor_is_never_newer_than_the_previous_release(
+    tmp_path, capsys, tag, previous, refusal
+):
+    """check-tag asks this before anything is built; write asks it again."""
+    status, out = floor_of(tag, previous, capsys)
+    if refusal is None:
+        assert (status, out) == (0, "stewardship-v1.50.0\n")
+        return
+    assert status == 1
+    assert out.startswith("::error::")
+    assert refusal in out
+    if "newer" in refusal:
+        assert "UPGRADE_FLOOR in tools/release_tags.py" in out
+
+
+@pytest.mark.parametrize("floor", ["1.50", "stewardship-v1.50.0", None])
+def test_a_floor_that_is_not_a_version_is_refused(capsys, monkeypatch, floor):
+    """A dotted version, as min_from_version is."""
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", floor)
+    status, out = floor_of(TAG, "stewardship-v1.50.0", capsys)
+    assert status == 1
+    assert "is not a version" in out
+
+
+def test_a_floor_that_was_never_published_is_refused(capsys, monkeypatch):
+    """No host runs a release whose run failed for good (#3339)."""
+    monkeypatch.setattr(tool.release_tags, "UNPUBLISHED_TAGS", ("stewardship-v1.50.0",))
+    status, out = floor_of(TAG, "stewardship-v1.50.0", capsys)
+    assert status == 1
+    assert "was never published" in out
+
+
+def test_a_new_major_version_needs_its_entry(tmp_path, capsys, monkeypatch):
+    """Without one the release stops, naming the file and the table; an
+    empty list says, on purpose, that it has none."""
+    prerequisites_file(tmp_path, monkeypatch, "[major]\n")
+    status, out = floor_of("stewardship-v2.0.0", "stewardship-v1.60.0", capsys)
+    assert status == 1
+    assert "has no [major.2] table" in out
+    assert "prerequisites.toml" in out
+    assert "manual_prerequisites = [] to say it has none" in out
+    prerequisites_file(tmp_path, monkeypatch, "[major.2]\nmanual_prerequisites = []\n")
+    assert floor_of("stewardship-v2.0.0", "stewardship-v1.60.0", capsys)[0] == 0
+    assert tool.upgrade("2.0.0", "1.60.0") == {
+        "min_from_version": "1.50.0",
+        "manual_prerequisites": [],
+    }
+
+
+def test_a_new_major_versions_entry_goes_into_the_record(tmp_path, monkeypatch):
+    """And a downloader accepts it; the updater then waits for them (P-16).
+    A release that follows a failed X.0.0 starts the major version too
+    (docs/specs/intro/spec.md, "Carry over its manual prerequisites")."""
+    prerequisites_file(
+        tmp_path, monkeypatch, "[[major.2.manual_prerequisites]]\n" + ENTRY_TOML
+    )
+    for version in ("2.0.0", "2.0.1"):
+        assert tool.upgrade(version, "1.60.0")["manual_prerequisites"] == [ENTRY]
+    made = fingerprint(tmp_path, release="2.0.0")
+    tag = "stewardship-v2.0.0"
+    assert write(tmp_path, previous="stewardship-v1.60.0", made=made, tag=tag) == 0
+    record = json.loads((tmp_path / "out" / "release.json").read_text())
+    assert record["upgrade"] == {
+        "min_from_version": "1.50.0",
+        "manual_prerequisites": [ENTRY],
+    }
+    assert check(tmp_path, tag=tag) == 0
+
+
+def test_a_later_release_never_lets_a_host_skip_them(tmp_path, capsys, monkeypatch):
+    """Once a major version with prerequisites is out, its next release
+    waits for the floor to reach that major version (P-16: later releases
+    wait behind it); one with none needs no such step."""
+    prerequisites_file(
+        tmp_path, monkeypatch, "[[major.2.manual_prerequisites]]\n" + ENTRY_TOML
+    )
+    status, out = floor_of("stewardship-v2.1.0", "stewardship-v2.0.0", capsys)
+    assert status == 1
+    assert "without the manual prerequisites of major version 2:" in out
+    assert "raise the floor" in out
+    assert "to the first published 2.x release" in out
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", "2.0.0")
+    assert tool.upgrade("2.1.0", "2.0.0") == {
+        "min_from_version": "2.0.0",
+        "manual_prerequisites": [],
+    }
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", "1.50.0")
+    prerequisites_file(tmp_path, monkeypatch, "[major.2]\nmanual_prerequisites = []\n")
+    assert tool.upgrade("2.1.0", "2.0.0") == {
+        "min_from_version": "1.50.0",
+        "manual_prerequisites": [],
+    }
+
+
+@pytest.mark.parametrize(
+    ("version", "previous"),
+    [("3.0.0", "2.0.0"), ("3.1.0", "3.0.0"), ("4.0.0", "3.2.0")],
+)
+def test_a_later_major_version_never_lets_a_host_skip_an_earlier_ones(
+    tmp_path, capsys, monkeypatch, version, previous
+):
+    """2.0.0 had prerequisites and nobody raised the floor before 3.0.0: a
+    host on the floor's 1.x release would install 3.0.0 (or a later one)
+    directly and never be asked for them (P-16). Once the floor reaches
+    major version 2, 3.0.0 carries only its own."""
+    prerequisites_file(
+        tmp_path,
+        monkeypatch,
+        "[[major.2.manual_prerequisites]]\n"
+        + ENTRY_TOML
+        + "[major.3]\nmanual_prerequisites = []\n"
+        + "[major.4]\nmanual_prerequisites = []\n",
+    )
+    status, out = floor_of(
+        f"stewardship-v{version}", f"stewardship-v{previous}", capsys
+    )
+    assert status == 1
+    assert "of major version 1, without the manual prerequisites of major" in out
+    assert "major version 2:" in out
+    assert "to the first published 2.x release" in out
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", "2.0.0")
+    assert tool.upgrade(version, previous) == {
+        "min_from_version": "2.0.0",
+        "manual_prerequisites": [],
+    }
+
+
+def test_the_floor_is_raised_to_the_newest_major_version_passed_over(
+    tmp_path, capsys, monkeypatch
+):
+    """When both 2 and 3 had prerequisites, 3.1.0 names both, and the floor
+    must reach the first published 3.x release, which covers both."""
+    prerequisites_file(
+        tmp_path,
+        monkeypatch,
+        "[[major.2.manual_prerequisites]]\n"
+        + ENTRY_TOML
+        + "[[major.3.manual_prerequisites]]\n"
+        + ENTRY_TOML,
+    )
+    status, out = floor_of("stewardship-v3.1.0", "stewardship-v3.0.0", capsys)
+    assert status == 1
+    assert "of major version 2 and 3: raise" in out
+    assert "to the first published 3.x release" in out
+
+
+def test_every_major_version_above_the_floors_needs_its_table(
+    tmp_path, capsys, monkeypatch
+):
+    """Each was released with one, so a missing one was removed by mistake,
+    and with it what a host on the floor's release would have to supply."""
+    prerequisites_file(tmp_path, monkeypatch, "[major.3]\nmanual_prerequisites = []\n")
+    status, out = floor_of("stewardship-v3.1.0", "stewardship-v3.0.0", capsys)
+    assert status == 1
+    assert "has no [major.2] table" in out
+
+
+def test_a_minor_or_patch_release_carries_no_prerequisites(tmp_path, monkeypatch):
+    """Even when its major version has an entry: they were asked when the
+    floor was below that major version, by the release that started it."""
+    prerequisites_file(
+        tmp_path, monkeypatch, "[[major.1.manual_prerequisites]]\n" + ENTRY_TOML
+    )
+    for version in ("1.51.0", "1.50.1"):
+        assert tool.upgrade(version, "1.50.0")["manual_prerequisites"] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "why"),
+    [
+        ("[major\n", "cannot be read"),
+        ("[other]\n", "only [major.N] tables"),
+        ("major = 2\n", "only [major.N] tables"),
+        ("[major.02]\nmanual_prerequisites = []\n", "does not name a major"),
+        ("[major.two]\nmanual_prerequisites = []\n", "does not name a major"),
+        ("[major.2]\n", "manual_prerequisites alone"),
+        ("[major.2]\nmanual_prerequisites = []\nnote = 1\n", "alone"),
+        ('[major.2]\nmanual_prerequisites = "none"\n', "is not a list"),
+        ('[[major.2.manual_prerequisites]]\nid = "a"\n', "without an id and a"),
+        ("[[major.2.manual_prerequisites]]\n" + ENTRY_TOML, None),
+        (("[[major.2.manual_prerequisites]]\n" + ENTRY_TOML) * 2, "names an id twice"),
+        (
+            "[[major.2.manual_prerequisites]]\n" + ENTRY_TOML + "due = 2027-01-01\n",
+            "JSON cannot carry",
+        ),
+        # The decided form's values (HT-R-037, HT-R-038): a typo would be
+        # signed into a record that can never be corrected.
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace('"input"', '"imput"'),
+            "an-input, whose kind is not one of input, action",
+        ),
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace('phase = "before"', 'phse = "during"'),
+            "whose phase is not one of before, during",
+        ),
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace('"before"', '"durng"'),
+            "whose phase is not one of",
+        ),
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace("secret = false", 'secret = "no"'),
+            "whose secret is not true or false",
+        ),
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace("secret = false\n", ""),
+            "whose secret is not true or false",
+        ),
+        # The guide's file must exist, under docs/.
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace("deployment-runbook", "no-such-guide"),
+            "guide names no file under docs/ (docs/guides/stewardship-no-such",
+        ),
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace(GUIDE, "https://example.org/guide"),
+            "guide names no file under docs/",
+        ),
+        (
+            "[[major.2.manual_prerequisites]]\n"
+            + ENTRY_TOML.replace(GUIDE, "docs/../README.md"),
+            "guide names no file under docs/",
+        ),
+    ],
+)
+def test_a_prerequisites_file_not_of_its_form_stops_the_release(
+    tmp_path, capsys, monkeypatch, text, why
+):
+    """Whatever the release, since a mistake there would otherwise show
+    only at the next major version."""
+    prerequisites_file(tmp_path, monkeypatch, text)
+    status, out = floor_of(TAG, "stewardship-v1.50.0", capsys)
+    if why is None:
+        assert (status, out) == (0, "stewardship-v1.50.0\n")
+        return
+    assert status == 1
+    assert out.startswith("::error::")
+    assert why in out
+
+
+def test_the_committed_floor_and_prerequisites_hold_the_rules():
+    """The floor started at 1.52.0, the first signed release (Administrator,
+    2026-12-19), and is never below it; it is never newer than the newest
+    release, whose version the version file holds, nor a release that was
+    never published. The committed file is of its form."""
+    found = tuple(int(part) for part in COMMITTED_FLOOR.split("."))
+    assert tool.VERSION.fullmatch(COMMITTED_FLOOR)
+    assert found >= (1, 52, 0)
+    assert found <= tool.parts(stewardship_version.VERSION)
+    assert tool.release_tags.tag_for(COMMITTED_FLOOR) not in (
+        tool.release_tags.UNPUBLISHED_TAGS
+    )
+    tool.prerequisites()
+
+
+def test_the_release_after_the_floor_passes_with_the_committed_files(
+    capsys, monkeypatch
+):
+    """The floor's next minor version, of the floor's own major version,
+    always installs over the floor with no prerequisites."""
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", COMMITTED_FLOOR)
+    major, minor, _ = tool.parts(COMMITTED_FLOOR)
+    tag = f"stewardship-v{major}.{minor + 1}.0"
+    status, out = floor_of(tag, f"stewardship-v{COMMITTED_FLOOR}", capsys)
+    assert (status, out) == (0, f"stewardship-v{COMMITTED_FLOOR}\n")
+    assert tool.upgrade(f"{major}.{minor + 1}.0", COMMITTED_FLOOR) == {
+        "min_from_version": COMMITTED_FLOOR,
+        "manual_prerequisites": [],
+    }
+
+
+def test_the_release_after_the_version_file_passes_or_waits_for_the_floor(
+    monkeypatch,
+):
+    """The next minor version over the version file's: the usual nightly
+    release. It passes, or, once a major version with prerequisites is in
+    the version file and until the floor is raised to it, is refused
+    asking exactly for that. A version file of a major version with no
+    table in the prerequisites file fails here, on that release's own pull
+    request (ci.yml's "Tests that read the release files"), before anything
+    is tagged."""
+    monkeypatch.setattr(tool.release_tags, "UPGRADE_FLOOR", COMMITTED_FLOOR)
+    newest = stewardship_version.VERSION
+    major, minor, _ = tool.parts(newest)
+    try:
+        found = tool.upgrade(f"{major}.{minor + 1}.0", newest)
+    except tool.Refused as error:
+        assert "without the manual prerequisites of major version" in str(error)
+        assert f"to the first published {major}.x release" in str(error)
+        return
+    assert found == {
+        "min_from_version": COMMITTED_FLOOR,
+        "manual_prerequisites": [],
+    }

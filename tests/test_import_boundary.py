@@ -27,8 +27,12 @@ affected = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(affected)
 
 # The trees the boundary covers. Top-level tests/*.py are shared test
-# harness, which may exercise either product.
-CHECKED = ("src/parishkit", "tests/sync", "tests/stewardship", "tests/statements")
+# harness, which may exercise either product; the shared host modules'
+# tests (tests/hosttools) are shared code's, which imports no product.
+CHECKED = (
+    *("src/parishkit", "tests/hosttools", "tests/sync", "tests/stewardship"),
+    "tests/statements",
+)
 
 
 def target_product(name):
@@ -77,7 +81,13 @@ def test_no_product_imports_another_and_shared_code_imports_neither():
 
 
 def test_the_boundary_check_fires_for_every_kind_of_crossing(tmp_path):
-    """A synthetic tree proves each forbidden edge trips the check."""
+    """A synthetic tree proves each forbidden edge trips the check.
+
+    A known limit: outside tests/sync, only ``parishkit.…`` and
+    ``tests.…`` strings count as module names, so a bare ``"sync.…"``
+    string in tests/hosttools (a ``monkeypatch.setattr`` target, say) is
+    not seen (affected.DOTTED; see the next test).
+    """
     files = {
         "src/parishkit/__init__.py": "",
         "src/parishkit/config.py": "",
@@ -100,6 +110,12 @@ def test_the_boundary_check_fires_for_every_kind_of_crossing(tmp_path):
         ),
         "tests/stewardship/__init__.py": "",
         "tests/stewardship/test_b.py": "from tests.sync import fakes\n",
+        # The shared host modules' tests are shared code's: no product.
+        "tests/hosttools/__init__.py": "",
+        "tests/hosttools/test_x.py": (
+            "import parishkit.sync.host.paths\nfrom stewardship import x\n"
+            "from parishkit.hosttools import layout\nfrom . import fakehost\n"
+        ),
         # Statements (#3413) is a product like the others.
         "src/parishkit/legacy.py": "import parishkit.statements.pdf\n",
         "src/parishkit/statements/__init__.py": "",
@@ -129,6 +145,9 @@ def test_the_boundary_check_fires_for_every_kind_of_crossing(tmp_path):
         ("src/parishkit/stewardship/cli.py", "parishkit.sync.views.x"),
         ("src/parishkit/sync/settings.py", "parishkit.stewardship.accounts"),
         ("src/parishkit/sync/views.py", "parishkit.stewardship"),
+        ("tests/hosttools/test_x.py", "parishkit.sync.host.paths"),
+        ("tests/hosttools/test_x.py", "stewardship"),
+        ("tests/hosttools/test_x.py", "stewardship.x"),
         ("tests/statements/test_d.py", "parishkit"),
         ("tests/statements/test_d.py", "parishkit.retry"),
         ("tests/statements/test_d.py", "sync.fake"),

@@ -4,7 +4,6 @@ Every state the code can produce shows its word once, an icon and a colour
 (UI-R-022, UI-A-006). A state added without a badge fails here.
 """
 
-import inspect
 import re
 from types import SimpleNamespace
 from uuid import UUID
@@ -15,7 +14,6 @@ from django.template.loader import render_to_string
 from parishkit.stewardship.accounts import integration_views as integrations
 from parishkit.stewardship.accounts.integration_forms import LABELS
 from parishkit.stewardship.backup_sealing import parse_stored_key
-from parishkit.stewardship.jobs.operational_slack_storage import TASK_TYPE
 from parishkit.stewardship.reports import report_email_list as reports
 from parishkit.stewardship.system_health import REGISTRY, Problem, Subject
 
@@ -112,13 +110,11 @@ def test_states_side_by_side_have_icons_of_their_own(looks, shared):
     assert {icon for icon in icons if icons.count(icon) > 1} == shared
 
 
-OWN, HEALTH, HOME, WORK = (
+OWN, HEALTH, HOME = (
     "Check it on its page",
     "Check it on System health",
     "Check it on Home",
-    "Check it in Background work",
 )
-TASK = UUID(int=3419)
 
 
 def state(target, *, configured=True, reasons=(), unproved=frozenset()):
@@ -186,6 +182,7 @@ PROBLEMS = {
     "source_failing": ("parishsoft", HEALTH, "source"),
     "source_failed": ("parishsoft", HEALTH, "source"),
     "source_tenant_mismatch": ("parishsoft", HEALTH, "source"),
+    "slack_alert_failed": ("slack", HEALTH, "version"),
     "backup_offsite_failed": ("backup", HEALTH, "backups"),
     "backup_key_unusable": ("backup_key", HEALTH, "backups"),
     "backup_key_changed": ("backup_key", HEALTH, "backups"),
@@ -223,21 +220,16 @@ def test_only_a_stopped_mail_sender_is_mails():
 
 def test_the_pages_that_explain_the_other_reasons():
     """An unfinished switch, even before setup, and an unlisted failed copy
-    are said on their own pages; a refused Slack alert by its task."""
+    are said on their own pages."""
     found = integrations.attention_reasons(
         set_up={"backup"},
         unfinished=["slack"],
         offsite="failed",
-        failed_alert=TASK,
     )
     assert {t: (r["url"], str(r["label"])) for t, r in found.items()} == {
         "slack": ("/admin/system/integrations/slack/", OWN),
         "backup": ("/admin/system/integrations/backup/", OWN),
     }
-    (alert,) = integrations.attention_reasons(
-        set_up={"slack"}, unfinished=(), failed_alert=TASK
-    ).values()
-    assert alert == {"url": f"/admin/system/background/{TASK}/", "label": WORK}
     for kind in ("uploaded", "disabled", "none", None):
         assert reasons(offsite=kind) == {}
     # What must be done comes first, then what System health explains.
@@ -317,12 +309,6 @@ def test_a_backup_key_is_proved_by_the_newest_backup():
     assert unproved(applied(), None) == {"backup_key"}
     damaged = applied(("backup_key", {"public_key": "damaged"}))
     assert unproved(damaged, own) == {"backup_key"}
-
-
-def test_the_failed_alert_reads_the_slack_consumers_tasks():
-    """The task type the list reads is the one Slack alerts run as."""
-    source = inspect.getsource(integrations._failed_alert)
-    assert f'task_type="{TASK_TYPE}"' in source
 
 
 def drawn(**row):

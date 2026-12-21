@@ -48,9 +48,13 @@ A timeout's record
 ([PS-R-014](../specs/process-safety/spec.md#limits-stopping-and-reaping))
 is printed on standard error and appended to `STEWARDSHIP_OPS_LOG` (default
 `~/.local/state/parishkit/stewardship-ops.log`), and the script exits with
-status 3. A refusal or failure exits with 1, a usage error with 2. HUP,
-Ctrl-C (INT) and TERM, sent to the script alone or to its process group,
-stop the current call at once and exit with 129, 130 or 143.
+status 3. `release_evidence.py` can stop a hung call, such as a `git fetch`,
+and still find its answer another way. When it ends, `release.sh` and
+`merge-train.sh` record every call it stopped, and whether it went on, gave
+up or was itself stopped by a signal. Going on does not end the script. A
+refusal or failure exits with 1, a usage error with 2. HUP, Ctrl-C (INT) and
+TERM, sent to the script alone or to its process group, stop the current
+call at once and exit with 129, 130 or 143.
 
 Each call runs as a job of the script's own shell, in a process group of
 its own, and that shell stops it: TERM to the group at its limit or on a
@@ -181,6 +185,9 @@ request that:
   such a release could never be deployed. The check names the previous release
   it took, skipping the never published ones this checkout's
   `tools/release_tags.py` lists, so run it from a current checkout;
+- would break the rules of the release record's floor or manual
+  prerequisites, which `release.yml` would refuse only once the tag exists
+  (see [The floor and manual prerequisites](#the-floor-and-manual-prerequisites));
 - is covered by a full CI run that failed.
 
 It ends by verifying the image's
@@ -198,6 +205,10 @@ Release.
 ### A major version, or one with manual prerequisites
 
 Test it before the merge, because its failure would cost more than a number.
+First give its major version a table in
+`tools/stewardship-release-prerequisites.toml`, naming its manual
+prerequisites or saying it has none
+([The floor and manual prerequisites](#the-floor-and-manual-prerequisites)).
 Rebuild the pull request, merge nothing else to main until it is released,
 start a full run on main, and give its id to `release.sh`, which waits for it
 and merges only once it has passed. `release.sh` refuses a major version
@@ -207,6 +218,33 @@ without `--test-first`:
 gh workflow run ci.yml --ref main -f jobs=all -f product=stewardship
 tools/stewardship-ops/release.sh --test-first X.Y.Z RUN_ID
 ```
+
+### The floor and manual prerequisites
+
+Each release record names the floor, `UPGRADE_FLOOR` in
+`tools/release_tags.py`, as the oldest release a host may upgrade from, and
+a release that starts a major version carries that major version's manual
+prerequisites from `tools/stewardship-release-prerequisites.toml`
+([HT-R-015 and P-16](../specs/host-tooling/spec.md#resolution)). Records can
+never be corrected, so `release.sh` refuses to merge, and `release.yml`'s
+`check-tag` refuses before anything is built (spending the number), a
+release:
+
+- whose floor is newer than the release before it (`check-tag` also
+  refuses a floor that is a draft or no release; a withdrawn one counts);
+- of a major version above the floor's whose table is missing: add it, with
+  `manual_prerequisites = []` when there are none;
+- that a host on the floor's release could install while passing over a
+  major version with manual prerequisites: an earlier major version's, or,
+  for a later release of a major version, its own.
+
+So once a major version with manual prerequisites is published, raise the
+floor to that release in a pull request of its own, saying why, before the
+next release pull request merges: publish it, raise the floor, then release
+the next version. Raise the floor too when the parity test from the floor
+fails because the floor's tree no longer runs its migrations under the
+current dependencies. A host below the floor then reaches no later release
+by itself.
 
 ## Upgrades
 

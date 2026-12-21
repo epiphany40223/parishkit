@@ -27,8 +27,9 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import durable, output  # noqa: E402
-from parishkit.sync.host.host import Disk  # noqa: E402
+from parishkit.hosttools import durable, output  # noqa: E402
+from parishkit.hosttools.host import Disk  # noqa: E402
+from parishkit.sync.host import paths  # noqa: E402
 
 
 @pytest.fixture
@@ -319,22 +320,48 @@ def var_log(trusted):
 def refused_log(path):
     """The OSError opening the install log at ``path`` raises."""
     with pytest.raises(OSError) as raised:
-        durable_on_disk().open_log(path)
+        durable_on_disk().open_log(path, "Sync", "install log")
     return raised.value
 
 
 def test_the_install_log_and_its_directory_are_made_roots_alone(var_log):
-    log = durable_on_disk().open_log(var_log)
-    output.Output(lambda: 0, log=log, terminal=io.StringIO()).say("hello")
+    log = durable_on_disk().open_log(var_log, "Sync", "install log")
+    output.Output(
+        lambda: 0,
+        log=log,
+        terminal=io.StringIO(),
+        log_name=f"install log {var_log}",
+        secrets=paths.LAYOUT.secrets,
+    ).say("hello")
     log.close()
     assert Path(var_log).read_bytes() == b"1970-01-01T00:00:00Z hello\n"
     assert described(var_log) == (0o600, 0, 0)
     assert described(var_log.parent) == (0o700, 0, 0)
     # Appended to on the next run, the directory as it was.
-    log = durable_on_disk().open_log(var_log)
+    log = durable_on_disk().open_log(var_log, "Sync", "install log")
     log("again\n")
     log.close()
     assert Path(var_log).read_bytes().endswith(b"hello\nagain\n")
+
+
+def test_a_full_log_is_rotated_by_renames_through_its_directory(var_log):
+    # HT-R-030, over the real adapter's renameat: the earlier file moves
+    # up, the log becomes NAME.1 (what the old descriptor writes lands
+    # there), and a new log, root's alone, starts at NAME.
+    disk = durable_on_disk()
+    log = disk.open_log(var_log, "Sync", "install log")
+    log("0123456789\n")
+    Path(f"{var_log}.1").write_bytes(b"one\n")
+    fresh, rotated = disk.rotate_log(log, var_log, "Sync", "install log", 11, 2)
+    assert rotated is True
+    log("late\n")
+    fresh("new\n")
+    log.close()
+    fresh.close()
+    assert Path(f"{var_log}.2").read_bytes() == b"one\n"
+    assert Path(f"{var_log}.1").read_bytes() == b"0123456789\nlate\n"
+    assert Path(var_log).read_bytes() == b"new\n"
+    assert described(var_log) == (0o600, 0, 0)
 
 
 def test_a_link_where_the_logs_directory_belongs_is_never_followed(var_log):
@@ -428,7 +455,7 @@ def test_a_directory_of_roots_alone_renamed_into_place_keeps_the_log_in_var_log(
     private = var_log.parent.parent / "private"
     os.mkdir(private, 0o700)
     os.rename(private, var_log.parent)
-    log = durable_on_disk().open_log(var_log)
+    log = durable_on_disk().open_log(var_log, "Sync", "install log")
     log("line\n")
     log.close()
     assert os.listdir(var_log.parent.parent) == ["parishkit-sync"]

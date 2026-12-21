@@ -13,9 +13,9 @@
  * apply stay in place greyed, a field's tip floats below it, and the
  * reserved lines (a field's error line, the contact time's reading and the
  * future-time message's line) keep their room, so editing the form moves
- * nothing (UI-R-011, UI-R-014). The shared partials (the label row, the
- * toggletip, the error lines, the time reading, the roster tick's toggle and
- * its confirmation dialog, the Edited chip, the contact lines, the Testing
+ * nothing (UI-R-011, UI-R-014). The shared partials (the label row,
+ * the error lines, the time reading, the roster tick's toggle and its
+ * confirmation dialog, the Edited chip, the contact lines, the Testing
  * answers notice) are stewardship-parts.css's. Behaviour stays in ui-v1.js,
  * through data attributes. Linked from these pages' head blocks only;
  * tokens only (test_converted_pages.py). Specification:
@@ -42,11 +42,12 @@
 .followup-page .panel-body > :is(p, div) { margin-bottom: 0; }
 .followup-page #followup-roster > :is(p, form) { margin: 0; }
 .followup-page #followup-roster > * + * { margin-top: var(--s2); }
-/* The contact details: each term beside its value, one pair to a row; a
-   long email address breaks rather than widening the page at 320 px. A
-   line above the list (the Testing line, a proposed Member's or "No email
-   or phone given") stands the panel's small step above it. */
-.followup-page #followup-contact dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s2) var(--s4); margin: 0; font-size: var(--text-md); }
+/* The contact details: each term beside its value, one pair to a row, its
+   words level with the value's first line (a contact line is taller); a
+   long value breaks rather than widening the page at 320 px. A line above
+   the list (the Testing line, a proposed Member's or "No email or phone
+   given") stands the panel's small step above it. */
+.followup-page #followup-contact dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: var(--s2) var(--s4); margin: 0; font-size: var(--text-md); }
 .followup-page #followup-contact * + dl { margin-top: var(--s2); }
 .followup-page #followup-contact dt { color: var(--text-muted); }
 .followup-page #followup-contact dd { margin: 0; overflow-wrap: anywhere; }

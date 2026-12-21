@@ -9,10 +9,11 @@ once acquisition has begun (7.2-Q11), and holder mode's apt shapes
 import signal
 
 import pytest
+from hosttools.test_supervise import START, Fake, Process
 
+from parishkit.hosttools.supervise import Supervisor, Unfinished
 from parishkit.sync.host import installer as tool
 from parishkit.sync.host import oneoff, packages, paths
-from parishkit.sync.host.supervise import Supervisor, Unfinished
 
 from .fakeapt import HELD, UNOPENED
 from .fakepodman import Outcome
@@ -21,7 +22,6 @@ from .test_installer import LAUNCHER, NOT_HELD, holder_arguments, installer_hold
 from .test_installer import refused as hold_refused
 from .test_installer_state import acquired, host_with
 from .test_installer_sweep import removals, with_leftovers
-from .test_supervise import START, Fake, Process
 
 NAMES = ("netavark", "curl")
 # What the run did, once update has run: updated apt's lists, then tried
@@ -146,7 +146,7 @@ def test_a_package_apt_leaves_not_installed_refuses_naming_it():
 def test_a_lock_is_waited_for_every_five_seconds_said_once(line, held):
     host = missing(*NAMES)
     host.apt.locked = [line, line]
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     assert acquired(host, installed=NAMES, supervisor=supervisor) == (
         f"{SAY}apt-get update could not get {held}; trying again every 5 s, "
         f"for up to 600 s.\n{DONE}"
@@ -162,7 +162,7 @@ def test_a_lock_is_waited_for_every_five_seconds_said_once(line, held):
 def test_a_lock_held_past_the_wait_refuses_naming_it_the_limit_and_the_time():
     host = missing(*NAMES)
     host.apt.locked = [HELD] * 200
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     assert acquired(host, supervisor=supervisor) == (
         f"{SAY}apt-get update could not get {FRONTEND}; trying again every 5 s, "
         f"for up to 600 s.\napt-get update could not get {FRONTEND} within the "
@@ -233,7 +233,7 @@ def test_apt_is_stopped_at_once_and_only_a_started_call_says_to_finish(case):
     # one during clean, which runs no dpkg, does not.
     host = missing(*NAMES)
     fake = Fake()
-    supervisor = Supervisor(fake, None)
+    supervisor = Supervisor(fake, None, held=())
 
     def during(call):
         """Start each apt-get call as a child, ending as the case says."""

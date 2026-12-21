@@ -206,13 +206,20 @@ def test_a_refresh_reconciles_an_open_change(response_service):
     assert box(form) == (True, True, False, False)
 
 
-def test_a_flag_changed_while_the_form_is_open_is_reviewed(live_response_service):
-    """As for any other field: the Submit returns the fresh form."""
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_flag_changed_while_the_form_is_open_is_put_onto_it(
+    live_response_service, edited
+):
+    """As for any other field (#3371): the Submit is accepted. A box left as
+    the page showed it takes ParishSoft's new flag, so it proposes nothing; a
+    box the Family changed is their answer."""
     harness = live_response_service
     refresh(harness, sendNoMail=False)
     with web_login():
         form = load_form(harness)
         answers = answers_for(form)
+    if edited:
+        answers["family"]["email_opt_out"] = True
     refresh(harness, sendNoMail=True)
     with web_login():
         stale = post(
@@ -220,11 +227,8 @@ def test_a_flag_changed_while_the_form_is_open_is_reviewed(live_response_service
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-        assert stale.status_code == 409
-        assert stale.json()["error"] == "review_required"
-        renewed = stale.json()["form"]
-        assert box(renewed) == (True, True, False, False)
-        send(harness, renewed, answers_for(renewed))
+        assert stale.status_code == 200, stale.content
+    assert Submission.objects.get().answers["family"]["email_opt_out"] is True
     assert not ProposedChange.objects.exists()
 
 
@@ -317,8 +321,7 @@ def test_a_form_open_across_the_upgrade_is_reloaded_and_submits(
     live_response_service, before_the_change, flag
 ):
     """Its Submit is refused with ``reload_required``, never an error page;
-    the fresh form takes the same edits (the page keeps them, as
-    ``test_family_census.py`` shows)."""
+    the fresh form takes the same edits, made again (#3371)."""
     harness = live_response_service
     refresh(harness, sendNoMail=flag)
     with web_login():

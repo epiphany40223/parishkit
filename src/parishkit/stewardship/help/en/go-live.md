@@ -21,6 +21,11 @@ after your last change; emails sent to real Families while testing don't
 count. If the campaign's dates have passed,
 choose **Review campaign dates**.
 
+Check also lists saved pages and emails to open, check and save again. Of
+these, only scheduled emails that can't be sent stop you from going live; put
+the Family code or link back first. An email isn't sent just because it is
+listed. Fix one listed as not scheduled before you schedule it.
+
 A line says what going live now would do: start at once and send about so many
 Family emails, or wait for the start. Who gets mail is checked again when the
 mail is prepared, so a later ParishSoft change can change those numbers.
@@ -33,7 +38,8 @@ go-live on Production activation brings Testing back until then; Family
 codes and links keep working. Once the campaign starts, Testing can't come
 back.
 
-Choose **Check readiness and public web address**. Once everything passes,
+Choose **Check readiness and public web address**. Its result for the web
+address shows above the buttons. Once everything passes,
 choose **Start go-live**. Its dialog lists what will be deleted. An export of
 Testing answers that is still being made is cancelled.
 

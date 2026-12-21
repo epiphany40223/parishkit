@@ -4,10 +4,12 @@ The worklists' services record each decision as the stream's own immutable
 row under the real web login; SQL admits only what the services may record,
 and an Additional information revision saved before 0126 reads by its
 follow-up flags. Back to review undoes Handled with a note (#1840,
-migrations 0150 and 0151).
+migrations 0150 and 0151). A No that nobody gave ends no limitation decision
+(#3495, migration 0258).
 """
 
 import json
+import re
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -25,6 +27,7 @@ from parishkit.stewardship.reports.limitations import (
     LimitationsQuery,
     limitations_report,
 )
+from parishkit.stewardship.reports.response_dashboard import counted_now
 from parishkit.stewardship.responses.census_review import KeyRebound
 from parishkit.stewardship.responses.information import (
     StaleItem,
@@ -45,12 +48,15 @@ from parishkit.stewardship.responses.models import (
 )
 
 from .auth_builders import signed_in
-from .earlier_guards import put_back_delete_guards
+from .earlier_guards import definition_before, put_back_delete_guards
 from .response_builders import activate_response_service, answers_for, respond, start
 from .role_grants import web_login
 from .task_logins import task_login
+from .test_hide_gone_members_postgresql import definition
 from .test_limitations_report_postgresql import STAFF, submit_live
 from .test_ministry_responses_postgresql import revisit
+from .test_ministry_submit_postgresql import BOTH, Home
+from .test_stale_submit_postgresql import Device
 from .test_weekly_observation_postgresql import respond as respond_text
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -493,11 +499,11 @@ def test_bulk_information_decisions_are_all_or_none(live_response_service, googl
     assert first[0].request_key != bulk
 
 
-def limitation_rows(harness):
+def limitation_rows(harness, scope=None):
     """The Limitations report's rows, read under the restricted web login."""
     with task_login(ServiceRole.WEB, exact=True, reconnect=True), transaction.atomic():
         return limitations_report(
-            harness.campaign.pk, LimitationsQuery.parse({}), STAFF
+            harness.campaign.pk, LimitationsQuery.parse({}), STAFF, scope=scope
         )
 
 
@@ -1018,3 +1024,171 @@ def test_the_menu_counts_the_answers_to_review(response_service, google):
     check(0)
     leader = Principal(actor, frozenset({"ministry_leader"}), frozenset({1}))
     assert count(leader) is None
+
+
+# --- A No that nobody gave (#3495, frozen 0258) ----------------------------------
+
+FOUR = "4"
+RULE = "stewardship_limitation_in_force_v1"
+MIGRATION = (MIGRATIONS / "migrations/0258_keep_limitation_decision.sql").read_text(
+    encoding="utf-8"
+)
+CHECK = MIGRATION[MIGRATION.index("DO $check$") :]
+ACL = re.search(r"^SELECT set_config\(.*?\), true\);", MIGRATION, re.M | re.S)[0]
+EARLIER = definition_before("0258", RULE)
+
+
+def says(unable):
+    """A change that answers "Cannot participate" for Member 4, who is in no
+    Ministry, and that the Family cannot attend."""
+
+    def apply(answers):
+        """Give the answers as the form does."""
+        answers["cannot_attend"] = True
+        answers["service"] = {
+            "members": {FOUR: {"cannot_serve": unable}},
+            "proposed_members": {},
+        }
+
+    return apply
+
+
+def submit_unasked(home):
+    """Two Submits in a row that each store a No for Member 4 that nobody gave.
+
+    ParishSoft leaves the Member out, and so does the Family's next response. Two
+    pages opened then are submitted after ParishSoft lists the Member again. On
+    both, and only there, the Family says that it can attend.
+    """
+    home.refresh(missing=(FOUR,))
+    left_out = home.submit(lambda answers: answers.update(cannot_attend=True)).answers
+    assert left_out["cannot_attend"] and FOUR not in left_out["service"]["members"]
+    pages = [Device.open(home.harness) for _ in range(2)]
+    home.refresh()
+    for page in pages:
+        page.answers["cannot_attend"] = False
+        response, _ = page.submit()
+        assert response.answers["service"]["members"][FOUR]["cannot_serve"] is False
+        assert response.card_answers["not_asked"] == [FOUR]
+
+
+@BOTH
+def test_a_no_nobody_gave_ends_no_decision(response_service, live):
+    """Staff's Handled on Member 4's answer stands when the Family says Yes again
+    after such a No, on the list and for the guard. A No that the Family gives ends
+    it, and so does its own answer, on those same pages, that it can attend."""
+    home = Home(response_service, live=live, members=(FOUR,))
+    first = home.submit(says(True))
+    scope = counted_now(home.harness.campaign.pk)
+    member, whole = (
+        answer_id(first.family.family_duid, *answer, epoch=first.rehearsal_epoch_id)
+        for answer in (("member", FOUR), ("family",))
+    )
+
+    def decide_on(action, item, version, **options):
+        """One decision by Staff."""
+        staff = home.staff.identity
+        return decide_answer(home.harness, staff, action, item, version, **options)[0]
+
+    def listed():
+        """Each listed answer's decision, whether it holds, and its version."""
+        rows = limitation_rows(home.harness, scope)
+        return {
+            row["kind"]: (row["decision"], row["in_force"], row["version"])
+            for row in rows["members"] + rows["families"]
+        }
+
+    decide_on(Action.ACCEPT, member, 0)
+    handled = decide_on(Action.HANDLED, member, 1)
+    decide_on(Action.IGNORE, whole, 0)
+    submit_unasked(home)
+    # The Member's answer stays listed (#3497); the Family said that it can attend.
+    assert listed() == {"member": ("handled", True, 2)}
+    home.submit(says(True))
+    assert listed() == {"member": ("handled", True, 2), "family": ("ignored", False, 1)}
+    assert limitation_stage(handled).stage is Stage.HANDLED
+    # The earlier rule took that No for the Family's answer.
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute(EARLIER)
+        assert limitation_stage(handled).stage is Stage.TO_REVIEW
+        transaction.set_rollback(True)
+    # The guard admits what only a Handled in force allows.
+    decide_on(Action.BACK_TO_REVIEW, member, 2, note="Not yet")
+    decide_on(Action.HANDLED, member, 3)
+    home.submit(says(False))
+    home.submit(says(True))
+    assert listed()["member"] == ("handled", False, 4)
+    decide_on(Action.ACCEPT, member, 4)
+
+
+CONDITION = (
+    "          -- A No stored for a person the submitted page did not ask about, whom\n"
+    "          -- the response names under 'not_asked', is nobody's answer (#3495).\n"
+    "          AND (later.card_answers->'not_asked' OPERATOR(pg_catalog.?)"
+    " r.member_key) IS NOT TRUE"
+)
+
+
+def installed(cursor):
+    """The rule as installed: its whole text, owner and grants."""
+    cursor.execute(
+        "SELECT pg_get_functiondef(oid), proowner::regrole::text, proacl::text "
+        "FROM pg_proc WHERE proname=%s",
+        [RULE],
+    )
+    return cursor.fetchall()
+
+
+def test_only_the_condition_of_0258_is_new():
+    """The frozen body is the newest earlier one with the condition added."""
+    new = definition(MIGRATION, RULE)
+    assert new.count(CONDITION) == 1
+    assert new.replace(f"\n{CONDITION}", "").strip() == EARLIER.strip()
+
+
+def test_0258_upgrades_to_what_a_fresh_install_has():
+    """On the earlier body, the whole file installs exactly what migrating an empty
+    database installed."""
+    with transaction.atomic(), connection.cursor() as cursor:
+        fresh = installed(cursor)
+        cursor.execute(EARLIER)
+        assert len(fresh) == 1 and installed(cursor) != fresh
+        cursor.execute(MIGRATION)
+        assert installed(cursor) == fresh
+        transaction.set_rollback(True)
+
+
+SIGNATURE = f"public.{RULE}(uuid)"
+BODY, KEPT = "a limitation decision still ends", "the replaced function lost or changed"
+REFUSED = {
+    "earlier": (EARLIER, BODY),
+    "definer": (f"ALTER FUNCTION {SIGNATURE} SECURITY DEFINER", BODY),
+    "volatile": (f"ALTER FUNCTION {SIGNATURE} VOLATILE", BODY),
+    "search path": (f"ALTER FUNCTION {SIGNATURE} SET search_path TO public", BODY),
+    "gone": (f"ALTER FUNCTION {SIGNATURE} RENAME TO stewardship_other", BODY),
+    "setting": (f"ALTER FUNCTION {SIGNATURE} SET jit TO off", KEPT),
+    "grant": (f"GRANT EXECUTE ON FUNCTION {SIGNATURE} TO other_3495", KEPT),
+    "revoke": (f"REVOKE EXECUTE ON FUNCTION {SIGNATURE} FROM PUBLIC", KEPT),
+    "owner": (f"ALTER FUNCTION {SIGNATURE} OWNER TO other_3495", KEPT),
+    "second definition": (
+        f"CREATE FUNCTION public.{RULE}(text) RETURNS int LANGUAGE sql AS 'SELECT 1'",
+        KEPT,
+    ),
+}
+
+
+@pytest.mark.parametrize("change", REFUSED)
+def test_the_closing_check_of_0258_refuses(change):
+    """The check passes as installed, and refuses each other state."""
+    statement, message = REFUSED[change]
+    with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("CREATE ROLE other_3495")
+        cursor.execute(ACL)
+        cursor.execute(CHECK)
+        cursor.execute(statement)
+        with (
+            pytest.raises(DatabaseError, match=f"Migration 0258: {message}"),
+            transaction.atomic(),
+        ):
+            cursor.execute(CHECK)
+        transaction.set_rollback(True)
