@@ -2662,7 +2662,19 @@ notices.
   product's update log and in the journal: the UTC time, product, run
   ID, event, step, outcome, releases from and to, and a plain message.
   Every time limit that ends a step logs what, the limit and the time
-  taken. No secret is ever logged. The tool rotates its own log (a size
+  taken. No secret is ever logged. *(Proposed, #3538)* Each product
+  names what its secrets look like in its own layout, and the words a
+  message says in place of one (Sync: a setup code's shape, its one-off
+  containers' names spared, "[setup code removed]"; Stewardship: a
+  token's, 43 URL-safe characters, "[secret removed]"); the shared tools
+  know no product's.
+  Every message is scrubbed of them wherever it goes: the terminal or
+  journal, standard error, the log and the status file. Only a
+  program's own output that a tool passes to the terminal is not
+  (Sync's R-OTH-3). A value from outside is shown escaped and cut
+  short, never through a word (letters, digits, `_` and `-`), which a
+  secret's pattern must keep within, so its scrubbing still finds a
+  secret there whole. The tool rotates its own log (a size
   cap, a few kept files). *(Proposed)* The journal, which is the
   updater's standard output, gets each event's plain message rather
   than its JSON line, so `journalctl` and a `--now` at a terminal read

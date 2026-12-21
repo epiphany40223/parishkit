@@ -12,6 +12,7 @@ at the end, is what the shared modules are given of Stewardship's own
 uses.
 """
 
+import re
 from pathlib import PurePosixPath
 
 from parishkit.hosttools import layout
@@ -119,10 +120,21 @@ PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
 # which that sweep is to add.
 WRITTEN_ATOMICALLY = frozenset({COSIGN, NOTICE_FACTS, NOTICE_SERVICE})
 
+# Stewardship's secrets, which every message its updater writes is
+# scrubbed of (``layout.Layout.secrets``): ``secrets.token_urlsafe(32)``,
+# 43 characters of the URL-safe base64 alphabet standing on their own,
+# the shape of its database passwords (``runtime_provisioning``), its
+# Family links and its sign-in, automation and other tokens. A test holds
+# the code that makes and checks the passwords, and the local sign-in and
+# automation tokens, to this shape. A message says "[secret removed]" in
+# place of one: Stewardship has no setup codes.
+TOKEN = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
+SECRETS = layout.Secrets(TOKEN, "[secret removed]")
+
 # What the shared modules are given of Stewardship's own
 # (``layout.Layout``): its name in messages, the update log and what
-# messages call it, the three locks, and where its downloads and its
-# pinned cosign go.
+# messages call it, the three locks, where its downloads and its pinned
+# cosign go, and its secrets.
 LAYOUT = layout.Layout(
     product="Stewardship",
     log=UPDATE_LOG,
@@ -131,4 +143,5 @@ LAYOUT = layout.Layout(
     work_dir=WORK_DIR,
     lib_dir=LIB_DIR,
     cosign=COSIGN,
+    secrets=SECRETS,
 )

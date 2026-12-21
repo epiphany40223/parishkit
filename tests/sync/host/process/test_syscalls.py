@@ -605,8 +605,11 @@ def test_a_signal_wakes_one_wait_not_every_one_after(machine, monkeypatch):
 TOOL_WHOSE_READER_HAS_GONE = """
 import sys, time
 from parishkit.hosttools import output, supervise, syscalls
+from parishkit.sync.host import paths
 with open(sys.argv[1], "a") as log:
-    out = output.Output(time.time, log=log.write, log_name=sys.argv[1])
+    out = output.Output(
+        time.time, log=log.write, log_name=sys.argv[1], secrets=paths.LAYOUT.secrets
+    )
     sup = supervise.Supervisor(syscalls.Syscalls(), out.say, held=())
     sup.prepare()
     for number in range(2000):

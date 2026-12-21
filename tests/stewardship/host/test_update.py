@@ -18,11 +18,15 @@ import contextlib
 import hashlib
 import io
 import json
+import re
+import secrets
 import sys
 
 import pytest
 from hosttools import fakecosign
 from hosttools.fakecurl import scripted
+from hosttools.imports import SOURCE
+from hosttools.neutral import within_a_word
 from hosttools.test_supervise import Fake
 from hosttools.test_updater import Holding
 
@@ -30,7 +34,9 @@ from parishkit.hosttools import (
     cosign,
     flow,
     hooks,
+    layout,
     locks,
+    output,
     releases,
     resolve,
     selfupdate,
@@ -487,6 +493,84 @@ def test_unknown_fields_are_noted_and_ignored():
         "release.json of stewardship-v1.51.0 has fields this updater does not "
         "know, which it ignores: later_field."
     ) in out
+
+
+# The shape every product's tools scrubbed before #3538 let each name its
+# own (a Sync setup code's, one-off names spared): Stewardship's still
+# scrubs everything this did.
+BEFORE = re.compile(
+    r"(?<![A-Za-z0-9_-])(?!parishkit-sync-run-[1-9][0-9]*-[0-9a-f]{16}"
+    r"(?![A-Za-z0-9_-]))[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])"
+)
+# What Stewardship's messages say in place of a token.
+REMOVED = "[secret removed]"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "a",
+        "Q" * 43,
+        "Q" * 42,
+        "Q" * 44,
+        "é" + "Q" * 43,
+        "Q" * 43 + "/" + "Q" * 43,
+        # No one-off name of Sync's is spared: it is no name of Stewardship's.
+        " parishkit-sync-run-1000000-00000000000000aa.",
+    ],
+)
+def test_stewardships_secrets_are_its_own_and_cover_what_were_scrubbed(text):
+    assert paths.LAYOUT.secrets is paths.SECRETS
+    scrub = output.Scrubber(paths.LAYOUT.secrets)
+    assert all(found not in scrub(text) for found in BEFORE.findall(text))
+    assert scrub(text) == paths.TOKEN.sub(REMOVED, text)
+
+
+def test_stewardships_secrets_have_its_own_words_and_keep_within_a_word():
+    # Stewardship has no setup codes: its messages never speak of one.
+    assert layout.Secrets(paths.TOKEN, REMOVED) == paths.SECRETS
+    assert "setup code" not in REMOVED
+    # HT-R-030: so no escape that shown writes hides a token.
+    assert within_a_word(paths.TOKEN)
+
+
+# The code that makes or checks Stewardship's secrets, and what each must
+# still say for them to be 43 URL-safe characters: read as text, since the
+# host tests import none of it (it needs what a host lacks).
+MADE_AND_CHECKED = {
+    # The database passwords, made and checked.
+    "runtime_provisioning.py": ("token_urlsafe(32)", 'rb"[A-Za-z0-9_-]{43}"'),
+    # Local sign-in and automation tokens, made or checked.
+    "accounts/local_sign_in.py": ("token_urlsafe(32)", 'r"[A-Za-z0-9_-]{43}"'),
+    "accounts/automation_tokens.py": ('r"[A-Za-z0-9_-]{43}"',),
+}
+
+
+@pytest.mark.parametrize(("name", "said"), MADE_AND_CHECKED.items())
+def test_stewardships_token_shape_is_that_of_its_real_secrets(name, said):
+    sample = secrets.token_urlsafe(32)
+    assert paths.TOKEN.fullmatch(sample) and not paths.TOKEN.fullmatch(sample + "A")
+    text = (SOURCE / "parishkit" / "stewardship" / name).read_text(encoding="utf-8")
+    assert all(each in text for each in said)
+
+
+def test_a_token_in_a_value_shown_is_scrubbed_on_the_terminal_and_in_the_log():
+    # A field name of a token's shape, which --check shows as untrusted.
+    token = secrets.token_urlsafe(32)
+    host = ready()
+    listed(host, listing(entry("1.51.0"), entry("1.50.0")))
+    publish(host, "1.51.0", data=record("1.51.0", **{token: True}))
+    status, out, _ = checked(host)
+    log = host.read(paths.UPDATE_LOG).decode()
+    assert status == 0 and f"ignores: {REMOVED}." in out
+    assert token not in out and token not in log and REMOVED in log
+
+
+def test_a_token_in_a_usage_mistake_is_scrubbed():
+    token = secrets.token_urlsafe(32)
+    status, out, errors = started(ready(), token)
+    assert (status, out) == (64, "")
+    assert token not in errors and REMOVED in errors
 
 
 @pytest.mark.parametrize(
