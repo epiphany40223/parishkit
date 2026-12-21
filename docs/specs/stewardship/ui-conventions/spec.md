@@ -1229,10 +1229,9 @@ never scrolls to show it (Administrator, pk-local review of
   when the slot has an image) open the dialog with the image as it will
   appear, or with a [confirmation](#review-dialog) of the removal ("Remove
   this image?", #1356). The slots are one in-place region, redrawn after
-  Apply with the new current image. Each slot is the same height with or
-  without an image (its image box keeps the slot's image size, its caption
-  is one line, and the removal line keeps the button's space), so that
-  redraw never moves a slot. Each slot ends with its own reserved status
+  Apply with the new current image, and that redraw moves no control
+  under the reader ([image previews](#image-previews), #3425). Each slot
+  ends with its own reserved status
   line, which its upload and its Remove this image name, so the line saying
   what was applied is in the slot where the change was made and the page
   never jumps to it. A refused upload is said in that same line
@@ -1563,9 +1562,11 @@ nothing ([page help](#page-help)); `data-complete-hint="reserve"`
 on a complete-gate hint keeps its one line's height while empty instead of
 hiding it (#959); a table's notice that an in-place answer adds or drops
 sits below its upper navigator, in a `data-grow-only` slot that keeps its
-room until the page next loads ([Admin tables](#admin-tables), #3134), as
-does Finishing setup's failure panel, which `live-status-v1.js` holds
-through its polls too (#3420); a
+room until the page next loads ([Admin tables](#admin-tables), #3134), as a
+Campaign images slot does when its image is removed, and a first image there
+opens above controls that a scroll holds in place
+([image previews](#image-previews), #3425); Finishing setup's failure panel
+does too, which `live-status-v1.js` holds through its polls (#3420); a
 field that a choice makes inapplicable stays in place, greyed, rather than disappearing, through `data-enabled-when` (#959)
 or `data-locked-when` (open #957) ([conditional
 fields](#conditional-fields)); each Admin status count at the top of the page
@@ -1583,8 +1584,11 @@ open #957, #959, #1643.
 
 Clarification for disclosures. A disclosure moves only content after
 its toggle when it opens or closes, which this rule allows: the toggle
-and everything before it stay put. In a grid of disclosures, content
-beside the toggle counts as before it, so an opened disclosure's content
+and everything before it stay put. A question whose answers each open
+their own fields below its radio buttons is one too: the
+[Mail message page](../admin-portal/spec.md#mail-message-page)'s resolution
+question reserves only its one-line prompt (#3425). In a grid of
+disclosures, content beside the toggle counts as before it, so an opened disclosure's content
 never grows the toggle's own grid cell; it opens as a full-width band
 after the toggle's row, and the toggles of that row keep their places.
 The page source keeps each band directly after its toggle, so keyboard
@@ -2215,9 +2219,30 @@ Campaign images uses its fixed slot frame (`artwork-box`). **Precedent.**
 (Administrator, 2026-10-26), after
 [#2270](https://github.com/epiphany40223/parishkit/issues/2270).
 
-The preview keeps a fixed size whether it holds an image or not, so an
-image appearing, being replaced or being removed never moves the field
-below it ([no layout shift](#no-layout-shift)). The field's own lines (its
+A preview that a choice on the page fills keeps a fixed size whether it
+holds an image or not, so an image appearing, being replaced or being
+removed never moves the field below it
+([no layout shift](#no-layout-shift)); so do Parish logos' current-logo
+frames. A Campaign images slot fills only once a change is applied, so an
+empty one is one line, "No image is set.", and the first upload is near the
+top of the page
+([#3425](https://github.com/epiphany40223/parishkit/issues/3425)):
+
+- choosing a file draws nothing in the slot; its preview opens in the
+  [review dialog](#review-dialog), over the page;
+- once applied, a slot's first image is drawn above its file field and the
+  page scrolls by its height in the same frame (`data-hold-outcome` on the
+  region, `holdOutcome` in `ui-v1.js`), so the field, its buttons, the status
+  line and every later slot stay where they were on the screen. The region is
+  left out of the browser's scroll anchoring (`overflow-anchor: none`), which
+  would add a second scroll; the trade-off is that a notice appearing above
+  the slots, while only slots are in view, moves them down; and
+- a removed image leaves its room, under the one line, until the page next
+  loads (`data-grow-only`, as for
+  [a table's notices](#admin-tables)), since a page at its top could not
+  scroll up to make good the loss.
+
+The field's own lines (its
 reserved error line and a gate's hint after the action row) stay with the
 field, under the preview. The pages that follow it are Parish logos,
 Campaign images (each slot's current image) and the setup wizard's Parish
@@ -2258,9 +2283,10 @@ arrives, so neither an image loading nor a file being chosen moves
 anything. Each panel's label is for the eye; each image's alt text names
 its panel instead ("Menu logo (Light)", "Menu logo (Dark)"), and a Hosted
 files thumbnail stays decorative, as its row's header names the file. A
-preview with no image shows one empty box of the panels' size holding its
-empty text, with no panels: a chosen-image box before a file is chosen,
-a current logo not yet saved, and an empty Campaign images slot. A page
+preview with no image shows its empty text with no panels, in one empty
+box of the panels' size: a chosen-image box before a file is chosen, and
+a current logo not yet saved. An empty Campaign images slot shows its
+text on one line instead (#3425). A page
 icon is drawn as wide as the Family pages draw it, however small its
 file. The previews this covers are the current images of Parish logos,
 Campaign images and the setup wizard's logo step, each chosen-image box

@@ -273,19 +273,20 @@ decides by a page's base template:
   ([#2774](https://github.com/epiphany40223/parishkit/issues/2774)) keep
   their reviews, in the one
   [review dialog](../ui-conventions/spec.md#review-dialog) every page
-  shares. Campaign images keeps each slot's fixed
+  shares. Campaign images draws each slot's current image in a fixed
   [image preview](../ui-conventions/spec.md#image-previews) frame above
-  its file field, each image scaled to fit inside it whatever its shape,
-  and the slot's reserved status line, which also says why an upload was
-  refused, so a change or a refusal moves no slot. The images were drawn
+  its file field, scaled to fit inside it whatever its shape, and keeps
+  the slot's reserved status line, which also says why an upload was
+  refused, so a change or a refusal moves no control under the reader. The images were drawn
   for light backgrounds: Families see the banner in emails, which sit on
   white, and the icons on the Family pages, which in dark put a light
   plate behind them
   ([colour scheme of Family pages](#colour-scheme-of-family-pages)). So
   each page icon, current or in the review, is drawn in a Light and a
   Dark panel side by side, and the banner in one light panel; an empty
-  slot shows one empty box of the same size
-  ([image previews](../ui-conventions/spec.md#image-previews), #3001).
+  slot says so on one line, with no frame
+  ([image previews](../ui-conventions/spec.md#image-previews), #3001,
+  [#3425](https://github.com/epiphany40223/parishkit/issues/3425)).
 - **Hosted files, Parish settings and Parish logos keep their reviews,
   previews and reserved lines.** On the converted base, Hosted files and
   Change placeholder name, Parish settings and Parish logos
