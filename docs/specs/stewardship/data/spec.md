@@ -2750,7 +2750,8 @@ name instead: the Family's own answer by the rules above (so its change
 and conflict markers are these), a reviewer's value marked changed when it
 differs from the current ParishSoft value, and an Ignored item's current
 ParishSoft value unmarked; a field with no shown item (none in force, or
-Confirmed) shows the current ParishSoft value
+Confirmed) shows the current ParishSoft value; and a Confirmed or Ignored home
+address can keep its change's country, which ParishSoft cannot hold
 ([What the reviewed form shows](../review-pipeline/spec.md#what-the-reviewed-form-shows)).
 
 Every equality test uses the field type's canonical comparison value, not its

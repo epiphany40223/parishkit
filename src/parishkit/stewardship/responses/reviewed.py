@@ -31,6 +31,7 @@ from django.db.models import F
 
 from parishkit.stewardship.campaigns.work_locks import require_work_order
 from parishkit.stewardship.pipeline import (
+    Decision,
     Shown,
     Stage,
     Stream,
@@ -38,10 +39,14 @@ from parishkit.stewardship.pipeline import (
     shown_value,
 )
 
-from .census import FAMILY_FIELDS
+from .census import FAMILY_FIELDS, inferred_country
 from .comparison import ValueKind, value_key
-from .effective import CLOSED_EXECUTIONS, effective_household
-from .home_address import counted_value, mailing_answers
+from .effective import (
+    CLOSED_EXECUTIONS,
+    answered_otherwise,
+    effective_household,
+)
+from .home_address import counted_value, mailing_answers, only_country_differs
 from .member_census import MEMBER_FIELDS
 from .member_requests import REQUEST_FIELDS
 from .merge import EffectiveValue, KnownValue, MergeState
@@ -169,12 +174,52 @@ def entered_members(family, keys):
     }
 
 
+def remembered_country(row, placement, source, last):
+    """Which value a Confirmed or Ignored home address change still shows, or None.
+
+    ParishSoft has no country, so its address alone would ask a Family abroad
+    for it at every visit, and each answer would be a change with nothing for
+    Staff to enter (#3270). While ``source``, ParishSoft's address, is the
+    change's but for the country, the form shows the change's: the reviewer's
+    once Staff edited it, else the Family's. Any other address there is shown as
+    it is. Not for a change that ``last``, the Family's latest census response,
+    answered otherwise.
+
+    An address that reads as a US one asks for nothing, so it stays United States
+    when Staff ignored the change, or once a later response gave ParishSoft's own:
+    the Family set an edited country back, which makes no change of its own.
+    """
+    if row.field != "home_address" or placement.stage not in (
+        Stage.CONFIRMED,
+        Stage.IGNORED,
+    ):
+        return None
+    edited = placement.decision is Decision.ACCEPTED_EDITED
+    carried = row.admin_value if edited else row.submitted_value
+    if not only_country_differs(source.value, carried) or answered_otherwise(last, row):
+        return None
+    if inferred_country(source.value) and (
+        placement.stage is Stage.IGNORED
+        or (
+            row.submission_id != last.pk
+            and same(
+                ValueKind.ADDRESS,
+                last.answers["family"]["home_address"],
+                source.value,
+            )
+        )
+    ):
+        return None
+    return Shown.REVIEWER if edited else Shown.FAMILY
+
+
 def census_entries(inputs, prior, family=None, removed=frozenset()):
     """One shown item per census item in force for the Family's form.
 
     ``prior`` is the Family's latest live response. An item is a change of
     ``effective.proposal_index``'s selection that is not history; Confirmed
-    and report-only changes record none (the form shows the plain baseline).
+    and report-only changes record none (the form shows the plain baseline),
+    but for a country only the change has (``remembered_country``, #3270).
     A refresh check places a final change, as the Census changes page does.
     An Ignored item shows the baseline where the form shows it as an answer
     (a Member's field, request or New Member, or the home address or email
@@ -191,7 +236,7 @@ def census_entries(inputs, prior, family=None, removed=frozenset()):
     """
     if prior is None or "census" not in inputs.modules:
         return []
-    from .effective import answered_otherwise, census_submission, proposal_index
+    from .effective import census_submission, proposal_index
     from .refresh_checks import FINAL_EXECUTIONS, check_states
 
     last = census_submission(prior)
@@ -247,15 +292,21 @@ def census_entries(inputs, prior, family=None, removed=frozenset()):
             row.entity_kind in {"member", "family"} and source.available
         )
         found = shown_value(Stream.CENSUS, placement, baseline_shown=showable)
-        if found is None:
+        shown = remembered_country(row, placement, source, last) or (
+            found and found.shown
+        )
+        if shown is None:
             continue
-        shown, decision = found.shown, None
+        decision = None
         if takes_report_back(row):
             shown = Shown.BASELINE
         if shown is Shown.REVIEWER:
             review = edit_review(row)
             # A reviewer's value with no review row behind it cannot be read
-            # back; the form shows the Family's answer rather than guess.
+            # back; the form shows the Family's answer rather than guess, or
+            # ParishSoft's value once that is Confirmed.
+            if review is None and placement.stage is Stage.CONFIRMED:
+                continue
             if review is None:
                 shown = Shown.FAMILY
             else:
@@ -462,6 +513,17 @@ def left_as_shown(entry, row, review, source, answer):
     return answer is not ABSENT and same(kind, answer, shown)
 
 
+def _country_settled(field, row, value):
+    """Whether Staff have nothing left to do for ``row``, a home address change
+    whose ``value`` ParishSoft holds but for the country (#3270): it is then
+    drawn unmarked."""
+    return (
+        field.field == "home_address"
+        and row.execution in CLOSED_EXECUTIONS
+        and only_country_differs(field.source.value, value)
+    )
+
+
 def census_draw(field, entry, row, review):
     """The effective value a reviewed form draws for one census field.
 
@@ -516,15 +578,19 @@ def census_draw(field, entry, row, review):
                 mailing_answers([row.submission_id]).get(row.submission_id),
             )
             drawn = merge_value(field.kind, source, prior)
-        if row.decision == "ignored":
-            # An Ignored item shown as the Family's own answer (a field
-            # ParishSoft has no value for) is never marked.
+        if row.decision == "ignored" or _country_settled(
+            field, row, row.submitted_value
+        ):
+            # An Ignored item shown as the Family's own answer (a field or a
+            # country ParishSoft has no value for) is never marked.
             return EffectiveValue(drawn.value, MergeState.CURRENT, False, False)
         return drawn
     if entry["shown"] in (Shown.REVIEWER, Shown.PARISH):
         value = review.admin_value if entry["shown"] == Shown.REVIEWER else row.value
         changed = not (
             field.source.available and same(field.kind, value, field.source.value)
+        ) and not (
+            entry["shown"] == Shown.REVIEWER and _country_settled(field, row, value)
         )
         return EffectiveValue(
             KnownValue(True, value),
