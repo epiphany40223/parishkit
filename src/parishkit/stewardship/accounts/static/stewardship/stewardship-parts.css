@@ -295,7 +295,19 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 .data-table tbody tr:last-child > * { border-bottom: 0; }
 .data-table td.table-actions { width: 1%; padding-block: .35rem; }
 .cell-blank, .contact-kind, .contact-none { color: var(--text-muted); }
-.contact-line { display: block; }
+/* A Member's email and phone lines (member-contact.html): each line is 24 px
+   high and its link fills it, every line of an address that wraps, so a tap
+   on one cannot hit the next (UI-A-004, #3485). An email may break anywhere
+   rather than widen its column or the page.
+   A link too wide to follow its kind ("Email:") moves down whole. pre-wrap
+   keeps the space before it, which WebKit would otherwise drop from the
+   line's text ("Email:maximilian…"). Only the line's own text (that space,
+   Not published) takes it: the kind and the value, which comes from
+   ParishSoft, keep the usual white space. */
+.contact-line { display: block; line-height: 1.5rem; white-space: pre-wrap; }
+.contact-line > * { white-space: normal; }
+.contact-line > a { display: inline-block; }
+.contact-email { overflow-wrap: anywhere; }
 .money { white-space: nowrap; }
 @media (max-width: 36rem) {
   .data-table :is(th, td) { padding-inline: var(--s3); }
