@@ -76,9 +76,10 @@
    label with an "i" button, so the boxes line up; and each field holds its
    floating tip. A date is narrower; the time is wide enough for its
    reading ("Reads as 9:30 AM EDT") on one line. On a phone each field
-   takes its own row. */
+   takes its own row, and is never wider than it: a phone with larger text
+   has less than 12rem. */
 .followup-page .field-row { display: flex; flex-wrap: wrap; align-items: start; gap: var(--s2) var(--s4); margin: var(--s3) 0; }
-.followup-page .field-row > div { position: relative; flex: 0 1 16rem; min-width: 12rem; }
+.followup-page .field-row > div { position: relative; flex: 0 1 16rem; min-width: min(12rem, 100%); }
 .followup-page .field-row > div.short { flex-basis: 12rem; }
 .followup-page .field-row > div.field-time { flex-basis: 14rem; }
 .followup-page .field-row > div > :is(label, .label-row) { display: flex; align-items: center; min-height: 1.75rem; margin: 0 0 var(--s1); }
