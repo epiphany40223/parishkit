@@ -97,12 +97,13 @@ def test_only_the_three_titles_change():
 
 
 def test_an_upgraded_site_ends_as_a_fresh_install():
-    """On the 0251 body, the whole file installs exactly what migrating an
-    empty database installed."""
+    """On the 0251 body, the whole file installs exactly what 0255 installed
+    in an empty database (a later file may have replaced it since)."""
     with transaction.atomic(), connection.cursor() as cursor:
+        cursor.execute("SET LOCAL check_function_bodies = false")
+        cursor.execute(NEW)
         fresh = installed(cursor)
         assert len(fresh) == 1 and NEW.split("$$")[1] in fresh[0][0]
-        cursor.execute("SET LOCAL check_function_bodies = false")
         cursor.execute(EARLIER)
         assert installed(cursor) != fresh
         cursor.execute(MIGRATION)
@@ -133,10 +134,11 @@ REFUSED = {
 
 @pytest.mark.parametrize("change", REFUSED)
 def test_the_closing_check_refuses(change):
-    """The check passes as installed, and refuses each other state."""
+    """The check passes on 0255's own body, and refuses each other state."""
     statement, message = REFUSED[change]
     with transaction.atomic(), connection.cursor() as cursor:
         cursor.execute("SET LOCAL check_function_bodies = false")
+        cursor.execute(NEW)
         cursor.execute("CREATE ROLE other_3455")
         cursor.execute(ACL)
         cursor.execute(CHECK)
@@ -173,6 +175,8 @@ def upgrade(monkeypatch):
         yield run
     finally:
         run()
+        with connection.cursor() as cursor:
+            cursor.execute(definition_before("9999", NAME))
 
 
 def sql_accepts(render, message):

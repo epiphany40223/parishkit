@@ -1,5 +1,6 @@
 """Closed private-pipe facts, never serialized HTML, templates or arbitrary text."""
 
+from dataclasses import asdict
 from datetime import datetime
 from uuid import UUID
 
@@ -11,10 +12,14 @@ from .operational_content import (
     IncidentLevel,
     OperationalAlert,
 )
+from .update_facts import UpdateFacts
 
 
 def alert_payload(alert):
-    """Serialize only facts already validated by the operational content compiler."""
+    """Serialize only facts already validated by the operational content compiler.
+
+    ``update`` (#3590) is there only when the alert has it, so every other
+    alert's payload is as it was."""
     if not isinstance(alert, OperationalAlert):
         raise ValueError("Typed operational alert facts are required.")
     return {
@@ -28,12 +33,12 @@ def alert_payload(alert):
         "occurrences": alert.occurrences,
         "timezone": alert.timezone,
         "date_format": alert.date_format,
-    }
+    } | ({} if alert.update is None else {"update": asdict(alert.update)})
 
 
 def decode_alert(value):
     """Reject alternative encodings and private extras without echoing bad values."""
-    if type(value) is not dict or set(value) != {
+    if type(value) is not dict or set(value) - {"update"} != {
         "incident_id",
         "kind",
         "level",
@@ -58,6 +63,7 @@ def decode_alert(value):
             value["occurrences"],
             value["timezone"],
             value["date_format"],
+            UpdateFacts(**value["update"]) if "update" in value else None,
         )
         if alert_payload(alert) != value:
             raise ValueError("Noncanonical operational facts.")

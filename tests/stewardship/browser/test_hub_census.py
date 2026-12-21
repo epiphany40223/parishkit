@@ -207,22 +207,28 @@ def test_a_member_parishsoft_added_later_shows_a_joined_tab(
 ):
     """#2319: a Member ParishSoft added after the Family answered has a tab
     named from ParishSoft, its mark and note, and no census part; the panel
-    is accessible and fits a phone."""
+    is accessible and fits a 390 px and a 320 px phone."""
     errors = watch(page)
     page.goto(component_origin + HUB_JOINED)
     joined = tab(page, "Cole, Ida")
     has_attribute(joined, "aria-selected", "true")
     panel = page.get_by_role("tabpanel", name="Cole, Ida")
     visible(panel.get_by_role("heading", name="Cole, Ida (DUID 9)", exact=True))
-    badge = "Joined in ParishSoft after the Family answered"
+    badge = "Joined in ParishSoft after the Family opened the form"
     visible(panel.locator(".status-badge", has_text=badge))
-    visible(panel.get_by_text("the Family did not answer for them", exact=False))
+    visible(panel.get_by_text("that form did not ask about them", exact=False))
     assert panel.get_by_role("table").count() == 0
     assert panel.get_by_role("link", name="Open Census changes").count() == 0
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []
-    page.set_viewport_size({"width": 390, "height": 844})
-    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # The long mark wraps inside its badge (#3483), which stays in the panel.
+    for width in (390, 320):
+        page.set_viewport_size({"width": width, "height": 844})
+        assert page.evaluate(
+            "document.documentElement.scrollWidth <= window.innerWidth"
+        ), width
+        box = panel.locator(".status-badge").bounding_box()
+        assert box["x"] >= 0 and box["x"] + box["width"] <= width, width
     assert_clean(page, errors)
 
 

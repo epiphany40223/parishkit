@@ -1,0 +1,161 @@
+"""Structural tests of Stewardship's host package and fake host, with the
+shared modules its tool carries (tier S).
+
+See ``hosttools/structure.py`` for how names are read and what the
+tables and rules say, and ``structure.py`` here for Stewardship's table.
+The harness's own examples, and the shared package's tests alone, are in
+``tests/hosttools/test_structure.py``.
+"""
+
+import ast
+import io
+import zipfile
+
+import pytest
+from hosttools.structure import (
+    SOURCE,
+    durable_write_targets,
+    misowned,
+    names_curl,
+    newer_syntax,
+    undeclared,
+    unused,
+)
+
+from parishkit.hosttools import build
+from parishkit.stewardship.host import paths, release, tools
+
+from . import structure
+
+SOURCES = structure.SOURCES
+SHARED = "parishkit.hosttools"
+
+
+def own(name):
+    """The full dotted name of Stewardship's module ``name``."""
+    return f"{structure.PACKAGE_NAME}.{name}"
+
+
+def test_every_module_is_declared():
+    assert set(SOURCES) == set(structure.ALLOWED)
+
+
+@pytest.mark.parametrize("module", sorted(SOURCES))
+def test_each_module_uses_only_what_it_declares(module):
+    assert undeclared(SOURCES[module], structure.ALLOWED[module], module) == set()
+
+
+@pytest.mark.parametrize("module", sorted(SOURCES))
+def test_each_declaration_is_used(module):
+    assert unused(SOURCES[module], structure.ALLOWED[module], module) == set()
+
+
+def test_each_kind_of_name_is_declared_only_by_its_owners():
+    assert misowned(structure.ALLOWED, structure.RULES) == []
+
+
+@pytest.mark.parametrize(
+    ("module", "name", "what"),
+    [
+        ("programs", "path:/", "holding a host path"),
+        ("release", "import:parishkit.hosttools.host", "building the real machine"),
+        ("programs", "os.environ", "reading the environment"),
+        ("programs", "subprocess.run", "spawning, signalling, waiting or reaping"),
+        ("update", ".write_text", "writing files"),
+        ("update", "sys.exit", "exiting"),
+        ("tools", "import:parishkit.hosttools.syscalls", "building the real machine"),
+        # The shared entry builds it for the updater's entry point too.
+        ("update", "import:parishkit.hosttools.host", "building the real machine"),
+        # Which it reaches through updater alone, and no other module does.
+        ("update", "import:parishkit.hosttools.entry", "importing the entry point"),
+        (
+            "release",
+            "import:parishkit.hosttools.updater",
+            "importing the update tool's entry point",
+        ),
+    ],
+)
+def test_a_misowned_declaration_of_stewardships_fails_on_its_rule(module, name, what):
+    found = misowned({own(module): {name}}, structure.RULES)
+    assert what in [found[2] for found in found]
+
+
+def test_only_download_the_fake_host_paths_needs_and_the_call_check_name_curl():
+    # Every download is download's call, with its pinned argument list
+    # (R-OTH-8); the fake host maps curl's path to its fake, paths takes
+    # it from layout, which defines it, to keep the table whole, the
+    # updater's check of every call lets it through by that name, and
+    # needs lists it as a program to be there, which is never run there.
+    assert {m for m, source in SOURCES.items() if names_curl(source)} == {
+        f"{SHARED}.download",
+        "hosttools.fakehost",
+        own("needs"),
+        own("paths"),
+        own("programs"),
+    }
+
+
+@pytest.mark.parametrize("tool", tools.TOOLS.values(), ids=lambda tool: tool.name)
+def test_every_zipapps_main_uses_only_old_syntax(tool):
+    # runtime's source followed by the stamped call: all of it must parse
+    # on an old python3, to give runtime's refusal.
+    data = build.zipapp(tool, "1.2.3", SOURCE, 0)
+    main = zipfile.ZipFile(io.BytesIO(data)).read("__main__.py").decode("utf-8")
+    assert newer_syntax(main) == set()
+
+
+# The shared cosign module's one atomic write, of its layout's cosign,
+# which names nothing of Stewardship's ``paths`` (no shared module may),
+# so the test after the next holds Stewardship's layout's cosign to its
+# table instead (``mode=493`` is ``0o755`` as ``ast.unparse`` prints it).
+# And the shared updater's one atomic write of its own files (#3528),
+# which are ``layout.StateFiles``, not in this table: its own sweep will
+# use them.
+WRITE_EXEMPT = {
+    f"{SHARED}.cosign": {"store.write_by(path, fill, check, mode=493)"},
+    f"{SHARED}.statefiles": {"store.write(path, data, mode=mode, gid=gid)"},
+    # ``write``'s own first half: its callers are what this test reads.
+    f"{SHARED}.durable": {"self.write_beside(path, data, mode, uid, gid)"},
+    # The shared updater's own zipapp and its previous copy (#3551), which
+    # its own sweep will name.
+    f"{SHARED}.selfupdate": {
+        "store.write_beside(installed, data, mode=MODE)",
+        "store.write(previous, _whole(store, running), mode=MODE)",
+        "store.write(installed, _whole(store, previous), mode=MODE)",
+    },
+    # The update policy's last good copy (#3574), in ``StateFiles`` too.
+    f"{SHARED}.policy": {
+        "store.write(files.policy, records.dumped(loaded.fields, checked))"
+    },
+}
+
+
+def atomic_writes_missing_from_the_table(source, exempt=()):
+    """The targets of the possible durable writes in a source that are not
+    a name in paths' table of files written atomically (None for one not
+    named at all)."""
+    return [
+        target
+        for target in durable_write_targets(source, exempt)
+        if target is None
+        or getattr(paths, target, None) not in paths.WRITTEN_ATOMICALLY
+    ]
+
+
+@pytest.mark.parametrize("module", sorted(SOURCES))
+def test_every_atomic_write_writes_a_name_in_the_sweeps_table(module):
+    # R-DUR-26: leftovers are swept by the table's names only.
+    exempt = WRITE_EXEMPT.get(module, ())
+    assert atomic_writes_missing_from_the_table(SOURCES[module], exempt) == []
+
+
+def test_the_shared_cosign_writes_stewardships_cosign_which_is_in_the_table():
+    assert release.PINNED.path == paths.LAYOUT.cosign == paths.COSIGN
+    assert paths.COSIGN in paths.WRITTEN_ATOMICALLY
+    (exempt,) = WRITE_EXEMPT[f"{SHARED}.cosign"]
+    calls = [
+        node
+        for node in ast.walk(ast.parse(SOURCES[f"{SHARED}.cosign"]))
+        if isinstance(node, ast.Call) and ast.unparse(node) == exempt
+    ]
+    assert len(calls) == 1

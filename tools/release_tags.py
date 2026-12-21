@@ -57,6 +57,18 @@ def tag_version(tag):
     return tuple(int(match.group(part)) for part in ("major", "minor", "patch"))
 
 
+def upgrade_starts(tags):
+    """The release tags in tags that the next release may upgrade from, newest
+    first: all but those of releases that UNPUBLISHED_TAGS takes out.
+
+    One rule for the release workflow (release_evidence.py previous-release),
+    which takes the first that is an ancestor, and the container test of the
+    upgrade (#3496), which takes the first that has a release record.
+    """
+    ranked = newest_first(tags, one_per_version=False)
+    return [tag for tag in ranked if tag not in UNPUBLISHED_TAGS]
+
+
 def newest_first(tags, one_per_version=True):
     """Release tags from an iterable of names, highest version first.
 

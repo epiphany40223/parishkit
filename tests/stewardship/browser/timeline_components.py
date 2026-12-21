@@ -295,7 +295,7 @@ STREAMS = {
     },
 }
 # The hub's census once ParishSoft added Member 9 to the Family after it
-# answered (#2319): a Joined tab, the fifth, served with it chosen.
+# opened the form (#2319): a Joined tab, the fifth, served with it chosen.
 HUB_JOINED = "/hub-joined"
 JOINED = shape(ANSWERS, NAMES, ROWS, [("3", "Ann", "Adams"), ("9", "Ida", "Cole")])
 # The Family tab with its row actions (#2064): its home address change as

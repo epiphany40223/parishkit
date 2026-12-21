@@ -35,9 +35,9 @@ MARK = (
     "Responses submitted here are marked as entered by Staff."
 )
 REPLACED = (
-    "You are no longer signed in to this form. You may have opened this or "
-    "another Family's form, or signed out, in another tab or window, or you may "
-    "no longer have access to Open form."
+    "You are no longer signed in to this form. You may have submitted it, opened "
+    "this or another Family's form, or signed out, in another tab or window, or "
+    "you may no longer have access to Open form."
 )
 # After a Submit with no answer: the form's own message, then, once the session
 # has ended, the ended screen's check-it line. Each reader's whole words, so

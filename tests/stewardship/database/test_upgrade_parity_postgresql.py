@@ -29,7 +29,6 @@ What this does not catch:
 
 import importlib.util
 import io
-import json
 import os
 import re
 import subprocess
@@ -42,7 +41,8 @@ import psycopg
 import pytest
 from django.db import connection
 
-from parishkit.stewardship.schema_inventory import QUERIES, inventory
+from parishkit.stewardship.schema_inventory import QUERIES, definitions
+from parishkit.stewardship.schema_read import read_objects
 
 ROOT = Path(__file__).resolve().parents[3]
 # The release tag naming rule, shared with the release tools (#2203).
@@ -206,23 +206,6 @@ def drop_database(maintenance, name):
     maintenance.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
-def definitions(connection):
-    """Map each inventoried object to its JSON-encoded definition, per kind.
-
-    ``inventory`` hashes these definitions; the text itself is what makes a
-    failure readable.
-    """
-    result = {}
-    with connection.cursor() as cursor:
-        for kind, query in QUERIES.items():
-            cursor.execute(query)
-            result[kind] = {
-                name: json.dumps(definition, separators=(",", ":"))
-                for name, *definition in cursor.fetchall()
-            }
-    return result
-
-
 def applied_migrations(connection):
     """The ``(app, name)`` pairs Django recorded as applied."""
     with connection.cursor() as cursor:
@@ -320,7 +303,7 @@ def test_previous_release_upgraded_matches_fresh_install(tmp_path):
                     f"database upgraded from {tag} differs from a fresh install:\n"
                     + "\n".join(differences)
                 )
-                assert inventory(upgraded) == inventory(fresh)
+                assert read_objects(upgraded) == read_objects(fresh)
                 assert seed_rows(upgraded) == seed_rows(fresh)
         finally:
             for name in (upgraded_name, fresh_name):

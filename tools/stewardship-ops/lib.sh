@@ -58,6 +58,9 @@ OPS_JOB=""
 OPS_WHAT=""
 # The file ops_capture is writing, removed if a signal ends the script.
 OPS_CAPTURE=""
+# Set by ops_lookup for its own length: the file the lookup names its stopped
+# calls in, and what the lookup is. Empty otherwise.
+OPS_STOPPED="" OPS_LOOKUP=""
 # Set to 1 only for one call (OPS_TIMEOUT_RETURNS=1 ops_limited ...), where
 # a timeout returns 3 instead of exiting. A value inherited from the
 # environment (such as a calling script's prefix assignment, which bash
@@ -79,9 +82,11 @@ ops_refuse() {
     ops_exit 1
 }
 
-# End the script (or the $(...) it runs in) with status $1, first removing
-# the file an ops_capture in progress was writing.
+# End the script (or the $(...) it runs in) with status $1, first recording
+# what an ops_lookup in progress had stopped, and removing the file an
+# ops_capture in progress was writing.
 ops_exit() {
+    ops_keep_stopped "$1"
     if [ -n "$OPS_CAPTURE" ]; then
         rm -f "$OPS_CAPTURE"
     fi
@@ -390,9 +395,10 @@ ops_limited() {
 # Run a command, $1 saying what it is, as a job the shell waits for, so a
 # signal's trap runs at once and stops it. For a call with no limit of its
 # own here: one that limits each of its own calls and records their
-# timeouts (release_evidence.py, ci-watch.sh), or a pause (ops_sleep). Such
-# a call stops its own calls on TERM, so it gets the longer grace; the
-# local is what ops_stop_job sees when a signal's trap runs during the wait.
+# timeouts (ci-watch.sh, and release_evidence.py, for which ops_lookup does
+# the recording), or a pause (ops_sleep). Such a call stops its own calls on
+# TERM, so it gets the longer grace; the local is what ops_stop_job sees when
+# a signal's trap runs during the wait.
 ops_job() {
     local status=0 OPS_GRACE_SECONDS=$OPS_NESTED_GRACE_SECONDS
     OPS_WHAT=$1
@@ -401,6 +407,45 @@ ops_job() {
     wait "$OPS_JOB" || status=$?
     OPS_JOB="" OPS_WHAT=""
     return "$status"
+}
+
+# Run a release_evidence.py command as ops_job does, same arguments, then
+# record each call it stopped at a limit, also one it recovered from
+# (PS-R-014, #3478). It names them in the file RELEASE_EVIDENCE_STOPPED, one
+# line each: a reader of its standard error could delay it or break its pipe.
+# Without the file (mktemp failed) they are on standard error only. The
+# locals are what ops_exit sees when a signal's trap runs meanwhile.
+ops_lookup() {
+    local status=0 OPS_STOPPED="" OPS_LOOKUP=$1
+    OPS_STOPPED=$(mktemp) || OPS_STOPPED=""
+    RELEASE_EVIDENCE_STOPPED=$OPS_STOPPED ops_job "$@" || status=$?
+    ops_keep_stopped "$status"
+    return "$status"
+}
+
+# Record each call the lookup in progress (ops_lookup) stopped, with whether
+# it went on, and remove the file that names them; nothing without one. $1
+# is the lookup's status, or the script's when a signal ends it. The lookup
+# went on after every stop but perhaps the last, and gave up at that one if
+# it exits with a timeout's status. Like ops_keep_line, it never fails its
+# caller. A signal during the writing may record a call again, perhaps with
+# another ending, but never loses it.
+ops_keep_stopped() {
+    local line left outcome="which went on"
+    if [ -z "$OPS_STOPPED" ]; then return 0; fi
+    if [ -s "$OPS_STOPPED" ]; then
+        left=$(wc -l <"$OPS_STOPPED") || left=0
+        while IFS= read -r line; do
+            left=$((left - 1))
+            if [ "$left" -eq 0 ] && [ "$1" -eq "$OPS_TIMEOUT_STATUS" ]; then
+                outcome="which gave up"
+            elif [ "$left" -eq 0 ] && [ "$1" -gt 128 ]; then
+                outcome="which was itself stopped (status $1)"
+            fi
+            ops_keep_line "$(date -u +%Y-%m-%dT%H:%M:%SZ) $(basename "$0"): timed out in $OPS_LOOKUP, $outcome: $line"
+        done <"$OPS_STOPPED" || true
+    fi
+    rm -f "$OPS_STOPPED" || true
 }
 
 # Pause for $1 seconds; a signal's trap ends the pause at once.

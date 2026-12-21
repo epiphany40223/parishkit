@@ -2430,6 +2430,33 @@ ops_limited 60 "a long call" sleep 60
 """
 
 
+@SIGNALS
+def test_a_lookup_stopped_by_a_signal_leaves_what_it_had_stopped(tmp_path, name):
+    """A signal while a lookup runs ends the script with 128 plus its number,
+    and a call the lookup had stopped before is in the log (#3478)."""
+    import signal
+    import time
+
+    number = getattr(signal, name)
+    stand_in = '>>"$RELEASE_EVIDENCE_STOPPED"\n: >"$FAKE_DIR/started"\nexec sleep 60'
+    executable_stub(tmp_path / "bin", "lookup", f"echo 'a hung call' {stand_in}")
+    script = tmp_path / "script.sh"
+    script.write_text('set -euo pipefail\n. "$1"\nops_lookup "the lookup" lookup\n')
+    (tmp_path / "tmp").mkdir()
+    process, token = start_marked(
+        tmp_path, script, str(OPS / "lib.sh"), TMPDIR=str(tmp_path / "tmp")
+    )
+    wait_for(tmp_path / "started")
+    time.sleep(0.3)
+    os.kill(process.pid, number)
+    assert process.wait(timeout=15) == 128 + number
+    (record,) = lines(tmp_path / "ops.log")
+    stopped = f"which was itself stopped (status {128 + number}): a hung call"
+    assert record.endswith(f" script.sh: timed out in the lookup, {stopped}")
+    assert list((tmp_path / "tmp").iterdir()) == []
+    assert_nothing_left(token)
+
+
 def test_a_sigint_while_the_job_list_is_read_stops_the_call_at_once(tmp_path):
     """bash runs a SIGINT trap after a wait only when it waited for a
     foreground job, and loses a SIGINT sent to the script alone while it
@@ -3368,6 +3395,78 @@ def test_merge_train_records_a_release_evidence_timeout(
     assert "RELEASE-COMMIT" not in result.stdout
     merged = [c for c in calls if c.startswith("gh pr merge")]
     assert len(merged) == (2 if command == "covers" and not foreign else 0)
+
+
+def stopping_stub(tmp_path, command, ends):
+    """A STEWARDSHIP_PYTHON whose first release_evidence.py command reports a
+    call stopped at its limit, as the real one does, and then exits 3 (ends
+    set) or runs the real command. Everything else runs the real one."""
+    import sys
+
+    stub, once = tmp_path / "stub-bin", shlex.quote(str(tmp_path / "once"))
+    executable_stub(
+        stub,
+        "python",
+        f'if [ "${{2-}}" = {command} ] && [ ! -e {once} ]; then\n'
+        f"    : >{once}\n"
+        f"    echo 'release_evidence: timed out: {STOPPED_CALL}' >&2\n"
+        f"    echo '{STOPPED_CALL}' >>\"$RELEASE_EVIDENCE_STOPPED\"\n"
+        f"    {'exit 3' if ends else ':'}\n"
+        "fi\n"
+        f'exec "{sys.executable}" "$@"',
+    )
+    return str(stub / "python")
+
+
+STOPPED_CALL = "git fetch of a commit (limit 30 s, elapsed 30 s)"
+
+
+@pytest.mark.parametrize("gave_up", [False, True], ids=["recovered", "gave up"])
+@pytest.mark.parametrize(
+    ("script", "command", "foreign", "what"),
+    [
+        ("release.sh", "release-order", False, "the release-order check"),
+        ("release.sh", "select", False, "the release evidence lookup"),
+        ("merge-train.sh", "select", False, "the release evidence lookup"),
+        ("merge-train.sh", "covers", True, "release_evidence.py covers"),
+        ("merge-train.sh", "covers", False, "release_evidence.py covers"),
+    ],
+)
+def test_a_call_the_lookup_stopped_is_recorded(
+    tmp_path, script, command, foreign, what, gave_up
+):
+    """Every lookup of release.sh and merge-train.sh: a call it stopped is in
+    the log, also when it recovered; its own line still reaches stderr, and
+    the script ends as the lookup does (PS-R-014, #3478). The real covers and
+    release-order always give up at a limit; here they go on too, only to
+    show that each caller records."""
+    env = {"STEWARDSHIP_PYTHON": stopping_stub(tmp_path, command, gave_up)}
+    if script == "release.sh":
+        work, _, main, pull = release_repo(tmp_path)
+        env |= {"FAKE_HEAD": main, "FAKE_PULL": f"41 {pull}", "FAKE_RELEASE_RUN": "99"}
+        result, _ = run_release(tmp_path, work, "--yes", "1.2.3", **env)
+        done = IMAGE + "\n"
+    else:
+        work, _, heads, train = train_repo(tmp_path)
+        if foreign:
+            land_on_main(work)
+        prs = (f"1:{heads[1]}", f"2:{heads[2]}")
+        env = train_env(heads, train, **env)
+        result, _ = run_merge_train(tmp_path, work, train, *prs, **env)
+        merged = tmp_path / "merged.2"
+        done = f"RELEASE-COMMIT {merged.read_text()}" if merged.exists() else "merged"
+    assert result.returncode == (3 if gave_up else 0), result.stdout + result.stderr
+    assert result.stdout.endswith(done) is not gave_up
+    assert STOPPED_CALL not in result.stdout
+    own = f"release_evidence: timed out: {STOPPED_CALL}"
+    assert result.stderr.splitlines().count(own) == 1
+    outcome = "which gave up" if gave_up else "which went on"
+    record = f" {script}: timed out in {what}, {outcome}: {STOPPED_CALL}"
+    said = [line for line in result.stderr.splitlines() if line.endswith(record)]
+    kept = lines(tmp_path / "ops.log")
+    assert len(said) == 1 and kept[:1] == said
+    # Giving up is also the script's own timeout, as before.
+    assert len(kept) == (2 if gave_up else 1)
 
 
 @pytest.mark.parametrize("foreign", [True, False])

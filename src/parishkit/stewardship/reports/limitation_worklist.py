@@ -118,6 +118,9 @@ COLUMNS = (
 # PostgreSQL's SQLSTATE for a unique violation: a racing second decision of
 # the same version, which reads as the stale notice.
 UNIQUE_VIOLATION = "23505"
+# Under the stage of an answer that the Family's later responses say nothing about
+# (#3497), on the list, the Family's page and Review one at a time.
+EARLIER = "From an earlier response."
 
 
 def _text(value):
@@ -274,6 +277,7 @@ def worklist_rows(rows):
     )
     for row in rows:
         current = row["in_force"]
+        earlier = EARLIER if row.get("earlier") else ""
         found.append(
             row
             | {
@@ -285,6 +289,8 @@ def worklist_rows(rows):
                 ),
                 "member_duid_cell": _member_duid(row),
                 "family_answer": ANSWERS[row["kind"]],
+                "stage_note": earlier,
+                "entry_note": earlier,
                 "decided_by": (actors.get(row["decided_by"], row["decided_by"]) or "")
                 if current
                 else "",

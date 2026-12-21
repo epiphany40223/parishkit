@@ -117,25 +117,32 @@ def fresh(world, tab):
     return world.forms[tab][1:] == (world.offered, world.listed)
 
 
-def refetch(world, tab):
-    """A stale tab's fresh form (``carry_over``). What it showed for the person, and
-    for each request, stays, if the fresh form has an entry for them too. A request's
-    also needs the person's Ministries in ParishSoft and the offered ones unchanged.
+def refetch(world, tab, page=None, later=(), sent=frozenset(), stored=frozenset()):
+    """The form a stale tab's submit is put onto (``reviewed.page_entry``, #3371).
+
+    Each request keeps the choice the tab's own ``page`` showed for it (by default
+    what the world has), while a form can still show it, whatever Staff decided
+    since. One the Family made on another tab since the page was drawn (``later``,
+    by position) counts as shown with its own choice, but for an Ignored one that
+    ``sent`` doesn't have. Any other was not on the page: not one the parish added
+    since. ``sent`` is None for somebody the page does not answer for, whom the
+    fresh form shows as any form does; ``stored`` is the answer stored for them.
     """
-    showed, offered, listed = world.forms[tab]
-    now = presented(world)
+    showed, now = (world.forms[tab] or (None,))[0], presented(world)
     if showed is None or now is None:
         showed = now
-    # Of the Ministries ParishSoft lists, only an offered one is on the form.
-    same = offered == world.offered and set(listed) & set(offered) == (
-        set(world.listed) & set(offered)
-    )
     requests = []
-    for r in world.requests:
-        choice = stands_for(r)
-        drawn = choice if showed and choice and can_show(world, choice) else None
-        kept = drawn and same and r.shown[tab]
-        requests.append(r._replace(shown=put(r.shown, tab, kept or drawn)))
+    for i, r in enumerate(world.requests):
+        choice = r.shown[tab] if page is None else page[i]
+        if sent is None:
+            choice = draw(world, r)
+        elif not choice and i in later and (r.state != "ignored" or r.own in sent):
+            choice = r.own
+        choice = choice if choice and can_show(world, choice) else None
+        requests.append(r._replace(shown=put(r.shown, tab, choice)))
+    if sent is not None and stored is not None:
+        # A New Member Staff ignored since, whom the page changed, is on it.
+        showed = showed or any(r.shown[tab] for r in requests)
     return world._replace(
         forms=put(world.forms, tab, (showed, world.offered, world.listed)),
         requests=tuple(requests),
@@ -165,7 +172,7 @@ def repeats(world, answer):
 def answers(world, tab):
     """Every answer the tab's form could send for the person: each set of choices it
     offers, "Cannot participate", and no answer. A New Member the form lacks can
-    still be sent, by a tab that kept them after a fresh form."""
+    still be sent, by a stale tab that changed them."""
     showed = world.forms[tab][0]
     if world.person == "unlisted":
         return [None]  # a Member the form doesn't have can't be sent
@@ -225,8 +232,8 @@ def answered(world, tab, answer, withdraw, make):
         person = "here"
     elif showed:
         person = "gone"  # said just now; one left as shown keeps Staff's decision
-    # Every other tab answers the response before this one, so its next submit
-    # only fetches a new form: ``open_form``.
+    # Every other tab answers the response before this one, so its next submit is
+    # put onto a new form: ``open_form``.
     after = world._replace(
         person=person,
         requests=tuple(r._replace(shown=none) for r in (*kept, *made)),

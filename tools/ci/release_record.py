@@ -8,23 +8,26 @@ first slice gives Stewardship's release workflow those assets; this script
 holds the record's rules, so that the workflow and its tests share them.
 
     release_record.py write --tag TAG --image IMAGE --services FILE
-        --previous TAG --out DIR
+        --previous TAG --fingerprint FILE --out DIR
 
 release.yml's sign-release job, once the image is pushed and smoke-tested:
-writes DIR/release.json and DIR/SHA256SUMS, each created new (a re-run never
-overwrites a record), then checks them as below. IMAGE is the pushed image by
-digest; FILE is the JSON the pushed image prints when asked which PostgreSQL,
-Valkey and Caddy images it pins (as the upgrade's host half asks it, #3126);
---previous is the release tag this one upgrades from, the newest release
-before it (release_evidence.py previous-release).
+writes DIR/release.json, DIR/schema-fingerprint.json and DIR/SHA256SUMS, each
+created new (a re-run never overwrites a record), then checks them as below.
+IMAGE is the pushed image by digest; --services is the JSON the pushed image
+prints when asked which PostgreSQL, Valkey and Caddy images it pins (as the
+upgrade's host half asks it, #3126); --previous is the release tag this one
+upgrades from, the newest release before it (release_evidence.py
+previous-release); --fingerprint is the schema fingerprint that
+release_fingerprint.py made, copied as it is.
 
     release_record.py check --dir DIR --tag TAG [--image IMAGE]
         [--services FILE]
 
 What a downloader checks once cosign has verified the build-provenance
-bundles of SHA256SUMS and release.json for the release's exact identity:
-SHA256SUMS names release.json alone, with its sha256, and release.json holds
-exactly the record's fields, for this product and the tag's version, each
+bundles of the three files for the release's exact identity: SHA256SUMS names
+release.json and schema-fingerprint.json, with their sha256; the fingerprint is
+this product's and the tag's version's, and lists a schema; and release.json
+holds exactly the record's fields, for this product and the tag's version, each
 image by digest (the application image from the release's own package), and
 the version it upgrades from older than this one. With --image and
 --services, also that its images are the ones the workflow pushed and the
@@ -32,14 +35,14 @@ image pins. It prints the application image, which the caller then verifies
 with cosign (step 4).
 
 Fields whose values do not exist yet are left out until the slice that makes
-them: the schema fingerprint's (HT-R-044, HT-R-045), schema_change and
-accepted_schema_differences. manual_prerequisites is always empty for now.
+them: schema_change and accepted_schema_differences. manual_prerequisites is
+always empty for now.
 
 check is the release workflow's check of the record it just wrote, exact
 for this slice; it is not the host's reader. Records are immutable, so the
 updater must accept these ones as they are: no schema_change (read as "may
-change"), no accepted_schema_differences, and a SHA256SUMS that will name
-more files once the fingerprint is added.
+change"), no accepted_schema_differences, and, up to the first release with a
+schema fingerprint (#3496), a SHA256SUMS that names release.json alone.
 
 Each exits 0, or 1 with an ``::error::`` line. Standard library only: the
 jobs that run it install no Python packages, and it starts no program.
@@ -59,12 +62,20 @@ _SPEC = importlib.util.spec_from_file_location(
 )
 release_tags = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(release_tags)
+_SPEC = importlib.util.spec_from_file_location(
+    "schema_fingerprint", ROOT / "src" / "parishkit" / "schema_fingerprint.py"
+)
+schema_fingerprint = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(schema_fingerprint)
 
 PRODUCT = "stewardship"
 NAME = "release.json"
+FINGERPRINT = "schema-fingerprint.json"
 SUMS = "SHA256SUMS"
-# Larger than any record; read no further than this.
+# Larger than any record; read no further than this. A fingerprint is about a
+# megabyte, and its reader stops at the same size (schema_read.py).
 LIMIT = 64 * 1024
+FINGERPRINT_LIMIT = 16 * 1024 * 1024
 # The one package the application image may come from, by digest alone: the
 # repository release.yml pushes to (a test holds it to the production
 # renderer's PRODUCTION_IMAGE_PATTERN). A downloader stamps it, as Sync's
@@ -179,8 +190,21 @@ def problem(record, version):
     return None
 
 
+def check_fingerprint(data, version):
+    """Refuse bytes that aren't the schema fingerprint of this release."""
+    try:
+        found = schema_fingerprint.parse(data.decode("utf-8"))
+    except ValueError as error:
+        raise Refused(f"{FINGERPRINT} cannot be used: {error}") from None
+    if (found["product"], found["release"]) != (PRODUCT, version):
+        raise Refused(f"{FINGERPRINT} is not {PRODUCT} {version}'s")
+    # Two readings that found nothing would compare equal.
+    if not (found["objects"].get("migrations") and found["objects"].get("relations")):
+        raise Refused(f"{FINGERPRINT} lists no migrations or no tables")
+
+
 def write(args):
-    """Write release.json and SHA256SUMS into a directory, each new."""
+    """Write the record, the fingerprint and SHA256SUMS, each new."""
     version = version_of(args.tag)
     previous = version_of(args.previous, release_tags.PREFIXES)
     if not APPLICATION.fullmatch(args.image):
@@ -195,13 +219,18 @@ def write(args):
     reason = problem(record, version)
     if reason:
         raise Refused(f"the record for {args.tag} would be wrong: {reason}")
-    out = Path(args.out)
+    fingerprint = read(args.fingerprint, FINGERPRINT_LIMIT)
+    check_fingerprint(fingerprint, version)
     data = (json.dumps(record, indent=2) + "\n").encode()
-    # "x": a record already there is never replaced (HT-R-007).
-    with open(out / NAME, "xb") as stream:
-        stream.write(data)
-    with open(out / SUMS, "x", encoding="ascii") as stream:
-        stream.write(f"{hashlib.sha256(data).hexdigest()}  {NAME}\n")
+    files = {NAME: data, FINGERPRINT: fingerprint}
+    files[SUMS] = "".join(
+        f"{hashlib.sha256(content).hexdigest()}  {name}\n"
+        for name, content in files.items()
+    ).encode()
+    for name, content in files.items():
+        # "x": a record already there is never replaced (HT-R-007).
+        with open(Path(args.out) / name, "xb") as stream:
+            stream.write(content)
     # The record just written must pass what a downloader checks.
     written = argparse.Namespace(
         dir=args.out, tag=args.tag, image=args.image, services=args.services
@@ -209,31 +238,36 @@ def write(args):
     return check(written)
 
 
-def read(path):
-    """A release asset's bytes, refusing one larger than LIMIT."""
+def read(path, limit=LIMIT):
+    """A release asset's bytes, refusing one larger than limit."""
     with open(path, "rb") as stream:
-        data = stream.read(LIMIT + 1)
-    if len(data) > LIMIT:
-        raise Refused(f"{path} is larger than {LIMIT} bytes")
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise Refused(f"{path} is larger than {limit} bytes")
     return data
 
 
 def check(args):
-    """Check a release's SHA256SUMS and release.json as a downloader does;
-    return the application image."""
+    """Check a release's SHA256SUMS and the files it names as a downloader
+    does; return the application image."""
     version = version_of(args.tag)
     folder = Path(args.dir)
     lines = read(folder / SUMS).decode("ascii", "replace").splitlines()
     named = [SUMS_LINE.fullmatch(line) for line in lines]
-    if len(named) != 1 or not named[0] or named[0].group(2) != NAME:
-        raise Refused(f"{SUMS} does not name {NAME} alone, as 'SHA256  {NAME}'")
-    data = read(folder / NAME)
-    if hashlib.sha256(data).hexdigest() != named[0].group(1):
-        raise Refused(f"{NAME}'s sha256 is not the one {SUMS} names")
-    record = strict_json(data, NAME)
+    if [line and line.group(2) for line in named] != [NAME, FINGERPRINT]:
+        raise Refused(
+            f"{SUMS} does not name exactly {NAME} and {FINGERPRINT}, "
+            "each as 'SHA256  NAME'"
+        )
+    data = read(folder / NAME), read(folder / FINGERPRINT, FINGERPRINT_LIMIT)
+    for line, content in zip(named, data, strict=True):
+        if hashlib.sha256(content).hexdigest() != line.group(1):
+            raise Refused(f"{line.group(2)}'s sha256 is not the one {SUMS} names")
+    record = strict_json(data[0], NAME)
     reason = problem(record, version)
     if reason:
         raise Refused(f"{NAME} of {args.tag} cannot be used: {reason}")
+    check_fingerprint(data[1], version)
     if args.image is not None and record["stewardship_image"] != args.image:
         raise Refused(
             f"{NAME} names {record['stewardship_image']}, not the pushed {args.image}"
@@ -256,6 +290,7 @@ def main(argv=None):
     make.add_argument("--image", required=True)
     make.add_argument("--services", required=True)
     make.add_argument("--previous", required=True)
+    make.add_argument("--fingerprint", required=True)
     make.add_argument("--out", required=True)
     look = sub.add_parser("check")
     look.add_argument("--dir", required=True)

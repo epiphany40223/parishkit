@@ -193,6 +193,23 @@ def test_missing_required_value_never_silently_becomes_unknown(name):
         validate(name, "")
 
 
+@pytest.mark.parametrize("name", ["gender", "first_name", "last_name"])
+def test_a_required_value_nobody_asked_for_stays_as_parishsoft_has_it(name):
+    """``held``: no page showed the Member (#3472). Only where ParishSoft has none."""
+
+    def held(value, source):
+        return validate_member_value(
+            FIELDS[name], value, source, today=TODAY, held=True
+        )
+
+    assert held("", UNAVAILABLE) is None
+    assert held("", KnownValue(True, None)) is None
+    assert held(" ", KnownValue(True, " ")) == ""
+    assert held("Male", KnownValue(True, "Male")) == "Male"
+    with pytest.raises(InvalidMemberValue):
+        held("", KnownValue(True, "Male"))
+
+
 def test_a_blank_language_is_no_answer_or_clears_a_recorded_one():
     """Optional since #3258: ParishSoft has none for most Members."""
     assert not FIELDS["language"].required

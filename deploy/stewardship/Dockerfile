@@ -49,6 +49,17 @@ COPY src/ src/
 RUN python -m pip install --no-cache-dir --no-deps --no-build-isolation -e . \
     && groupadd --gid 10001 parishkit \
     && useradd --uid 10001 --gid 10001 --no-create-home parishkit
+# The host files (#3473): the upgrade's host half, the image clean-up script
+# and the "is anything running" query, so the copies a host takes out of a
+# verified image are signed with it. The image itself runs none of them.
+# Root's and read-only, with modes set here, whatever the checkout's umask.
+# No command runs after the copies, so nothing an earlier step installed can
+# change them; the directories come first, since COPY --chmod would give ones
+# it makes the files' mode too. After the source's slow layers, so a change
+# to one of these files keeps the application's cached.
+RUN install -d -m 0755 /usr/local/share/parishkit-stewardship /usr/local/share/parishkit-stewardship/host
+COPY --chmod=0555 tools/stewardship-upgrade-host.sh tools/stewardship-prune-images.sh /usr/local/share/parishkit-stewardship/host/
+COPY --chmod=0444 tools/stewardship-ops/predeploy.sql /usr/local/share/parishkit-stewardship/host/
 USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["pk-stewardship"]

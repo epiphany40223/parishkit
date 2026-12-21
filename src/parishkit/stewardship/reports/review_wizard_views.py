@@ -449,7 +449,7 @@ def envelope_shown(facts):
     return (facts.envelope or None) if facts else None
 
 
-def heading(family, subject, census, *, census_on, scope=None):
+def heading(family, subject, census, *, census_on, scope=None, name=""):
     """The page's header: the Family's line and, on a Member page, the Member's.
 
     "Family: *name* (DUID *n*, envelope *e*)", the envelope only when the
@@ -460,7 +460,8 @@ def heading(family, subject, census, *, census_on, scope=None):
     read here, with census answers when ``census_on``, in ``scope``). A Member is named
     as the Family hub's tab names them, a New Member with the hub's badge
     and no DUID; ``tab`` is that Member's hub tab key, for the Member's
-    link, or None when the hub has no tab for them. Drawn only while the
+    link, or None when the hub has no tab for them, whose name is then ``name``
+    (``review_sections.Section.name``). Drawn only while the
     subject is listed for the reader (``review_sections.Section.listed``).
     """
     from parishkit.stewardship.source.snapshot_models import SourceCurrent
@@ -487,7 +488,7 @@ def heading(family, subject, census, *, census_on, scope=None):
     )
     member = next((m for m in hub.members if tuple(m.entity) == entity), None)
     words["member"] = {
-        "name": member.label if member else _("This Member"),
+        "name": member.label if member else name or _("This Member"),
         "duid": int(subject["key"]) if subject["kind"] == "member" else None,
         "new": subject["kind"] == "proposed_member",
         "tab": member.key if member else None,
@@ -553,7 +554,12 @@ def _page_context(request, run, position, came_from, principal, campaign_id):
     here = page_url(run.pk, position)
     header = (
         heading(
-            family, subject, section.census, census_on="census" in modules, scope=scope
+            family,
+            subject,
+            section.census,
+            census_on="census" in modules,
+            scope=scope,
+            name=section.name,
         )
         if listed
         else None

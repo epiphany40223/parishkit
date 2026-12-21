@@ -16,14 +16,14 @@ import signal
 
 import pytest
 
-from parishkit.sync.host import installer as tool
-from parishkit.sync.host import state
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools.supervise import (
     BadAnswer,
     Interrupted,
     NoTerminal,
     Unanswered,
 )
+from parishkit.sync.host import installer as tool
+from parishkit.sync.host import state
 
 from .fakepodman import Outcome
 from .test_command import FIELDS, failing_log

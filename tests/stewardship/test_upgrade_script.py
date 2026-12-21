@@ -737,13 +737,17 @@ case "$*" in
             echo "${FAKE_HELP:-$listed}"
         fi ;;
     # The contract's route-out preflight (#235): FAKE_ENGINE is the Engine
-    # version (FAKE_ENGINE_FAIL: no answer); FAKE_PROBE_INTERNAL and
+    # version (FAKE_ENGINE_FAIL: no answer), and FAKE_COMPOSE_VERSION and
+    # FAKE_COMPOSE_VERSION_FAIL the same for Compose; FAKE_PROBE_INTERNAL and
     # FAKE_PROBE_GATEWAY what the backup worker's network answers; the
     # probe records its arguments and prints FAKE_PROBE (default closed),
     # and FAKE_PROBE_ERR on its error output, exiting FAKE_PROBE_RC.
     "version --format {{.Server.Version}}")
         [ -z "${FAKE_ENGINE_FAIL-}" ] || exit 1
         echo "${FAKE_ENGINE:-27.3.1}" ;;
+    "compose version --short")
+        [ -z "${FAKE_COMPOSE_VERSION_FAIL-}" ] || exit 1
+        echo "${FAKE_COMPOSE_VERSION:-2.35.1}" ;;
     "network inspect --format {{.Internal}} "*"_offline-backup-worker")
         echo "${FAKE_PROBE_INTERNAL:-true}" ;;
     "network inspect --format {{range .IPAM.Config}}{{.Gateway}}{{end}} "*"-worker")
@@ -870,7 +874,10 @@ case "$*" in
             exit 1
         fi
         [[ "$*" != *" stop web"* ]] || : >"$FAKE_STATE/webstop-${FAKE_RUN_TAG:-}"
-        for s in "$@"; do [[ "$s" = -* ]] || echo "$s" >>"$stopped"; done
+        names=$*
+        for s in ${names##* stop }; do
+            [[ "$s" = -* ]] || echo "$s" >>"$stopped"
+        done
         if [ -n "$FAKE_RESTART_WORKER" ] && [ "$last" = web ]; then
             grep -vxF worker "$stopped" >"$stopped.new" || true
             mv "$stopped.new" "$stopped"
@@ -892,14 +899,22 @@ case "$*" in
     *" ps --services --status running")
         printf '%s\n' "${all[@]}" | grep -vxF -f "$stopped" || true ;;
     *" config --services") printf '%s\n' "${all[@]}" ;;
-    # FAKE_RUNNING_ENV: the mail-dispatch, worker and scheduler containers
-    # (or only FAKE_RUNNING_ROLES) run, and their environment carries these
-    # lines (a runtime fallback).
-    *" ps -q "*)
-        [ -z "$FAKE_RUNNING_ENV" ] ||
-            case " ${FAKE_RUNNING_ROLES:-mail-dispatch worker scheduler} " in
-                *" $last "*) echo "id-$last" ;;
-            esac ;;
+    # FAKE_RUNNING_ENV: mail-dispatch, worker and scheduler (or only
+    # FAKE_RUNNING_ROLES) have a container, whose environment carries these
+    # lines (a runtime fallback). A stopped one is named only with --all.
+    # FAKE_ROLE_TWICE is a service that has two.
+    "ps "*"--quiet --filter "*"service="*)
+        role=$*
+        role=${role#*service=}
+        role=${role%% *}
+        [ -n "$FAKE_RUNNING_ENV" ] || exit 0
+        case " ${FAKE_RUNNING_ROLES:-mail-dispatch worker scheduler} " in
+            *" $role "*) ;;
+            *) exit 0 ;;
+        esac
+        [[ "$*" == *" --all "* ]] || ! grep -qxF "$role" "$stopped" || exit 0
+        echo "id-$role"
+        [ "${FAKE_ROLE_TWICE-}" != "$role" ] || echo "id-$role-old" ;;
     *" ps --quiet") printf '%s\n' id-web id-worker ;;
     "compose ls"*)
         files=${FAKE_COMPOSE_FILES:-$FAKE_COMPOSE}
@@ -911,7 +926,7 @@ case "$*" in
         [ -z "$FAKE_DEBUG_ON" ] || [ "$last" != id-worker ] || on=1
         echo "PARISHKIT_DEBUG_LOGGING=$on"
         case "$last" in
-            id-mail-dispatch|id-worker|id-scheduler)
+            id-mail-dispatch|id-worker|id-scheduler|id-scheduler-old)
                 [ -z "$FAKE_RUNNING_ENV" ] || printf '%s\n' "$FAKE_RUNNING_ENV" ;;
         esac ;;
     *" collect-static --destination "*)
@@ -1324,7 +1339,14 @@ def run_host(
     executable_stub(bin_dir, "docker", FAKE_DOCKER)
     # Root-only `install -o`, real waiting and the public-origin probe are
     # replaced; FAKE_ORIGIN_FAIL makes the origin unreachable.
-    executable_stub(bin_dir, "install", 'mkdir -p "${@: -1}"')
+    # The updater's directory (#3553), outside the test's root, is only
+    # recorded, in `install`; FAKE_INSTALL_FAIL fails that call.
+    executable_stub(
+        bin_dir,
+        "install",
+        'case "${@: -1}" in /var/lib/*) echo "$*" >>"$FAKE_STATE/install"; '
+        '[ -z "$FAKE_INSTALL_FAIL" ]; exit ;; esac; mkdir -p "${@: -1}"',
+    )
     # A whole-second `sleep` only moves the fake clock. `date -u +%s` answers
     # its first answer plus that clock, so a wait passes its limit without
     # taking any time, and a slow machine changes nothing. With the real
@@ -1404,7 +1426,8 @@ def run_host(
         bin_dir,
         "curl",
         'echo "curl $*" >>"$FAKE_LOG"; [ -z "$FAKE_ORIGIN_FAIL" ] || exit 7; '
-        'printf "HTTP/2 200\\r\\nserver: gunicorn\\r\\n"',
+        'printf "HTTP/2 200\\r\\nserver: %s\\r\\n" "${FAKE_ORIGIN_SERVER:-gunicorn}"; '
+        '[ -z "$FAKE_ORIGIN_CUT" ] || exit 28',
     )
     # coreutils timeout is Linux-only here; the stand-in records each call in
     # `limited` and skips its options and runs the command, marked as
@@ -1559,6 +1582,33 @@ def upgrade_checks(calls):
         for i, call in enumerate(calls)
         if "PGOPTIONS" in call and not any(other in call for other in others)
     ]
+
+
+STATUS_DIRECTORY = [
+    "-d -o 0 -g 0 -m 0700 /var/lib/parishkit-stewardship",
+    "-d -o 0 -g 10001 -m 0750 /var/lib/parishkit-stewardship/status",
+]
+
+
+@pytest.mark.parametrize(
+    ("mode", "profile"),
+    [("upgrade", None), ("rollback", None), ("upgrade", "local")],
+)
+def test_every_run_makes_the_updaters_status_directory(tmp_path, mode, profile):
+    """The directory web mounts (#3553), with the owner, group and modes of
+    the updater, and no word about it: most servers have no updater."""
+    _, output, _ = run_host(tmp_path, mode, profile=profile)
+    made = (tmp_path / "state" / "install").read_text().splitlines()
+    assert made == STATUS_DIRECTORY
+    assert "/var/lib/parishkit-stewardship" not in output
+
+
+def test_a_status_directory_that_cannot_be_made_refuses_before_a_stop(tmp_path):
+    """It is made while the site is up, so a failure changes nothing."""
+    calls, output, _ = run_host(tmp_path, "upgrade", status=1, install_fail=1)
+    assert "Failed before anything stopped; nothing changed" in output
+    assert not any(" stop " in call for call in calls)
+    assert not any(" retarget-image " in call for call in calls)
 
 
 def test_an_upgrade_follows_the_runbook_order(tmp_path):
@@ -2265,8 +2315,8 @@ def test_a_running_mail_fallback_still_refuses(tmp_path, mode, line):
     calls, output, _ = run_host(tmp_path, mode, status=1, running_env=line)
     assert f"{line}\n" in output
     assert (
-        f"mail-dispatch runs with a runtime fallback (above); {mode} by hand"
-        " per the runbook.\n"
+        "mail-dispatch has a container, running or stopped, with a runtime "
+        f"fallback (above); {mode} by hand per the runbook.\n"
     ) in output
     assert not any(" stop " in call for call in calls)
     assert not any(" retarget-image " in call for call in calls)
@@ -2279,8 +2329,8 @@ def test_a_scheduler_running_the_transport_fallback_refuses_too(tmp_path):
         tmp_path, "upgrade", status=1, running_env=line, running_roles="scheduler"
     )
     assert (
-        "scheduler runs with a runtime fallback (above); upgrade by hand"
-        " per the runbook.\n"
+        "scheduler has a container, running or stopped, with a runtime "
+        "fallback (above); upgrade by hand per the runbook.\n"
     ) in output
     assert not any(" retarget-image " in call for call in calls)
 
@@ -2308,6 +2358,25 @@ def test_problems_after_the_start_fail_the_run_and_name_them(tmp_path, mode):
     assert "public origin https://stewardship.example.test does not answer" in output
     # The other services were still started.
     assert any("up --detach --wait worker" in call for call in calls)
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [{"origin_fail": True}, {"origin_cut": True}, {"origin_server": "Caddy"}],
+    ids=["curl fails", "curl fails after the headers", "caddy's own page answers"],
+)
+def test_the_local_origin_check_needs_the_applications_server_header(tmp_path, fake):
+    """LOCAL: an unreachable origin, or Caddy's own page, is named (#3506).
+
+    The check reads the headers into a variable before testing them, so
+    that an early end of grep cannot turn a match into a failure; both
+    outcomes that are not "gunicorn answered" must still be reported.
+    """
+    _, output, _ = run_host(tmp_path, "upgrade", status=1, profile="local", **fake)
+    assert (
+        "public origin https://localhost:8443 does not answer from the application"
+        in output
+    )
 
 
 @pytest.mark.parametrize("mode", ["upgrade", "rollback"])
@@ -4903,12 +4972,13 @@ def test_the_contract_preflight_probes_the_backup_network_first(tmp_path):
 
 
 def test_an_image_without_egress_probe_runs_no_route_out_check(tmp_path):
-    """The expand release and earlier: no probe, no firewall or Engine question."""
+    """The expand release and earlier: no probe, no firewall or version question."""
     calls, _, _ = run_host(tmp_path, "upgrade", help=COPY_HELP, routes="")
     assert not any(
         "egress-probe" in call
         or call.startswith("iptables")
         or "Server.Version" in call
+        or "compose version" in call
         for call in calls
     )
 
@@ -4922,17 +4992,44 @@ def test_an_image_without_egress_probe_runs_no_route_out_check(tmp_path):
         ),
         ({"crontab": "# " + UPLOADER_LINE}, "runs no off-site uploader line"),
         ({"crontab": ""}, "runs no off-site uploader line"),
-        ({"engine": "24.0.7"}, "Docker Engine '24.0.7' lacks the embedded-DNS fix"),
-        ({"engine": "25.0.4"}, "Docker Engine '25.0.4' lacks"),
-        ({"engine": "23.0.10"}, "Docker Engine '23.0.10' lacks"),
-        ({"engine": "20.10.24+dfsg1"}, "Docker Engine '20.10.24+dfsg1' lacks"),
-        ({"engine": "26.0.0-rc2"}, "Docker Engine '26.0.0-rc2' lacks"),
-        ({"engine": "26.1.0-RC1"}, "Docker Engine '26.1.0-RC1' lacks"),
-        ({"engine": "27.0.0-beta.1"}, "Docker Engine '27.0.0-beta.1' lacks"),
-        ({"engine": "25.0.5~rc1"}, "Docker Engine '25.0.5~rc1' lacks"),
-        ({"engine": "27.0.0~beta"}, "Docker Engine '27.0.0~beta' lacks"),
-        ({"engine": "not a version"}, "lacks the embedded-DNS fix"),
-        ({"engine_fail": "1"}, "Docker Engine 'unknown' lacks"),
+        ({"engine": "24.0.7"}, "Docker Engine '24.0.7' will not do: 26.0.0 or later"),
+        ({"engine": "25.0.4"}, "Docker Engine '25.0.4' will not do"),
+        ({"engine": "23.0.10"}, "Docker Engine '23.0.10' will not do"),
+        # It has the fix, but not the health checks' start_interval (#3560).
+        (
+            {"engine": "23.0.11"},
+            "Docker Engine '23.0.11' will not do: 26.0.0 or later is needed (or "
+            "25.0.5 or a later 25), not a pre-release. An older one cannot start the "
+            "site, or lets a container that should have no internet access send data "
+            "out (CVE-2024-29018). Upgrade it, with the Administrator's approval "
+            "(docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).",
+        ),
+        ({"engine": "23.1.0"}, "Docker Engine '23.1.0' will not do"),
+        ({"engine": "20.10.24+dfsg1"}, "Docker Engine '20.10.24+dfsg1' will not do"),
+        ({"engine": "26.0.0-rc2"}, "Docker Engine '26.0.0-rc2' will not do"),
+        ({"engine": "26.1.0-RC1"}, "Docker Engine '26.1.0-RC1' will not do"),
+        ({"engine": "27.0.0-beta.1"}, "Docker Engine '27.0.0-beta.1' will not do"),
+        ({"engine": "25.0.5~rc1"}, "Docker Engine '25.0.5~rc1' will not do"),
+        ({"engine": "27.0.0~beta"}, "Docker Engine '27.0.0~beta' will not do"),
+        ({"engine": "not a version"}, "Docker Engine 'not a version' will not do"),
+        ({"engine_fail": "1"}, "Docker Engine 'unknown' will not do"),
+        # It reads the health checks' start_interval but drops it (#3572).
+        (
+            {"compose_version": "2.23.3"},
+            "Docker Compose '2.23.3' will not do: 2.24.0 or later is needed. With an "
+            "older one each service takes a minute to count as healthy, so the "
+            "upgrade's downtime is much longer. Upgrade it, with the Administrator's "
+            "approval "
+            "(docs/guides/stewardship-backup-runbook.md#upgrading-docker-engine).",
+        ),
+        (
+            {"compose_version": "v2.20.2+ds1-0ubuntu1"},
+            "Docker Compose 'v2.20.2+ds1-0ubuntu1' will not do",
+        ),
+        ({"compose_version": "1.29.2"}, "Docker Compose '1.29.2' will not do"),
+        ({"compose_version": "2.24"}, "Docker Compose '2.24' will not do"),
+        ({"compose_version": "dev"}, "Docker Compose 'dev' will not do"),
+        ({"compose_version_fail": "1"}, "Docker Compose 'unknown' will not do"),
         (
             {"input": "-P INPUT ACCEPT\n-A INPUT -i lo -j ACCEPT"},
             "The host has no INPUT drop for the one-shot networks (172.29.242.0/24)",
@@ -4994,12 +5091,23 @@ def test_an_expired_probe_is_killed_logged_and_refuses(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "engine", ["26.0.0", "25.0.5", "25.0.10", "23.0.11", "28.1.1+dfsg1", "29.8.1"]
+    "engine", ["26.0.0", "25.0.5", "25.0.10", "28.1.1+dfsg1", "29.8.1"]
 )
 def test_every_fixed_engine_passes(tmp_path, engine):
-    """The CVE-2024-29018 floor: 26.0.0, or 25.0.5 / 23.0.11 and later."""
+    """The floor (CVE-2024-29018, #3560): 26.0.0 or later, or a 25 from 25.0.5."""
     _, output, _ = contract(tmp_path, engine=engine)
     assert f"Docker Engine {engine} has the embedded-DNS fix" in output
+
+
+@pytest.mark.parametrize(
+    "version",
+    # The floor, the forms distributions print, and a pre-release.
+    ["2.24.0", "v2.24.0", "2.37.1+ds1-0ubuntu2~24.04.1", "5.8.1", "2.24.0-rc1"],
+)
+def test_every_new_enough_compose_passes(tmp_path, version):
+    """The floor (#3572): 2.24.0 or later, whatever suffix follows."""
+    _, output, _ = contract(tmp_path, compose_version=version)
+    assert f"    Docker Compose {version} is new enough for the services'" in output
 
 
 def test_local_mode_only_reports_the_contract_checks(tmp_path):
@@ -5008,11 +5116,13 @@ def test_local_mode_only_reports_the_contract_checks(tmp_path):
         tmp_path,
         profile="local",
         crontab="",
+        compose_version="2.23.3",
         input="",
         probe='{"closed": false, "reached": ["172.29.242.65:22 (gateway)"]}',
         probe_rc="3",
     )
     assert "runs no off-site uploader line" in output
+    assert "Docker Compose '2.23.3' will not do" in output
     assert "no INPUT drop for the one-shot networks" in output
     assert "The egress probe reached 172.29.242.65:22 (gateway)" in output
     assert "LOCAL: the checks above only report here; continuing" in output
@@ -5057,7 +5167,12 @@ def test_a_rule_that_could_admit_the_block_ahead_of_the_drop_refuses(tmp_path, e
         (
             "Server.Version",
             "asking Docker Engine for its version",
-            "Docker Engine 'unknown' lacks",
+            "Docker Engine 'unknown' will not do",
+        ),
+        (
+            "compose version",
+            "asking Docker Compose for its version",
+            "Docker Compose 'unknown' will not do",
         ),
         (
             "-S INPUT",

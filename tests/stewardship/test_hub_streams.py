@@ -37,6 +37,7 @@ from .hub_samples import (
     NAMES_BY_DUID,
     REQUESTS,
     ROWS,
+    change,
     other,
     request,
     shaped_pledge,
@@ -384,8 +385,8 @@ def test_the_census_tabs_keep_each_members_entity():
 def test_only_a_member_with_no_response_skips_the_ministry_read(monkeypatch):
     """A No submission yet tab reads no Ministry requests (the Family has no
     response); a No census answers yet tab (a response from before census
-    joined) still reads its Member's requests. A Joined tab (#2319: the
-    response does not name the Member) reads none either."""
+    joined) still reads its Member's requests. So does a Joined tab (#2319:
+    the form did not show the Member), but with none it has no Ministry part."""
     from types import SimpleNamespace
 
     from parishkit.stewardship.reports import timeline_views
@@ -420,9 +421,85 @@ def test_only_a_member_with_no_response_skips_the_ministry_read(monkeypatch):
     answered = {"members": {"3": {"first_name": "Anne", "last_name": "Adams"}}}
     census = shape(answered, {}, [], [*roster, ("8", "Hal", "Baker")], census=False)
     assert [item.mark for item in census.members] == ["", "joined"]
-    for chosen, expected in (("member-1", [("member", "3")]), ("member-2", [])):
+    for chosen, duid in (("member-1", "3"), ("member-2", "8")):
         calls.clear()
         reads = timeline_views.hub_reads(
             campaign, family, census, chosen, principal=None, parish_name=""
         )
-        assert calls == expected
+        assert calls == [("member", duid)]
+        assert (reads["hub_ministry"] is None) is (chosen == "member-2")
+
+
+def test_a_joined_members_ministry_requests_show(monkeypatch):
+    """#3483: the submitted page did not show the Member, but a request from before
+    may stand. Without one, the tab is only its mark."""
+    from types import SimpleNamespace
+
+    from parishkit.stewardship.reports import timeline_views
+
+    rows = ()
+    monkeypatch.setattr(
+        timeline_views, "read_member_ministry", lambda *args: rows, raising=True
+    )
+    monkeypatch.setattr(
+        timeline_views, "ministry_tab", lambda campaign, found, *rest: (found, "acts")
+    )
+    campaign = SimpleNamespace(
+        pk=CAMPAIGN.pk,
+        active_configuration=SimpleNamespace(values={"modules": ["ministry"]}),
+    )
+    family = SimpleNamespace(pk=FAMILY, family_duid=1234)
+    answers = {"members": {"3": {}, "8": {}}, "unseen": ["8"]}
+    roster = [("3", "Anne", "Adams"), ("8", "Hal", "Baker")]
+    census = shape(answers, {}, [], roster, census=False)
+    assert [item.mark for item in census.members] == ["", "joined"]
+
+    def part(tab):
+        """The tab's Ministry rows, or None without a Ministry part."""
+        return timeline_views.hub_reads(
+            campaign, family, census, tab, principal=None, parish_name=""
+        )["hub_ministry"]
+
+    assert (part("member-1"), part("member-2")) == ((), None)
+    rows = ("a request",)
+    assert part("member-2") == rows
+
+
+def test_nobody_answered_no_for_a_member_the_page_did_not_ask_about():
+    """#3483, #3490: the Additional tab leaves out a No that the page never asked
+    for; a Yes that stands from before shows, also one that only an earlier response
+    has (#3497). So too for a Member whose move Staff
+    entered before, and for one who has left since and has no tab."""
+    moved = change(
+        "member", "8", "moved_household", True, False, execution="resolved_external"
+    )
+    both = [("3", "Anne", "Adams"), ("8", "Hal", "Baker")]
+
+    def answers(unable, rows=(), roster=both, earlier=()):
+        """The Members' marks, and the tab's Cannot participate answers."""
+        named = {"members": {"3": {}, "8": {}}, "unseen": ["8"]}
+        members = shape(named, {}, rows, roster, census=False).members
+        service = {"members": {"3": {"cannot_serve": False}, "8": unable}}
+        if unable is None:
+            del service["members"]["8"]
+        row = other(service=service, not_asked=["8"], unable=earlier)
+        found = other_tab(row, members, ministry=True, information=False).subject.rows
+        tabs = {item.label for item in members}
+        for line in found[1:]:
+            assert line.unnamed is (line.label.split(": ")[1] not in tabs)
+        return [item.mark for item in members], [
+            (line.label.split(": ")[1], line.answer) for line in found[1:]
+        ]
+
+    no, yes = {"cannot_serve": False}, {"cannot_serve": True}
+    anne = ("Adams, Anne", "No")
+    assert answers(no) == (["", "joined"], [anne])
+    assert answers(no, [moved]) == (["", "rejoined"], [anne])
+    assert answers(no, roster=both[:1]) == ([""], [anne])
+    hal = ("Baker, Hal", "Yes")
+    assert answers(yes) == (["", "joined"], [anne, hal])
+    for latest in (no, None):
+        found = answers(latest, earlier=[["member", "8"]])
+        assert found == (["", "joined"], [anne, hal])
+    found = answers(None, roster=both[:1], earlier=[["member", "8"]])
+    assert found == ([""], [anne, ("Name not recorded in ParishSoft", "Yes")])

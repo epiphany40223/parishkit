@@ -143,6 +143,8 @@ def test_a_parish_added_value_is_in_its_field_with_a_badge(
     country = page.locator("#family-home_address-country")
     assert box(home)[1] >= box(country)[1] + box(country)[3]
     assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # At the page's end, as above: choosing Change details may have scrolled it.
+    page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
     assert axe_violations(page, axe_source) == []
     send_unchanged(page)
     (sent,) = submissions

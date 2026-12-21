@@ -23,7 +23,7 @@ from parishkit.stewardship.reports.limitations import (
 )
 from parishkit.stewardship.reports.review_streams import _census, _limitations
 from parishkit.stewardship.reports.review_wizard import sequence
-from parishkit.stewardship.responses.models import FamilyFormBaseline, Submission
+from parishkit.stewardship.responses.models import Submission
 
 from ..census_factory import member
 from .response_builders import (
@@ -175,26 +175,22 @@ def test_every_list_of_a_familys_members_starts_with_its_heads(family):
 
 
 def test_a_type_that_changes_under_an_open_form_moves_no_answer(family):
-    """A refresh that makes the child an adult reorders the refreshed form;
-    every field and answer is still its own Member's, and it submits."""
+    """A refresh that makes the child an adult reorders the current form; the
+    Submit from the open form is put onto it and accepted (#3371), and every
+    field and answer is still its own Member's."""
     with web_login():
         form = load_form(family)
-    digest = FamilyFormBaseline.objects.get(pk=form["baseline"]).projection_digest
     load(family, household(Cy="Young Adult", Hal="Adult"))
     with web_login():
         answers = answers_for(form)
         for key, entry in answers["members"].items():
             entry["nickname"] = f"Nick {key}"
         sent = {"baseline": form["baseline"], "answers": answers}
-        result = post(family.client, "/family/submit", sent).json()
-        assert result["error"] == "review_required"
-        fresh = result["form"]
-        assert [key for key, _ in first_names(fresh)] == ["4", "3", "5", "7", "6"]
-        assert dict(first_names(fresh)) == dict(first_names(form))
-        again = FamilyFormBaseline.objects.get(pk=fresh["baseline"])
-        assert again.projection_digest != digest
-        send(family, fresh, answers)
-    stored = Submission.objects.get().answers["members"]
+        result = post(family.client, "/family/submit", sent)
+        assert result.status_code == 200, result.content
+    row = Submission.objects.get()
+    assert str(row.baseline_id) != form["baseline"]
+    stored = row.answers["members"]
     assert {key: entry["nickname"] for key, entry in stored.items()} == {
         str(duid): f"Nick {duid}" for duid in PEOPLE
     }

@@ -20,8 +20,9 @@ from pathlib import Path, PurePosixPath  # noqa: E402
 
 import pytest  # noqa: E402
 
-from parishkit.sync.host import durable, state  # noqa: E402
-from parishkit.sync.host.host import Disk, Host  # noqa: E402
+from parishkit.hosttools import durable  # noqa: E402
+from parishkit.hosttools.host import Disk, Host  # noqa: E402
+from parishkit.sync.host import oneoff, state  # noqa: E402
 
 
 @pytest.fixture
@@ -111,7 +112,7 @@ def test_a_read_and_a_removal_over_the_real_disk(where):
 
 
 def test_the_real_host_is_durables_filesystem(where):
-    host = Host()
+    host = Host(oneoff.check)
     store = host.durable()
     store.write(where / "f", b"data\n", uid=os.geteuid(), gid=os.getegid())
     assert Path(where / "f").read_bytes() == b"data\n"

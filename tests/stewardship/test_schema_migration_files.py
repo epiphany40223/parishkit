@@ -800,6 +800,24 @@ FROZEN = {
     "0255_signin_alert_titles.sql": (
         "5f1d873a466f10b74cf374afa01134690f0f5fedef0892288433011ff536f499"
     ),
+    "0256_nameless_new_member.sql": (
+        "02d7746c6c747056cc420f7b685eda2c44173dae1e9ed51fa7b12438c1d27c14"
+    ),
+    "0257_unseen_member_answer.sql": (
+        "c7e3e762e57c3b35dad8193623245a4c169e1cf2e18d28ee69b72f8dab7b3724"
+    ),
+    "0258_keep_limitation_decision.sql": (
+        "d38b2fdbc88030f1a81ba73bfbf2667798460935fb3035a541bd9108caa04f48"
+    ),
+    "0259_limitation_answers_kept.sql": (
+        "064b4c7b7a123df021e7b3c7fd295c3e0a89694f6ed870c631377d58006bfc95"
+    ),
+    "0260_update_alerts.sql": (
+        "43787174d8e0441494776031cda46bd663d1723cf8a8728f9746c476fa553ade"
+    ),
+    "0261_update_notice.sql": (
+        "27d1b86b2624272f1df69f64676d387b320c2e188d43094e49bc4f01bb4521b3"
+    ),
 }
 
 

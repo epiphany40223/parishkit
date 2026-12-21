@@ -115,8 +115,8 @@ def test_incomplete_source_can_accept_intent_but_never_displays_zero(response_se
         assert respond(response_service, form, answers).annual_pledge == 0
 
 
-def test_financial_source_refresh_requires_explicit_new_submit(response_service):
-    """A changed giving observation invalidates a form without saving its answers."""
+def test_a_financial_source_refresh_accepts_an_open_form(response_service):
+    """A changed giving observation leaves the open form's pledge to count (#3371)."""
     harness = response_service
     financial_source(harness)
     form = load_form(harness)
@@ -129,12 +129,11 @@ def test_financial_source_refresh_requires_explicit_new_submit(response_service)
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-        assert response.status_code == 409, response.content
-        fresh = response.json()["form"]
+        assert response.status_code == 200, response.content
+        assert Submission.objects.get().annual_pledge == Decimal("75.00")
+        fresh = revisit(harness)
         assert fresh["financial"]["pledge"]["amount"] == "0.00"
-        assert fresh["financial"]["answers"]["annual_pledge"] == ""
-        assert not Submission.objects.exists()
-        assert respond(harness, fresh, answers).annual_pledge == Decimal("75.00")
+        assert fresh["financial"]["answers"]["annual_pledge"] == "75.00"
 
 
 def test_financial_insert_guard_independent_of_python(response_service, monkeypatch):
@@ -214,8 +213,9 @@ def test_financial_derived_failure_rolls_back_then_can_retry(
     assert respond(harness, form, answers).annual_pledge == Decimal("1.00")
 
 
-def test_concurrent_financial_submission_refreshes_prior_intent(response_service):
-    """A second valid Family session cannot overwrite another submission blindly."""
+def test_the_last_financial_submission_wins(response_service):
+    """Two Family sessions each submit a pledge: the last one counts, whole, and
+    the first response stays as history (#3371)."""
     harness = response_service
     financial_source(harness)
     harness = activate_response_service(harness)
@@ -243,12 +243,11 @@ def test_concurrent_financial_submission_refreshes_prior_intent(response_service
             "/family/submit",
             {"baseline": old_form["baseline"], "answers": old_answers},
         )
-        assert response.status_code == 409, response.content
-        fresh = response.json()["form"]
-        assert fresh["financial"]["answers"] == first.answers["financial"]
-        assert Submission.objects.count() == 1
-        harness.client = old_client
-        assert respond(harness, fresh, old_answers).annual_pledge == Decimal("100.00")
+        assert response.status_code == 200, response.content
+        last = Submission.objects.order_by("-family_version").first()
+        assert (last.annual_pledge, last.prior_submission_id) == (100, first.pk)
+        assert last.answers["financial"]["frequency"] == "weekly"
+        assert Submission.objects.count() == 2
         first.refresh_from_db()
         assert first.annual_pledge == Decimal("200.00")
 
@@ -355,8 +354,9 @@ def test_census_disabled_financial_wording_keeps_private_effective_count(
             assert respond(harness, form, answers_for(form)).annual_pledge == 0
 
 
-def test_parish_name_change_requires_financial_label_review(response_service):
-    """A submission cannot reference a new parish label without reviewing it."""
+def test_a_parish_name_change_accepts_an_open_form(response_service):
+    """A new name in a share label asks the Family nothing again (#3371); the next
+    form has it."""
     harness = response_service
     financial_source(
         harness,
@@ -391,13 +391,14 @@ def test_parish_name_change_requires_financial_label_review(response_service):
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-        assert response.status_code == 409, response.content
-        fresh = response.json()["form"]
+        assert response.status_code == 200, response.content
+        stored = Submission.objects.get()
+        assert stored.annual_pledge == 0
+        assert stored.answers["financial"]["shares"] == {CHECK: ""}
+        fresh = revisit(harness)
         assert set(fresh["financial"]["options"][0]["labels"].values()) == {
             "Renamed Sample Parish gift"
         }
-        assert not Submission.objects.exists()
-        assert respond(harness, fresh, answers).annual_pledge == 0
 
 
 def test_new_giving_timestamp_without_value_changes_does_not_force_review(
@@ -448,7 +449,7 @@ def test_disabled_census_preserves_terminal_ministry_eligibility(
         answers = answers_for(form)
         forged = deepcopy(answers)
         forged["ministries"]["members"]["3"] = {"join": [], "leave": [4]}
-        rejected = post(
+        late = post(
             harness.client,
             "/family/submit",
             {
@@ -456,12 +457,16 @@ def test_disabled_census_preserves_terminal_ministry_eligibility(
                 "answers": forged,
             },
         )
-        # As from a form open since before Staff undid a mark (#3336): nothing is
-        # stored, and the fresh form doesn't have the Member either.
-        assert rejected.status_code == 409, rejected.content
-        form = rejected.json()["form"]
+        # As from a form open since before Staff undid a mark (#3336): accepted
+        # without the Member, whom the current form doesn't have (#3371).
+        assert late.status_code == 200, late.content
+        assert len(late.json()["recap"]["notes"]) == 1
+        stored = Submission.objects.order_by("-family_version").first().answers
+        assert stored["ministries"]["members"] == {}
+        form = revisit(harness)
+        answers = answers_for(form)
         assert form["ministries"]["members"] == {}
-        assert Submission.objects.count() == 3
+        assert Submission.objects.count() == 4
         real = submission.validate_answers
 
         def forge(*args, **kwargs):
@@ -482,8 +487,8 @@ def test_disabled_census_preserves_terminal_ministry_eligibility(
                     baseline_id=UUID(form["baseline"]),
                     payload=answers,
                 )
-        assert Submission.objects.count() == 3
-        assert SubmissionReceiptOccurrence.objects.count() == 3
+        assert Submission.objects.count() == 4
+        assert SubmissionReceiptOccurrence.objects.count() == 4
     financial_source(
         harness, modules=["census", "ministry", "financial"], selected=(4,)
     )

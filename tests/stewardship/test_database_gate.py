@@ -350,6 +350,7 @@ def test_ci_requires_every_operational_container_module():
         "test_runtime_provisioning_container",
         "test_runtime_ingress_container",
         "test_database_layout",
+        "test_release_fingerprint_container",
     ):
         assert f"tests/stewardship/{module}.py" in step["run"]
 
@@ -667,14 +668,17 @@ def test_compose_core_lanes_run_every_runtime_container_file_once():
     # and the layout tests pick free ones at run time, which a network
     # created in another lane at the same moment could take, so every file
     # that creates a network (itself or through Compose) runs in one lane.
-    # The match is textual: it misses a network created through a
-    # repository script (such as tools/stewardship-upgrade-host.sh) or a
+    # The match is textual: of the networks created through a repository
+    # script it knows only release_fingerprint.py's (#3496), and it misses a
     # differently spelled docker call.
     creating = {
         name
         for name, paths in lanes.items()
         for path in paths
-        if re.search(r'"network", "create"|"compose"', (ROOT / path).read_text())
+        if re.search(
+            r'"network", "create"|"compose"|"release_fingerprint.py"',
+            (ROOT / path).read_text(),
+        )
     }
     assert len(creating) == 1, lanes
 

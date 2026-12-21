@@ -58,8 +58,8 @@
     <div class="notice notice-danger" role="alert"><svg class="icon icon-lg" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-error"/></svg><div class="notice-body">
       <p data-session-ended="idle" hidden>{% translate "You were signed out after an hour without activity." %}</p>
       <p data-session-ended="limit" hidden>{% translate "Your session reached its four-hour limit, so you were signed out." %}</p>
-      <p data-session-ended="other" hidden>{% if assisted %}{% translate "You are no longer signed in to this form. You may have opened this or another Family's form, or signed out, in another tab or window, or you may no longer have access to Open form." %}{% else %}{% translate "You are no longer signed in. You may have signed out, or signed in again, in another tab or window. On a shared computer, another household may still be signed in." %}{% endif %}</p>
-      <p data-session-unsent>{% translate "Answers you had not submitted were not sent to the parish." %}</p>
+      <p data-session-ended="other" hidden>{% if assisted %}{% translate "You are no longer signed in to this form. You may have submitted it, opened this or another Family's form, or signed out, in another tab or window, or you may no longer have access to Open form." %}{% else %}{% translate "You are no longer signed in. A response may have been submitted, or you may have signed out or signed in again, in another tab or window. Sign in again to see what was saved and change it. On a shared computer, another household may still be signed in." %}{% endif %}</p>
+      <p data-session-unsent>{% translate "Your answers on this page were not saved." %}</p>
       <p data-session-uncertain hidden>{% if assisted %}{% translate "If you just submitted, choose Open form again to check the last submission time." %}{% else %}{% translate "If you just submitted, sign in again to check your last submission time." %}{% endif %}</p>
     </div></div>
     {% if assisted %}<p>{% translate "To continue, choose Open form again in the Admin portal." %}</p>
@@ -68,7 +68,10 @@
     <p>{% button variant="primary" href="/" class="fam-block" %}{% translate "Sign in again" %}{% endbutton %}</p>{% endif %}
   </div>
   <div id="family-flow-message" class="notice" role="status" aria-live="polite" tabindex="-1" hidden></div>
-  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}" data-parish-phone="{{ parish_phone|phone }}">
+  {% comment %}The stops texts are the Ministry card's line under a ticked
+  "cannot participate" box (#3459): one Ministry, and more than one, which
+  other languages word differently.{% endcomment %}
+  <div id="family-flow" data-testing="{{ testing|yesno:'true,false' }}" data-icons="{% static 'parishkit/icons.svg' %}" data-parish-phone="{{ parish_phone|phone }}" data-stops-one-text="{% translate "{ministries} will stop." context "one ministry" %}" data-stops-more-text="{% translate "{ministries} will stop." context "more than one ministry" %}">
     {% comment %}There is no entry page in either mode: family-v1.js loads the
     form as soon as the page opens (#466). This panel is only the fallback it
     reveals when that load fails or the site is closed for maintenance: the

@@ -1,14 +1,18 @@
 """Staff review decisions on cannot-participate and cannot-attend answers (#1685).
 
-Nothing is stored when a Family submits: an answer is the Family's effective
-live response, as the Limitations report reads it, or its latest response in
-the current Testing rehearsal (#3151). Each worklist decision
+Nothing is stored when a Family submits: an answer is in the Family's effective
+live response, as the Limitations report reads it, or in its latest response in
+the current Testing rehearsal (#3151); a person's, in the latest of those
+responses that answers for them, unless the Family has reported them moved or
+deceased since (#3497; ``stewardship_limitations_given_v1``,
+schema/migrations/0259_limitation_answers_kept.sql). Each worklist decision
 (Accept, Ignore, Back to review, Handled) is one immutable
 ``LimitationReview`` row naming the answer and the response it was decided
 on, and stays in force while every later response among the same answers
-(live ones, or that rehearsal's) gives the same answer
-(``stewardship_limitation_in_force_v1``,
-schema/migrations/0238_testing_review_streams.sql). An answer's
+(live ones, or that rehearsal's) gives the same answer; a No stored for a
+Member whose Ministries the submitted page did not ask about is nobody's
+answer (#3495; ``stewardship_limitation_in_force_v1``,
+schema/migrations/0258_keep_limitation_decision.sql). An answer's
 version is the number of decisions recorded for it, whatever answers they
 were made on.
 
@@ -125,13 +129,21 @@ def parse_answer(text):
     return Answer(int(found["fduid"]), "family", rehearsal=mark)
 
 
-def answer_given(answers, kind, member_key):
-    """Whether a response's answers give one answer (as SQL's answer check reads)."""
-    if kind == "family":
-        return answers.get("cannot_attend") is True
-    group = "members" if kind == "member" else "proposed_members"
-    entry = ((answers.get("service") or {}).get(group) or {}).get(member_key) or {}
-    return entry.get("cannot_serve") is True
+def giving_response(current, answer):
+    """The id of the response that gives ``answer`` now, or None when none does.
+
+    ``current`` is the Family's current response (``_response``), or None. A person's
+    answer can come from an earlier one, when the later ones do not answer for them
+    (#3497): the list's own rule, which the guard asks too.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT submission_id FROM stewardship_limitations_given_v1(%s) "
+            "WHERE kind=%s AND member_key=%s",
+            [current and current.pk, answer.kind, answer.member_key],
+        )
+        found = cursor.fetchone()
+    return found and found[0]
 
 
 def limitation_stage(review):
@@ -240,8 +252,8 @@ def _decide_one(family, answer, actor_id, action, version, key, note, parish):
     """Record one worklist decision on one answer of a locked Family.
 
     A repeated post returns its first row when it recorded this same
-    decision, and is ``KeyRebound`` otherwise. An answer the Family's
-    current response no longer gives, or whose version or stage moved since
+    decision, and is ``KeyRebound`` otherwise. An answer the Family
+    no longer gives, or whose version or stage moved since
     the page was drawn, is ``StaleItem``; a Testing answer that may no longer
     be reviewed a PermissionError (``_response``).
     """
@@ -262,9 +274,8 @@ def _decide_one(family, answer, actor_id, action, version, key, note, parish):
         ):
             raise KeyRebound("This request key is already bound.")
         return previous
-    if response is None or not answer_given(
-        response.answers, answer.kind, answer.member_key
-    ):
+    given = giving_response(response, answer)
+    if given is None:
         raise StaleItem(answer.id)
     decisions = _decisions(family, answer)
     newest = decisions.first()
@@ -284,7 +295,7 @@ def _decide_one(family, answer, actor_id, action, version, key, note, parish):
     review = LimitationReview.objects.create(
         actor_id=actor_id,
         family_id=family.pk,
-        submission_id=response.pk,
+        submission_id=given,
         kind=answer.kind,
         member_key=answer.member_key,
         expected_version=version,
