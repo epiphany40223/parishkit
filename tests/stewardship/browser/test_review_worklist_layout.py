@@ -168,7 +168,8 @@ def test_a_1280_laptop_window_keeps_the_table_beside_the_menu(page, component_or
 def test_show_all_opens_a_long_value_in_place(page, component_origin, width):
     """A long value (a Family address) is clamped with Show all; opening it
     shows the whole value in a bubble beside the button and moves no
-    control; Escape closes it and puts focus back on Show all."""
+    control; Escape closes it and puts focus back on Show all. The button's
+    own box is 24 px high whatever the machine's font (UI-A-004, #3287)."""
     page.set_viewport_size({"width": width, "height": 900})
     errors = watch(page)
     page.goto(component_origin + CENSUS)
@@ -191,6 +192,7 @@ def test_show_all_opens_a_long_value_in_place(page, component_origin, width):
     assert bubble.inner_text().strip() == value.inner_text().strip()
     assert page.evaluate(CONTROLS) == before
     near = button.bounding_box()
+    assert min(near["width"], near["height"]) >= 23.95
     box = bubble.bounding_box()
     assert abs(box["y"] - (near["y"] + near["height"])) < 12 or box["y"] < near["y"]
     page.keyboard.press("Escape")
