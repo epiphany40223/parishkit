@@ -44,18 +44,25 @@ in its Distribution layer section:
 - dnf refreshes its metadata first (``--refresh``, as apt's ``update``
   does) and installs no weak dependencies (as apt's
   ``--no-install-recommends``); neither removes a package, so a
-  conflict refuses. No package cache is emptied afterwards.
+  conflict refuses. No package cache is emptied afterwards. dnf runs
+  without ``-q``, so that it says when it waits for another dnf's lock.
 - Every firewall is looked for whatever the family (firewalld can run
-  on Debian), and each active one is opened.
+  on Debian), and each active one is opened. A firewalld or nftables
+  service still starting refuses: run the installer again once it is up.
 - firewalld: the ports go in its default zone, at once and in its saved
   configuration, so no reload drops another rule made at run time.
 - nftables: an accept rule, marked ``MARK`` so a re-run finds it and
-  adds none, goes first in each base chain of an ``inet`` table hooked
-  on input. Other families' tables are left alone: iptables-nft keeps
+  adds none, is appended to each base chain of the ``inet`` family that
+  filters on the input hook with a policy of drop, outside another
+  tool's table (``OTHERS``): only there is it needed, and only there can
+  it undo no other tool's denial. Appended, the chain's earlier rules
+  still apply. Other families' tables are left alone: iptables-nft keeps
   its own there, and a rule nft adds to one breaks iptables' reading of
-  it (Stewardship's host half uses iptables). The rule is in the running
-  rules only: the service's file is the operator's, so the message
-  names it and asks for the rule to be added there.
+  it (Stewardship's host half uses iptables). Every input chain left
+  alone whose policy drops is named, since it may still stop the ports.
+  The rule is in the running rules only: the service's file is the
+  operator's, so the message names it and asks for the rule to be added
+  there.
 
 Nothing calls this layer yet: the installer (the spec's slice 8) is its
 first caller. Whether that one holds the changing calls under a lock
@@ -141,10 +148,14 @@ LOCK_LINE = "E: Could not get lock "
 RPM_QUERY = ("-q", "--queryformat", "%{NAME}\\n")
 RPM_ABSENT = re.compile(r"package (\S+) is not installed")
 # dnf's install: no question, its metadata refreshed first, no weak
-# dependencies; without --allowerasing it never removes a package.
-DNF_INSTALL = ("install", "-y", "-q", "--refresh", "--setopt=install_weak_deps=False")
+# dependencies; without --allowerasing it never removes a package. No
+# ``-q``: dnf 4 says it is waiting for another dnf's lock at its info
+# level, which ``-q`` hides, and its transaction's summary belongs in the
+# log anyway.
+DNF_INSTALL = ("install", "-y", "--refresh", "--setopt=install_weak_deps=False")
 # What dnf says while another dnf holds its lock (dnf 4's words, to
-# confirm on a real RHEL 10 image, P-2e).
+# confirm on a real RHEL 10 image, P-2e, as are apt 3's and dpkg's words
+# above on Debian 13 and Ubuntu 26.04).
 DNF_WAITING = "Waiting for process with pid"
 
 # What a failed step says to do.
@@ -171,11 +182,25 @@ UFW_PORTS = "80,443/tcp"
 FIREWALLD_PORTS = ("--add-port=80/tcp", "--add-port=443/tcp")
 NFT_PORTS = "{ 80, 443 }"
 MARK = "parishkit-web"
+NFT_RULE = f'tcp dport {NFT_PORTS} accept comment "{MARK}"'
 # An nftables table's or chain's name, as nft reads one unquoted.
 NFT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
+# The tables other tools keep in nftables, whose chains the rule never
+# joins whatever their policy, a second guard beside the policy's (their
+# chains accept what they do not deny): firewalld's own (firewalld's to
+# open); fail2ban's nftables action's, where an accept ahead of its
+# bans would let a banned address reach 80 and 443 again; and Podman's
+# netavark's, which netavark rebuilds.
+OTHERS = frozenset(("firewalld", "f2b-table", "netavark"))
+# The families whose input chains can stop TCP 80 and 443 reaching the
+# host: the rule joins ``inet`` chains only, and the others, iptables-nft's
+# among them, are reported when their policy drops.
+INPUT_FAMILIES = ("inet", "ip", "ip6")
 # systemctl is-active's statuses for a unit that does not run: not
-# active, and no such unit (systemctl(1), Exit status).
+# active, and no such unit (systemctl(1), Exit status); and its word, on
+# its first line, for a unit still starting, which also comes with 3.
 NOT_RUNNING = (3, 4)
+STARTING = "activating"
 # What ``open_web`` found of each firewall.
 ABSENT, LEFT, OPENED, NO_CHAIN = "absent", "inactive", "opened", "no input chain"
 
@@ -216,8 +241,10 @@ def packages(names):
 
 def failed(call, result):
     """A command's failure in words (R-OTH-9): the command, how it ended
-    (its status, or stopped at its limit, with the limit and the time it
-    ran, or for its output) and its last lines, each shown bounded."""
+    (its status, or the signal that ended it, which ``syscalls`` gives
+    as a negative status, or stopped at its limit, with the limit and
+    the time it ran, or for its output) and its last lines, each shown
+    bounded."""
     ended = result.ended
     if ended.timed_out:
         how = (
@@ -226,6 +253,8 @@ def failed(call, result):
         )
     elif ended.overflowed:
         how = "wrote more output than its limit, so it was stopped"
+    elif isinstance(ended.status, int) and ended.status < 0:
+        how = f"was ended by signal {-ended.status}"
     else:
         how = f"exited with status {ended.status}"
     lines = [shown(line) for line in _text(result).splitlines() if line.strip()]
@@ -238,13 +267,14 @@ def _absent(firewall, program):
     return Found(firewall, ABSENT, f"{firewall} is not installed ({program}).")
 
 
-def _left(firewall):
-    """What ``open_web`` says of a firewall that is not active."""
+def _left(firewall, also=""):
+    """What ``open_web`` says of a firewall that is not active, with
+    ``also`` after it."""
     return Found(
         firewall,
         LEFT,
         f"{firewall} is installed but not active, so it was left off: the tools "
-        "never turn a firewall on (P-20).",
+        f"never turn a firewall on (P-20).{also}",
     )
 
 
@@ -264,13 +294,16 @@ def dnf_call(names):
     return Call("dnf install", argv, STEP_LIMIT + LOCK_WAIT, GRACE)
 
 
-def input_chains(data):
-    """From ``nft --json list ruleset``'s answer: the chains P-20's rule
-    goes in, as ``(family, table, chain)``, and those already holding it
-    (by its comment, ``MARK``). The chains are the base chains of the
-    ``inet`` family that filter on the input hook, but firewalld's own
-    table's (firewalld's to open). ``ValueError`` for an answer that is
-    not nft's, or a name nft would not read unquoted."""
+def nft_objects(data):
+    """The objects of nft's JSON answer, from what its call wrote.
+
+    The host's run writes a call's standard output and error to one file,
+    so nft's answer is taken from the one line of it that starts a JSON
+    object (nft writes its whole answer on one line, after any warning it
+    writes to standard error, which is fully written first: to confirm on
+    each real image, P-2e); every other line is left unread. ``ValueError``
+    unless exactly one such line is there and it holds nftables' list of
+    JSON objects."""
 
     def checked(fields):
         """What is wrong with nft's answer, or None."""
@@ -278,25 +311,61 @@ def input_chains(data):
             return None
         return "it holds no list of nftables' objects"
 
-    chains, marked = [], set()
-    for item in jsondata.parsed(data, checked)["nftables"]:
-        if not isinstance(item, dict):
-            raise ValueError("an object of it is not a JSON object")
-        chain, rule = item.get("chain"), item.get("rule")
-        if isinstance(rule, dict) and rule.get("comment") == MARK:
-            marked.add((rule.get("family"), rule.get("table"), rule.get("chain")))
-        if not isinstance(chain, dict):
+    answers = [line for line in data.splitlines() if line.startswith(b"{")]
+    if len(answers) != 1:
+        raise ValueError(f"it wrote {len(answers)} JSON answers, not one")
+    objects = jsondata.parsed(answers[0], checked)["nftables"]
+    if not all(isinstance(item, dict) for item in objects):
+        raise ValueError("an object of it is not a JSON object")
+    return objects
+
+
+def input_chains(data):
+    """From ``nft --json list chains``'s answer: the chains P-20's rule
+    goes in, as ``(family, table, chain)``, and, in words, the other input
+    chains that drop what they do not allow, which it leaves alone.
+
+    The rule goes only where it is needed and cannot undo another rule:
+    in the ``inet`` family's base chains that filter on the input hook
+    with a policy of drop, but no table of ``OTHERS``. A chain whose
+    policy accepts lets 80 and 443 through already, unless one of its
+    rules denies them, as fail2ban's and netavark's do for the addresses
+    they ban, and an accept there would undo that. ``ValueError`` for an
+    answer that is not nft's, or a chosen chain's name nft would not
+    read unquoted."""
+    chosen, left = [], []
+    for item in nft_objects(data):
+        chain = item.get("chain")
+        if not isinstance(chain, dict) or chain.get("hook") != "input":
             continue
-        kind = (chain.get("family"), chain.get("type"), chain.get("hook"))
-        if kind != ("inet", "filter", "input") or chain.get("table") == "firewalld":
-            continue
-        names = (chain.get("table"), chain.get("name"))
-        if not all(
-            isinstance(name, str) and NFT_NAME.fullmatch(name) for name in names
-        ):
-            raise ValueError(f"a chain's name is not one nft reads plainly: {names!r}")
-        chains.append(("inet", *names))
-    return chains, marked
+        family, table, name = (chain.get(key) for key in ("family", "table", "name"))
+        drops = chain.get("policy") == "drop"
+        kind = (family, chain.get("type"), drops)
+        if kind == ("inet", "filter", True):
+            names = (table, name)
+            if not all(
+                isinstance(one, str) and NFT_NAME.fullmatch(one) for one in names
+            ):
+                raise ValueError(f"a chain's name is not one nft reads: {names!r}")
+            if table not in OTHERS:
+                chosen.append((family, table, name))
+                continue
+        if drops and family in INPUT_FAMILIES:
+            left.append(" ".join(shown(str(one)) for one in (family, table, name)))
+    return chosen, left
+
+
+def marked(data, chain):
+    """Whether ``nft --json list chain``'s answer for ``chain``, as
+    ``(family, table, chain)``, holds P-20's rule (by its comment,
+    ``MARK``); ``ValueError`` for an answer that is not nft's."""
+    rules = [item.get("rule") for item in nft_objects(data)]
+    return any(
+        isinstance(rule, dict)
+        and rule.get("comment") == MARK
+        and (rule.get("family"), rule.get("table"), rule.get("chain")) == chain
+        for rule in rules
+    )
 
 
 class Layer:
@@ -355,7 +424,8 @@ class Layer:
         say and return what was found of each (``Found``), and say so
         when none was active. ``Refused`` if one cannot be asked or
         changed."""
-        found = (self._ufw(), self._firewalld(), self._nftables())
+        ufw, firewalld = self._ufw(), self._firewalld()
+        found = (ufw, firewalld, self._nftables(firewalld.state == OPENED))
         for one in found:
             self.say(one.words)
         if all(one.state in (ABSENT, LEFT) for one in found):
@@ -366,17 +436,30 @@ class Layer:
             )
         return found
 
+    def _run(self, call):
+        """Run ``call``; ``Refused`` if its program could not be started
+        (as when its path is a link to nothing, which ``_present`` counts
+        as there) or its output could not be kept."""
+        try:
+            return self.run(call)
+        except OSError as error:
+            raise Refused(
+                f"{shown(' '.join(call.argv))} could not be run: {reason(error)}. "
+                f"{AGAIN}"
+            ) from None
+
     def _ask(self, what, program, *arguments):
         """Run one lookup; return the call and its result."""
         call = Call(what, (str(program), *arguments), LOOK_LIMIT, GRACE)
-        return call, self.run(call)
+        return call, self._run(call)
 
-    def _change(self, what, program, *arguments):
-        """Run one change to a firewall; ``Refused`` unless it ends well."""
+    def _change(self, what, program, *arguments, hint=AGAIN):
+        """Run one change to a firewall; ``Refused`` unless it ends well,
+        saying ``hint``."""
         call = Call(what, (str(program), *arguments), CHANGE_LIMIT, GRACE)
-        result = self.run(call)
+        result = self._run(call)
         if status(result) != 0:
-            raise Refused(f"{failed(call, result)} {AGAIN}")
+            raise Refused(f"{failed(call, result)} {hint}")
 
     def _present(self, program):
         """Whether anything is at ``program``'s path; ``Refused`` if that
@@ -393,11 +476,20 @@ class Layer:
 
     def _active(self, unit):
         """Whether systemd says ``unit`` runs (``systemctl is-active``,
-        which starts nothing); ``Refused`` when it cannot tell."""
+        which starts nothing); ``Refused`` when it cannot tell, and while
+        the unit is still starting, since it may then filter what reaches
+        the host once it is up (it is never started here)."""
         call, result = self._ask(
             f"asking whether {unit} runs", SYSTEMCTL, "is-active", unit
         )
         code = status(result)
+        word = (_text(result).splitlines() or [""])[0].strip()
+        if code in NOT_RUNNING and word == STARTING:
+            raise Refused(
+                f"{unit} is still starting (systemd says it is {STARTING}), so "
+                "whether it will stop TCP 80 and 443 cannot be told yet. Run the "
+                "installer again once it is up."
+            )
         if code == 0 or code in NOT_RUNNING:
             return code == 0
         raise Refused(f"Could not tell whether {unit} runs: {failed(call, result)}")
@@ -438,62 +530,120 @@ class Layer:
             "firewalld",
             OPENED,
             "firewalld is active: TCP 80 and 443 are open in its default zone, "
-            "now and after a restart.",
+            "now and after a restart. If this host's public interface is in "
+            "another zone, open them there too (sudo firewall-cmd --zone=ZONE "
+            "--add-port=80/tcp --add-port=443/tcp, then the same with "
+            "--permanent).",
         )
 
-    def _nftables(self):
-        """nftables, through its service: active when the service runs;
-        opened by a marked rule first in each chain ``input_chains``
-        names that lacks one, in the running rules only (the service's
-        file is the operator's)."""
-        if not self._present(NFT):
-            return _absent("nftables", NFT)
-        if not self._active("nftables.service"):
-            return _left("nftables")
-        call, result = self._ask(
-            "reading nftables' rules", NFT, "--json", "list", "ruleset"
-        )
+    def _nft_read(self, what, parse, *arguments):
+        """One of nft's JSON lists (``nft --json list ...``), read by
+        ``parse``; ``Refused``, with nothing added, if it cannot be."""
+        call, result = self._ask(what, NFT, "--json", "list", *arguments)
         if status(result) != 0:
             raise Refused(f"nftables' rules could not be read: {failed(call, result)}")
         try:
-            chains, marked = input_chains(result.output or b"")
+            return parse(result.output or b"")
         except ValueError as error:
             raise Refused(
                 f"nftables' rules could not be read ({shown(str(error))}), so no "
                 f"rule was added. Allow TCP 80 and 443 in {self.nftables_conf} "
                 "and load it, then run the installer again."
             ) from None
-        if not chains:
-            return Found(
-                "nftables",
-                NO_CHAIN,
-                "nftables is active, but has no inet chain on the input hook for "
-                "the tools to open, so it was left as it is. If its rules filter "
-                f"what reaches this host, allow TCP 80 and 443 in "
-                f"{self.nftables_conf}.",
+
+    def _nftables(self, beside_firewalld):
+        """nftables, through its service: active when the service runs;
+        opened by a marked rule appended to each chain ``input_chains``
+        chooses that lacks one, in the running rules only (the service's
+        file is the operator's). Its chains are listed, not its whole
+        ruleset, whose sets (a blocklist of many thousands of addresses)
+        could pass a call's output limit; then only the chosen chains,
+        each for the rule's mark, and every one is read before any rule
+        is added. ``beside_firewalld``: firewalld, active, was opened, and
+        keeps its rules in nftables while nftables' own service is off."""
+        if not self._present(NFT):
+            return _absent("nftables", NFT)
+        if not self._active("nftables.service"):
+            also = (
+                " firewalld, which is active, keeps its own rules in nftables "
+                "and was opened above."
+                if beside_firewalld
+                else ""
             )
-        ports = NFT_PORTS
-        for family, table, chain in chains:
-            if (family, table, chain) in marked:
-                continue
-            # nft joins its arguments and parses them as one rule, so the
-            # set and the quoted comment are each one argument; the names
-            # are those input_chains checked.
+            return _left("nftables", also)
+        chains, left = self._nft_read(
+            "listing nftables' chains", input_chains, "chains"
+        )
+        wanted = [
+            chain
+            for chain in chains
+            if not self._nft_read(
+                f"reading nftables' chain {' '.join(chain)}",
+                lambda data, chain=chain: marked(data, chain),
+                "chain",
+                *chain,
+            )
+        ]
+        conf = self.nftables_conf
+        for family, table, chain in wanted:
+            # Appended, so the chain's earlier rules (an operator's
+            # blocklist or rate limit) still apply to 80 and 443. nft
+            # joins its arguments and parses them as one rule, so the set
+            # and the quoted comment are each one argument; the names are
+            # those input_chains checked, and one that is a word of nft's
+            # own refuses here, as nft says.
             self._change(
                 f"opening TCP 80 and 443 in nftables' chain {family} {table} {chain}",
                 NFT,
-                *("insert", "rule", family, table, chain, "tcp", "dport", ports),
+                *("add", "rule", family, table, chain, "tcp", "dport", NFT_PORTS),
                 *("accept", "comment", f'"{MARK}"'),
+                hint=(
+                    f"Add the rule by hand (sudo nft add rule {family} {table} "
+                    f"{chain} '{NFT_RULE}'), and to {conf}, or put right what nft "
+                    "names, then run the installer again."
+                ),
             )
-        named = ", ".join(" ".join(chain) for chain in chains)
-        return Found(
-            "nftables",
-            OPENED,
-            f"nftables is active: TCP 80 and 443 are open in its running rules "
-            f"({named}), until it loads its rules again, as at a reboot. Add the "
-            f'same rule (tcp dport {ports} accept comment "{MARK}") to '
-            f"{self.nftables_conf} to keep it.",
-        )
+        return self._nft_found(chains, wanted, left)
+
+    def _nft_found(self, chains, wanted, left):
+        """What ``_nftables`` says of an active nftables: the chains it
+        chose (``chains``), those of them it added the rule to
+        (``wanted``; the others already had it) and the input chains it
+        left alone that drop what they do not allow (``left``)."""
+
+        def named(some):
+            """Chains, as nft names them."""
+            return ", ".join(" ".join(chain) for chain in some)
+
+        conf = self.nftables_conf
+        if chains:
+            state, words = OPENED, ["nftables is active."]
+        else:
+            state = NO_CHAIN
+            words = [
+                "nftables is active, but has no inet input chain that drops what "
+                "it does not allow outside another tool's table (firewalld's, "
+                "fail2ban's or netavark's, which are never changed), so no rule "
+                f"was added. If its rules stop TCP 80 and 443, allow them in {conf}."
+            ]
+        if wanted:
+            words.append(
+                f"An accept rule for TCP 80 and 443 was added at the end of "
+                f"{named(wanted)}, in its running rules only, until it loads its "
+                f"rules again, as at a reboot. Add the same rule ({NFT_RULE}) to "
+                f"{conf} to keep it. A rule earlier in the chain that drops or "
+                "rejects that traffic still comes first."
+            )
+        had = [chain for chain in chains if chain not in wanted]
+        if had:
+            words.append(f"{named(had)} already had the rule ({MARK}).")
+        if left:
+            words.append(
+                "These input chains drop what they do not allow and were left "
+                f"alone, so they may still stop TCP 80 and 443: {', '.join(left)}. "
+                "Allow the ports there if they do."
+            )
+        return Found("nftables", state, " ".join(words))
 
 
 class Apt(Layer):
@@ -527,7 +677,10 @@ class Apt(Layer):
                 raise Refused(
                     f"Could not tell whether {shown(name)} is installed: dpkg-query "
                     "listed it more than once, as it does for a package installed "
-                    "for more than one architecture."
+                    "for more than one architecture. Install it for this host's "
+                    f"own architecture by hand (sudo apt-get install {shown(name)}), "
+                    "and remove the other architecture's copy if nothing needs it "
+                    "(dpkg -l shows each), then run the installer again."
                 )
             found[name] = word
         unknown = None in found.values()
@@ -552,15 +705,16 @@ class Apt(Layer):
         each try waiting for dpkg's lock for what is left of that, in
         whole seconds; the wait is said once. ``Refused`` past it, naming
         the lock and the time spent, or on any other failure, with what
-        to do: a stopped update or install may leave dpkg's work half
-        done, and so may an install that failed otherwise."""
+        to do: a stopped install, or one that failed otherwise, may leave
+        dpkg's work half done; an update runs no dpkg, so it is only put
+        right and run again."""
         now = self.supervisor.syscalls.now
         start = now()
         end = start + LOCK_WAIT
         told = False
         while True:
             call = apt_call(command, max(0, int(end - now())), names)
-            result = self.run(call)
+            result = self._run(call)
             code = status(result)
             if code == 0:
                 return
@@ -572,7 +726,7 @@ class Apt(Layer):
             if code != LOCKED or not held:
                 ended = result.ended
                 stopped = ended.timed_out or ended.overflowed
-                hint = APT_STOPPED if stopped else APT_HALF if names else AGAIN
+                hint = (APT_STOPPED if stopped else APT_HALF) if names else AGAIN
                 raise Refused(f"{failed(call, result)} {hint}")
             lock = shown(held[0].removeprefix("E: "))
             if now() >= end:
@@ -638,7 +792,7 @@ class Dnf(Layer):
         """dnf's install of ``names``, in one call; a call stopped while
         dnf said it was waiting for another dnf's lock says so."""
         call = dnf_call(names)
-        result = self.run(call)
+        result = self._run(call)
         if status(result) == 0:
             return
         lines = [line for line in _text(result).splitlines() if line.strip()]

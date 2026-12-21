@@ -352,25 +352,48 @@ section leaves a detail open, the layer takes the simplest reading:
   cannot get apt's lock, since apt waits for dpkg's lock but not for its
   lists'. **dnf** refreshes its metadata first and installs no weak
   dependencies; it waits for its own lock with no limit of its own, so
-  the call's limit bounds that wait (dnf 4's behaviour, to confirm on a
-  real RHEL 10 image, P-2e). Neither removes a package, so a conflict
-  refuses, and neither empties its package cache afterwards. A failure
-  names the command, quotes its last five lines, and says what to do.
+  the call's limit bounds that wait, and it runs without `-q`, which
+  would hide its line saying so (dnf 4's behaviour). Neither removes a
+  package, so a conflict refuses, and neither empties its package cache
+  afterwards. A failure names the command, quotes its last five lines,
+  and says what to do; a stopped `apt-get update`, which runs no dpkg,
+  does not send the operator to `dpkg --configure -a`.
 - **Every firewall** of the three is looked for, whatever the family, and
   each active one is opened. Whether firewalld or nftables is active is
-  asked of systemd, since its own client can start its service.
+  asked of systemd, since its own client can start its service; one
+  still starting (`activating`) refuses, asking for the installer to be
+  run again once it is up, and is never started.
 - **firewalld:** TCP 80 and 443 in its default zone, at once and in its
   saved configuration, with no reload, which would drop rules others
-  made at run time.
+  made at run time. The report says to open them in the zone of the
+  public interface too, if that is another.
 - **nftables:** an accept rule for TCP 80 and 443, with a comment by
-  which a re-run finds it and adds none, goes first in each base chain
-  of an `inet` table on the input hook (firewalld's own table aside).
-  Other families' tables are left alone: iptables-nft keeps its tables
-  there, and a rule nft adds to one breaks iptables' reading of it. The
-  rule is added to the running rules only, since the service's file is
-  the operator's, so the report names that file and asks for the same
-  rule there, or it is gone at the next reboot. An active nftables with
-  no such chain is reported and left as it is.
+  which a re-run finds it and adds none, is appended to each base chain
+  of the `inet` family that filters on the input hook with a policy of
+  drop, outside the tables of firewalld, fail2ban (`f2b-table`) and
+  Podman's netavark. Only such a chain would stop the ports, and only
+  there can the rule undo no other rule: in a chain whose policy
+  accepts, an accept ahead of another tool's denials (fail2ban's bans)
+  would let a banned address through. Appended, the chain's earlier
+  rules (an operator's blocklist) still apply, and a rule there that
+  drops the traffic still comes first, which the report says. Other
+  families' tables are left alone: iptables-nft keeps its tables there,
+  and a rule nft adds to one breaks iptables' reading of it. Every
+  input chain left alone whose policy is drop is named in the report,
+  since it may still stop the ports. The layer lists the chains
+  (`nft --json list chains`), never the whole ruleset, whose sets can be
+  large, then reads only each chosen chain for the comment, all before
+  any change. The rule is added to the running rules only, since the
+  service's file is the operator's, so the report names that file and
+  asks for the same rule there, or it is gone at the next reboot. An
+  active nftables with no such chain is reported and left as it is.
+- **To confirm on a real image (P-2e):** dnf 4's line for a lock it
+  waits for; apt 3's and dpkg's words for a lock and an unknown
+  package, on Debian 13 and Ubuntu 26.04; and nft's JSON, which the
+  host's run writes in one file with nft's standard error, so the layer
+  reads the one line that is a JSON object, nft writing its answer on
+  one line after any warning, including on a host with Docker's
+  iptables-nft rules.
 
 ### Periodic installer tests
 
@@ -4105,6 +4128,18 @@ on #3216 (with #3230 for 2026-12-15):
 - **Moving Sync's log to HT-R-018's form now** *(proposed rejection)*:
   Sync's work is paused, and the move would change installed hosts for
   no gain until the shared tools manage Sync (slice 11).
+- **The distribution layer's alternatives** *(proposed rejections,
+  [#3611](https://github.com/epiphany40223/parishkit/issues/3611))*:
+  - *one generic layer that probes the host for `apt-get` or `dnf` at
+    run time:* the platform check already says which family a host is,
+    and a second guess could disagree with it;
+  - *nftables' rule first in every `inet` input chain:* it would come
+    ahead of other tools' denials, such as fail2ban's bans, and let a
+    banned address reach 80 and 443, and would be reported as opening
+    chains, such as netavark's, that blocked nothing;
+  - *reading nftables' whole ruleset:* its sets (a blocklist of many
+    thousands of addresses) could pass a call's output limit and stop an
+    install on a host where nothing is wrong.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):

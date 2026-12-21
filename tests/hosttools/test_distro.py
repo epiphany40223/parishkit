@@ -162,8 +162,10 @@ def test_apt_installs_only_what_is_missing_with_its_commands_environment_and_lim
         DPKG_CALL,
     ]
     lookup, update, install, _ = runner.calls
-    # Each lookup's limit, and each step's on top of its wait for locks.
+    # Each lookup's limit, and each step's on top of its wait for locks;
+    # each call's grace between TERM and KILL.
     assert (lookup.limit, update.limit, install.limit) == (30.0, 1500.0, 1500.0)
+    assert {call.grace for call in runner.calls} == {10.0}
     # The fixed locale every child gets (R-OTH-9), and apt's own settings
     # on top; nothing else is inherited (PS-R-002).
     assert syscalls.environment_for(lookup) == syscalls.BASE_ENVIRONMENT
@@ -302,6 +304,53 @@ def test_a_failed_update_says_to_put_it_right():
     )
 
 
+def test_an_update_stopped_at_its_limit_does_not_send_the_operator_to_dpkg():
+    # apt-get update runs no dpkg, so nothing of dpkg's can be half done.
+    layer, _, _ = make(
+        distro.Apt,
+        [
+            dpkg(podman="not-installed", curl="installed"),
+            out("Get:1 http://archive\n", timed_out=True, elapsed=1500.0),
+        ],
+    )
+    with pytest.raises(Refused) as refusal:
+        layer.install(PACKAGES)
+    said = str(refusal.value)
+    assert "did not finish within its limit (1500 s" in said
+    assert said.endswith("Put that right, then run the installer again.")
+    assert "dpkg" not in said
+
+
+def test_a_call_ended_by_a_signal_says_which():
+    said = install_failing(out("Unpacking podman\n", -9))
+    assert " was ended by signal 9; its last lines: Unpacking podman." in said
+    assert "status -9" not in said
+
+
+@pytest.mark.parametrize(
+    ("ask", "words"),
+    [
+        (lambda layer: layer.missing(PACKAGES), "/usr/bin/dpkg-query --show"),
+        # A link to nothing is "there" to the look before it.
+        (lambda layer: layer.open_web(), "/usr/sbin/ufw status could not be run"),
+    ],
+)
+def test_a_program_that_cannot_be_started_refuses(ask, words):
+    # The spawn's error, in words, never a traceback.
+    layer, _, _ = make(
+        distro.Apt,
+        [Outcome(raises=FileNotFoundError(2, "No such file or directory"))],
+        present=(UFW,),
+    )
+    with pytest.raises(Refused) as refusal:
+        ask(layer)
+    assert str(refusal.value).startswith(words)
+    assert str(refusal.value).endswith(
+        " could not be run: No such file or directory. Put that right, then run "
+        "the installer again."
+    )
+
+
 def test_a_package_still_missing_after_a_good_install_refuses():
     layer, _, _ = make(
         distro.Apt,
@@ -341,8 +390,14 @@ def test_dpkgs_answer_is_read_strictly(answer):
 
 def test_a_package_listed_twice_by_dpkg_refuses():
     layer, _, _ = make(distro.Apt, [out("podman installed\npodman installed\n")])
-    with pytest.raises(Refused, match="more than one architecture"):
+    with pytest.raises(Refused, match="more than one architecture") as refusal:
         layer.missing(("podman",))
+    # How to go on.
+    assert str(refusal.value).endswith(
+        "Install it for this host's own architecture by hand (sudo apt-get "
+        "install podman), and remove the other architecture's copy if nothing "
+        "needs it (dpkg -l shows each), then run the installer again."
+    )
 
 
 @pytest.mark.parametrize(
@@ -359,9 +414,11 @@ def test_package_names_are_checked_before_anything_runs(names):
 # ---- Packages: the RHEL family ----
 
 RPM_CALL = (str(RPM), "-q", "--queryformat", "%{NAME}\\n", *PACKAGES)
+# No -q: dnf 4 says it waits for another's lock at its info level, which
+# -q hides.
 DNF_CALL = (
     str(DNF),
-    *("install", "-y", "-q", "--refresh", "--setopt=install_weak_deps=False"),
+    *("install", "-y", "--refresh", "--setopt=install_weak_deps=False"),
 )
 
 
@@ -377,9 +434,11 @@ def test_dnf_installs_only_what_is_missing_with_its_command_and_limit():
     )
     assert layer.install(PACKAGES) == ("podman",)
     assert argvs(runner) == [RPM_CALL, (*DNF_CALL, "podman"), RPM_CALL]
-    install = runner.calls[1]
+    lookup, install, _ = runner.calls
     # dnf waits for its own lock: its limit bounds that wait too.
-    assert install.limit == 1500.0
+    assert (lookup.limit, install.limit) == (30.0, 1500.0)
+    assert {call.grace for call in runner.calls} == {10.0}
+    assert syscalls.environment_for(lookup) == syscalls.BASE_ENVIRONMENT
     assert syscalls.environment_for(install) == syscalls.BASE_ENVIRONMENT
 
 
@@ -424,20 +483,37 @@ def test_a_failed_dnf_install_quotes_dnf():
     )
 
 
+# What dnf 4 writes, run without -q, while another dnf holds its lock
+# (dnf/lock.py's words; to confirm on a real RHEL 10 image, P-2e).
+WAITING = "Updating Subscription Management repositories.\n" + (
+    "Waiting for process with pid 77 to finish.\n"
+)
+
+
 def test_a_dnf_lock_wait_that_times_out_says_so():
-    said = dnf_failing(
-        out(
-            "Waiting for process with pid 77 to finish.\n",
-            timed_out=True,
-            elapsed=1500.0,
-        )
-    )
+    said = dnf_failing(out(WAITING, timed_out=True, elapsed=1500.0))
     assert "did not finish within its limit (1500 s; it ran 1500 s)" in said
     assert "Waiting for process with pid 77 to finish." in said
     assert said.endswith(
         "It was waiting for another dnf to finish: wait for that one, then run "
         "the installer again."
     )
+
+
+@pytest.mark.parametrize(
+    "outcome",
+    [
+        # It got the lock and failed after: not a wait.
+        out(WAITING + "Error: Unable to find a match: podman\n", 1, elapsed=40.0),
+        # It said it waited, then ended by itself, without timing out.
+        out(WAITING, 1, elapsed=40.0),
+    ],
+)
+def test_a_dnf_that_failed_without_timing_out_is_not_said_to_wait(outcome):
+    said = dnf_failing(outcome)
+    assert "waiting for another dnf" not in said
+    assert said.endswith("then run the installer again.")
+    assert "sudo dnf check" in said
 
 
 def test_a_package_rpm_still_does_not_have_after_a_good_install_refuses():
@@ -460,12 +536,12 @@ IS_ACTIVE = "is-active"
 
 
 def ruleset(*items):
-    """nft's JSON answer holding ``items``."""
+    """nft's JSON answer holding ``items``, on one line, as nft writes it."""
     return json.dumps({"nftables": [{"metainfo": {"version": "1.1.1"}}, *items]})
 
 
-def chain(family, table, name, hook="input", kind="filter"):
-    """One chain of nft's answer."""
+def chain(family, table, name, hook="input", kind="filter", policy="drop"):
+    """One base chain of nft's answer."""
     return {
         "chain": {
             "family": family,
@@ -475,12 +551,41 @@ def chain(family, table, name, hook="input", kind="filter"):
             "type": kind,
             "hook": hook,
             "prio": 0,
-            "policy": "drop",
+            "policy": policy,
+        }
+    }
+
+
+def rule(table="filter", name="input", comment="parishkit-web"):
+    """One rule of nft's answer for a chain of the inet family."""
+    return {
+        "rule": {
+            "family": "inet",
+            "table": table,
+            "chain": name,
+            "handle": 4,
+            "comment": comment,
+            "expr": [],
         }
     }
 
 
 INET_INPUT = chain("inet", "filter", "input")
+# What each firewall call gets: the fixed base environment alone, and its
+# limit: 30 s to ask, 120 s to change.
+LIMITS = {"ask": 30.0, "change": 120.0}
+
+
+def held_to_limits(runner, changes):
+    """Every firewall call in the base environment alone, with its grace,
+    and the last ``changes`` of them with a change's limit, the rest a
+    lookup's."""
+    calls = runner.calls
+    for call in calls:
+        assert syscalls.environment_for(call) == syscalls.BASE_ENVIRONMENT
+        assert call.grace == 10.0
+    kinds = ["ask"] * (len(calls) - changes) + ["change"] * changes
+    assert [call.limit for call in calls] == [LIMITS[kind] for kind in kinds]
 
 
 def test_no_firewall_installed_changes_nothing_and_says_so():
@@ -531,7 +636,7 @@ def test_an_active_ufw_allows_80_and_443():
     (ufw, *_) = layer.open_web()
     assert ufw.state == OPENED
     assert argvs(runner) == [(str(UFW), "status"), (str(UFW), "allow", "80,443/tcp")]
-    assert runner.calls[1].limit == 120.0
+    held_to_limits(runner, 1)
     assert said == [
         "ufw is active: TCP 80 and 443 are allowed in it.",
         "firewalld is not installed (/usr/bin/firewall-cmd).",
@@ -553,84 +658,245 @@ def test_an_active_firewalld_opens_both_ports_now_and_saved():
         (str(FIREWALL_CMD), *ports),
         (str(FIREWALL_CMD), "--permanent", *ports),
     ]
-    assert "default zone, now and after a restart" in said[1]
+    held_to_limits(runner, 2)
+    assert said[1] == (
+        "firewalld is active: TCP 80 and 443 are open in its default zone, now "
+        "and after a restart. If this host's public interface is in another "
+        "zone, open them there too (sudo firewall-cmd --zone=ZONE "
+        "--add-port=80/tcp --add-port=443/tcp, then the same with --permanent)."
+    )
 
 
-NFT_INSERT = (
-    str(NFT),
-    *("insert", "rule", "inet", "filter", "input"),
-    *("tcp", "dport", "{ 80, 443 }", "accept", "comment", '"parishkit-web"'),
+@pytest.mark.parametrize(
+    ("outcomes", "words"),
+    [
+        (
+            [out("active\n"), out("Error: INVALID_ZONE\n", 112)],
+            "/usr/bin/firewall-cmd --add-port=80/tcp --add-port=443/tcp exited "
+            "with status 112; its last lines: Error: INVALID_ZONE.",
+        ),
+        (
+            [out("active\n"), out("success\n"), out("Error: ACCESS_DENIED\n", 1)],
+            "/usr/bin/firewall-cmd --permanent --add-port=80/tcp --add-port=443/tcp "
+            "exited with status 1; its last lines: Error: ACCESS_DENIED.",
+        ),
+    ],
 )
+def test_a_firewalld_change_that_fails_refuses(outcomes, words):
+    layer, _, _ = make(distro.Dnf, outcomes, present=(FIREWALL_CMD,))
+    with pytest.raises(Refused) as refusal:
+        layer.open_web()
+    assert str(refusal.value) == (
+        f"{words} Put that right, then run the installer again."
+    )
+
+
+@pytest.mark.parametrize(
+    ("present", "unit"),
+    [((FIREWALL_CMD,), "firewalld.service"), ((NFT,), "nftables.service")],
+)
+def test_a_firewall_still_starting_refuses_and_is_not_turned_on(present, unit):
+    # systemctl is-active says "activating", with status 3, while a unit
+    # starts: once up it may filter, so nothing is said of it yet.
+    layer, runner, _ = make(distro.Dnf, [out("activating\n", 3)], present=present)
+    with pytest.raises(Refused) as refusal:
+        layer.open_web()
+    assert str(refusal.value) == (
+        f"{unit} is still starting (systemd says it is activating), so whether "
+        "it will stop TCP 80 and 443 cannot be told yet. Run the installer again "
+        "once it is up."
+    )
+    assert argvs(runner) == [(SYSTEMCTL_ARGV, IS_ACTIVE, unit)]
+
+
+def test_nftables_beside_an_active_firewalld_says_firewalld_manages_it():
+    layer, _, said = make(
+        distro.Dnf,
+        [out("active\n"), out("success\n"), out("success\n"), out("inactive\n", 3)],
+        present=(FIREWALL_CMD, NFT),
+    )
+    assert [one.state for one in layer.open_web()] == [ABSENT, OPENED, LEFT]
+    assert said[2] == (
+        "nftables is installed but not active, so it was left off: the tools "
+        "never turn a firewall on (P-20). firewalld, which is active, keeps its "
+        "own rules in nftables and was opened above."
+    )
+
+
+LIST_CHAINS = (str(NFT), "--json", "list", "chains")
+
+
+def list_chain(table="filter", name="input"):
+    """nft's call listing one chain of the inet family."""
+    return (str(NFT), "--json", "list", "chain", "inet", table, name)
+
+
+def nft_add(table="filter", name="input"):
+    """nft's call appending P-20's rule to one chain of the inet family."""
+    return (
+        str(NFT),
+        *("add", "rule", "inet", table, name),
+        *("tcp", "dport", "{ 80, 443 }", "accept", "comment", '"parishkit-web"'),
+    )
 
 
 @pytest.mark.parametrize(
     ("kind", "conf"),
     [(distro.Apt, "/etc/nftables.conf"), (distro.Dnf, "/etc/sysconfig/nftables.conf")],
 )
-def test_an_active_nftables_opens_its_inet_input_chain_alone(kind, conf):
-    rules = ruleset(
+def test_an_active_nftables_opens_its_drop_policy_inet_input_chain_alone(kind, conf):
+    chains = ruleset(
         INET_INPUT,
         chain("inet", "filter", "output", hook="output"),
-        # iptables-nft's table, Docker's: never touched by nft.
-        chain("ip", "filter", "INPUT"),
-        # firewalld's own: firewalld's to open.
-        chain("inet", "firewalld", "filter_INPUT"),
+        # iptables-nft's table, Docker's: never touched by nft, and its
+        # policy accepts, so it is not said either.
+        chain("ip", "filter", "INPUT", policy="accept"),
+        # Other tools' tables, each accepting what it does not deny: an
+        # accept rule there would come before fail2ban's bans.
+        chain("inet", "firewalld", "filter_INPUT", policy="accept"),
+        chain("inet", "f2b-table", "f2b-chain", policy="accept"),
+        chain("inet", "netavark", "INPUT", policy="accept"),
+        # Debian's own /etc/nftables.conf accepts: nothing to open.
+        chain("inet", "debian", "input", policy="accept"),
     )
     layer, runner, said = make(
-        kind, [out("active\n"), out(rules), out()], present=(NFT,)
+        kind,
+        [out("active\n"), out(chains), out(ruleset(INET_INPUT)), out()],
+        present=(NFT,),
     )
     assert [one.state for one in layer.open_web()] == [ABSENT, ABSENT, OPENED]
+    # The chains, then the one chosen, read before anything is added.
     assert argvs(runner) == [
         (SYSTEMCTL_ARGV, IS_ACTIVE, "nftables.service"),
-        (str(NFT), "--json", "list", "ruleset"),
-        NFT_INSERT,
+        LIST_CHAINS,
+        list_chain(),
+        nft_add(),
     ]
+    held_to_limits(runner, 1)
     assert said[2] == (
-        "nftables is active: TCP 80 and 443 are open in its running rules (inet "
-        "filter input), until it loads its rules again, as at a reboot. Add the "
-        'same rule (tcp dport { 80, 443 } accept comment "parishkit-web") to '
-        f"{conf} to keep it."
+        "nftables is active. An accept rule for TCP 80 and 443 was added at the "
+        "end of inet filter input, in its running rules only, until it loads its "
+        "rules again, as at a reboot. Add the same rule (tcp dport { 80, 443 } "
+        f'accept comment "parishkit-web") to {conf} to keep it. A rule earlier '
+        "in the chain that drops or rejects that traffic still comes first."
     )
 
 
-def test_a_chain_already_opened_is_not_opened_again():
-    rule = {
-        "rule": {
-            "family": "inet",
-            "table": "filter",
-            "chain": "input",
-            "handle": 4,
-            "comment": "parishkit-web",
-            "expr": [],
-        }
-    }
-    layer, runner, _ = make(
-        distro.Apt, [out("active\n"), out(ruleset(INET_INPUT, rule))], present=(NFT,)
-    )
-    assert layer.open_web()[2].state == OPENED
-    assert len(runner.calls) == 2
-
-
-def test_nftables_with_no_inet_input_chain_is_left_and_said():
-    rules = ruleset(chain("ip", "filter", "INPUT"))
+@pytest.mark.parametrize("table", ["firewalld", "f2b-table", "netavark"])
+def test_another_tools_table_is_never_joined_even_when_it_drops(table):
+    chains = ruleset(chain("inet", table, "INPUT"))
     layer, runner, said = make(
-        distro.Apt, [out("active\n"), out(rules)], present=(NFT,)
+        distro.Apt, [out("active\n"), out(chains)], present=(NFT,)
+    )
+    assert layer.open_web()[2].state == NO_CHAIN
+    assert argvs(runner)[-1] == LIST_CHAINS
+    assert said[2].endswith(
+        "These input chains drop what they do not allow and were left alone, so "
+        f"they may still stop TCP 80 and 443: inet {table} INPUT. Allow the "
+        "ports there if they do."
+    )
+
+
+def test_an_accept_policy_input_chain_is_left_as_it_is():
+    chains = ruleset(chain("inet", "filter", "input", policy="accept"))
+    layer, runner, said = make(
+        distro.Apt, [out("active\n"), out(chains)], present=(NFT,)
     )
     assert layer.open_web()[2].state == NO_CHAIN
     assert len(runner.calls) == 2
-    assert "allow TCP 80 and 443 in /etc/nftables.conf" in said[2]
+    assert said[2] == (
+        "nftables is active, but has no inet input chain that drops what it does "
+        "not allow outside another tool's table (firewalld's, fail2ban's or "
+        "netavark's, which are never changed), so no rule was added. If its "
+        "rules stop TCP 80 and 443, allow them in /etc/nftables.conf."
+    )
     # It is an active firewall, so the "none active" line is not said.
     assert not said[-1].startswith("No active firewall")
+
+
+def test_of_two_chains_only_the_one_without_the_rule_gets_it():
+    chains = ruleset(INET_INPUT, chain("inet", "own", "in"))
+    layer, runner, said = make(
+        distro.Apt,
+        [
+            out("active\n"),
+            out(chains),
+            out(ruleset(INET_INPUT, rule(), rule(comment="other"))),
+            # A mark on another chain's rule is not this chain's.
+            out(ruleset(chain("inet", "own", "in"), rule())),
+            out(),
+        ],
+        present=(NFT,),
+    )
+    assert layer.open_web()[2].state == OPENED
+    assert argvs(runner)[2:] == [
+        list_chain(),
+        list_chain("own", "in"),
+        nft_add("own", "in"),
+    ]
+    assert "was added at the end of inet own in, in its running" in said[2]
+    assert "inet filter input already had the rule (parishkit-web)." in said[2]
+
+
+def test_a_chain_already_opened_is_not_opened_again():
+    layer, runner, said = make(
+        distro.Apt,
+        [out("active\n"), out(ruleset(INET_INPUT)), out(ruleset(INET_INPUT, rule()))],
+        present=(NFT,),
+    )
+    assert layer.open_web()[2].state == OPENED
+    assert len(runner.calls) == 3
+    assert said[2] == (
+        "nftables is active. inet filter input already had the rule (parishkit-web)."
+    )
+
+
+def test_drop_policy_chains_of_other_families_are_left_and_named():
+    chains = ruleset(
+        INET_INPUT,
+        chain("ip", "filter", "INPUT"),
+        chain("ip6", "filter", "INPUT"),
+        chain("ip", "nat", "PREROUTING", hook="prerouting", kind="nat"),
+    )
+    layer, _, said = make(
+        distro.Apt,
+        [out("active\n"), out(chains), out(ruleset(INET_INPUT)), out()],
+        present=(NFT,),
+    )
+    assert layer.open_web()[2].state == OPENED
+    assert said[2].endswith(
+        "These input chains drop what they do not allow and were left alone, so "
+        "they may still stop TCP 80 and 443: ip filter INPUT, ip6 filter INPUT. "
+        "Allow the ports there if they do."
+    )
+
+
+def test_nfts_warnings_are_kept_apart_from_its_answer():
+    # The run writes standard error to the same file: only the JSON line
+    # is read.
+    noisy = "Warning: table ip filter is managed by iptables-nft\n" + (
+        ruleset(INET_INPUT) + "\n"
+    )
+    layer, runner, _ = make(
+        distro.Apt,
+        [out("active\n"), out(noisy), out(ruleset(INET_INPUT, rule()))],
+        present=(NFT,),
+    )
+    assert layer.open_web()[2].state == OPENED
+    assert len(runner.calls) == 3
 
 
 @pytest.mark.parametrize(
     "answer",
     [
         out("not json"),
+        out(""),
+        out(ruleset(INET_INPUT) + "\n" + ruleset(INET_INPUT)),
         out(json.dumps({"other": []})),
         out(json.dumps({"nftables": ["x"]})),
         out(ruleset(chain("inet", "filter", "input; flush ruleset"))),
         out(ruleset(chain("inet", "-x", "input"))),
+        out(ruleset(chain("inet", ["filter"], "input"))),
     ],
 )
 def test_nftables_rules_that_cannot_be_read_refuse_and_add_nothing(answer):
@@ -638,6 +904,45 @@ def test_nftables_rules_that_cannot_be_read_refuse_and_add_nothing(answer):
     with pytest.raises(Refused, match="nftables' rules could not be read"):
         layer.open_web()
     assert len(runner.calls) == 2
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [out("Error: No such file or directory\n", 1), out("not json")],
+)
+def test_a_chosen_chain_that_cannot_be_read_refuses_and_adds_nothing(answer):
+    chains = ruleset(INET_INPUT, chain("inet", "own", "in"))
+    layer, runner, _ = make(
+        distro.Apt,
+        [out("active\n"), out(chains), out(ruleset(INET_INPUT)), answer],
+        present=(NFT,),
+    )
+    with pytest.raises(Refused, match="nftables' rules could not be read"):
+        layer.open_web()
+    # Both chains read, nothing added.
+    assert argvs(runner)[-1] == list_chain("own", "in")
+
+
+def test_an_nft_rule_that_cannot_be_added_refuses_with_the_rule_to_add():
+    layer, _, _ = make(
+        distro.Apt,
+        [
+            out("active\n"),
+            out(ruleset(INET_INPUT)),
+            out(ruleset(INET_INPUT)),
+            out("Error: syntax error, unexpected input\n", 1),
+        ],
+        present=(NFT,),
+    )
+    with pytest.raises(Refused) as refusal:
+        layer.open_web()
+    assert str(refusal.value) == (
+        " ".join(nft_add()) + " exited with status 1; its last lines: Error: "
+        "syntax error, unexpected input. Add the rule by hand (sudo nft add rule "
+        "inet filter input 'tcp dport { 80, 443 } accept comment "
+        '"parishkit-web"\'), and to /etc/nftables.conf, or put right what nft '
+        "names, then run the installer again."
+    )
 
 
 @pytest.mark.parametrize(
