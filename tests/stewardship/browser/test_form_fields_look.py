@@ -269,15 +269,55 @@ def test_a_date_or_time_box_is_15rem_on_every_form_page(
     assert not failures
 
 
-# Each shown segmented pair (fieldset.choice-pair): its id, the room from
-# its legend's foot to its options' top, its own margin under it, whether
-# a help line follows it, its segments' boxes and the room each segment's
-# longest word needs (the word and the segment's side padding), and its
-# options' frame and fieldset's edges. Then each repeat rule's room from
-# its legend ("On these days") to its days. Lengths in px, with the rem.
-PAIRS = """() => {
+# A legend's head, for check_legend_room(): its foot, its "i" button's top
+# and foot (when an "i" follows the legend), and the top of what follows
+# them (``next``), in px.
+HEAD = """
+  const head = (legend, next) => {
+    const tip = legend.nextElementSibling;
+    const button = tip && tip.matches('.toggletip') && tip.querySelector('.tip-toggle');
+    const box = button && button.getBoundingClientRect();
+    return {legend: legend.getBoundingClientRect().bottom,
+      tip: box ? [box.top, box.bottom] : null,
+      next: next.getBoundingClientRect().top};
+  };
+"""
+
+
+def check_legend_room(rem, found, what):
+    """A legend over its choices stands .25rem over what follows it (``found``
+    is HEAD's head()), and an "i" beside it adds at most a fraction of a
+    pixel, as its negative margins keep its line no taller.
+
+    Where the legend's words and its "i" do not fit side by side (a phone
+    with doubled text and a one-word legend as long as the report editor's
+    Frequency, whose word cannot wrap), the floated legend leaves the "i"
+    no room on its line, so the "i" takes the next line, a legend's room
+    under it, and
+    what follows starts under that line: no more than .25rem under the "i",
+    and over it by at most the .25rem its negative margin lets its round
+    target reach. Measuring that from the legend's foot counted the "i"'s
+    whole line as the legend's room (56 px where 8 px was expected)."""
+    legend, tip, top = found["legend"], found["tip"], found["next"]
+    if tip and (tip[0] + tip[1]) / 2 > legend:
+        assert tip[0] >= legend - 0.5, what
+        assert -0.25 * rem - 0.5 <= top - tip[1] <= 0.25 * rem + 0.75, what
+    else:
+        assert abs(top - legend - 0.25 * rem) <= 0.75, what
+
+
+# Each shown segmented pair (fieldset.choice-pair): its id, its legend's
+# head (HEAD) over its options, its own margin under it, whether a help
+# line follows it, its segments' boxes and the room each segment's longest
+# word needs (the word and the segment's side padding), and its options'
+# frame and fieldset's edges. Then each repeat rule's room from its legend
+# ("On these days") to its days. Lengths in px, with the rem.
+PAIRS = (
+    """() => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const shown = (el) => el && el.getClientRects().length > 0;
+  const shown = (el) => el && el.getClientRects().length > 0;"""
+    + HEAD
+    + """
   const longest = (label) => {
     const style = getComputedStyle(label);
     let most = 0;
@@ -299,7 +339,7 @@ PAIRS = """() => {
       const frame = options.getBoundingClientRect();
       const next = pair.nextElementSibling;
       return {id: pair.id,
-        room: frame.top - legend.getBoundingClientRect().bottom,
+        head: head(legend, options),
         under: parseFloat(getComputedStyle(pair).marginBottom),
         help: Boolean(next && next.matches('.help')),
         segments: [...options.querySelectorAll(':scope > label')].map((label) => {
@@ -316,6 +356,7 @@ PAIRS = """() => {
       - group.querySelector(':scope > legend').getBoundingClientRect().bottom);
   return {rem, pairs, days};
 }"""
+)
 # The pages with segmented pairs, each with the least pairs and repeat
 # rules it must draw: New report email (Start from, Sends, As of), New
 # refused for a weekly rule with no day (Sends, Frequency, As of and the
@@ -342,7 +383,9 @@ def test_a_pairs_legend_room_and_segments_are_one_look(
     - its legend stands 4 px (.25rem) over its options, as the repeat
       rule's "On these days" does over its days, where the schedule pages
       and Create the campaign's Registered pair had 8 px; with an "i"
-      beside the legend, the "i"'s own line may add a fraction of a pixel;
+      beside the legend, the "i"'s own line may add a fraction of a pixel,
+      and an "i" with no room beside its legend takes the line under it
+      (check_legend_room());
     - it has a field group's 16 px (1rem) under it, or 4 px where its own
       help line follows, the report editor's Sends and Frequency included
       (they had 4 px);
@@ -362,7 +405,7 @@ def test_a_pairs_legend_room_and_segments_are_one_look(
         assert abs(room - 0.25 * rem) <= 0.5, (days, rem)
     for pair in pairs:
         what = (path, pair)
-        assert abs(pair["room"] - 0.25 * rem) <= 0.75, what
+        check_legend_room(rem, pair["head"], what)
         assert abs(pair["under"] - (0.25 if pair["help"] else 1) * rem) < 0.1, what
         segments = pair["segments"]
         if len(segments) > 3:
