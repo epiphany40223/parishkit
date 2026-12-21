@@ -3052,6 +3052,8 @@ def test_a_resave_finding_is_its_tiles_problem_item_with_the_list():
     item = 'class="notice notice-warning" data-problem="resave"'
     assert f'{item} data-severity="warning"' in warning
     assert catalog in warning
+    # True of a page, and of a draft that nothing sends (#3416).
+    assert "some of its markup is now cleaned whenever it is shown or sent" in warning
     unchecked = band(loaded_page(resave=None), "resave", "version")
     assert 'data-severity="warning"' in unchecked and catalog in unchecked
     for answer in ([], "no_campaign"):

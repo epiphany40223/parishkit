@@ -1035,7 +1035,8 @@ never scrolls to show it (Administrator, pk-local review of
   ([#1562](https://github.com/epiphany40223/parishkit/issues/1562)). The
   [Go live page](../admin-portal/spec.md#go-live-page)'s command buttons
   post in place: Check readiness and public web address (it redirects back
-  to Check, focus returns to the fresh button, and the overall result is
+  to Check, focus returns to the fresh button, or to Start go-live once that
+  takes its place, and the overall result is
   read out: what still needs fixing, else that every check passed), its
   Prepare step's Retry and Refresh and check again (each redirects back
   to Prepare, whose region is swapped), and Production activation's Retry
@@ -1481,7 +1482,16 @@ tabs and the Review work counts
   so focus on the bottom navigator's Next or on one row's Technical
   details stays there, never on a twin. A status region waits while a
   form control inside it (a button included) has focus or was edited, or
-  text in it is selected (`live-status-v1.js`). A disclosure the reader
+  text in it is selected (`live-status-v1.js`). A button that the page's own
+  action leaves focus on (Go live's Check step, after its check) is marked
+  `data-live-yield` and holds the region only while it is pressed or its
+  request is out, or the page would go on saying what is no longer true.
+  Focus then goes to the button now in its place, which stays where it was
+  in the window, so nothing moves under the pointer
+  ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving),
+  [#3416](https://github.com/epiphany40223/parishkit/issues/3416)).
+  Rejected: holding the region while the pointer is over the button, because
+  it is still there after the click. A disclosure the reader
   opened inside a re-read region is marked `details[data-keep-open][id]`,
   so it stays open.
   A screen reader hears only meaningful changes, politely (a status
