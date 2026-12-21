@@ -4895,7 +4895,9 @@ These end the answer and take its row off, whatever its stage:
   limitation asks the office to act on somebody who has gone, so To handle goes too.
   What the response says decides, as for the requests: the row does not come back
   when Staff Ignore the report, but when the Family next submits and answers Yes for
-  the Member, at the stage it had. A Member whom ParishSoft stopped listing, without a
+  the Member, at the stage it had. The form
+  [opens with the box checked](../review-pipeline/spec.md#what-the-reviewed-form-shows),
+  so leaving it alone is that Yes. A Member whom ParishSoft stopped listing, without a
   word from the Family, stays.
 
 **A New Member's** answer goes on counting once Staff have entered the person in
