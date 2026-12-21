@@ -1722,7 +1722,11 @@ on every page, the Mail pages' too (Administrator decision, 2026-12-21);
 a page's sheet may colour its own summary's words, never draw a chevron
 ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
 content editor's two folded copies keep a row of their own, with the
-family's chevron icon (`content-editor-v1.css`).
+family's chevron icon (`content-editor-v1.css`), as approved with the
+editor ([#3268](https://github.com/epiphany40223/parishkit/issues/3268)):
+they fold a field of a form, not a passage of text (decided 2026-12-21
+under the Administrator's rule that a minor look follows the
+recommendation, #2804).
 `system-health-v1.js`; a page that adds fragment-opened disclosures or
 disclosure cards follows the same rules. Opening and closing still moves
 only content after the toggle ([no layout shift](#no-layout-shift)).
@@ -2958,7 +2962,19 @@ Testing rehearsal.
   chosen one, as the [Basic and Advanced](#basic-and-advanced-modes)
   toggle is drawn. Choosing a segment changes only the form (the fields it
   shows), never the address; the form's Review saves it. Its segments share
-  the row equally and their words may wrap, so a long choice fits a phone.
+  the row equally and their words may wrap, so a long choice fits a phone:
+  each is as wide as the widest, and where even their longest words do not
+  fit side by side (a phone with larger text) they stack, one to a line,
+  each as wide as the widest. So do Start from's three segments on New
+  report email; a choice of four or more options is no pair, whatever it
+  chooses, and keeps its own widths (decided 2026-12-21 under the
+  Administrator's rule that a minor look follows the recommendation,
+  [#2804](https://github.com/epiphany40223/parishkit/issues/2804)). Its
+  legend stands 4 px over its options, the room under a field's label and
+  under every legend over a group of choices
+  ([Admin page layout](#admin-page-layout-and-help)), and a field group's
+  16 px is under the pair, or 4 px where its own help line follows it
+  (decided the same day, #2804).
   A segment that cannot be chosen in the page's present state stays where
   it is, unavailable, with the reason in a tip beside the legend. Its
   server refusal marks both radios and is shown in a reserved line after
@@ -4118,8 +4134,27 @@ one of them is checked as it is typed (#2144). `.page-stack` in
 `stewardship-parts.css`, on a page's wrapper, sets the parts of the page
 and of its in-place regions a step apart, and its panels' prose at the
 text size, so the page's own sheet doesn't repeat that
-([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
-Family portal keeps its own spacing.
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). On every
+form page (the shared `.form-fields`, and the report editor's form) a date
+or time box is at most 15rem wide, and never wider than what holds it (a
+phone with larger text), one rule in `stewardship-parts.css`, so
+Campaign settings' dates are as wide as the schedule pages'. Ministry
+follow-up's contact date and time take 15rem too, as the width of their
+`.field-row` columns, which are never wider than the row; a box a page
+lays out narrower in a line of words, such as the refresh schedule's rule
+rows (7.5rem), keeps its width, never wider than its field either. Refresh
+from ParishSoft's Full refresh times is a list of many times, not a time
+box, and keeps its width (decided 2026-12-21 under the Administrator's rule
+that a minor look follows the recommendation, #2804). The repeat rule's
+"On these days" stands 4 px over its days on every page, as a
+[segmented pair](#binary-choices)'s legend does over its options, and so
+does every other legend over a group of choices: Create the campaign's
+and Campaign settings' groups of boxes (leader roles, Family groups,
+Member statuses), a series reminder's Apply this edit to and Delete, and
+Refresh from ParishSoft's Basic schedule. A legend that heads a section
+rather than a group of choices keeps a step under it: Campaign's module
+and Families sections, Ministry follow-up's two parts and the schedule
+pages' panel bands. The Family portal keeps its own spacing.
 
 **One help line under a field.** An Admin field has at most one line of
 help or guidance under it: one short paragraph of plain language, about 25

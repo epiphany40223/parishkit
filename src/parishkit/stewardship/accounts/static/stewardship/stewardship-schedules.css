@@ -73,12 +73,12 @@
 .schedule-page div:has(> input[data-time-entry]) > .time-reading { order: 1; }
 
 /* The short fields (the send date, the send time, the campaign dates, and
-   From and Until while Repeating): each a column of at most 15rem whose
+   From and Until while Repeating): each a column of at most 15rem, a date
+   or time box's width on every form page (the shared .form-fields), whose
    help and reading lines follow its box, so side by side their boxes stay
    level; on a phone each takes the line. */
 .schedule-page :is(fieldset.panel, .schedule-email) > div:has(> input:is([type=date], [data-time-entry=time])):not([hidden]),
 .schedule-page [data-schedule-row] .field:has(> input:is([data-repeat=from], [data-repeat=until])) { display: inline-flex; flex-direction: column; gap: 0; width: min(15rem, 100%); margin-inline-end: var(--s5); vertical-align: top; }
-.schedule-page :is(input[type=date], input[data-time-entry=time]) { max-width: 15rem; }
 /* While Repeating, From, Until and Send time share that row: the repeat
    panels dissolve so their boxes sit beside the row's own time; the markup
    is unchanged, so labels, help, errors and tab order stay as they were. */
@@ -86,13 +86,12 @@
   .schedule-page [data-schedule-row] :is([data-repeat-panel], [data-repeat-rule]):not([hidden]) { display: contents; }
 }
 .schedule-page [data-schedule-row] [data-repeat-rule] > :is(.field, fieldset, p):not([hidden], .field:has(> input[type=date])) { display: block; margin: 0 0 var(--s4); }
-.schedule-page .repeat-days { margin-top: var(--s1); }
 /* The New schedule pane's and a Repeating row's time reading keep room for
    a refusal, so one appearing moves nothing below (#1117, #1944, #469). */
 .schedule-page .schedule-pane .time-reading { min-height: 2lh; }
 .schedule-page [data-schedule-row]:has([data-repeat-panel]:not([hidden]) [data-repeat=from]):not(:has([data-repeat-rule][hidden])) [data-schedule-field=time] .time-reading { min-height: 3lh; }
-/* Sends' Once or Repeating, then its help line. */
-.schedule-page fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s2) 0; }
+/* Sends' Once or Repeating (the shared pair, its legend 4 px over its
+   options), then its help line. */
 .schedule-page :is(.schedule-repeat-entry, .schedule-sends) > .help { margin: 0 0 var(--s4); }
 /* The chosen email's summary under its list, and its links (#446). */
 .schedule-page .email-summary { margin-top: var(--s1); font-size: var(--text-md); }
@@ -104,11 +103,17 @@
    row (#3048). */
 .schedule-page fieldset.schedule-series { display: block; max-width: none; margin: 0 0 var(--s4); padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .schedule-page .schedule-delete fieldset { display: block; max-width: none; margin: 0 0 var(--s3); }
-.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend { float: left; margin: 0 var(--s2) var(--s2) 0; padding: 0; }
+/* Each legend (Apply this edit to, Delete) floats with its "i" beside it
+   and stands 4 px over its choices, as every legend over its choices
+   does (decided 2026-12-21, #2804): what follows clears it, and Delete's
+   first choice drops its own top margin, which would otherwise add its
+   4 px under the "i"'s line. */
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend { float: left; margin: 0 var(--s2) var(--s1) 0; padding: 0; }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend + .toggletip + * { clear: both; }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > p { margin: 0 0 var(--s2); font-size: var(--text-md); }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div:not(.schedule-series-error) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s1) var(--s2); margin: var(--s1) 0; }
 .schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > div > label { margin: 0; font-weight: 400; }
+.schedule-page :is(fieldset.schedule-series, .schedule-delete fieldset) > legend + .toggletip + div { margin-top: 0; }
 /* Change the repeat's checkbox beside its label: the shared .form-fields. */
 .schedule-page [data-series-rule]:not([hidden]) { margin: 0 0 var(--s4); }
 
@@ -276,6 +281,5 @@
 /* The Move dialog's refusal line follows its buttons and keeps a line, so
    a refusal of any length moves no control. */
 .schedule-page .calendar-move-dialog .field { margin: var(--s3) 0 0; }
-.schedule-page .calendar-move-dialog input[type=date] { max-width: 15rem; }
 .schedule-page .calendar-move-refusal { min-height: 1lh; margin: var(--s2) 0 0; color: var(--danger); font-weight: 600; }
 .schedule-page .calendar-sends { min-width: 36rem; }

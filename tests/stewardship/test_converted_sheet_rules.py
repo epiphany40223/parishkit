@@ -106,40 +106,20 @@ PINNED_OVERRIDES = {
 }
 
 # The copies the checks below found when they were added (#2804), which
-# they cannot see as redefinitions of one shared selector: each entry names
-# why it exists and the step of the #2804 plan that deletes it (REASON). The
-# lists only shrink: a test fails on an entry that is no longer a copy, so
-# the step that fixes one deletes its entry, and a new copy fails the check.
-# A copy kept on purpose, for good, has a reason that starts "keep:" and
-# says why instead.
-REASON = re.compile(r"(?:step [2-7]|keep): \S")
+# they cannot see as redefinitions of one shared selector. The lists only
+# shrink: a test fails on an entry that is no longer a copy, so a change
+# that fixes one deletes its entry, and a new copy fails the check. Every
+# step of #2804's plan is done, so each entry left is a copy kept on
+# purpose, for good: its reason starts "keep:" and says why (REASON).
+REASON = re.compile(r"keep: \S")
 # Compare on day's field row (a day box and its button) and the table
 # navigator's form share a plain wrapping flex row's five declarations, not
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
-# Questions for the Administrator that step 5 left (#2804): each is a small
-# difference no rule of the UI conventions settles, so the page keeps its
-# look and its entry until one is picked.
-# How wide a date or time box is: 15rem on the schedule pages and the report
-# editor, 12rem for Campaign settings' dates (which share no declaration, so
-# no check lists them) and up to 36rem for the refresh schedule's times.
-DATE_WIDTH = "step 5: a question, how wide a date or time box is on a form"
-# The room from a group's legend to its choices (Sends; On these days): 8px
-# on the schedule pages, 4px on the report editor and everywhere else.
-LEGEND_ROOM = "step 5: a question, the room between a legend and its choices"
-# The room under a segmented pair with no help line after it (the report
-# editor's Sends and Frequency): 4px there, 16px on every other page.
-PAIR_ROOM = "step 5: a question, the room under a pair without a help line"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
 # wrapper. Page key -> reason, per sheet.
 SHARED_COPIES = {
-    "stewardship-mail.css": {
-        ".report-editor fieldset.choice-pair": PAIR_ROOM,
-    },
-    "stewardship-schedules.css": {
-        ".schedule-page .repeat-days": LEGEND_ROOM,
-    },
     "stewardship-setup.css": {
         ".setup-page form .helptext": "keep: Setup's help lines stop at 70ch",
     },
@@ -148,14 +128,11 @@ SHARED_COPIES = {
 # declaration in common: the same partial drawn by each group. Sheets ->
 # {form: reason}. The key is the exact set of sheets, so a step that removes
 # the copy from one of three sheets moves its entries to the key naming the
-# two left (or deletes them, if one is left).
-PAGE_SHEET_REPEATS = {
-    ("stewardship-mail.css", "stewardship-schedules.css"): {
-        ".choice-pair > legend": LEGEND_ROOM,
-        "[data-time-entry=time]": DATE_WIDTH,
-        "[type=date]": DATE_WIDTH,
-    },
-}
+# two left (or deletes them, if one is left). None is left: the last, a
+# date or time box's width and a pair's legend on the schedule pages and
+# the report editor, are drawn by the shared sheet since the decisions of
+# 2026-12-21 (#2804 step 8's questions).
+PAGE_SHEET_REPEATS = {}
 # Page rules whose declarations are another rule's under another selector
 # (see declaration_copies()). Rule key -> reason, per sheet.
 DECLARATION_COPIES = {
@@ -792,6 +769,143 @@ def test_an_answered_override_put_back_is_caught(sheet, copy):
         check(css + copy)
 
 
+@pytest.mark.parametrize(
+    ("sheet", "copy"),
+    [
+        # A date or time box's width, as each page sheet set it.
+        (
+            "stewardship-schedules.css",
+            ".schedule-page :is(input[type=date], input[data-time-entry=time])"
+            " { max-width: 15rem; }",
+        ),
+        (
+            "stewardship-mail.css",
+            ".report-editor :is(input[type=date], input[data-time-entry=time],"
+            " input[type=number]) { max-width: 15rem; }",
+        ),
+        (
+            "stewardship-campaign.css",
+            ".campaign-form input[type=date] { max-width: 12rem; }",
+        ),
+        # A pair's legend over its options, and the repeat rule's days.
+        (
+            "stewardship-schedules.css",
+            ".schedule-page fieldset.choice-pair > legend"
+            " { float: left; margin: 0 var(--s2) var(--s2) 0; }",
+        ),
+        (
+            "stewardship-mail.css",
+            ".report-editor fieldset.choice-pair > legend"
+            " { float: left; margin: 0 var(--s2) var(--s1) 0; }",
+        ),
+        (
+            "stewardship-schedules.css",
+            ".schedule-page .repeat-days { margin-top: var(--s1); }",
+        ),
+        # The room under the report editor's pairs.
+        (
+            "stewardship-mail.css",
+            ".report-editor fieldset.choice-pair { margin: 0 0 var(--s1); }",
+        ),
+    ],
+)
+def test_a_settled_form_look_put_back_is_caught(sheet, copy):
+    """Mutation check: each form look settled on 2026-12-21 (#2804 step 8's
+    questions) is drawn by the shared sheet alone, so an old page rule put
+    back fails, as a copy behind its page wrapper.
+
+    The shared sheet's own old looks put back (its flex row of own-width
+    segments, an 8 px legend room) fail the shared sheet's check below
+    (SETTLED_FORM_LOOKS). Two old page rules were spelt so that no check
+    here sees them, and only the browser checks in
+    browser/test_form_fields_look.py read what they drew: Campaign's legend
+    rule as it reached the Registered pair (.campaign-form fieldset >
+    legend, 8 px over its options), and the report editor's pair rule that
+    outweighed Start from's equal columns (.report-editor
+    fieldset.choice-pair > .choice-pair-options, a flex row). Two more were
+    the shared values written again, so putting one back would change
+    nothing any check could see: the Move dialog's date width
+    (.schedule-page .calendar-move-dialog input[type=date]) and Start
+    from's centring (.report-start .choice-pair-options > label, centred
+    as the shared segment's label now is)."""
+    css = PAGE_CSS[sheet]
+    check_page_sheet(SHARED, sheet, css)
+    check_hidden_shared(SHARED, sheet, css)
+    with pytest.raises(AssertionError):
+        check_hidden_shared(SHARED, sheet, css + copy)
+
+
+DATE_BOXES = (
+    ":is(.form-fields, .report-email-form)"
+    " :is(input[type=date], input[data-time-entry=time])"
+)
+# The form looks settled on 2026-12-21 (#2804 step 8's questions), as the
+# shared sheet draws them: key -> the declarations each must hold.
+SETTLED_FORM_LOOKS = {
+    # Never wider than what holds it, even in a grid (the family's .field).
+    DATE_BOXES: {"min-width": "0", "max-width": "15rem"},
+    "fieldset.choice-pair > legend": {
+        "float": "left",
+        "margin": "0 var(--s2) var(--s1) 0",
+    },
+    "fieldset.choice-pair": {"margin": "0 0 var(--s4)"},
+    "fieldset.choice-pair:has(+ .help)": {"margin-bottom": "var(--s1)"},
+    # A choice of four or more keeps its own widths, wrapping as a row.
+    ".choice-pair-options:has(> label:nth-of-type(4))": {
+        "display": "flex",
+        "flex-wrap": "wrap",
+    },
+    # Each segment's words centred, Start from's three too.
+    ".page .choice-pair-options > label": {
+        "justify-content": "center",
+        "text-align": "center",
+    },
+    ".choice-pair-options": {
+        "display": "grid",
+        "grid-auto-columns": "1fr",
+        "grid-auto-flow": "column",
+        "width": "fit-content",
+    },
+    "@container choice-pair (width < 14em) .choice-pair-options": {
+        "grid-auto-flow": "row"
+    },
+}
+
+
+def settled_form_look_problems(css):
+    """Each SETTLED_FORM_LOOKS declaration the shared sheet ``css`` does not
+    hold, as (key, property, its value there)."""
+    found = {key: dict(declarations) for key, declarations in rules(css)}
+    return [
+        (key, name, found.get(key, {}).get(name))
+        for key, wanted in SETTLED_FORM_LOOKS.items()
+        for name, value in wanted.items()
+        if found.get(key, {}).get(name) != value
+    ]
+
+
+def test_the_shared_sheet_draws_the_settled_form_looks():
+    """A date or time box is 15rem at most on every form page, and never
+    wider than what holds it, a pair's legend 4 px over its options and a
+    field group's room under the pair, and its segments share the row
+    equally, stacking where the row is too narrow (decided 2026-12-21,
+    #2804). Mutation check: each old look put back in the shared sheet is
+    named."""
+    assert settled_form_look_problems(SHARED) == []
+    for old, new in (
+        ("display: grid; grid-auto-columns: 1fr;", "display: flex;"),
+        ("var(--s2) var(--s1) 0; }", "var(--s2) var(--s2) 0; }"),
+        ("min-width: 0; max-width: 15rem; }", "min-width: 0; max-width: 12rem; }"),
+        ("{ min-width: 0; max-width: 15rem; }", "{ max-width: 15rem; }"),
+        ("(width < 14em)", "(width < 1em)"),
+        (":has(+ .help) { margin-bottom: var(--s1); }", ":has(+ .help) { }"),
+        ("(4)) { display: flex; flex-wrap: wrap; }", "(4)) { display: flex; }"),
+        ("font-weight: 500; text-align: center;", "font-weight: 500;"),
+    ):
+        assert SHARED.count(old) == 1, old
+        assert settled_form_look_problems(SHARED.replace(old, new)) != [], old
+
+
 def test_no_two_page_sheets_draw_one_selector():
     """No two page sheets give one selector, read without page wrappers
     and with lists expanded, the same declaration, except the listed
@@ -808,8 +922,8 @@ def test_no_page_rule_repeats_a_components_declarations():
 
 
 def test_each_listed_copy_is_still_one():
-    """The copy lists only shrink: an entry that is no longer a copy (its
-    step of #2804 fixed it) is removed from its list."""
+    """The copy lists only shrink: an entry that is no longer a copy (a
+    change fixed it) is removed from its list."""
     stale = [
         (sheet, key)
         for sheet, key in listed(SHARED_COPIES)
@@ -819,7 +933,8 @@ def test_each_listed_copy_is_still_one():
     found = set(declaration_copies({PARTS: SHARED, **PAGE_CSS}))
     stale += sorted(listed(DECLARATION_COPIES) - found)
     assert stale == []
-    # Every reason names the step of the plan that deletes its entry.
+    # Every reason says why its copy is kept ("keep: ..."), since no step
+    # of #2804's plan is left to delete it.
     reasons = [
         reason
         for allowlist in (SHARED_COPIES, PAGE_SHEET_REPEATS, DECLARATION_COPIES)
@@ -937,9 +1052,9 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
         "stewardship-setup.css",
         setup + ".setup-page form .helptext { color: var(--text-muted) }",
     ) == [".setup-page form .helptext"]
-    assert [bool(REASON.match(r)) for r in ("keep: x", "step 2: x", "step 1: x")] == [
+    assert [bool(REASON.match(r)) for r in ("keep: x", "step 2: x", "keep:")] == [
         True,
-        True,
+        False,
         False,
     ]
     # 3. Two page sheets defining one selector, however each wraps it.
@@ -1079,11 +1194,17 @@ def test_only_the_shared_sheet_draws_a_disclosures_chevron():
     assert chevrons({"a.css": ".x > summary { font-size: inherit }"}) == []
 
 
-# The disclosures drawn by a sheet of their own, by their class: the content
-# editor's two folded copies, whose rows hold the family's chevron icon and
-# each copy's state (content-editor-v1.css, #3268). Whether they take the
-# shared look is a question for the Administrator (#2804).
-OWN_DISCLOSURES = {"editor-fold"}
+# The disclosures drawn by a sheet of their own, by their class, each with
+# why it keeps that look (a reason that starts "keep:"): class -> reason.
+OWN_DISCLOSURES = {
+    # The content editor's two folds (Plain-text version, HTML source),
+    # whose rows hold the family's chevron icon and each copy's state
+    # (content-editor-v1.css), approved with the editor (#3268), keep that
+    # row: they fold a field of a form, not a passage of text (decided
+    # 2026-12-21 under the Administrator's rule that a minor look follows
+    # the recommendation, #2804 step 8's first question).
+    "editor-fold": "keep: the editor's folds fold a field of a form",
+}
 
 
 def unmarked_disclosures(sources):
@@ -1109,10 +1230,16 @@ def test_every_admin_disclosure_has_the_shared_look():
     sources = {path.name: path.read_text(encoding="utf-8") for path in paths}
     assert sum(text.count("<details") for text in sources.values()) > 20
     assert unmarked_disclosures(sources) == []
-    # Mutation check: the old tags, with no class or only a page's own.
+    # Each kept look says why, and is still drawn: no stale exception.
+    assert [r for r in OWN_DISCLOSURES.values() if not r.startswith("keep: ")] == []
+    drawn = " ".join(sources.values())
+    assert [name for name in OWN_DISCLOSURES if name not in drawn] == []
+    # Mutation check: the old tags, with no class or only a page's own; a
+    # kept fold passes.
     old = ("<details>", '<details class="panel">', '<details class="share-words">')
     for tag in old:
         assert unmarked_disclosures({"a.html": tag}) == [("a.html", tag)]
+    assert unmarked_disclosures({"a.html": '<details class="editor-fold">'}) == []
 
 
 def _is_fieldset(selector):
