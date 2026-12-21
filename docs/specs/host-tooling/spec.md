@@ -1514,7 +1514,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       their own name, so the updater's test can never make a holder lock
       an unlinked file.
     - **A hold that cannot be taken.** A holds directory that is missing
-      or cannot be written, a `flock` that fails, or a record that
+      or cannot be written (one Docker made, before the updater repairs
+      it), a `flock` that fails, or a record that
       cannot be written: the holder logs a WARNING, releases what it
       has, still reads the update intent, and with none live goes on
       with its work; with one live it is put off as its product says,
@@ -1553,17 +1554,27 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       mode 0700, and is mounted read-write into that service alone,
       never into another holder or into a service that serves the web.
       So no holder can touch another's hold or the product's marks
-      beside it. Docker never makes one (no `create_host_path`), since a
-      directory Docker made would be root's and no holder could write
-      it. The installer and the product's host half make them, and the
-      updater, at every run that reads them, makes one that is missing
-      and repairs one that is empty and root's, setting the owner and
-      mode; it never replaces one that holds anything. A holding
-      service's container does not start without its directory, so every
-      way the product's Compose file reaches a host makes them first.
+      beside it. Docker may make one that is missing
+      (`create_host_path`), as it may the status directory, so a holding
+      service always starts; a directory Docker made is root's (with
+      `holds/` itself mode 0755), and no holder can write it until it is
+      repaired. The installer and the product's host half make them as
+      before. The updater, at every firing that takes the locks and
+      before it writes the update intent, makes one that is missing,
+      sets `holds/` to root's 0700, and repairs a service's directory
+      that is empty and is not a link, whoever owns it, setting the
+      account's owner and mode 0700 on the opened descriptor (`fchown`,
+      `fchmod`); it never replaces one that holds anything. Until that
+      repair, a holder cannot take its hold (**A hold that cannot be
+      taken**, above): it still reads the update intent, so no new work
+      starts under an update, but work it has already started is not
+      seen by the updater, and only the backstops protect it (`change`'s
+      wait for one-off containers and the host half's lock waits, as
+      before these holds).
     - **Reading them.** The updater reads each directory as untrusted,
       as P-9 reads the policy. It opens the directory without following
-      a link and checks its owner and mode first. It opens each entry
+      a link and checks its owner and mode first, after the repair
+      above. It opens each entry
       with `openat(dirfd, name, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)`
       and checks it on that descriptor with `fstat`: a regular file,
       owned by the account, with one link, at most 4 KiB. So neither a
@@ -1586,7 +1597,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
     updater then sees; an updater that wrote first is seen by the holder.
     Both read through the same host directory, so a renamed-in file is
     seen. So no critical work can start between the updater's last
-    reading and the change.
+    reading and the change. Work a holder started unheld, before its
+    directory was repaired (**The directories**, above), is the one
+    exception: the updater cannot see it, and only the backstops named
+    there protect it.
   - **The update's own work** (Stewardship's pre-upgrade backup and its
     off-site copy) is given the run's ID, `--for-update RUN-ID`: it takes
     its hold as usual and passes over that run's update intent, and that
@@ -1692,8 +1706,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       link and a hard link in a hold's place (none blocks the reader or
       counts), more than 32 entries, and a directory with the wrong
       owner or mode. A product with no hold names reads and makes
-      nothing. A missing directory is made, an empty root-owned one is
-      repaired, and one that holds files is never replaced.
+      nothing. A missing directory is made; one Docker made (root's
+      0755, `holds/` 0755) is repaired at the next firing, before the
+      update intent is written, and so is an empty one with another
+      owner; one that holds files is never replaced.
     - **The places it reads them.** A live hold defers at each place
       and uses no turn. Holds that cannot be read are logged at stage 2,
       refuse in stage 3 and at stage 4's first check, and defer after
@@ -1701,9 +1717,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       module's words, never the file's text.
     - **The holder's side.** A hold that cannot be taken or written logs
       a WARNING, and the holder still reads the update intent and, with
-      none live, goes on; a child the holder starts does not inherit its
-      descriptor; an update intent the holder cannot read is a WARNING
-      at every run.
+      none live, goes on; in a directory it cannot write, a holder logs
+      a WARNING and still yields to a live update intent; a child the
+      holder starts does not inherit its descriptor; an update intent
+      the holder cannot read is a WARNING at every run.
 - **HT-R-024 Down as briefly as today.** The public site is down only
   between that stop and the new release's health check, and shows the
   product's maintenance page meanwhile.
@@ -4314,10 +4331,11 @@ from the timer or by hand with `update --now`
   `backup-worker`, `backup-uploader` and the scheduler; nothing else.
   The host half makes it on every host and in every
   mode, before anything stops; the directory alone is not the updater's
-  state (HT-R-033). This one mount may also be made by Docker
-  (`create_host_path: True`): no operator names its path,
-  so it cannot be misspelled, and both must start on a server that never
-  had it, by whatever way it was upgraded, restored or installed. A
+  state (HT-R-033). This mount, and the holds mounts below, may also be
+  made by Docker (`create_host_path: True`): no operator names its path,
+  so it cannot be misspelled, and every service that mounts one must
+  start on a server that never had it, by whatever way it was upgraded,
+  restored or installed. A
   rollback to a release without the mount leaves the directory there,
   unused.
 - **The holds directories.** *(Proposed, #3622)*
@@ -4325,22 +4343,25 @@ from the timer or by hand with `update --now`
   holds `backup-worker/` and `backup-uploader/`, each 10001:10001 (the
   containers' account, `runtime_paths.APPLICATION_UID` and `_GID`), mode
   0700, and each mounted read-write into its own service alone, never
-  into the other, into `web` or into any other service. Like the policy
-  directory, the mounts do not create them
-  (`runtime_topology.bind`'s `create_host_path: False`), since a
-  directory Docker made would be root's and the holders could not write
-  it. So the host half, as root, makes both with that owner and mode
-  before it renders the Compose file, on every host and in every mode
-  (the scripted upgrade, the engine and the local `deploy`), the
-  installer makes them, and the updater makes one that is missing and
-  repairs one that is empty and root's (HT-R-053). A rollback to a
-  release without the mounts leaves them there, unused.
+  into the other, into `web` or into any other service. The mounts may
+  create them (`create_host_path: True`), as the status directory's may,
+  so `backup-worker` and `backup-uploader` start on any host; a
+  directory Docker made is root's, and the updater repairs it at its
+  next firing (HT-R-053). The host half, as root, makes both with that
+  owner and mode before it renders the Compose file, on every host and
+  in every mode (the scripted upgrade, the engine and the local
+  `deploy`), the installer makes them, and the updater makes and
+  repairs them (HT-R-053). A rollback to a release without the mounts
+  leaves them there, unused.
   - **The uploader's boundary.** Every other mount of `backup-uploader`
     is read-only (`uploader_boundaries.uploader_targets`), and it is the
     one profile with a route out. Its holds directory is the one
     writable exception, which `uploader_boundaries` admits by its exact
-    path, read-write, and nothing else. A taken-over uploader could then
-    lock, empty or forge only its own `offsite-copy` hold (putting
+    path, read-write, and nothing else. `uploader_boundaries` and
+    `backup_boundaries` admit the mount by its path and mode, never by
+    its owner, so a directory Docker made does not stop the service. A
+    taken-over uploader could then lock, empty or forge only its own
+    `offsite-copy` hold (putting
     updates off within its bound, or stopping copies, which it can do
     already as the only copier) and fill the filesystem, which the disk
     check refuses on (HT-R-020); it cannot touch the backup's hold or
@@ -5063,9 +5084,13 @@ are on #3523, and those of 2026-12-21, whose issue each row names:
     - *a requested backup that lapses after 30 minutes while an update
       runs:* an update's preparation alone can take an hour, so a request
       made just before it would never run, against question 1's answer;
-    - *holds directories that Docker makes when they are missing:* they
-      would be root's, so until the updater repaired one no holder could
-      take its hold and every update would be refused as no answer.
+    - *holds directories that Docker never makes (no
+      `create_host_path`):* a host reached by a way that did not make
+      them (a restore, a hand repair, a variant of `deploy`) would fail
+      every `backup-worker` and `backup-uploader` start, and so lose
+      backups to their bookkeeping; a directory Docker makes costs only
+      a gap in the protection until the updater's next firing repairs
+      it, before its owner check, so no update is refused for it.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):
