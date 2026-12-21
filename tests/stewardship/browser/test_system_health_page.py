@@ -36,6 +36,7 @@ PAGES = {
     health.ACCEPT_DONE: "Change accepted once.",
     health.ACCEPT_CHANGED: "Nothing was accepted.",
     health.NOTICES: "Check these numbers in ParishSoft first.",
+    health.SLACK: "The newest alert to Slack failed at",
     **{health.ACCEPT_REFUSED + reason: text for reason, text in REFUSALS.items()},
     health.ACCEPT_LAPSED: "The next full refresh will use it",
     health.BACKUP_HELD: "A backup was requested at",

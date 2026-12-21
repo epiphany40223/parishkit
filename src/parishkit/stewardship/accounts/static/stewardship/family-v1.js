@@ -1784,9 +1784,10 @@
     // A fresh form's "cannot participate" Member stops every current
     // Ministry and joins none, and its "cannot contribute" leaves no pledge.
     // Unchecking either brings back nothing (the choices set aside are
-    // empty), as the form never held other choices for them.
+    // empty), as the form never held other choices for them. A Member drawn
+    // as moved or deceased too: the Family can take that back (#3491).
     allMembers().forEach((member) => {
-      if (ministryEligible(member) && cannotServe(member)) lockMinistries(member, noMinistryChoices(member));
+      if (cannotServe(member)) lockMinistries(member, noMinistryChoices(member));
     });
     if (!form.financial || !answers.financial?.cannot_give) return;
     setAside.set("financial", {annual_pledge: "", frequency: "", shares: {}});
@@ -2288,11 +2289,16 @@
     node("span", " from parish records", badge, {class: "visually-hidden"});
     return badge;
   }
+  function countryName(code) {
+    // A country as the Country control names it (#3587): the code "CA" reads
+    // as California. A code the list lacks stays as it is.
+    return form.household.countries.find(([known]) => known === code.toUpperCase())?.[1] || code;
+  }
   function householdDisplay(value) {
     if (value === null) return MISSING;
     if (typeof value === "boolean") return value ? "Yes" : "No";
     return [value.line1, value.line2, value.city, value.region, value.postal_code,
-      value.country].filter(Boolean).join(", ") || MISSING;
+      countryName(value.country)].filter(Boolean).join(", ") || MISSING;
   }
   // The Family information page's panel headings (#2690): an address's is
   // its label; the opt-out's names its subject, since the box's own words

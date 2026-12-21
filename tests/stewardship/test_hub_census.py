@@ -38,8 +38,8 @@ def test_the_family_tab_compares_each_household_field():
     assert (family.key, str(family.label), family.mark) == ("family", "Family", "")
     (home,) = family.changed
     assert home.label == "Home address" and home.changed
-    assert home.baseline == "1 Old Road, Town, IN, US"
-    assert home.answer == "9 Census Way, Town, IN, US"
+    assert home.baseline == "1 Old Road, Town, IN, United States"
+    assert home.answer == "9 Census Way, Town, IN, United States"
     # A Family address is always By hand: unreviewed reads To review.
     assert home.stage_label == "To review" and home.stage_look == ""
     # No form asks for a mailing address (#3274), so a blank one is no answer.
@@ -54,7 +54,7 @@ def test_a_mailing_address_given_before_still_shows():
     it has one."""
     answers = ANSWERS | {"family": ANSWERS["family"] | {"mailing_address": HOME}}
     family = shape(answers, NAMES, ROWS).family
-    assert ("Mailing address", "1 Old Road, Town, IN, US") in [
+    assert ("Mailing address", "1 Old Road, Town, IN, United States") in [
         (row.label, row.answer) for row in family.unchanged
     ]
     asked = change("family", "1234", "mailing_address", NEW_HOME)

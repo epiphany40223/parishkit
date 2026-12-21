@@ -162,8 +162,7 @@ STATE_LABELS = {
 }
 # The System health problems that say an integration itself is failing or
 # unproved, and whose it is; a mail sender that is not running is Google
-# Workspace mail's too (``_problem_target``). Slack has none: no problem kind
-# records an alert Slack did not take (``_failed_alert``).
+# Workspace mail's too (``_problem_target``).
 PROBLEM_TARGETS = {
     "source_failing": "parishsoft",
     "source_failed": "parishsoft",
@@ -171,6 +170,7 @@ PROBLEM_TARGETS = {
     "sender_halted": "google_workspace",
     "sender_outage": "google_workspace",
     "mail_provider_unavailable": "google_workspace",
+    "slack_alert_failed": "slack",
     "backup_offsite_failed": "backup",
     "backup_key_unusable": "backup_key",
     "backup_key_changed": "backup_key",
@@ -213,17 +213,15 @@ def _problem_target(problem):
     return PROBLEM_TARGETS.get(problem.kind)
 
 
-def attention_reasons(
-    *, set_up, unfinished, problems=(), offsite=None, failed_alert=None
-):
+def attention_reasons(*, set_up, unfinished, problems=(), offsite=None):
     """Where each integration that needs attention is explained.
 
     Maps the integration to its link's ``url`` and ``label``: the place that
     says what is wrong, so the list never sends anyone to a page that does
     not (#3419). ``set_up`` are the targets in use and ``unfinished`` those
     whose new key waits for Finish switching, perhaps before they are set
-    up; ``problems`` are System health's, ``offsite`` the applied folder's
-    newest copy outcome and ``failed_alert`` the failed Slack alert's task.
+    up; ``problems`` are System health's and ``offsite`` the applied
+    folder's newest copy outcome.
     """
     from parishkit.stewardship.system_health import (
         BLOCKS_PAGE,
@@ -258,11 +256,6 @@ def attention_reasons(
     if offsite == "failed" and "backup" not in reasons:
         # Until System health's next check lists it, only the page does.
         reasons["backup"] = own_page("backup")
-    if failed_alert is not None and "slack" not in reasons:
-        reasons["slack"] = {
-            "url": reverse("admin:background_task_page", args=[failed_alert]),
-            "label": _("Check it in Background work"),
-        }
     return reasons
 
 
@@ -295,26 +288,6 @@ def unproved_targets(configuration, *, offsite, used_key):
     return unproved
 
 
-def _failed_alert():
-    """The newest finished Slack alert's task when it failed, else None.
-
-    The task is the one record of an alert's end that the web login reads. A
-    later alert that arrives settles it, as no Slack test exists. One query,
-    through an index on the task's type or its end.
-    """
-    from parishkit.stewardship.jobs.models import TaskRun
-
-    newest = (
-        TaskRun.objects.filter(
-            task_type="operational_slack", state__in=["succeeded", "failed"]
-        )
-        .order_by("-updated_at")
-        .values_list("pk", "state")
-        .first()
-    )
-    return newest[0] if newest is not None and newest[1] == "failed" else None
-
-
 def _health(configuration, records):
     """The states' evidence: ``attention_reasons``'s and ``unproved``."""
     from parishkit.stewardship.system_health import home_problems
@@ -332,7 +305,6 @@ def _health(configuration, records):
         "problems": home_problems(configuration, now, refresh),
         # Another folder's failure says nothing of the one now set.
         "offsite": None if offsite is None or "backup" in unproved else offsite.kind,
-        "failed_alert": _failed_alert() if "slack" in records else None,
     }, unproved
 
 

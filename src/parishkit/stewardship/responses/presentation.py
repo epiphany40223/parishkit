@@ -43,7 +43,7 @@ from .inputs import ADDITIONAL_MAX_LENGTH, MEMBER_FIELDS
 from .member_census import browser_value
 from .member_requests import MAX_PROPOSED_MEMBERS
 from .merge import KnownValue
-from .ministry_requests import ministry_presentation
+from .ministry_requests import PEOPLE, last_answers, ministry_presentation
 from .models import Submission
 from .page_content import family_page_slots, public_substitutions, render_pages
 from .reviewed import (
@@ -60,7 +60,9 @@ from .reviewed import (
 )
 
 
-def form_presentation(form, *, as_drawn=False, answered=frozenset()):
+def form_presentation(
+    form, *, as_drawn=False, answered=frozenset(), earlier_boxes=True
+):
     """Materialize under the issuance lock and only from its exact retained inputs.
 
     Baseline references/digests, raw proposals, hidden current-source values and
@@ -69,6 +71,9 @@ def form_presentation(form, *, as_drawn=False, answered=frozenset()):
     ``as_drawn`` draws an open form as its page did, with a change the parish
     added that was withdrawn since, for its Submit's ``stale.rebased`` (#3371).
     ``answered`` are then the Members whose Ministries the Submit answers for.
+    ``earlier_boxes`` is False for the form that Submit is put onto, which nobody
+    sees: its "cannot participate" is what is stored for a person the page did not
+    ask about, and an older Yes there would ask for leaves that nobody did (#3490).
     """
     require_work_order()
     baseline = form.baseline
@@ -235,7 +240,7 @@ def form_presentation(form, *, as_drawn=False, answered=frozenset()):
         "members": members,
         "proposed_members": proposed,
         "ministries": ministries,
-        "service": _service_presentation(ministries, prior),
+        "service": _service_presentation(ministries, prior, earlier=earlier_boxes),
         # What the Family answered on the cards last time (#3319, #3376).
         "card_answers": earlier_card_answers(
             census_prior,
@@ -295,27 +300,28 @@ def form_presentation(form, *, as_drawn=False, answered=frozenset()):
     }
 
 
-def _service_presentation(ministries, prior):
-    """ "Cannot participate" for each Member on the Ministry page.
+def _service_presentation(ministries, prior, *, earlier=True):
+    """ "Cannot participate" for each Member on the Ministry page: the Family's last
+    answer, not only its latest response's (``last_answers``, #3491).
 
     Kept apart from the Ministry entries (whose shape is the Ministry answer)
     but keyed by the same identities. Stored talents (#970) are never shown.
     """
     if ministries is None:
         return None
-    previous = (prior.answers.get("service") or {}) if prior else {}
+    people = {(kind, key) for group, kind in PEOPLE for key in ministries[group]}
+    checked = {
+        person
+        for person, (unable, _) in last_answers(prior, people, earlier=earlier).items()
+        if unable
+    }
     # A tab loaded before #970 runs the old family-v1.js, which reads this
     # list whenever it takes a refreshed form; it must stay an empty list
     # until no such tab can remain open.
     result = {"talent_options": []}
-    for group in ("members", "proposed_members"):
+    for group, kind in PEOPLE:
         result[group] = {
-            key: {
-                "cannot_serve": bool(
-                    ((previous.get(group) or {}).get(key) or {}).get("cannot_serve")
-                )
-            }
-            for key in ministries[group]
+            key: {"cannot_serve": (kind, key) in checked} for key in ministries[group]
         }
     return result
 
