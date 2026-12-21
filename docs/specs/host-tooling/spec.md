@@ -1559,21 +1559,29 @@ steps:
    ([HT-R-048](#updating-itself-first)'s **The units**), `preflight`
    and anything of stage 3, under the locks, since its calls are held
    (HT-R-035). It is asked in every run that will install: a timer run
-   whose policy lets it install, `--now`, `--resume`, and a handed-over
-   run, whose new updater starts again at stage 1; never in
-   `--record-running`, `--install-self` or a run that only checks. Busy
-   ends the run deferred at step `busy`, as stage 4's first `busy` does,
-   so its notice, turn and last check are as HT-R-031 says of that one,
-   and a `--now` stops with the reason (HT-R-040). Stage 4's two checks
-   stay (HT-R-023): stage 3 can take an hour. *(Proposed, #3616)* A
-   cheap `busy` that fails or gives no answer does not defer: it is
-   logged, naming why, and the run goes on, since stage 4's checks
-   count no answer as busy before anything stops (HT-R-022). An updater
-   that will hand over skips `preflight`, and a product's `busy` may
-   fail where `preflight` refuses, saying what to do (Stewardship's, on
-   a running release too old to carry its busy query); deferring here
-   would turn that refusal into a deferral at every firing. A call that
-   could not be stopped still ends the run
+   whose policy lets it install, `--now`, `--resume` (whose busy checks
+   HT-R-046's *Proposed, #3577* departure makes in every resume,
+   [host state](#host-state-and-locks)), and a handed-over run, whose
+   new updater starts again at stage 1; never in `--record-running`,
+   `--install-self` or a run that only checks. Busy ends the run
+   deferred at step `busy`, as stage 4's first `busy` does, so its
+   notice, turn and last check are as HT-R-031 says of that one, and a
+   `--now` stops with the reason (HT-R-040). Stage 4's two checks stay
+   (HT-R-023): stage 3 can take an hour. *(Proposed, #3616)* A cheap
+   `busy` that fails or gives no answer does not defer: it is logged,
+   naming why, and the run goes on, since stage 4's checks count no
+   answer as busy before anything stops (HT-R-022). A product's `busy`
+   may fail where a later step refuses: Stewardship's, on a running
+   release too old to carry its busy query, which `preflight` refuses,
+   or `prune` first in a run that will hand over, since that run skips
+   `preflight`. That refusal is a trouble: the status file keeps it as
+   the last check, refused, and as `waiting` (HT-R-031), Home shows it,
+   and a portal that alerts on a trouble that lasts sees it. Deferring
+   at the cheap `busy` would hide it behind a busy deferral, which
+   carries the last check over, at every firing. That refusal is not
+   notified today, a gap in the notice of a refusal raised by a hook
+   rather than given as reasons, which a separate issue covers. A call
+   that could not be stopped, or a signal, still ends the run
    ([R-PROC-19](../sync/host-tooling/spec.md#process-and-signal-safety)).
    *(Proposed, #3574)* A `preflight` refusal is notified once while it
    repeats, as HT-R-020's is: it is a condition a person must put right,
@@ -2421,8 +2429,9 @@ at the end of every run (HT-R-048's **The units**).
     - its own units, as every installing run makes them (**The
       units**), which the new updater then makes its own in turn;
     - stage 3 up to the pull: the locks, the unfinished change, a
-      hand-off record (HT-R-051), HT-R-033's backstop, the extra locks,
-      `prune` and the disk check, then the target's product image
+      hand-off record (HT-R-051), HT-R-033's backstop (these four made
+      first, before stage 2's decisions, as stage 1 says), the extra
+      locks, `prune` and the disk check, then the target's product image
       verified and pulled by digest, the one image it needs.
 
     Then it installs the new updater (HT-R-049) and hands the run over
@@ -3009,13 +3018,12 @@ notices.
     that alerts on a trouble that lasts never would. For the same reason
     a run deferred because the site is busy (by `busy`, stage 2's cheap
     check included, or `barrier_on`) carries over one that was a trouble
-    (refused, abandoned, failed or
-    interrupted), which it does not show to be over; after any other it
-    writes its own. So a trouble that has passed (a person put a damaged
-    file right) shows until the next check that finds the site not busy, as
-    a rule a day at most with the daily cadence, or until a `--now`. With
-    checking turned off (P-21) each run writes its own, since no later check
-    would end an old trouble.
+    (refused, abandoned, failed or interrupted), which it does not show
+    to be over; after any other it writes its own. So a trouble that has
+    passed (a person put a damaged file right) shows until the next check
+    that finds the site not busy, as a rule a day at most with the daily
+    cadence, or until a `--now`. With checking turned off (P-21) each run
+    writes its own, since no later check would end an old trouble.
   - **The last successful check.** *(Proposed, #3574)* The last check may
     be a refusal, a new one every 15 minutes, so its time alone does not
     say that checks work. A field of its own, `last_successful_check`,
@@ -3422,7 +3430,8 @@ from the timer or by hand with `update --now`
   run or a message submission is in flight (what `predeploy-check.sh`
   checks today). *Proposed (#3549):* the running image's `predeploy.sql`
   counts them, run read-only in the database's container; a missing or
-  malformed count is no answer, so it counts as busy.
+  malformed count is no answer, so it counts as busy at the barrier
+  (stage 2's cheap check logs it and goes on, [A run](#a-run)).
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
 - **`barrier_on` and `barrier_off`:** stop and start the scheduler
