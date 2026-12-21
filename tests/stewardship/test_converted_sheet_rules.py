@@ -46,10 +46,6 @@ PARTS = "stewardship-parts.css"
 KNOWN_OVERRIDES = {
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
-        # A value's line is 1.6px taller here, a question for the
-        # Administrator (#2804 step 7).
-        ".stat-value",
-        ".stat-value .toggletip",
         # The export row's own spacing, which stays (#2804 step 6).
         ".export-actions",
         ".export-status",
@@ -68,15 +64,6 @@ NARROWER_OVERRIDES = {
     "stewardship-campaign.css": {
         ".campaign-form fieldset.choice-group": ".page .choice-group",
     },
-    # Home keeps its pane's two lines closer, and their lines a little
-    # taller, than My review work: a question for the Administrator (#2804
-    # step 7).
-    "stewardship-overview.css": {
-        ".home .review-work-wizard-text": ".review-work-wizard-text",
-        ".home :is(.review-work-wizard-help, .review-work-wizard-off)": (
-            ".review-work-wizard-help"
-        ),
-    },
     # Ministry follow-up's legends head the parts of its form's panel, as
     # wide as their fieldset (#2804: seen once the guard read #followup-form
     # as a wrapper).
@@ -92,20 +79,10 @@ NARROWER_OVERRIDES = {
         ".mail-page .notice-body > * + *": (
             "div.notice-body > :where(:not(.notice-title)) + *"
         ),
-        # Their disclosures' summaries keep the size of the text round them,
-        # a question for the Administrator (#2804 step 7).
-        ".mail-page .disclosure:not(.chart-table) > summary": ".disclosure > summary",
     },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         ".export-pane > form > .export-status": ".export-pane > form > p",
-        # Exact values' table keeps its cells here, a question for the
-        # Administrator (#2804 step 7). So is the room above the table, 8px
-        # here (.chart-table .table-scroll) and 12px on the Mail pages
-        # (.mail-page .disclosure > summary + *), which beats no shared rule.
-        ":where(.chart-table) .data-table.whole-words :is(th, td)": (
-            ".data-table :is(th, td)"
-        ),
     },
     # The review pages (#2756).
     "stewardship-review.css": {
@@ -113,15 +90,12 @@ NARROWER_OVERRIDES = {
             ".page :where(.panel:not(:has(> :is(.panel-header, .panel-body))))"
             " > :where(* + *)"
         ),
-        # My review work's cards are narrower than Home's, to fit their
-        # panels. Their smaller count and tinted greyed card are a question
-        # for the Administrator (#2804 step 7), and so is the name that only
-        # Home's sheet underlines on keyboard focus
-        # (.link-card > a:focus-visible .link-card-label), which beats no
-        # shared rule.
+        # My review work's cards are Home's (the Administrator, 2026-12-21,
+        # #2804), but narrower, to fit their panels, and their count's line
+        # is 30px, not 32px, so the page still ends within a 1366 x 768
+        # window: the page's own layout, not a second look.
         ".review-work > .link-cards": ".link-cards",
         ".review-work .link-card-count": ".link-card-count",
-        ".review-work .link-card-off": ".link-card",
     },
 }
 
@@ -718,6 +692,50 @@ def test_a_copy_of_the_i_look_put_back_is_caught(copy):
     for sheet, css in {PARTS: SHARED, **PAGE_CSS}.items():
         with pytest.raises(AssertionError):
             check_toggletip(sheet, css + copy)
+
+
+@pytest.mark.parametrize(
+    ("sheet", "copy"),
+    [
+        # The overrides the Administrator's answers of 2026-12-21 removed
+        # (#2804 step 7's questions), each as its page sheet drew it.
+        ("stewardship-reports.css", ".stat-value { line-height: 2.1rem; }"),
+        ("stewardship-reports.css", ".stat-value .toggletip { margin-top: .3rem; }"),
+        (
+            "stewardship-overview.css",
+            ".link-card > a:focus-visible .link-card-label"
+            " { text-decoration: underline; }",
+        ),
+        (
+            "stewardship-overview.css",
+            ".home .review-work-wizard-text { gap: var(--s1); }",
+        ),
+        (
+            "stewardship-overview.css",
+            ".home :is(.review-work-wizard-help, .review-work-wizard-off)"
+            " { line-height: inherit; }",
+        ),
+        (
+            "stewardship-reports.css",
+            ":where(.chart-table) .data-table.whole-words :is(th, td)"
+            " { padding: var(--s2) var(--s4); vertical-align: top;"
+            " white-space: nowrap; }",
+        ),
+    ],
+)
+def test_an_answered_override_put_back_is_caught(sheet, copy):
+    """Mutation check: each look the Administrator settled (#2804) is drawn
+    by the shared sheet alone, so an old page override put back fails a
+    check, as a copy or as an unlisted override. (Mail's 14 px summaries and
+    My review work's untinted greyed card are read by
+    browser/test_shared_tiles_cards.py: their old rules were spelt so that
+    no check here sees them.)"""
+    css = PAGE_CSS[sheet]
+    check_page_sheet(SHARED, sheet, css)
+    check_hidden_shared(SHARED, sheet, css)
+    with pytest.raises(AssertionError):
+        check_page_sheet(SHARED, sheet, css + copy)
+        check_hidden_shared(SHARED, sheet, css + copy)
 
 
 def test_no_two_page_sheets_draw_one_selector():

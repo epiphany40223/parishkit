@@ -37,11 +37,12 @@
 .panel.review-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); margin: var(--s2) 0; padding: var(--s2) var(--s4); }
 .review-work > h2 { flex: 0 0 min(10rem, 100%); margin: 0; font-size: var(--text-lg); }
 .review-work > .link-cards { flex: 1 1 32rem; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); }
-/* These cards' count is smaller than Home's and a greyed one is tinted (a
-   difference left until the Administrator picks one look, #2804). A greyed
-   card's reason may break a long word rather than run out of the card. */
-.review-work .link-card-count { font-size: var(--text-xl); line-height: inherit; }
-.review-work .link-card-off { background: var(--surface-subtle); }
+/* These cards are Home's (stewardship-parts.css; the Administrator,
+   2026-12-21, #2804), but for their columns above and their count's line:
+   30 px, not 32, so the page still ends within a 1366 x 768 window (with
+   32 px it ended 2.5 px below it). A greyed card's reason may break a
+   long word rather than run out of the card. */
+.review-work .link-card-count { line-height: 1.875rem; }
 .review-work .link-card-note { overflow-wrap: break-word; }
 
 /* Beside Review one at a time's pane (stewardship-parts.css) the In bulk

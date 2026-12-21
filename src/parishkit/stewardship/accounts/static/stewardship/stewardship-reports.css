@@ -29,12 +29,9 @@
 
 /* ---- Stat tiles (stat-tiles.html) ---------------------------------------- */
 
-/* stewardship-parts.css draws them. These pages put room under a row, and
-   keep a value's line 1.6px taller, its "i" centred in it (an override
-   left until the Administrator picks one height, #2804). */
+/* stewardship-parts.css draws them, a value's line as on every page
+   (#2804). These pages put room under a row. */
 .stat-tiles:not(:last-child) { margin-bottom: var(--s4); }
-.stat-value { line-height: 2.1rem; }
-.stat-value .toggletip { margin-top: .3rem; }
 
 /* ---- A binary choice (segmented-choice.html) ----------------------------- */
 
@@ -54,11 +51,8 @@
 
 /* ---- Charts (chart.html; chart-v1.css draws the figure) ------------------ */
 
-/* stewardship-parts.css draws them. Exact values' table keeps its own cell
-   room and one-line cells here (an override left until the Administrator
-   picks one look for it, #2804). */
-.chart-table .table-scroll { margin-top: var(--s2); }
-:where(.chart-table) .data-table.whole-words :is(th, td) { padding: var(--s2) var(--s4); vertical-align: top; white-space: nowrap; }
+/* stewardship-parts.css draws them, Exact values' table included, as on a
+   saved report (#2804). */
 
 /* ---- The Filters panel (the filterpanel tag) and its fields ------------- */
 

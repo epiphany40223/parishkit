@@ -464,10 +464,11 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 /* ---- Stat tiles (components/stat-tiles.html) ------------------------------ */
 
 /* A row of cards, each its label, a one-line value, its explanation and
-   its share bar. Every value's line is 2rem tall whatever its size, so a
-   value that changes in place moves nothing (UI-R-011), and stays inside
-   its tile (UX conventions, "Stat tiles"): a row's columns are at least
-   12.5rem, wide enough for its longest value. */
+   its share bar. Every value's line is 2rem tall whatever its size, on
+   every page (the Administrator, 2026-12-21, #2804: the Reports pages'
+   2.1rem went), so a value that changes in place moves nothing (UI-R-011),
+   and stays inside its tile (UX conventions, "Stat tiles"): a row's
+   columns are at least 12.5rem, wide enough for its longest value. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
@@ -611,11 +612,14 @@ td > .live-changed:not([hidden]) + br { display: none; }
 /* ---- Disclosures (<details class="disclosure">) -------------------------- */
 
 /* Every Admin disclosure with the family's chevron, which turns when open
-   (#2804): a page's sheet sets only what its own summary's words need,
-   never the chevron (test_converted_sheet_rules.py, which also holds every
-   Admin <details> to the class). Home's All three parts (#3028) is a button
-   disclosure (aria-expanded) with the same chevron; stewardship-overview.css
-   draws the rest. */
+   (#2804), its words 14 px on every page, the Mail pages' too (the
+   Administrator, 2026-12-21; Campaign comparison's Data notes, whose
+   summary is its section's heading, keeps a heading's size): a page's
+   sheet sets only what its own summary's words need, never the chevron
+   (test_converted_sheet_rules.py, which also holds every Admin <details>
+   to the class). Home's All three parts (#3028) is a button disclosure
+   (aria-expanded) with the same chevron; stewardship-overview.css draws
+   the rest. */
 .disclosure > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 .disclosure > summary::-webkit-details-marker { display: none; }
 .disclosure > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
@@ -631,10 +635,16 @@ details.hub-unchanged { margin: var(--s3) 0; }
    rules name the page column (.page) or body to outrank it. A chart that
    cannot be drawn shows its summary, which the family hides with
    !important while the chart draws its values. Exact values opens as the
-   disclosures above do. */
+   disclosures above do, its table 8 px under its summary on every page
+   that draws it (the Reports pages' look, which a saved report takes too:
+   the Administrator, 2026-12-21, #2804). Three classes' weight, so the
+   Mail pages' room under their other disclosures' summaries
+   (stewardship-mail.css) does not reach it. Its cells are below, with the
+   other Admin tables' cells. */
 .page .chart-summary { color: var(--text-muted); font-size: var(--text-sm); }
 .page .chart[data-chart-state=failed] .chart-summary.visually-hidden { position: static !important; width: auto; height: auto; margin: 0; overflow: visible; clip: auto; white-space: normal; }
 details.chart-table { margin-top: var(--s3); }
+.disclosure.chart-table > .table-scroll { margin-top: var(--s2); }
 .page .chart-notes { margin: var(--s2) 0 0; padding-inline-start: var(--s5); color: var(--text-muted); font-size: var(--text-sm); }
 body #vg-tooltip-element { border-color: var(--border); background-color: var(--surface); color: var(--text); font-family: var(--font); }
 body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
@@ -682,14 +692,19 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
    its count large at its end. The start edge and the count's colour only
    reinforce the count (UX conventions, "Overview pages"): warning while
    above zero; at zero the edge is the accent, without a count plain. A
-   greyed card is muted text, never a link. Each card is a container, so a
-   narrow one drops its count under its name (below; #3418). My review
-   work's smaller cards are stewardship-review.css's (#2804). */
+   greyed card is muted text on the card's own surface, never a link. Each
+   card is a container, so a narrow one drops its count under its name
+   (below; #3418). Home and My review work draw the same cards (the
+   Administrator, 2026-12-21, #2804); only My review work's columns and its
+   count's slightly shorter line, which keep that page within a laptop
+   window, are stewardship-review.css's. */
 .link-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
 .link-card { container: link-card / inline-size; min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
 .link-card > a, .link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
 .link-card > a:hover { border-radius: inherit; background: var(--surface-hover); }
-.link-card > a:hover .link-card-label { text-decoration: underline; }
+/* Keyboard focus underlines the name as hover does, on every page (the
+   Administrator, 2026-12-21, #2804: once only Home's). */
+.link-card > a:hover .link-card-label, .link-card > a:focus-visible .link-card-label { text-decoration: underline; }
 .link-card-label { grid-area: label; font-weight: 600; font-size: var(--text-md); color: var(--accent-text); }
 .link-card-off .link-card-label { color: var(--text-muted); }
 .link-card-note { grid-area: note; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.35; }
@@ -735,7 +750,9 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
    label on one line, the pane widening rather than wrap it; stacked, the
    pane is the split's width, so the label may wrap between words, never
    inside one, and enlarged text never scrolls the page sideways (#3418;
-   UI-R-020, UI-R-021). */
+   UI-R-020, UI-R-021). The pane's label and its line are 8 px apart, with
+   these line heights, on Home and My review work alike (the
+   Administrator, 2026-12-21, #2804). */
 .review-work-split { container: review-work / inline-size; }
 .review-work-split-row { display: flex; flex-direction: column; gap: var(--s3); }
 .review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
@@ -970,6 +987,14 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
    their top. */
 .data-table.whole-words :is(th, td) { overflow-wrap: normal; padding-inline: var(--s3); }
 .data-table.whole-words tbody :is(th, td) { vertical-align: top; }
+/* A chart's Exact values table (chart.html) has the Reports pages' cells
+   wherever it is drawn, a saved report's included (the Administrator,
+   2026-12-21, #2804): more room sideways, less up and down, each value on
+   one line (the table scrolls in its own box instead, UI-R-030). After
+   the rule above, at its weight, so it wins at every width; :where() keeps
+   the weight there, so a page's own table rule could still beat it
+   (#2761). */
+:where(.chart-table) .data-table.whole-words :is(th, td) { padding: var(--s2) var(--s4); vertical-align: top; white-space: nowrap; }
 /* Labelled values in one cell. */
 .data-table dl.cell-pairs { display: grid; grid-template-columns: auto max-content; gap: .1rem var(--s2); margin: 0; }
 .data-table dl.cell-pairs dt { grid-column: 1; color: var(--text-muted); font-weight: 400; }

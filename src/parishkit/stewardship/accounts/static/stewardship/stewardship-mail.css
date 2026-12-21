@@ -176,9 +176,10 @@ fieldset.choice-question { margin: 0; }
 .choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
 /* The attempt history once settled, the bounce report and the note wait
    in disclosures that keep open across in-place answers; so do Report
-   emails' past sends and deleted reports. Their summaries, and a saved
-   copy's, keep the text size of what is round them (#2804). */
-.mail-page .disclosure:not(.chart-table) > summary { font-size: inherit; }
+   emails' past sends and deleted reports. Their summaries are the shared
+   ones, 14 px as on every page (the Administrator, 2026-12-21, #2804);
+   what each opens sits a little further under it. A chart's Exact values
+   keeps the shared room (stewardship-parts.css). */
 .mail-page .disclosure > summary + * { margin-top: var(--s3); }
 /* The history's and the evidence's Previous page and Next page. */
 :is(#delivery-history, #delivery-evidence) nav { display: flex; flex-wrap: wrap; gap: var(--s4); margin-top: var(--s2); }
