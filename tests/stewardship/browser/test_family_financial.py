@@ -290,31 +290,6 @@ def test_terminal_and_proposed_counts_preserve_financial_answers(
     expect(review_answer(page, PLEDGE)).to_have_text(re.compile(r"^\$25 \("))
 
 
-def test_thank_you_says_the_stored_pledge(page, component_origin):
-    """#3371: what the server stored, over what this page sent."""
-    form = financial_form()
-    form["financial"]["answers"] = {
-        "annual_pledge": "12.00",
-        "frequency": "annual",
-        "shares": {CHECK: ""},
-    }
-    stored = {
-        "pledge": {"annual_pledge": "130.00", "frequency": "monthly"},
-        "joins": [],
-        "notes": [],
-    }
-    begin(
-        page,
-        component_origin,
-        form,
-        lambda route: route.fulfill(json={"accepted": True, "recap": stored}),
-    )
-    final_submit(page)
-    expect(page.locator(".family-recap")).to_contain_text("pledge: $130 (")
-    expect(page.locator(".family-recap")).to_contain_text("per month")
-    expect(page.locator("#family-flow .notice-warning")).to_have_count(0)
-
-
 def test_refused_submit_shows_the_current_pledge_and_methods(page, component_origin):
     """#3371: the only way to give the Family chose is gone, so it must choose.
 

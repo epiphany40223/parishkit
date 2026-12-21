@@ -59,8 +59,8 @@ PAGE_LABELS = {
     # The page draws these itself (#3092), so a text that repeats them, as
     # the earlier default did, says them twice.
     "thank_you": _(
-        'Thank You page (the page already shows its "Thank you!" heading, the '
-        "confirmation email line and a recap of the response; don't repeat them)"
+        'Thank You page (the page already shows its "Thank you!" heading and '
+        "the confirmation email line; don't repeat them)"
     ),
     "access_denied": _("Access-denied contact help"),
     # Retired (#260, see receipt_note): labels history only, never editable.

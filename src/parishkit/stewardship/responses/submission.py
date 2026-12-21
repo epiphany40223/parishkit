@@ -37,7 +37,6 @@ from .ministry_requests import change_ministry_requests
 from .models import Submission
 from .presentation import form_presentation
 from .proposals import derive_proposals
-from .recap import recap
 from .receipts import create_submission_receipt, receipt_sender
 from .reviewed import carried_mailing, entered_members
 from .stale import as_sent, check_page, rebased, with_page_values
@@ -51,16 +50,16 @@ class SubmissionResult:
     ``confirmation`` is the From of the confirmation email an accepted
     response queued (``receipt_sender``), or None when none is sent.
     ``ministry_refusal`` is the error that kept its Ministry changes out
-    (``change_ministry_requests``), or None: the caller records it. ``recap``
-    is what the Thank You page says was stored, when the answers were put onto
-    a newer form than the one the page had (``recap.recap``), else None.
+    (``change_ministry_requests``), or None: the caller records it. ``notes``
+    is what a Submit put onto a newer form could not keep
+    (``stale.Rebased.notes``, #3371), one line each, for the Thank You page.
     """
 
     submission: Submission | None = None
     refreshed: FormBaseline | None = None
     confirmation: dict | None = None
     ministry_refusal: Exception | None = None
-    recap: dict | None = None
+    notes: tuple[str, ...] = ()
 
 
 def _live_effects(submission, *, campaign, configuration, family):
@@ -368,5 +367,5 @@ def submit_family(request, service, *, baseline_id, payload, card_answers=None):
                 held=campaign.delivery_paused,
             ),
             ministry_refusal=unsaved,
-            recap=recap(answers, current, onto.notes) if onto else None,
+            notes=onto.notes if onto else (),
         )

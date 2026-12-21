@@ -443,7 +443,7 @@ label.limitation > span { min-width: 0; overflow-wrap: anywhere; }
 /* The thank-you page's success notice, between its heading and the
    parish's words. */
 .family-thanks { margin-bottom: var(--s4); }
-/* The recap's confirmation email line under it (#3092): its From address
+/* The confirmation email line under it (#3092): its From address
    may be one long word that must still wrap at 320 px. */
 .family-receipt { overflow-wrap: anywhere; }
 

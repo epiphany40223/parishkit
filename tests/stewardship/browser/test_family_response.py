@@ -504,17 +504,19 @@ def test_refused_stale_submit_shows_the_current_form_and_says_why(
 
 
 @pytest.mark.parametrize("width", [320, 390, 1366])
-def test_thank_you_says_what_was_stored(page, component_origin, axe_source, width):
-    """#3371: the answers were put onto a newer form, so the recap is the
-    server's, not this page's answers, and each thing that could not be kept
-    has its line."""
+def test_thank_you_says_what_could_not_be_kept(
+    page, component_origin, axe_source, width
+):
+    """#3371 put the answers onto a newer form, and each thing that could not
+    be kept has its line in a warning notice. The page still has no recap
+    (#3627), and draws nothing of a reply that carries a recap."""
     notes = [
         "Food pantry is no longer offered, so it isn't in your response.",
         "Second Sample is no longer listed in this household, so your changes "
         "for this person aren't in your response.",
     ]
     stored = {
-        "pledge": None,
+        "pledge": {"annual_pledge": "130.00", "frequency": "monthly"},
         "joins": [{"member": "Alex Sample", "names": ["Altar servers"]}],
         "notes": notes,
     }
@@ -522,22 +524,27 @@ def test_thank_you_says_what_was_stored(page, component_origin, axe_source, widt
     prepare(
         page,
         component_origin,
-        submit=lambda route: route.fulfill(json={"accepted": True, "recap": stored}),
+        submit=lambda route: route.fulfill(
+            json={"accepted": True, "notes": notes, "recap": stored}
+        ),
     )
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(page.get_by_role("heading", name="Thank you!", exact=True)).to_be_visible()
     flow = page.locator("#family-flow")
-    expect(flow.locator(".notice-success")).to_contain_text("was submitted")
+    expect(flow.locator(".notice-success")).to_have_text(
+        "Your response was submitted. You are now signed out."
+    )
     expect(flow.locator(".notice-warning p")).to_have_text(notes)
-    recap = flow.locator(".family-recap")
+    expect(flow.locator(".family-recap")).to_have_count(0)
+    shown = flow.inner_text()
+    for words in ("Altar servers", "asked to join", "$130"):
+        assert words not in shown
     # The notice never touches what follows it, the parish's text included.
     below = flow.locator(".notice-warning").evaluate(
         "e => parseFloat(getComputedStyle(e).marginBottom)"
     )
     assert below >= 8
-    expect(recap).to_contain_text("Alex Sample asked to join:")
-    expect(recap.locator("li")).to_have_text(["Altar servers"])
     assert page.evaluate(
         "document.documentElement.scrollWidth <= document.documentElement.clientWidth"
     )

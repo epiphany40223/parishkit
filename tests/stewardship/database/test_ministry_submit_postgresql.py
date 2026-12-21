@@ -33,6 +33,7 @@ from .census_decisions import decide, mark
 from .earlier_guards import REPLACED_BY_0250, definition_before
 from .household_reports import DECEASED, MOVED, NEW, Household, add_person, died, moved
 from .household_reports import MEMBER as GONE
+from .rebase_notes import rebase_notes
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -293,8 +294,12 @@ class Tab:
             change(self.now)
 
     def submit(self):
-        """Whether the answers were accepted; else the current form is open."""
-        with web_login():
+        """Whether the answers were accepted; else the current form is open.
+
+        ``notes`` is then what a rebase of the answers left out (none when the
+        form was current), which the reply carries for the Thank You page.
+        """
+        with web_login(), rebase_notes() as seen:
             response = post(
                 self.client,
                 "/family/submit",
@@ -305,7 +310,9 @@ class Tab:
             self.form, self.now = body["form"], answers_for(body["form"])
             return False
         assert (response.status_code, body.get("accepted")) == (200, True), body
-        self.notes = body.get("recap", {}).get("notes", [])
+        assert "recap" not in body
+        self.notes = seen[-1] if seen else []
+        assert body.get("notes", []) == self.notes
         return True
 
 

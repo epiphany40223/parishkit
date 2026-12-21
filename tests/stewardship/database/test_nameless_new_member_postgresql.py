@@ -28,7 +28,7 @@ from .source_builders import prepare, promote
 from .test_hide_gone_members_postgresql import SCHEMA_FILES, definition
 from .test_hub_census_postgresql import hub
 from .test_response_submission_postgresql import form_and_answers, submit
-from .test_stale_submit_postgresql import Device, changes, two_members
+from .test_stale_submit_postgresql import Device, changes, lines, two_members
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -83,14 +83,14 @@ def test_the_submit_is_accepted(response_service, blank, before, live):
     assert list(device.answers["members"]) == ["3"]
     listed(harness, **blank)
     device.answers["additional_information"] = "Please call"
-    row, reply = device.submit()
+    row, _ = device.submit()
     stored = row.answers["members"][NEW]
     assert {name: stored[name] for name in blank} == {
         name: value and value.strip() for name, value in blank.items()
     }
     assert stored["nickname"] == row.answers["members"]["3"]["nickname"]
     assert row.answers["additional_information"] == "Please call"
-    assert reply["recap"]["notes"] == []
+    assert lines(device) == []
     assert changes() == []
     assert not MinistryRequest.objects.exists()
 

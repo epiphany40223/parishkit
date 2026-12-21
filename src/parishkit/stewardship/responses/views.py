@@ -158,14 +158,15 @@ def _submit(request):
         # the independently authenticated Admin cookie remains untouched.
         request.session = import_module(settings.SESSION_ENGINE).SessionStore()
         # The Thank You page names the confirmation email's From only when
-        # one was queued (#3092). The rest of its recap is the tab's own
-        # submitted answers, unless they were put onto a newer form: the reply
-        # then says what was stored (``recap``, #3371). ``unsaved`` is what the
-        # page must say was not saved, and ``told`` whether Administrators have
-        # an entry that says so.
+        # one was queued (#3092). It has no recap of the response, even of
+        # one put onto a newer form (#3627), but ``notes`` names, a line each,
+        # what such a Submit could not keep (#3371), and only when there is
+        # one, so an ordinary reply stays as it was. ``unsaved`` is what the
+        # page must say was not saved, and ``told`` whether Administrators
+        # have an entry that says so.
         reply = {"accepted": True, "confirmation": result.confirmation}
-        if result.recap is not None:
-            reply["recap"] = result.recap
+        if result.notes:
+            reply["notes"] = list(result.notes)
         if unsaved is not None:
             reply |= {"unsaved": "ministry", "told": told}
         return _json(reply)
