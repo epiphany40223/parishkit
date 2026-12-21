@@ -1553,10 +1553,32 @@ steps:
    held, or a first, cheap `busy` that spares a busy site stage 3's
    work) or go. An updater that will hand the run over (stage 3) makes
    only the timing decisions and the cheap `busy` here; the rest are the
-   new updater's ([HT-R-048](#updating-itself-first)). *(Proposed,
-   #3574)* A `preflight` refusal is notified once while it repeats, as
-   HT-R-020's is: it is a condition a person must put right, and since
-   it uses no turn the timer meets it at every firing in the window.
+   new updater's ([HT-R-048](#updating-itself-first)). *Decided
+   (2026-12-20, #3523), as built (#3616):* the cheap `busy` comes once
+   the timing decisions let the run install, before the updater's units
+   ([HT-R-048](#updating-itself-first)'s **The units**), `preflight`
+   and anything of stage 3, under the locks, since its calls are held
+   (HT-R-035). It is asked in every run that will install: a timer run
+   whose policy lets it install, `--now`, `--resume`, and a handed-over
+   run, whose new updater starts again at stage 1; never in
+   `--record-running`, `--install-self` or a run that only checks. Busy
+   ends the run deferred at step `busy`, as stage 4's first `busy` does,
+   so its notice, turn and last check are as HT-R-031 says of that one,
+   and a `--now` stops with the reason (HT-R-040). Stage 4's two checks
+   stay (HT-R-023): stage 3 can take an hour. *(Proposed, #3616)* A
+   cheap `busy` that fails or gives no answer does not defer: it is
+   logged, naming why, and the run goes on, since stage 4's checks
+   count no answer as busy before anything stops (HT-R-022). An updater
+   that will hand over skips `preflight`, and a product's `busy` may
+   fail where `preflight` refuses, saying what to do (Stewardship's, on
+   a running release too old to carry its busy query); deferring here
+   would turn that refusal into a deferral at every firing. A call that
+   could not be stopped still ends the run
+   ([R-PROC-19](../sync/host-tooling/spec.md#process-and-signal-safety)).
+   *(Proposed, #3574)* A `preflight` refusal is notified once while it
+   repeats, as HT-R-020's is: it is a condition a person must put right,
+   and since it uses no turn the timer meets it at every firing in the
+   window.
 3. **Prepare, with the site up:** the core takes the locks (a run
    handed over already holds them), reads any
    unfinished change ([HT-R-046](#host-state-and-locks)), compares
@@ -1656,7 +1678,7 @@ common engine (HT-R-034) to the checks.
 | Free disk space | [HT-R-020](#disk-budget) | the prune, the measure and the refusal | `prune`, `disk_needs` | refused |
 | No other update, install, restore or unfinished change | [HT-R-018](#host-state-and-locks), [HT-R-033](#host-state-and-locks), [HT-R-046](#host-state-and-locks) | the locks, the `changing` record and the refusal | none | refused |
 | No backup or backup upload running | [P-6](#timer-and-policy) | tests each extra lock in stage 3 and again just before `barrier_on`: taken without waiting and released at once, never held | names its extra locks (Stewardship: the scheduled-backup lock and the off-site copy lock, #235) | deferred |
-| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral | `busy`, `barrier_on`, `barrier_off` | deferred |
+| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616) | `busy`, `barrier_on`, `barrier_off` | deferred |
 | The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
 | The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
 | The database as the new release should leave it | HT-R-043 | the same comparison, before any background service starts | `schema_read` | failed |
@@ -1941,7 +1963,7 @@ decision, *Proposed* until the Administrator approves them.
 | `disk_needs` | target release → space for its images and the pre-change copy | no | short | refused | no |
 | `schema_read` | the release whose image reads → the live schema as HT-R-044's fingerprint, read in one read-only transaction | no | short | before the barrier: refused; after `change`: failed | no |
 | `link_needs` | target release → the bytes to upload after the stop, the endpoints they go to (host names, port 443), the rate recent uploads achieved (bytes a second, or none when there were none lately) and the limit of the step that uploads them; or nothing | no | short | refused | yes (nothing to upload) |
-| `busy` | → idle, or busy with reasons; no answer counts as busy | no | short | deferred | no |
+| `busy` | → idle, or busy with reasons; no answer counts as busy (but at stage 2's cheap check, [A run](#a-run): logged, *Proposed, #3616*) | no | short | deferred | no |
 | `barrier_on` | → new work blocked, undoably | yes | declared | `barrier_off`, deferred | no |
 | `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person; in a timer run, the next firing's to undo (HT-R-046) | no |
 | `quiesce` | → work in flight ended, writers stopped | yes | declared (the drain or stop grace) | abandoned | yes |
@@ -2173,8 +2195,8 @@ the engine collects them, and each product only declares its own.
   clock was years ahead blocks nothing once it is right. With installing
   off or held, a turn is a day's window whatever the cadence, since the
   updater then checks once a day (P-21).
-- **The last look.** *(Proposed, #3574)* After the first `busy` check,
-  which may take minutes, and just before the `changing` record and
+- **The last look.** *(Proposed, #3574)* After stage 4's first `busy`
+  check, which may take minutes, and just before the `changing` record and
   `barrier_on` ([A run](#a-run) stage 4), a timer run reads the policy
   file again, asks systemd about the clock again and decides again, as
   at its start. It goes on only if it may still
@@ -2353,11 +2375,11 @@ updater's own by every run that will install, before it installs, not
 at the end of every run (HT-R-048's **The units**).
 
 - **HT-R-048 Update itself first, once.** *Decided (2026-12-20,
-  #3523), as built (#3584), but for stage 2's first, cheap `busy` and
-  the extra locks, which are not yet built (until they are, a run busy
-  at that point updates itself and the new updater defers at its own
-  first `busy`, which #3523's second answer allows). **The units**'
-  timing was decided on 2026-12-21 (#3584).*
+  #3523), as built (#3584; stage 2's first, cheap `busy` by #3616),
+  but for the extra locks, which are not yet built (until they are, a
+  run that one held would put off goes on, updating itself first if it
+  would, and Stewardship's host half takes them itself, as today).
+  **The units**' timing was decided on 2026-12-21 (#3584).*
   - **When.** A run updates itself when it will install a release and
     the target's updater is newer than the running updater: the process
     that runs, whichever file it was started from, never the file at
@@ -2451,7 +2473,8 @@ at the end of every run (HT-R-048's **The units**).
     whatever its outcome".)* **Every installing run** makes the
     units the running updater's own: every run that will install (a
     timer run whose policy lets it install now, an `update --now`, a
-    `--resume`), once its policy lets it and before anything else of the
+    `--resume`), once its policy lets it and stage 2's cheap `busy` has
+    not put it off (#3616), and before anything else of the
     install, the self-update included. Each unit file that differs is
     written, then a `daemon-reload`. A run that only checks, is put off
     by its policy or has nothing to install leaves them as they are.
@@ -2984,8 +3007,9 @@ notices.
     use. Otherwise the firing 15 minutes after a refused or abandoned
     update would read as a check that found nothing wrong, and a portal
     that alerts on a trouble that lasts never would. For the same reason
-    a run deferred because the site is busy (by `busy` or `barrier_on`)
-    carries over one that was a trouble (refused, abandoned, failed or
+    a run deferred because the site is busy (by `busy`, stage 2's cheap
+    check included, or `barrier_on`) carries over one that was a trouble
+    (refused, abandoned, failed or
     interrupted), which it does not show to be over; after any other it
     writes its own. So a trouble that has passed (a person put a damaged
     file right) shows until the next check that finds the site not busy, as
@@ -3717,7 +3741,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 |---|---|---|
 | Locks and host state | the backup and off-site copy locks (#235); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
-| Busy check | the operator runs `predeploy-check.sh` by hand | the core, twice, through `busy` |
+| Busy check | the operator runs `predeploy-check.sh` by hand | the core, through `busy`: once in stage 2, cheaply, then twice at the barrier |
 | Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
 | Maintenance page | Caddy serves it once step 2 stops `web` | unchanged, in the host half |
 | Pre-upgrade backup and off-site copy | step 1, abandoning without them | in the host half, under one limit (HT-R-047); the core's `preflight` checks only that the uploader is configured (P-8) |
