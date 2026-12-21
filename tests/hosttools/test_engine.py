@@ -2517,6 +2517,23 @@ def test_an_exec_that_fails_puts_the_old_updater_back():
     assert state(machine.host)["release"] == RUNNING.tag
 
 
+def test_an_exec_that_fails_with_a_signal_pending_is_still_undone_and_said():
+    # Review A's P3-1: the TERM counted as the signals are unblocked must
+    # not stop the read that puts the old updater back.
+    machine = updating()
+    machine.fake.fail_replace = PermissionError(errno.EACCES, "Permission denied")
+    machine.fake.pending = signal.SIGTERM
+    _, code = machine.update(target=offering(), launcher=SELF)
+    assert code == 128 + signal.SIGTERM
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("refused", "self-update")
+    assert "at exec: Permission denied" in end["message"]
+    assert f"The updater before it is back at {OWN}." in end["message"]
+    assert machine.host.read(OWN) == OLD
+    assert machine.host.read(FILES.handoff) is None
+    assert status(machine.host)["notified"]["cause"] == "self-update"
+
+
 def test_a_signal_before_the_swap_undoes_the_self_update():
     machine = updating()
 

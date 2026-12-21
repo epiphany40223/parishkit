@@ -1016,7 +1016,8 @@ class Update(flow.Run):
         returns only by raising: a failure is HT-R-052's refusal
         (``self_update_failed``). A signal counted before the rename
         removes the new file and the record; one counted after it leaves
-        both, for the next run (HT-R-051)."""
+        both, for the next run (HT-R-051). An exec that fails with a signal
+        counted meanwhile is still a failed exec, undone and reported."""
         installed = selfupdate.installed_path(self.module.name)
         running = selfupdate.running_file(self.launcher)
         to = {"release": offer["release"], "sha256": offer["sha256"]}
@@ -1083,19 +1084,32 @@ class Update(flow.Run):
     def undo_self_update(self, installed, new, swapped):
         """HT-R-052's step 1: the new file removed, the previous copy put
         back if it was swapped in, and the hand-off record removed; return
-        what could not be undone, in words (empty when all was)."""
+        what could not be undone, in words (empty when all was). It runs
+        as a cleanup, signals only counted (``Supervisor.cleanup``): an
+        exec that failed unblocks the signals, and one pending then would
+        otherwise stop the read that puts the previous copy back, leaving
+        the new updater, the record, and no word of the failure."""
         left = []
-        if new is not None:
-            selfupdate.discard(self.store, new)
-        if swapped:
+
+        def put_back():
+            """The previous copy back, or why not, in ``left``."""
             try:
                 selfupdate.put_back(self.store, installed)
             except selfupdate.Failed as failed:
                 left.append(str(failed))
-        try:
-            self.store.remove(self.files.handoff)
-        except Exception as error:
-            left.append(f"{self.files.handoff} could not be removed ({_why(error)}).")
+
+        def forget():
+            """The hand-off record removed, or why not, in ``left``."""
+            try:
+                self.store.remove(self.files.handoff)
+            except Exception as error:
+                said = f"{self.files.handoff} could not be removed ({_why(error)})."
+                left.append(said)
+
+        steps = [lambda: selfupdate.discard(self.store, new)]
+        steps += [put_back] if swapped else []
+        for _, error in self.supervisor.cleanup([*steps, forget]):
+            left.append(f"The undo failed ({_why(error)}).")
         return " ".join(left)
 
     def self_update_failed(self, step, error, installed, new, swapped):
