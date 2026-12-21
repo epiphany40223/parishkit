@@ -31,7 +31,6 @@
 .mail-page > * + :where(:not(dialog)) { margin-top: var(--s4); }
 .mail-page .panel-body > * + :where(:not(dialog)) { margin-top: var(--s3); }
 .mail-page .panel-body > .table-scroll { margin-block: var(--s3) 0; }
-.mail-page .panel-body > :last-child { margin-bottom: 0; }
 /* The field rows of a reason and the decision fit the panel. */
 .mail-page .field { margin-bottom: var(--s3); }
 /* A long button label ("Close the Family portal for maintenance") wraps
@@ -125,8 +124,8 @@
 #send-stop ul { padding-inline-start: var(--s5); }
 #send-stop .actions { margin-top: var(--s3); }
 .rest-sample { margin-top: var(--s4); }
-.rest-sample > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
-.rest-sample > * + * { margin-top: var(--s2); }
+/* Its lines stay closer than the other disclosures' first one below. */
+#send-stop .rest-sample > * + * { margin-top: var(--s2); }
 
 /* ---- Family email history and Families on the form now -------------------- */
 
@@ -229,19 +228,17 @@ fieldset.choice-question { margin: 0; }
 /* Each field (its label, control, help and reserved lines) the family's
    field; a group shown only for its choice keeps no room while hidden. */
 .report-editor .panel-body .field { margin-bottom: var(--s4); }
-.report-editor .panel-body > :last-child, .report-editor .panel-body .field:last-child { margin-bottom: 0; }
+.report-editor .panel-body .field:last-child { margin-bottom: 0; }
 .report-editor .field > .field-error-line { margin: 0; }
 /* A segmented pair (Sends, Frequency, As of, Start from): its legend with
-   its "i" on one line, the segments under them, then its reserved error
-   line and its help. */
+   its "i" on one line, the segments under them (the shared sheet's), then
+   its reserved error line and its help. */
 .report-editor fieldset.choice-pair { margin: 0 0 var(--s1); }
 .report-editor fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
-.report-editor fieldset.choice-pair > .choice-pair-options { display: flex; clear: both; width: fit-content; }
 .report-editor fieldset.choice-pair + .help { margin: 0 0 var(--s4); }
-/* Start from: three equal segments; on a phone their long names wrap
-   between words inside their frame (UI-R-021), and its reserved line says
-   what it did. */
-.report-start .choice-pair-options { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; }
+/* Start from: three segments; on a phone their long names wrap between
+   words inside their frame (UI-R-021), and its reserved line says what it
+   did. */
 .report-start .choice-pair-options > label { justify-content: center; text-align: center; }
 @media (max-width: 40rem) { .report-start .choice-pair-options > label { padding-inline: var(--s2); } }
 .report-start > .help { margin: var(--s1) 0 0; }

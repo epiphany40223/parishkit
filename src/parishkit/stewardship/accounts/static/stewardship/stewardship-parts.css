@@ -78,6 +78,13 @@
   .page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"]:not(:focus-visible) { outline: 1px solid CanvasText; outline-offset: -2px; }
 }
 .page :where(input, select, textarea):disabled { border-color: var(--border-unavailable); background-color: var(--surface-sunken); color: var(--text-subtle); cursor: not-allowed; }
+/* Its options too: a browser may grey a list box's options its own way. */
+.page select:disabled option { color: var(--text-subtle); }
+/* A locked list box's chosen items: the browser's own selection grey
+   (Chromium's #cecece, #545454 in dark) leaves these words under 4.5:1, so
+   the divider's colour marks them, with words that read at 4.5:1 on it in
+   both schemes. */
+.page select[multiple]:disabled option:checked { background-color: var(--border); color: var(--text-muted); }
 /* A refused control that is also unavailable keeps its whole error look, as
    the family does: the refusal outranks the faded edge (UI-R-015). */
 .page :where(input:not([type=checkbox], [type=radio]), select, textarea)[aria-invalid="true"]:disabled { border-color: var(--danger); }
@@ -156,9 +163,12 @@ body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-col
 
 /* ---- A binary choice and a stream choice: the family's .segmented -------- */
 
-/* Its legend above its options, as a field's label is. */
+/* Its legend above its options, as a field's label is, whether or not the
+   legend floats for an "i" beside it. */
 fieldset.choice-pair { margin: 0 0 var(--s4); }
-.choice-pair-options { display: inline-flex; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
+/* A help line right after it is its own, and stands close under it. */
+fieldset.choice-pair:has(+ .help) { margin-bottom: var(--s1); }
+.choice-pair-options { display: flex; clear: both; width: fit-content; flex-wrap: wrap; max-width: 100%; padding: 2px; gap: 2px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .page .choice-pair-options > label { position: relative; display: inline-flex; align-items: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; overflow-wrap: normal; }
 .page .choice-pair-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
 .choice-pair-options > label:has(> input:checked) { background: var(--surface); color: var(--text); box-shadow: 0 0 0 1px var(--border); }
@@ -602,9 +612,10 @@ td > .live-changed:not([hidden]) + br { display: none; }
 
 /* Every Admin disclosure with the family's chevron, which turns when open
    (#2804): a page's sheet sets only what its own summary's words need,
-   never the chevron (test_converted_sheet_rules.py). Home's All three
-   parts (#3028) is a button disclosure (aria-expanded) with the same
-   chevron; stewardship-overview.css draws the rest. */
+   never the chevron (test_converted_sheet_rules.py, which also holds every
+   Admin <details> to the class). Home's All three parts (#3028) is a button
+   disclosure (aria-expanded) with the same chevron; stewardship-overview.css
+   draws the rest. */
 .disclosure > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
 .disclosure > summary::-webkit-details-marker { display: none; }
 .disclosure > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
@@ -1064,10 +1075,10 @@ div.notice-body > :where(:not(.notice-title)) + * { margin-top: var(--s2); }
 .page .repeat-days > label { display: inline-flex; min-height: 1.5rem; font-weight: 400; }
 /* A repeat rule's date list awaiting a newer answer: muted in place. */
 [data-repeat-preview][aria-busy="true"], [data-repeat-preview][aria-busy="true"] * { color: var(--text-muted); cursor: progress; }
-/* The schedule preview (components/occurrences.html): a day's times in
-   columns, a struck send muted; the compact list plain. */
+/* The schedule preview (components/occurrences.html): a day, a disclosure
+   as above, its times in columns, a struck send muted; the compact list
+   plain. */
 details.schedule-day { margin: var(--s1) 0; }
-details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 .schedule-day-times { columns: 14rem auto; margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 .occurrence-list { margin: var(--s1) 0 var(--s2); padding: 0; list-style: none; font-size: var(--text-md); font-variant-numeric: tabular-nums; }
 :is(.schedule-day-times, .occurrence-list) s { color: var(--text-muted); }
@@ -1093,7 +1104,6 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
    schedule pages' review draws the partial too (schedule-review.html), so
    these rules reach it there. */
 .content-sample + details { margin: var(--s2) 0 0; }
-.content-sample + details > summary { min-height: 1.5rem; font-size: var(--text-md); font-weight: 600; cursor: pointer; }
 .content-sample + details > pre { margin: var(--s2) 0 0; padding: var(--s3); border-radius: var(--radius); background: var(--surface-subtle); font-size: var(--text-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 
 /* ---- More shared partials, first drawn by the Users page (#3073) --------- */
@@ -1279,3 +1289,18 @@ details.schedule-day > summary { font-weight: 600; cursor: pointer; }
 .secret-field > .secret-reveal { display: inline-grid; flex: none; place-content: center; margin: 0; }
 .secret-reveal > span { grid-area: 1 / 1; }
 .secret-reveal[data-shown="true"] > .secret-reveal-show, .secret-reveal:not([data-shown="true"]) > .secret-reveal-hide { visibility: hidden; }
+
+/* ---- A page's parts and its panels' bodies ------------------------------- */
+
+/* A panel body's own padding is the room under what it holds. */
+.page .panel-body > :last-child { margin-bottom: 0; }
+/* .page-stack, on a page's wrapper (Pages and emails, Share options' group
+   and the schedules'): the page's parts, and those of its in-place regions,
+   a step apart, and its panels' prose at the text size. A region that is
+   itself a panel ("Now" on the WorkGroup page) keeps the panel's spacing.
+   A dialog takes no part in it, so it opens where the dialog rules put it,
+   and :where keeps the rule's weight (#3041). Last in this sheet, so it
+   also sets a part's own margins, as each page's sheet did. */
+.page-stack > * + :where(:not(dialog)), .page-stack [data-in-place-region]:not(.panel) > * + :where(:not(dialog)) { margin-top: var(--s4); }
+.page-stack .panel-body > :first-child { margin-top: 0; }
+.page-stack .panel-body > p:not(.help) { font-size: var(--text-md); }

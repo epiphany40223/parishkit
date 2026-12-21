@@ -31,7 +31,9 @@ and locks it (``campaign_views.lock_settings``):
   time zone change on their own (#1330): Save waits while one of them and
   another setting both changed.
 - ``LOCKED``: an archived campaign: nothing can change, so Save
-  stays unavailable with its reason.
+  stays unavailable with its reason. It also asked about Financial
+  stewardship (``CLOSED_VALUES``), so its locked list boxes show chosen
+  Ministries and a chosen fund.
 
 Every page with a setting open shows the Make changes, Review, Apply step
 indicator at Make changes, as the view places it (``EDIT_STEPS``); the
@@ -115,6 +117,16 @@ VALUES = {
     "base_digest": "a" * 64,
 }
 LIVE_VALUES = VALUES | {"ministry": True, "ministry_duids": ["4", "9"]}
+# The closed campaign's: Financial stewardship too, with its fund chosen.
+CLOSED_VALUES = LIVE_VALUES | {
+    "financial_enabled": True,
+    "financial_start": "2055-01-01",
+    "financial_end": "2055-12-31",
+    "comparison_start": "2054-01-01",
+    "comparison_end": "2054-12-31",
+    "fund_duids": ["12"],
+    "comparison_fund_duids": ["12"],
+}
 # The live campaign's open settings.
 LIVE_OPEN = frozenset(
     {"end_date", "ministry_leader_roles", "ministry_active_roles", "ministry_duids"}
@@ -351,7 +363,7 @@ def components(context, admin):
         ),
         LOCKED: page(
             _form(
-                LIVE_VALUES,
+                CLOSED_VALUES,
                 open_fields=frozenset(),
                 reason=LOCKED_CLOSED,
             ),

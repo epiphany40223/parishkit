@@ -139,7 +139,6 @@ details.filter-panel > summary { display: flex; flex-wrap: wrap; min-height: var
 .page .section { margin-top: var(--s6); }
 .section > .panel + .panel, .section > .help + .panel { margin-top: var(--s3); }
 .section > h2 + p { margin-top: 0; }
-.panel-body > :last-child { margin-bottom: 0; }
 
 /* A table: rows are short, numbers and dates never wrap, and a wide table
    scrolls inside its own box (UI-R-030); the caption names it (a

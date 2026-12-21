@@ -80,14 +80,16 @@ def test_the_grouped_layout_draws_one_section_per_day_today_open():
     daylight-saving sentence."""
     html = render(grouped("sends"))
     assert html == (
-        '<details class="schedule-day" data-day="2026-10-09" data-today open>'
+        '<details class="disclosure schedule-day" data-day="2026-10-09"'
+        " data-today open>"
         "<summary>Today, "
         "Friday, October 9, 2026: 1 full refresh</summary>\n"
         '<ul class="schedule-day-times"><li class="schedule-time-full">00:00 full '
         'refresh<time class="help" datetime="2026-10-09T04:00:00+00:00" '
         f'data-other-zone-time data-zone="{NY}" data-text="({{time}} your time)">'
         "</time></li></ul></details>\n"
-        '<details class="schedule-day" data-day="2026-10-10"><summary>Saturday, '
+        '<details class="disclosure schedule-day" data-day="2026-10-10">'
+        "<summary>Saturday, "
         "October 10, 2026 (clocks go back)</summary>\n"
         '<ul class="schedule-day-times"><li class="schedule-time-quick"><s>00:00 '
         "quick update covered by the 00:00 full refresh</s></li></ul></details>\n"

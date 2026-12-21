@@ -137,20 +137,28 @@ REASON = re.compile(r"(?:step [2-7]|keep): \S")
 # navigator's form share a plain wrapping flex row's five declarations, not
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
-FIELDS = "step 5: a converted form page's field group, once per page sheet"
-SPACING = "step 5: a form page's and its panel body's spacing"
+# Questions for the Administrator that step 5 left (#2804): each is a small
+# difference no rule of the UI conventions settles, so the page keeps its
+# look and its entry until one is picked.
+# How wide a date or time box is: 15rem on the schedule pages and the report
+# editor, 12rem for Campaign settings' dates (which share no declaration, so
+# no check lists them) and up to 36rem for the refresh schedule's times.
+DATE_WIDTH = "step 5: a question, how wide a date or time box is on a form"
+# The room from a group's legend to its choices (Sends; On these days): 8px
+# on the schedule pages, 4px on the report editor and everywhere else.
+LEGEND_ROOM = "step 5: a question, the room between a legend and its choices"
+# The room under a segmented pair with no help line after it (the report
+# editor's Sends and Frequency): 4px there, 16px on every other page.
+PAIR_ROOM = "step 5: a question, the room under a pair without a help line"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
 # wrapper. Page key -> reason, per sheet.
 SHARED_COPIES = {
-    "stewardship-campaign.css": {
-        ".campaign-form :is(input, select, textarea):disabled": FIELDS,
-    },
     "stewardship-mail.css": {
-        ".report-editor fieldset.choice-pair": FIELDS,
+        ".report-editor fieldset.choice-pair": PAIR_ROOM,
     },
     "stewardship-schedules.css": {
-        ".schedule-page .repeat-days": FIELDS,
+        ".schedule-page .repeat-days": LEGEND_ROOM,
     },
     "stewardship-setup.css": {
         ".setup-page form .helptext": "keep: Setup's help lines stop at 70ch",
@@ -162,37 +170,10 @@ SHARED_COPIES = {
 # the copy from one of three sheets moves its entries to the key naming the
 # two left (or deletes them, if one is left).
 PAGE_SHEET_REPEATS = {
-    (
-        "stewardship-campaign.css",
-        "stewardship-content.css",
-        "stewardship-mail.css",
-        "stewardship-options.css",
-        "stewardship-reports.css",
-        "stewardship-schedules.css",
-    ): {
-        ".panel-body > :last-child": SPACING,
-    },
-    # A form's fieldset without the family's room under it (#2804: seen
-    # once the guard read #followup-form as a wrapper).
-    ("stewardship-campaign.css", "stewardship-followup.css"): {
-        "fieldset": FIELDS,
-    },
-    (
-        "stewardship-content.css",
-        "stewardship-options.css",
-        "stewardship-schedules.css",
-    ): {
-        ".panel-body > :first-child": SPACING,
-    },
-    ("stewardship-content.css", "stewardship-schedules.css"): {
-        ".panel-body > p:not(.help)": SPACING,
-        "[data-in-place-region] > * + :not(dialog)": SPACING,
-    },
     ("stewardship-mail.css", "stewardship-schedules.css"): {
-        ".choice-pair > .choice-pair-options": FIELDS,
-        ".choice-pair > legend": FIELDS,
-        "[data-time-entry=time]": FIELDS,
-        "[type=date]": FIELDS,
+        ".choice-pair > legend": LEGEND_ROOM,
+        "[data-time-entry=time]": DATE_WIDTH,
+        "[type=date]": DATE_WIDTH,
     },
 }
 # Page rules whose declarations are another rule's under another selector
@@ -315,15 +296,15 @@ ADMIN_PAGE_WRAPPERS = sorted(
 )
 # The classes a converted page's sheet scopes its rules under: each group's
 # Admin page wrapper, its report copy wrapper, the shared sheet's form field
-# groups (.form-fields), and Mail's report copies' page body; and a form,
-# however named: a form element, or a class or id ending in -form
-# (.campaign-form, .parish-form, #integration-form). A rule behind one of
-# them still draws a partial another sheet draws (#2804), so forms() reads
-# the selector without it.
+# groups (.form-fields) and page spacing (.page-stack), and Mail's report
+# copies' page body; and a form, however named: a form element, or a class or
+# id ending in -form (.campaign-form, .parish-form, #integration-form). A
+# rule behind one of them still draws a partial another sheet draws (#2804),
+# so forms() reads the selector without it.
 PAGE_WRAPPER = re.compile(
     r"^(?:[a-z][a-z0-9]*)?(?:\.(?:"
     + "|".join(map(re.escape, ADMIN_PAGE_WRAPPERS))
-    + r"|report-copy|report-editor|[a-z][\w-]*-form|form-fields|home|page)"
+    + r"|report-copy|report-editor|[a-z][\w-]*-form|form-fields|page-stack|home|page)"
     r"(?![\w-])|#[a-z][\w-]*-form(?![\w-])|form(?:[.#][\w-]+|\[[^\]]*\])*"
     r"|body:has\([^()]*\))\s+(?![>+~])"
 )
@@ -1024,6 +1005,42 @@ def test_only_the_shared_sheet_draws_a_disclosures_chevron():
         assert len(chevrons({**PAGE_CSS, "stewardship-new.css": copy})) == 1
     # The help tips' own turned arrows and a rule for the words are none.
     assert chevrons({"a.css": ".x > summary { font-size: inherit }"}) == []
+
+
+# The disclosures drawn by a sheet of their own, by their class: the content
+# editor's two folded copies, whose rows hold the family's chevron icon and
+# each copy's state (content-editor-v1.css, #3268). Whether they take the
+# shared look is a question for the Administrator (#2804).
+OWN_DISCLOSURES = {"editor-fold"}
+
+
+def unmarked_disclosures(sources):
+    """The <details> tags without the class "disclosure", as (file, tag)
+    pairs, but for OWN_DISCLOSURES: ``sources`` maps each file to its text.
+    Such a disclosure shows the browser's own triangle."""
+    return sorted(
+        (name, tag)
+        for name, text in sources.items()
+        for tag in re.findall(r"<details\b[^>]*>", text)
+        if not {"disclosure", *OWN_DISCLOSURES}
+        & set(" ".join(re.findall(r'class="([^"]*)"', tag)).split())
+    )
+
+
+def test_every_admin_disclosure_has_the_shared_look():
+    """Each <details> an Admin template or template tag draws has the class
+    "disclosure", so the shared sheet draws its summary and its chevron
+    (#2804): seven still showed the browser's own triangle. (The Family
+    form's disclosures are built by its script.)"""
+    tags = TEMPLATES.parents[1] / "templatetags" / "stewardship.py"
+    paths = [*TEMPLATES.rglob("*.html"), tags]
+    sources = {path.name: path.read_text(encoding="utf-8") for path in paths}
+    assert sum(text.count("<details") for text in sources.values()) > 20
+    assert unmarked_disclosures(sources) == []
+    # Mutation check: the old tags, with no class or only a page's own.
+    old = ("<details>", '<details class="panel">', '<details class="share-words">')
+    for tag in old:
+        assert unmarked_disclosures({"a.html": tag}) == [("a.html", tag)]
 
 
 def _is_fieldset(selector):

@@ -23,7 +23,7 @@ loses its number. The sample, last, marks every value filled in for each
 Family (D19, content-sample.html). The heading's Help control opens the
 pages-and-emails topic at "Send yourself a test" (#3196: no About panel).
 {% endcomment %}
-<div class="content-page">
+<div class="content-page page-stack">
 <p>{% blocktranslate trimmed %}This is the {{ noun }} Families will get. Read it over below, then send yourself a test.{% endblocktranslate %}</p>
 <div class="notice notice-info" role="note"><svg class="icon" aria-hidden="true"><use href="{% static 'parishkit/icons.svg' %}#i-mail"/></svg><div class="notice-body"><p class="notice-title">{% translate "Tests come to you, never to Families" %}</p><p>{% if go_live %}{% blocktranslate trimmed with address=testing_recipient %}While the campaign is in Testing, every email goes to one parish address, the Testing recipient: <strong>{{ address }}</strong>. No Family gets anything until you go live.{% endblocktranslate %}{% else %}{% blocktranslate trimmed with address=testing_recipient %}Every test goes to one parish address, the Testing recipient: <strong>{{ address }}</strong>.{% endblocktranslate %}{% endif %}</p></div></div>
 {% with numbered=families_url %}

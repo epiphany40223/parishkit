@@ -23,16 +23,11 @@
 
 /* ---- The page ------------------------------------------------------------ */
 
-/* The page's parts, and those of its in-place regions, a step apart. A
-   dialog among them takes no part in the spacing, so it opens where its
-   own sheet puts it (stewardship-parts.css, #3041). */
-.content-page > * + :where(:not(dialog)), .content-page [data-in-place-region] > * + :where(:not(dialog)) { margin-top: var(--s4); }
+/* The page's parts, its regions' and its panel bodies' spacing: the shared
+   .page-stack. */
 .content-page > p, .content-page [data-in-place-region] > p { margin-bottom: 0; font-size: var(--text-md); }
 /* A notice of several paragraphs keeps them apart. */
 .content-page .notice-body > p + p { margin-top: var(--s2); }
-.content-page .panel-body > :first-child { margin-top: 0; }
-.content-page .panel-body > :last-child { margin-bottom: 0; }
-.content-page .panel-body > p:not(.help) { font-size: var(--text-md); }
 /* A list of pages, emails or tests: one to a line. */
 .content-page .content-items { margin: 0; padding-inline-start: var(--s5); font-size: var(--text-md); }
 .content-page .content-items > li + li { margin-top: var(--s1); }

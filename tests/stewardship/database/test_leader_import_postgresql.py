@@ -707,7 +707,7 @@ def test_an_applied_import_goes_on_to_its_email_step(deployment):
     for email in ("ann@example.org", "shared@example.org"):
         assert f'title="{email}"' in body
     # See the email: the send's own compiled email, links shown as text.
-    sample = body[body.index('<details class="email-sample"') :]
+    sample = body[body.index('<details class="disclosure email-sample"') :]
     assert "How to sign in" in sample and "Waiting in your Ministries" in sample
     assert "href" not in sample and "https://" not in sample
     assert not LeaderEmailRequest.objects.exists()

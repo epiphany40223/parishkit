@@ -771,7 +771,11 @@ disagree on a number.
   it stays the control edge, since the sunken fill already reads as
   unavailable there. The words still meet the 4.5:1 of
   [UI-A-001](#accessibility) on the fill, although WCAG exempts unavailable
-  controls; the faded edge falls below its 3:1 for control borders, as
+  controls. A locked list box's chosen items, which a browser draws on its
+  own grey, are drawn on the `--border` colour with `--text-muted` words,
+  which meet it too
+  ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
+  faded edge falls below its 3:1 for control borders, as
   WCAG allows for an unavailable control. Two marks outrank the faded
   edge: a focused `aria-disabled` field keeps the focus edge, and a refused
   and unavailable field keeps its whole error look (the red edge and its

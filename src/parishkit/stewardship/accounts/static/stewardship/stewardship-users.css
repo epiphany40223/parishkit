@@ -40,7 +40,6 @@
 /* A panel's body starts at its own room: the table navigator's top margin
    adds none. */
 .users-page section.panel > .panel-body > :first-child { margin-top: 0; }
-.users-page section.panel > .panel-body > :last-child { margin-bottom: 0; }
 
 /* ---- Users ----------------------------------------------------------------- */
 
@@ -58,7 +57,6 @@
 /* Its See the email sample (#2419), folded under the review; the email's
    copy is drawn in the light scheme (stewardship-parts.css). */
 .users-page details.email-sample { margin: var(--s3) 0 0; }
-.users-page details.email-sample > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
 .users-page details.email-sample > :not(summary) { margin: var(--s2) 0 0; }
 
 /* ---- New and Edit user ------------------------------------------------------- */
@@ -145,7 +143,6 @@
 /* The automation notices: what they mean, folded under the heading, then
    one notice a line with its Acknowledge under it. */
 .users-page details.inline-help { margin: 0 0 var(--s3); font-size: var(--text-md); }
-.users-page details.inline-help > summary { min-height: 1.5rem; color: var(--accent-text); font-weight: 600; cursor: pointer; }
 .users-page details.inline-help > p { margin: var(--s2) 0 0; }
 .users-page .automation-notice-list { margin: 0 0 var(--s4); padding: 0; list-style: none; font-size: var(--text-md); }
 .users-page .automation-notice-list > li { padding: var(--s3) 0; border-bottom: 1px solid var(--border); }

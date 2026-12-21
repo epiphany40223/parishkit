@@ -90,7 +90,7 @@ The heading's Help control opens the mail-schedules topic, which says what
 each mail type is (#3196: no About panel); the dates line keeps the
 campaign dates on the page.
 {% endcomment %}
-{% with direct=admin_chrome.campaign_wizard.direct %}<div class="schedule-page form-fields">
+{% with direct=admin_chrome.campaign_wizard.direct %}<div class="schedule-page page-stack form-fields">
 <p class="campaign-dates">{% blocktranslate trimmed with start=values.start_date|parish_date end=values.end_date|parish_date %}Campaign dates: {{ start }} – {{ end }}{% endblocktranslate %}</p>
 <form method="post" action="{{ post_url }}" id="schedule-entry-form" data-schedule-entry {% if direct %}data-direct-save data-direct-saved="{% if new %}{% translate 'New scheduled email saved.' %}{% else %}{% translate 'Scheduled email saved.' %}{% endif %}"{% else %}data-review-open="schedule-review"{% endif %} data-require-change="base_digest" data-require-complete{% if initial_taken %} data-initial-taken="{{ initial_taken }}"{% endif %} data-window-start="{{ values.start_date }}" data-window-end="{{ values.end_date }}" data-window-zone="{{ values.timezone }}"{% if local_from %} data-schedule-local="{{ local_from }}"{% endif %}>{% csrf_token %}{% if direct %}<input type="hidden" name="action" value="save"><input type="hidden" name="request_key" value="{{ admin_chrome.campaign_wizard.save_key }}">{% else %}<input type="hidden" name="action" value="preview">{% endif %}<input type="hidden" name="base_digest" value="{{ base_digest }}"><input type="hidden" name="zone" value="{{ zone }}" data-browser-zone>
 {% translate "Enter the date and time in this computer's time zone:" as zone_note %}{% include "stewardship/components/zone-note.html" with note_text=zone_note %}

@@ -1710,10 +1710,12 @@ Accept.
 **Why.** A link to one area should show that area, not every area that
 starts open; and a card that looks like one thing should answer a click
 anywhere on it, not only on its "Show details" cue. **Shared code.**
-`.disclosure` in `stewardship-parts.css`, on each native disclosure that
-opens by the family's chevron, draws its summary and the chevron; a page's
-sheet may size or colour its own summary's words, never draw a chevron
-([#2804](https://github.com/epiphany40223/parishkit/issues/2804)).
+`.disclosure` in `stewardship-parts.css`, on every native disclosure of an
+Admin page, draws its summary and its chevron; a page's sheet may size or
+colour its own summary's words, never draw a chevron
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
+content editor's two folded copies keep a row of their own, with the
+family's chevron icon (`content-editor-v1.css`).
 `system-health-v1.js`; a page that adds fragment-opened disclosures or
 disclosure cards follows the same rules. Opening and closing still moves
 only content after the toggle ([no layout shift](#no-layout-shift)).
@@ -4105,8 +4107,12 @@ top-aligned so a time's reading line fits under its box, while
 notes span the form; at phone width each field takes its own row (#1014).
 Two short fields that belong together, such as Campaign settings' start
 and end dates, always share one row on desktop (`.field-pair`), even while
-one of them is checked as it is typed (#2144). The Family portal keeps its
-own spacing.
+one of them is checked as it is typed (#2144). `.page-stack` in
+`stewardship-parts.css`, on a page's wrapper, sets the parts of the page
+and of its in-place regions a step apart, and its panels' prose at the
+text size, so the page's own sheet doesn't repeat that
+([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). The
+Family portal keeps its own spacing.
 
 **One help line under a field.** An Admin field has at most one line of
 help or guidance under it: one short paragraph of plain language, about 25

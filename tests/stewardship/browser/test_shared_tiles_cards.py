@@ -9,14 +9,32 @@ those are the ones the UX conventions ask for.
 import pytest
 
 from .test_filter_bar_larger_text import LARGER_TEXT, ROOT_SIZE
-from .waits import painted
+from .user_components import EMAILS_TAB, LIST
+from .waits import painted, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
 )
 
+# The Users page, where "See the email" shows once Email selected's review
+# opens (``leader_sample``).
+USERS_SAMPLE = LIST + EMAILS_TAB
+# A page with each disclosure that showed the browser's own triangle: the
+# Mail queue's sample, Share options' words, an email's plain-text version,
+# the schedule preview's days, Automation's help, Setup's backup panel and
+# the Users page's sample.
+WERE_TRIANGLES = (
+    "/mail-queue-rest/preview",
+    "/share-table",
+    "/content-history-email",
+    "/refresh-schedule",
+    "/automation-notices-page",
+    "/setup-backup-local",
+    USERS_SAMPLE,
+)
 # One page of each group that drew the chevron itself, and one that did not.
 DISCLOSURES = (
+    *WERE_TRIANGLES,
     "/hub-actions",
     "/logs",
     "/campaign-comparison",
@@ -27,10 +45,11 @@ DISCLOSURES = (
     "/go-live",
     "/backup-set-up",
 )
-# Each shown disclosure: its summary's height, whether the browser's own
-# marker could show, and its chevron closed and open: its content, its width
-# in rem, its line and the way it is turned (the sign of the sine).
-CHEVRONS = """() => [...document.querySelectorAll('main details.disclosure')]
+# Each shown disclosure, whatever its class: its summary's words and height,
+# whether the browser's own marker could show, how far the summary moves as
+# it opens, and its chevron closed and open: its content, its width in rem,
+# its line and the way it is turned (the sign of the sine).
+CHEVRONS = """() => [...document.querySelectorAll('main details, dialog details')]
   .filter((node) => node.querySelector(':scope > summary').checkVisibility())
   .map((node) => {
     const summary = node.querySelector(':scope > summary');
@@ -42,9 +61,12 @@ CHEVRONS = """() => [...document.querySelectorAll('main details.disclosure')]
       return [mark.content, parseFloat(mark.width) / rem, mark.borderRightWidth,
         Math.sign(new DOMMatrix(mark.transform).b)];
     };
-    const found = {height: summary.getBoundingClientRect().height,
+    const top = () => summary.getBoundingClientRect().top;
+    const found = {words: summary.textContent.trim(),
+      height: summary.getBoundingClientRect().height,
       marker: getComputedStyle(summary).display === 'list-item',
-      closed: read(false), open: read(true)};
+      closed: read(false), moved: -top(), open: read(true)};
+    found.moved += top();
     node.open = was;
     return found;
   })"""
@@ -60,15 +82,33 @@ def opened(page, origin, path, width=1366, size="100%", scheme="light"):
     painted(page)
 
 
+def leader_sample(page):
+    """Users: tick a leader and open Email selected's review, whose
+    "See the email" is the disclosure."""
+    page.locator("#emails-table").get_by_role(
+        "checkbox", name="Select Leader, Lee (leader@example.org)"
+    ).check()
+    page.get_by_role("button", name="Email selected").click()
+    dialog = page.get_by_role("dialog", name="Email 2 Ministry leaders?")
+    visible(dialog.locator("details.email-sample > summary"))
+
+
 @pytest.mark.parametrize("width, size", [(1366, "100%"), (320, "200%")])
 def test_every_disclosure_draws_the_one_chevron(page, component_origin, width, size):
     """On each group's pages a disclosure has the same chevron, which turns
     from sideways to down as it opens, in place of the browser's marker, and
     its summary is a 24 px target at least (UI-A-004). On a phone with
-    doubled text, where the words wrap, the chevron keeps its size."""
+    doubled text, where the words wrap, the chevron keeps its size. Those
+    that showed the browser's triangle stay put as they open (UI-R-011),
+    but for the Users page's sample: its review holds its body's height on
+    the summary's click (data-keep-dialog-height), which opening it from
+    a script skips; test_leader_import_then_email.py clicks the same
+    sample and finds the dialog's buttons stay put."""
     failures = []
     for path in DISCLOSURES:
         opened(page, component_origin, path, width, size)
+        if path == USERS_SAMPLE:
+            leader_sample(page)
         found = page.evaluate(CHEVRONS)
         failures += [] if found else [(path, "no disclosure")]
         for each in found:
@@ -82,6 +122,11 @@ def test_every_disclosure_draws_the_one_chevron(page, component_origin, width, s
                 or [opens[0], *opens[2:]] != ['""', "2px", 1]
                 or each["marker"]
                 or each["height"] < 23.9
+                or (
+                    path in WERE_TRIANGLES
+                    and path != USERS_SAMPLE
+                    and abs(each["moved"]) > 0.5
+                )
             ):
                 failures.append((path, each))
     assert failures == []

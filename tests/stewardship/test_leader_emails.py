@@ -402,7 +402,9 @@ def test_the_sample_email_is_collapsed_at_the_end_of_the_review():
     sample = {"name": "Jones, Ann", "subject": "Sign in — X", "html": "<p>Hi</p>"}
     text = review(sample=sample)
     details = text[text.index("<details") :]
-    assert details.startswith('<details class="email-sample" data-keep-dialog-height>')
+    assert details.startswith(
+        '<details class="disclosure email-sample" data-keep-dialog-height>'
+    )
     assert "<summary>See the email</summary>" in details
     assert "the email to Jones, Ann" in details
     assert "<span data-sample-subject>Sign in — X</span>" in details

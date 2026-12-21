@@ -18,14 +18,14 @@ Admin form pages (plain controls, which stewardship-parts.css draws): the
 Live campaign settings, whose locked settings are disabled where they stand,
 and the report editor for a plain textarea. The Family form's home address,
 disabled while a changed record waits for a choice, is checked as it is
-drawn.
+drawn. A closed campaign's settings show a locked list box's chosen items.
 """
 
 import re
 
 import pytest
 
-from .campaign_settings_components import LIVE
+from .campaign_settings_components import LIVE, LOCKED
 from .content_review_components import EDITOR
 from .report_email_editor_components import NEW
 from .test_family_pages import paged_form
@@ -220,6 +220,70 @@ def test_admin_form_fields_look_unavailable(page, component_origin, scheme):
         available, unavailable = looks(page, selector)
         found[selector] = unavailable_problems(available, unavailable, kind, scheme)
     assert found == {selector: [] for _, selector, _ in ADMIN}
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_live_campaigns_locked_settings_have_the_one_look(
+    page, component_origin, scheme
+):
+    """Each locked setting of a live campaign (a text, a menu, a list box and
+    its options) has the unavailable words' colour every other page draws
+    (UI-R-013), not a darker one of Campaign settings' own (#2804)."""
+    page.emulate_media(color_scheme=scheme)
+    page.goto(component_origin + LIVE)
+    expect(page.locator("#id_name")).to_be_disabled()
+    expected, found = page.evaluate(
+        """() => {
+          const probe = document.createElement('p');
+          probe.style.color = 'var(--text-subtle)';
+          document.querySelector('.page').append(probe);
+          const expected = getComputedStyle(probe).color;
+          probe.remove();
+          const locked = [...document.querySelectorAll(
+            '.campaign-form :is(input:not([type=hidden]), select, textarea):disabled, '
+            + '.campaign-form select:disabled option')];
+          return [expected, locked.map(
+            (node) => [node.tagName, getComputedStyle(node).color])];
+        }"""
+    )
+    assert {"INPUT", "SELECT", "OPTION"} <= {tag for tag, _ in found}
+    assert {colour for _, colour in found} == {expected}
+
+
+# Each shown locked list box's chosen items: their words, their colour and
+# what they are drawn on (the box's fill where an item has none of its
+# own), and the box's fill.
+CHOSEN = """() => [...document.querySelectorAll('main select[multiple]:disabled')]
+  .filter((box) => box.checkVisibility()).flatMap((box) => {
+    const fill = getComputedStyle(box).backgroundColor;
+    const clear = (colour) => /^rgba\\(.*, 0\\)$|transparent/.test(colour);
+    return [...box.selectedOptions].map((item) => {
+      const style = getComputedStyle(item);
+      return [item.textContent.trim(), style.color,
+        clear(style.backgroundColor) ? fill : style.backgroundColor, fill];
+    });
+  })"""
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_a_locked_list_boxs_chosen_items_still_read(page, component_origin, scheme):
+    """A closed campaign's locked list boxes (its Ministries and its funds)
+    show which items were chosen, and their words read at 4.5:1 on what
+    they are drawn on (UI-A-001), in both schemes. Chromium draws a chosen
+    item on its own grey, under which the unavailable words fell short
+    (#2804); WebKit paints its own grey under a chosen item whatever the
+    page asks, so there this reads the colours the page sets."""
+    page.emulate_media(color_scheme=scheme)
+    page.goto(component_origin + LOCKED)
+    expect(page.locator("#id_fund_duids")).to_be_disabled()
+    found = page.evaluate(CHOSEN)
+    assert {"Offertory", "Food pantry"} <= {words for words, *_ in found}
+    failures = [
+        (words, colour, behind)
+        for words, colour, behind, fill in found
+        if contrast(colour, behind) < 4.5 or rgb(behind) == rgb(fill)
+    ]
+    assert failures == []
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
