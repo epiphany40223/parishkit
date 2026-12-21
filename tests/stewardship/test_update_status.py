@@ -141,6 +141,85 @@ def test_every_trouble_that_holds(answer):
     found = answer({**report, "held_for_person": True}, later)
     assert found.troubles == (Trouble("held"), stale, STOPPED, FAILURE)
     assert found.trouble == found.troubles[0]
+    stuck = {**report, "put_off": {"nights": 3}, "busy_unanswered": UNANSWERED}
+    # No answer first (review B P3-1): it is what holds now, while the
+    # count of nights may be days old.
+    assert answer(stuck).troubles == (STOPPED, NO_ANSWER, PUT_OFF, FAILURE)
+
+
+# A stuck update (*Proposed, #3628*): the updater's count of nights put off
+# because the site was busy, and since when its busy check gave no answer.
+PUT_OFF = Trouble("put_off")
+SINCE = datetime(2054, 10, 1, 7, tzinfo=UTC)
+UNANSWERED = {"since": "2054-10-01T07:00:00Z", "last": "2054-10-02T03:00:00Z"}
+NO_ANSWER = Trouble("unanswered", SINCE)
+
+
+@pytest.mark.parametrize(
+    ("put_off", "trouble"),
+    [
+        # Two nights alert nobody: the third may still go in.
+        ({"nights": 2, "night": "2054-10-02", "busy": True}, None),
+        ({"nights": 3, "night": "2054-10-03", "busy": False}, PUT_OFF),
+        ({"nights": 40}, PUT_OFF),
+        # An update, or a night with nothing to install, starts again.
+        ({"nights": 0, "night": "2054-10-02", "busy": False}, None),
+        # An updater before #3628 writes none.
+        (None, None),
+    ],
+)
+def test_three_nights_put_off_because_the_site_was_busy(answer, put_off, trouble):
+    report = REPORT if put_off is None else {**REPORT, "put_off": put_off}
+    assert answer(report).trouble == trouble
+
+
+@pytest.mark.parametrize(
+    ("last", "trouble"),
+    [
+        # The same night, or the next night's earliest try under 20 hours on.
+        ("2054-10-01T09:45:00Z", None),
+        ("2054-10-02T02:59:59Z", None),
+        # The next night's (a day later; a window of three hours and a
+        # clock change can bring it that much sooner).
+        ("2054-10-02T03:00:00Z", NO_ANSWER),
+        ("2054-10-02T07:00:00Z", NO_ANSWER),
+    ],
+)
+def test_a_busy_check_with_no_answer_for_a_day(answer, last, trouble):
+    unanswered = {"since": "2054-10-01T07:00:00Z", "last": last}
+    assert answer({**REPORT, "busy_unanswered": unanswered}).trouble == trouble
+
+
+def test_a_busy_check_that_answers_again_clears_it(answer):
+    """The updater writes null once a check answers, and none before #3628."""
+    for report in ({**REPORT, "busy_unanswered": None}, REPORT):
+        assert answer(report).troubles == ()
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"put_off": {"nights": "3"}},
+        {"put_off": {"nights": True}},
+        {"put_off": {"nights": -1}},
+        {"put_off": {}},
+        {"put_off": 3},
+        # Of the wrong type, though not true (review B P3-7).
+        {"put_off": 0},
+        {"put_off": False},
+        {"put_off": []},
+        {"busy_unanswered": ""},
+        {"busy_unanswered": 0},
+        {"busy_unanswered": {"since": "2054-10-01T07:00:00Z"}},
+        {"busy_unanswered": {"since": 5, "last": "2054-10-02T03:00:00Z"}},
+        {"busy_unanswered": "2054-10-01T07:00:00Z"},
+        # A time still to come, as for any other (review A P3-5).
+        {"busy_unanswered": {**UNANSWERED, "last": "2054-10-03T03:00:00Z"}},
+    ],
+)
+def test_a_stuck_update_in_no_form_makes_the_report_unusable(answer, fields):
+    """As any other field of the wrong type: nothing of it is shown."""
+    assert answer({**REPORT, **fields}) == UNREADABLE
 
 
 def test_a_check_in_the_future(answer):

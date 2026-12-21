@@ -422,6 +422,24 @@ def test_the_updates_line_says_each_state(updates, words):
             "than a day, or you were sent an alert about it, ask your IT person to "
             "look at the updater on the server.",
         ),
+        # A stuck update (#3628), once it has lasted as its alert waits.
+        (
+            ("put_off",),
+            "warning",
+            "Warning Updates have been put off on three or more nights because "
+            "the site was busy when the server tried. The site keeps working with "
+            "the version it has, and the server tries again at its next update "
+            "time. If this goes on, ask your IT person to look at what keeps the "
+            "site busy at night.",
+        ),
+        (
+            ("unanswered", LOOKED),
+            "warning",
+            f"Warning Since {LOOKED_TEXT} , the server has not been able to tell "
+            "whether the site is busy, so it has not installed updates. It tries "
+            "again by itself. Ask your IT person to look at the updater on the "
+            "server.",
+        ),
         (
             ("unreadable",),
             "warning",

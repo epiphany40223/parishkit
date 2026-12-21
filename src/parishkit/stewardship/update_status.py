@@ -48,6 +48,15 @@ AHEAD = timedelta(minutes=10)
 # The results that mean the server could not install updates, and may need a
 # person. "deferred" (the site was busy) is ordinary, and tried again.
 STOPPED = frozenset({"refused", "abandoned", "interrupted"})
+# A stuck update (*Proposed, #3628*; the Administrator's answers 2 and 3 on
+# #3622): this many nights in a row put off because the site was busy (the
+# updater counts a night once its window has ended), or no answer from the
+# busy check that still holds this long after the first. A later check this
+# long after counts as the next day's: the updater's window of three hours
+# (P-6 of the host-tooling spec) and a clock change can bring a daily check
+# that much sooner than a day after the last.
+PUT_OFF_NIGHTS = 3
+NEXT_DAY = timedelta(hours=20)
 RELEASE = re.compile(r"stewardship-v([0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6})", re.ASCII)
 STEP = re.compile(r"[a-z_]{1,40}", re.ASCII)
 
@@ -57,9 +66,12 @@ class Trouble(NamedTuple):
     "held" (an update stopped part-way; nothing goes on until a person acts),
     "stale" (no successful check for ``STALE``, counted from
     ``Updates.since``, which is its ``at``), "stopped" (the server could not install
-    updates when it last looked, ``STOPPED``), "failed" (an update did not
-    work, and that release is not tried again by itself) or "unreadable".
-    ``at`` is when, for all but "held" and "unreadable"; ``version`` and
+    updates when it last looked, ``STOPPED``), "unanswered" (the busy check
+    has given no answer since ``at``, and still gave none ``NEXT_DAY``
+    later), "put_off" (``PUT_OFF_NIGHTS`` nights or more in a row put off
+    because the site was busy), "failed" (an update did not work, and that
+    release is not tried again by itself) or "unreadable". ``at`` is when,
+    for all but "held", "put_off" and "unreadable"; ``version`` and
     ``step`` are a failed update's, None when the file does not say.
     ``worked`` is True when a "stale" ``at`` is the last check that worked;
     otherwise none is known to have worked since ``at`` (``_since``)."""
@@ -152,6 +164,7 @@ def _updates(fields, now):
     if result in STOPPED or (result == "failed" and not failed):
         # An update that failed without a mark changed nothing that lasts.
         troubles.append(Trouble("stopped", checked))
+    troubles.extend(_stuck(fields, now))
     if failed:
         troubles.append(failed)
     first = troubles[0] if troubles else None
@@ -187,6 +200,37 @@ def _since(fields, checked, now):
         return _when(fields.get("first_written"), now), False
     except ValueError:
         return checked, False
+
+
+def _stuck(fields, now):
+    """The troubles of an update that cannot go in although nothing failed
+    (*Proposed, #3628*): "unanswered", from since when, and when last, its
+    busy check gave no answer (``busy_unanswered``), and "put_off", from the
+    updater's count of nights in a row put off because the site was busy
+    (``put_off``'s ``nights``). "unanswered" comes first: it is what holds
+    now, while the count may be days old. Each only once it lasts as its
+    alert waits, so Home and the alert say the same.
+
+    An updater before #3628 writes neither field, which is no trouble, and
+    a null one is none either. Any other value of the wrong type, ``0`` or
+    ``""`` as much as a word, makes the whole file unusable
+    (``ValueError``), as any other field does, and so does a time still to
+    come (``_when``)."""
+    found = []
+    unanswered = fields.get("busy_unanswered")
+    if unanswered is not None:
+        times = _typed(unanswered, dict)
+        since, last = (_when(times.get(name), now) for name in ("since", "last"))
+        if last - since >= NEXT_DAY:
+            found.append(Trouble("unanswered", since))
+    put_off = fields.get("put_off")
+    if put_off is not None:
+        nights = _typed(_typed(put_off, dict).get("nights"), int)
+        if nights < 0:
+            raise ValueError("a count below none")
+        if nights >= PUT_OFF_NIGHTS:
+            found.append(Trouble("put_off"))
+    return found
 
 
 def _failed(mark):
