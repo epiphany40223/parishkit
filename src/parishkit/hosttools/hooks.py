@@ -68,7 +68,9 @@ notified so too (*Proposed, #3619*); one that finds the site busy is not.
 Every failure of a hook of stages 2 and 3 (``running_release``,
 ``preflight``, ``prune``, ``disk_needs``, ``images``, ``schema_read``
 before the change, ``link_needs``) is notified so, whether it raises
-``HookFailed``, fails unexpectedly, overruns its limit or gives no answer
+``HookFailed``, fails unexpectedly, overruns its limit or, for
+``disk_needs`` and ``images``, gives no answer (``preflight``'s no answer
+is a refusal of its own, notified so too)
 (HT-R-031; Decided 2026-12-21, #3619): ``notify`` is then given a refusal
 with no ``changing`` record, which a product may tell or leave to its
 portal.

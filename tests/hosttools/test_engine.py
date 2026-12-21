@@ -1187,12 +1187,17 @@ def test_a_crash_or_an_overrun_of_a_stage_three_hook_is_notified_once(hook):
     assert ended(machine.host)["message"].endswith(f"({hooks.SHORT + 2:g} s).")
 
 
-def test_no_answer_from_disk_needs_is_notified_once():
+@pytest.mark.parametrize("hook", ["disk_needs", "images"])
+def test_no_answer_from_disk_needs_or_images_is_notified_once(hook):
+    # HT-R-031 (#3619, review A P2-2): images' answer is checked as
+    # disk_needs' is, before anything is fetched.
     machine = Machine()
-    machine.product.returns["disk_needs"] = None
+    machine.product.returns[hook] = None
     (notice,) = again(machine)
-    assert notice.message == "disk_needs gave no answer."
-    assert cause(machine) == "disk_needs: no answer"
+    assert notice.message == f"{hook} gave no answer."
+    assert (notice.outcome, notice.step) == ("refused", hook)
+    assert cause(machine) == f"{hook}: no answer"
+    assert not [seen for seen in machine.releases.seen if seen[0] == "fetch"]
     assert again(machine) == []
 
 

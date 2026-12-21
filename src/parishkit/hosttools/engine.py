@@ -1332,9 +1332,13 @@ class Update(flow.Run):
         the target's ``offer`` (HT-R-048) pulls the product's own image
         alone, reads nothing else of the record, and has the product take
         that updater out of it, instead of the target's other files;
-        return where it is, else None."""
+        return where it is, else None. No list of digests is the hook's
+        failure, notified as any other, as ``disk_needs``' (#3619)."""
         if offer is None:
             digests = self.hook("images", self.target)
+            if not isinstance(digests, list | tuple):
+                cause = self.failure_cause("images", "no answer")
+                raise Ending(REFUSED, "images gave no answer.", "images", cause)
             fetch = self.releases.fetch
             self.checked("The target's images", fetch, self.target, digests)
             return None
