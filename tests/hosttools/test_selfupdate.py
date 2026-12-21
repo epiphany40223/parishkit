@@ -1189,6 +1189,9 @@ def test_only_units_that_differ_are_written():
         ("500ms", 0.5),
         ("infinity", math.inf),
         ("0", 0),
+        # systemd writes a month as "month" (``format_timespan``).
+        ("1month 2w", 2629800 + 14 * 86400),
+        ("1M", None),
         ("", None),
         ("soon", None),
         ("15 min", None),

@@ -72,10 +72,11 @@ LIMITS_ASKED = ("show", "--property=TimeoutStopUSec", "--property=KillMode")
 RELOAD = (str(SYSTEMCTL), "daemon-reload")
 ASK, ASK_GRACE = 60, 10.0
 # A systemd time span as ``systemctl show`` writes one ("1h 15min"): each
-# part's number and unit, and the unit's seconds.
-SPAN = re.compile(r"([0-9]+(?:\.[0-9]+)?)(us|ms|s|min|h|d|w|M|y)")
+# part's number and unit, and the unit's seconds. A month is written
+# "month" (systemd's ``format_timespan``; "M" is only read, never written).
+SPAN = re.compile(r"([0-9]+(?:\.[0-9]+)?)(us|ms|s|min|h|d|w|month|y)")
 SECONDS = {"us": 1e-6, "ms": 1e-3, "s": 1, "min": 60, "h": 3600, "d": 86400}
-SECONDS |= {"w": 7 * 86400, "M": 2629800, "y": 31557600}
+SECONDS |= {"w": 7 * 86400, "month": 2629800, "y": 31557600}
 # The hand-off numbers this updater accepts (HT-R-050).
 HANDOFFS = (statefiles.HANDOFF_FORM,)
 # The installed updater's mode, root's; the most bytes a zipapp may hold
