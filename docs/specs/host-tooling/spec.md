@@ -85,8 +85,16 @@ The table is the supported set. Dates are the vendors' published dates
 (checked 2026-12-15), except Debian 13's: Debian publishes none until
 the next release is out, so the date is three years after its 2025-08-09
 release, as endoflife.date estimates it, replaced by a later release of
-the tools once announced. Versions marked "to confirm" are checked on a
-real image in the platform-layer PR, which updates this table.
+the tools once announced. *(Proposed, #3611)* What is marked "to
+confirm", and Debian 13's estimate, stays so marked here and in the
+code's table (`parishkit.hosttools.platforms`, each row's
+`unconfirmed`), which a test holds to a copy of this table's releases,
+end dates and to-confirm marks, kept in step with it by hand, until a
+real image of the release confirms it in the periodic job (P-2e,
+[#3215](https://github.com/epiphany40223/parishkit/issues/3215)), whose
+pull request then updates all three. The code's table holds all six rows; each
+product names the releases its own tools support from it, Ubuntu 24.04
+alone for both today.
 
 | Release | End of support used | Host Python | OpenSSH | Notes |
 |---|---|---|---|---|
@@ -170,7 +178,10 @@ GNU's, which must change before the tools support that release.
   supported set, its usual cause); x86_64;
   systemd as PID 1 (`/run/systemd/system` is a directory); the release,
   from `/etc/os-release`'s `ID` and `VERSION_ID` matched exactly against
-  the table (never `ID_LIKE`); the release not past its end date by the
+  the table (never `ID_LIKE`; *(Proposed, #3611)* the RHEL family's
+  `VERSION_ID` carries its minor release, so there the table's major
+  release matches it alone or followed by a dot and digits, "10" or
+  "10.1", and nothing else); the release not past its end date by the
   host's clock; SELinux; the post-quantum key exchange; another
   ParishKit product on the server (P-14: a warning, or a refusal for
   Docker beside Podman); then the product's own checks (its
@@ -196,7 +207,11 @@ GNU's, which must change before the tools support that release.
   refused, as P-2b's test settles. The refusal gives the steps for the
   host's family (on the RHEL family,
   `grubby --update-kernel ALL --args selinux=0` and a reboot, since the
-  configuration file alone no longer disables it).
+  configuration file alone no longer disables it). *(Proposed, #3611)*
+  The family is the one of the host's row of the supported set, even
+  when the product's own releases leave that row out, and so is the
+  family of the post-quantum check's steps; a host in no row gets every
+  family's.
   - **P-2b, permissive mode.** *Decided (2026-12-15, #3216,
     conditionally; changed from the proposal):* permissive mode only
     logs and blocks nothing, so it is allowed with a warning (at the
@@ -327,6 +342,66 @@ The shared core has one small layer per family:
   documentation), so for Stewardship, whose Caddy publishes 80 and 443,
   the host firewall neither opens nor closes the site; what keeps its
   other services off the network is that only Caddy publishes a port.
+
+It is `parishkit.hosttools.distro`
+([#3611](https://github.com/epiphany40223/parishkit/issues/3611)), chosen
+by the family of the release the platform check found, never by probing
+the host for a package manager again. Each family's layer installs the
+packages it is given, says which are missing, and applies P-20. Every
+call is supervised and time-limited
+([PS-R-012](../process-safety/spec.md#limits-stopping-and-reaping)) in
+the tools' fixed `C.UTF-8` locale. No product calls it yet: the
+installer (slice 8) is its first caller. *(Proposed, #3611)* Where this
+section leaves a detail open, the layer takes the simplest reading:
+
+- **apt** installs as Sync's installer does (`--no-install-recommends`,
+  `--no-remove`, the configuration files an administrator changed
+  kept). It tries again every 5 s, for at most 600 s in all, while it
+  cannot get apt's lock, since apt waits for dpkg's lock but not for its
+  lists'. **dnf** refreshes its metadata first and installs no weak
+  dependencies; it waits for its own lock with no limit of its own, so
+  the call's limit bounds that wait, and it runs without `-q`, which
+  would hide its line saying so (dnf 4's behaviour). Neither removes a
+  package, so a conflict refuses, and neither empties its package cache
+  afterwards. A failure names the command, quotes its last five lines,
+  and says what to do; a stopped `apt-get update`, which runs no dpkg,
+  does not send the operator to `dpkg --configure -a`.
+- **Every firewall** of the three is looked for, whatever the family, and
+  each active one is opened. Whether firewalld or nftables is active is
+  asked of systemd, since its own client can start its service; one
+  still starting (`activating`) refuses, asking for the installer to be
+  run again once it is up, and is never started.
+- **firewalld:** TCP 80 and 443 in its default zone, at once and in its
+  saved configuration, with no reload, which would drop rules others
+  made at run time. The report says to open them in the zone of the
+  public interface too, if that is another.
+- **nftables:** an accept rule for TCP 80 and 443, with a comment by
+  which a re-run finds it and adds none, is appended to each base chain
+  of the `inet` family that filters on the input hook with a policy of
+  drop, outside the tables of firewalld, fail2ban (`f2b-table`) and
+  Podman's netavark. Only such a chain would stop the ports, and only
+  there can the rule undo no other rule: in a chain whose policy
+  accepts, an accept ahead of another tool's denials (fail2ban's bans)
+  would let a banned address through. Appended, the chain's earlier
+  rules (an operator's blocklist) still apply, and a rule there that
+  drops the traffic still comes first, which the report says. Other
+  families' tables are left alone: iptables-nft keeps its tables there,
+  and a rule nft adds to one breaks iptables' reading of it. Every
+  input chain left alone whose policy is drop is named in the report,
+  since it may still stop the ports. The layer lists the chains
+  (`nft --json list chains`), never the whole ruleset, whose sets can be
+  large, then reads only each chosen chain for the comment, all before
+  any change. The rule is added to the running rules only, since the
+  service's file is the operator's, so the report names that file and
+  asks for the same rule there, or it is gone at the next reboot. An
+  active nftables with no such chain is reported and left as it is.
+- **To confirm on a real image (P-2e):** dnf 4's line for a lock it
+  waits for; apt 3's and dpkg's words for a lock and an unknown
+  package, on Debian 13 and Ubuntu 26.04; and nft's JSON, which the
+  host's run writes in one file with nft's standard error, so the layer
+  reads the one line that is a JSON object, nft writing its answer on
+  one line after any warning, including on a host with Docker's
+  iptables-nft rules.
 
 ### Periodic installer tests
 
@@ -3057,6 +3132,16 @@ from the timer or by hand with `update --now`
   `parishkit.stewardship.host.needs`, which tests hold to what uses
   each, where the repository names it (nothing else names the redirect
   targets or Docker Hub's hosts):
+  - *(Proposed, #3611)* Its releases: Ubuntu 24.04 alone, the one its
+    host half is tested on, until its installer (slice 8) is tested on
+    the others: Ubuntu 26.04's `timeout` is not GNU's
+    ([Supported set](#supported-set)), and
+    Docker and the backup networks' `INPUT` drop on the RHEL family are
+    still to confirm, as is the certificate authorities' bundle there:
+    the tools give curl Debian's
+    (`/etc/ssl/certs/ca-certificates.crt`), and the RHEL family's is
+    `/etc/pki/tls/certs/ca-bundle.crt`, which the installer chooses by
+    family.
   - Docker Engine, running, 26.0.0 or later or 25.0.5 or a later 25: the
     host half's floor
     ([Contract release](../../guides/stewardship-backup-runbook.md#upgrading-to-the-contract-release)),
@@ -3867,15 +3952,17 @@ slices this draft proposes:
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
    lock. The platform checks, the other-product check and the
-   `--check-host` run are done, in `parishkit.hosttools.platforms`,
-   with the supported-platform table holding Ubuntu 24.04 alone
-   ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)).
+   `--check-host` run are done, in `parishkit.hosttools.platforms`
+   ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)),
+   and the supported-platform table holds the six releases, though each
+   product's tools support Ubuntu 24.04 alone so far
+   ([#3611](https://github.com/epiphany40223/parishkit/issues/3611)).
    So are the updater's entry point, with Stewardship's `--check` and
    `--check-host` modes and its needs, and the server-wide lock, which
    the shared engine takes for an update run
    ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
-   What remains is the distribution layer and the other releases' rows,
-   which the installer needs. *(Proposed)*
+   So is the distribution layer, in `parishkit.hosttools.distro`
+   (#3611), which nothing calls until the installer. *(Proposed)*
    Sync's tools, built from the shared core since slice 2, take that
    lock from their first build once Sync's work resumes (it is paused,
    and the builds made meanwhile, which carry the shared entry point, do
@@ -4142,6 +4229,18 @@ are on #3523:
 - **Moving Sync's log to HT-R-018's form now** *(proposed rejection)*:
   Sync's work is paused, and the move would change installed hosts for
   no gain until the shared tools manage Sync (slice 11).
+- **The distribution layer's alternatives** *(proposed rejections,
+  [#3611](https://github.com/epiphany40223/parishkit/issues/3611))*:
+  - *one generic layer that probes the host for `apt-get` or `dnf` at
+    run time:* the platform check already says which family a host is,
+    and a second guess could disagree with it;
+  - *nftables' rule first in every `inet` input chain:* it would come
+    ahead of other tools' denials, such as fail2ban's bans, and let a
+    banned address reach 80 and 443, and would be reported as opening
+    chains, such as netavark's, that blocked nothing;
+  - *reading nftables' whole ruleset:* its sets (a blocklist of many
+    thousands of addresses) could pass a call's output limit and stop an
+    install on a host where nothing is wrong.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):

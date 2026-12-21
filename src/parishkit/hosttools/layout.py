@@ -6,9 +6,9 @@ The modules of this package, which every product's host tools share
 ``syscalls``, ``durable``, ``records``, ``statefiles``, ``locks``,
 ``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``entry``,
 ``updater``, ``selfupdate``, ``download``, ``cosign``, ``jsondata``,
-``releases``, ``resolve``, ``workdir``, ``platforms``, ``policy`` and
-``timer``;
-#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574), import none of
+``releases``, ``resolve``, ``workdir``, ``platforms``, ``policy``,
+``timer`` and ``distro``;
+#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574, #3611), import none of
 a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
@@ -38,8 +38,9 @@ OUTPUT_DIR = PurePosixPath("/run")
 # directory that cannot exist, so curl reads no default directory of its
 # own: nothing, root included, makes a name under a device (ENOTDIR).
 # The bundle's path is Debian's and Ubuntu's, the one distribution the
-# tools run on today; another distribution's comes with the layer that
-# knows distributions apart (#3216), not with a product.
+# tools run on today; the RHEL family's will come by the host's family
+# when a product's tools first support it (the installer's work, slice
+# 8; ``distro``, #3611, has none yet), not with a product.
 CURL = PurePosixPath("/usr/bin/curl")
 CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
 NO_CA_DIR = DEV_NULL / "nonexistent"
@@ -61,6 +62,21 @@ SSH = PurePosixPath("/usr/bin/ssh")
 SSHD = PurePosixPath("/usr/sbin/sshd")
 SSHD_RUN = PurePosixPath("/run/sshd")
 TIMEDATECTL = PurePosixPath("/usr/bin/timedatectl")
+# The distribution layer (``distro``, #3611): each family's package
+# manager and the program that says what is installed; systemd's
+# systemctl, asked whether a firewall's service runs; and the three
+# firewalls P-20 names, by the program each is asked and changed
+# through, with the file the nftables service loads in each family.
+APT_GET = PurePosixPath("/usr/bin/apt-get")
+DPKG_QUERY = PurePosixPath("/usr/bin/dpkg-query")
+DNF = PurePosixPath("/usr/bin/dnf")
+RPM = PurePosixPath("/usr/bin/rpm")
+SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
+UFW = PurePosixPath("/usr/sbin/ufw")
+FIREWALL_CMD = PurePosixPath("/usr/bin/firewall-cmd")
+NFT = PurePosixPath("/usr/sbin/nft")
+NFTABLES_DEBIAN = PurePosixPath("/etc/nftables.conf")
+NFTABLES_RHEL = PurePosixPath("/etc/sysconfig/nftables.conf")
 # Where each product's tools keep their state and their configuration
 # (HT-R-018), by which another product's tools are found on a host (P-14).
 STATE_ROOT = PurePosixPath("/var/lib")

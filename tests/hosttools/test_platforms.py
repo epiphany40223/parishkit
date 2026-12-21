@@ -85,7 +85,10 @@ WORDED = Program(
     wanted="GNU's exampletimeout",
 )
 URL = "https://releases.example.org/"
-NEEDS = Needs("example", "docker", platforms.SUPPORTED, (TOOL, PLAIN, WORDED), (URL,))
+# The example product supports Ubuntu 24.04 alone, as both products do
+# today, so a refusal names one release; the whole set has its own tests.
+RELEASES = (platforms.UBUNTU_2404,)
+NEEDS = Needs("example", "docker", RELEASES, (TOOL, PLAIN, WORDED), (URL,))
 
 
 class Answers:
@@ -565,7 +568,7 @@ def test_a_version_of_another_form_is_compared_or_refused(said, verdict, words):
     host = healthy()
     host.plant(WIDE.path, b"\x7fELF", mode=0o755)
     host.programs[str(WIDE.path)] = Answers({WIDE.version: answer(said + "\n")})
-    needs = Needs("example", "docker", platforms.SUPPORTED, (WIDE,))
+    needs = Needs("example", "docker", RELEASES, (WIDE,))
     found = findings(host, needs)["examplewide"]
     assert found.verdict == verdict
     assert words in found.text
@@ -585,7 +588,7 @@ def test_an_error_in_one_check_is_its_refusal_and_the_rest_still_run():
     needs = Needs(
         "example",
         "docker",
-        platforms.SUPPORTED,
+        RELEASES,
         (TOOL, PLAIN, WORDED),
         (URL, "http://releases.example.org/"),
     )
@@ -639,8 +642,66 @@ def test_another_release_is_refused_and_its_end_is_not_asked(content, seen):
     assert found["Release"].verdict == REFUSE
     assert seen in found["Release"].text
     assert "built and tested for Ubuntu 24.04 only" in found["Release"].text
-    # SELinux is still checked, with every family's steps.
+    # SELinux is still checked (its steps by family: the next test).
     assert found["SELinux"].verdict == PASS
+
+
+# Each family's steps in the SELinux and SSH refusals (HT-R-003), and
+# both families' for a host in no row of the supported set.
+DEBIAN_STEPS = (
+    "To turn it off: set SELINUX=disabled in /etc/selinux/config, then reboot.",
+    "newer (the openssh-client and openssh-server packages), and keep",
+    "start the SSH server (sudo systemctl start ssh), then",
+)
+RHEL_STEPS = (
+    "To turn it off: sudo grubby --update-kernel ALL --args selinux=0, then reboot.",
+    "newer (the openssh-clients and openssh-server packages), and keep",
+    "start the SSH server (sudo systemctl start sshd), then",
+)
+EVERY_FAMILYS_STEPS = (
+    "To turn it off: set SELINUX=disabled in /etc/selinux/config, then reboot; "
+    "or sudo grubby --update-kernel ALL --args selinux=0, then reboot.",
+    "newer (the openssh-client and openssh-server packages, or the "
+    "openssh-clients and openssh-server packages), and keep",
+    "start the SSH server (sudo systemctl start ssh or sudo systemctl start "
+    "sshd), then",
+)
+
+
+def family_steps(content):
+    """The SELinux and SSH refusals' text on a healthy host whose release
+    is ``content``, with SELinux enforcing and a server that will not
+    say its key exchanges, for the example product (Ubuntu 24.04 alone,
+    as both products support today)."""
+    host = healthy()
+    change(host, OS_RELEASE_FALLBACK, content)
+    host.plant(SELINUX_ENFORCE, b"1\n", mode=0o644)
+    kex(host, SSHD, "Missing privilege separation directory", 255)
+    found = findings(host)
+    assert found["Release"].verdict == REFUSE
+    assert {found["SELinux"].verdict, found["Post-quantum SSH"].verdict} == {REFUSE}
+    return found["SELinux"].text + " " + found["Post-quantum SSH"].text
+
+
+@pytest.mark.parametrize(
+    ("content", "steps"),
+    [
+        # In the supported set, outside the product's releases: its row
+        # picks its family's steps alone.
+        (b'ID=ubuntu\nVERSION_ID="26.04"\n', DEBIAN_STEPS),
+        (b'ID=debian\nVERSION_ID="13"\n', DEBIAN_STEPS),
+        (b'ID="rhel"\nVERSION_ID="10.1"\n', RHEL_STEPS),
+        (b'ID="rocky"\nVERSION_ID="10.0"\n', RHEL_STEPS),
+        # In no row, or unreadable: every family's.
+        (b'ID="centos"\nID_LIKE="rhel fedora"\nVERSION_ID="10"\n', EVERY_FAMILYS_STEPS),
+        (b'ID=ubuntu\nVERSION_ID="22.04"\n', EVERY_FAMILYS_STEPS),
+        (b"x" * (64 * 1024 + 1), EVERY_FAMILYS_STEPS),
+    ],
+)
+def test_outside_the_products_releases_the_steps_are_the_hosts_familys(content, steps):
+    text = family_steps(content)
+    for words in steps:
+        assert words in text
 
 
 def test_os_release_is_read_as_the_file_first():
@@ -724,7 +785,7 @@ def test_a_version_is_accepted_from_the_newest_floor_or_its_own_series(
 def test_the_report_names_each_check_and_the_supported_set():
     host = healthy()
     host.architecture = "aarch64"
-    lines, status = platforms.report(findings(host).values(), platforms.SUPPORTED)
+    lines, status = platforms.report(findings(host).values(), RELEASES)
     assert status == 1
     assert lines[0] == ("ok: Linux, Python, root: checked before this tool started")
     assert lines[1].startswith("refused: Machine: This host is aarch64.")
@@ -740,7 +801,7 @@ def test_the_report_names_each_check_and_the_supported_set():
 def test_a_report_with_warnings_alone_passes():
     host = healthy()
     host.plant(SELINUX_ENFORCE, b"0", mode=0o644)
-    lines, status = platforms.report(findings(host).values(), platforms.SUPPORTED)
+    lines, status = platforms.report(findings(host).values(), RELEASES)
     assert (status, lines[-1]) == (
         0,
         "Every check passed, 1 with a warning. Nothing was changed.",
@@ -803,22 +864,121 @@ def test_check_host_exits_1_when_a_check_refuses():
     assert "checks refused this host" in out.splitlines()[-1]
 
 
-def test_the_first_version_supports_ubuntu_2404_alone():
-    # The others of the spec's set join with the installer (#3527).
-    assert platforms.SUPPORTED == (platforms.UBUNTU_2404,)
-    ubuntu = platforms.UBUNTU_2404
-    assert (ubuntu.os_id, ubuntu.version, ubuntu.name) == (
-        "ubuntu",
-        "24.04",
-        "Ubuntu 24.04",
-    )
-    # Standard support's end (P-18), as the spec's table has it.
-    assert ubuntu.end == "2029-05-31"
+# The spec's supported-set table (docs/specs/host-tooling/spec.md,
+# Supported set), copied: each release, its end (P-18), and whether its
+# row marks anything "to confirm" or as an estimate (Rocky Linux's and
+# AlmaLinux's are "as RHEL 10"). The copy is not read from the spec,
+# which would make every edit of the spec run the host tools' CI jobs:
+# change both together.
+SPEC_TABLE = {
+    "Ubuntu 24.04": ("2029-05-31", False),
+    "Ubuntu 26.04": ("2031-05-29", True),
+    "Debian 13": ("2028-08-09", True),
+    "RHEL 10": ("2030-05-31", True),
+    "Rocky Linux 10": ("2030-05-31", True),
+    "AlmaLinux 10": ("2030-05-31", True),
+}
+
+
+def test_the_supported_set_is_the_spec_tables():
+    # Six rows (P-2a), each with its end and, while the spec's table marks
+    # anything to confirm or estimated, its note (#3611).
+    assert {
+        release.name: (release.end, bool(release.unconfirmed))
+        for release in platforms.SUPPORTED
+    } == SPEC_TABLE
+    assert [release.name for release in platforms.SUPPORTED] == list(SPEC_TABLE)
 
 
 def test_every_release_has_its_family():
     for release in platforms.SUPPORTED:
         assert release.family in platforms.FAMILIES
+    families = {release.name: release.family for release in platforms.SUPPORTED}
+    assert {name for name, family in families.items() if family == "rhel"} == {
+        "RHEL 10",
+        "Rocky Linux 10",
+        "AlmaLinux 10",
+    }
+
+
+@pytest.mark.parametrize(
+    ("content", "name"),
+    [
+        (b'ID=ubuntu\nVERSION_ID="24.04"\n', "Ubuntu 24.04"),
+        (b'ID=ubuntu\nVERSION_ID="26.04"\n', "Ubuntu 26.04"),
+        (b'ID=debian\nVERSION_ID="13"\n', "Debian 13"),
+        # The RHEL family's VERSION_ID carries its minor release.
+        (b'ID="rhel"\nID_LIKE="fedora"\nVERSION_ID="10.1"\n', "RHEL 10"),
+        (b'ID="rocky"\nID_LIKE="rhel fedora"\nVERSION_ID="10.0"\n', "Rocky Linux 10"),
+        (b'ID="almalinux"\nVERSION_ID="10.12"\n', "AlmaLinux 10"),
+        (b'ID="rhel"\nVERSION_ID="10"\n', "RHEL 10"),
+    ],
+)
+def test_each_supported_release_is_found_by_its_os_release(content, name):
+    host = healthy()
+    change(host, OS_RELEASE_FALLBACK, content)
+    found = findings(host, Needs("example", "docker", platforms.SUPPORTED))
+    assert (found["Release"].verdict, found["Release"].text) == (PASS, name)
+    assert found["End of support"].verdict == PASS
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        # A minor only where the family carries one, and only digits.
+        b'ID=ubuntu\nVERSION_ID="24.04.1"\n',
+        b'ID=debian\nVERSION_ID="13.2"\n',
+        b'ID="rhel"\nVERSION_ID="10."\n',
+        b'ID="rhel"\nVERSION_ID="10.1a"\n',
+        b'ID="rhel"\nVERSION_ID="10.1.2"\n',
+        b'ID="rhel"\nVERSION_ID="100"\n',
+        b'ID="rhel"\nVERSION_ID="9.6"\n',
+        b'ID="rhel"\nVERSION_ID="1.0"\n',
+        b'ID="rhel"\nVERSION_ID="9.10"\n',
+        b'ID="rhel"\nVERSION_ID="10a"\n',
+        # The releases P-2a excludes.
+        b'ID=ubuntu\nVERSION_ID="22.04"\n',
+        b'ID=debian\nVERSION_ID="12"\n',
+        # Never by ID_LIKE (HT-R-001).
+        b'ID="centos"\nID_LIKE="rhel fedora"\nVERSION_ID="10"\n',
+        b'ID="rhel"\n',
+    ],
+)
+def test_a_release_outside_the_set_is_refused(content):
+    host = healthy()
+    change(host, OS_RELEASE_FALLBACK, content)
+    found = findings(host, Needs("example", "docker", platforms.SUPPORTED))
+    assert found["Release"].verdict == REFUSE
+    named = (
+        "Ubuntu 24.04 or Ubuntu 26.04 or Debian 13 or RHEL 10 or Rocky Linux 10 "
+        "or AlmaLinux 10"
+    )
+    assert f"built and tested for {named} only" in found["Release"].text
+    assert found["Release"].text.endswith(f"Use a host running {named}.")
+
+
+RHEL = b'ID="rhel"\nVERSION_ID="10.1"\n'
+
+
+def test_the_rhel_familys_words_for_selinux_and_ssh():
+    host = healthy()
+    change(host, OS_RELEASE_FALLBACK, RHEL)
+    host.plant(SELINUX_ENFORCE, b"1\n", mode=0o644)
+    kex(host, SSHD, "Missing privilege separation directory", 255)
+    found = findings(host, Needs("example", "docker", platforms.SUPPORTED))
+    assert "sudo grubby --update-kernel ALL --args selinux=0" in found["SELinux"].text
+    assert "SELINUX=disabled" not in found["SELinux"].text
+    ssh = found["Post-quantum SSH"].text
+    assert "the openssh-clients and openssh-server packages" in ssh
+    assert "sudo systemctl start sshd" in ssh
+
+
+def test_the_runtime_words_of_both_families():
+    _, install = platforms.runtime_words((platforms.UBUNTU_2404, platforms.RHEL_10))
+    assert install == (
+        "On Ubuntu or RHEL, install them with: sudo apt-get install python3 "
+        "libpython3-stdlib or sudo dnf install python3 python3-libs"
+    )
 
 
 def test_the_runtime_words_of_one_release():
