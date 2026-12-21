@@ -426,10 +426,14 @@ def test_no_call_but_the_host_half_may_be_silent():
 def test_the_timers_questions_of_systemd_pass_only_as_they_are(given):
     # #3574: the update policy asks systemd two things, and a timer's run
     # whether Docker runs, each whole, with nothing else given; any other
-    # form is refused like any call.
+    # form is refused like any call. #3584: so do the units' two calls.
     unit = ("/usr/bin/systemctl", "is-active", "docker.service")
+    service = "parishkit-stewardship-update.service"
+    limits = ("/usr/bin/systemctl", "show", "--property=TimeoutStopUSec")
+    units = {(*limits, "--property=KillMode", service)}
+    units.add(("/usr/bin/systemctl", "daemon-reload"))
     more = docker.ASKED - timer.CALLS
-    assert more == {unit}
+    assert more == {unit, *units}
     for argv in sorted(docker.ASKED):
         call = Call("x", argv, 5, 1, **given)
         if not given:

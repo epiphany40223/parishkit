@@ -191,29 +191,44 @@ class Releases:
             )
         return kept
 
-    def fetch(self, target, references):
+    def fetch(self, target, references, updater=None):
         """Verify the target's own image, pull it and the images its
         verified record names by digest, and take its host half out of
-        it, which must speak a contract this updater knows (HT-R-047), and
-        the updater that record names, if any (``before.fetch``). An
-        earlier run's report goes here: the host half makes its own new."""
+        it, which must speak a contract this updater knows (HT-R-047)
+        (``before.fetch``). An earlier run's report goes here: the host
+        half makes its own new. Given the ``updater`` the record names,
+        for a run that updates itself first (HT-R-048, #3584), only that
+        is taken out (``before.fetch_updater``), and where it is returned:
+        the new updater fetches the rest itself."""
         self.downloads.resolver(self.run, target.version).check_image(
             target.tag, target.version, target.record
         )
+        if updater is not None:
+            return before.fetch_updater(self.run.held_call, target, references, updater)
         self.run.store.remove(paths.PROGRESS)
         script = before.fetch(self.run.held_call, target, references)
         numbers = CONTRACT.findall(self.run.store.read(script, SCRIPT_LIMIT))
         said = [number.decode("ascii", "replace") for number in numbers]
         if len(said) != 1 or said[0] not in KNOWN:
             named = f"contract {shown(', '.join(said))}" if said else "no contract"
-            # Until the hand-off (#3584) a newer updater cannot take over,
-            # so the runbook's section gives the scripted way (HT-R-033).
-            # The engine shows at most 200 characters of it.
+            # A newer release's own updater runs it (HT-R-048), so only a
+            # release no newer than this updater gets here: one published
+            # wrongly. The engine shows at most 200 characters of it.
             raise Refused(
                 f"{target.tag}'s host half speaks {named}, which this updater does "
                 "not know: it needs a newer updater (the deployment runbook, On a "
                 "server with the updater)"
             )
+        return None
+
+    def record(self, tag):
+        """The verified record of Stewardship's release ``tag``, for
+        ``--install-self`` (HT-R-052), which installs only the updater it
+        names."""
+        version = releases.version_of(tag, release.PRODUCT)
+        if version is None:
+            raise Refused(f"{shown(tag)} is no release of Stewardship's")
+        return self.downloads.resolver(self.run, version).verified(tag, version)
 
     def check_schema(self, release_of, fingerprint):
         """No comparison yet (HT-R-042, HT-R-043): the log says so."""

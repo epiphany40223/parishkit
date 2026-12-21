@@ -122,6 +122,8 @@ WRITE_EXEMPT = {
         "store.write_beside(installed, data, mode=MODE)",
         "store.write(previous, _whole(store, running), mode=MODE)",
         "store.write(installed, _whole(store, previous), mode=MODE)",
+        # And its systemd units (#3584).
+        "store.write(path, data, mode=UNIT_MODE)",
     },
     # The update policy's last good copy (#3574), in ``StateFiles`` too.
     f"{SHARED}.policy": {

@@ -409,6 +409,11 @@ HOST_TOOLS_MENTIONS = {
         "ssh and sshd offer one",
         "the openssh-client and openssh-server packages",
         "sudo systemctl start ssh",
+        # The RHEL family's and Ubuntu 26.04's words for the same steps
+        # (#3611): advice printed to a person, never run.
+        "the openssh-clients and openssh-server packages",
+        "sudo systemctl start sshd",
+        "its host Python (3.13 or newer) and OpenSSH (10.x)",
         ", booted with systemd, with SELinux not enforcing, and with an "
         "OpenSSH that offers a post-quantum key exchange",
         " If OpenSSH is installed but the server cannot say (as when ",

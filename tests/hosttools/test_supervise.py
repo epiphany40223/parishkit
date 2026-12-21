@@ -33,6 +33,11 @@ START = 1000.0
 ME = 100  # the tool's own PID and group
 
 
+class Execed(BaseException):
+    """The fake's exec, which succeeded: nothing after it runs in this
+    process, so nothing may catch it as a failure."""
+
+
 @dataclass
 class Process:
     """A fake process: ``runs_for`` seconds then ends with ``status`` (None
@@ -89,6 +94,11 @@ class Fake(supervise.Syscalls):
     # Sizes the output file jumps to, each (seconds after the start, size):
     # a burst written between two polls.
     output_jumps: list = field(default_factory=list)
+    # The exec (``replace``): what it fails with, if anything; a test's
+    # look at the world it starts in; a signal sent while it is blocked.
+    fail_replace: Exception | None = None
+    on_replace: object = None
+    pending: int | None = None
 
     def program(self, leader=None, *members):
         """Queue what the next spawn starts."""
@@ -220,6 +230,28 @@ class Fake(supervise.Syscalls):
         size = int(self.output_rate * since)
         size = max([size, *(jump for at, jump in self.output_jumps if at <= since)])
         return size if self.output_most is None else min(size, self.output_most)
+
+    def block_interrupts(self):
+        self.events.append(("block",))
+
+    def unblock_interrupts(self):
+        """Unblock, delivering a signal ``pending`` meanwhile (as the
+        kernel does once it is unblocked)."""
+        self.events.append(("unblock",))
+        if self.pending is not None:
+            signum, self.pending = self.pending, None
+            self.handler(signum)
+
+    def replace(self, argv, environment, keep, handler):
+        """Note the exec, then call ``on_replace`` with it (a test's look
+        at the world the new process would start in); fail as
+        ``fail_replace`` says, else end as no exec returns: ``Execed``."""
+        self.events.append(("replace", tuple(argv), dict(environment), tuple(keep)))
+        if self.on_replace is not None:
+            self.on_replace(argv, keep)
+        if self.fail_replace is not None:
+            raise self.fail_replace
+        raise Execed(argv)
 
     def kinds(self, *kinds):
         return [event for event in self.events if event[0] in kinds]
@@ -1573,3 +1605,44 @@ def test_an_answers_limit_must_be_a_positive_finite_number(limit):
     assert keyboard.events == [("prepare",)]
     with pytest.raises(RuntimeError, match="prepare"):
         supervise.Supervisor(Keyboard(), None, held=()).read_answer(WHAT, FD, prompt)
+
+
+# The hand-off's exec (HT-R-050 step 6, #3584).
+ARGV = ("/usr/bin/python3", "-IS", "/usr/local/sbin/x", "handoff", "r", "--locks")
+
+
+def test_the_exec_runs_with_the_signals_blocked_and_the_locks_kept(fake, supervisor):
+    with pytest.raises(Execed):
+        supervisor.replace(ARGV, {"LANG": "C"}, (3, 4, 5))
+    assert fake.kinds("block", "replace", "unblock") == [
+        ("block",),
+        ("replace", ARGV, {"LANG": "C"}, (3, 4, 5)),
+        ("unblock",),
+    ]
+
+
+def test_an_interrupt_counted_before_the_exec_stops_it(fake, supervisor):
+    fake.handler(signal.SIGTERM)
+    with pytest.raises(Interrupted):
+        supervisor.replace(ARGV, {}, (3, 4, 5))
+    assert fake.kinds("block", "replace", "unblock") == [("block",), ("unblock",)]
+
+
+def test_an_exec_that_fails_unblocks_and_counts_a_signal_sent_meanwhile(
+    fake, supervisor
+):
+    # A signal sent while the exec was tried is pending; unblocked, it is
+    # counted, so the run then acts on it as on any.
+    fake.fail_replace = PermissionError(13, "Permission denied")
+    fake.pending = signal.SIGHUP
+    with pytest.raises(PermissionError):
+        supervisor.replace(ARGV, {}, (3, 4, 5))
+    assert fake.kinds("unblock") == [("unblock",)]
+    assert supervisor.interrupts.first == signal.SIGHUP
+
+
+def test_no_exec_while_a_call_is_unreaped(fake, supervisor):
+    supervisor.children.append(type("Child", (), {"state": "running"})())
+    with pytest.raises(RuntimeError, match="not been reaped"):
+        supervisor.replace(ARGV, {}, (3, 4, 5))
+    assert fake.kinds("block", "replace") == []

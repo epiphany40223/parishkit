@@ -663,45 +663,57 @@ def carrying(host, data=ZIPAPP):
     host.docker.registry[NEXT].files = SCRIPTS | {str(paths.IMAGE_UPDATER): data}
 
 
-def test_the_targets_updater_comes_out_of_its_image_with_its_host_half(host):
+def fetch_updater(host, target):
+    """``before.fetch_updater`` of what ``target``'s record offers."""
+    offered = selfupdate.offered(target)
+    return before.fetch_updater(context(host).run, target, [NEXT], offered)
+
+
+def test_the_targets_updater_alone_comes_out_of_its_image(host):
+    # #3584: a run that updates itself first takes the updater alone out;
+    # the new updater takes the host files itself.
     carrying(host)
-    before.fetch(context(host).run, offering(), [NEXT])
+    assert fetch_updater(host, offering()) == docker.UPDATER
     assert host.read(docker.UPDATER) == ZIPAPP
-    assert host.read(paths.WORK_DIR / f"target-{docker.HOST_HALF}") is not None
-    # From the one container the host files come out of, gone at the end.
+    assert host.read(paths.WORK_DIR / f"target-{docker.HOST_HALF}") is None
     assert host.docker.done.count("create") == 1
-    assert host.docker.done.count("cp") == len(docker.HOST_FILES) + 1
+    assert host.docker.done.count("cp") == 1
     assert host.docker.one_off is None
 
 
-@pytest.mark.parametrize("target", [TARGET, "no updater"])
-def test_a_target_whose_record_names_no_updater_gives_none(host, target):
-    # A release without its record, or with one from before the first
-    # release whose image carries the updater: no newer updater.
-    target = offering(updater=None) if target == "no updater" else target
-    assert selfupdate.offered(target) is None
+@pytest.mark.parametrize("target", [TARGET, "no updater", "an updater"])
+def test_a_fetch_for_the_change_copies_no_updater(host, target):
+    # #3584: the copy-out is the self-update's alone, so a run that does
+    # not update itself copies nothing, whatever the record names.
+    if target == "no updater":
+        target = offering(updater=None)
+    elif target == "an updater":
+        target = offering()
     carrying(host)
     before.fetch(context(host).run, target, [NEXT])
     assert host.read(docker.UPDATER) is None
     assert host.docker.done.count("cp") == len(docker.HOST_FILES)
+    # Nor does it refuse an image without one.
+    host.docker.registry[NEXT].files = SCRIPTS
+    before.fetch(context(host).run, offering(), [NEXT])
 
 
 def test_a_target_whose_image_does_not_carry_its_updater_is_refused(host):
     path = f"{paths.IMAGE_SHARE}/elsewhere/parishkit-stewardship-update"
     carrying(host)
     with pytest.raises(HookFailed) as refused:
-        before.fetch(context(host).run, offering(path=path), [NEXT])
+        fetch_updater(host, offering(path=path))
     assert str(refused.value) == (
         f"the target release's image does not carry its updater at {path}"
     )
     assert host.read(docker.UPDATER) is None and host.docker.one_off is None
-    # Docker failing on the updater's copy alone, after the host files.
+    # Docker failing on the updater's copy.
     copied = host.docker.copied
     host.docker.copied = lambda words: (
         FAILED if words[1].endswith(f":{paths.IMAGE_UPDATER}") else copied(words)
     )
     with pytest.raises(HookFailed) as refused:
-        before.fetch(context(host).run, offering(), [NEXT])
+        fetch_updater(host, offering())
     assert str(refused.value).startswith(
         "copying the updater from the target release's image failed: "
     )
@@ -724,7 +736,7 @@ def test_a_target_whose_image_does_not_carry_its_updater_is_refused(host):
 def test_an_updater_path_outside_the_products_share_is_refused_first(host, path):
     carrying(host)
     with pytest.raises(HookFailed, match="is not in a form the updater can use"):
-        before.fetch(context(host).run, offering(path=path), [NEXT])
+        fetch_updater(host, offering(path=path))
     # Before Docker is asked anything: no pull, no container.
     assert host.docker.done == []
 
@@ -750,7 +762,7 @@ def test_the_updater_taken_out_is_the_one_the_self_update_proves(host):
     host.plant(INSTALLED, b"PK the running updater", mode=0o755)
     carrying(host)
     target = offering()
-    before.fetch(context(host).run, target, [NEXT])
+    fetch_updater(host, target)
     new, pinned = proved(host, target)
     assert host.read(new) == ZIPAPP and pinned is True
 
@@ -760,7 +772,7 @@ def test_an_image_whose_updater_is_not_the_records_is_refused_before_any_swap(ho
     host.plant(INSTALLED, b"PK the running updater", mode=0o755)
     carrying(host, b"PK another updater")
     target = offering()
-    before.fetch(context(host).run, target, [NEXT])
+    fetch_updater(host, target)
     with pytest.raises(selfupdate.Failed) as failed:
         proved(host, target)
     said = str(failed.value)

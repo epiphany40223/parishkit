@@ -112,8 +112,8 @@ CHECK_HOST_HELP = (
 # (#3216's slice 18), which adds the account that runs the portal; this
 # narrows P-9's Decided owners (root or the product's account) until then.
 POLICY = policy.place(release.PRODUCT.name, (0,), campaigns=True)
-# The timer's two units, which this zipapp carries (#3574) and the
-# self-update's end of a run will install (#3584). *Proposed:* systemd
+# The timer's two units, which this zipapp carries (#3574) and installs as
+# it takes a run over or installs itself (#3584). *Proposed:* systemd
 # waits a quarter hour past the host half's own hour between its TERM and
 # its KILL (HT-R-047), so its clean-up and the run's records finish; and
 # the service is ordered after Docker's units, so a shutdown stops the
@@ -157,6 +157,7 @@ def module(source):
         status_gid=paths.STATUS_GID,
         programs=docker.PROGRAMS,
         holds=docker.holds,
+        units=UNITS,
     )
 
 
@@ -165,8 +166,9 @@ def parts(version):
     release ``version``: its hooks and its releases, for one run; its
     check of every call; its two modes, each under a check of its own that
     lets it make no update's call; and its cosign, for the self-test an
-    installed updater asks of it (HT-R-049). The identity's sha256 comes
-    with the hand-off (slice 11 of #3216)."""
+    installed updater asks of it (HT-R-049). The identity's sha256 is read
+    from the zipapp that runs when a run needs it (``engine.Update``'s
+    ``identity``, #3584)."""
 
     def run_check(host, supervisor):
         """``--check``, over the real machine the entry point built."""

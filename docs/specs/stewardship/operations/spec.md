@@ -1415,6 +1415,12 @@ with the change, and its `--record-running` records the release that runs
 once one of those tools has gone back
 ([HT-R-046](../../host-tooling/spec.md#host-state-and-locks); the runbook's
 [On a server with the updater](../../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)).
+Before it installs a newer release, the updater installs that release's own
+updater and hands the run over to it; when that fails, nothing is stopped,
+and a person who must can install the new updater by hand with its
+`--install-self`, run from a copy taken out of the verified image
+([HT-R-048 to HT-R-052](../../host-tooling/spec.md#updating-itself-first);
+the same runbook section).
 
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade

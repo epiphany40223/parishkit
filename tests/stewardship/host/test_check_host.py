@@ -18,11 +18,20 @@ from pathlib import Path
 import pytest
 from hosttools.fakecosign import CACHE
 from hosttools.fakecurl import scripted
-from hosttools.test_platforms import answer, gone, supported
+from hosttools.test_platforms import (
+    DEBIAN_STEPS,
+    EVERY_FAMILYS_STEPS,
+    RHEL_STEPS,
+    answer,
+    change,
+    gone,
+    kex,
+    supported,
+)
 from hosttools.test_supervise import Fake
 
-from parishkit.hosttools import build, releases
-from parishkit.hosttools.layout import product_dirs
+from parishkit.hosttools import build, platforms, releases
+from parishkit.hosttools.layout import OS_RELEASE_FALLBACK, SSHD, product_dirs
 from parishkit.hosttools.supervise import Call, Supervisor
 from parishkit.stewardship.host import needs, paths, programs, release, tools
 
@@ -244,6 +253,42 @@ def test_a_warning_alone_passes():
     status, found, last = check_host(host)
     assert status == 0 and found["SELinux"][0] == "warning"
     assert last == "Every check passed, 1 with a warning. Nothing was changed."
+
+
+@pytest.mark.parametrize(
+    ("content", "steps"),
+    [
+        # In the supported set but not Stewardship's releases: the host's
+        # family's steps alone, as before the other rows joined (#3611).
+        (b'ID=ubuntu\nVERSION_ID="26.04"\n', DEBIAN_STEPS),
+        (b'ID="rhel"\nVERSION_ID="10.1"\n', RHEL_STEPS),
+        # In no row of it: every family's.
+        (b"ID=examplix\nVERSION_ID=9\n", EVERY_FAMILYS_STEPS),
+    ],
+)
+def test_on_a_release_it_does_not_support_its_steps_are_the_hosts_familys(
+    content, steps
+):
+    host = server()
+    change(host, OS_RELEASE_FALLBACK, content)
+    host.plant("/sys/fs/selinux/enforce", b"1\n", mode=0o644)
+    kex(host, SSHD, "Missing privilege separation directory", 255)
+    status, found, _ = check_host(host)
+    assert status == 1
+    assert refused(found)[:3] == ["Release", "SELinux", "Post-quantum SSH"]
+    assert "built and tested for Ubuntu 24.04 only" in found["Release"][1]
+    text = found["SELinux"][1] + " " + found["Post-quantum SSH"][1]
+    for words in steps:
+        assert words in text
+
+
+def test_its_releases_hold_nothing_still_to_confirm():
+    # A release whose end is an estimate (Debian 13's) or whose row is
+    # still to confirm on a real image would be said as if it were firm
+    # (the supported set and the end-of-support warning print its date):
+    # adding one to Stewardship's releases must be a change to this test.
+    assert needs.NEEDS.releases == (platforms.UBUNTU_2404,)
+    assert all(not release.unconfirmed for release in needs.NEEDS.releases)
 
 
 def test_it_is_given_alone():
