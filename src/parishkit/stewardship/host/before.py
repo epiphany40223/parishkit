@@ -13,7 +13,7 @@ updates itself first (HT-R-048, #3584) calls ``fetch_updater`` instead:
 the target's own image, and the updater its record names out of it, for
 the self-update to prove (``selfupdate.prove``, HT-R-049); no other run
 copies it. The run's working directory (``paths.WORK_DIR``, root's
-alone) is there by then, and before ``preflight`` and ``prune``
+alone) is there by then, and before ``busy``, ``preflight`` and ``prune``
 (``published.Releases.begin``).
 
 The running release's own clean-up script and busy query are used, taken
@@ -535,11 +535,15 @@ class Before:
         ``predeploy.sql`` counts it; no whole count is no answer. The
         engine asks it first in stage 2, before ``preflight`` (HT-R-048's
         cheap check, #3616), where a failure is only logged, so that
-        ``preflight`` still refuses a release too old to have the file;
-        at the barrier its failure defers. With none of the ``WRITERS``
-        running nothing is being sent or run, so it is not asked: a resume
-        asks this of a site its failed change may have left with them
-        stopped and the database partly migrated (*Proposed, #3577*)."""
+        ``preflight``, or ``prune`` first in a run that will hand over
+        (which skips ``preflight``), still refuses a release too old to
+        have the file: a trouble the status file keeps and Home shows,
+        where a busy deferral would hide it (not notified today, a gap a
+        separate issue covers). At the barrier its failure defers. With
+        none of the ``WRITERS`` running nothing is being sent or run, so
+        it is not asked: a resume asks this of a site its failed change
+        may have left with them stopped and the database partly migrated
+        (*Proposed, #3577*)."""
         if not any(runs(context, service) for service in WRITERS):
             context.note("No worker, mail-dispatch or scheduler runs: nothing is busy.")
             return []

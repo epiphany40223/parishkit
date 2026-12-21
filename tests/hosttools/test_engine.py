@@ -703,10 +703,35 @@ def test_a_cheap_busy_that_gives_no_answer_is_logged_and_the_run_goes_on(fault, 
     checks = [e for e in events(machine.host) if e["event"] == "check"]
     (check,) = [e for e in checks if e.get("step") == "busy"]
     assert check["message"].startswith(
-        "The first busy check gave no answer, so the run goes on and the two "
-        "checks at the barrier decide: "
+        "The first busy check could not tell whether the site is busy, so the "
+        "two checks at the barrier decide: "
     )
     assert said in check["message"]
+    # A timeout is logged for good with what, its limit and how long it
+    # took (the ``limit`` event), not only in the check's words.
+    limits = [e for e in events(machine.host) if e["event"] == "limit"]
+    if fault == "overruns":
+        (over,) = limits
+        assert (over["step"], over["limit"]) == ("busy", hooks.SHORT)
+        assert over["elapsed"] > hooks.SHORT
+    else:
+        assert limits == []
+
+
+def test_a_signal_during_the_cheap_busy_ends_the_run():
+    # #3616: only an ``Ending`` is logged and passed over; a signal is not
+    # one, so it ends the run at stage 2's busy, before anything else.
+    machine = Machine()
+
+    def interrupt(context):
+        raise Interrupted(15)
+
+    machine.product.during["busy"] = interrupt
+    machine.update()
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("interrupted", "busy")
+    assert machine.product.names() == ["running_release", "busy"]
+    assert record(machine.host) is None
 
 
 def test_a_cheap_busy_with_no_answer_still_defers_at_the_barrier():
@@ -2580,9 +2605,11 @@ def test_a_new_updater_that_then_refuses_is_kept():
 
 
 def test_a_cheap_busy_that_fails_still_hands_over_and_the_new_one_asks_again():
-    # *Proposed, #3616*: a failed cheap busy defers nothing, so a running
-    # release that the old updater's ``busy`` cannot read still reaches
-    # the new updater, whose stage 2 asks again (HT-R-048), here busy.
+    # *Proposed, #3616*: a failed cheap busy defers nothing, so for a
+    # product whose prune still works, a running release that the old
+    # updater's ``busy`` cannot read still reaches the new updater, whose
+    # stage 2 asks again (HT-R-048), here busy. (Stewardship's prune
+    # refuses a release too old for its busy query first.)
     machine = updating()
     seen = at_exec(machine)
     target = offering()
@@ -2638,6 +2665,22 @@ def test_record_running_and_install_self_never_ask_busy():
     systemd(machine.host, "", [])
     assert install_self(machine, units=UNITS) == 0
     assert machine.product.names() == []
+
+
+def test_a_run_its_policy_lets_only_check_never_asks_busy():
+    # #3616: the cheap busy comes after the policy's ``installs``, so a
+    # run that may only check (installing off, or held) asks it nothing.
+    class OnlyChecks(TimerRun):
+        def installs(self, target):
+            return "Installing is turned off"
+
+    machine = Machine()
+    machine.product.returns["busy"] = ["a send"]
+    _, code = machine.update(timing=OnlyChecks())
+    assert code == 75
+    assert machine.product.names() == ["running_release"]
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("deferred", "policy")
 
 
 @pytest.mark.parametrize(

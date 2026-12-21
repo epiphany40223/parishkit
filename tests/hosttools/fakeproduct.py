@@ -105,7 +105,11 @@ class FakeProduct:
     def in_turn(self, name, *answers):
         """Have the hook ``name`` return ``answers`` call by call, the last
         kept for every call after: ``busy``'s, say, which a run asks in
-        stage 2 (HT-R-048's cheap check, #3616) and twice in stage 4."""
+        stage 2 (HT-R-048's cheap check, #3616) and twice in stage 4.
+        It takes the hook's ``during`` slot, replacing one set before (so
+        it cannot be combined with another), and needs at least one
+        answer; a ``raises`` for the hook still wins."""
+        assert answers, "in_turn needs at least one answer"
         left = list(answers)
 
         def next_answer(context):

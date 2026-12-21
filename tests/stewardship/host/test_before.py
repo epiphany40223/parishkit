@@ -914,7 +914,7 @@ def test_a_running_release_too_old_for_the_updater_is_refused_not_put_off(host):
     assert "too old for the updater" in end["message"]
     events = [json.loads(line) for line in host.read(paths.UPDATE_LOG).splitlines()]
     (check,) = [e for e in events if (e["event"], e.get("step")) == ("check", "busy")]
-    assert check["message"].startswith("The first busy check gave no answer")
+    assert check["message"].startswith("The first busy check could not tell")
     assert "too old for the updater" in check["message"]
     assert "compose stop" not in host.docker.done
 

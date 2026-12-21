@@ -93,7 +93,8 @@ Every run that will install, once its policy lets it and the cheap
 ``busy`` has not found the site busy, first makes the updater's units
 its own, deferring a timer's run whose unit gives less
 than its own (``own_units``): so the new updater's units go in at the
-take-over, and units that failed to are tried again by the next such
+take-over (or, when that run is put off as busy, at the next run that
+installs), and units that failed to are tried again by the next such
 run. A failure before the exec is a refusal that puts the old updater
 back (``self_update_failed``).
 ``--install-self`` (``INSTALL``) installs the updater that runs, proved
@@ -1237,32 +1238,42 @@ class Update(flow.Run):
         install, ``--now``, ``--resume`` and a handed-over run, which
         starts again at stage 1. It runs under the locks, since its calls
         are held (HT-R-035). Busy ends the run deferred at step ``busy``,
-        exactly as stage 4's first ``busy`` does (``BUSY``: no notice,
-        HT-R-031, and no turn used), before anything of stage 3.
+        exactly as stage 4's first ``busy`` does (``BUSY``, HT-R-031: no
+        turn used, and notified as stage 4's is, which is not at all but
+        in a resume that holds a failed record), before anything of
+        stage 3.
 
         A check that fails or gives no answer does not defer
         (*Proposed, #3616*): it is logged as a ``check`` event naming
         why, and the run goes on, since stage 4's two checks still count
-        no answer as busy before anything stops (HT-R-022, HT-R-023). An
-        updater that will hand over skips ``preflight`` (HT-R-048), and a
-        product's ``busy`` may fail where ``preflight`` refuses with a
-        notice (Stewardship's, on a running release too old for the
-        updater): deferring here would turn that refusal into a silent
-        deferral at every firing. A call that could not be stopped
-        (``Stuck``) or a signal still ends the run."""
+        no answer as busy before anything stops (HT-R-022, HT-R-023). A
+        product's ``busy`` may fail where a later step refuses:
+        Stewardship's, on a running release too old for the updater,
+        which ``preflight`` refuses, or ``prune`` first in a run that
+        will hand over, since that run skips ``preflight`` (HT-R-048).
+        That refusal is a trouble the status file keeps (``last_check``
+        refused, ``waiting``), which Home shows and the portal's alert on
+        a lasting trouble can see; deferring here would hide it behind a
+        busy deferral, which carries the last check over (``BUSY``), at
+        every firing. It is not notified today, a separate gap that a
+        separate issue covers. A call that could not be stopped
+        (``Stuck``) or a signal (``Interrupted``) still ends the run."""
         try:
             reasons = self.hook("busy")
         except Ending as failed:
             # ``hook``'s own words: "busy: why." (a ``HookFailed``, an
-            # unexpected error or an overrun, each logged there too).
+            # unexpected error or an overrun; an overrun is also logged
+            # there, as a ``limit`` event).
             why = failed.message
         else:
             if isinstance(reasons, list | tuple):
                 self.answered("busy", reasons, DEFERRED, "The site is busy")
                 return
             why = "busy gave no list of reasons."
-        said = "The first busy check gave no answer, so the run goes on and the "
-        said += f"two checks at the barrier decide: {why}"
+        # Not "goes on" next to a product's own "counts as busy": the
+        # barrier's checks are where no answer counts as busy.
+        said = "The first busy check could not tell whether the site is busy, "
+        said += f"so the two checks at the barrier decide: {why}"
         self.event(said, "check", step="busy")
 
     def decide(self):
