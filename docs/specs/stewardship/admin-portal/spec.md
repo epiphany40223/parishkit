@@ -2136,9 +2136,20 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    with the time of the last check that worked or, when the file names
    none, the time since which none has; a
    server that could not install updates when it last looked, whether it
-   could not look, was refused or undid what it began; and an update that
-   failed, until that release or a newer one runs. A report that cannot be
-   used is a warning as well. Each says what happened, when if that is
+   could not look, was refused or undid what it began (*Proposed,
+   [#3622](https://github.com/epiphany40223/parishkit/issues/3622):* or
+   could not tell whether the site was busy, which it then says until a
+   later check answers,
+   [HT-R-035](../../host-tooling/spec.md#the-engine-and-its-hooks)'s
+   **Answers**); an update that failed, until that release or a newer one
+   runs; and *(Decided 2026-12-21, #3622, question 2)* updates put off for
+   three nights in a row because the site was busy, naming what put them
+   off in the portal's own words for each name the status file's
+   `put_off` gives (*Proposed, #3622*,
+   [HT-R-031](../../host-tooling/spec.md#logging-and-status)), such as
+   "a backup of the site" or "work in progress on the site", and "other
+   work" for a name it does not know, never the name itself. A report that
+   cannot be used is a warning as well. Each says what happened, when if that is
    known, and what to do. It is
    [alerted](../background-processing/spec.md#the-servers-updates) too, at
    once or once it lasts, since nobody may open Home for days. All of it is
@@ -14237,6 +14248,17 @@ the backup login. Instead:
    the worst case, a send that runs for days (for example across the daily
    limit), a held request is completed by the next scheduled backup, about
    12 to 24 hours later.
+
+   **Held during an update** *(Proposed,
+   [#3622](https://github.com/epiphany40223/parishkit/issues/3622); not
+   built yet)*. While the server's update intent is live, request mode
+   takes no lock and claims nothing, and the request stays `waiting`
+   until the update ends, without lapsing because of it; the first poll
+   after the update runs it, and also runs a scheduled backup the update
+   put off. The operations specification's
+   [backup section](../operations/spec.md#backup) (**A requested backup
+   during an update**) states the rule; step 6's limit counts from the
+   update's end.
 6. **Limits.** A `waiting` request expires 30 minutes after the later of the
    time it was made and the last time a poll saw it held, so a long send
    cannot expire it while polls keep running. The page then shows "The server

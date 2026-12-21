@@ -1541,6 +1541,107 @@ end. So a go-live can silence the alarm for at most 3 hours per attempt,
 never for a day. A deployment whose campaign is live in Production never
 holds a refresh this way.
 
+#### Refreshes wait for an update
+
+> **Status:** not built yet
+> ([#3622](https://github.com/epiphany40223/parishkit/issues/3622), its
+> last pull request).
+
+*Decided (2026-12-21, #3622, question 4):* while the server's update is
+being prepared or is under way, the nightly ParishSoft refresh and the
+other long scheduled jobs that can wait hold back, and the refresh runs
+after the update, through the existing "held, then caught up" handling,
+bounded by the end of the updater's update intent
+([HT-R-053](../../host-tooling/spec.md#maintenance-barrier)). *(Proposed,
+#3622)*:
+
+- **What waits.** Every scheduled ParishSoft refresh: each full time of
+  the [refresh schedule](#refresh-schedule), the nightly one included, and
+  the schedule-change catch-up. Held means what it means for a
+  [bulk send](#daytime-refreshes-wait-for-a-bulk-family-send): the slot is
+  due and runs later as a catch-up, and it creates no command, task or
+  failure. A [manual request](#manual-request) still runs, and an update
+  that finds it running waits for it. A job waits only once this section
+  names it.
+- **What does not wait, and why.** No other job of the scheduler's
+  waits; each of the others is short or must run on time, and none is
+  the long, deferrable kind the decision names:
+  - Family invitations and reminders, Ministry leader emails, report
+    emails and their finalization, the security and operational fan-outs
+    and their Slack messages, and the recovery of setup and campaign mail:
+    each must go at its time, and a send in flight already puts the update
+    off ([HT-R-022](../../host-tooling/spec.md#maintenance-barrier)).
+  - Campaign boundaries: a campaign opens and closes at its time.
+  - Operational collection and the web health probe: short, and they
+    feed the alerts, which must not go quiet while an update is prepared.
+  - Report facts and their verifications: bounded allocations of short
+    task runs, which `busy` counts while they run, so the update waits a
+    few minutes at most; and the facts follow the refreshes, which do
+    wait.
+  - Setup expiry, setup finalization and setup clean-up: short, and a
+    person may be waiting on them.
+  - Export and branding clean-ups, the discard of ended exports' data
+    and the hourly automation maintenance: short, bounded batches, none
+    of which an update would be delayed by for long.
+- **When.** While an update intent is live, as HT-R-053 defines it. The
+  scheduler reads it read-only from the status directory, mounted into it
+  for this ([Stewardship's mounts](../../host-tooling/spec.md#stewardship)),
+  when a slot falls due, with no database read and no lock. One that is
+  missing, damaged or stale holds nothing, since a holder fails open; one
+  it cannot read is a WARNING at each due slot that reads it, as HT-R-053
+  says of every holder, and a stale one is logged at INFO. From the
+  barrier on the scheduler is stopped anyway, so the hold matters while
+  the update is prepared (from its stage 2 to its barrier, up to about an
+  hour) and in the minutes after the update starts the scheduler again,
+  before the update intent is removed.
+- **No hold of its own.** The scheduler takes none: a refresh that runs is
+  a running task, which the update's `busy` counts, so running work still
+  goes first. A refresh already created when the update intent was
+  written goes on: once it runs, `busy` counts it and the update waits
+  for it. One still queued is not counted (`busy` counts only running
+  work); if the update reaches its barrier first, the refresh runs after
+  the update, as any queued task does.
+- **After.** Once the update intent is gone (removed, past its end, or
+  from an earlier boot), the first scheduler loop creates the current
+  slots' refreshes, which catch up, as after a go-live hold. The bound is
+  the update intent's own end: a run that was killed leaves one that the
+  updater's next firing removes, within 15 minutes, or that lapses at its
+  end.
+- **Logging.** The scheduler logs `update_refresh_held` at INFO to the
+  process log once per held slot, correlated to the slot's command
+  identity, as a go-live hold logs its own. It never writes, reuses or
+  filters on the bulk-send hold's durable `source_refresh_held` entry with
+  the `schedule` context, so the bulk-send rules cannot take an update for
+  a send.
+- **Data age.** A slot held this way does not count toward
+  [ParishSoft data that is out of date](../operations/spec.md#parishsoft-data-age-and-connection),
+  so an update at night does not raise the alarm for the refresh it held.
+  A slot counts as held this way when its due time fell inside an update
+  intent's interval: the live update intent's, from its `since` on, or
+  one of the recent intervals the updater's status file keeps in
+  `intents` ([HT-R-031](../../host-tooling/spec.md#logging-and-status)),
+  which `web` and `worker` already read. So it is decided from durable
+  state alone, never from the process log. Once the hold ends, held slots
+  count again, with the lateness margin measured from its end, chained
+  through every interval that overlaps or follows, as a go-live hold's
+  `held_until` chains through its attempts: a short update intent after a
+  long one does not hide the long one. A refresh that does not catch up
+  so still alarms, the margin after the update. A slot whose due time
+  fell inside an interval but that ran anyway (the scheduler could not
+  read the update intent) is excused only until that margin, so nothing
+  is hidden for long.
+- **The morning's preparation.** A refresh that catches up after a long
+  update may promote inside a reminder's
+  [lead window](#preparing-ahead-of-the-due-time): the promotion marks the
+  population dirty and preparation waits for its rebuild, which the lead
+  window absorbs, as it does for a refresh released by a bulk send.
+- *Test:* a slot due while an update intent is live is held, logged
+  once, and caught up once it is gone; a slot held by a long update
+  intent A, followed by a short B that ended later, counts again only the
+  margin after A's end (the chain, not the last interval alone); a
+  damaged update intent holds nothing and warns at each due slot; a
+  manual request runs while one is live.
+
 ### Full cycle
 
 A scheduled full refresh runs at each full time of the
@@ -3923,9 +4024,37 @@ need wake intake:
     among what stays stopped, only the updater's own notice, sent from the
     host at the first refusal, can tell anyone. This alert does not count
     that notice, so a trouble that lasts is told again a day later.
-  - An update only put off ("deferred") raises nothing.
+  - An update only put off ("deferred") raises nothing, until it has been
+    put off for three nights (below).
+  - *(Proposed, [#3622](https://github.com/epiphany40223/parishkit/issues/3622))*
+    A check that could not tell whether the site was busy is such a refused
+    check ([HT-R-035](../../host-tooling/spec.md#the-engine-and-its-hooks)'s
+    **Answers**), so it alerts once a later day's check still cannot tell,
+    as the Administrator decided on #3622 (question 3). It is over at the
+    first later check that answers, busy or not, which writes its own last
+    check ([HT-R-031](../../host-tooling/spec.md#logging-and-status)'s
+    **The last check**).
   - It ends when the file shows no such trouble: the release or a newer one
     runs, the hold is over, or a check could install again.
+- **Put off for three nights.** *Decided (2026-12-21, #3622, question
+  2):* an update put off by busy work for three nights in a row is told
+  to the Administrator, by an alert and on Home
+  ([home page](../admin-portal/spec.md#home-page)); in the
+  Administrator's words, the server "does not hold back other work to
+  force the update in". *(Proposed, #3622)* The alert is raised when the
+  status file's `put_off`
+  ([HT-R-031](../../host-tooling/spec.md#logging-and-status)) counts three
+  windows, and ends once it counts fewer or is null again (an update
+  installed, the count started again after a window that was not put
+  off, or a check that ended otherwise, which is told its own way). It is `update_failed`'s, if that
+  incident's fixed words can cover it; else an incident of its own, with
+  its own words, added by a forward migration under the
+  [post-launch schema policy](../operations/spec.md#post-launch-schema-policy),
+  as the pull request that builds it decides. If it is `update_failed`'s,
+  the one incident is open while the file shows either cause (a trouble
+  above, or three windows put off) and ends only when it shows neither.
+  Like every alert's, its words name nothing from the file. Each deferral
+  itself still raises nothing.
 - **`update_checks_stopped`**, "The server may have stopped looking for
   updates": the last successful check is three days old, the age at which
   Home says so too, or the file could not be used for a day. It is the only

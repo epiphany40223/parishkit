@@ -18,7 +18,8 @@ installer) and
 updater).
 
 **Status: draft under review.** *Decided* marks an Administrator's
-decision (2026-12-14 to 2026-12-20, on #3214, #3215, #3216, #3523 and
+decision (2026-12-14 to 2026-12-21, on #3214, #3215, #3216, #3523,
+issues #3584, #3616, #3619 and #3622, and
 [#3230](https://github.com/epiphany40223/parishkit/pull/3230); each gives
 its date and source) or an existing Stewardship policy they reaffirmed,
 and covers only what the decision says. *Proposed* marks a detail
@@ -917,7 +918,8 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   | What | Path |
   |---|---|
   | State, records, hold | `/var/lib/parishkit-PRODUCT/` |
-  | *(Proposed)* Status, which the portal mounts (HT-R-031) | `/var/lib/parishkit-PRODUCT/status/` |
+  | *(Proposed)* Status, which the portal mounts (HT-R-031), and *(Proposed, #3622)* the update intent ([HT-R-053](#maintenance-barrier)) | `/var/lib/parishkit-PRODUCT/status/` |
+  | *(Proposed, #3622)* Holds, one directory for each service that takes them ([HT-R-053](#maintenance-barrier)) | `/var/lib/parishkit-PRODUCT/holds/SERVICE/` |
   | Host configuration and the update policy | `/etc/parishkit-PRODUCT/` |
   | Locks | `/run/parishkit-PRODUCT-install.lock`, `.intent`, `/run/parishkit-PRODUCT-command.lock` |
   | Server-wide update lock (every product) | `/run/parishkit-server.lock` |
@@ -1340,7 +1342,10 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   `busy` hook answers "busy" or "idle", with the reasons, by the running
   image's own check; busy defers the run. *(Proposed, #3549)* That it
   need not be a one-off of that image, as this said before: Stewardship
-  asks its database's container, with the image's own query.
+  asks its database's container, with the image's own query. *Decided
+  (2026-12-21, #3622); not yet built:* work outside what `busy` sees (a
+  backup, an off-site copy) will hold the run off through
+  [HT-R-053](#maintenance-barrier)'s holds instead.
 - **HT-R-023 Block, check again, then stop writers.** Once idle, the
   product's `barrier_on` stops new work from starting (Sync's
   maintenance mode; Stewardship's scheduler stop,
@@ -1354,6 +1359,349 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   - *Test:* work that starts between the first check and the barrier
     is found by the second check, and the run is deferred with the
     product running as before.
+- **HT-R-053 The update intent and holds: the updater and critical work
+  wait for each other.** *Decided (2026-12-21,
+  [#3622](https://github.com/epiphany40223/parishkit/issues/3622), the
+  Administrator's direction):* one general, two-way mechanism between the
+  updater and the critical work an update would interrupt, not a lock for
+  each kind of work. The updater tells the rest of the system that an
+  update is about to start or is under way, so that new critical work
+  holds off until it is done; critical work tells the updater it is busy,
+  through the same mechanism for every kind. Neither
+  need fully block the other, but either may delay the other: an update
+  waits for critical work in flight, and new critical work may wait for an
+  update that is starting or under way. *Decided (2026-12-21, #3622, the
+  Administrator's answers to its design's four questions):*
+  - **Running work finishes first.** An update never cuts a backup, an
+    off-site copy, a send or a task short. It waits and tries again at
+    every firing, 15 minutes apart, until the night's window ends (P-6).
+    A backup or an off-site copy that falls due while an update is
+    starting or under way waits, and runs as soon as the update ends.
+  - **Put off night after night.** After three nights in a row put off
+    by busy work, the server tells the Administrator, by an alert and on
+    Home (HT-R-031's **Put off**); in the Administrator's words, it
+    "does not hold back other work to force the update in".
+  - **When it cannot tell.** Stage 2's cheap check logs a `busy` with no
+    answer and goes on (as built in #3616). Before the barrier, no answer
+    means no update at that firing: it is tried again 15 minutes later,
+    and if it still cannot tell a day later the Administrator is alerted
+    (HT-R-035's **Answers**). This settles #3616's open question.
+  - **Long scheduled jobs hold back.** A product's long scheduled jobs
+    that can wait (Stewardship's nightly ParishSoft refresh among them)
+    hold back while an update is being prepared or is under way, and run
+    after it, through the product's own "held, then caught up" handling,
+    bounded by the update intent's end
+    ([Stewardship's](../stewardship/background-processing/spec.md#refreshes-wait-for-an-update)).
+
+  *(Proposed, #3622)* How, everywhere below. Both records are small files
+  on the host, read and written by one standard-library module of the
+  shared core, which runs in the updater and inside a product's
+  containers alike, so the core needs no hook to read holds and Sync can
+  use it unchanged. A product's module adds only static data
+  ([HT-R-034](#the-engine-and-its-hooks)): its hold names and their
+  words, each name's limit, the services that take holds and the account
+  that owns their directories. In code that data is `hold_names`, since
+  `hooks.Module.holds` already names the predicate that allows a held
+  call. A *hold* here is this rule's record, not the campaign hold
+  (P-17), the start hold or a site held for a person; the *update
+  intent* is not HT-R-018's intent lock. A product whose module names no
+  hold (Sync, while it is paused) reads and makes no holds directory:
+  that is no hold, not no answer.
+  - **The update intent** is `update-intent.json` in the status
+    directory (HT-R-018), which the product's services that consult it
+    mount read-only, as a directory (HT-R-031's **Who reads it**). Only
+    the updater writes it, as root and atomically (a new file renamed
+    into place), root's with mode 0640 and the status file's group (0644
+    while a module names none), so every service that consults it can
+    read it. Only a run that will install writes it: a timer run whose
+    policy lets it install, `--now`, `--resume` and a handed-over run,
+    never one that only checks, `--record-running` or `--install-self`.
+    One at a time:
+
+    ```json
+    {"format": 1, "run": "RUN-ID", "phase": "preparing", "target": "stewardship-v1.54.0",
+     "since": "2027-01-15T07:31:02Z", "until": "2027-01-15T08:31:02Z",
+     "until_boot": 1234567, "boot": "BOOT-ID"}
+    ```
+
+    - `phase` is `preparing` (from stage 2 to the gate: nothing stopped,
+      the site up) or `updating` (from just before the `changing` record
+      on). Holders treat both alike; the phase is for the log and Home.
+    - `until` is a hard end, which covers every step still to come in
+      the part of the run the write is for, at each step's declared
+      limit (HT-R-034), plus a fixed margin of 15 minutes. Written as
+      `preparing` (at stage 2, and again at stage 3's start), it covers
+      the rest of stages 2 and 3 and the gate's checks. Written as
+      `updating`, it covers the whole rest of the run: `barrier_on`,
+      `busy`, `quiesce`, `backup`, `change`, `start`, `health`,
+      `resume`, `rollback` and `barrier_off`. A coarse hook's limit
+      counts whole, and the stages it covers do not count again
+      (Stewardship's `change`, with `quiesce`, `backup`, `start`,
+      `health` and `resume` inside it, P-11), since the engine never
+      reaches those stages' starts to rewrite it. No rewrite shortens
+      `until` (or `until_boot`); a later one only extends it, but for
+      a failed removal's fallback (**Removed**, below).
+    - `until_boot` is the same end on the kernel's boot clock
+      (`CLOCK_BOOTTIME`, in seconds, which every container shares, since
+      Docker gives none a time namespace of its own). A reader that can
+      read that clock judges by it, so a step of the wall clock neither
+      ends the update intent early nor stretches it; one that cannot
+      judges by `until`. `boot` is the kernel's boot ID
+      (`/proc/sys/kernel/random/boot_id`, the same inside a container).
+    - **Live** means that the file can be read, names this boot, and its
+      end has not passed. A reader judges that by `boot`, `until` and
+      `until_boot` alone, whatever the `format` says: no format number
+      changes those fields' meaning, and a reader passes over fields it
+      does not know, so an updater newer than the holders (HT-R-048) is
+      still honoured. A holder that cannot read the boot ID judges by the
+      end alone. Anything else is no update intent: a holder goes on as
+      it would without one. A missing file is no update and is not
+      logged; one from another boot or past its end is logged at INFO;
+      one the holder cannot read or judge (no permission, not JSON, those
+      fields missing or of the wrong type) is a WARNING at every run that
+      meets it, never once alone, since the protection is then gone. A
+      holder fails open, since the updater's own reading of the holds is
+      what protects running work.
+    - **Removed** by the run that wrote it on every way out but a kill:
+      done, nothing to do, refused, deferred, abandoned, failed, held for
+      a person, or a signal (after `barrier_off` on a deferral or an
+      abandonment, after the record on success). A killed run's is
+      removed by the next run that takes the locks (every timer firing,
+      also outside the window, as for a `changing` record, HT-R-046), or
+      lapses at its end or a reboot. A removal that fails is logged; the
+      run then tries to rewrite it with its end set to now, and failing
+      that too, the next run that takes the locks removes it, or it
+      lapses at its end.
+    - **A hand-off** keeps the run ID and `since` (HT-R-050), so the new
+      updater rewrites the update intent and `since` stays the run's
+      first write. **`--resume`** writes no new `changing` record
+      (HT-R-046), so it writes `updating` where the record would be.
+    - **A write that fails.** At stage 2 it is logged and the run goes
+      on. Just before the `changing` record, where it is rewritten as
+      `updating`, it refuses the run with nothing changed and no turn
+      used, since nothing would then keep new critical work from
+      starting under the change. Any later rewrite that fails is logged,
+      and the earlier, longer end stands, since the `updating` write
+      already covers the rest of the run.
+  - **A hold** is one file per name, `NAME.json` in the holding
+    service's own holds directory (HT-R-018, `holds/SERVICE/`), the
+    name `[a-z][a-z0-9-]{0,31}`:
+
+    ```json
+    {"format": 1, "name": "backup", "started": "2027-01-15T07:00:04Z",
+     "expected_end": "2027-01-15T07:40:00Z", "limit": "2027-01-15T09:40:00Z"}
+    ```
+
+    - `expected_end` is the holder's estimate, used only in what is said
+      ("expected to end about 07:40"). `limit` is the latest it can
+      last: the end of the holder's own time limit, which its module
+      names.
+    - **Taken only with work to do.** Work that polls every few minutes
+      takes its hold only once the poll has found work (Stewardship's
+      request mode a waiting request or an owed backup, its uploader
+      sets still to copy), so an idle poll never puts an update off. The
+      order, hold and then update intent, still comes before any of the
+      work itself.
+    - **Live while locked.** The holder opens or creates its name's file
+      (`O_CLOEXEC`), takes an exclusive `flock` with a short wait (a few
+      seconds, so the updater's brief test never refuses it), rewrites
+      the record and keeps the descriptor for the whole work, in the
+      process that does the work, which never `exec`s away from it and
+      passes it to no child. At its end it empties the file and closes
+      it. A crash, a kill or a reboot releases the lock, so a file nobody
+      has locked is a finished or a crashed hold, whatever it says, and
+      needs no heartbeat. Files are never removed, only reused under
+      their own name, so the updater's test can never make a holder lock
+      an unlinked file.
+    - **A hold that cannot be taken.** A holds directory that is missing
+      or cannot be written, a `flock` that fails, or a record that
+      cannot be written: the holder logs a WARNING, releases what it
+      has, still reads the update intent, and with none live goes on
+      with its work. A backup is never lost to its own bookkeeping, and
+      `change`'s wait for one-off containers stays the backstop
+      ([Stewardship](#stewardship)).
+    - **Counted** as held while locked and before its bound: the earlier
+      of its `limit` and its start plus the module's limit for its name,
+      plus 10 minutes. Its start is `started`, or the file's
+      modification time when `started` cannot be read or is ahead of the
+      clock. A locked file whose content cannot be read is bounded the
+      same way from its modification time, and named by its file's
+      name. A name the module does not know counts too, so an older
+      updater honours a newer release's holder, with the core's own
+      maximum, `HOLD_MAX` (6 hours), in place of the module's limit. No
+      module names a limit above `HOLD_MAX`; a module that does is
+      refused when it is loaded. A bound from the modification time can
+      miss only a holder caught between its lock and its record's write,
+      and that holder then reads the update intent and yields.
+    - **A hung holder.** A locked file past its bound is a hung holder:
+      not counted, and logged as a WARNING naming it. The core still
+      never cuts it short: no process of the updater's stops a holder,
+      and `change`'s wait for one-off containers waits for it within its
+      limit, so the worst case is an abandoned run, never interrupted
+      work.
+    - **What is said** comes from the module's words for each name
+      ("a backup of the site", "the off-site copy of backups"), never
+      from the file's own text. An unknown name is said as "other work",
+      and its name goes to the log alone.
+    - **The directories.** The holds directory,
+      `/var/lib/parishkit-PRODUCT/holds/`, is root's, mode 0700, and
+      holds one directory for each service that takes holds, named after
+      the service. Each is owned by the account the product's containers
+      run as, which the module names (Stewardship's is 10001:10001),
+      mode 0700, and is mounted read-write into that service alone,
+      never into another holder or into a service that serves the web.
+      So no holder can touch another's hold or the product's marks
+      beside it. Docker never makes one (no `create_host_path`), since a
+      directory Docker made would be root's and no holder could write
+      it. The installer and the product's host half make them, and the
+      updater, at every run that reads them, makes one that is missing
+      and repairs one that is empty and root's, setting the owner and
+      mode; it never replaces one that holds anything. A holding
+      service's container does not start without its directory, so every
+      way the product's Compose file reaches a host makes them first.
+    - **Reading them.** The updater reads each directory as untrusted,
+      as P-9 reads the policy. It opens the directory without following
+      a link and checks its owner and mode first. It opens each entry
+      with `openat(dirfd, name, O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC)`
+      and checks it on that descriptor with `fstat`: a regular file,
+      owned by the account, with one link, at most 4 KiB. So neither a
+      link, a hard link nor a FIFO swapped in can mislead it or block its
+      open while it holds the server-wide lock
+      ([PS-R-012](../process-safety/spec.md#limits-stopping-and-reaping)).
+      It tests each `NAME.json` with a shared `flock` on that same
+      descriptor that does not wait, released at once, and passes over
+      any other file there, which is the product's own (a mark such as
+      Stewardship's owed backup). A directory may hold at most 32
+      entries, every entry counted, hold or not. A directory that fails
+      those checks is no answer.
+  - **Write your own record first, then read the other's.** A holder (1)
+    takes its hold, (2) reads the update intent, (3) with none live does
+    its work and releases the hold at its end, and (4) otherwise releases
+    the hold at once and does as its product says (put off, never lost).
+    The updater (1) writes or rewrites the update intent, (2) reads the
+    holds and asks `busy`, and (3) defers on a live hold. A holder that
+    read before the updater wrote had already taken its hold, which the
+    updater then sees; an updater that wrote first is seen by the holder.
+    Both read through the same host directory, so a renamed-in file is
+    seen. So no critical work can start between the updater's last
+    reading and the change.
+  - **The update's own work** (Stewardship's pre-upgrade backup and its
+    off-site copy) is given the run's ID, `--for-update RUN-ID`: it takes
+    its hold as usual and passes over that run's update intent, and that
+    run's alone. The run's ID is the one the updater gives the product's
+    host half (HT-R-047, `PARISHKIT_UPDATE_RUN_ID`). The host half
+    passes it only to a holder that carries the option, so a running
+    release older than the holders runs as today
+    ([Stewardship](#stewardship)'s `backup`).
+  - **A name already held.** A holder whose short wait ends with its
+    name still locked meets another run of the same work (a scheduled
+    backup while a requested one, or the update's own, makes its set).
+    It reads the update intent first: with one live it acts at once as
+    on any live update intent, since it has started nothing. With none,
+    it does as that work does today when its own lock is held, within
+    the same deadline: one deadline covers the wait for the name and the
+    work's own lock wait, and holds nothing else meanwhile; an expired
+    wait writes its timeout record
+    ([PS-R-014](../process-safety/spec.md#limits-stopping-and-reaping)).
+    Once it has the name it goes on at step 2 below. Each product's
+    module says what each of its holders does
+    ([Stewardship](#stewardship)'s **Holds**).
+  - **Where the updater reads them** ([A run](#a-run)): at stage 2's
+    cheap check, after writing the update intent (`preparing`); again in
+    stage 3, before `prune`, also after a hand-off, since the new updater
+    starts at stage 1; and at the gate with each of stage 4's two `busy`
+    checks, the second one after the update intent is `updating` and
+    `barrier_on` has run. A live hold defers the run, as `busy` does
+    (HT-R-031): no turn used, a trouble kept as the last check, and,
+    before the `changing` record, no notice; a deferral at stage 4's
+    second check still calls `notify`, as any run that wrote that record
+    does (HT-R-031's **Busy**). A `--now` stops with the reason
+    (HT-R-040). After `barrier_on`, `barrier_off` comes first. No answer
+    is as `busy`'s (HT-R-035's **Answers**). `change`'s wait for one-off
+    containers stays, a backstop for one that is no holder (a person's
+    command) and for a hung holder.
+  - **Limits both ways.**
+    - Within a night an update is tried at every firing until its turn
+      ends, as now. A hung holder counts only until its bound (above),
+      and is still never cut short. Across nights, `put_off` (HT-R-031)
+      counts the windows in a row put off, and from the third the
+      product tells the Administrator.
+    - A backup cannot be skipped for ever: the updater never starts while
+      one is held, one put off by an update runs right after it, and the
+      update takes its own pre-change copy before anything changes
+      (HT-R-025).
+    - Neither side waits inside a run for the other: the updater defers
+      and tries again at the next firing, and a holder exits, and its
+      work runs after the update. So neither holds the other for longer
+      than one piece of running work and one retry (15 minutes for the
+      updater, the holder's own poll for the work).
+  - **Security.** The update intent holds no secret (a run ID, a phase,
+    times, a release tag), and only root writes it. Each holding service
+    can write only its own holds directory, so none can lock, empty or
+    forge another's hold or mark. Root reads them as untrusted (above)
+    and shows none of their text. A holder that was taken over could put
+    updates off at each firing only until its name's bound (the module's
+    limit, at most `HOLD_MAX`), and then the three nights' alert tells;
+    it could stop its own work, which the product's own alerts show (a
+    backup overdue); and it could fill the filesystem through its
+    directory, since the 4 KiB bound is the reader's, which the disk
+    check refuses on before anything changes (HT-R-020). A backup service
+    can already do each of those through its own writable paths.
+    Stewardship's uploader, whose mounts are otherwise all read-only,
+    gains this one writable directory: an exception to its boundary,
+    recorded there ([Stewardship](#stewardship)'s holds directories). The
+    mechanism touches no sign-in, session, secret or access rule, so
+    neither of the [security spec](../security/spec.md)'s rules
+    (SEC-R-001, SEC-R-002) applies.
+  - *Not yet built* (#3622's pull requests): until it is, no update
+    intent is written, no holds are read, no answer at stage 4's first
+    check still defers (HT-R-035's **Answers**), and HT-R-048's status
+    note says what a run does meanwhile.
+  - *Why:* `busy` counts only the product's own durable work, so a
+    backup or an off-site copy run from the host's cron was not seen, and
+    nothing told such work that an update was starting. A copy catching
+    up could make an update give up for the night, and a backup that
+    began during the update's own backup could, by a reading of the host
+    half not yet seen on a host, make its retarget refuse past the point
+    of no return.
+  - *Test:* with the fake product:
+    - **The protocol.** Its two orders (a hold taken before the update
+      intent is written, and after); `--for-update` passes over that
+      run's update intent alone.
+    - **The update intent.** It is root's, mode 0640 with the status
+      group, and each holding service's account reads it. A write that
+      fails at stage 2 is logged and the run goes on; one that fails at
+      the `updating` write refuses with nothing changed and no turn used;
+      one that fails later is logged and the longer end stands. With a
+      fake coarse `change` that outlasts stage 4's own steps' limits,
+      the update intent stays live until the run ends; no rewrite
+      shortens it. A newer `format` is judged by `boot` and the end
+      alone; one that cannot be read is a WARNING at every run; a step of
+      the wall clock does not end it while `until_boot` stands. The
+      hand-off keeps the run and `since`; `--resume` writes `updating`.
+      Every way out removes it; a killed run's is removed by the next
+      firing or lapses; a removal that fails is logged.
+    - **The holds as counted.** A hold locked before its bound is
+      counted and one past it is not, with a WARNING; a far-future
+      `limit` is cut to the module's limit; an empty locked file is
+      bounded from its modification time; an unknown name is counted
+      until `HOLD_MAX` and said as "other work"; a module limit above
+      `HOLD_MAX` is refused. A crashed hold, a damaged file, a FIFO, a
+      link and a hard link in a hold's place (none blocks the reader or
+      counts), more than 32 entries, and a directory with the wrong
+      owner or mode. A product with no hold names reads and makes
+      nothing. A missing directory is made, an empty root-owned one is
+      repaired, and one that holds files is never replaced.
+    - **The places it reads them.** A live hold defers at each place
+      and uses no turn. Holds that cannot be read are logged at stage 2,
+      refuse in stage 3 and at stage 4's first check, and defer after
+      `barrier_on`, with `barrier_off` first. `waiting`'s why uses the
+      module's words, never the file's text.
+    - **The holder's side.** A hold that cannot be taken or written logs
+      a WARNING, and the holder still reads the update intent and, with
+      none live, goes on; a child the holder starts does not inherit its
+      descriptor; an update intent the holder cannot read is a WARNING
+      at every run.
 - **HT-R-024 Down as briefly as today.** The public site is down only
   between that stop and the new release's health check, and shows the
   product's maintenance page meanwhile.
@@ -1419,8 +1767,10 @@ needs at each standard step.
   change ([HT-R-040](#checks-before-and-after-a-change)), logging and
   status, and the order of the steps. A product's module is only its
   hook implementations and some static data (its packages, its host
-  files, its release-record image fields, any extra lock it names); it
-  never re-implements a stage.
+  files, its release-record image fields, *(Proposed, #3622)* its hold
+  names with their words and limits, the services that take them and
+  their account, `hold_names` in code, [HT-R-053](#maintenance-barrier));
+  it never re-implements a stage.
   - *Test:* a fake product whose hooks record their calls sees them in
     the order below for an install, a re-run, an update, a deferred
     update, an abandoned one and a failed one, and no hook runs after
@@ -1472,6 +1822,28 @@ needs at each standard step.
   - **Answers.** *(Proposed)* A hook that answers with reasons (`busy`,
     `preflight`, `health`) returns a list of them, empty for idle, go or
     healthy; anything else counts as no answer, which is a reason.
+    *Decided (2026-12-21,
+    [#3622](https://github.com/epiphany40223/parishkit/issues/3622),
+    question 3):* a `busy` with no answer at stage 2's cheap check is
+    logged and the run goes on ([A run](#a-run), as built in #3616);
+    before the barrier, no answer means no update at that firing, tried
+    again 15 minutes later, and the Administrator is alerted if the
+    server still cannot tell a day later. *(Proposed, #3622; not yet
+    built, #3622's core pull request: until then no answer at stage 4's
+    first check defers, as #3620 and #3624 built it)* Holds that
+    cannot be read ([HT-R-053](#maintenance-barrier)) are no answer too.
+    At stage 3 (the holds) and at stage 4's first check (`busy` and the
+    holds), no answer refuses the run: nothing changed and no turn used,
+    but a trouble, which the status file keeps as the last check
+    (HT-R-031), so Home says the server could not tell whether the site
+    was busy, and a portal that alerts on a lasting trouble alerts
+    ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)
+    after 20 hours). The trouble ends at the next check that answers,
+    busy or not (HT-R-031's **The last check**). After `barrier_on` no
+    answer counts as busy and defers, as before: the check just before
+    it answered, and the next firing's first check answers or refuses
+    where it shows. A deferral instead, as no answer at the gate gave
+    before, could repeat every night with nobody told.
     `backup`'s copy is given to `change`, and `change`'s report to
     `rollback`, which returns once it rolled back and fails, with its
     reason, to leave the site for a person. A hook's view of
@@ -1553,7 +1925,12 @@ steps:
    held, or a first, cheap `busy` that spares a busy site stage 3's
    work) or go. An updater that will hand the run over (stage 3) makes
    only the timing decisions and the cheap `busy` here; the rest are the
-   new updater's ([HT-R-048](#updating-itself-first)). *Decided
+   new updater's ([HT-R-048](#updating-itself-first)). *(Proposed,
+   #3622)* Just before the cheap `busy`, the core writes the update
+   intent (`preparing`), and the cheap check reads the holds with it
+   ([HT-R-053](#maintenance-barrier)): a live hold defers the run as
+   busy does, and holds that cannot be read are logged, as a `busy` with
+   no answer is. *Decided
    (2026-12-20, #3523), as built (#3616):* the cheap `busy` comes once
    the timing decisions let the run install, before the updater's units
    ([HT-R-048](#updating-itself-first)'s **The units**), `preflight`
@@ -1567,10 +1944,11 @@ steps:
    deferred at step `busy`, as stage 4's first `busy` does, so its
    notice, turn and last check are as HT-R-031 says of that one, and a
    `--now` stops with the reason (HT-R-040). Stage 4's two checks stay
-   (HT-R-023): stage 3 can take an hour. *(Proposed, #3616)* A cheap
-   `busy` that fails or gives no answer does not defer: it is logged,
-   naming why, and the run goes on, since stage 4's checks count no
-   answer as busy before anything stops (HT-R-022). A product's `busy`
+   (HT-R-023): stage 3 can take an hour. *Decided (2026-12-21, #3616
+   and #3622 question 3), as built (#3620):* a cheap `busy` that fails
+   or gives no answer does not defer: it is logged, naming why, and the
+   run goes on, since stage 4's checks still stop the run on no answer
+   before anything stops (HT-R-022, HT-R-035's **Answers**). A product's `busy`
    may fail where a later step refuses: Stewardship's, on a running
    release too old to carry its busy query, which `preflight` refuses,
    or `prune` first in a run that will hand over, since that run skips
@@ -1585,7 +1963,8 @@ steps:
    ([HT-R-031](#logging-and-status)'s **The refusal notified**).
    *(Proposed, #3619)* The cheap `busy`'s own failure is only logged,
    since it ends nothing; when stage 4's first `busy` fails too, that
-   deferral names a cause of `busy`'s (HT-R-031's **Busy**). A call
+   run's ending (a refusal, *Proposed, #3622*, HT-R-035's **Answers**)
+   names a cause of `busy`'s (HT-R-031's **Busy**). A call
    that could not be stopped, or a signal, still ends the run
    ([R-PROC-19](../sync/host-tooling/spec.md#process-and-signal-safety)).
    *(Proposed, #3574)* A `preflight` refusal is notified once while it
@@ -1595,8 +1974,11 @@ steps:
 3. **Prepare, with the site up:** the core takes the locks (a run
    handed over already holds them), reads any
    unfinished change ([HT-R-046](#host-state-and-locks)), compares
-   `state.json` with `running_release` (HT-R-033), tests the extra
-   locks (an extra lock held defers), runs `prune` and checks the disk
+   `state.json` with `running_release` (HT-R-033), *(Proposed, #3622)*
+   rewrites the update intent (`preparing`, its end extended to cover
+   this stage) and reads the holds again (a live
+   hold defers; holds that cannot be read refuse,
+   [HT-R-053](#maintenance-barrier)), runs `prune` and checks the disk
    against `disk_needs` (HT-R-020), verifies and pulls the `images`
    (only the product's image, in an updater that will hand over),
    and, when the target's updater is newer than the one running,
@@ -1615,9 +1997,14 @@ steps:
    ([HT-R-031](#logging-and-status)'s **The refusal notified**).
 4. **Gate and barrier** ([HT-R-022, HT-R-023](#maintenance-barrier)):
    the window again (a timer run now past its end is deferred to the
-   next window, since stage 3 can take an hour) and the extra locks,
-   `busy`, the `changing` record (HT-R-046), `barrier_on`, `busy` again
-   (busy: `barrier_off`, deferred), then `quiesce`.
+   next window, since stage 3 can take an hour) and *(Proposed, #3622)*
+   the holds ([HT-R-053](#maintenance-barrier)), `busy`, *(Proposed,
+   #3622)* the update intent rewritten as `updating`, its end now
+   covering the whole rest of the run, once the last look lets the run
+   go on (in a `--resume`, which writes no new record, where the record
+   would be), the `changing` record (HT-R-046), `barrier_on`,
+   `busy` and the holds again (busy, or a live hold: `barrier_off`,
+   deferred), then `quiesce`.
 5. **Pre-change copy** (HT-R-025): `backup`.
 6. **Change:** `change`; a `during` prerequisite pauses the run at the
    stage it declares. Then the comparison with the target release's
@@ -1637,7 +2024,8 @@ steps:
 9. **Report:** the outcome to the log and the status file, and `notify`.
    *(Proposed)* Every way out but a kill reaches this stage, a failure
    in it included; a signal writes the end event and the status file,
-   then ends the run.
+   then ends the run. *(Proposed, #3622)* Each removes the update intent
+   too ([HT-R-053](#maintenance-barrier)).
 
 *(Proposed)* **Exit status.** 0 for done or nothing to do; 75
 (`EX_TEMPFAIL`) for deferred, which the timer's unit counts as success
@@ -1695,8 +2083,8 @@ common engine (HT-R-034) to the checks.
 | The running version meets the target's `min_from_version` | [HT-R-015](#resolution) | all of it | `running_release` | refused |
 | Free disk space | [HT-R-020](#disk-budget) | the prune, the measure and the refusal | `prune`, `disk_needs` | refused |
 | No other update, install, restore or unfinished change | [HT-R-018](#host-state-and-locks), [HT-R-033](#host-state-and-locks), [HT-R-046](#host-state-and-locks) | the locks, the `changing` record and the refusal | none | refused |
-| No backup or backup upload running | [P-6](#timer-and-policy) | tests each extra lock in stage 3 and again just before `barrier_on`: taken without waiting and released at once, never held | names its extra locks (Stewardship: the scheduled-backup lock and the off-site copy lock, #235) | deferred |
-| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616) | `busy`, `barrier_on`, `barrier_off` | deferred |
+| No critical work held (*Proposed, #3622; not yet built*) | [HT-R-053](#maintenance-barrier), [P-6](#timer-and-policy) | writes the update intent, then reads the holds at stage 2's cheap check, in stage 3 and with each of stage 4's two `busy` checks: each tested without waiting and released at once, never kept | names its hold names (`hold_names`), their words and limits, and the services that take them; its critical work takes them (Stewardship: the backups and the off-site copy, [its module](#stewardship)) | deferred; holds that cannot be read: logged at stage 2, refused in stage 3 and at stage 4's first check (HT-R-035's **Answers**) |
+| Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616) | `busy`, `barrier_on`, `barrier_off` | deferred; no answer: logged at stage 2 (as built, #3620), deferred at stage 4's first check as built, and refused there once #3622 is built (*Proposed, #3622; not yet built*, HT-R-035's **Answers**) |
 | The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
 | The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
 | The database as the new release should leave it | HT-R-043 | the same comparison, before any background service starts | `schema_read` | failed |
@@ -1981,7 +2369,7 @@ decision, *Proposed* until the Administrator approves them.
 | `disk_needs` | target release → space for its images and the pre-change copy | no | short | refused | no |
 | `schema_read` | the release whose image reads → the live schema as HT-R-044's fingerprint, read in one read-only transaction | no | short | before the barrier: refused; after `change`: failed | no |
 | `link_needs` | target release → the bytes to upload after the stop, the endpoints they go to (host names, port 443), the rate recent uploads achieved (bytes a second, or none when there were none lately) and the limit of the step that uploads them; or nothing | no | short | refused | yes (nothing to upload) |
-| `busy` | → idle, or busy with reasons; no answer counts as busy (but at stage 2's cheap check, [A run](#a-run): logged, *Proposed, #3616*) | no | short | deferred | no |
+| `busy` | → idle, or busy with reasons; no answer counts as busy after `barrier_on`; at stage 2's cheap check ([A run](#a-run)) it is logged, *Decided (2026-12-21, #3616 and #3622 question 3), as built (#3620)*; at stage 4's first check it defers as built and refuses once #3622 is built (*Proposed, #3622; not yet built*, HT-R-035's **Answers**) | no | short | deferred; no answer at stage 4's first check: deferred as built, refused once #3622 is built | no |
 | `barrier_on` | → new work blocked, undoably | yes | declared | `barrier_off`, deferred | no |
 | `barrier_off` | → work allowed again, as before the barrier | yes | declared | failed, left for a person; in a timer run, the next firing's to undo (HT-R-046) | no |
 | `quiesce` | → work in flight ended, writers stopped | yes | declared (the drain or stop grace) | abandoned | yes |
@@ -2229,8 +2617,12 @@ the engine collects them, and each product only declares its own.
   viewer's browser time, per
   [UI-R-018](../ui-conventions/spec.md#controls-and-saving)); a busy
   product is retried every 15 minutes inside the window, then the next
-  window; the run also waits for a scheduled backup to finish (the
-  extra-lock row of [the checks](#checks-before-and-after-a-change)). A
+  window; the run also waits for a scheduled backup to finish
+  (*Decided 2026-12-21, #3622; not yet built:* for any critical work
+  that holds it off, the "No critical work held" row of
+  [the checks](#checks-before-and-after-a-change),
+  [HT-R-053](#maintenance-barrier); until it is built a run does not
+  wait for a backup, HT-R-048's note). A
   named zone needs the system's time-zone database, which the standard
   library's `zoneinfo` reads (no Python package may supply it), so the
   installer installs the distribution's `tzdata` package. So the window
@@ -2394,10 +2786,12 @@ at the end of every run (HT-R-048's **The units**).
 
 - **HT-R-048 Update itself first, once.** *Decided (2026-12-20,
   #3523), as built (#3584; stage 2's first, cheap `busy` by #3616),
-  but for the extra locks, which are not yet built (until they are, a
-  run that one held would put off goes on, updating itself first if it
-  would, and Stewardship's host half takes them itself, as today).
-  **The units**' timing was decided on 2026-12-21 (#3584).*
+  but for the update intent and the holds that replace the extra locks
+  ([HT-R-053](#maintenance-barrier), #3622), which are not yet built
+  (until they are, a run that a hold would put off goes on, updating
+  itself first if it would, and Stewardship's host half takes the backup
+  and copy locks itself, as today). **The units**' timing was decided on
+  2026-12-21 (#3584).*
   - **When.** A run updates itself when it will install a release and
     the target's updater is newer than the running updater: the process
     that runs, whichever file it was started from, never the file at
@@ -2417,11 +2811,12 @@ at the end of every run (HT-R-048's **The units**).
     and installing off, `--check-host`, `--check-schema`, *(Proposed)*
     `--check`), a run
     deferred by timing (the window, the cadence, the deferral, the
-    hold) or by stage 2's first, cheap `busy`, and a run with nothing to
-    install never replace the updater. A run the new updater then
-    refuses (a manual prerequisite not supplied, `preflight`, a target
-    withdrawn meanwhile) or defers (busy at the barrier, an extra lock)
-    has replaced it already. That is intended: the new updater is newer
+    hold) or by stage 2's first, cheap `busy` (*Proposed, #3622:* or a
+    hold read with it), and a run with nothing to install never replace
+    the updater. A run the new updater then refuses (a manual
+    prerequisite not supplied, `preflight`, a target withdrawn
+    meanwhile) or defers (busy at the barrier, a hold) has replaced it
+    already. That is intended: the new updater is newer
     and genuine, and the next run needs it anyway.
   - **The first release that carries the updater** meets no older one:
     the scripted upgrade delivers it and a person installs its updater
@@ -2435,14 +2830,16 @@ at the end of every run (HT-R-048's **The units**).
       every run but `--resume`; the resolution; `release.json`
       verified;
     - stage 2's timing decisions and its first, cheap `busy`, which
-      reads only the running release;
+      reads only the running release (*Proposed, #3622:* with the update
+      intent written first and the holds read with it, HT-R-053);
     - its own units, as every installing run makes them (**The
       units**), which the new updater then makes its own in turn;
     - stage 3 up to the pull: the locks, the unfinished change, a
       hand-off record (HT-R-051), HT-R-033's backstop (these four made
-      first, before stage 2's decisions, as stage 1 says), the extra
-      locks, `prune` and the disk check, then the target's product image
-      verified and pulled by digest, the one image it needs.
+      first, before stage 2's decisions, as stage 1 says), the holds
+      (*Proposed, #3622*), `prune` and the disk check, then the target's
+      product image verified and pulled by digest, the one image it
+      needs.
 
     Then it installs the new updater (HT-R-049) and hands the run over
     to it in the same process, the locks still held (HT-R-050). The new
@@ -3012,10 +3409,11 @@ notices.
     the same `format` only the last update (when the run made none),
     the last check (as the next point says, #3574),
     the last successful check, the time it was first written and the
-    turn last used (likewise, #3574) and the last refusal notified
+    turn last used (likewise, #3574), the last refusal notified
     (sent once while its cause repeats, as **The refusal notified**
-    says), and reading nothing from one
-    of a newer `format`, so no field outlives the updater that meant
+    says) and *(Proposed, #3622)* `put_off` and `intents` (as
+    **Put off** and **The recent update intents** say), and reading nothing
+    from one of a newer `format`, so no field outlives the updater that meant
     it. A run refused, deferred or abandoned
     ([HT-R-035](#the-engine-and-its-hooks)) is no update: the release
     stayed as it was, and the date of the last real one must not be lost.
@@ -3028,9 +3426,15 @@ notices.
     update would read as a check that found nothing wrong, and a portal
     that alerts on a trouble that lasts never would. For the same reason
     a run deferred because the site is busy (by `busy`, stage 2's cheap
-    check included, or `barrier_on`) carries over one that was a trouble
+    check included, or `barrier_on`; *(Proposed, #3622)* or by a hold,
+    [HT-R-053](#maintenance-barrier)) carries over one that was a trouble
     (refused, abandoned, failed or interrupted), which it does not show
-    to be over; after any other it writes its own. So a trouble that has
+    to be over; after any other it writes its own. *(Proposed, #3622)*
+    The one exception is a trouble that was a no-answer refusal (the
+    server could not tell whether the site was busy, HT-R-035's
+    **Answers**): a busy or held deferral whose `busy` and holds both
+    answered shows that one over, so it writes its own last check, and
+    Home stops saying it could not tell once a later check could. So a trouble that has
     passed (a person put a damaged file right) shows until the next check
     that finds the site not busy, as a rule a day at most with the daily
     cadence, or until a `--now`. With checking turned off (P-21) each run
@@ -3064,6 +3468,63 @@ notices.
     by one that finds the `changing` record such a run left (HT-R-046),
     and carried over otherwise; `state.json` keeps it too once that change
     succeeds or is undone.
+  - **What held it.** *(Proposed, #3622)* A run put off by a hold names
+    it in `waiting`'s why, in the module's words with its times ("the
+    off-site copy of backups, running since 02:05, expected to end about
+    03:10"), never the hold file's own text, and an unknown name as
+    "other work", its name in the log alone
+    ([HT-R-053](#maintenance-barrier)).
+  - **Put off.** *Decided (2026-12-21,
+    [#3622](https://github.com/epiphany40223/parishkit/issues/3622),
+    question 2):* after three nights in a row put off by busy work, the
+    server tells the Administrator, by an alert and on Home; it "does not
+    hold back other work to force the update in". *(Proposed, #3622)*
+    `put_off` counts them: null, or
+    `{"since": TIME, "windows": N, "window": NAME, "by": [NAME, ...]}`,
+    where a window is named as a daily turn is (the local date it opens
+    on, [Timer and policy](#timer-and-policy), A turn), whatever the
+    cadence, so the count is of nights (of weeks with the weekly
+    cadence). Each ending of a run does this to it:
+    - **Put off by busy work:** a timer run deferred by `busy` or by a
+      hold, at any of its checks, with nothing installed in that window.
+      In a window already counted (`window` is its own) it only sets
+      `by`. In the next window after `window` it sets `window` to its
+      own and adds one to `windows`. In any other window (one or more
+      windows passed with no such deferral, or none counted yet) it
+      starts again: `since` its own time, `windows` 1. `by` is what put
+      it off this time: hold names, checked against HT-R-053's form, or
+      `busy`.
+    - **Carried over:** a timer run that checks nothing; one deferred by
+      timing (the window, the cadence, the deferral, the hold, the last
+      look or the units, HT-R-048), also after a busy deferral the same
+      night; a signal.
+    - **Set to null:** a run that installs, `--now` included; a run that
+      finds no release waiting (nothing to do); a run that ends in any
+      other way while a release waits (refused, a no-answer refusal
+      among them, abandoned, failed), since each is told its own way.
+    - **Left as it was:** a `--now` that does not install, since it
+      belongs to no window; `--record-running`, `--install-self` and the
+      `--check-*` runs.
+
+    From `windows` 3 a portal warns on Home and alerts
+    ([Stewardship's](../stewardship/background-processing/spec.md#the-servers-updates)),
+    naming what put the update off in its own words for each name it
+    knows and "other work" for any other; the deferrals themselves still
+    send nothing.
+  - **The recent update intents.** *(Proposed, #3622)* `intents` lists
+    the update intents of the last 24 hours, each as
+    `{"since": TIME, "ended": TIME}`: when it was first written (a
+    handed-over run's `since` is its first updater's) and when it ended,
+    which is the earlier of its removal and its end (HT-R-053). Overlapping
+    or adjacent intervals are merged, and the list keeps at most 96 of
+    them, the oldest dropped first (one firing in 15 minutes). The run
+    that removes an update intent (its own, or a killed run's) adds it;
+    every run drops those that ended more than 24 hours before, and
+    carries the rest over. So a product can tell, after an update intent
+    is gone, which of its work was held back for one, chaining through
+    every interval as a go-live hold chains through its attempts, not
+    only through the last
+    ([Stewardship's refreshes](../stewardship/background-processing/spec.md#refreshes-wait-for-an-update)).
   - **The policy used.** *(Proposed, #3574)* `policy` says, for a run
     that read the update policy, which it used (`source`: `file`,
     `last good copy` or `default`, or null with no time-zone database)
@@ -3109,18 +3570,25 @@ notices.
     - **Busy.** Stage 2's cheap `busy` that fails is only logged, since
       it ends nothing and the run goes on. When stage 4's first `busy`
       then fails too (refuses, fails unexpectedly, overruns or gives no
-      answer), its deferral names the cause `busy` and how that one
+      answer), its ending names the cause `busy` and how that one
       failed (`busy: refused`), so a `busy` that always fails is
       notified once while it repeats, not deferred unseen at every
-      firing. One that fails at stage 4 alone names none, since there no
-      answer counts as busy (HT-R-022). A deferral at stage 4's second
+      firing. One that fails at stage 4 alone names none. *(Proposed,
+      #3622; not yet built)* Both endings will be a refusal, not a
+      deferral, once #3622 is built (HT-R-035's **Answers**); until then
+      they defer, as built. A refusal is a trouble the status file keeps
+      as the last check, so a portal tells of one that lasts a day, while
+      one slow answer at night, alone, is notified to nobody. A deferral at stage 4's second
       `busy` names no cause either, but still calls `notify`, as any run
       that wrote a `changing` record does; a signal calls none.
     - **Kept while nothing shows it over.** A run that names no cause
       of its own carries the refusal notified over when it keeps the
       last check (a timer run that checks nothing, or one put off as
-      busy after a trouble, at stage 2 or 4, as **The last check** says,
-      and `--install-self`, which checks no release), and when a signal
+      busy, *(Proposed, #3622)* or by a hold, after a trouble, at stage 2
+      or 4, as **The last check** says, and `--install-self`, which
+      checks no release), *(Proposed, #3622)* when it is a no-answer
+      refusal that names no cause (stage 4's first check failing alone),
+      which shows no other trouble over, and when a signal
       ended it, which is taken to show nothing wherever it came. Else
       the first firing outside the window would drop it, and the same
       refusal would be notified again each night. A run that writes a
@@ -3163,7 +3631,8 @@ notices.
     missing, not a plain file, over 64 KiB, not JSON, or with a field of
     the wrong type is an answer in words, never an error, and no text of
     the file's own is shown, only a checked version number, step or time
-    (Stewardship's is `update_status`;
+    (*Proposed, #3622:* or a checked hold name, said in the portal's own
+    words) (Stewardship's is `update_status`;
     [Home](../stewardship/admin-portal/spec.md#home-page) says what each
     looks like). A last check more than ten minutes ahead of the server's
     clock makes the file one that cannot be used, since it would hide that
@@ -3319,8 +3788,9 @@ from the timer or by hand with `update --now`
     ([HT-R-048](#updating-itself-first)), so a target whose host half
     speaks an unknown contract is refused before anything stops; the
     schema comparisons (HT-R-042, HT-R-043), each logged as not made;
-    `link_needs`; the extra locks' tests, which leaves a backup or an
-    upload that runs to the host half's own wait; `rollback`'s own
+    `link_needs`; the update intent and the holds (HT-R-053, #3622),
+    which leaves a backup or an upload that runs to the host half's own
+    wait; `rollback`'s own
     work; and any notice.
   - *(Proposed, [#3577](https://github.com/epiphany40223/parishkit/issues/3577))*
     The `change` hook waits until none of the project's one-off
@@ -3495,18 +3965,112 @@ from the timer or by hand with `update --now`
   copy: about the size of the last nightly backup, the off-site
   provider's endpoints, the rate the uploader's recent copies achieved,
   and the host half's limit for that copy; nothing elsewhere.
-- **Extra locks:** the scheduled backup's lock and the off-site copy
-  lock (#235), tested as [the checks](#checks-before-and-after-a-change)
-  say. The core never holds them, since the host half takes both itself
-  (a held lock would leave its `flock` waiting out its limit); a backup
-  or upload that starts after the test is waited for by the host half,
-  within its limit, as today.
+- **Holds** ([HT-R-053](#maintenance-barrier); they replace the extra
+  locks, the scheduled backup's lock and the off-site copy lock, #235,
+  which the core was to test). *Decided (2026-12-21, #3622):* a backup or
+  an off-site copy that falls due while an update is starting or under
+  way waits, and runs as soon as the update ends
+  ([Backup](../stewardship/operations/spec.md#backup)). *(Proposed,
+  #3622; not built yet)*:
+  - **Its names** (`hold_names`):
+    - `backup`, "a backup of the site", in `backup-worker`'s holds
+      directory. The scheduled backup takes it first, before the startup
+      interlock and the backup lock; request mode takes it once it has
+      found work (a waiting request or an owed backup), before either.
+      Each keeps it for the whole set. Its limit is a named constant
+      derived from the backup run's floor: `BACKUP_RUN_MIN_OUTER_SECONDS`
+      and a margin for the files and the manifest.
+    - `offsite-copy`, "the off-site copy of backups", in
+      `backup-uploader`'s holds directory. The uploader takes it after
+      its copy lock, once it has read that there are sets still to copy,
+      and keeps it with the lock to the copy's end. Its limit is a named
+      constant, `COPY_RUN_MAX_SECONDS`, derived as the backup's floor is:
+      `COPY_SECONDS`, after which no new set or retry starts, plus
+      `UPLOAD_SECONDS`, by which one stalled operation can outlast it,
+      plus the Drive retention's prune and a margin. A test holds each
+      limit to the bounds it is derived from, as the backup's floor is
+      held (PS-R-013).
+  - **On a live update intent.** The scheduled backup writes an owed
+    mark, `backup.owed` in its holds directory (the time it fell due),
+    prints one line saying it was put off for an update, and exits 0: no
+    container waits, which `change`'s wait for one-off containers would
+    meet, and no shared startup interlock is held into the retarget.
+    Request mode claims nothing and exits quietly, as it does while the
+    interlock is held: a waiting request stays waiting, held for the
+    update
+    ([Backup](../stewardship/operations/spec.md#backup)'s **Backups and
+    updates**). Once no update intent is live it runs an owed backup in
+    scheduled mode, removing the mark once the set is recorded, so it
+    runs within about five minutes of the update's end, and any request
+    still waiting. The uploader releases its hold and its copy lock and
+    exits quietly, and the next poll copies (the sets still to copy are
+    read from the database, so none is lost).
+  - **A name already held.** A scheduled backup that finds `backup`
+    held (a requested backup or the update's own makes its set) reads
+    the update intent first, and with one live is owed at once.
+    Otherwise it waits for the name and then for the backup lock within
+    one deadline, `SCHEDULED_LOCK_SECONDS`, holding nothing else while
+    it waits for the name, so the floor `BACKUP_RUN_MIN_OUTER_SECONDS`
+    and the host half's `backup_limit` still bound the run; a wait that
+    expires writes the one `lock_timeout` entry it writes today
+    (PS-R-014). Request mode exits quietly, as it does when the backup
+    lock is held. The uploader never meets a held name, since it takes
+    its hold only under the copy lock, which lets one copy run at a time.
+  - **Under the updater's own run** (`backup`, below). Step 1 of the
+    host half runs the running image's backup and uploader, not the
+    target's, so it passes `--for-update "$PARISHKIT_UPDATE_RUN_ID"` to
+    each only when the running image carries the option. It learns that
+    as it learns that the image has `upload`: from the running image's
+    command list (`has_command`, the command-list probe), in which the
+    release that adds the option makes it visible, as that pull request
+    settles. A running release older than the holders gets no option
+    and backs up and copies as today; one that carries the holders
+    always gets it, since without it the backup would meet this run's
+    live update intent, be put off, and abandon the run. The scripted
+    upgrade, which sets no `PARISHKIT_UPDATE_RUN_ID`, passes none. A
+    scripted upgrade on a server with the updater's state that meets a
+    killed run's update intent before the updater has removed it (it
+    holds the updater's locks meanwhile, #3550) has its backup put off,
+    and abandons with nothing changed, saying why; the next firing
+    removes the update intent.
+  - **The uploader under `--wait-lock`.** Since the uploader's hold
+    comes after the copy lock, step 1's `--wait-lock` waits for a copy
+    already running exactly as today, in the scripted upgrade too, where
+    no update intent stops a cron catch-up. A cron run that finds a live
+    update intent keeps the copy lock only while it reads it.
+  - **The owed mark** lapses after 12 hours, when the next scheduled
+    backup takes over; the 24-hour overdue alert stays the backstop. The
+    owed backup runs even though the update took its own: that one is the
+    restore point before the change, this one after it.
+  - *Test:* step 1 with an older running image (no option passed, the
+    backup and the copy as today), with a running image that carries the
+    holders (the option passed, and both pass over this run's update
+    intent alone), and in a scripted run (none passed); step 1's
+    uploader with `--wait-lock` waits for a cron copy that holds the
+    copy lock and its hold, then copies; a scheduled backup that finds
+    `backup` held waits within one deadline and records one
+    `lock_timeout` when it expires, and with a live update intent is
+    owed at once; request mode with neither a request nor an owed mark
+    takes no hold; a request made during an update is not lapsed by it.
+  - **Who takes none.** `worker` and `mail-dispatch`: their task runs and
+    submissions are durable rows that `busy` counts and `quiesce`
+    drains. The scheduler takes none either; its long jobs hold back on
+    their own
+    ([refreshes wait for an update](../stewardship/background-processing/spec.md#refreshes-wait-for-an-update)).
+  - **The locks themselves.** The core never takes the backup or the
+    copy lock, since the host half takes both itself (a held lock would
+    leave its `flock` waiting out its limit). Until the holds are built,
+    and as a backstop after, a backup or upload that runs is waited for
+    by the host half, within its limit, as today.
 - **`busy`:** *Decided (2026-12-14):* busy while a Family send, a task
   run or a message submission is in flight (what `predeploy-check.sh`
   checks today). *Proposed (#3549):* the running image's `predeploy.sql`
   counts them, run read-only in the database's container; a missing or
-  malformed count is no answer, so it counts as busy at the barrier
-  (stage 2's cheap check logs it and goes on, [A run](#a-run)).
+  malformed count is no answer: stage 2's cheap check logs it and goes
+  on ([A run](#a-run)), before the barrier it means no update at that
+  firing, and after `barrier_on` it counts as busy (HT-R-035's
+  **Answers**, *Decided and Proposed, #3622*; until #3622 is built, no
+  answer at stage 4's first check defers, as built).
   - **P-22, active Families.** *Decided (2026-12-15, #3216):* Families
     active in the last 15 minutes are logged but do not make it busy.
 - **`barrier_on` and `barrier_off`:** stop and start the scheduler
@@ -3532,6 +4096,11 @@ from the timer or by hand with `update --now`
   reports one is to confirm in the module PR).
 - **`backup`:** the required pre-upgrade backup and its off-host copy,
   then the off-site copy lock (#235), held to the end of the change.
+  *(Proposed, #3622; not yet built)* Under the updater, the host half
+  runs both with `--for-update RUN-ID` when the running image carries
+  the option, so each takes its hold and passes over this run's update
+  intent alone ([HT-R-053](#maintenance-barrier); **Holds** above says
+  when it passes the option, and that the scripted upgrade passes none).
 - **`change`:** stops `web` (Caddy serves the maintenance page),
   retargets the images, runs the migrations and refreshes the static
   files. *Proposed (#3549),* for the host half that does it
@@ -3734,7 +4303,9 @@ from the timer or by hand with `update --now`
   Compose file mounts `/var/lib/parishkit-stewardship/status/` (HT-R-031)
   read-only into `web`, which draws Home, and `worker`, which raises
   [the alerts](../stewardship/background-processing/spec.md#the-servers-updates),
-  and nothing else. The host half makes it on every host and in every
+  and, *(Proposed, #3622)* for the update intent (HT-R-053), also into
+  `backup-worker`, `backup-uploader` and the scheduler; nothing else.
+  The host half makes it on every host and in every
   mode, before anything stops; the directory alone is not the updater's
   state (HT-R-033). This one mount may also be made by Docker
   (`create_host_path: True`): no operator names its path,
@@ -3742,6 +4313,33 @@ from the timer or by hand with `update --now`
   had it, by whatever way it was upgraded, restored or installed. A
   rollback to a release without the mount leaves the directory there,
   unused.
+- **The holds directories.** *(Proposed, #3622)*
+  `/var/lib/parishkit-stewardship/holds/` (HT-R-053), root's, mode 0700,
+  holds `backup-worker/` and `backup-uploader/`, each 10001:10001 (the
+  containers' account, `runtime_paths.APPLICATION_UID` and `_GID`), mode
+  0700, and each mounted read-write into its own service alone, never
+  into the other, into `web` or into any other service. Like the policy
+  directory, the mounts do not create them
+  (`runtime_topology.bind`'s `create_host_path: False`), since a
+  directory Docker made would be root's and the holders could not write
+  it. So the host half, as root, makes both with that owner and mode
+  before it renders the Compose file, on every host and in every mode
+  (the scripted upgrade, the engine and the local `deploy`), the
+  installer makes them, and the updater makes one that is missing and
+  repairs one that is empty and root's (HT-R-053). A rollback to a
+  release without the mounts leaves them there, unused.
+  - **The uploader's boundary.** Every other mount of `backup-uploader`
+    is read-only (`uploader_boundaries.uploader_targets`), and it is the
+    one profile with a route out. Its holds directory is the one
+    writable exception, which `uploader_boundaries` admits by its exact
+    path, read-write, and nothing else. A taken-over uploader could then
+    lock, empty or forge only its own `offsite-copy` hold (putting
+    updates off within its bound, or stopping copies, which it can do
+    already as the only copier) and fill the filesystem, which the disk
+    check refuses on (HT-R-020); it cannot touch the backup's hold or
+    its owed mark, which are in `backup-worker`'s directory. The
+    security spec's rules (SEC-R-001, SEC-R-002) do not cover mounts, so
+    the exception is recorded here and in HT-R-053's **Security**.
 - **P-8, off-site copies.** *Decided (2026-12-15, #3216):* `setup`
   adds the backup and uploader cron lines
   ([nightly backup](../../guides/stewardship-backup-runbook.md#the-nightly-backup),
@@ -3826,7 +4424,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 
 | Duty | Today (host half, or the scripted upgrade) | First phase |
 |---|---|---|
-| Locks and host state | the backup and off-site copy locks (#235); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
+| Locks and host state | the backup and off-site copy locks (#235); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and *(Proposed, #3622)* writes the update intent and reads the holds (HT-R-053); the host half keeps taking the backup and copy locks itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
 | Busy check | the operator runs `predeploy-check.sh` by hand | the core, through `busy`: once in stage 2, cheaply, then twice at the barrier |
 | Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
@@ -4059,8 +4657,11 @@ snapshot stays on the host. Sync's work is paused; when it resumes, its
 remaining installer slices and its updater
 ([#2226](https://github.com/epiphany40223/parishkit/issues/2226)) are
 built as these hooks, its other hooks (`busy` and `notify` among them)
-are settled then, and its platform check (Ubuntu 24.04 only today)
-becomes the [supported set](#supported-set).
+are settled then, *(Proposed, #3622)* as are its holds (a job run that
+writes to an outside service, say) and whether its maintenance mode
+reads the update intent ([HT-R-053](#maintenance-barrier)); nothing in
+Sync changes while it is paused. Then, too, its platform check (Ubuntu
+24.04 only today) becomes the [supported set](#supported-set).
 
 ## Order of work
 
@@ -4244,7 +4845,7 @@ this draft). "Changed" marks a decision that differs from the proposal.
 
 The Administrator's directions and decisions beyond the P-items, all
 on #3216 (with #3230 for 2026-12-15) but those of 2026-12-20, which
-are on #3523:
+are on #3523, and those of 2026-12-21, whose issue each row names:
 
 | Date | Decision | Section |
 |---|---|---|
@@ -4258,6 +4859,7 @@ are on #3523:
 | 2026-12-19 | A release record's `min_from_version` is the floor, from the first signed release (1.52.0) on, and a new major version declares its manual prerequisites, even "none" (#3517) | [Resolution](#resolution) |
 | 2026-12-20 | #3523's five answers, each as the draft recommended: (Q1) a self-update for every newer release, not only for a newer contract; (Q2) a newer updater kept when its run then refuses; (Q3) a timer run under the old unit's shorter limits installs the new units and leaves the upgrade to the next firing; (Q4) `--install-self` in the first updater release; (Q5) the other Proposed items accepted on 2026-12-19 marked Decided as each slice writes its correction in | [Updating itself first](#updating-itself-first) |
 | 2026-12-21 | The updater's units are made the running updater's own by every run that will install, before it installs, not only on a take-over and not at the end of every run (#3584) | [Updating itself first](#updating-itself-first) |
+| 2026-12-21 | One general, two-way quiescence mechanism between the updater and critical work, not a lock per subsystem; either may delay the other (the extra-lock design superseded). Its four answers: (Q1) running work finishes first, and a backup or off-site copy due during an update runs as soon as it ends; (Q2) after three nights in a row put off, an alert and Home, with no work held back to force the update in; (Q3) no answer at stage 2's cheap check is logged, before the barrier it means no update at that firing, alerted if it lasts a day (settling #3616's question); (Q4) long deferrable scheduled jobs, the nightly ParishSoft refresh among them, hold back while an update is prepared or under way and catch up after it (#3622) | [HT-R-053](#maintenance-barrier) |
 
 ## Rejected approaches
 
@@ -4381,6 +4983,82 @@ are on #3523:
   - *reading nftables' whole ruleset:* its sets (a blocklist of many
     thousands of addresses) could pass a call's output limit and stop an
     install on a host where nothing is wrong.
+- **The quiescence mechanism's alternatives**
+  ([#3622](https://github.com/epiphany40223/parishkit/issues/3622);
+  HT-R-053):
+  - *one extra lock per subsystem, named by the product and tested by
+    the core* (#3622's first design, and #3616's second question):
+    superseded by the Administrator's direction of 2026-12-21. Each new
+    kind of work would need its own kind of lock and its own test (an
+    advisory lock read through a held call, a lock on a directory named
+    at run time), and it would tell that work nothing about an update;
+  - *more background work held back at the next night's window's start,
+    so a site put off night after night is updated* (the design's
+    question 2, option b): not taken by the Administrator, who chose to
+    be told instead, as the design recommended, since the likely cause
+    is a fault a person should see;
+  - *the site's own scheduled jobs left running while an update is
+    prepared* (the design's recommendation on its question 4): not
+    taken by the Administrator, who chose to hold them back;
+  - *a deferral, as before, whenever `busy` gives no answer at the
+    gate* (a silent deferral): not taken by the Administrator, who chose
+    no update at that firing and an alert after a day (question 3); the
+    design's reason was that it can repeat every night with nobody told
+    (HT-R-035's **Answers**);
+  - the rest are *proposed rejections*, none of them the
+    Administrator's:
+    - *taking the holders' locks for the length of the update* (rejected
+      in #3622's superseded issue body, a proposal): an update can take
+      an hour, and a nightly backup would wait for it all;
+    - *holds as rows of a database table, read by the existing `busy`
+      query:* the updater has no login to write the update intent there
+      (P-10), so it would still be a file; liveness would need a
+      heartbeat or an advisory lock per row, and the uploader drops its
+      connection for hours; the table cannot be read while the database
+      is migrated, when the update intent matters most; it would need a
+      forward migration with grants for several logins; and Sync would
+      need its own copy;
+    - *everything as holds, task runs and submissions included:* they
+      are durable rows with leases already, counted by `busy` and
+      drained by `quiesce`, so a file each would be bookkeeping twice;
+    - *holders that wait inside their container for the update to end:*
+      `change` waits for every one-off container and fails after an
+      hour, and a waiting backup that keeps the shared startup interlock
+      would make the retarget refuse;
+    - *an updater that waits inside its run for a hold to end:* it would
+      keep the server-wide lock and the scheduler stopped for up to four
+      hours, where deferring to the next firing costs 15 minutes and
+      keeps nothing;
+    - *one reader-writer `flock`, holders shared and the updater
+      exclusive:* it carries no names, no times and no update intent
+      while the run prepares, and `flock` gives no writer preference, so
+      a stream of holders could keep the update out for ever;
+    - *the update intent in `/run`,* cleared at a reboot for free: a
+      container keeps the directory it started with, and nothing would
+      make it again at boot before the containers; the status directory,
+      with the boot ID, is mounted already;
+    - *no owed backup when the update took its own:* it saves a set but
+      loses the restore point after the change, the one a later problem
+      with the new release needs;
+    - *one holds directory shared by every holding service:* each could
+      then lock, empty or forge another's hold or mark, so the uploader
+      could stop every scheduled backup;
+    - *an update intent's end rewritten at each stage's start, for that
+      stage's steps alone:* a coarse hook covers stages whose starts the
+      engine never reaches, so the end would pass in the middle of the
+      change;
+    - *one last update intent in the status file, not a list:* a short
+      deferral after a long one would hide the long one, and the data-age
+      alarm would ring for a refresh held by it;
+    - *the uploader's hold before its copy lock:* a cron catch-up would
+      then make step 1's `--wait-lock` uploader exit at once instead of
+      waiting for it, in the scripted upgrade too;
+    - *a requested backup that lapses after 30 minutes while an update
+      runs:* an update's preparation alone can take an hour, so a request
+      made just before it would never run, against question 1's answer;
+    - *holds directories that Docker makes when they are missing:* they
+      would be root's, so until the updater repaired one no holder could
+      take its hold and every update would be refused as no answer.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):

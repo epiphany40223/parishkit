@@ -2276,6 +2276,42 @@ keeping the newest for a day for inspection; the runbook's
 states the rules
 ([#2704](https://github.com/epiphany40223/parishkit/issues/2704)).
 
+**Backups and updates.** *Decided (2026-12-21,
+[#3622](https://github.com/epiphany40223/parishkit/issues/3622)):* an
+update never cuts a backup or an off-site copy short: it waits, and tries
+again every 15 minutes until its window ends. A backup or an off-site copy
+that falls due while an update is being prepared or is under way waits, and
+runs as soon as the update ends. *(Proposed, #3622; not built yet)* The
+backup and the off-site uploader take the updater's holds and read its
+update intent
+([HT-R-053](../../host-tooling/spec.md#maintenance-barrier); Stewardship's
+holds, in [its module](../../host-tooling/spec.md#stewardship)). A
+scheduled backup put off by an update is owed, and the request-mode poll
+runs it within about five minutes of the update's end, even though the
+update took its own pre-upgrade backup: that one is the restore point before
+the change, this one after it. The 24-hour overdue alert above stays the
+backstop.
+
+**A requested backup during an update.** *(Proposed, #3622, following
+question 1's answer; not built yet)* A
+[Take a backup now](../admin-portal/spec.md#take-a-backup-now) request
+that is waiting while an update intent is live is held for the update,
+as one is held during a bulk send, and runs after it; it does not lapse
+because of the update. Request mode claims nothing while an update intent
+is live and leaves the request waiting; it does not stamp the request
+held either, since that would mean touching the database under the
+update. Instead, a request's 30 minutes count from the latest of the time
+it was made, the last time a poll saw it held by a bulk send, and the end
+of any update intent that ended after it was made (the updater's status
+file keeps the recent ones,
+[HT-R-031](../../host-tooling/spec.md#logging-and-status)'s `intents`);
+while an update intent is live, a request does not lapse at all. So the
+bound is the update intent's own end. Every check that judges a request
+lapsed (request mode, the scheduled run and the page) reads the same
+update intent and status file, which `backup-worker` and `web` mount. The
+first poll after the update intent is gone runs the request, with any
+owed scheduled backup.
+
 Each data-backup manifest records its encryption-key ID. Rotation stages a new
 data-backup key, successfully escrows and verifies the updated credential set,
 then activates the key for new backups. Every old decryption key remains in
@@ -4106,7 +4142,8 @@ and a stored schedule's quick settings play no part in any of these facts.
      margin; the time is the newest success. Time during which
      scheduled refreshes were held for a send or skipped around a Family
      email does not count toward that gap, so a send alone never makes the
-     line read "not checked".
+     line read "not checked"; *(Proposed, #3622)* nor does time they were
+     held for an update.
   3. "Working" with the time ParishSoft last answered. A past quick update
      that found nothing new and so was recorded
      [unchanged](../data/spec.md#source-snapshot) instead of promoted
@@ -4138,12 +4175,18 @@ changed its meaning). A due time counts only if:
   A window never stays open past its email's due time plus the two-hour send
   allowance, so a stuck or retrying send cannot keep refreshes skipped and
   the alarm silent; from then on held refreshes count as due, with the
-  bulk-send hold's allowance; and
+  bulk-send hold's allowance;
 - it did not fall while a go-live was
   [holding scheduled refreshes](../background-processing/spec.md#refreshes-wait-for-go-live).
   The hold starts when the Administrator starts a go-live attempt and lasts
   at most 3 hours; once it ends, held slots count as due again, with the
-  lateness margin measured from the hold's end.
+  lateness margin measured from the hold's end; and
+- *(Proposed, [#3622](https://github.com/epiphany40223/parishkit/issues/3622))*
+  it did not fall while an update was
+  [holding scheduled refreshes](../background-processing/spec.md#refreshes-wait-for-an-update),
+  which lasts at most to the update intent's own end; once it ends, held
+  slots count as due again, with the lateness margin measured from the
+  hold's end.
 
 With the nightly refresh alone at 02:00, the data is out of date at 02:30 if
 that refresh has not promoted. With full refreshes at 00:00 and every two

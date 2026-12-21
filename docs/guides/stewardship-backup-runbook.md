@@ -480,6 +480,20 @@ requests they expired or found stuck as `task_timed_out` entries
 (`lease`), with the limit, the oldest one's age and how many. During a
 restore review no request is claimed; a scheduled run still backs up.
 
+On a server the updater manages, once the release that builds it is in
+place (not built yet,
+[#3622](https://github.com/epiphany40223/parishkit/issues/3622)), backups and
+updates wait for each other
+([HT-R-053](../specs/host-tooling/spec.md#maintenance-barrier)). An update
+never starts while a backup runs. A scheduled run that falls due while an
+update is being prepared or is under way prints one line saying it was put
+off for an update and exits `0`; request mode then runs that backup within
+about five minutes of the update's end. A Take a backup now request
+waiting during an update is held until the update ends, then runs, and
+the update does not make it lapse
+([a requested backup during an update](../specs/stewardship/operations/spec.md#backup)).
+The cron lines above stay exactly as they are.
+
 Request mode arrived with the release that added Take a backup now. Its
 upgrade is a schema and grant change: run the
 [scripted upgrade](stewardship-deployment-runbook.md#scripted-upgrade) with
@@ -918,6 +932,12 @@ since the backup itself no longer copies, and the scripted upgrade refuses
 on Production while no uncommented uploader line is installed. A restore or drill
 disables it with the other backup jobs (the scripted restores refuse while
 it is uncommented), and the upgrade's own step 1 runs the uploader itself.
+On a server the updater manages, once the release that builds it is in
+place (not built yet, #3622), an update never starts while the uploader
+copies, and a cron run that starts while an update is being prepared or is
+under way exits quietly, leaving the copy to the next poll after the
+update; the update's own run of the uploader goes on. The line itself does
+not change.
 
 ### Upgrading to the expand release
 
