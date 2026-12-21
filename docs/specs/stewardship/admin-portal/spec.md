@@ -7200,9 +7200,33 @@ each linking to its editor
 ([#838](https://github.com/epiphany40223/parishkit/issues/838)). Only an
 invitation or reminder that a mail schedule selects and that is marked
 "Can't be sent until fixed" is a readiness problem
-(`family_email_unsendable`), because sending refuses it; the rest send their
-cleaned form, so they are listed without blocking. Production confirmation
-re-reads the same check.
+(`family_email_unsendable`), because sending refuses it. Check lists all these
+rows in up to three parts, each row with its state's icon
+([UI-R-022](../../ui-conventions/spec.md#buttons-and-status);
+[#3416](https://github.com/epiphany40223/parishkit/issues/3416)):
+
+- **Scheduled emails that can't be sent**: the ones that block, so they never
+  appear under "Everything is ready.";
+- **Not scheduled: fix before you use them**: invitations and reminders that
+  can't be sent either, but that no mail schedule sends; and
+- **Pages and emails to re-save**: the rest, which are cleaned whenever they
+  are shown or sent. An old draft that nothing sends is here too, so the
+  part says that an email isn't sent just because it is listed.
+
+The problem line names the first part, where the emails to fix are. Each
+state has one icon wherever it is drawn (Pages and emails, the editor's
+notice, Check and System health): the warning for "Can't be sent until
+fixed", the information icon for "Re-save recommended".
+
+One rule says which emails are scheduled, for the block and for the list
+(`scheduled_family_emails` in `go_live_configuration.py`): the ones a saved
+invitation or reminder schedule of this campaign sends. A schedule whose
+Testing send was stopped or already went out still counts, because a Testing
+send doesn't count once live; a removed schedule does not. Production
+confirmation re-reads the same check. Rejected: blocking on any email that
+can't be sent (an unused draft would stop a campaign for no reason), and not
+listing the unscheduled ones (they would surprise whoever schedules one
+later).
 
 The Admin-only Family list (the **Testing responses** page, named by the
 [responses and submissions](../ui-conventions/spec.md#responses-and-submissions)
@@ -7687,7 +7711,10 @@ outcome.
      go-live on Production activation brings Testing back.", or, for a
      campaign that would start at once, "Going live ends Testing for good:
      the campaign starts at once, so Testing cannot come back."
-     ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). A
+     ([#3226](https://github.com/epiphany40223/parishkit/issues/3226)). The
+     second is the family's irreversible caution
+     ([UI-R-024](../../ui-conventions/spec.md#buttons-and-status)); the
+     first says what can still be done, so it is plain text. A
      problem's links are separated by commas. Campaign setup's summary
      words its Preview and test email line by the same rule as the test
      email check. The Family and Admin mail counts and
@@ -7697,7 +7724,17 @@ outcome.
      included) are in one
      [disclosure](../ui-conventions/spec.md#disclosures). Primary: **Check
      readiness and public web address**, which runs the DNS and origin
-     check and shows its result in place, beside the button.
+     check and shows its result in place, above the action row, as a notice
+     with its outcome's icon: still to be checked, passed or failed
+     ([#3416](https://github.com/epiphany40223/parishkit/issues/3416)). The
+     notice keeps the tallest outcome's room and focus stays in the row, on
+     **Start go-live** once that takes the button's place, so nothing moves
+     when the result arrives
+     ([UI-R-011](../../ui-conventions/spec.md#controls-and-saving)). Focus
+     left there doesn't stop the step from updating itself
+     ([pages that update themselves](../ui-conventions/spec.md#pages-that-update-themselves)),
+     so "Everything is ready." goes once an email or a date changes
+     elsewhere.
    - **Ready, web address not yet checked** (or its check is out of date):
      "Everything else is ready." Primary: Check readiness and public web
      address.

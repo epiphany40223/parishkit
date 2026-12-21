@@ -125,11 +125,11 @@ without it. In Testing, **Allow debug logging again** clears the switch too.
 
 - Families the form cannot open: see [its
   topic](help:families-the-form-cannot-open).
-- Pages and emails to re-save: a page or email saved earlier keeps markup that
-  sending now removes. It still sends, cleaned; re-save it to store what
-  Families receive. An invitation or reminder whose
-  Family code or link is only in that markup can't be sent: going live waits
-  for it, and a live campaign refuses its sends.
+- Pages and emails to re-save: a saved page or email has markup that is cleaned
+  whenever it is shown or sent; re-save it to store the cleaned version. An
+  invitation or reminder whose Family code or link is only in that markup
+  can't be sent: going live waits for a scheduled one, and a live campaign
+  refuses its sends.
 - Version and services: each service's version and last start. Different
   versions usually mean an upgrade did not finish. A service removed from the
   server is listed as not running for up to a day. A Family whose submit

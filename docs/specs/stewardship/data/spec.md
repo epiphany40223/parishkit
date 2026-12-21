@@ -2278,8 +2278,8 @@ configuration changes. Rendering likewise re-sanitizes retained HTML with
 today's sanitizer instead of refusing it; plain text stays as stored, and the
 placeholder and credential rules still refuse. The Pages and emails list
 marks a retained page or email whose HTML today's sanitizer would change as
-"Re-save recommended", and its editor names the markup that sending already
-removes and any placeholder found only inside it. An invitation or reminder
+"Re-save recommended", and its editor names the markup that is removed
+whenever it is shown or sent and any placeholder found only inside it. An invitation or reminder
 whose Family code or link is only inside removed markup is marked "Can't be
 sent until fixed" instead, because sending refuses it. Previewing and applying
 the form stores the cleaned version through the normal configuration change

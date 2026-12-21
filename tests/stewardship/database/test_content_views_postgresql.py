@@ -934,9 +934,10 @@ def test_stale_saved_content_is_flagged_and_resaves_without_an_edit(
     path = catalog + "page/welcome/"
     editor = browser.get(path)
     assert editor.context["stale"].removed == ("HTML comments",)
-    assert "markup that sending already removes: HTML comments." in (
+    assert "removed whenever it is shown or sent: HTML comments." in (
         editor.content.decode()
     )
+    assert "changes nothing that Families see" in editor.content.decode()
     # A re-save needs no edit, so Preview changes does not wait (#1330).
     assert b"data-require-change" not in editor.content
     email_editor = browser.get(catalog + "email/initial/" + email["id"] + "/")
@@ -992,7 +993,7 @@ def test_family_email_that_lost_its_code_is_flagged_and_refused(
     assert editor.context["stale"].blocked
     body = editor.content.decode()
     assert "{{ family_code }} is only inside that markup" in body
-    assert "same content either way" not in body
+    assert "changes nothing that Families see" not in body
     # Re-saving unchanged is refused, and the notice stays to explain why.
     refused = post(
         browser,

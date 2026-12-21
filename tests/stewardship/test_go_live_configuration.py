@@ -1,13 +1,21 @@
 """A structurally valid incomplete draft is not Production readiness."""
 
+import re
+from pathlib import Path
 from uuid import uuid4
 
+import pytest
+
+from parishkit.stewardship.accounts import go_live_configuration
 from parishkit.stewardship.accounts.go_live_configuration import configuration_readiness
 
 from .campaign_factory import campaign, financial, schedule
 from .configuration_factory import configuration_document
 from .content_factory import content
 from .policy_factory import address
+
+# An invitation or reminder whose Family code survives only in a comment.
+LOST_CODE = "<p>Open {{ family_url }}</p><!-- {{ family_code }} -->"
 
 
 def configured():
@@ -164,3 +172,191 @@ def test_other_re_save_recommended_content_does_not_block_readiness():
         )
     )
     assert check(document, owner).ready
+
+
+# --- Scheduled emails that can't be sent (#3416) ----------------------------
+
+
+def lost(owner, **values):
+    """An invitation or reminder that can't be sent until it is fixed."""
+    values = {"kind": "email", "slot": "initial", "subject": "Lost", **values}
+    return content(owner, html=LOST_CODE, **values)
+
+
+def sends(owner, email, **values):
+    """A mail schedule that sends ``email``."""
+    return schedule(
+        owner,
+        kind=email["values"]["slot"],
+        template_version=email["id"],
+        subject=email["values"]["subject"],
+        **values,
+    )
+
+
+def test_an_email_several_schedules_send_is_scheduled_once():
+    """Two reminders sending one email block going live once, naming it once."""
+    document, owner = configured()
+    email = lost(owner, slot="reminder")
+    document["sections"]["content"].append(email)
+    document["sections"]["schedules"] += [
+        sends(owner, email, date="2054-10-08"),
+        sends(owner, email, date="2054-10-15"),
+    ]
+    result = check(document, owner)
+    assert result.problems == ("family_email_unsendable",)
+    assert result.unsendable_emails == (email["id"],)
+    assert result.family_templates.count(email["id"]) == 1
+
+
+def test_an_email_whose_schedule_was_removed_is_not_scheduled():
+    """Removing the only schedule that sends it stops it from blocking."""
+    document, owner = configured()
+    email = lost(owner, slot="reminder")
+    document["sections"]["content"].append(email)
+    reminder = sends(owner, email, date="2054-10-08")
+    document["sections"]["schedules"].append(reminder)
+    assert check(document, owner).unsendable_emails == (email["id"],)
+    document["sections"]["schedules"].remove(reminder)
+    result = check(document, owner)
+    assert result.ready and result.unsendable_emails == ()
+
+
+def test_an_email_whose_date_has_passed_is_still_scheduled():
+    """A send that went out in Testing doesn't count once live, so the email
+    still blocks: the rule reads what is saved, never the clock or a send."""
+    document, owner = configured()
+    email = lost(owner, slot="reminder")
+    document["sections"]["content"].append(email)
+    document["sections"]["schedules"].append(sends(owner, email, date="2020-01-01"))
+    assert check(document, owner).unsendable_emails == (email["id"],)
+
+
+def test_another_campaigns_schedule_does_not_make_an_email_scheduled():
+    """Only this campaign's schedules count."""
+    document, owner = configured()
+    email = lost(owner, slot="reminder")
+    document["sections"]["content"].append(email)
+    document["sections"]["schedules"].append(sends(str(uuid4()), email))
+    result = check(document, owner)
+    assert result.ready and result.unsendable_emails == ()
+
+
+@pytest.mark.parametrize(
+    "field, other", [("subject", "Another subject"), ("slot", "initial")]
+)
+def test_an_email_its_schedule_does_not_match_is_not_scheduled(field, other):
+    """A schedule sends an email only when its mail type and subject are the
+    email's own; one that doesn't match has no email to send, which blocks."""
+    document, owner = configured()
+    email = lost(owner, slot="reminder")
+    reminder = sends(owner, email, date="2054-10-08")
+    document["sections"]["content"].append(email)
+    document["sections"]["schedules"].append(reminder)
+    assert check(document, owner).unsendable_emails == (email["id"],)
+    email["values"][field] = other
+    result = check(document, owner)
+    assert email["id"] not in result.family_templates
+    assert result.unsendable_emails == ()
+    assert result.problems == ("mail_template_unavailable",)
+
+
+def test_a_page_a_schedule_names_is_not_a_scheduled_email():
+    """Only an email can be sent, whatever revision a schedule names."""
+    revision = {"kind": "page", "slot": "reminder", "subject": "Lost"}
+    row = {"template_version": "one", "kind": "reminder", "subject": "Lost"}
+    rule = go_live_configuration.scheduled_family_emails
+    assert rule([row], {"one": revision}) == ()
+    assert rule([row], {"one": revision | {"kind": "email"}}) == ("one",)
+
+
+def earlier_rule(document, owner):
+    """The scheduled emails that blocked going live before #3416, as the
+    readiness check then worked them out, kept here to compare with."""
+    content = {
+        row["id"]: row["values"]
+        for row in document["sections"]["content"]
+        if row["values"]["campaign_id"] == owner
+    }
+    return sorted(
+        {
+            row["values"]["template_version"]
+            for row in document["sections"]["schedules"]
+            if row["values"]["campaign_id"] == owner
+            and row["values"]["kind"] in {"initial", "reminder"}
+            and (email := content.get(row["values"]["template_version"]))
+            and (email["kind"], email["slot"], email["subject"])
+            == ("email", row["values"]["kind"], row["values"]["subject"])
+            and "{{ family_code }} -->" in email["html"]
+        }
+    )
+
+
+@pytest.mark.parametrize("second_invitation", [False, True])
+@pytest.mark.parametrize("reminders", [0, 1, 2])
+@pytest.mark.parametrize("broken_reminder", [False, True])
+@pytest.mark.parametrize("broken_invitation", [False, True])
+def test_what_blocks_going_live_is_unchanged(
+    broken_invitation, broken_reminder, reminders, second_invitation
+):
+    """Every mix of broken, whole, scheduled and unscheduled emails blocks
+    exactly when it did before the page split its list (#3416)."""
+    document, owner = configured()
+    sections = document["sections"]
+    if broken_invitation:
+        sections["content"][0]["values"]["html"] = LOST_CODE
+    reminder = lost(owner, slot="reminder", subject="Reminder")
+    if not broken_reminder:
+        reminder["values"]["html"] = sections["content"][0]["values"]["html"].replace(
+            LOST_CODE, "<p>{{ family_code }} {{ family_url }}</p>"
+        )
+    sections["content"].append(reminder)
+    sections["schedules"] += [
+        sends(owner, reminder, date=f"2054-10-{8 + week}") for week in range(reminders)
+    ]
+    if second_invitation:
+        # A broken draft no schedule sends never blocks.
+        sections["content"].append(lost(owner))
+    expected = earlier_rule(document, owner)
+    result = check(document, owner)
+    assert sorted(result.unsendable_emails) == expected
+    assert result.problems == (("family_email_unsendable",) if expected else ())
+    assert result.ready is (not expected)
+
+
+def test_the_conditions_that_can_block_going_live_are_unchanged():
+    """The readiness code can name exactly these problems (#3416): a new or
+    missing one is a change to what blocks going live, never to the page."""
+    accounts = Path(go_live_configuration.__file__).parent
+
+    def named(name):
+        """The problem codes a readiness module can add, in its own words."""
+        source = (accounts / name).read_text(encoding="utf-8")
+        return set(re.findall(r'problems\.append\(\s*"(\w+)"\s*\)', source))
+
+    assert named("go_live_configuration.py") == {
+        "initial_schedule_required",
+        "page_reference_unavailable",
+        "mail_template_unavailable",
+        "ministry_mapping_unavailable",
+        "financial_mapping_incomplete",
+        "integration_configuration_incomplete",
+        "admin_recipient_required",
+        "family_email_unsendable",
+    }
+    # Beside these, Check adds the source's own reason and each
+    # integration's "…_check_required" (go_live_inputs).
+    assert named("go_live_inputs.py") == {
+        "testing_delivery_unresolved",
+        "testing_export_removal",
+        "production_delivery_unresolved",
+        "family_population_unavailable",
+        "cleanup_already_started",
+        "campaign_work_held",
+        "testing_mail_paused",
+        "other_campaign_live",
+        "configuration_pending",
+        "family_test_mail_required",
+        "family_test_mail_pending",
+        "campaign_closed",
+    }
