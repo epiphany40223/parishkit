@@ -1,0 +1,40 @@
+# Tells us, once a month, which pinned GitHub Actions have a newer release
+# (#3475; docs/specs/intro/spec.md, "Updating GitHub Actions"). Every
+# action is pinned to a full commit with its release in a comment (#3438),
+# and a pin never moves by itself. Dependabot moves the commit and the
+# comment together, in the form tests/test_release_please.py requires.
+#
+# Its pull request is never merged: the coordinator takes its pins into a
+# signed-off pull request of their own and closes it. So everything here
+# keeps it to one pull request a month that nobody has to babysit:
+#
+# - GitHub Actions only: Python and image dependencies have their own
+#   locks and scans (security-scan.yml).
+# - Monthly, every action in one group, and at most one open pull request:
+#   each such change runs the whole CI. The limit and the group cover
+#   version updates only; security updates, off today, would come one per
+#   advisory.
+# - Outside 04:00-07:00 UTC, the hours of the nightly release and Sync's
+#   Release Please rebuild.
+# - No rebases: each push to its branch would start another CI run.
+# - "ci(deps)", a type and scope the commit rules list: it changes only
+#   workflows, so "ci" rather than "build", which is for what a product
+#   ships. Dependabot adds the ": ".
+#
+# tests/test_release_please.py holds this file to these settings.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      time: "14:00"
+      timezone: Etc/UTC
+    groups:
+      actions:
+        patterns:
+          - "*"
+    open-pull-requests-limit: 1
+    rebase-strategy: disabled
+    commit-message:
+      prefix: ci(deps)
