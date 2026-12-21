@@ -4134,7 +4134,8 @@ and of its in-place regions a step apart, and its panels' prose at the
 text size, so the page's own sheet doesn't repeat that
 ([#2804](https://github.com/epiphany40223/parishkit/issues/2804)). On every
 form page (the shared `.form-fields`, and the report editor's form) a date
-or time box is at most 15rem wide, one rule in `stewardship-parts.css`, so
+or time box is at most 15rem wide, and never wider than what holds it (a
+phone with larger text), one rule in `stewardship-parts.css`, so
 Campaign settings' dates are as wide as the schedule pages'; a box a page
 lays out narrower in a line of words, such as the refresh schedule's rule
 rows, keeps its width (decided 2026-12-21 under the Administrator's rule

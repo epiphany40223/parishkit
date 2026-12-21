@@ -949,8 +949,12 @@ dialog.review-dialog[open] { display: flex; flex-direction: column; }
    here), where the schedule pages, Campaign settings and the report editor
    each set their own (decided 2026-12-21, #2804). A page that lays a box
    out narrower in a line of words keeps that width: the refresh schedule's
-   rule and skip rows (7.5rem, stewardship-integrations.css). */
-:is(.form-fields, .report-email-form) :is(input[type=date], input[data-time-entry=time]) { max-width: 15rem; }
+   rule and skip rows (7.5rem, stewardship-integrations.css). It is never
+   wider than what holds it: in the family's .field, a grid (the report
+   editor's), a box's least width would otherwise be its own content's,
+   and a date box's content (its parts and its picker) is wider than a
+   320 px phone's form with larger text, so it ran past the panel. */
+:is(.form-fields, .report-email-form) :is(input[type=date], input[data-time-entry=time]) { min-width: 0; max-width: 15rem; }
 /* The Basic and Advanced switch (components/editor-mode.html): the family's
    .segmented, as the binary choice above. */
 fieldset.editor-mode { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: 0 0 var(--s3); }

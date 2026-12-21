@@ -841,7 +841,8 @@ DATE_BOXES = (
 # The form looks settled on 2026-12-21 (#2804 step 8's questions), as the
 # shared sheet draws them: key -> the declarations each must hold.
 SETTLED_FORM_LOOKS = {
-    DATE_BOXES: {"max-width": "15rem"},
+    # Never wider than what holds it, even in a grid (the family's .field).
+    DATE_BOXES: {"min-width": "0", "max-width": "15rem"},
     "fieldset.choice-pair > legend": {
         "float": "left",
         "margin": "0 var(--s2) var(--s1) 0",
@@ -872,16 +873,18 @@ def settled_form_look_problems(css):
 
 
 def test_the_shared_sheet_draws_the_settled_form_looks():
-    """A date or time box is 15rem at most on every form page, a pair's
-    legend 4 px over its options and a field group's room under the pair,
-    and its segments share the row equally, stacking where the row is too
-    narrow (decided 2026-12-21, #2804). Mutation check: each old look put
-    back in the shared sheet is named."""
+    """A date or time box is 15rem at most on every form page, and never
+    wider than what holds it, a pair's legend 4 px over its options and a
+    field group's room under the pair, and its segments share the row
+    equally, stacking where the row is too narrow (decided 2026-12-21,
+    #2804). Mutation check: each old look put back in the shared sheet is
+    named."""
     assert settled_form_look_problems(SHARED) == []
     for old, new in (
         ("display: grid; grid-auto-columns: 1fr;", "display: flex;"),
         ("var(--s2) var(--s1) 0; }", "var(--s2) var(--s2) 0; }"),
-        ("{ max-width: 15rem; }", "{ max-width: 12rem; }"),
+        ("min-width: 0; max-width: 15rem; }", "min-width: 0; max-width: 12rem; }"),
+        ("{ min-width: 0; max-width: 15rem; }", "{ max-width: 15rem; }"),
         ("(width < 14em)", "(width < 1em)"),
     ):
         assert SHARED.count(old) == 1, old
