@@ -179,6 +179,9 @@ SHARED_TABLE = {
             "datetime.datetime.fromtimestamp"
         )
     ),
+    # The distribution layer (#3611): pure logic over the run, durable
+    # store and supervisor it is given.
+    "distro": set(),
     # What every tool's run shares (its skeleton, holder mode's check):
     # pure logic over the host, supervisor and durable it is given.
     "flow": set(),

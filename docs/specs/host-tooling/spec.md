@@ -335,6 +335,43 @@ The shared core has one small layer per family:
   the host firewall neither opens nor closes the site; what keeps its
   other services off the network is that only Caddy publishes a port.
 
+It is `parishkit.hosttools.distro`
+([#3611](https://github.com/epiphany40223/parishkit/issues/3611)), chosen
+by the family of the release the platform check found, never by probing
+the host for a package manager again. Each family's layer installs the
+packages it is given, says which are missing, and applies P-20. Every
+call is supervised and time-limited
+([PS-R-012](../process-safety/spec.md#limits-stopping-and-reaping)) in
+the tools' fixed `C.UTF-8` locale. No product calls it yet: the
+installer (slice 8) is its first caller. *(Proposed, #3611)* Where this
+section leaves a detail open, the layer takes the simplest reading:
+
+- **apt** installs as Sync's installer does (`--no-install-recommends`,
+  `--no-remove`, the configuration files an administrator changed
+  kept). It tries again every 5 s, for at most 600 s in all, while it
+  cannot get apt's lock, since apt waits for dpkg's lock but not for its
+  lists'. **dnf** refreshes its metadata first and installs no weak
+  dependencies; it waits for its own lock with no limit of its own, so
+  the call's limit bounds that wait (dnf 4's behaviour, to confirm on a
+  real RHEL 10 image, P-2e). Neither removes a package, so a conflict
+  refuses, and neither empties its package cache afterwards. A failure
+  names the command, quotes its last five lines, and says what to do.
+- **Every firewall** of the three is looked for, whatever the family, and
+  each active one is opened. Whether firewalld or nftables is active is
+  asked of systemd, since its own client can start its service.
+- **firewalld:** TCP 80 and 443 in its default zone, at once and in its
+  saved configuration, with no reload, which would drop rules others
+  made at run time.
+- **nftables:** an accept rule for TCP 80 and 443, with a comment by
+  which a re-run finds it and adds none, goes first in each base chain
+  of an `inet` table on the input hook (firewalld's own table aside).
+  Other families' tables are left alone: iptables-nft keeps its tables
+  there, and a rule nft adds to one breaks iptables' reading of it. The
+  rule is added to the running rules only, since the service's file is
+  the operator's, so the report names that file and asks for the same
+  rule there, or it is gone at the next reboot. An active nftables with
+  no such chain is reported and left as it is.
+
 ### Periodic installer tests
 
 *Decided (2026-12-14):* the installer is tested by periodic runs on fresh
@@ -3803,8 +3840,8 @@ slices this draft proposes:
    `--check-host` modes and its needs, and the server-wide lock, which
    the shared engine takes for an update run
    ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
-   What remains is the distribution layer, which the installer needs.
-   *(Proposed)*
+   So is the distribution layer, in `parishkit.hosttools.distro`
+   (#3611), which nothing calls until the installer. *(Proposed)*
    Sync's tools, built from the shared core since slice 2, take that
    lock from their first build once Sync's work resumes (it is paused,
    and the builds made meanwhile, which carry the shared entry point, do

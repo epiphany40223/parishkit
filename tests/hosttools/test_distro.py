@@ -1,0 +1,702 @@
+"""The distribution layer: packages and the firewall (tier L, #3611).
+
+Every call the layer makes goes to a fake supervised call (``Runner``)
+that answers from a script and records it, over a fake store (what is
+installed where) and a fake supervisor (its clock and pause). Nothing
+runs a real package manager or firewall: per HT-R-006 only CI's
+disposable machines may, and that is the periodic job's part (P-2e).
+"""
+
+import json
+
+import pytest
+
+from parishkit.hosttools import distro, platforms, syscalls
+from parishkit.hosttools.distro import ABSENT, LEFT, NO_CHAIN, OPENED, Refused
+from parishkit.hosttools.layout import (
+    DNF,
+    DPKG_QUERY,
+    FIREWALL_CMD,
+    NFT,
+    OS_RELEASE_FALLBACK,
+    RPM,
+    SYSTEMCTL,
+    UFW,
+)
+
+from .fakehost import FakeHost
+from .fakeprogram import Outcome, ended
+
+APT_GET = "/usr/bin/apt-get"
+PACKAGES = ("podman", "curl")
+
+
+class Supervisor:
+    """The supervisor's clock and pause: a pause moves the clock to its
+    end at once, and is recorded."""
+
+    def __init__(self):
+        self.time = 1000.0
+        self.pauses = []
+        self.syscalls = self
+
+    def now(self):
+        """The clock."""
+        return self.time
+
+    def pause(self, until):
+        """Wait until ``until``: at once."""
+        self.pauses.append(until)
+        self.time = max(self.time, until)
+
+
+class Runner:
+    """A fake supervised call: each call gets the next scripted
+    ``Outcome``, moves the clock on by its ``elapsed``, and is recorded;
+    a call with no answer left fails the test."""
+
+    def __init__(self, supervisor, outcomes):
+        self.supervisor = supervisor
+        self.outcomes = list(outcomes)
+        self.calls = []
+
+    def __call__(self, call):
+        """Answer one call."""
+        self.calls.append(call)
+        if not self.outcomes:
+            raise AssertionError(f"no answer for {call.argv}")
+        outcome = self.outcomes.pop(0)
+        self.supervisor.time += outcome.elapsed
+        return ended(outcome, call)
+
+
+class Store:
+    """The durable store's look at a path: the programs ``present`` are
+    there, and ``broken`` ones cannot be looked at."""
+
+    def __init__(self, present=(), broken=()):
+        self.present = set(present)
+        self.broken = set(broken)
+
+    def lstat(self, path):
+        """Look at ``path``."""
+        if path in self.broken:
+            raise PermissionError(13, "Permission denied")
+        if path not in self.present:
+            raise FileNotFoundError(2, "No such file or directory")
+        return object()
+
+
+def out(text="", status=0, **how):
+    """A program's end: its status and what it wrote."""
+    return Outcome(status, text.encode(), **how)
+
+
+def make(kind, outcomes, present=(), broken=()):
+    """A layer of ``kind`` over a scripted runner; return it, the runner
+    and the messages it said."""
+    supervisor = Supervisor()
+    runner = Runner(supervisor, outcomes)
+    said = []
+    layer = kind(runner, Store(present, broken), supervisor, said.append)
+    return layer, runner, said
+
+
+def argvs(runner):
+    """Every call's arguments, in order."""
+    return [call.argv for call in runner.calls]
+
+
+def dpkg(**statuses):
+    """dpkg-query's answer for ``PACKAGES``: each one's status word, or
+    None for one dpkg does not know (status 1 then)."""
+    lines = [
+        f"dpkg-query: no packages found matching {name}"
+        if word is None
+        else f"{name} {word}"
+        for name, word in statuses.items()
+    ]
+    return out("\n".join(lines) + "\n", 1 if None in statuses.values() else 0)
+
+
+DPKG_CALL = (
+    str(DPKG_QUERY),
+    "--show",
+    "--showformat=${Package} ${db:Status-Status}\\n",
+    *PACKAGES,
+)
+
+
+def apt_argv(command, wait, *names):
+    """apt-get's arguments for ``command``, as the layer writes them."""
+    head = (APT_GET, "-o", f"DPkg::Lock::Timeout={wait}")
+    if command == "update":
+        return (*head, "update", "-q")
+    return (
+        *head,
+        *("install", "-y", "-q", "--no-install-recommends", "--no-remove"),
+        *("-o", "Dpkg::Options::=--force-confdef"),
+        *("-o", "Dpkg::Options::=--force-confold"),
+        *names,
+    )
+
+
+# ---- Packages: the Ubuntu/Debian family ----
+
+
+def test_apt_installs_only_what_is_missing_with_its_commands_environment_and_limits():
+    layer, runner, said = make(
+        distro.Apt,
+        [
+            dpkg(podman="not-installed", curl="installed"),
+            out(),
+            out(),
+            dpkg(podman="installed", curl="installed"),
+        ],
+    )
+    assert layer.install(PACKAGES) == ("podman",)
+    assert argvs(runner) == [
+        DPKG_CALL,
+        apt_argv("update", 600),
+        apt_argv("install", 600, "podman"),
+        DPKG_CALL,
+    ]
+    lookup, update, install, _ = runner.calls
+    # Each lookup's limit, and each step's on top of its wait for locks.
+    assert (lookup.limit, update.limit, install.limit) == (30.0, 1500.0, 1500.0)
+    # The fixed locale every child gets (R-OTH-9), and apt's own settings
+    # on top; nothing else is inherited (PS-R-002).
+    assert syscalls.environment_for(lookup) == syscalls.BASE_ENVIRONMENT
+    assert syscalls.environment_for(install) == syscalls.BASE_ENVIRONMENT | {
+        "DEBIAN_FRONTEND": "noninteractive",
+        "NEEDRESTART_SUSPEND": "1",
+        "UCF_FORCE_CONFFOLD": "1",
+        "APT_LISTCHANGES_FRONTEND": "none",
+    }
+    assert syscalls.BASE_ENVIRONMENT["LC_ALL"] == "C.UTF-8"
+    assert said == []
+
+
+def test_nothing_is_run_but_the_lookup_when_every_package_is_installed():
+    layer, runner, _ = make(distro.Apt, [dpkg(podman="installed", curl="installed")])
+    assert layer.install(PACKAGES) == ()
+    assert argvs(runner) == [DPKG_CALL]
+
+
+def test_a_package_dpkg_does_not_know_is_missing():
+    layer, _, _ = make(distro.Apt, [dpkg(podman=None, curl="config-files")])
+    assert layer.missing(PACKAGES) == ("podman", "curl")
+
+
+LOCK = (
+    "E: Could not get lock /var/lib/apt/lists/lock. It is held by process 4321 "
+    "(apt-get)\nE: Unable to lock directory /var/lib/apt/lists/\n"
+)
+
+
+def test_a_lock_is_waited_for_said_once_and_each_try_gets_what_is_left():
+    layer, runner, said = make(
+        distro.Apt,
+        [
+            dpkg(podman="not-installed", curl="installed"),
+            out(LOCK, 100, elapsed=12.0),
+            out(LOCK, 100, elapsed=3.0),
+            out(),
+            out(),
+            dpkg(podman="installed", curl="installed"),
+        ],
+    )
+    layer.install(PACKAGES)
+    # 12 s, a 5 s pause, 3 s, another pause: what is left of 600 s.
+    assert argvs(runner)[1:4] == [
+        apt_argv("update", 600),
+        apt_argv("update", 583),
+        apt_argv("update", 575),
+    ]
+    assert layer.supervisor.pauses == [1017.0, 1025.0]
+    # The install has a whole wait of its own.
+    assert argvs(runner)[4] == apt_argv("install", 600, "podman")
+    assert said == [
+        "apt-get update is waiting for a lock (Could not get lock "
+        "/var/lib/apt/lists/lock. It is held by process 4321 (apt-get)); trying "
+        "again every 5 s, for up to 600 s."
+    ]
+
+
+def test_a_lock_wait_that_times_out_refuses_naming_the_lock_and_the_time():
+    layer, runner, said = make(
+        distro.Apt,
+        [
+            dpkg(podman="not-installed", curl="installed"),
+            out(LOCK, 100, elapsed=300.0),
+            out(LOCK, 100, elapsed=300.0),
+        ],
+    )
+    with pytest.raises(Refused) as refusal:
+        layer.install(PACKAGES)
+    # The second try waited for what was left: 600 less 300 and a pause.
+    assert argvs(runner)[2] == apt_argv("update", 295)
+    assert str(refusal.value) == (
+        "apt-get update could not get its lock within 600 s (it waited 605 s): "
+        "Could not get lock /var/lib/apt/lists/lock. It is held by process 4321 "
+        "(apt-get). Wait for what holds it to finish, then run the installer again."
+    )
+    assert len(said) == 1
+
+
+def install_failing(outcome):
+    """The refusal of an install that ends as ``outcome``."""
+    layer, _, _ = make(
+        distro.Apt,
+        [dpkg(podman="not-installed", curl="installed"), out(), outcome],
+    )
+    with pytest.raises(Refused) as refusal:
+        layer.install(PACKAGES)
+    return str(refusal.value)
+
+
+def test_a_failed_install_names_the_command_and_quotes_apts_last_lines():
+    lines = "".join(f"line {n}\n" for n in range(1, 8)) + "E: Sub-process failed\n"
+    said = install_failing(out(lines, 100))
+    assert said.startswith(
+        " ".join(apt_argv("install", 600, "podman")) + " exited with status 100; "
+        "its last lines: line 4 | line 5 | line 6 | line 7 | E: Sub-process failed."
+    )
+    assert "line 3" not in said
+    # dpkg may have run: how to finish its work.
+    assert said.endswith(
+        "If dpkg had started, its work may be half done: run sudo dpkg "
+        "--configure -a, then run the installer again."
+    )
+
+
+def test_an_install_stopped_at_its_limit_says_dpkg_may_be_half_done():
+    said = install_failing(out("Unpacking podman\n", timed_out=True, elapsed=1500.0))
+    assert "did not finish within its limit (1500 s; it ran 1500 s)" in said
+    assert "Unpacking podman." in said
+    assert said.endswith(
+        "apt-get was stopped before it ended, which can leave dpkg's work half "
+        "done: run sudo dpkg --configure -a, then run the installer again."
+    )
+
+
+def test_a_lock_line_with_another_status_is_a_plain_failure():
+    layer, _, said = make(
+        distro.Apt,
+        [dpkg(podman="not-installed", curl="installed"), out(LOCK, 1)],
+    )
+    with pytest.raises(Refused, match="exited with status 1; its last lines: E: Could"):
+        layer.install(PACKAGES)
+    assert said == []
+
+
+def test_a_failed_update_says_to_put_it_right():
+    layer, _, _ = make(
+        distro.Apt,
+        [dpkg(podman="not-installed", curl="installed"), out("E: Release file\n", 100)],
+    )
+    with pytest.raises(Refused) as refusal:
+        layer.install(PACKAGES)
+    assert str(refusal.value).endswith(
+        "its last lines: E: Release file. Put that right, then run the installer again."
+    )
+
+
+def test_a_package_still_missing_after_a_good_install_refuses():
+    layer, _, _ = make(
+        distro.Apt,
+        [
+            dpkg(podman="not-installed", curl="installed"),
+            out(),
+            out(),
+            dpkg(podman="half-configured", curl="installed"),
+        ],
+    )
+    with pytest.raises(Refused) as refusal:
+        layer.install(PACKAGES)
+    assert str(refusal.value) == (
+        "apt-get install ended well, but podman is still not installed. dpkg's "
+        "work is not finished: run sudo dpkg --configure -a, then run the "
+        "installer again."
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        out("podman installed\n"),
+        out("podman installed\ncurl installed\nother installed\n"),
+        out("podman installed\ncurl unknown-word\n"),
+        out("podman installed\ncurl installed\n", 1),
+        # dpkg's line for a package it does not know comes only with status 1.
+        out("dpkg-query: no packages found matching podman\ncurl installed\n"),
+        out("", timed_out=True),
+    ],
+)
+def test_dpkgs_answer_is_read_strictly(answer):
+    layer, _, _ = make(distro.Apt, [answer])
+    with pytest.raises(Refused, match="Could not tell which packages are installed"):
+        layer.missing(PACKAGES)
+
+
+def test_a_package_listed_twice_by_dpkg_refuses():
+    layer, _, _ = make(distro.Apt, [out("podman installed\npodman installed\n")])
+    with pytest.raises(Refused, match="more than one architecture"):
+        layer.missing(("podman",))
+
+
+@pytest.mark.parametrize(
+    "names",
+    [(), ("curl", "curl"), ("-o",), ("cur l",), ("",), (None,), ("curl\n",)],
+)
+def test_package_names_are_checked_before_anything_runs(names):
+    layer, runner, _ = make(distro.Apt, [])
+    with pytest.raises(ValueError):
+        layer.install(names)
+    assert runner.calls == []
+
+
+# ---- Packages: the RHEL family ----
+
+RPM_CALL = (str(RPM), "-q", "--queryformat", "%{NAME}\\n", *PACKAGES)
+DNF_CALL = (
+    str(DNF),
+    *("install", "-y", "-q", "--refresh", "--setopt=install_weak_deps=False"),
+)
+
+
+def test_dnf_installs_only_what_is_missing_with_its_command_and_limit():
+    layer, runner, _ = make(
+        distro.Dnf,
+        [
+            out("package podman is not installed\ncurl\n", 1),
+            out(),
+            # One package installed for two architectures is listed twice.
+            out("podman\ncurl\ncurl\n"),
+        ],
+    )
+    assert layer.install(PACKAGES) == ("podman",)
+    assert argvs(runner) == [RPM_CALL, (*DNF_CALL, "podman"), RPM_CALL]
+    install = runner.calls[1]
+    # dnf waits for its own lock: its limit bounds that wait too.
+    assert install.limit == 1500.0
+    assert syscalls.environment_for(install) == syscalls.BASE_ENVIRONMENT
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        out("podman\n"),
+        out("podman\ncurl\n", 1),
+        out("package podman is not installed\ncurl\n", 0),
+        out("podman\npackage podman is not installed\ncurl\n", 1),
+        out("podman\ncurl\nerror: rpmdb open failed\n", 1),
+        out("podman\ncurl\n", timed_out=True),
+    ],
+)
+def test_rpms_answer_is_read_strictly(answer):
+    layer, _, _ = make(distro.Dnf, [answer])
+    with pytest.raises(Refused, match="Could not tell which packages are installed"):
+        layer.missing(PACKAGES)
+
+
+def dnf_failing(outcome):
+    """The refusal of a dnf install that ends as ``outcome``."""
+    layer, _, _ = make(
+        distro.Dnf, [out("package podman is not installed\ncurl\n", 1), outcome]
+    )
+    with pytest.raises(Refused) as refusal:
+        layer.install(PACKAGES)
+    return str(refusal.value)
+
+
+def test_a_failed_dnf_install_quotes_dnf():
+    said = dnf_failing(
+        out("No match for argument: podman\nError: Unable to find a match: podman\n", 1)
+    )
+    assert said.startswith(
+        " ".join((*DNF_CALL, "podman")) + " exited with status 1; its last lines: "
+        "No match for argument: podman | Error: Unable to find a match: podman."
+    )
+    assert said.endswith(
+        "check the host with sudo dnf check and put right what it "
+        "names, then run the installer again."
+    )
+
+
+def test_a_dnf_lock_wait_that_times_out_says_so():
+    said = dnf_failing(
+        out(
+            "Waiting for process with pid 77 to finish.\n",
+            timed_out=True,
+            elapsed=1500.0,
+        )
+    )
+    assert "did not finish within its limit (1500 s; it ran 1500 s)" in said
+    assert "Waiting for process with pid 77 to finish." in said
+    assert said.endswith(
+        "It was waiting for another dnf to finish: wait for that one, then run "
+        "the installer again."
+    )
+
+
+def test_a_package_rpm_still_does_not_have_after_a_good_install_refuses():
+    layer, _, _ = make(
+        distro.Dnf,
+        [
+            out("package podman is not installed\ncurl\n", 1),
+            out(),
+            out("package podman is not installed\ncurl\n", 1),
+        ],
+    )
+    with pytest.raises(Refused, match="dnf install ended well, but podman is still"):
+        layer.install(PACKAGES)
+
+
+# ---- The firewall (P-20) ----
+
+SYSTEMCTL_ARGV = str(SYSTEMCTL)
+IS_ACTIVE = "is-active"
+
+
+def ruleset(*items):
+    """nft's JSON answer holding ``items``."""
+    return json.dumps({"nftables": [{"metainfo": {"version": "1.1.1"}}, *items]})
+
+
+def chain(family, table, name, hook="input", kind="filter"):
+    """One chain of nft's answer."""
+    return {
+        "chain": {
+            "family": family,
+            "table": table,
+            "name": name,
+            "handle": 1,
+            "type": kind,
+            "hook": hook,
+            "prio": 0,
+            "policy": "drop",
+        }
+    }
+
+
+INET_INPUT = chain("inet", "filter", "input")
+
+
+def test_no_firewall_installed_changes_nothing_and_says_so():
+    layer, runner, said = make(distro.Apt, [])
+    found = layer.open_web()
+    assert [(one.firewall, one.state) for one in found] == [
+        ("ufw", ABSENT),
+        ("firewalld", ABSENT),
+        ("nftables", ABSENT),
+    ]
+    assert runner.calls == []
+    assert said == [
+        "ufw is not installed (/usr/sbin/ufw).",
+        "firewalld is not installed (/usr/bin/firewall-cmd).",
+        "nftables is not installed (/usr/sbin/nft).",
+        "No active firewall was found on this host, so none was changed. A cloud "
+        "provider's firewall is the operator's: allow TCP 80 and 443 in it.",
+    ]
+
+
+def test_an_inactive_firewall_is_never_turned_on():
+    layer, runner, said = make(
+        distro.Apt,
+        [out("Status: inactive\n"), out("inactive\n", 3), out("inactive\n", 4)],
+        present=(UFW, FIREWALL_CMD, NFT),
+    )
+    found = layer.open_web()
+    assert [one.state for one in found] == [LEFT, LEFT, LEFT]
+    # Only asked: ufw's status, and systemd of each service.
+    assert argvs(runner) == [
+        (str(UFW), "status"),
+        (SYSTEMCTL_ARGV, IS_ACTIVE, "firewalld.service"),
+        (SYSTEMCTL_ARGV, IS_ACTIVE, "nftables.service"),
+    ]
+    assert said[0] == (
+        "ufw is installed but not active, so it was left off: the tools never "
+        "turn a firewall on (P-20)."
+    )
+    assert said[-1].startswith("No active firewall was found")
+
+
+def test_an_active_ufw_allows_80_and_443():
+    layer, runner, said = make(
+        distro.Apt,
+        [out("Status: active\n\nTo   Action  From\n"), out("Rule added\n")],
+        present=(UFW,),
+    )
+    (ufw, *_) = layer.open_web()
+    assert ufw.state == OPENED
+    assert argvs(runner) == [(str(UFW), "status"), (str(UFW), "allow", "80,443/tcp")]
+    assert runner.calls[1].limit == 120.0
+    assert said == [
+        "ufw is active: TCP 80 and 443 are allowed in it.",
+        "firewalld is not installed (/usr/bin/firewall-cmd).",
+        "nftables is not installed (/usr/sbin/nft).",
+    ]
+
+
+def test_an_active_firewalld_opens_both_ports_now_and_saved():
+    layer, runner, said = make(
+        distro.Dnf,
+        [out("active\n"), out("success\n"), out("success\n")],
+        present=(FIREWALL_CMD,),
+    )
+    found = layer.open_web()
+    assert [one.state for one in found] == [ABSENT, OPENED, ABSENT]
+    ports = ("--add-port=80/tcp", "--add-port=443/tcp")
+    assert argvs(runner) == [
+        (SYSTEMCTL_ARGV, IS_ACTIVE, "firewalld.service"),
+        (str(FIREWALL_CMD), *ports),
+        (str(FIREWALL_CMD), "--permanent", *ports),
+    ]
+    assert "default zone, now and after a restart" in said[1]
+
+
+NFT_INSERT = (
+    str(NFT),
+    *("insert", "rule", "inet", "filter", "input"),
+    *("tcp", "dport", "{ 80, 443 }", "accept", "comment", '"parishkit-web"'),
+)
+
+
+@pytest.mark.parametrize(
+    ("kind", "conf"),
+    [(distro.Apt, "/etc/nftables.conf"), (distro.Dnf, "/etc/sysconfig/nftables.conf")],
+)
+def test_an_active_nftables_opens_its_inet_input_chain_alone(kind, conf):
+    rules = ruleset(
+        INET_INPUT,
+        chain("inet", "filter", "output", hook="output"),
+        # iptables-nft's table, Docker's: never touched by nft.
+        chain("ip", "filter", "INPUT"),
+        # firewalld's own: firewalld's to open.
+        chain("inet", "firewalld", "filter_INPUT"),
+    )
+    layer, runner, said = make(
+        kind, [out("active\n"), out(rules), out()], present=(NFT,)
+    )
+    assert [one.state for one in layer.open_web()] == [ABSENT, ABSENT, OPENED]
+    assert argvs(runner) == [
+        (SYSTEMCTL_ARGV, IS_ACTIVE, "nftables.service"),
+        (str(NFT), "--json", "list", "ruleset"),
+        NFT_INSERT,
+    ]
+    assert said[2] == (
+        "nftables is active: TCP 80 and 443 are open in its running rules (inet "
+        "filter input), until it loads its rules again, as at a reboot. Add the "
+        'same rule (tcp dport { 80, 443 } accept comment "parishkit-web") to '
+        f"{conf} to keep it."
+    )
+
+
+def test_a_chain_already_opened_is_not_opened_again():
+    rule = {
+        "rule": {
+            "family": "inet",
+            "table": "filter",
+            "chain": "input",
+            "handle": 4,
+            "comment": "parishkit-web",
+            "expr": [],
+        }
+    }
+    layer, runner, _ = make(
+        distro.Apt, [out("active\n"), out(ruleset(INET_INPUT, rule))], present=(NFT,)
+    )
+    assert layer.open_web()[2].state == OPENED
+    assert len(runner.calls) == 2
+
+
+def test_nftables_with_no_inet_input_chain_is_left_and_said():
+    rules = ruleset(chain("ip", "filter", "INPUT"))
+    layer, runner, said = make(
+        distro.Apt, [out("active\n"), out(rules)], present=(NFT,)
+    )
+    assert layer.open_web()[2].state == NO_CHAIN
+    assert len(runner.calls) == 2
+    assert "allow TCP 80 and 443 in /etc/nftables.conf" in said[2]
+    # It is an active firewall, so the "none active" line is not said.
+    assert not said[-1].startswith("No active firewall")
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        out("not json"),
+        out(json.dumps({"other": []})),
+        out(json.dumps({"nftables": ["x"]})),
+        out(ruleset(chain("inet", "filter", "input; flush ruleset"))),
+        out(ruleset(chain("inet", "-x", "input"))),
+    ],
+)
+def test_nftables_rules_that_cannot_be_read_refuse_and_add_nothing(answer):
+    layer, runner, _ = make(distro.Apt, [out("active\n"), answer], present=(NFT,))
+    with pytest.raises(Refused, match="nftables' rules could not be read"):
+        layer.open_web()
+    assert len(runner.calls) == 2
+
+
+@pytest.mark.parametrize(
+    ("outcomes", "present", "words"),
+    [
+        ([out("ERROR: problem running iptables\n", 1)], (UFW,), "whether ufw is"),
+        ([out("Status: unknown\n")], (UFW,), "whether ufw is active"),
+        ([out("Failed to connect to bus\n", 1)], (FIREWALL_CMD,), "firewalld.service"),
+        ([out("", timed_out=True)], (NFT,), "did not finish within its limit (30 s"),
+        (
+            [out("Status: active\n"), out("ERROR: Bad port\n", 1)],
+            (UFW,),
+            "/usr/sbin/ufw allow 80,443/tcp exited with status 1; its last lines: "
+            "ERROR: Bad port. Put that right, then run the installer again.",
+        ),
+        ([out("active\n"), out("", 1)], (NFT,), "rules could not be read"),
+    ],
+)
+def test_a_firewall_that_cannot_be_asked_or_changed_refuses(outcomes, present, words):
+    layer, _, _ = make(distro.Apt, outcomes, present=present)
+    with pytest.raises(Refused) as refusal:
+        layer.open_web()
+    assert words in str(refusal.value)
+
+
+def test_a_program_that_cannot_be_looked_at_refuses():
+    layer, runner, _ = make(distro.Apt, [], broken=(UFW,))
+    with pytest.raises(Refused, match="/usr/sbin/ufw could not be looked at"):
+        layer.open_web()
+    assert runner.calls == []
+
+
+# ---- The family, from the platform check ----
+
+
+@pytest.mark.parametrize(
+    ("content", "kind"),
+    [
+        (b'ID=ubuntu\nVERSION_ID="24.04"\n', distro.Apt),
+        (b'ID=debian\nVERSION_ID="13"\n', distro.Apt),
+        (b'ID="rhel"\nID_LIKE="fedora"\nVERSION_ID="10.1"\n', distro.Dnf),
+        (b'ID="almalinux"\nVERSION_ID="10.0"\n', distro.Dnf),
+    ],
+)
+def test_the_layer_is_the_family_the_platform_check_found(content, kind):
+    host = FakeHost()
+    host.plant(OS_RELEASE_FALLBACK, content, mode=0o644)
+    finding, release = platforms.distribution(host.durable(), platforms.SUPPORTED)
+    assert finding.verdict == platforms.PASS
+    chosen = distro.layer(release, None, None, None, None)
+    assert type(chosen) is kind
+    # Chosen from the release alone: nothing was run to probe the host.
+    assert host.calls == []
+
+
+def test_every_supported_family_has_a_layer_and_no_other_is_guessed():
+    for release in platforms.SUPPORTED:
+        assert release.family in distro.LAYERS
+    assert set(distro.LAYERS) == set(platforms.FAMILIES)
+    other = platforms.Release("examplix", "9", "Examplix", "2031-01-31", "examplix")
+    with pytest.raises(ValueError, match="Examplix 9's family .examplix. has no"):
+        distro.layer(other, None, None, None, None)
