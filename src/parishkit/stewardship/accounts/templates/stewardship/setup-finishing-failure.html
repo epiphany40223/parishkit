@@ -1,0 +1,21 @@
+{% load i18n %}{% comment %}
+  Finishing setup's panel below the stage boxes (#3420): each failed step's
+  explanation, what to do, and Load again for a failed final load
+  (setup-finishing-failure-step.html), since a box is too small for them.
+  The page-level error (setup-finishing-status.html) names the panel and
+  links its heading, which takes focus.
+  While the final load runs again (rerunning, #2506) the panel stays and
+  says so, and its heading takes focus after the button's answer
+  (data-in-place-focus), described by that line. The panel's body is as tall
+  as its words and, while the page is open, never gets shorter
+  (data-grow-only: ui-v1.js for Load again's answer, live-status-v1.js for a
+  poll), so Cancel setup, which follows, never moves up under the pointer
+  that pressed Load again (UI-R-011).
+  A setup that ended while the page was open (ended: cancelled in another
+  tab, or out of time) has no step to explain.
+{% endcomment %}<section class="panel setup-finishing-failure" aria-labelledby="setup-finishing-outcome">
+<div class="panel-header"><h2 id="setup-finishing-outcome"{% if rerunning %} tabindex="-1" data-in-place-focus aria-describedby="setup-finishing-rerunning"{% else %} tabindex="-1"{% endif %}>{% translate "What happened and what to do" %}</h2></div>
+<div class="panel-body setup-finishing-failures" id="setup-finishing-failures" data-grow-only>{% if ended %}<p>{% translate "This setup was cancelled, or it ran out of time. A new setup can finish once background cleanup is done." %}</p>
+<p class="setup-way"><a href="{% url 'admin:setup' %}">{% translate "Check setup status" %}</a></p>{% elif rerunning %}<p id="setup-finishing-rerunning" data-load-again-notice>{{ rerunning.words }}</p>
+<p>{{ rerunning.used }}</p>{% else %}{% for step in failures %}{% include 'stewardship/setup-finishing-failure-step.html' %}{% endfor %}{% endif %}</div>
+</section>

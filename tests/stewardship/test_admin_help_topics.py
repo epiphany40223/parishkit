@@ -1136,11 +1136,14 @@ OUTSIDE_TEMPLATES = {
     "maintenance": "restore-review.html",
 }
 # The templates those pages draw by name in a variable: Finishing setup's
-# status, its steps (in their stage boxes) and Cancel setup.
+# status, its steps (in their stage boxes), a failure's panel and Cancel
+# setup.
 OUTSIDE_MODULE_TEMPLATES = {
     "setup_finishing": (
         "setup-finishing-status.html",
         "setup-finishing-step.html",
+        "setup-finishing-failure.html",
+        "setup-finishing-failure-step.html",
         "setup-cancel-form.html",
     )
 }
