@@ -60,8 +60,9 @@ checks count no answer as busy before anything stops.
 Every failure of a hook of stages 2 and 3 (``PREPARING``: a refusal it
 raises, a crash, an overrun, no answer) is notified once while it repeats,
 and again when it changes (HT-R-031; Decided 2026-12-21, #3619): it has a
-cause (``Update.failure_cause``). A site found busy names no cause, nor
-does a signal (a run with a ``changing`` record still calls ``notify``).
+cause (``Update.failure_cause``). A site found busy names no cause (a
+deferral behind the barrier still calls ``notify``, its ``changing``
+record written), nor does a signal, which sends nothing.
 *Proposed, #3619:* the cheap ``busy``'s failure is only logged, but when
 stage 4's first ``busy`` fails too, that deferral names a cause of
 ``busy``'s (``Update.first_busy``).
@@ -1947,6 +1948,10 @@ class Update(flow.Run):
             return
         last = statefiles.carried(self.store, self.files)
         cause = "held" if self.held_for_person else ending.cause
+        # Keyed with the target named by then: a failure before ``resolve``
+        # (``running_release``'s, in a timer's run) is for None, while a
+        # ``--now --to`` run's is for its tag, so moving between the two
+        # notifies the same failure once more, which is accepted (#3619).
         notified = (
             None if cause is None else {"cause": cause, "release": self.wanted_tag()}
         )
