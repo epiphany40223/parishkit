@@ -286,10 +286,9 @@ def test_terminal_member_omits_ministry_controls_and_withdraws_visible_work(
         assert answers_for(form)["ministries"]["members"] == {}
 
 
-def test_selection_change_during_form_requires_review_before_submission(
-    response_service,
-):
-    """A valid but stale edit cannot bypass a newly removed Ministry."""
+def test_a_ministry_removed_during_the_form_is_left_out(response_service):
+    """A stale form cannot ask for a Ministry no longer offered; the Submit is
+    accepted without it, and the reply names it (#3371)."""
     harness = response_service
     form = start(harness)
     answers = answers_for(form)
@@ -301,11 +300,13 @@ def test_selection_change_during_form_requires_review_before_submission(
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers},
         )
-    assert result.status_code == 409 and result.json()["error"] == "review_required"
-    assert result.json()["form"]["ministries"]["options"] == [
-        {"id": 4, "name": "Choir"}
+    assert result.status_code == 200, result.content
+    assert result.json()["recap"]["notes"] == [
+        "Food pantry is no longer offered, so it isn't in your response."
     ]
-    assert not Submission.objects.exists() and not MinistryRequest.objects.exists()
+    stored = Submission.objects.get().answers["ministries"]["members"]["3"]
+    assert stored == {"join": [], "leave": []}
+    assert not MinistryRequest.objects.exists()
 
 
 @pytest.mark.parametrize(

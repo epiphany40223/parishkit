@@ -3,8 +3,8 @@
 The review pipeline spec's rule ("Ministry requests at a submit") over the real
 form, with Staff's services. ``test_ministry_submit_replay_postgresql`` compares
 the rows with the model after every step of the issues' cases and of random
-sequences. Here are the parts the model does not have: what the page does with a
-fresh form, what Staff read, the lists, a form open across the upgrade, the
+sequences. Here are the parts the model does not have: a form that is out of
+date, what Staff read, the lists, a form open across the upgrade, the
 database's guards and the migration's own check.
 """
 
@@ -24,7 +24,7 @@ from parishkit.stewardship.reports.ministry_followup_views import _row_name
 from parishkit.stewardship.reports.ministry_worklist import WorklistQuery, read_rows
 from parishkit.stewardship.reports.response_dashboard import counted_now
 from parishkit.stewardship.responses import ministry_requests, reviewed
-from parishkit.stewardship.responses.models import ProposedChange, Submission
+from parishkit.stewardship.responses.models import ProposedChange
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from ..census_factory import member
@@ -184,7 +184,7 @@ class Home:
     def refresh(self, rosters=(), missing=()):
         """A refresh that brings ``rosters`` and leaves out the ``missing`` Members
         (``source``). Member 3's first name is new each time, so a form drawn before
-        it is answered with a fresh form to review."""
+        it is out of date."""
         self.names += 1
         data = source(f"Pat{self.names}", rosters, self.members, missing)
         snapshot, claim = prepare(data)
@@ -274,28 +274,26 @@ class Home:
 
 
 class Tab:
-    """A browser tab: its form, what that drew, and the Family's answers so far.
+    """A browser tab: its form and the Family's answers so far.
 
-    ``submit`` does what family-v1.js does with the answer. When the form must be
-    reviewed, the tab takes the fresh form, puts the Family's own edits back on
-    it, and asks about a New Member that changed elsewhere (``keep`` is "Keep my
-    household request"). Only the Ministry choices the tab itself changed are put
-    back, so a New Member the fresh form lacks comes with none ticked.
+    ``submit`` does what family-v1.js does with the answer: when the Submit is
+    refused, the tab takes the current form and its values; the Family's
+    unsent edits are lost (#3371).
     """
 
     def __init__(self, home):
         self.home = home
         self.form = home.open()
         self.client = home.harness.client
-        self.base, self.now = answers_for(self.form), answers_for(self.form)
+        self.now = answers_for(self.form)
 
     def change(self, *changes):
         """Edit the answers."""
         for change in changes:
             change(self.now)
 
-    def submit(self, *, keep=True):
-        """Whether the answers were accepted; else the fresh form is open."""
+    def submit(self):
+        """Whether the answers were accepted; else the current form is open."""
         with web_login():
             response = post(
                 self.client,
@@ -304,47 +302,11 @@ class Tab:
             )
         body = response.json()
         if response.status_code == 409 and body["error"] == "review_required":
-            self.rebase(body["form"], keep)
+            self.form, self.now = body["form"], answers_for(body["form"])
             return False
         assert (response.status_code, body.get("accepted")) == (200, True), body
+        self.notes = body.get("recap", {}).get("notes", [])
         return True
-
-    def rebase(self, form, keep):
-        """Put this tab's edits on a fresh form (``accept`` in family-v1.js)."""
-        before, mine, fresh = self.base, self.now, answers_for(form)
-        result = answers_for(form)
-        people = result["proposed_members"]
-        for key in {*mine["proposed_members"], *before["proposed_members"]}:
-            edited = mine["proposed_members"].get(key)
-            old = before["proposed_members"].get(key)
-            if edited == old:
-                continue
-            refreshed = fresh["proposed_members"].get(key)
-            if old != refreshed and edited != refreshed and not keep:
-                edited = refreshed
-            people[key] = edited
-            if edited is None:
-                del people[key]
-        choices = result["ministries"]
-        choices["proposed_members"] = {
-            key: choices["proposed_members"].get(key, {"join": []}) for key in people
-        }
-        offered = {option["id"] for option in form["ministries"]["options"]}
-        for name, members in choices.items():
-            for who, entry in members.items():
-                current = form["ministries"][name].get(who, {}).get("current", [])
-                for action, ministries in entry.items():
-                    old, edited = (
-                        set(side["ministries"][name].get(who, {}).get(action, []))
-                        for side in (before, mine)
-                    )
-                    allowed = {
-                        ministry
-                        for ministry in offered & (old ^ edited)
-                        if (ministry in current) == (action == "leave")
-                    }
-                    entry[action] = sorted(set(ministries) - allowed | allowed & edited)
-        self.form, self.base, self.now = form, fresh, result
 
 
 def drawn(form, who):
@@ -399,43 +361,33 @@ def test_an_entered_new_member_is_never_lost(response_service):
     assert home.states(key) == [(9, "cancelled")]
 
 
-def kept_tab(home, key, *changes):
-    """The Family edits the person, Staff enter them and a refresh comes: the tab
-    is answered with a form that lacks the person, and keeps them."""
-    tab = Tab(home)
-    tab.change(*changes)
-    home.decide_person(key, "enter")
-    home.refresh()
-    assert tab.submit() is False
-    assert drawn(tab.form, key) is None and key in tab.now["proposed_members"]
-    return tab
-
-
 @pytest.mark.parametrize("ticked", [(), (9, 11)])
-def test_a_new_member_the_tab_keeps(response_service, ticked):
-    """The page sends the person with no Ministry ticked. Nobody unticked one, so
-    each request stays with Staff, also when the Family ticks it again."""
+def test_a_new_member_entered_while_the_tab_is_open(response_service, ticked):
+    """The Family edits the person, Staff enter them and a refresh comes: the
+    tab's Submit is accepted without a second change for the person (#3371).
+    Nobody unticked a Ministry, so each request stays with Staff."""
     home = Home(response_service)
     key = home.add(9)
-    tab = kept_tab(home, key, renamed(key))
-    assert tab.now["ministries"]["proposed_members"][key] == {"join": []}
-    tab.change(joins(key, *ticked))
+    tab = Tab(home)
+    tab.change(renamed(key), joins(key, *ticked))
+    home.decide_person(key, "enter")
+    home.refresh()
     assert tab.submit()
-    assert home.states(key) == [(9, "new")] + [(11, "new")] * (11 in ticked)
-    assert drawn(home.open(), key) == sorted({9, *ticked})
+    assert home.person(key).execution == "resolved_external"
+    assert ProposedChange.objects.filter(entity_key=key).count() == 1
+    assert home.states(key) == [(9, "new")]
 
 
-def test_a_kept_new_member_replaces_an_undone_entry(response_service):
+def test_a_new_member_the_tab_changed_after_an_undone_entry(response_service):
     """Staff entered the person, the Family submitted without them on another device,
     and Staff undo the entry: the person's change is open on an earlier response. The
-    tab that kept them sends them again, and one open change is left."""
+    tab that changed them sends them again, and one open change is left."""
     home = Home(response_service)
     key = home.add(9)
     tab = Tab(home)
     tab.change(renamed(key))
     home.decide_person(key, "enter")
     home.submit()
-    assert tab.submit() is False and key in tab.now["proposed_members"]
     home.decide_person(key, "back_to_review", note="Not typed yet")
     assert tab.submit()
     changes = ProposedChange.objects.filter(entity_key=key)
@@ -464,8 +416,8 @@ def enter_then_undo(home, name):
 @pytest.mark.parametrize("name", [MOVED, DECEASED])
 def test_a_form_without_the_census_drawn_with_another_household(response_service, name):
     """Without the census, a form has a reported Member only while the report is marked
-    Entered. A submit of a form drawn before the mark changed was refused each time
-    (#3336). It gets a fresh form, which keeps the Family's other choices."""
+    Entered (#3336). A submit of a form drawn before the mark changed is put onto
+    the current form, without the answers of a Member that one leaves out (#3371)."""
     home = Household(response_service).begin(live=False)
     home.answer(moved if name == MOVED else died())
     configure(home.harness, census=False)
@@ -476,13 +428,10 @@ def test_a_form_without_the_census_drawn_with_another_household(response_service
         tab.change(joins(MEMBER, *wanted))
         if had:
             tab.change(joins(GONE, 9))
-        responses = Submission.objects.count()
-        assert tab.submit() is False
-        # Nothing is stored, and the form has the household as it is now.
-        assert Submission.objects.count() == responses
-        assert (drawn(tab.form, GONE) is not None) is not had
-        assert tab.now["ministries"]["members"][MEMBER]["join"] == wanted
         assert tab.submit()
+        assert ["has moved or passed away" in note for note in tab.notes] == [
+            True
+        ] * had
         assert home.last(name).execution == execution
         assert list(MinistryRequest.objects.values_list("entity_key", "state")) == [
             (MEMBER, "cancelled" if had else "new")

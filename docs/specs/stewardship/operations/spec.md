@@ -41,13 +41,38 @@ before the database (#392). No service has a hard memory or CPU limit until
 peak use per service is measured: a limit set too low would kill web or a
 large export mid-campaign.
 
+The image also carries three host files in
+`/usr/local/share/parishkit-stewardship/host/`: the upgrade's host half
+(`stewardship-upgrade-host.sh`), the image clean-up script
+(`stewardship-prune-images.sh`) and the read-only "is anything running" query
+(`predeploy.sql`), each byte for byte the checkout's. Beside them is the
+updater's zipapp (`parishkit-stewardship-update`), built in the image build
+from the same source with its Stewardship version stamped in, the same bytes
+as a rebuild from the checkout (#3582). They are owned by root and writable
+by nobody; the scripts and the zipapp have mode 0555 and the query 0444. The
+image's signature covers them, so a host that has verified the image can take
+them from it instead of from a checkout. The scripted upgrade still uploads
+its own; `parishkit-stewardship-update --now` takes them from the image
+(#3549), on a server set up for updates, which none is yet. With them it
+takes the new updater, which nothing puts in place yet: a run's update of
+itself ([HT-R-049](../../host-tooling/spec.md#updating-itself-first)) comes
+with [#3584](https://github.com/epiphany40223/parishkit/issues/3584). The
+[host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
+shared updater takes from the image.
+
 Release-tag workflow builds the application image from the tagged commit
 after that commit's full validation, pushes
 `ghcr.io/<repository>/stewardship:<version>` plus the immutable commit tag, and
 records the pushed digest in the GitHub Release, since the deployment names
 the image by digest. Before the digest is recorded, the workflow pulls the
-pushed digest back and runs it offline (its version, `collect-static` and the
-bundled `pg_dump`), then signs it and attests its build provenance and SBOM,
+pushed digest back, runs it offline (its version, `collect-static` and the
+bundled `pg_dump`) and compares its host files with the tagged checkout's,
+since a host will run them as root: exactly those three and the updater, with
+the same bytes (the updater's those of a rebuild from the checkout) and the
+owner and modes above, read without running anything in the image (#3473
+and #3582). It then makes and proves the digest's schema fingerprint
+([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint), #3496), signs
+the digest and attests its build provenance and SBOM,
 and writes, attests and verifies the release record, as the host-tooling
 spec's [release assets](../../host-tooling/spec.md#release-assets)
 (HT-R-007) require (#3216); a failure of any of them publishes no release
@@ -128,15 +153,22 @@ installer renames into place. They mount them in every rendered topology,
 setup needs no recreation either
 ([setup credential pickup](#setup-credential-pickup)). Each service still
 mounts only the targets it consumes: `worker` the ParishSoft and Slack
-directories, `mail-dispatch` the Google Workspace one. That subdirectory
+directories, `mail-dispatch` the Google Workspace one. *(Proposed,
+[#3590](https://github.com/epiphany40223/parishkit/issues/3590))* The one-off
+that tells Administrators of a failed update runs in the `mail-dispatch`
+service and may be given the Slack directory too, read-only, for that run alone
+([`notify`](../../host-tooling/spec.md#stewardship)). Each such subdirectory
 holds only the target's working credential and its sealed replacement
 journal, which the consumer cannot
 decrypt. See
 [replacing an integration key](../../../guides/stewardship-credential-installers.md#replacing-an-integration-key-from-the-web).
 Neither installer class receives
 the whole credentials directory, broad host paths, Docker socket, campaign
-answers, or unrelated secrets. Compose and runtime tests inspect these mounts
-and service identities.
+answers, or unrelated secrets. Behind the site's proxy, `web` and `worker`
+alone also mount the updater's status directory, read-only, the one mount
+outside the runtime root and the one Docker may make the source of
+([the status directory](../../host-tooling/spec.md#stewardship)). Compose and
+runtime tests inspect these mounts and service identities.
 
 The application backup container receives only its target credential and active
 data-backup encryption key as individual read-only mounts. It receives no OAuth,
@@ -1293,8 +1325,15 @@ must end in the same catalog. The rules:
   [Versioning and releases](../../intro/spec.md#versioning-and-releases))
   in a second database, migrates it with the current tree and compares the schema inventory with a fresh install of the current
   tree built in a third database; any difference fails CI, whose database
-  shards therefore check out the full history. Downgrade remains by database
-  restore only.
+  shards therefore check out the full history. A dumped and restored install,
+  with the real logins and grants, is compared with its source in
+  `tests/stewardship/test_database_provisioning_container.py`. The last
+  published release's image, upgraded on a server's path to the image built
+  from the tree, grants included, is compared with a fresh install in
+  `tests/stewardship/test_release_fingerprint_container.py`, and once more
+  with the image that a release publishes
+  ([HT-R-045](../../host-tooling/spec.md#the-schema-fingerprint)). Downgrade
+  remains by database restore only.
 - **A login never loses a privilege by accident.** `database-grants` never
   revokes: it refuses a login holding a table or column privilege the new
   release no longer declares, and a service refuses to start while its login
@@ -1361,11 +1400,44 @@ scripted upgrade retires, and a hand-run upgrade is the updater run by
 hand
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
+The updater (on no server yet) will run the same host half as the scripted
+upgrade and the local environment's `deploy`. *Decided (2026-12-19, on #3216;
+written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
+it sets a run ID, and only then the host half differs, as
+[HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater) says.
+Everything below describes the run without it. On a server that has the
+updater's state, which none has before the updater is in use, the scripted
+upgrade refuses, and the scripted rollback and `pk-restore` first take the
+updater's locks
+([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). After an
+updater run that failed or was cut short, the updater's `--resume` goes on
+with the change, and its `--record-running` records the release that runs
+once one of those tools has gone back
+([HT-R-046](../../host-tooling/spec.md#host-state-and-locks); the runbook's
+[On a server with the updater](../../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)).
+
 A production upgrade pulls the pinned image while the site is up, then
 stops the background services and takes a backup, abandoning the upgrade
 if that backup has no recorded off-host copy; only then does it stop web,
 retarget the image, run migrations and grants when the upgrade check says
-they are needed, and restart services. The image of a provisioned deployment
+they are needed, and restart services. It refuses before the retarget when
+Docker does not answer what runs, and before it stops anything when a
+`mail-dispatch`, `worker` or `scheduler` container, running or stopped, has
+a runtime mail fallback that the upgrade would undo
+([#3492](https://github.com/epiphany40223/parishkit/issues/3492)).
+After the services have started, no check passes without an answer
+([#3494](https://github.com/epiphany40223/parishkit/issues/3494)). Four
+questions are asked once more, under the same limit
+([PS-R-012](../../process-safety/spec.md#limits-stopping-and-reaping)): the
+online services, their states, the project's containers with their settings,
+and the running services. The images, each source check and the public origin
+are asked once. With no answer the run fails with the site left up, and names
+what was not checked. An online service that Docker does not list as running
+counts as not checked for its database sources. So does every service left
+once that list has no answer or two source checks in a row reach their limit,
+so that a Docker that hangs does not hold the run for an hour. A one-off
+container never counts as its service in the states.
+The image of a provisioned deployment
 changes only through the image-retargeting command, which rewrites the rendered
 topologies and the provisioning record under the offline startup exclusion and
 refuses any other change; the operator then runs the migration profile and the
@@ -1485,7 +1557,9 @@ It prunes only when the upgrade knows the replaced release as a release
 digest different from the one just started; otherwise (an unreported
 replaced release, or a re-run of the same digest) it skips pruning and
 says so. Any failure while finding what to keep, other than a protected
-image that is not on the host, stops it before anything is removed. Real
+image that is not on the host, stops it before anything is removed. On a
+server that has the updater's state it first takes the updater's locks, or
+refuses ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)). Real
 removal is the default; the dry run and skipping the pruning are opt-in.
 The Administrator approved that default (#1671) after reviewing a
 Production dry-run log.
@@ -3546,21 +3620,24 @@ A [service status record](../admin-portal/spec.md#service-status-records)
 write stopped by its own statement or lock limit is a WARNING
 `task_timed_out` that names no task, even when the write ran on a task's
 thread, because no task was stopped. Each one is recorded; a process tries
-the write at most once a minute, which spaces them. There are four
+the write at most once a minute, which spaces them. There are five
 exceptions to the durable entry, which go to the process log only:
 
 - an online service's `startup_database_wait` timeout, because the database
   is what is unavailable (see [online service startup](#online-service-startup));
 - a configuration or credential installer's service status write timeout,
-  because the installers' logins have no operational-log grant, and the
-  record is for display only, so it does not justify giving them one;
+  because the installers' logins have no operational-log grant, and their
+  records are for display only, so they do not justify giving them one;
 - a refused Admin input's durable write stopped by its own limits
   (`refusal_log_write`), because a second durable write would most likely
   meet the same limit and delay the refused answer again (see
   [Admin input refusals](#admin-input-refusals));
 - a failed Family submit's durable write (`submit_log_write`), for the same
   reason (see
-  [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed)).
+  [a Family's submit that failed](../background-processing/spec.md#a-familys-submit-that-failed));
+- the limit of the one-off that tells of a failed update (`update_notice`),
+  because the site is down and the updater keeps that command's own log (see
+  [`notify`](../../host-tooling/spec.md#stewardship)).
 
 Process safety follows ParishKit's
 [process-safety rules](../../process-safety/spec.md) (the `PS-R-…` IDs are
@@ -3639,6 +3716,18 @@ line come first. That floor is the scheduled lock wait
 reap, plus two `STREAM_WAIT_SECONDS` thread joins of 30 s each. The
 files step and the manifest come on top and have no limit of their own, so
 the caller adds a margin for them.
+
+*Decided exception (2026-12-19, on #3216; written in
+[#3468](https://github.com/epiphany40223/parishkit/issues/3468)):* under
+the updater the pre-upgrade backup shares 45 minutes with its off-site
+copy (HT-R-047), less than that floor. The worker and mail-dispatch are
+stopped meanwhile and the update window is three hours, so a backup this
+slow is better given up, and tried again in the next window, than waited
+for. The backup's own stop and its System logs entry then do not come
+first, a departure from PS-R-013. The host half kills the backup, removes
+its container, records what, the limit and the elapsed time in its
+transcript under `/var/log` (PS-R-014), and starts the services again with
+`web` still serving.
 
 Each runtime login may write only the operational log entries its own code
 writes (#389). The table's writer trigger holds a closed list of (schema,
@@ -4174,8 +4263,9 @@ Required suites include:
   another effective Family response. Verify trusted session-bound baseline
   reconstruction, forged/expired reference denial, source-pin/compaction races,
   pin transfer on commit, promotion/Submit serialization, current eligibility/
-  campaign checks, and in-memory conflict review preserving actual edits without
-  storing drafts or exposing inaccessible data;
+  campaign checks, and a stale Submit put onto the current form (the last
+  page's answers, untouched records keeping their newer value) without storing
+  drafts or exposing inaccessible data;
 - offline Admin-recovery tests for sole-account rename/deactivation, an
   existing lower-role user as target, a new user as target, and preservation of
   other users/unrelated configuration. Verify host-profile-only invocation,

@@ -12,5 +12,5 @@
 <tbody>{% for ministry in ministries.removed %}<tr><th scope="row">{{ ministry.name }}</th><td class="numeric">{{ ministry.answers|number }}</td><td class="numeric">{{ ministry.open|number }}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
 <section><h3>{% translate "Families with a form open now" %}</h3>
 <p>{{ ministries.open_forms|number }}</p>
-<p>{% translate "Every open form lists every Ministry, so each of these Families is asked to review the updated form before submitting. No email is sent." %}</p></section>
+<p>{% translate "These forms still list the Ministries as they were. A Family can submit one, but a Ministry you remove is left out of its response, and the Thank You page tells the Family. No email is sent." %}</p></section>
 <p>{% translate "The change is recorded with your name and the Ministries added and removed." %}</p>

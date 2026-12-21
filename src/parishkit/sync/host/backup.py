@@ -111,8 +111,10 @@ import posixpath
 import re
 import stat
 
-from . import oneoff, output, paths
-from .durable import ROOT, Mislinked, NotFlushed, TimedOut, Untrusted
+from parishkit.hosttools import output
+from parishkit.hosttools.durable import ROOT, Mislinked, NotFlushed, TimedOut, Untrusted
+
+from . import oneoff, paths
 
 # The image's user and group (deploy/sync/Dockerfile's USER), who writes a
 # backup's copy and reads a restore's.
@@ -121,7 +123,7 @@ IMAGE_USER = paths.ACCOUNT_ID
 # A backup's working directory in DIR: this prefix, then the one-off's
 # process ID and token. The dot keeps the name from ever being one run of
 # 43 URL-safe characters, which the messages would scrub as a setup code
-# (``output.SETUP_CODE``).
+# (``paths.SETUP_CODE``).
 WORK_PREFIX = ".parishkit-sync-backup."
 # The copy's name in the working directory, and in the restore's.
 COPY = paths.DATABASE

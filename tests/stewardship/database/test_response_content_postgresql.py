@@ -13,7 +13,13 @@ from parishkit.stewardship.web.presentation import phone
 
 from ..content_factory import content
 from .campaign_builders import campaign_clock, change
-from .response_builders import answers_for, load_form, post, schedule_production
+from .response_builders import (
+    answers_for,
+    load_form,
+    post,
+    revisit,
+    schedule_production,
+)
 from .role_grants import web_login
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -113,10 +119,11 @@ def select_content(harness, slot, html, *, modules=None):
         ("year_label", "campaign_year", "Updated campaign year"),
     ],
 )
-def test_displayed_public_substitution_change_requires_review(
+def test_a_public_substitution_change_accepts_an_open_form(
     response_service, modules, field, placeholder, value, displayed
 ):
-    """A displayed public value is just as review-sensitive as its template ID."""
+    """A displayed public value is as much of the form as its template: one that
+    changed puts the Submit onto the current form (``recap``, #3371)."""
     harness = response_service
     select_content(
         harness,
@@ -154,25 +161,13 @@ def test_displayed_public_substitution_change_requires_review(
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers_for(form)},
         )
-        if not displayed:
-            assert result.status_code == 200, result.content
-            assert Submission.objects.count() == 1
-            return
-        assert result.status_code == 409, result.content
-        fresh = result.json()["form"]
+        assert result.status_code == 200, result.content
+        assert ("recap" in result.json()) is displayed
+        assert Submission.objects.count() == 1
+        fresh = revisit(harness)
         # Telephone placeholders render in the display grouping, not E.164.
-        assert (phone(value) if field == "phone" else value) in fresh["content"][
-            "review"
-        ]
-        assert not Submission.objects.exists()
-        assert (
-            post(
-                harness.client,
-                "/family/submit",
-                {"baseline": fresh["baseline"], "answers": answers_for(fresh)},
-            ).status_code
-            == 200
-        )
+        shown = phone(value) if field == "phone" else value
+        assert (shown in fresh["content"]["review"]) is displayed
 
 
 @pytest.mark.parametrize("slot", ["login_help", "access_denied"])
@@ -225,8 +220,9 @@ def test_public_help_is_selected_uniform_and_private_placeholder_free(
         )
 
 
-def test_member_intro_revision_requires_fresh_review(response_service):
-    """Changing selected Member instructions refreshes the form before any write."""
+def test_a_member_intro_revision_accepts_an_open_form(response_service):
+    """New Member instructions ask the Family nothing again (#3371); the next form
+    has them."""
     harness = response_service
     select_content(harness, "member_census", "<p>First Member instructions</p>")
     with web_login():
@@ -239,18 +235,10 @@ def test_member_intro_revision_requires_fresh_review(response_service):
             "/family/submit",
             {"baseline": form["baseline"], "answers": answers_for(form)},
         )
-        assert result.status_code == 409, result.content
-        fresh = result.json()["form"]
+        assert result.status_code == 200, result.content
+        assert Submission.objects.count() == 1
+        fresh = revisit(harness)
         assert fresh["content"]["member_census"] == "<p>Revised Member instructions</p>"
-        assert not Submission.objects.exists()
-        assert (
-            post(
-                harness.client,
-                "/family/submit",
-                {"baseline": fresh["baseline"], "answers": answers_for(fresh)},
-            ).status_code
-            == 200
-        )
 
 
 def test_disabled_census_omits_member_intro(response_service):

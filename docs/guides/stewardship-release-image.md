@@ -81,6 +81,17 @@ needs no secret, database or network service. The runner already holds the
 image it built, so pulling the digest only confirms that GHCR serves it; the
 bytes run are the pushed bytes either way.
 
+`tools/ci/release_host_files.py` then checks the host files in the pushed
+image, as the
+[operations spec](../specs/stewardship/operations/spec.md#compose-files-and-images)
+requires; `compose-core` runs the same script on the image it builds. It
+first rebuilds the updater's zipapp from the checkout, as the Dockerfile
+builds it, and holds the image's copy to those bytes. Its error says which it
+is: a file that differs, or a `docker` command or the rebuild that failed.
+Re-running the failed jobs is fine for a failed `docker` command, and for a
+failed rebuild unless the build tool's own message says it refused the
+checkout, which a re-run cannot change.
+
 Since #3216 the image job also asks the pushed image which PostgreSQL,
 Valkey and Caddy images it pins, then stops: it holds `packages: write` and
 nothing that can sign. A `describe-image` job, which can only read the
@@ -90,7 +101,51 @@ signing token). Then the `sign-release` job, the only one with
 `id-token: write` and `attestations: write`, signs and attests. Every action
 in these jobs is pinned by commit.
 
-It signs build provenance for that digest with
+Beside it, the `schema-fingerprint` job (#3496) runs
+`tools/ci/release_fingerprint.py` on the pushed digest, with throw-away
+databases and read access only. It installs the release and prints its
+[schema fingerprint](stewardship-schema.md#the-fingerprint-of-a-live-database);
+then it installs the previous release from that release's own image, taken by
+digest from its `release.json` once cosign has verified the record and the
+image's signature, upgrades it with the upgrade script's commands (retarget,
+text search extension, connection limits, migrations, grants) and compares. The job takes about four
+minutes and lengthens a release by about three, as it runs beside the SBOM.
+Nothing is signed or published when it fails, and its last line says what to
+do:
+
+- **"Never publish this release"**: the upgraded database differs, and each
+  object that does is named above that line. The version is spent: fix
+  forward, with a migration or a grant, in the next one.
+- **"A release's own command refused or failed"**: a migration that can't run
+  on the previous schema, say, or a right that the new grants no longer have
+  and no migration revokes. Its output is above. Re-run the failed jobs, once,
+  only if that output names Docker or the runner; otherwise the version is
+  spent too.
+- **"was not made or not compared"**: a download, a registry, cosign or the
+  runner failed, or a command passed its limit (named, with the time it ran).
+  Re-run the failed jobs; nothing is built again. If the same command fails
+  again, its output says what is wrong with the release.
+
+A withdrawn or never published previous release is refused before this, by
+`check-tag`; with it in `UNPUBLISHED_TAGS`, the release before it counts.
+
+To try all of it without a release, build the image and name a published one
+(both installs are removed at the end, also after Ctrl-C; it needs no login,
+and Python 3.10 or newer). Only one run at a time works on one machine, as the
+installs' networks are fixed:
+
+```sh
+docker build -f deploy/stewardship/Dockerfile -t parishkit-stewardship:development .
+python3 tools/ci/release_fingerprint.py --image parishkit-stewardship:development \
+  --previous-image ghcr.io/OWNER/REPOSITORY/stewardship@sha256:DIGEST \
+  --out schema-fingerprint.json
+```
+
+`compose-core` does that on every pull request that runs the container tests,
+from the release that `check-tag` would choose: the newest one published and
+not in `UNPUBLISHED_TAGS`.
+
+The `sign-release` job signs build provenance for the image's digest with
 `actions/attest-build-provenance` (#392 M2): the attestation records the
 repository, `release.yml`, the tag ref and commit, and the GitHub-hosted
 runner, and is signed through the public-good Sigstore instance because the
@@ -108,24 +163,45 @@ of it (HT-R-007), as
 a keyless cosign signature of the digest and an attestation of the SBOM,
 both in GHCR; then `release.json`
 ([the release record](../specs/host-tooling/spec.md#the-release-record),
-written by `tools/ci/release_record.py`, whose docstring lists its fields)
-and `SHA256SUMS`, each with its own build-provenance attestation kept as a
-Sigstore bundle (`release.json.sigstore.json`, `SHA256SUMS.sigstore.json`).
+written by `tools/ci/release_record.py`, whose docstring lists its fields),
+the schema fingerprint, `schema-fingerprint.json`, and `SHA256SUMS` of those
+two, each with its own build-provenance attestation kept as a Sigstore bundle
+(the file's name with `.sigstore.json` after it).
 The record names the image the image job pushed, the PostgreSQL, Valkey and
-Caddy images that image pins (asked of it as the upgrade asks it), and the
-previous release as the oldest it upgrades from. `check-tag` refuses the
-release before anything is built unless that previous release is a lower
-version, published and not a prerelease, since the record can never be
-corrected. The signing job then checks all of it as a host will
-([Verification](../specs/host-tooling/spec.md#verification), steps 3 and
-4), for this workflow at this exact tag, and checks that cosign refuses
+Caddy images that image pins (asked of it as the upgrade asks it), the
+floor as the oldest release it upgrades from, the updater's zipapp that
+image carries (#3582): its path there, the sha256 of the copy
+`release_host_files.py` took out of it and held to a rebuild, its release
+(the record's own) and the hand-off numbers it accepts; and a new major
+version's manual prerequisites. The floor is `UPGRADE_FLOOR` in
+`tools/release_tags.py`, raised only in the pull request that needs it,
+with the reason, and the upgrade-parity test runs from it as well as from
+the previous release
+([HT-R-015](../specs/host-tooling/spec.md#resolution)); a new major
+version's prerequisites, or "none", are its table in
+`tools/stewardship-release-prerequisites.toml`
+([P-16](../specs/host-tooling/spec.md#resolution)). `check-tag` refuses the
+release before anything is built unless the previous release is a lower
+version, published and not a prerelease; the floor is no newer than it,
+and a release, withdrawn or not, but not a draft; every major version
+above the floor's has its table; and no major version with prerequisites
+lies between the floor's and the release's (or is the release's own, for a
+later release of a major version), since the record can never be
+corrected. `release.sh` asks the same, but for the floor's GitHub state,
+before it merges
+([The floor and manual prerequisites](stewardship-operator-scripts.md#the-floor-and-manual-prerequisites)).
+The signing job then checks all of it as a host will
+([Verification](../specs/host-tooling/spec.md#verification), steps 3, 4 and
+6), for this workflow at this exact tag, and checks that cosign refuses
 another release's identity. The publish job checks what it downloads
 against job outputs, since the SBOM action's JavaScript environment holds
 the run's artifact token and so could replace an artifact, but not a job
 output: the release notes must have the checksum the `validate` job
 output, and the record must name the image the image job output. It writes
-the notes' `Application image:` line from that output too. Then it uploads
-the four files to the draft before it publishes it, never replacing one;
+the notes' `Application image:` line from that output too. (For the same
+reason the signing job, before it signs anything, takes only the fingerprint
+whose checksum the `schema-fingerprint` job output.) Then the publish job uploads
+the six files to the draft before it publishes it, never replacing one;
 when an earlier attempt of that job already uploaded one, it must be the
 very same file.
 
@@ -160,7 +236,8 @@ the release workflow's "Verify as a host will" step does: for `ID`
 and the issuer `https://token.actions.githubusercontent.com`,
 `cosign verify-blob-attestation --bundle release.json.sigstore.json --type
 https://slsa.dev/provenance/v1` on `release.json` (and the same for
-`SHA256SUMS`), `sha256sum --check SHA256SUMS` (in the workflow,
+`schema-fingerprint.json` and `SHA256SUMS`),
+`sha256sum --check SHA256SUMS` (in the workflow,
 `tools/ci/release_record.py check`, which also checks the record's fields),
 then `cosign verify` and
 `cosign verify-attestation` (types `https://slsa.dev/provenance/v1` and

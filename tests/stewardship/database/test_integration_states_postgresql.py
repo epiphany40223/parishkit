@@ -1,8 +1,9 @@
 """Integrations' states from the stored health facts, as the web login (#3419).
 
-The list reads System health's problems, the off-site copies, the newest
-backup's key and the newest Slack alert through the web's own grants. These
-open the real page, so a fact that no longer reaches it fails here.
+The list reads System health's problems, the off-site copies and the newest
+backup's key through the web's own grants. These open the real page, so a
+fact that no longer reaches it fails here. A failed Slack alert's states are
+test_slack_alert_health_postgresql.py's.
 """
 
 import re
@@ -14,11 +15,10 @@ from django.db import DatabaseError
 
 from parishkit.stewardship.accounts import integration_views
 from parishkit.stewardship.jobs.backup_models import BackupUpload
-from parishkit.stewardship.jobs.models import TaskRun
 from parishkit.stewardship.jobs.operational_models import OperationalIncident
 
 from . import campaign_builders
-from .auth_builders import signed_in, unguarded
+from .auth_builders import signed_in
 from .campaign_builders import change
 from .task_logins import web_login
 from .test_system_health_postgresql import (
@@ -190,39 +190,6 @@ def test_a_key_set_in_the_portal_is_unused_until_a_backup_uses_it(store):
     assert changed(browser) == {"backup_key": ("unused", None)}
     backup_run(fingerprint=fingerprint)
     assert changed(browser) == {"backup_key": ("configured", None)}
-
-
-def alert(state):
-    """One finished Slack alert's task; only a superuser may seed one."""
-    identifier = uuid4()
-    with unguarded():
-        TaskRun.objects.create(
-            id=identifier,
-            root_id=identifier,
-            task_type="operational_slack",
-            domain_request_id=uuid4(),
-            state=state,
-        )
-    return identifier
-
-
-def test_slack_needs_attention_while_its_newest_alert_failed(store):
-    """Linked to that alert's task, until a later alert arrives."""
-    browser, _ = signed_in()
-    alert("succeeded")
-    assert changed(browser) == {}
-    failed = alert("failed")
-    page = f"/admin/system/background/{failed}/"
-    assert changed(browser) == {"slack": ("attention", page)}
-    with web_login():
-        explained = browser.get(page)
-    assert b"Posting system alerts to Slack" in explained.content
-    assert b"This task failed" in explained.content
-    # One still on its way has not settled it.
-    alert("queued")
-    assert changed(browser) == {"slack": ("attention", page)}
-    alert("succeeded")
-    assert changed(browser) == {}
 
 
 def test_the_list_opens_when_the_health_facts_cannot_be_read(store, monkeypatch):

@@ -40,7 +40,7 @@ PAGES = {
     "/integrations": ("Integrations", "ParishSoft"),
     pages.LIST: ("Integrations", "It is normally set up during initial setup."),
     pages.LIST_STATES: ("Integrations", "Status unavailable"),
-    pages.LIST_REASONS: ("Integrations", "Check it in Background work"),
+    pages.LIST_REASONS: ("Integrations", "Check it on Home"),
     pages.PARISHSOFT: (PARISHSOFT, "this key reached 3 organizations"),
     "/integration-settings": (PARISHSOFT, "did not accept the new API key"),
     "/integration-settings-late": (PARISHSOFT, "minutes late"),

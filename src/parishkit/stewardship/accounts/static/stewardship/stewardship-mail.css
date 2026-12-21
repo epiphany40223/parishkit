@@ -160,18 +160,19 @@
 .outcome-panel .panel-header h2 { display: flex; align-items: center; gap: var(--s2); }
 /* The email's own lines under the outcome panel. */
 #delivery-state > p { margin: 0 0 var(--s1); }
-/* The resolution question (#1563): every answer of one question shares one
-   grid cell (.choice-slot), as tall as its tallest answer, so choosing or
-   changing one never moves what follows (UI-R-011, #736). An answer not
-   chosen keeps its room, invisible (ui-v1.js also makes it inert); its
-   button sits at the cell's foot, and its note grows with what is typed. */
+/* The resolution question (#1563): the answers of one question open in one
+   place under it (.choice-slot), which shows its one-line prompt until one
+   is chosen. Like a disclosure, an answer opens below the radio buttons, so
+   they and everything above them never move (UI-R-011, #3425); an answer
+   not chosen takes no room. The slot is a flow root, so its height counts
+   its children's margins when ui-v1.js holds it (heldHeight). Each note
+   grows with what is typed. */
 fieldset.choice-question { margin: 0; }
 .choice-question > .choice-options { display: flex; flex-wrap: wrap; gap: 0 var(--s6); }
-.choice-slot { display: grid; }
-.choice-slot > [data-choice-panel] { grid-area: 1 / 1; display: flex; flex-direction: column; min-width: 0; margin: 0; }
-.choice-slot > [data-choice-panel] > .choice-slot { flex: 1; }
-[data-choice-panel][data-choice-hidden] { visibility: hidden; }
-.choice-answer > .choice-submit { margin-top: auto; padding-top: var(--s2); }
+.choice-slot { display: flow-root; }
+.choice-slot > [data-choice-panel] { display: flex; flex-direction: column; min-width: 0; margin: 0; }
+.choice-slot > [data-choice-panel][data-choice-hidden] { display: none; }
+.choice-answer > .choice-submit { padding-top: var(--s2); }
 .choice-answer textarea { field-sizing: content; min-height: 3lh; max-height: 12lh; }
 /* The attempt history once settled, the bounce report and the note wait
    in disclosures that keep open across in-place answers; so do Report

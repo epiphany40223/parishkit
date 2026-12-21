@@ -1,6 +1,5 @@
 """Financial display exposes only scoped aggregates and the Family's own intent."""
 
-from parishkit.stewardship.campaigns.models import CampaignConfiguration
 from parishkit.stewardship.web.content import render_template
 from parishkit.stewardship.web.presentation import parish_date, period_years
 
@@ -10,7 +9,6 @@ from .financial import (
     SHARE_TEXT_LIMIT,
     household_pronoun,
 )
-from .financial_inputs import financial_definition
 
 
 def option_labels(option, definition, *, parish_name):
@@ -44,10 +42,19 @@ def financial_presentation(inputs, prior, *, parish_name, shown=None):
     previous = prior.answers.get("financial") if prior else None
     if previous is not None and shown is not None:
         previous = shown
+    # The form shows the share methods the campaign offers now (#3371): one an
+    # earlier response chose that is no longer offered is left out, and so is
+    # a note on a method that no longer takes one. Only Testing can change them:
+    # a live campaign's share options are locked.
+    offered = {option.id: option for option in definition.options}
     answers = {
         "annual_pledge": previous["annual_pledge"] if previous else "",
         "frequency": previous["frequency"] if previous else "",
-        "shares": dict(previous["shares"]) if previous else {},
+        "shares": {
+            key: note if offered[key].free_text else ""
+            for key, note in (previous["shares"] if previous else {}).items()
+            if key in offered
+        },
         "cannot_give": bool(previous and previous.get("cannot_give")),
     }
     options = [
@@ -58,29 +65,6 @@ def financial_presentation(inputs, prior, *, parish_name, shown=None):
         }
         for option in definition.options
     ]
-    removed = set(answers["shares"]) - {option.id for option in definition.options}
-    unavailable_options = []
-    if removed:
-        # Structural edits are draft-only, but a repeated rehearsal can still
-        # encounter removed options. Retain its own old choice until explicit
-        # removal rather than silently erasing an immutable prior response.
-        configuration = CampaignConfiguration.objects.get(
-            configuration_id=prior.configuration_id, record_id=prior.campaign_id
-        )
-        old_definition = financial_definition(
-            configuration.values, campaign_id=prior.campaign_id
-        )
-        unavailable_options = [
-            {
-                "id": option.id,
-                "free_text": option.free_text,
-                "labels": option_labels(
-                    option, old_definition, parish_name=parish_name
-                ),
-            }
-            for option in old_definition.options
-            if option.id in removed
-        ]
     return {
         "upcoming": {
             "start": definition.upcoming.start.isoformat(),
@@ -113,7 +97,9 @@ def financial_presentation(inputs, prior, *, parish_name, shown=None):
         if inputs.observation
         else None,
         "options": options,
-        "unavailable_options": unavailable_options,
+        # A tab loaded before #3371 runs the family-v1.js of its day, which
+        # reads this list; it stays empty until no such tab can remain open.
+        "unavailable_options": [],
         "answers": answers,
         "previously_submitted": previous is not None,
         "max_pledge_cents": MAX_PLEDGE_CENTS,

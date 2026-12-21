@@ -37,6 +37,16 @@ see each Family's [Family code](help:glossary#family-code) there. When a
 Family phones, they can choose **Open form** beside its code to fill the form
 in for them.
 
+A Family can answer again, also from a second phone or computer. The last
+page it submits counts as a whole for its answers: the pledge, the Ministries
+and the other choices. A household or Member detail it left alone on that page
+keeps its newer value, such as your correction.
+
+Tabs of one browser share one sign-in. Once one tab's Submit is accepted, the
+browser is signed out, and what another tab had not sent is not saved; signing
+in again shows the stored answers. Opening the form again from the invitation
+link or with the Family code in that browser signs out a tab already open.
+
 A Family's name opens its [Timeline](help:timeline): everything about
 that Family. [Families and codes](help:families-and-codes) says which Families
 the reports count.

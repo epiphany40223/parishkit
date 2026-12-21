@@ -399,15 +399,16 @@ def hub_reads(campaign, family, census, chosen, *, principal, parish_name, scope
         "hub_other": None,
     }
     subject = census.subject(chosen) if chosen.startswith("member-") else None
-    # A Member of a Family with no response, or one ParishSoft added after
-    # the response (#2319), has no requests to read; a pre-census
-    # response's Members (No census answers yet) keep theirs.
-    unread = {"unsubmitted", "joined"}
-    if subject is not None and subject.mark not in unread and "ministry" in modules:
+    # A Member of a Family with no response has no requests to read; a
+    # pre-census response's Members (No census answers yet) keep theirs.
+    if subject and subject.mark != "unsubmitted" and "ministry" in modules:
         rows = read_member_ministry(campaign.pk, family.pk, subject.entity, scope)
-        reads["hub_ministry"], reads["hub_ministry_actions"] = ministry_tab(
-            campaign.pk, rows, subject.key, principal, scope
-        )
+        # The form did not ask about a joined Member, so only a request (an
+        # earlier one, or the parish's) gives the tab its Ministry part (#3483).
+        if rows or subject.mark != "joined":
+            reads["hub_ministry"], reads["hub_ministry_actions"] = ministry_tab(
+                campaign.pk, rows, subject.key, principal, scope
+            )
     if (
         chosen == "financial"
         and "financial" in sections

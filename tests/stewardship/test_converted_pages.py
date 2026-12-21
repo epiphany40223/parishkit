@@ -161,6 +161,9 @@ CONVERTED_GROUPS = {
         # reads.
         "report-exact.html",
         "past-campaigns.html",
+        # Memberships to renew, new on the new look (#3361).
+        "memberships-to-renew.html",
+        "memberships-to-renew-error.html",
     ),
     # A9: the initial setup wizard; slice 1, Finishing setup, the one page
     # with no step bar (#3075).
@@ -345,6 +348,8 @@ CONVERTED_PARTS_GROUPS = {
     "setup": {
         "setup-finishing-status.html",
         "setup-finishing-step.html",
+        "setup-finishing-failure.html",
+        "setup-finishing-failure-step.html",
         # Slice 2: the step bar, the action rows, and the parts only those
         # pages draw, with the test pages' status region their polls redraw
         # (#3075).
@@ -384,6 +389,12 @@ CONVERTED_PARTS_GROUPS = {
         "share-error.html",
         "share-preview.html",
         "go-live-steps.html",
+        # Check's public web address result and its lists to re-save, which
+        # System health draws too, with each row's state as Pages and emails
+        # draws it (#3416).
+        "go-live-origin-result.html",
+        "resave-list.html",
+        "resave-state.html",
         "go-live-start-review.html",
         "go-live-confirm-review.html",
         "production-cancel-review.html",

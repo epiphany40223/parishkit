@@ -24,12 +24,17 @@ What this does not catch:
   load belongs to the operator's backup-and-upgrade rehearsal, not here.
 - Objects the inventory does not read: types, extensions, comments and
   anything outside ``public.stewardship_*``.
-- Upgrades from anything but the latest release.
+- Upgrades from any release but the previous one and the floor.
+
+A second test does the same from the floor (``UPGRADE_FLOOR`` in
+tools/release_tags.py; host-tooling spec, HT-R-015, #3517), the oldest
+release every release record says a host may upgrade from. When the floor is
+the previous release, which the first test already covers, it passes at
+once: database runs refuse a skip (--require-no-skips).
 """
 
 import importlib.util
 import io
-import json
 import os
 import re
 import subprocess
@@ -42,7 +47,8 @@ import psycopg
 import pytest
 from django.db import connection
 
-from parishkit.stewardship.schema_inventory import QUERIES, inventory
+from parishkit.stewardship.schema_inventory import QUERIES, definitions
+from parishkit.stewardship.schema_read import read_objects
 
 ROOT = Path(__file__).resolve().parents[3]
 # The release tag naming rule, shared with the release tools (#2203).
@@ -206,23 +212,6 @@ def drop_database(maintenance, name):
     maintenance.execute(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
-def definitions(connection):
-    """Map each inventoried object to its JSON-encoded definition, per kind.
-
-    ``inventory`` hashes these definitions; the text itself is what makes a
-    failure readable.
-    """
-    result = {}
-    with connection.cursor() as cursor:
-        for kind, query in QUERIES.items():
-            cursor.execute(query)
-            result[kind] = {
-                name: json.dumps(definition, separators=(",", ":"))
-                for name, *definition in cursor.fetchall()
-            }
-    return result
-
-
 def applied_migrations(connection):
     """The ``(app, name)`` pairs Django recorded as applied."""
     with connection.cursor() as cursor:
@@ -286,10 +275,47 @@ def describe_differences(upgraded, fresh):
     return lines
 
 
-@pytest.mark.django_db
-def test_previous_release_upgraded_matches_fresh_install(tmp_path):
-    """Previous release, then the current tree's migrations, equals a fresh install."""
-    tag = previous_release()
+def floor_release(previous):
+    """The floor's release tag, or fail clearly when it cannot be one.
+
+    The floor must be a release this checkout has, that was published,
+    and never newer than previous, the release before HEAD: the record of
+    the next release names it as the oldest a host may upgrade from
+    (release_record.py refuses the same at release time).
+    """
+    floor = release_tags.UPGRADE_FLOOR
+    tag = release_tags.tag_for(floor)
+    if release_tags.tag_version(tag) is None:
+        pytest.fail(f"UPGRADE_FLOOR in tools/release_tags.py, {floor!r}, is no version")
+    if tag in release_tags.UNPUBLISHED_TAGS:
+        pytest.fail(
+            f"UPGRADE_FLOOR in tools/release_tags.py, {floor}, was never published "
+            "(UNPUBLISHED_TAGS): no host runs it"
+        )
+    if release_tags.tag_version(tag) > release_tags.tag_version(previous):
+        pytest.fail(
+            f"UPGRADE_FLOOR in tools/release_tags.py, {floor}, is newer than "
+            f"{previous}, the release before HEAD: it must be no newer"
+        )
+    tags = subprocess.run(
+        ["git", "tag", "--list", tag],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.split()
+    if tags != [tag]:
+        pytest.fail(
+            f"this checkout has no tag {tag} for UPGRADE_FLOOR in "
+            "tools/release_tags.py: correct the floor, or fetch the tags"
+        )
+    return tag
+
+
+def assert_upgrade_matches_fresh_install(tag, tmp_path):
+    """The release tag's tree, then the current tree's migrations, ends in
+    the same catalog, migrations and seed rows as a fresh install of the
+    current tree; any difference fails with both definitions."""
     previous = export_release(tag, tmp_path / "previous")
     current = ROOT / "src"
     settings_directory = tmp_path / "settings"
@@ -320,11 +346,35 @@ def test_previous_release_upgraded_matches_fresh_install(tmp_path):
                     f"database upgraded from {tag} differs from a fresh install:\n"
                     + "\n".join(differences)
                 )
-                assert inventory(upgraded) == inventory(fresh)
+                assert read_objects(upgraded) == read_objects(fresh)
                 assert seed_rows(upgraded) == seed_rows(fresh)
         finally:
             for name in (upgraded_name, fresh_name):
                 drop_database(maintenance, name)
+
+
+@pytest.mark.django_db
+def test_previous_release_upgraded_matches_fresh_install(tmp_path):
+    """Previous release, then the current tree's migrations, equals a fresh install."""
+    assert_upgrade_matches_fresh_install(previous_release(), tmp_path)
+
+
+@pytest.mark.django_db
+def test_the_floor_upgraded_matches_fresh_install(tmp_path):
+    """The floor, then the current tree's migrations, equals a fresh install.
+
+    Every release record names the floor as the oldest release a host may
+    upgrade from unattended (HT-R-015, #3517), so the upgrade from it is
+    tested as the previous release's is. When the floor is the previous
+    release, the test above already ran this very upgrade, and this one
+    passes without running it again. It never skips: CI's database runs
+    turn a skip into a failure (--require-no-skips), and the floor is the
+    previous release whenever it has just been raised.
+    """
+    previous = previous_release()
+    tag = floor_release(previous)
+    if release_tags.tag_version(tag) != release_tags.tag_version(previous):
+        assert_upgrade_matches_fresh_install(tag, tmp_path)
 
 
 def test_a_run_over_its_limit_is_killed_and_named_with_its_limit_and_time(tmp_path):

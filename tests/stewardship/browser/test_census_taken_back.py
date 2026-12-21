@@ -23,7 +23,7 @@ HELD = "ParishSoft already holds this value."
 CHANGE = "Check ParishSoft and correct it if needed."
 MOVED = (
     "14 Example Avenue, Saint Joseph Retirement Residence, Apartment 214, "
-    "Louisville, KY, 40223, US"
+    "Louisville, KY, 40223, United States"
 )
 # Each row's stage, the line under it and whether it shows ParishSoft now.
 ROWS = {

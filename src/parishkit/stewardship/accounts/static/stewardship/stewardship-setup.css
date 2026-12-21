@@ -25,35 +25,34 @@
 /* A link alone on its line is a whole target (UI-A-004). */
 .setup-way a { display: inline-flex; align-items: center; min-height: 1.5rem; }
 
-/* ---- Finishing setup: the boxes and the line above them ------------------ */
+/* ---- Finishing setup: the line above the boxes, the boxes, the panel ------ */
 
 /* This list alone gives every row its tallest row's height (#2145), so a
-   wrapped second row is never shorter than the first. Only while it runs: a
-   failed setup's region (a failure stops the updates) keeps natural rows,
-   so the failure's long, unreserved explanation makes only its own row
-   taller. Once a final load has run again (Load again, #2506;
-   data-finishing-retried) the rows stay natural too, since switching from
-   natural to equal rows would move the boxes under the pointer; the final
-   load's box reserves its failure forms instead. Other lists keep natural
-   rows (UX conventions, "Stage boxes"). */
-.setup-finishing-region:not([data-finishing-state="failed"]):not([data-finishing-retried]) .stage-boxes { grid-auto-rows: 1fr; }
-/* The line above the boxes is one grid cell. Once Load again is in play it
-   holds the failure notice and the "running again" sentence, the one not
-   shown as an invisible copy (.reserve-ghost), so swapping one for the
-   other never moves the boxes (#2506). */
+   wrapped second row is never shorter than the first. A failure is one
+   short reason its box reserves (#3420), so it changes no height either.
+   Other lists keep natural rows (UX conventions, "Stage boxes"). */
+.setup-finishing-region .stage-boxes { grid-auto-rows: 1fr; }
+/* The line above the boxes is one grid cell holding everything it can say
+   (the page-level error among them), all but the one shown as invisible
+   copies (.reserve-ghost), so no message moves the boxes (UI-R-011). Its
+   words take the line's whole width, so the room kept for them is small. */
 .setup-finishing-notice { display: grid; }
-.setup-finishing-notice > .notice { grid-area: 1 / 1; margin: 0; }
-/* Load again sits under the failed step's words. Whatever it has to say
-   (why it is unavailable, that it was refused, or that the server could not
-   be reached) comes after the button and clear of it, in the room the box
-   reserves. ui-v1.js puts the last of these before the button, so it is
-   drawn after it: the button never moves under the pointer (UI-R-011). */
-.setup-load-again { margin-top: var(--s3); }
-.setup-load-again form { display: flex; flex-direction: column; align-items: flex-start; }
-.setup-load-again [data-in-place-error] { order: 1; }
-/* Its reason, and a refusal ui-v1.js draws after the button (a family
-   notice since #3186, whose own paragraph keeps the notice's room). */
-.stage-boxes .setup-load-again :is(p, [data-in-place-refusal]):not(.notice-body *) { margin-top: var(--s2); }
+.setup-finishing-notice > .notice { grid-area: 1 / 1; min-width: 0; margin: 0; }
+.setup-finishing-notice p { max-width: none; }
+/* The panel's body holds its tallest words so far (data-grow-only). */
+.setup-finishing-failures :is(h3, p) { margin: 0; }
+.setup-finishing-failures h3 { font-size: var(--text-base); }
+.setup-finishing-failures > * + :is(p, div) { margin-top: var(--s2); }
+.setup-finishing-failures > * + h3 { margin-top: var(--s5); }
+.setup-finishing-failures p { font-size: var(--text-md); }
+.setup-finishing-failures p:not(.notice, .notice-body *) { max-width: 100ch; }
+/* Load again, then the line after it, then whatever its press has to say
+   (that it was refused, or that the server could not be reached). ui-v1.js
+   puts both before that line, so they are drawn after it: the button and
+   the line never move (UI-R-011). */
+.setup-finishing-failures .setup-load-again { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s2); }
+.setup-load-again > :is([data-in-place-error], [data-in-place-refusal]) { order: 1; }
+.setup-finishing-failures .setup-load-again > .notice { margin: 0; }
 
 /* ---- Finishing setup: complete ------------------------------------------- */
 

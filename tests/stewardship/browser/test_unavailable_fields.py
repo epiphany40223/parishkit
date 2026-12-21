@@ -25,12 +25,11 @@ import re
 
 import pytest
 
-from ..census_factory import address
 from .campaign_settings_components import LIVE, LOCKED
 from .content_review_components import EDITOR
 from .report_email_editor_components import NEW
 from .test_family_pages import paged_form
-from .test_family_response import expect, form_payload, prepare, review, show
+from .test_family_response import expect, prepare, show
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -197,45 +196,6 @@ def test_family_form_fields_look_unavailable(page, component_origin, scheme):
         available, unavailable = looks(page, selector)
         found[selector] = unavailable_problems(available, unavailable, kind, scheme)
     assert found == {selector: [] for selector, _ in FAMILY}
-
-
-@pytest.mark.parametrize("scheme", ["light", "dark"])
-def test_a_home_address_waiting_for_a_choice_looks_unavailable(
-    page, component_origin, scheme
-):
-    """The home address, disabled by its group until the Family chooses
-    between its edit and a changed record, is drawn as a field disabled by
-    itself is, and unlike an available one."""
-    page.emulate_media(color_scheme=scheme)
-    page.set_viewport_size({"width": 390, "height": 844})
-    fresh = form_payload()
-    fresh["household"]["fields"][0]["value"] = address(line1="Other home")
-    prepare(
-        page,
-        component_origin,
-        submit=lambda route: route.fulfill(
-            status=409, json={"error": "review_required", "form": fresh}
-        ),
-    )
-    show(page, page.locator("#family-home_address-line1")).fill("My edit")
-    page.locator("#family-home_address-city").fill("Louisville")
-    page.locator("#family-home_address-region").select_option("KY")
-    page.locator("#family-home_address-postal_code").fill("40223")
-    assert review(page)
-    page.get_by_role("button", name="Submit to Sample Parish").click()
-    choice = page.locator('[data-conflict="family.home_address"]')
-    expect(choice).to_be_visible()
-    waiting = {}
-    for part in ("line1", "country"):
-        control = page.locator(f"#family-home_address-{part}")
-        expect(control).to_be_disabled()
-        page.mouse.move(0, 0)
-        waiting[part] = control.evaluate(LOOK)
-    choice.get_by_role("radio", name="Use my edit:").check()
-    for part, found in waiting.items():
-        available, unavailable = looks(page, f"#family-home_address-{part}")
-        assert found == unavailable, part
-        assert found != available, part
 
 
 def admin_page(page, url):

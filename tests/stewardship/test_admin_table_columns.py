@@ -238,6 +238,8 @@ MEMBER_DUID_PAGES = {
     "census-worklist-member.html",
     "census-worklist-member-correct.html",
     "limitations-report.html",
+    # Memberships to renew: staff renew each Member's membership (#3361).
+    "memberships-to-renew.html",
     "ministries-leaders.html",
     "ministry-followup.html",
     # Ministry requests' review worklist (#1684): its help and Add's Member.

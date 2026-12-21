@@ -9,7 +9,7 @@ import pytest
 from parishkit.stewardship.accounts import stages
 from parishkit.stewardship.accounts.setup_finishing import finishing
 from parishkit.stewardship.campaigns.domain import Percentage
-from parishkit.stewardship.source.failure_notice import CAUSE, REFERENCE_CAUSE
+from parishkit.stewardship.source.failure_notice import REFERENCE_CAUSE
 
 NOW = datetime(2026, 9, 27, 12, 0, tzinfo=UTC)
 
@@ -77,8 +77,6 @@ def test_just_confirmed_setup_is_working_and_waiting():
         ("staged", "active", "Queued"),
         ("testing", "active", "Checking with the provider"),
         ("installing", "active", "Installing on the server"),
-        ("expired", "failed", "not installed in time"),
-        ("cancelled", "failed", "installation was cancelled"),
     ],
 )
 def test_credential_states_have_plain_language(state, expected, text):
@@ -108,7 +106,7 @@ def test_rejected_credential_says_what_to_check(target, check, state, reason):
     result = finishing(
         status(targets=[target], credentials=[credential(target, state, reason=reason)])
     )
-    text = str(by_key(result)[target]["text"])
+    text = str(by_key(result)[target]["explanation"])
     assert by_key(result)[target]["state"] == "failed"
     assert check in text and "did not accept" in text
     assert "cancel this setup and start a new one" in text
@@ -123,12 +121,18 @@ def test_rejected_credential_says_what_to_check(target, check, state, reason):
         ("unknown", "was not installed"),
     ],
 )
-def test_cleanup_reason_explains_a_credential_being_removed(reason, text):
-    """While cleanup is pending, its reason says why the credential failed."""
-    item = credential("parishsoft", "cleanup_pending", reason=reason)
+@pytest.mark.parametrize("cleaning", [True, False])
+def test_cleanup_reason_explains_a_credential_being_removed(reason, text, cleaning):
+    """While cleanup is pending, its reason says why the credential failed,
+    in the same words as its final state once it is done."""
+    item = credential(
+        "parishsoft",
+        "cleanup_pending" if cleaning else reason,
+        reason=reason if cleaning else "",
+    )
     rows = by_key(finishing(status(credentials=[item])))
     assert rows["parishsoft"]["state"] == "failed"
-    assert text in str(rows["parishsoft"]["text"])
+    assert text in str(rows["parishsoft"]["explanation"])
 
 
 @pytest.mark.parametrize(
@@ -160,23 +164,25 @@ def test_services_pick_up_an_installed_credential_with_no_operator(installed):
 @pytest.mark.parametrize("installed", [timedelta(minutes=10), timedelta(hours=3)])
 def test_an_overdue_pickup_asks_for_the_server_operator(installed):
     """Ten minutes after its installation without every acknowledgement the
-    box waits for the server operator and says what to ask; the count stays
-    live, and the acknowledgements still finish the step."""
+    box waits for the server operator, and the line above the boxes says
+    what to ask; the count stays live, and the acknowledgements still finish
+    the step."""
     item = credential("parishsoft", "awaiting_ack", acknowledged=0, installed=installed)
     result = finishing(status(credentials=[item]))
     rows = by_key(result)
     assert rows["parishsoft"]["state"] == "operator"
     assert rows["parishsoft"]["status"] == "Waiting for the server operator"
-    assert str(rows["parishsoft"]["text"]) == (
+    assert rows["parishsoft"]["text"] == ""
+    assert [str(line["words"]) for line in result["lines"] if line["shown"]] == [
         "Taking longer than expected. Ask the server operator to check the "
         "worker and mail-dispatch services."
-    )
+    ]
     assert rows["parishsoft"]["count"] == {"done": 0, "total": 2}
     assert result["overall"] == "operator"
     item["acknowledged"] = 2
-    assert by_key(finishing(status(credentials=[item])))["parishsoft"]["state"] == (
-        "done"
-    )
+    done = finishing(status(credentials=[item]))
+    assert by_key(done)["parishsoft"]["state"] == "done"
+    assert not any(line["shown"] for line in done["lines"])
 
 
 def test_acknowledged_credentials_start_configuration_then_source():
@@ -232,7 +238,7 @@ def test_configuration_failures_explain_what_to_do(code, text):
     """A failed installer checkpoint explains itself and fails the whole page."""
     result = finishing(status(checkpoint="failed", failure_code=code))
     assert by_key(result)["configuration"]["state"] == "failed"
-    assert text in str(by_key(result)["configuration"]["text"])
+    assert text in str(by_key(result)["configuration"]["explanation"])
     assert result["overall"] == "failed"
 
 
@@ -248,7 +254,7 @@ def test_failed_final_load_gives_a_task_reference():
     assert rows["start"]["state"] == "done"
     assert rows["source"]["state"] == "failed"
     assert "task" not in rows["source"]
-    assert "failed final parish data load" in str(rows["source"]["text"])
+    assert "failed final parish data load" in str(rows["source"]["advice"])
 
 
 def queued_source(state="queued", phase="unspecified"):
@@ -316,15 +322,19 @@ def test_enabled_slack_and_unexpected_rows_are_listed():
 
 
 def forms(row):
-    """A row's reserved forms as (state, text) pairs."""
-    return {(form["state"], str(form["text"])) for form in row["reserve"]}
+    """A row's reserved running forms as (state, text) pairs."""
+    return {
+        (form["state"], str(form["text"]))
+        for form in row["reserve"]
+        if form["state"] != "failed"
+    }
 
 
 def test_each_box_reserves_every_running_form():
     """Every step's box reserves each form it can take while setup runs,
     the one it shows included, so its height holds as it moves on
-    (#1903); Setup complete reserves nothing, since the page's result
-    replaces the boxes."""
+    (#1903), and its failures' (test_setup_failure_panel.py); Setup
+    complete reserves nothing, since the page's result replaces the boxes."""
     rows = by_key(finishing(status()))
     credential_forms = forms(rows["parishsoft"])
     assert {state for state, _text in credential_forms} == {
@@ -359,25 +369,20 @@ def test_each_box_reserves_every_running_form():
     assert forms(rows["source"]) >= {
         ("waiting", "Starts after the configuration."),
         ("waiting", "Waiting to start."),
+        ("waiting", "The load did not start."),
     }
     # Every running form but the shared queued sentence is one short line
-    # (#2145), so no box is reserved much taller than what it shows. The
-    # overdue pickup's words are the admin-portal spec's own (#2228), and a
-    # retry after ParishSoft's data changed says the cause in the
-    # Administrator's words (#2911), as does one after a dangling reference,
-    # whose cause stays one sentence: the rest waits for a final failure.
+    # (#2145), so no box is reserved much taller than what it shows. What to
+    # ask once a pickup is overdue (#2228), and why a load waits to retry
+    # (#2911), are in the line above the boxes (#3420), each one sentence or
+    # two: the rest waits for a final failure.
     for row in rows.values():
         for form in row["reserve"]:
-            if form["text"] not in {
-                stages.QUEUED,
-                operator["text"],
-                CAUSE,
-                REFERENCE_CAUSE,
-            }:
+            if form["text"] != stages.QUEUED:
                 assert len(str(form["text"])) <= 50, form["text"]
     assert len(str(REFERENCE_CAUSE)) <= 140
     source = {form["state"]: form for form in rows["source"]["reserve"]}
-    assert set(source) == {"waiting", "active", "done"}
+    assert set(source) == {"waiting", "active", "done", "failed"}
     # The final load's counts are reserved before it starts; no task
     # reference is shown or reserved (#1969).
     assert "progress" in source["active"] and "task" not in source["active"]
@@ -385,16 +390,5 @@ def test_each_box_reserves_every_running_form():
     # A running final load reserves the stand-in counts, not its own.
     running = {"id": uuid4(), "state": "running", "progress": Percentage(1, 2)}
     rows = by_key(finishing(status(prepared=True, source=running)))
-    # Waiting, queued, the changed-data and dangling-reference retries
-    # (#2911), loading and done.
-    assert len(rows["source"]["reserve"]) == 6
-
-
-def test_a_box_never_reserves_a_failure():
-    """A failure's long explanation is not reserved: it stops the updates
-    and comes with a notice above the boxes (#1903)."""
-    rows = by_key(finishing(status(credentials=[credential("parishsoft", "failed")])))
-    assert rows["parishsoft"]["state"] == "failed"
-    for row in rows.values():
-        assert "failed" not in {form["state"] for form in row["reserve"]}
-    assert len(rows["parishsoft"]["reserve"]) == 7
+    # Waiting, queued, not started, waiting to retry (#2911), loading, done.
+    assert len(forms(rows["source"])) == 6

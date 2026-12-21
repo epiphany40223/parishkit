@@ -305,7 +305,19 @@ fieldset.schedule-series:has(input[type=radio][aria-invalid="true"]) { border-co
 .data-table tbody tr:last-child > * { border-bottom: 0; }
 .data-table td.table-actions { width: 1%; padding-block: .35rem; }
 .cell-blank, .contact-kind, .contact-none { color: var(--text-muted); }
-.contact-line { display: block; }
+/* A Member's email and phone lines (member-contact.html): each line is 24 px
+   high and its link fills it, every line of an address that wraps, so a tap
+   on one cannot hit the next (UI-A-004, #3485). An email may break anywhere
+   rather than widen its column or the page.
+   A link too wide to follow its kind ("Email:") moves down whole. pre-wrap
+   keeps the space before it, which WebKit would otherwise drop from the
+   line's text ("Email:maximilian…"). Only the line's own text (that space,
+   Not published) takes it: the kind and the value, which comes from
+   ParishSoft, keep the usual white space. */
+.contact-line { display: block; line-height: 1.5rem; white-space: pre-wrap; }
+.contact-line > * { white-space: normal; }
+.contact-line > a { display: inline-block; }
+.contact-email { overflow-wrap: anywhere; }
 .money { white-space: nowrap; }
 @media (max-width: 36rem) {
   .data-table :is(th, td) { padding-inline: var(--s3); }
@@ -521,6 +533,13 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 .level-icon-error, .level-icon-critical { color: var(--danger); }
 .level-icon-unknown { color: var(--text-muted); }
 :is(.stage-chip, .status-badge) .level-icon { width: .8rem; height: .8rem; color: currentColor; }
+/* A Member tab's mark on the Family hub (hub-census-panel.html), such as
+   "Joined in ParishSoft after the Family opened the form": a whole phrase,
+   longer still once translated, so it wraps inside its badge rather than
+   widening the page past a phone (every page works at 320 px, #3483), as a
+   ParishSoft status badge in a name cell does. Short of the line's width it
+   stays on one line. */
+.hub-mark > .status-badge { max-width: 100%; white-space: normal; }
 /* The tag a redrawn row shows when someone else changed it (#2174). In a
    cell it goes under the stage as a block that fills the cell and wraps
    its words; contain: inline-size keeps its width out of the column's
@@ -680,10 +699,15 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
 .link-card-attention .link-card-count { color: var(--warning); }
 .link-card-clear { border-inline-start-color: var(--accent); }
 /* A card with the other mode's count: its small second link at the end,
-   below the card's own on a narrow card, inside the card either way. */
+   below the card's own on a narrow card, inside the card either way: on a
+   line of its own it may shrink, so enlarged text wraps between its words
+   rather than run past the card's edge (#3568). Neither link of a split
+   card keeps a lone link's height: 100%. The flex line already stretches
+   each beside the other, and where they wrap, a link as tall as the whole
+   card would end below it (#3568). */
 .link-card-split { display: flex; flex-wrap: wrap; }
 .link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
-.link-card > a.link-card-other { display: flex; align-items: center; flex: 0 0 auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
+.link-card > a.link-card-other { display: flex; align-items: center; height: auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
 /* A label breaks only between words, never inside one (UI-R-021): a card
    too narrow for its name's longest word beside a four-digit count stacks
    its parts in reading order, the name at the top and its stages, count
@@ -697,6 +721,7 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
   .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
   .link-card > a:first-child > * { grid-area: auto; }
   .link-card > a:first-child > .link-card-label { align-self: start; }
+  .link-card > a.link-card-other { padding-inline: var(--s2); }
 }
 
 /* ---- The Review work split (review-work-split.html) ---------------------- */

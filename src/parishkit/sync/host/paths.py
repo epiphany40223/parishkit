@@ -1,19 +1,24 @@
-"""Every host path the tools use, in one table.
+"""Every host path Sync's tools use, in one table, and Sync's ``LAYOUT``.
 
 These are the host's layout (docs/specs/sync/deployment/spec.md), not
 settings: no environment variable or option moves them, so a published
 tool cannot be pointed somewhere else (R-REF-7). Tests never touch them;
 they run against a fake host. A structural test keeps every other
-absolute path out of the package, and ``/proc`` to the host alone, except
-``runtime``'s kernel-name check, which runs before this module may be
-imported.
+absolute path out of the package (but ``layout``'s, the paths every host
+has, which this table takes from there), and ``/proc`` to the host alone,
+except ``runtime``'s kernel-name check, which runs before this module may
+be imported. ``LAYOUT``, at the end, is what the shared modules are given
+of Sync's own (``layout.Layout``), its secrets' shape among them.
 Each later pull request adds the paths its flow uses.
 """
 
+import re
 from pathlib import PurePosixPath
 
+from parishkit.hosttools import layout
+
 # The root, where every walk to a directory starts (R-OTH-11).
-ROOT = PurePosixPath("/")
+ROOT = layout.ROOT
 
 # Sync's database, by its file's name wherever a copy of it is kept: in
 # its data volume, with its write-ahead log beside it there, in a
@@ -59,12 +64,10 @@ INTENT_LOCK = PurePosixPath("/run/parishkit-sync-install.intent")
 COMMAND_LOCK = PurePosixPath("/run/parishkit-sync-command.lock")
 
 # What every program the tools start reads as standard input, and its
-# search path (each program is named by an absolute path all the same).
-DEV_NULL = PurePosixPath("/dev/null")
-PROGRAM_PATH = "/usr/sbin:/usr/bin:/sbin:/bin"
-# Where a call's output goes: an unlinked temporary file (O_TMPFILE) in
-# root's own tmpfs, so no other user can put anything in its way.
-OUTPUT_DIR = PurePosixPath("/run")
+# search path; where a call's output goes (``layout``'s, every host's).
+DEV_NULL = layout.DEV_NULL
+PROGRAM_PATH = layout.PROGRAM_PATH
+OUTPUT_DIR = layout.OUTPUT_DIR
 
 # The programs the tools run, and the host's own Python, which starts a
 # tool's zipapp again as a lock holder.
@@ -77,15 +80,13 @@ ACCOUNT = "parishkit-sync"
 ACCOUNT_ID = 10001
 
 # Downloads (``download``, R-OTH-8): curl, and the system's certificate
-# authorities alone, the bundle the ca-certificates package keeps and a
-# directory that cannot exist, so curl reads no default directory of its
-# own: nothing, root included, makes a name under a device (ENOTDIR).
+# authorities alone (``layout``'s, every host's).
 # Each download but cosign's is written into the installer's working
 # directory in /run, a small RAM tmpfs that systemd, Podman and the
 # locks share (R-PROC-22), so ``download`` holds each to 16 MiB there.
-CURL = PurePosixPath("/usr/bin/curl")
-CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
-NO_CA_DIR = DEV_NULL / "nonexistent"
+CURL = layout.CURL
+CA_BUNDLE = layout.CA_BUNDLE
+NO_CA_DIR = layout.NO_CA_DIR
 WORK_DIR = PurePosixPath("/run/parishkit-sync-install")
 # The pinned cosign the installer verifies the release with, where the
 # bash installer kept it (7.2-Q5): written atomically by the installer,
@@ -179,3 +180,38 @@ IMAGE_HOST_FILES = PurePosixPath("/usr/local/share/parishkit-sync/host")
 # rollback copy's ``.for``, 7.6, at a fixed name, since this table holds
 # fixed names only).
 WRITTEN_ATOMICALLY = frozenset({STATE, CHANGING, HOST_COMMAND, HOLD, PENDING, COSIGN})
+
+# Sync's secrets, which every message its tools write is scrubbed of
+# (``layout.Layout.secrets``). A setup code is ``secrets.token_urlsafe(32)``
+# (parishkit.sync.setup's TOKEN_BYTES): 43 characters of the URL-safe
+# base64 alphabet. Anything of that shape standing on its own is scrubbed,
+# whether or not this run saw it printed; a test ties the shape to the
+# real tokens.
+# A one-off container's name (``oneoff.NAME``'s pattern, which a test
+# holds this to) is never taken for one: with a seven-digit process ID it
+# is 43 such characters too, and a refusal that names a leftover one-off
+# and its removal must name it whole, on the terminal and in the log
+# (R-LCK-12, R-PROC-10). It is no secret, and no setup code has its shape.
+ONE_OFF = r"parishkit-sync-run-[1-9][0-9]*-[0-9a-f]{16}"
+_EDGE = r"(?![A-Za-z0-9_-])"
+SETUP_CODE = re.compile(
+    rf"(?<![A-Za-z0-9_-])(?!{ONE_OFF}{_EDGE})[A-Za-z0-9_-]{{43}}{_EDGE}"
+)
+# What messages say in place of one: the words Sync's logs have always had.
+SECRETS = layout.Secrets(SETUP_CODE, "[setup code removed]")
+
+# What the shared modules are given of Sync's own (``layout.Layout``):
+# its name in messages, the install log and what messages call it, the
+# three locks, where its downloads and its pinned cosign go, and its
+# secrets. Both of Sync's tools write the install log, so one layout
+# serves both.
+LAYOUT = layout.Layout(
+    product="Sync",
+    log=INSTALL_LOG,
+    log_label="install log",
+    locks=layout.LockFiles(DEPLOYMENT_LOCK, INTENT_LOCK, COMMAND_LOCK),
+    work_dir=WORK_DIR,
+    lib_dir=LIB_DIR,
+    cosign=COSIGN,
+    secrets=SECRETS,
+)

@@ -84,6 +84,54 @@
 [data-delivery-warning] a { display: inline-block; min-height: 1.5rem; vertical-align: top; }
 [data-delivery-other]:not([hidden]) + [data-delivery-here] { margin-inline-start: var(--s4); }
 
+/* On a phone (#3426, from the #3078 review's A-12) the counts, the "Not
+   sure it arrived" warning and the Testing banner take their short words,
+   so the page's heading starts within the first screen: the counts read
+   "Work 1 · On the form now 0" and the banner "Testing mode · Operating
+   mode".
+   The full words (.words-full) stay in the page, visually hidden, so every
+   link and banner keeps its desktop accessible name; the short words
+   (.words-short) are shown only here. The width is the family notice's own
+   40rem, so 768 px and wider look as before; max-width, not range syntax,
+   as shell.css explains. */
+.page-notices .words-short { display: none; }
+@media (max-width: 39.99rem) {
+  .page-notices .words-short { display: inline; }
+  .page-notices .words-full,
+  .page-status :is([data-background-unavailable], [data-presence-unavailable]) {
+    position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden;
+    clip-path: inset(50%); white-space: nowrap;
+  }
+  /* The hidden words are positioned in their own link, so they never
+     reach past the page's edge. */
+  .page-status a, [data-delivery-warning] a { position: relative; }
+  .page-notices .page-status { gap: 0 var(--s2); align-items: center; }
+  /* Notices stand a little closer than on a desktop. */
+  .page-notices .page-notice { margin-bottom: var(--s2); }
+  /* The desktop's invisible copy of the failure sentence would hold the
+     long width; here a count's dash ("Work –", data-count-failed) holds
+     its place in the same grid cell instead, shown only while the count
+     is unavailable, so a failed poll still moves nothing (UI-R-011). */
+  .page-status [data-count-size] { display: none; }
+  .page-status [data-count-failed] { visibility: hidden; }
+  .page-status a:has(> :is([data-background-unavailable], [data-presence-unavailable]):not([hidden])) > [data-count-failed] { visibility: visible; }
+  /* The warning's two links each take their own line, with no indent. */
+  [data-delivery-warning] a { display: block; }
+  [data-delivery-other]:not([hidden]) + [data-delivery-here] { margin-inline-start: 0; }
+  /* The Testing banner's link is inline after its title, so its action at
+     the notice's end is not shown (admin-banners.html). The link moves
+     whole to a second line when the line is too short for it (at 320 px
+     with a classic scrollbar's gutter, or at larger text), and as an
+     inline block wraps inside itself only where it is longer than a whole
+     line: at 320 px and 200% text, where kept on one line it would scroll
+     the page sideways (UI-A-001). Its padding makes it a 24 px target
+     (UI-A-004) as the action it replaces was; the equal negative margin
+     keeps the padding out of the line's height, so the banner stays as
+     tall. */
+  [data-testing-banner] > .notice-action { display: none; }
+  [data-testing-banner] .words-short a { display: inline-block; padding-block: .25rem; margin-block: -.25rem; }
+}
+
 /* ---- Find a Family ----------------------------------------------------- */
 
 .find { position: relative; padding: 0 var(--s3) var(--s2); }
@@ -155,6 +203,11 @@
    footer"). Named by the row's hook, since its classes are classic ones. */
 .page:has([data-review-nav="bottom"]) { padding-bottom: 0; }
 .page:has([data-review-nav="bottom"]) > .page-foot { display: none; }
+
+/* An Ask IT callout, the family's information notice (help/rendering.py), on
+   a topic's page and in the Help panel: a step from the text round it.
+   :where() lets a topic's last part keep no margin below it. */
+:where(.help-body, .help-panel-topic) > .notice { margin-block: var(--s4); }
 
 /* ---- Print: always the light scheme, with no Help control ----------------- */
 

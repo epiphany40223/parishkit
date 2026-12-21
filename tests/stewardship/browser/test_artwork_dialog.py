@@ -5,8 +5,8 @@ An upload posts its image (multipart) without a page load and opens the
 dialog with the image as it will appear; Remove this image opens it with a
 confirmation of the removal (#1356). Once Apply is applied, the dialog
 closes, the slots are redrawn in place with the new current image and the
-status line under them says what was applied, with no reload and no slot
-moving. A refused upload stays on
+status line under them says what was applied, with no reload and no control
+moving on the screen (#3425). A refused upload stays on
 the slot's field; a refused Apply shows in the dialog. Each test sets a mark
 outside every region, which only a full page load could lose.
 """
@@ -29,13 +29,21 @@ pytestmark = pytest.mark.parametrize(
 )
 FOCUSED = "document.activeElement && document.activeElement.id"
 # The first slot's and the last slot's status line's places in the document:
-# nothing may move a slot, and a slot gaining an image never moves what is
-# below it.
+# no refusal or choice may move a slot.
 PLACES = """() => [document.querySelector('.artwork-slot'),
     document.getElementById('artwork-outcome-closing')].map((node) => {
         const box = node.getBoundingClientRect();
         return [box.left + window.scrollX, box.top + window.scrollY];
     })"""
+
+# The places on the screen of slot ``slot``'s status line and the last
+# slot's: an image opens above its slot's controls, and the page scrolls by
+# as much, so neither they nor anything below them moves there (#3425).
+SCREEN = """(slot) => [slot, 'closing'].map((name) => {
+    const box = document.getElementById(`artwork-outcome-${name}`)
+        .getBoundingClientRect();
+    return [box.left, box.top];
+})"""
 
 
 def applied_line(start):
@@ -89,11 +97,11 @@ def test_an_upload_is_reviewed_and_applied_in_the_dialog(page, component_origin)
     """Upload and review sends the image multipart, as the form would, and
     opens the dialog on its title with the image; Apply closes it, redraws
     the slots with the banner as the slot's current image, and the status
-    line says what was applied and takes focus. Nothing reloads and neither
-    a slot nor the status line moves."""
+    line says what was applied and takes focus. Nothing reloads, and neither
+    the status line nor anything below it moves on the screen."""
     page.goto(component_origin + PAGE)
     failures = watch(page)
-    places = page.evaluate(PLACES)
+    places = page.evaluate(SCREEN, "banner")
     with page.expect_request(lambda request: request.method == "POST") as sent:
         banner = upload_banner(page)
     assert sent.value.headers["content-type"].startswith("multipart/form-data")
@@ -115,7 +123,7 @@ def test_an_upload_is_reviewed_and_applied_in_the_dialog(page, component_origin)
     visible(banner.get_by_text("Current image"))
     visible(banner.get_by_role("button", name="Remove this image"))
     assert page.locator("[data-edits-lost]").count() == 0
-    assert same_place(page.evaluate(PLACES), places)
+    assert same_place(page.evaluate(SCREEN, "banner"), places)
     assert page.url == component_origin + PAGE
     assert page.evaluate(MARKED) == "kept"
     assert not failures
@@ -125,17 +133,17 @@ def test_remove_this_image_is_confirmed_in_the_dialog(page, component_origin):
     """Remove this image, offered only where a slot has an image, opens the
     dialog as a confirmation (#1356): "Remove this image?", described by its
     one sentence. Apply closes it, and the status line says the image was
-    removed and takes focus. Nothing reloads, and neither a slot nor the
-    status line moves when the slots are redrawn."""
+    removed and takes focus. Nothing reloads, and neither the status line nor
+    anything below it moves on the screen when the slots are redrawn."""
     reviews = answer_reviews(page, component_origin, REMOVAL, address=PAGE)
     page.goto(component_origin + PAGE)
     failures = watch(page)
-    places = page.evaluate(PLACES)
     assert page.get_by_role("button", name="Remove this image").count() == 1
     slot(page, "Welcome page icon").get_by_role(
         "button", name="Remove this image"
     ).click()
     dialog = dialog_of(page, "Remove this image?")
+    places = page.evaluate(SCREEN, "welcome")
     assert page.evaluate(FOCUSED) == "artwork-review-title"
     assert dialog.get_attribute("aria-describedby") == "artwork-review-summary"
     summary = dialog.locator("#artwork-review-summary").inner_text()
@@ -151,7 +159,7 @@ def test_remove_this_image_is_confirmed_in_the_dialog(page, component_origin):
     line = page.locator("#artwork-outcome-welcome").inner_text()
     assert applied_line("Campaign image removed.").search(line), line
     assert page.evaluate(FOCUSED) == "artwork-outcome-welcome"
-    assert same_place(page.evaluate(PLACES), places)
+    assert same_place(page.evaluate(SCREEN, "welcome"), places)
     assert page.evaluate(MARKED) == "kept"
     assert not failures
 
@@ -165,10 +173,10 @@ def test_the_status_line_is_in_the_slot_and_the_page_never_jumps(
     page, component_origin, change
 ):
     """Once a change is applied, the status line saying so is the one in
-    the slot's own pane, beside the control that made the change, and the
-    page does not scroll: no jump to a line at the bottom of the page
-    (UX conventions, "Review dialog"). Every other slot's line stays
-    empty."""
+    the slot's own pane, beside the control that made the change, and it
+    stays where it was on the screen: no jump to a line at the bottom of the
+    page (UX conventions, "Review dialog"), and an image that opened above
+    it moves nothing (#3425). Every other slot's line stays empty."""
     page.set_viewport_size(SHORT_WINDOW)
     if change == "remove":
         answer_reviews(page, component_origin, REMOVAL, address=PAGE)
@@ -198,7 +206,7 @@ def test_the_status_line_is_in_the_slot_and_the_page_never_jumps(
         # Remove this image is a confirmation (#1356).
         title = "Remove this image?"
     dialog = dialog_of(page, title)
-    scrolled = page.evaluate("window.scrollY")
+    places = page.evaluate(SCREEN, changed)
     dialog.get_by_role("button", name="Apply").click()
     hidden(dialog)
     eventually(page, said(changed))
@@ -209,7 +217,7 @@ def test_the_status_line_is_in_the_slot_and_the_page_never_jumps(
     line = pane.get_by_role("status")
     assert applied_line(start).search(line.inner_text())
     assert page.evaluate(FOCUSED) == f"artwork-outcome-{changed}"
-    assert page.evaluate("window.scrollY") == pytest.approx(scrolled, abs=1)
+    assert same_place(page.evaluate(SCREEN, changed), places)
     # The line is in view where the reader already was.
     box = line.bounding_box()
     assert box["y"] >= 0 and box["y"] + box["height"] <= SHORT_WINDOW["height"]

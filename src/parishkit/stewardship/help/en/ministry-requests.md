@@ -88,6 +88,10 @@ Confirmed request's filled **Accept**, and say why. The request goes back to
 To enter by hand with its decision, or to To review if a refresh settled it
 without one. Nothing changes in ParishSoft.
 
+A Ministry a Family keeps makes no request. If your parish renews
+memberships each year, renew those from
+[Memberships to renew](page:memberships_to_renew).
+
 ## Add a request {#add roles=administrator,staff}
 
 Choose **Add**, above the table, for a request no Family sent, such as one made
@@ -109,6 +113,10 @@ Each choice of **Stage** shows how many requests are at it.
   nothing to do. **Every stage** leaves these out. A request “Set aside: this New
   Member is Ignored” is here too, until someone undoes that Ignore in
   [Census changes](page:census_changes).
+
+A request is also withdrawn when the Family's last submitted page did not
+include it, for example a page opened before the request was made on another
+device.
 
 To enter by hand and Entered by hand also list requests for Members no longer
 in ParishSoft. These offer only Entered by hand.
@@ -181,6 +189,10 @@ asked for.
 A Family asking again for a request already decided, on a form opened before
 Families saw reviewed results, makes no second request. The row says Family
 asked again, with the date.
+
+A request you ignored stays Ignored when the Family submits a page opened
+before you ignored it, with that choice left as it was: it does not come back
+To review.
 
 A Family sees a request the parish added as chosen. If it unticks an added
 join, or chooses to continue instead of an added leave, the request keeps its

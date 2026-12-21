@@ -26,14 +26,20 @@ class BaselineUnavailable(ValueError):
 
 @dataclass(frozen=True)
 class BaselineValidation:
-    """Transient comparison result; the final writer must keep the work lock held."""
+    """Transient comparison result; the final writer must keep the work lock held.
+
+    ``stale`` says the form is out of date: its inputs or the Family's latest
+    response changed since it was drawn, or it shows something that must be
+    drawn again (``outdated``). Its Submit is then put onto the current form
+    (``stale.rebased``, #3371), never refused for that alone.
+    """
 
     baseline: FamilyFormBaseline
     reviewed: CensusInputs
     current: CensusInputs
     validation_snapshot_id: UUID
     prior_submission: Submission | None
-    review_required: bool
+    stale: bool
 
 
 def _fresh_required():

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from parishkit.config import ConfigError
+from parishkit.stewardship import update_status
 from parishkit.stewardship.deployment import (
     SECRET_NAMES,
     DeploymentProfile,
@@ -130,7 +131,10 @@ def test_rendered_foundation_enforces_individual_mounts_and_profiles(
         )
         assert service["security_opt"] == ["no-new-privileges:true"]
         for mount in service["volumes"]:
-            assert mount["bind"]["create_host_path"] is False
+            # Only the updater's status directory (#3553, below) may be made
+            # by Docker; any other source is the operator's to provide.
+            created = Path(mount["source"]) == update_status.DIRECTORY
+            assert mount["bind"]["create_host_path"] is created
             assert Path(mount["source"]) != configuration.paths.root
             assert Path(mount["source"]) != Path("/var/run/docker.sock")
             # Only the one-shot backup profile reads the whole configuration and
@@ -299,6 +303,32 @@ def test_provider_modes_keep_service_identity_and_owned_mounts(tmp_path, mode):
             path = layout.credential(provider)
             assert path not in mounted
             assert mounted[path.parent]["read_only"] is True
+
+
+@pytest.mark.parametrize("production", [False, True])
+def test_web_and_worker_alone_see_the_updaters_status_directory(tmp_path, production):
+    """Only they mount it, read-only and whole, and only behind the site's own
+    proxy (#3553). Docker may make it, so a server that never had it starts."""
+    compose, _ = render_runtime(
+        configuration_at(tmp_path, production=production),
+        image=IMAGE if production else "parishkit-stewardship:development",
+    )
+    status = str(update_status.DIRECTORY)
+    found = [
+        (name, mount)
+        for name, service in compose["services"].items()
+        for mount in service["volumes"]
+        if mount["source"].startswith("/var/lib/") or mount["target"] == status
+    ]
+    mount = {
+        "type": "bind",
+        "source": status,
+        "target": status,
+        "read_only": True,
+        "bind": {"create_host_path": True},
+    }
+    wanted = [(name, mount) for name in ("web", "worker")] if production else []
+    assert sorted(found, key=lambda pair: pair[0]) == wanted
 
 
 def test_initial_topology_is_the_configured_one(tmp_path):

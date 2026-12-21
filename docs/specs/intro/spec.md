@@ -596,6 +596,49 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   to be testable (small pure functions, explicit steps) over code that needs
   elaborate mocking.
 
+### Updating GitHub Actions
+
+Every action a workflow uses is pinned to a full commit, with its release in
+a comment (`uses: OWNER/NAME@COMMIT # vX.Y.Z`;
+`tests/test_release_please.py` refuses any other form, #3438). A pin never
+moves by itself, so Dependabot (`.github/dependabot.yml`, #3475) looks for
+newer releases of the actions, and of nothing else, on the first of each
+month, and opens at most one pull request, headed `ci(deps): ...`, that
+moves every pin that is behind together with its comment. Its type is `ci`
+because it changes only workflows; `build(deps)` is for what a product
+ships. Neither makes a release.
+
+That pull request is never merged. A commit carries a person's sign-off
+under the Contributor's Declaration, and Release Please's are the one
+recorded exception ([Commit messages](#commit-messages)). Each month the
+coordinator:
+
+1. If its runs are still going, cancels every run on Dependabot's branch
+   (up to four: `ci.yml`, and `statements.yml`, `security-scan.yml` or
+   `archive-libreoffice.yml` when its own file changed); step 3's runs
+   repeat them.
+2. Takes its change into a branch of their own: on a new branch from
+   `main`, `git fetch origin pull/N/head` (N is its number),
+   `git cherry-pick --no-commit FETCH_HEAD`, a check that `git diff --cached`
+   changes only `uses:` lines under `.github/workflows`, and `git commit -s`,
+   with a header such as
+   `ci(deps): move GitHub Actions to their newest releases` and a body that
+   lists each action's old and new release. Read each release's notes
+   first. For a release that breaks something here, change the workflow in
+   the same pull request, or keep that action's old pin (restore its lines
+   before committing) and file an issue.
+3. Opens a pull request with that header as its title, so nobody retitles
+   anything, and closes Dependabot's with a link to it. `.github/` is in no
+   product's package ([What Release Please reads](#what-release-please-reads)),
+   so the change is in no release.
+
+A change to a workflow runs the whole CI. Release Please and its App token
+run in `release-please.yml` on the merge's own push to `main` and every
+hour, so the coordinator watches the Release Please run the merge starts
+and the next hourly build, and does not merge during or just before
+04:00-07:00 UTC, the nightly release's hours. Only attestations, cosign and
+the SBOM wait for the next tagged release, which a person watches.
+
 ## Versioning and releases
 
 - **Three products release, each on its own.** Stewardship, Sync and
@@ -663,9 +706,12 @@ from **smoke tests** (human-run, credential-dependent, never in CI).
   release. A published release is never changed
   ([HT-R-007](../host-tooling/spec.md#release-assets)). The workflow must
   start from the tag, because an image's provenance names the workflow at that
-  tag; so Release Please uses a GitHub App's token
-  (`RELEASE_PLEASE_APP_ID`, `RELEASE_PLEASE_APP_PRIVATE_KEY`), since GitHub
-  starts no workflow for what the default token creates.
+  tag; so Release Please uses a GitHub App's token, since GitHub starts no
+  workflow for what the default token creates. The App's client ID, shown on
+  its General settings page, is the repository variable
+  `RELEASE_PLEASE_CLIENT_ID`
+  ([#3481](https://github.com/epiphany40223/parishkit/issues/3481)), and its
+  private key the secret `RELEASE_PLEASE_APP_PRIVATE_KEY`.
 - **Stewardship merges first, then tests.** The tag fixes the commit, so
   `main` never holds still for a release
   ([#2659](https://github.com/epiphany40223/parishkit/issues/2659)).
@@ -803,11 +849,13 @@ commit's scope, which has three consequences:
   part in a pull request of its own.
 - A product's changelog also lists shared changes made for the other.
 
-Release Please reads `main`'s history newest first and stops at the product's
-last release. This repository merges pull requests with merge commits, so
-a commit written before a release and merged after it sits below that commit,
-and Release Please never sees it. It always sees the merge commit, whose body
-is the pull request's title. Therefore:
+Release Please reads `main`'s whole history, merge commits and the commits
+they brought in alike, newest first by date, and stops at the product's last
+release. This repository merges pull requests with merge commits. So it always
+sees the merge commit, whose body is the pull request's title. It also sees
+each of the pull request's own commits that is dated after the release, which
+is most of them; one dated before the release and merged after it lies beyond
+the release, and is never seen. Therefore:
 
 - **A pull request's title is a commit header**, `type(scope): description`,
   whose type is as strong as its strongest commit's: a breaking change over
@@ -831,8 +879,9 @@ is the pull request's title. Therefore:
   END_COMMIT_OVERRIDE
   ```
 
-  Such a block replaces the title **and every commit** of the pull request,
-  and its entries repeat once for each commit newer than the last release.
+  Such a block replaces the title **and every commit** of the pull request.
+  Its entries are listed once, like any other, but its breaking change's note
+  repeats for each commit newer than the last release.
   Otherwise use it only to correct the changelog after a merge, until the
   release: edit the description, then rebuild the release pull request. On a
   stacked pull request, first check with
@@ -841,20 +890,41 @@ is the pull request's title. Therefore:
   whose title the block would then replace.
 - **Never write either marker's name in a description's prose.** Release
   Please takes whatever follows the first mention as the block.
-- **A change can appear twice in a changelog**, by its pull request's merge
-  commit and by its own commit. That is accepted (#3309): Release Please has
-  no setting that leaves out either one. Never avoid it with an empty merge
-  commit body. The repository's default merge message must stay the pull
-  request's title (`merge_commit_message`: `PR_TITLE`): without it,
-  Stewardship `1.50.0` would have lost three of the six pull requests it
-  lists, whose commits were older than `1.49.0`.
+- **A changelog lists each change once**
+  ([#3444](https://github.com/epiphany40223/parishkit/issues/3444)). Release
+  Please would list most twice, by the merge commit and by the commit itself,
+  and has no setting that leaves out either one. So while it rebuilds a
+  release pull request, `tools/ci/changelog-once.cjs` drops an entry when the
+  merge commit that brought its commit in has an entry with the same words
+  under the same heading, and moves the issues it refers to there. It does so
+  in what Release Please is about to send, so the changelog, the pull
+  request's description and the release notes taken from it agree, and the
+  branch is still pushed once. The version is not touched: Release Please
+  sets it first, from every commit.
+  - A commit that says something its pull request's title does not stays
+    beside the title's entry: the staff are told what changed from this list.
+  - If it cannot be done, the changelog keeps its repeats, the rebuild
+    succeeds with a warning, and the release can go on.
+  - `release_please.py` kills a git call after one minute, and the script
+    kills `release_please.py` after two. Recorded exceptions to the
+    [process-safety rules](../process-safety/spec.md#limits-stopping-and-reaping):
+    KILL comes at once and goes to that process alone (PS-R-004, PS-R-013),
+    since it only reads the checkout and leaves nothing to clean up; and the
+    record is the workflow run's log, which outlives the job (PS-R-014).
+  - Never avoid repeats with an empty merge commit body. The repository's
+    default merge message must stay the pull request's title
+    (`merge_commit_message`: `PR_TITLE`): without it, Stewardship `1.50.0`
+    would have lost three of the six pull requests it lists, whose commits
+    were older than `1.49.0`.
+  - Versions released before this keep their repeats, as their published
+    notes do.
 
 `ci.yml`'s `commits` job holds every pull request to these rules
 (`tools/ci/release_please.py title`), and
 [`tools/ci/pr-ready`](../../guides/stewardship-test-efficiency.md#checking-a-pull-request)
 asks again before a merge, since editing a title or a description starts no CI
-run. If Dependabot is ever turned on here, a person must retitle its pull
-requests (`build(deps): ...`).
+run. Dependabot's pull requests are never merged, so nobody retitles them
+([Updating GitHub Actions](#updating-github-actions)).
 
 **Why the pull requests are not rebuilt on every push.** Release Please reads
 back to the product's last release, and needs a GitHub REST call for every

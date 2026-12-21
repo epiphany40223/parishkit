@@ -29,6 +29,7 @@ FILTER_FORMS = {
     "directory.html",
     "financial-report.html",
     "logs.html",
+    "memberships-to-renew.html",
     "ministries-catalog.html",
     "timeline-panel.html",
     "user-timeline.html",

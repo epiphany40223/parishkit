@@ -264,6 +264,9 @@ PAGES = {
     # (R39 finding 1).
     "pledges_to_enter": Page("review", _("Pledges")),
     "family_directory": Page("reports", _("Campaign Family directory")),
+    # The Ministry memberships Families kept, for Staff to renew in
+    # ParishSoft after the campaign (#3361).
+    "memberships_to_renew": Page("reports", _("Memberships to renew")),
     # One Family's summary and timeline (#477; the Timeline since #1570),
     # opened from every Family name the shared family_link tag draws.
     "timeline": Page("reports", _("Timeline"), "family_directory"),
@@ -596,6 +599,9 @@ MENU = (
     # Every Staff member; codes, Open form and the downloads need the
     # Family pledges designation on the page itself (#3018).
     Entry("family_directory", Capability.FAMILY_DIRECTORY, _downloaded(_campaign)),
+    # Administrators and Staff, while the campaign asks about Ministries
+    # (#3361), as Limitations.
+    Entry("memberships_to_renew", Capability.CAMPAIGN_REPORT, MINISTRY),
     # Parish data
     Entry("parish_settings", _ADMIN),
     Entry("branding_settings", _ADMIN),
@@ -839,6 +845,7 @@ NON_PAGES = frozenset(
         "logout",
         "logs_export",
         "limitations_export",
+        "memberships_to_renew_export",
         "census_changes_export",
         # Update ParishSoft's confirmation and Run again (#1688): POSTs that
         # answer the review dialog with a fragment.

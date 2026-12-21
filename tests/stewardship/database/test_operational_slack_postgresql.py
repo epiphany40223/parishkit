@@ -36,9 +36,10 @@ from parishkit.stewardship.jobs.scheduler import scheduler_session
 from parishkit.stewardship.jobs.storage import _status
 from parishkit.stewardship.operational_delivery import OperationalSlack
 from parishkit.stewardship.readiness_delivery import DeliveryOutcome
+from parishkit.stewardship.system_health import _facts
 
 from .campaign_builders import change
-from .task_logins import task_login
+from .task_logins import task_login, web_login
 from .test_operational_routing_postgresql import configured_routing
 
 pytestmark = pytest.mark.django_db(transaction=True)
@@ -73,6 +74,13 @@ def consume(identifier, setup, *, stop=None):
             handlers={TASK_TYPE: slack_handler(store, credential_path=path)},
             stop=stop,
         )
+
+
+def health_failure():
+    """The task System health says failed (#3457), read as the web login."""
+    with web_login():
+        failure = _facts().slack_failure
+    return None if failure is None else failure.task_id
 
 
 def remove_channel(setup, kind):
@@ -134,6 +142,9 @@ def test_independent_current_slack_preserves_all_provider_outcomes(
             DeliveryOutcome.UNKNOWN: "failed",
         }[outcome]
     )
+    # A refusal is tried again before it is the alert's end (#3457).
+    unknown = outcome == DeliveryOutcome.UNKNOWN
+    assert health_failure() == (str(identifier) if unknown else None)
     assert not OutboxMessage.objects.exists()
     assert not OperationalLog.objects.filter(level="CRITICAL").exists()
     assert OperationalLog.objects.filter(level__in=("WARNING", "ERROR")).count() == (
@@ -314,6 +325,7 @@ def test_slack_preparation_exhaustion_logs_without_recursive_alerts(
         row = TaskRun.objects.get(pk=identifier)
         assert preparation_attempts(_status(row)) == number
         assert row.state == ("failed" if number == 5 else "retry_wait")
+        assert health_failure() == (str(identifier) if number == 5 else None)
         if number < 5:
             with connection.cursor() as cursor:
                 cursor.execute("SELECT pg_sleep(1.02)")

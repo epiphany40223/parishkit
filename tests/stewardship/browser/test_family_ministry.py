@@ -54,13 +54,14 @@ SERVE = (
 def test_the_ministry_choices_open_under_their_heading(
     page, component_origin, census, service
 ):
-    """The Ministry choices open with the "cannot participate" box first.
+    """The "cannot participate" box opens the card, and the choices follow it.
 
     The leader-contact notice that used to open the panel is gone
-    (Administrator, 2026-12-10, on #2998). Behind the Ministry card's Change
-    details, the panel's heading comes first, then the "cannot participate"
-    box (which stops every Ministry), then the first Ministry row, once per
-    Member page, at 320px with no horizontal overflow.
+    (Administrator, 2026-12-10, on #2998). The "cannot participate" box is in
+    the Ministry card, after its heading and before its question (#3459).
+    Behind the card's Change details, the panel's heading comes first, then
+    the first Ministry row, once per Member page, at 320px with no horizontal
+    overflow.
     """
     page.set_viewport_size({"width": 320, "height": 900})
     form = ministry_form(census=census)
@@ -79,11 +80,11 @@ def test_the_ministry_choices_open_under_their_heading(
     # Without census the form has only the person's whole name (#3090).
     serve = SERVE if census else SERVE.replace("Alex", "Alex Example")
     choir = page.get_by_role("group", name="Choir", include_hidden=True)
-    order = [page.locator("#member-3-ministry-card"), heading]
+    card = page.locator("#member-3-ministry-card")
+    order = [card.get_by_role("heading"), card.get_by_role("group"), heading, choir]
     if service:
         expect(page.get_by_label(serve)).to_have_count(1)
-        order.append(page.get_by_label(serve))
-    order.append(choir)
+        order.insert(1, page.get_by_label(serve))
     tops = [item.bounding_box()["y"] for item in order]
     assert tops == sorted(tops) and len(set(tops)) == len(tops)
     # Reading order (screen readers) matches the visual order.
@@ -180,21 +181,15 @@ def test_mobile_ministry_edit_review_and_definitive_submit(
     assert not errors
 
 
-@pytest.mark.parametrize("withdrawing", [False, True])
-def test_stale_hidden_choice_requires_explicit_discard_without_hidden_label(
-    page, component_origin, withdrawing
-):
-    """A removed selection cannot be resubmitted or silently dropped after refresh."""
+def test_a_refused_submit_shows_the_current_ministries(page, component_origin):
+    """#3371: the page takes the current form's list and choices, and says why."""
     form = ministry_form(census=False)
-    if withdrawing:
-        form["ministries"]["members"]["3"]["join"] = [9]
     fresh = deepcopy(form)
     fresh["ministries"]["options"] = [{"id": 4, "name": "Choir"}]
-    fresh["ministries"]["members"]["3"]["join"] = []
     submissions = []
 
     def submit(route):
-        """First Submit refreshes; the second receives the new complete aggregate."""
+        """First Submit is refused with the current form; the next is accepted."""
         submissions.append(route.request.post_data_json["answers"])
         if len(submissions) == 1:
             route.fulfill(status=409, json={"error": "review_required", "form": fresh})
@@ -208,31 +203,13 @@ def test_stale_hidden_choice_requires_explicit_discard_without_hidden_label(
         page.get_by_role(
             "checkbox", name="Food pantry", exact=True, include_hidden=True
         ),
-    ).set_checked(not withdrawing)
+    ).check()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
-    expect(
-        show(
-            page,
-            page.get_by_role(
-                "button",
-                name="Discard unavailable choices and use the current list",
-                include_hidden=True,
-            ),
-        )
-    ).to_be_visible()
+    expect(page.locator("#family-flow-message")).to_contain_text(
+        "The parish's records changed while this form was open"
+    )
     assert "Food pantry" not in page.locator("main").inner_text()
-    review(page)
-    assert len(submissions) == 1
-    assert page.get_by_role("button", name="Submit to Sample Parish").count() == 0
-    show(
-        page,
-        page.get_by_role(
-            "button",
-            name="Discard unavailable choices and use the current list",
-            include_hidden=True,
-        ),
-    ).click()
     review(page)
     page.get_by_role("button", name="Submit to Sample Parish").click()
     expect(

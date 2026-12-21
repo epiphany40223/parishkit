@@ -202,11 +202,17 @@
    by the chip instead of widening a phone's page (#2234). */
 .schedule-page .series-chip { position: relative; margin-top: var(--s1); }
 /* The wizard's Suggested report emails (#2038): each Time cell at least a
-   short field wide, its reading taking the cell's width and keeping four
-   lines, so a reading or refusal appearing moves no row. */
+   short field wide. The server's error line and the time's reading never
+   show together, so they share one place directly under the box (#3451).
+   It keeps six lines at the cell's 12.5rem, the longest refusal in the
+   Linux fonts: the server's, for a missing time zone, and the page's own,
+   for a long entry of several words. A reading or a refusal coming, going
+   or giving way to the other then moves no row. An empty reading lies over
+   the error, so it takes no pointer: the error's words can be selected. */
 .schedule-page .suggested-reports-table td:has(> .field > input[data-time-entry]) { width: 14rem; min-width: 14rem; }
 .schedule-page .suggested-reports-table .field { margin: 0; }
-.schedule-page .suggested-reports-table .time-reading { min-height: 4lh; width: 0; min-width: 100%; overflow-wrap: anywhere; }
+.schedule-page .suggested-reports-table .field > :is(.field-error-line, .time-reading) { grid-area: 2 / 1; width: 0; min-width: 100%; min-height: 6lh; margin: 0; overflow-wrap: anywhere; }
+.schedule-page .suggested-reports-table .time-reading:empty { pointer-events: none; }
 .schedule-page .suggested-reports-table th > label { font-weight: 500; }
 .schedule-page #suggested-schedules-form > h3 { margin: var(--s5) 0 var(--s2); font-size: var(--text-base); }
 

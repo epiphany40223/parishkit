@@ -22,33 +22,26 @@ import signal
 import stat
 
 import pytest
+from hosttools.fakefs import Tokens
+from hosttools.fakehost import PID
+from hosttools.test_locks import HolderFake
+from hosttools.test_locks import holding as holding_on
+from hosttools.test_supervise import ME, Fake, Process
 
-from parishkit.sync.host import (
-    build,
-    durable,
-    locks,
-    oneoff,
-    paths,
-    release,
-    state,
-    supervise,
-    syscalls,
-)
-from parishkit.sync.host import command as tool
-from parishkit.sync.host import host as real_host
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools import durable, flow, locks, supervise, syscalls
+from parishkit.hosttools import host as real_host
+from parishkit.hosttools.supervise import (
     Interrupted,
     NoTerminal,
     Supervisor,
     Unfinished,
     Unwatched,
 )
+from parishkit.sync.host import command as tool
+from parishkit.sync.host import oneoff, paths, release, state, tools
 
-from .fakefs import Tokens
-from .fakehost import PID, FakeHost
 from .fakepodman import Container, Outcome
-from .test_locks import HolderFake, holding
-from .test_supervise import ME, Fake, Process
+from .synchost import SyncHost
 
 # Sync's image as a release publishes it (``release.SYNC_REPOSITORY``).
 IMAGE = f"{release.SYNC_REPOSITORY}@sha256:" + "b" * 64
@@ -75,7 +68,7 @@ def installed(log_dir=True):
     Ubuntu has it (root:syslog 0775) with the log's directory (root's
     alone) unless ``log_dir`` is false, /run for the locks and the image
     pulled."""
-    host = FakeHost()
+    host = SyncHost()
     for directory in ("/run", "/var/lib/parishkit-sync"):
         host.plant_dir(directory)
     host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
@@ -93,12 +86,12 @@ def host():
 
 @pytest.fixture
 def supervisor():
-    return Supervisor(Fake(), None)
+    return Supervisor(Fake(), None, held=())
 
 
 def host_command(host, *arguments, supervisor=None):
     """Run the host command; return its status, output and errors."""
-    supervisor = supervisor or Supervisor(Fake(), None)
+    supervisor = supervisor or Supervisor(Fake(), None, held=())
     out, errors = io.StringIO(), io.StringIO()
     status = tool.run(list(arguments), host, supervisor, LAUNCHER, "1.2.3", out, errors)
     return status, out.getvalue(), errors.getvalue()
@@ -122,9 +115,15 @@ def podman_calls(host):
 
 def another(host):
     """Another tool's Locks over the same host."""
-    other = Supervisor(Fake(), None)
+    other = Supervisor(Fake(), None, held=())
     other.prepare()
-    return locks.Locks(host.durable(), other, [].append)
+    return locks.Locks(host.durable(), other, [].append, paths.LAYOUT.locks)
+
+
+def holding(host, **changes):
+    """``test_locks.holding`` over Sync's lock files: a holder's fake and
+    store, as a host command's holder inherits its locks."""
+    return holding_on(host, paths.LAYOUT.locks, **changes)
 
 
 def locks_free(host):
@@ -732,6 +731,16 @@ def test_a_listing_that_fails_refuses(host):
     assert host.podman.started == []
 
 
+def test_a_setup_code_in_what_a_run_says_is_scrubbed_on_the_terminal_and_log(host):
+    # #3538: shown() knows no product's secrets; the run's own output
+    # (flow.Run's, given Sync's layout) is what scrubs a code from it.
+    host.podman.scripted["ps"] = [Outcome(125, f"Error: {CODE}\n".encode())]
+    status, out, errors = host_command(host, "setup")
+    assert status == 1 and "[setup code removed]" in out
+    assert "[setup code removed]" in log_of(host)
+    assert CODE not in out + errors + log_of(host)
+
+
 def test_a_container_that_has_the_runs_name_already_is_refused_and_kept(host):
     host.token = Tokens("00000000000000aa")
     name = f"parishkit-sync-run-{PID}-00000000000000aa"
@@ -803,6 +812,15 @@ def test_a_command_not_on_the_list_never_reaches_sync(host, supervisor, name):
     assert not host.names("/var/log/parishkit-sync")
 
 
+def test_a_setup_code_given_as_a_command_is_scrubbed(host, supervisor):
+    # #3538: the output run makes before any run starts is given Sync's
+    # secrets too, so a code typed as the command is never said back.
+    got, out, errors = host_command(host, CODE, supervisor=supervisor)
+    assert got == tool.USAGE_STATUS
+    assert out.startswith("parishkit-sync does not run [setup code removed].\n")
+    assert CODE not in out + errors
+
+
 # The entry point: main, its launcher and the holder mode.
 
 
@@ -864,8 +882,9 @@ class Recorded:
 def recorded(monkeypatch):
     """main's machine and flows replaced by recorders."""
     seen = Recorded()
-    monkeypatch.setattr(tool, "standard_descriptors", seen("descriptors"))
-    monkeypatch.setattr(tool, "report_stream", seen("stream", "STREAM"))
+    # The shared entry builds the machine for main (#3528).
+    monkeypatch.setattr(tool.entry, "standard_descriptors", seen("descriptors"))
+    monkeypatch.setattr(tool.entry, "report_stream", seen("stream", "STREAM"))
     monkeypatch.setattr(tool, "hold", seen("hold", 7))
     monkeypatch.setattr(tool, "run", seen("run", 5))
     return seen
@@ -909,6 +928,23 @@ def test_main_runs_a_host_command_with_its_own_launcher(recorded, monkeypatch):
     )
     assert isinstance(machine, real_host.Host) and machine.supervisor is supervisor
     assert isinstance(supervisor.syscalls, syscalls.Syscalls)
+    # Sync's own checks reach the shared host and supervisor (#3469).
+    assert machine.call_check is oneoff.check
+    assert supervisor.held == paths.LAYOUT.held_programs == (str(paths.COSIGN),)
+
+
+def test_a_run_is_given_syncs_layout_and_without_one_is_refused():
+    # The shared run reads no path of Sync's: the host command gives it
+    # Sync's layout, and a run given none, or something else, is refused
+    # before it touches anything (#3469).
+    host = SyncHost()
+    supervisor = Supervisor(Fake(), None, held=())
+    job = tool.Job(host, supervisor, ("launcher",))
+    assert job.layout is paths.LAYOUT
+    for given in (None, paths.LAYOUT.locks):
+        with pytest.raises(TypeError, match="product's layout"):
+            flow.Run(given, host, supervisor, ("launcher",))
+    assert host.operations == []
 
 
 # A held call's program, as the flow holds it: its one-off, of the
@@ -979,6 +1015,16 @@ def test_a_holder_mode_run_directly_without_the_locks_is_refused(host):
     assert status == tool.USAGE_STATUS
     assert "descriptor 3 is not an open lock (Bad file descriptor)" in said
     assert fake.events == [("inherited_lock", 3)]
+
+
+def test_a_holder_modes_refusal_scrubs_a_setup_code(host):
+    # #3538: the refusal names the program it was given, which hold mode
+    # scrubs with Sync's secrets (command.hold gives flow.hold them).
+    fake, store = holding(host)
+    status, said = refused(fake, store, holder_arguments(CODE))
+    assert status == tool.USAGE_STATUS
+    assert "refuses: [setup code removed] is not /usr/bin/podman" in said
+    assert CODE not in said
 
 
 def test_a_holder_mode_with_another_lock_is_refused(host):
@@ -1257,7 +1303,8 @@ def test_a_report_stream_writes_to_its_descriptor_and_leaves_it_open():
     read, write = os.pipe()
     try:
         stream = real_host.report_stream(write)
-        tool.output.Output(None, terminal=stream).say("the lock is kept ✓")
+        out = tool.output.Output(None, terminal=stream, secrets=paths.SECRETS)
+        out.say("the lock is kept ✓")
         stream.close()
         assert os.read(read, 100) == "the lock is kept ✓\n".encode()
         assert descriptor_open(write)
@@ -1267,6 +1314,8 @@ def test_a_report_stream_writes_to_its_descriptor_and_leaves_it_open():
 
 
 def test_the_built_zipapp_carries_the_host_command():
-    built = build.TOOLS["parishkit-sync"]
-    assert (built.entry, built.published) == ("command", True)
-    assert {"command", "host", "syscalls", "oneoff", "locks"} <= set(built.modules)
+    built = tools.TOOLS["parishkit-sync"]
+    assert (built.entry, built.published) == (tools.named("command")[0], True)
+    assert set(tools.named("command", "host", "syscalls", "oneoff", "locks")) <= set(
+        built.modules
+    )

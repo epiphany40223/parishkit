@@ -17,7 +17,8 @@ in ``tests/stewardship/test_web_error_pages.py``.
 import pytest
 from shared_ui.components import notice_problems
 
-from .family_error_components import NEUTRAL, PAGES
+from .family_error_components import FORMS, NEUTRAL, PAGES
+from .keyboard import tab_to_next
 from .test_components import axe_violations
 from .test_dark_scheme import family_colours, family_colours_of
 from .test_family_shell import LOADED_SHEETS, SHEETS
@@ -29,6 +30,7 @@ pytestmark = pytest.mark.parametrize(
 
 HEADINGS = {path: title for path, (_code, _status, title) in PAGES.items()}
 HEADINGS[NEUTRAL] = "Page not found"
+HEADINGS |= {path: title for path, (_cause, title) in FORMS.items()}
 # A notice's four border widths and styles, as drawn.
 BORDERS = """(el) => { const style = getComputedStyle(el);
   return ["top", "right", "bottom", "left"].map((side) => [
@@ -100,6 +102,23 @@ def test_the_parish_leads_and_the_page_has_one_way_on(page, component_origin, pa
     # The parish's contact text, on the branded denial alone.
     contact = page.locator("main .content-block").count()
     assert contact == (1 if path == "/family-error-denied" else 0)
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+@pytest.mark.parametrize("path", list(FORMS))
+def test_a_refused_forms_way_on_works_by_keyboard(page, component_origin, path, width):
+    """#3456: from the page's content, one Tab reaches the one button, whose
+    focus shows, and Enter opens the sign-in page."""
+    from playwright.sync_api import expect
+
+    open_page(page, component_origin, path, width)
+    page.locator("#main").focus()
+    tab_to_next(page)
+    button = page.get_by_role("link", name="Go to the sign-in page", exact=True)
+    expect(button).to_be_focused()
+    assert button.evaluate("(el) => getComputedStyle(el).outlineStyle") != "none"
+    page.keyboard.press("Enter")
+    page.wait_for_url(component_origin + "/")
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])

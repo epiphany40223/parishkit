@@ -212,7 +212,7 @@ judge_stretch() {
     if [ "$1" = "$2" ] || [[ $judged == *" $1..$2 "* ]]; then
         return 0
     fi
-    ops_job "release_evidence.py covers" "$python" "$here/release_evidence.py" covers \
+    ops_lookup "release_evidence.py covers" "$python" "$here/release_evidence.py" covers \
         --checkout "$checkout" --evidence "$1" --commit "$2" >/dev/null || status=$?
     if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
         ops_timeout "a git call in release_evidence.py covers of main from $1 to $2 (named above)" "its own limit" "$began"
@@ -239,7 +239,7 @@ branch_runs() {
 ops_require_github_remote "$checkout" "$remote" "$repo"
 # Every gh, networked git and release_evidence.py call whose output is used
 # is captured in this shell, not in $(...), so a signal stops it at once
-# (lib.sh's ops_capture and ops_job).
+# (lib.sh's ops_capture and ops_lookup).
 main="" current="" base="" draft="" count=""
 ops_capture main main_head
 if ! train_sha=$("${git[@]}" rev-parse -q --verify "$train^{commit}"); then
@@ -289,7 +289,7 @@ fi
 # Past a git or gh call's limit, release_evidence.py names the call on
 # stderr; record it, as every timeout is.
 began=$SECONDS line=""
-ops_capture line ops_job "the release evidence lookup" "$python" "$here/release_evidence.py" \
+ops_capture line ops_lookup "the release evidence lookup" "$python" "$here/release_evidence.py" \
     select --product all --repo "$repo" --commit "$train_sha" --checkout "$checkout" \
     --remote "$remote" || {
     status=$?
@@ -478,7 +478,7 @@ done
 # what the rule tolerates (release.yml re-checks those paths).
 last=${merges[$((${#merges[@]} - 1))]} last_pr=${prs[$((${#prs[@]} - 1))]}
 status=0 began=$SECONDS
-ops_capture count ops_job "release_evidence.py covers" "$python" "$here/release_evidence.py" \
+ops_capture count ops_lookup "release_evidence.py covers" "$python" "$here/release_evidence.py" \
     covers --checkout "$checkout" --evidence "$train_sha" --commit "$last" || status=$?
 if [ "$status" = "$OPS_TIMEOUT_STATUS" ]; then
     ops_timeout "a git call in release_evidence.py covers of #$last_pr's merge commit $last (named above)" "its own limit" "$began"

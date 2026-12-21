@@ -935,7 +935,11 @@ def test_vm_create_uses_the_tracked_lima_configuration(tmp_path):
 # command would leave behind that the script then writes into (the service
 # directory, the static destination, the credential directory and run/).
 # FAKE_COMPLETED is what the setup-completion query answers (default f);
-# FAKE_IMAGE_EXISTS makes `image inspect` find the tag; FAKE_DEPS_FAIL makes
+# FAKE_IMAGE_EXISTS makes `image inspect` find every tag but FAKE_IMAGE_GONE;
+# FAKE_INSPECT_STATUS is its exit status otherwise (124: stopped at its time
+# limit, as `timeout` reports it); FAKE_NO_DOCKER_ANSWER makes `version`
+# fail, as when Docker is down; FAKE_BUILD_STATUS is the exit status of
+# `build` (default 0); FAKE_DEPS_FAIL makes
 # the postgres/valkey start fail; FAKE_LEFTOVER makes a container survive
 # `down`; FAKE_KILLED reports the worker as killed by the stop timeout.
 # The wizard and credentials seeder steps answer FAKE_SEED_RESULT (default:
@@ -949,7 +953,11 @@ esac
 echo "$*" >>"$FAKE_LOG"
 last=${*: -1}
 case "$*" in
-    "image inspect "*) [ -n "$FAKE_IMAGE_EXISTS" ] || exit 1 ;;
+    "image inspect "*)
+        [ -n "$FAKE_IMAGE_EXISTS" ] && [ "$last" != "$FAKE_IMAGE_GONE" ] ||
+            exit "${FAKE_INSPECT_STATUS:-1}" ;;
+    version) [ -z "$FAKE_NO_DOCKER_ANSWER" ] || exit 1 ;;
+    "build "*) exit "${FAKE_BUILD_STATUS:-0}" ;;
     *" provision-runtime --config "*)
         mkdir -p "$FAKE_ROOT/config/services" "$FAKE_ROOT/cache/static" \
             "$FAKE_ROOT/run" "$FAKE_ROOT/credentials/google_oauth" \
@@ -1111,6 +1119,15 @@ for a in "$@"; do
     if [ "$a" = -d ]; then skip=1; continue; fi
     args+=("$a")
 done
+# FAKE_DATE_JUMP makes `date +%s` jump 100 s on every call, so a wait_until
+# whose command never succeeds reaches its limit at once (the stand-in sleep
+# does not wait).
+if [ -n "$FAKE_DATE_JUMP" ] && [[ " ${args[*]} " == *" +%s "* ]]; then
+    n=$(cat "$FAKE_LOG.clock" 2>/dev/null || echo 0)
+    echo $((n + 100)) >"$FAKE_LOG.clock"
+    echo "$n"
+    exit 0
+fi
 exec /bin/date "${args[@]}"
 """
 
@@ -1162,7 +1179,9 @@ def run_vm(tmp_path, *args, status=0, prepare=None, env=None):
     executable_stub(
         bin_dir,
         "curl",
-        'echo "curl $*" >>"$FAKE_LOG"; printf "HTTP/2 503\\r\\nserver: gunicorn\\r\\n"',
+        'echo "curl $*" >>"$FAKE_LOG"; [ -z "$FAKE_CURL_FAIL" ] || exit 7; '
+        'printf "HTTP/2 503\\r\\nserver: %s\\r\\n" "${FAKE_ORIGIN_SERVER:-gunicorn}"; '
+        '[ -z "$FAKE_CURL_CUT" ] || exit 28',
     )
     executable_stub(
         bin_dir,
@@ -1393,6 +1412,27 @@ def test_a_failed_dependency_start_is_reported_with_its_limit(tmp_path):
 
 
 @pytest.mark.parametrize(
+    "answer",
+    [{"FAKE_CURL_FAIL": "1"}, {"FAKE_CURL_CUT": "1"}, {"FAKE_ORIGIN_SERVER": "Caddy"}],
+    ids=["curl fails", "curl fails after the headers", "caddy's own page answers"],
+)
+def test_start_waits_for_the_application_not_caddy_or_a_failed_curl(tmp_path, answer):
+    """`answers` is false when curl fails or only Caddy answers (#3506).
+
+    The headers are read into a variable first; a failing curl must neither
+    end the script early (set -e, pipefail) nor count as an answer.
+    """
+    _, output, _ = run_vm(
+        tmp_path,
+        "start",
+        status=1,
+        prepare=installed,
+        env={**answer, "FAKE_DATE_JUMP": "1"},
+    )
+    assert "TIMEOUT: gave up waiting for https://localhost:8443/ to answer" in output
+
+
+@pytest.mark.parametrize(
     "args",
     [
         ("down",),
@@ -1603,7 +1643,10 @@ def test_reset_restores_only_an_existing_snapshot_after_stopping(tmp_path):
         shutil.copy(etc / "deployment.yaml", snapshots / "seeded" / "deployment.yaml")
         shutil.copy(etc / "local.env", snapshots / "seeded" / "deployment.env")
 
-    calls, _, root = run_vm(tmp_path / "some", "reset", "seeded", prepare=with_snapshot)
+    calls, _, root = run_vm(
+        tmp_path / "some", "reset", "seeded", prepare=with_snapshot,
+        env={"FAKE_IMAGE_EXISTS": "1"},
+    )  # fmt: skip
     stop = first(calls, "compose -p parishkit-local stop")
     copy = first(calls, "rsync ")
     assert stop < copy < first(calls, " up --detach --force-recreate web")
@@ -1622,6 +1665,148 @@ def test_reset_restores_only_an_existing_snapshot_after_stopping(tmp_path):
         status=1,
         prepare=with_snapshot,
     )
+
+
+def files(*dirs):
+    """Every file under the directories, with its content."""
+    return {p: p.read_bytes() for d in dirs for p in d.rglob("*") if p.is_file()}
+
+
+@pytest.mark.parametrize("damage", [None, "no record"])
+def test_reset_refuses_a_snapshot_without_its_image_before_stopping(tmp_path, damage):
+    """Image gone, or no record that names it: nothing stops or changes (#3482)."""
+    before = {}
+
+    def prepare(root, etc, snapshots):
+        running(root, etc, snapshots)
+        snapshot_of(snapshots, "x", image=OLD_IMAGE)
+        if damage:
+            (snapshots / "x" / "deployment.env").unlink()
+        before.update(files(root, etc, snapshots))
+
+    calls, output, root = run_vm(tmp_path, "reset", "x", status=1, prepare=prepare)
+    named = "not recorded" if damage else OLD_IMAGE
+    assert f"its image ({named}) is not in the VM" in output
+    assert "To make it again: 'snapshot save x --replace'" in output
+    # Only questions to Docker, and every file as it was.
+    assert [c.split()[0] for c in calls] == ["image", "version"]
+    assert files(root, tmp_path / "etc", tmp_path / "snapshots") == before
+
+
+@pytest.mark.parametrize(
+    "name, steps",
+    [
+        ("post-setup", ("'reset --reinstall'", "'wizard'", "'snapshot'")),
+        ("seeded", ("'reseed'", "'snapshot --seeded'")),
+    ],
+)
+def test_the_refused_reset_says_how_to_make_that_snapshot_again(tmp_path, name, steps):
+    """Each of the tool's own snapshots has its own steps, in order."""
+
+    def prepare(root, etc, snapshots):
+        running(root, etc, snapshots)
+        snapshot_of(snapshots, name, image=OLD_IMAGE)
+
+    _, output, _ = run_vm(tmp_path, "reset", name, status=1, prepare=prepare)
+    advice = output.split("To make it again: ")[1]
+    places = [advice.index(step) for step in steps]
+    assert places == sorted(places)
+    assert "replaces the running deployment" in advice
+
+
+@pytest.mark.parametrize(
+    "env, reason",
+    [
+        ({"FAKE_NO_DOCKER_ANSWER": "1"}, "FAILED: asking Docker whether it answers"),
+        # Out of time, although Docker answers the next question.
+        ({"FAKE_INSPECT_STATUS": "124"}, "TIMEOUT: asking Docker for the image"),
+    ],
+)
+def test_reset_goes_on_when_docker_cannot_say_whether_the_image_is_there(
+    tmp_path, env, reason
+):
+    """No answer, or none in time, is not "gone": it is logged, then the stop runs."""
+
+    def prepare(root, etc, snapshots):
+        running(root, etc, snapshots)
+        snapshot_of(snapshots, "x", image=OLD_IMAGE)
+
+    calls, output, _ = run_vm(tmp_path, "reset", "x", prepare=prepare, env=env)
+    assert reason in output and "limit 30s" in output
+    assert first(calls, " stop --timeout 90") < first(calls, "rsync ")
+
+
+def reset_to_clock(tmp_path, clock, *, gone="", before=None, build=0, **options):
+    """Reset a normal-clock root to a CLOCK snapshot; GONE is not in the VM.
+
+    Every LOCAL snapshot has the fake-clock override, whatever its clock.
+    """
+
+    def prepare(root, etc, snapshots):
+        running(root, etc, snapshots)
+        snapshot_of(snapshots, "x", clock=clock)
+        services = snapshots / "x" / "root" / "config" / "services"
+        stores = {name: {"image": f"base-{name}"} for name in ("postgres", "valkey")}
+        compose = json.loads((services / "compose.json").read_text())
+        compose["services"] |= stores
+        (services / "compose.json").write_text(json.dumps(compose))
+        derived = {n: {"image": f"fake-{n}"} for n in ("web", "postgres", "valkey")}
+        (services / "compose.faketime.json").write_text(
+            json.dumps({"services": derived})
+        )
+        if gone:
+            dockerfiles = tmp_path / "build" / "deploy" / "stewardship"
+            (dockerfiles / "Dockerfile.faketime").write_text("FROM x\n")
+        if before is not None:
+            before.update(files(root, etc, snapshots))
+
+    env = {
+        "FAKE_IMAGE_EXISTS": "1",
+        "FAKE_IMAGE_GONE": gone,
+        "FAKE_BUILD_STATUS": str(build),
+    }
+    return run_vm(tmp_path, "reset", "x", prepare=prepare, env=env, **options)
+
+
+@pytest.mark.parametrize("gone", ["", "fake-valkey"])
+def test_reset_builds_missing_fake_clock_images_before_stopping(tmp_path, gone):
+    """Only what is missing, named by the snapshot's own files (#3484).
+
+    With nothing missing, not even the Dockerfile is needed.
+    """
+    calls, output, _ = reset_to_clock(tmp_path, "fake", gone=gone)
+    builds = [i for i, call in enumerate(calls) if call.startswith("build ")]
+    assert len(builds) == (1 if gone else 0)
+    for build in builds:
+        assert " BASE=base-valkey --tag fake-valkey " in calls[build]
+        assert build < first(calls, " stop --timeout 90")
+    assert first(calls, " stop --timeout 90") < first(calls, "rsync ")
+    assert "Starting web (fake clock mode)" in output
+    assert "nothing was stopped" not in output
+
+
+def test_reset_to_a_normal_clock_snapshot_ignores_fake_clock_images(tmp_path):
+    """It never starts on them: none is asked for, built or refused (#3484)."""
+    calls, output, _ = reset_to_clock(tmp_path, "normal", gone="fake-valkey", build=1)
+    assert not [call for call in calls if call.startswith("build ")]
+    assert "fake-" not in "".join(calls)
+    assert first(calls, " stop --timeout 90") < first(calls, "rsync ")
+    assert "Starting web (normal clock mode)" in output
+
+
+@pytest.mark.parametrize("build, reason", [(1, "FAILED"), (124, "TIMEOUT")])
+def test_reset_changes_nothing_when_a_fake_clock_image_fails(tmp_path, build, reason):
+    """A failed build, or one out of time, stops and changes nothing (#3484)."""
+    before = {}
+    calls, output, root = reset_to_clock(
+        tmp_path, "fake", gone="fake-postgres", before=before, build=build, status=1
+    )
+    assert f"{reason}: building fake-postgres" in output
+    assert "nothing was stopped or changed" in output
+    assert "run 'deploy', which sends it again" in output
+    assert "run this command again" in output
+    assert {call.split()[0] for call in calls} == {"image", "version", "build"}
+    assert files(root, tmp_path / "etc", tmp_path / "snapshots") == before
 
 
 def test_wipe_removes_containers_then_the_root_without_volumes(tmp_path):
@@ -1735,6 +1920,7 @@ def with_host_script(tmp_path, *, snapshot=True, previous=None):
         if snapshot:
             (snapshots / "seeded" / "root").mkdir(parents=True)
             (snapshots / "seeded" / "taken").write_text("2026-10-04T07:49:38Z\n")
+            (snapshots / "seeded" / "deployment.env").write_text(f"IMAGE={IMAGE}\n")
         host = tmp_path / "host.sh"
         host.write_text(f"#!/usr/bin/env bash\n{FAKE_HOST}\n")
         host.chmod(0o755)
@@ -1768,11 +1954,12 @@ def test_deploy_runs_the_host_half_in_local_mode_and_records_the_images(tmp_path
     # before the host half's required backup; one with a key is left alone.
     assert calls[0] == f"image inspect {NEW_IMAGE}"
     assert f" --entrypoint openssl {NEW_IMAGE} genpkey " in openssl_calls(tmp_path)[0]
-    assert calls[1] == (
+    assert calls[1].startswith("image inspect ")  # the return point's image
+    assert calls[2] == (
         f"host - {NEW_IMAGE} {root} parishkit-local {etc / 'deployment.yaml'} u 0 "
         f"upgrade local {tmp_path / 'build'} debug=1"
     )
-    assert len(calls) == 2
+    assert len(calls) == 3
     assert (root / "credentials/backup_data/credential").read_text() == FAKE_PUBLIC
     # The return point is named before the upgrade starts; the record follows.
     assert "return point: 'reset --seeded' restores the seeded snapshot" in output
@@ -1934,6 +2121,27 @@ def test_deploy_refuses_without_a_return_point_an_image_or_a_host_half(tmp_path)
     assert f"The Compose file now names {NEW_IMAGE}; recorded it" in output
     assert record(tmp_path / "late")["IMAGE"] == NEW_IMAGE
     assert record(tmp_path / "late")["PREVIOUS_IMAGE"] == IMAGE
+
+
+@pytest.mark.parametrize("other", [False, True])
+def test_deploy_counts_no_snapshot_whose_image_is_gone(tmp_path, other):
+    """`reset` refuses such a snapshot, so it is no return point (#3482)."""
+
+    def prepare(root, etc, snapshots):
+        with_host_script(tmp_path, snapshot=False)(root, etc, snapshots)
+        snapshot_of(snapshots, "gone", image=OLD_IMAGE)
+        if other:
+            snapshot_of(snapshots, "kept")
+
+    calls, output, _ = run_vm(
+        tmp_path, "deploy", NEW_IMAGE, "0", str(tmp_path / "host.sh"),
+        status=0 if other else 1, prepare=prepare,
+        env={"FAKE_IMAGE_EXISTS": "1", "FAKE_IMAGE_GONE": OLD_IMAGE},
+    )  # fmt: skip
+    assert "'reset gone'" not in output
+    assert ("return point: 'reset kept'" in output) == other
+    assert ("No snapshot to return to" in output) != other
+    assert any(c.startswith("host ") for c in calls) == other
 
 
 def test_rollback_needs_a_recorded_previous_image_and_swaps_the_record(tmp_path):
@@ -2393,6 +2601,11 @@ MIGRATIONS = "stewardship_accounts 0001_initial;stewardship_accounts 0002_more"
 # Migration rows from either side of the digest retirement (#1834).
 CONVERSION = "stewardship_reports 0041_report_conversion"
 RETIRED = f"{MIGRATIONS};{CONVERSION};stewardship_reports 0046_retire_digests"
+# What running code from after the openssl backup key has applied (#2548), in
+# sorted order as a real record is: the script compares records with `comm`.
+OPENSSL_KEY = ";".join(
+    sorted([*RETIRED.split(";"), "stewardship_audit 0009_backup_key_openssl"])
+)
 
 
 def snapshot_of(
@@ -2622,6 +2835,12 @@ def test_snapshot_list_shows_each_record_and_what_a_switch_would_do(tmp_path):
             migrations=f"{MIGRATIONS};{CONVERSION}",
         )  # fmt: skip
 
+    def prepare_with_openssl_key(root, etc, snapshots):
+        prepare(root, etc, snapshots)
+        snapshot_of(
+            snapshots, "openssl-key", image=OLD_IMAGE, migrations=OPENSSL_KEY
+        )  # fmt: skip
+
     def row(output, name):
         return next(line for line in output.splitlines() if line.split()[:1] == [name])
 
@@ -2658,6 +2877,17 @@ def test_snapshot_list_shows_each_record_and_what_a_switch_would_do(tmp_path):
     )  # fmt: skip
     assert "refused: unconverted" in row(output, "older")
     assert "migrates forward" in row(output, "converted")
+    # Code from after the openssl backup key refuses every snapshot from
+    # before it (#3145), and only those.
+    _, output, _ = run_vm(
+        tmp_path / "e", "snapshot-list", prepare=prepare_with_openssl_key,
+        env={"FAKE_MIGRATIONS": OPENSSL_KEY, "FAKE_IMAGE_EXISTS": "1"},
+    )  # fmt: skip
+    assert "refused: older backup key" in row(output, "older")
+    assert "refused: older backup key" in row(output, "converted")
+    assert "migrates forward" in row(output, "openssl-key")
+    assert "data only" in row(output, "seeded")
+    assert "refused: no record" in row(output, "legacy")
     # status ends with the same summary.
     _, output, _ = run_vm(tmp_path / "c", "status", MAC_FREE, prepare=prepare)
     assert "Snapshots in " in output and "Mac free: 100.0 GiB" in output
@@ -2728,11 +2958,15 @@ def test_a_data_switch_keeps_the_code_and_restores_only_the_data(tmp_path):
     assert "http://localhost:8025" in output
 
 
-def test_the_switch_names_the_real_conversion_and_retirement_migrations():
-    """plan_switch's #1834 check names migrations that exist, as the host half does."""
+def test_the_switch_names_the_real_migrations_it_checks():
+    """plan_switch names migrations that exist (the #1834 one as the host half does)."""
     text = VM_SCRIPT.read_text()
-    migrations = ROOT / "src/parishkit/stewardship/reports/migrations"
-    for variable in ("conversion_migration", "retirement_migration"):
+    for variable, app in (
+        ("conversion_migration", "reports"),
+        ("retirement_migration", "reports"),
+        ("backup_key_migration", "audit"),
+    ):
+        migrations = ROOT / "src/parishkit/stewardship" / app / "migrations"
         name = re.search(rf"^{variable}=(\d{{4}}_[a-z_]+)$", text, re.M).group(1)
         assert (migrations / f"{name}.py").is_file(), variable
     conversion = re.search(r"^conversion_migration=(\S+)$", text, re.M).group(1)
@@ -2748,7 +2982,11 @@ def test_the_switch_names_the_real_conversion_and_retirement_migrations():
             f"taken on commit {'a' * 40}",
         ),
         ({"uuid": "other"}, {}, "belongs to another install"),
-        ({"image": OLD_IMAGE}, {}, "before snapshots recorded their migrations"),
+        (
+            {"image": OLD_IMAGE},
+            {},
+            "cannot be ruled out; refusing (nothing stopped). Make it again",
+        ),
         (
             {"image": OLD_IMAGE, "migrations": MIGRATIONS},
             {"FAKE_MIGRATIONS": "", "FAKE_IMAGE_EXISTS": "1"},
@@ -2763,6 +3001,17 @@ def test_the_switch_names_the_real_conversion_and_retirement_migrations():
             {"image": OLD_IMAGE, "migrations": MIGRATIONS},
             {"FAKE_MIGRATIONS": RETIRED, "FAKE_IMAGE_EXISTS": "1"},
             "taken before the report email conversion",
+        ),
+        (
+            {"image": OLD_IMAGE, "migrations": RETIRED},
+            {"FAKE_MIGRATIONS": OPENSSL_KEY, "FAKE_IMAGE_EXISTS": "1"},
+            "from before the openssl backup key",
+        ),
+        # Without its image even `reset` can't restore it, so that is told first.
+        (
+            {"image": OLD_IMAGE, "migrations": RETIRED},
+            {"FAKE_MIGRATIONS": OPENSSL_KEY},
+            "which is no longer in the VM",
         ),
     ],
 )

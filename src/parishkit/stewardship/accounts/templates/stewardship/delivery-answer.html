@@ -1,16 +1,16 @@
 {% load i18n stewardship %}{% comment %}One answer of the Mail message page's resolution question (#1563):
 the form that answer posts, one existing resolution action (``row``, a
-read_detail choice with its command id). It sits in its question's reserved
-slot (``panel``, the "name=value" of the radio button that shows it,
-data-choice-panel in ui-v1.js), so it is drawn whether or not it is chosen,
+read_detail choice with its command id). It sits in its question's slot
+(``panel``, the "name=value" of the radio button that shows it,
+data-choice-panel in ui-v1.js), which opens below the radio buttons (#3425),
 hidden and inert until the page script shows the chosen one:
 only the chosen answer is visible, and only its form is ever sent, since the
 radio buttons are in no form. The note field and its prompt (``prompt``)
 are the answer's own; ``acknowledge`` adds the duplicate-risk tick a resend
 needs (and, while campaign email is paused, says the new copy waits),
-and ``extra`` one more line of help. The button (``label``) sits at
-the bottom of the slot, after a reserved hint line, so changing the answer
-never moves it (#736). The form waits for a note that is more than spaces
+and ``extra`` one more line of help. The button (``label``) ends the form,
+with its hint on a reserved line after it, so completing the note moves
+nothing (#736). The form waits for a note that is more than spaces
 (and the tick), as the server requires (data-require-complete). It acts in
 place: the view redirects back to the page, and the regions it lists are
 redrawn, the outcome panel's heading taking focus (#519).{% endcomment %}

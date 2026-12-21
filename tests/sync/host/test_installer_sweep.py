@@ -25,10 +25,10 @@ import signal
 from pathlib import PurePosixPath
 
 import pytest
+from hosttools.test_supervise import Fake
 
-from parishkit.sync.host import durable, packages, paths, state
-from parishkit.sync.host import installer as tool
-from parishkit.sync.host.supervise import (
+from parishkit.hosttools import durable
+from parishkit.hosttools.supervise import (
     BadAnswer,
     Call,
     Interrupted,
@@ -37,6 +37,8 @@ from parishkit.sync.host.supervise import (
     Unanswered,
     Unfinished,
 )
+from parishkit.sync.host import installer as tool
+from parishkit.sync.host import packages, paths, state
 
 from .test_installer import installer_run, log_of
 from .test_installer_state import (
@@ -48,7 +50,6 @@ from .test_installer_state import (
     unsummarised,
 )
 from .test_state import failing
-from .test_supervise import Fake
 
 SBIN = paths.HOST_COMMAND.parent
 
@@ -166,7 +167,7 @@ def test_the_harness_passes_only_a_run_that_removed_exactly_what_it_said(
     host, left = with_leftovers(held="held" in case)
     host.apt.installed["curl"] = "config-files"
     expected = left[:1] if case == "removes one it is not given" else left
-    log = host.durable().open_log(paths.INSTALL_LOG)
+    log = host.durable().open_log(paths.INSTALL_LOG, "Sync", "install log")
     log("An earlier run's line.\n")
     log.close()
 
@@ -408,7 +409,7 @@ def test_an_ending_at_the_check_before_the_first_removal_changed_nothing(
     # L8: after the confirmation and the whole first pass, and before
     # looking is cleared, so a lookup's end still only looked.
     host, left = with_leftovers()
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     said, status = tool.ONLY_LOOKED, 1
     if isinstance(ending, Interrupted):
         # A TERM while the first pass looked, as the supervisor counts it.
@@ -428,7 +429,7 @@ def test_an_ending_at_the_check_before_the_first_removal_changed_nothing(
             """A lookup's end at the check before the first removal."""
             raise ending
 
-        monkeypatch.setattr(tool.Supervisor, "check", check)
+        monkeypatch.setattr(Supervisor, "check", check)
     ended, out, _ = installer_run(host, supervisor=supervisor)
     assert ended == status and out.endswith(f"{said}\n")
     assert len(host.asked) == 1 and "Before this" not in out
@@ -443,7 +444,7 @@ def test_a_signal_during_a_removal_ends_the_sweep_before_anything_more(count):
     # M1 (R-PROC-2): the check before each later removal, or, after the
     # last, before the interim end.
     host, left = with_leftovers(count)
-    supervisor = Supervisor(Fake(), None)
+    supervisor = Supervisor(Fake(), None, held=())
     unlink = host.fs_unlink
 
     def signalled(path):

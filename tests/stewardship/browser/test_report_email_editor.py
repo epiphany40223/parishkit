@@ -10,9 +10,10 @@ days are the campaign's shows only where the browser's zone differs; and
 the review dialog's "Send after the campaign ends" tick holds Apply,
 saying why, until it is ticked. A valid typed time is never left marked,
 and a passed one-time send's refusal marks the date and the time and
-clears from both on an edit of either (#1963 review). The Introduction is
-the shared visual editor. Next sends is a table whose boxes feed Skip and
-Send selected sends, each available only for its kind of send; a send the
+clears from both on an edit of either (#1963 review); refused again, it is
+said in the same line (#3451). The Introduction is the shared visual
+editor. Next sends is a table whose boxes feed Skip and Send selected
+sends, each available only for its kind of send; a send the
 Campaign calendar names (?send=) has its box ticked and focused. The
 Participation charts block's Charts boxes sit under its help, one chart a
 line, start all ticked when the block is added, and tick in place (#1956).
@@ -43,7 +44,7 @@ from .report_email_editor_components import (
     skip_answer,
 )
 from .test_components import axe_violations
-from .waits import eventually, visible
+from .waits import eventually, has_text, hidden, reads, same_place, visible
 
 pytestmark = pytest.mark.parametrize(
     "browser_engine", ["chromium", "firefox", "webkit"], indirect=True
@@ -430,6 +431,52 @@ def test_a_passed_send_marks_its_date_and_time_until_either_is_edited(
         )
     assert message.is_hidden()
     assert page.locator("[data-error-summary]").count() == 0
+
+
+# Where the Time's box stands in its field, the field's height, and whether
+# its refusal is the field's one list, in the reserved line under the box.
+TIME_PLACE = """() => {
+  const box = document.getElementById('report-time');
+  const field = box.closest('.field');
+  const line = field.querySelector('.field-error-line');
+  const top = (node) => node.getBoundingClientRect().top;
+  return {box: top(box) - top(field),
+          height: field.getBoundingClientRect().height,
+          inLine: line.contains(document.getElementById('report-time_error')),
+          lists: field.querySelectorAll('.errorlist').length};
+}"""
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_a_time_refused_again_is_said_in_the_same_line(page, component_origin, width):
+    """Each later refusal of the Time fills its reserved line, as the first
+    did, so the box never moves (#3451); and the Time's reading still
+    describes the box once a refusal answered in place clears."""
+    answer = page.request.get(component_origin + NEW_REFUSED).text()
+    page.route(
+        component_origin + "/admin/mail/report-emails/new/",
+        lambda route: route.fulfill(status=400, body=answer, content_type="text/html"),
+    )
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + NEW_REFUSED)
+    time = page.locator("#report-time")
+    message = page.locator("#report-time_error")
+    visible(message)
+    first = page.evaluate(TIME_PLACE)
+    assert first["inLine"] and first["lists"] == 1, first
+    for entry in ("7:10 AM", "7:20 AM"):
+        time.fill(entry)
+        hidden(message)
+        has_text(page.locator("#report-time_reading"), reads(f"Reads as {entry}"))
+        described = time.get_attribute("aria-describedby").split()
+        assert described == ["report-zone-note", "report-time_reading"]
+        page.get_by_role("button", name="Add the report email").click()
+        visible(message)
+        has_text(message, "This send time has passed.")
+        place = page.evaluate(TIME_PLACE)
+        assert same_place(place, first, tolerance=1), place
+        assert time.get_attribute("aria-invalid") == "true"
+        assert "report-time_error" in time.get_attribute("aria-describedby").split()
 
 
 def test_the_introduction_is_the_shared_visual_editor(page, component_origin):

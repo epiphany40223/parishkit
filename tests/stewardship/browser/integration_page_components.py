@@ -74,10 +74,7 @@ REASONS = {
         "/admin/system/health/#health-mail",
         "Check it on System health",
     ),
-    "slack": (
-        f"/admin/system/background/{UUID(int=3419)}/",
-        "Check it in Background work",
-    ),
+    "slack": ("/admin/system/health/#health-version", "Check it on System health"),
     "backup": ("/admin/system/integrations/backup/", "Check it on its page"),
     "backup_key": ("/admin/", "Check it on Home"),
 }

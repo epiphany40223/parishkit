@@ -176,6 +176,8 @@ PERSONAL = frozenset(
         "pledges_to_enter_export",
         "limitations_report",
         "limitations_export",
+        "memberships_to_renew",
+        "memberships_to_renew_export",
         "census_changes",
         "census_changes_export",
         "update_parishsoft",

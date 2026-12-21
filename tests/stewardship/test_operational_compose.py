@@ -8,6 +8,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
+from threading import Lock
 from uuid import uuid4
 
 import pytest
@@ -22,6 +23,7 @@ from parishkit.stewardship.runtime_topology import render_runtime
 from parishkit.stewardship.runtime_valkey import server_acl
 from parishkit.stewardship.startup_interlock import MARKER
 
+from . import compose_commands
 from .compose_commands import compose_run, timed_run
 from .test_container_isolation import _fixture_volume
 from .test_runtime_topology import IMAGE as PRODUCTION_IMAGE
@@ -40,6 +42,29 @@ IMAGE = os.environ.get(
 # Docker refuses overlapping subnets, so when CI runs scenarios at once on
 # one daemon (#2845), every lane but one names its own disjoint set.
 NETWORKS_VARIABLE = "PARISHKIT_OPERATIONAL_NETWORKS"
+# Seconds for one migration one-off; the first applies every migration to an
+# empty database. A 90 s limit stopped it four times on slow runners (#3185).
+# A passing one takes about 60-100 s (estimated from sampled passing jobs,
+# 0.8-1.3 times the median), and this is over twice that. The log's
+# COMPOSE_STEP lines give the real times.
+MIGRATION_LIMIT = 240
+
+
+@pytest.fixture(autouse=True)
+def steps_shown(capsys, monkeypatch):
+    """Show each Compose step's time in the log, of a passing scenario too.
+
+    pytest would drop a passing test's output. The lock is for the setup
+    scenarios, which run Compose commands from two threads.
+    """
+    lock = Lock()
+
+    def show(line):
+        """Print one line past pytest's capture."""
+        with lock, capsys.disabled():
+            print(line, flush=True)
+
+    monkeypatch.setattr(compose_commands, "show_step", show)
 
 
 def seed_runtime(root, *, production=False, provider_mode="configured"):
@@ -354,7 +379,9 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
             )
         for phase in ("prepare", "import"):
             if phase == "import":
-                compose_run(file, project, "run", "--rm", "migration", timeout=240)
+                compose_run(
+                    file, project, "run", "--rm", "migration", timeout=MIGRATION_LIMIT
+                )
                 policy_command = (
                     "exec",
                     "-T",
@@ -372,7 +399,9 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
                     file, project, *policy_command
                 ).stdout.strip()
                 assert first_policy.startswith("3|")
-                compose_run(file, project, "run", "--rm", "migration", timeout=240)
+                compose_run(
+                    file, project, "run", "--rm", "migration", timeout=MIGRATION_LIMIT
+                )
                 assert (
                     compose_run(file, project, *policy_command).stdout.strip()
                     == first_policy
@@ -432,10 +461,14 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
         assert proposed["parish_name"] is None
         # No online process holds the interlock yet: this must be the configured
         # upgrade hold, not the later online/offline mutual-exclusion assertion.
-        # A shared runner can take over a minute just to create this one-off
-        # container (#3185); the limit bounds a hang, not the step's speed.
         held = compose_run(
-            file, project, "run", "--rm", "migration", check=False, timeout=240
+            file,
+            project,
+            "run",
+            "--rm",
+            "migration",
+            check=False,
+            timeout=MIGRATION_LIMIT,
         )
         assert held.returncode != 0
         assert "offline operation refused" in held.stderr
@@ -813,7 +846,13 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
 
             check_web_crash_recovery(file, project, compose_run)
         denied = compose_run(
-            file, project, "run", "--rm", "migration", check=False, timeout=240
+            file,
+            project,
+            "run",
+            "--rm",
+            "migration",
+            check=False,
+            timeout=MIGRATION_LIMIT,
         )
         assert denied.returncode != 0
         assert "offline operation refused" in denied.stderr

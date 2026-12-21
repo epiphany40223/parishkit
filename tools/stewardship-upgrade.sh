@@ -52,6 +52,10 @@
 #                           lists. Step 4 then converts the sign-in rules
 #                           between the release's two migrations (host
 #                           half's header). Refused with --rollback.
+#   STEWARDSHIP_BESIDE_UPDATER  1 to upgrade a server that has the updater's
+#                           state, which the host half otherwise refuses
+#                           (HT-R-033 of the ParishKit host-tooling spec);
+#                           only when its updater cannot
 #   STEWARDSHIP_HOST_SUDO   1 to run the host half as `sudo -n [env NAME=...]
 #                           bash` and the pruning as `sudo -n bash`, for an
 #                           operator whose ssh login is not root (a private
@@ -179,9 +183,17 @@ if [ -n "$users_env" ] && [ "$mode" = rollback ]; then
     exit 1
 fi
 
+# Only the host half can see whether the server has the updater's state, so
+# the operator's word for it travels the same way, and only when given.
+case "${STEWARDSHIP_BESIDE_UPDATER:-0}" in
+    0) beside="" ;;
+    1) beside="STEWARDSHIP_BESIDE_UPDATER=1 " ;;
+    *) echo "STEWARDSHIP_BESIDE_UPDATER must be 0 or 1; refusing." >&2; exit 1 ;;
+esac
+
 # Through `env`, so the prefix survives STEWARDSHIP_HOST_SUDO's sudo (below).
 host_env=""
-[ -z "$users_env" ] || host_env="env $users_env"
+[ -z "$users_env$beside" ] || host_env="env $users_env$beside"
 
 # STEWARDSHIP_HOST_SUDO=1 runs both host scripts under `sudo -n`: -n refuses
 # rather than prompts, since ssh's standard input carries the script, and

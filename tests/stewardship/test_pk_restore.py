@@ -18,8 +18,8 @@ static tree in, ends automation sessions, begins the restore review and
 starts only web and caddy; a failed or expired load ends its session,
 deletes the copies and says, from the schema comment the load's own
 transaction writes, whether it committed and where to resume; a signal
-during the load stops it at once (with the real GNU timeout, skipped
-without one); and --from resumes from the state it checks. No container
+during the load stops it at once (with a real `timeout`: the host's own,
+then GNU's); and --from resumes from the state it checks. No container
 runs, so the image's own commands are out of scope.
 """
 
@@ -48,7 +48,7 @@ from pathlib import Path
 
 import pytest
 
-from .host_stubs import install_gnu_tools
+from .host_stubs import install_gnu_tools, install_gnutimeout
 
 # This module runs pk-restore for real, kill paths included, so all of
 # it, its static checks and any test added later too, runs only isolated
@@ -334,11 +334,19 @@ SET_FILES = {
 }
 
 
+def not_installed(program):
+    """Fail in CI, whose runner must have ``program``, so that its tests
+    cannot stop running unseen (#3562); skip anywhere else."""
+    if os.environ.get("GITHUB_ACTIONS") == "true":
+        pytest.fail(f"the CI runner lacks {program}")
+    pytest.skip(f"{program} is not installed")
+
+
 @pytest.fixture
 def host(tmp_path):
     """A deployment root, a sealed set's decrypted files and the stand-ins."""
     if shutil.which("jq") is None:
-        pytest.skip("jq is not installed")
+        not_installed("jq")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     stub(bin_dir, "docker", FAKE_DOCKER)
@@ -389,16 +397,17 @@ def host(tmp_path):
         'echo "${FAKE_RESOLVES-203.0.113.9} STREAM $2"\n',
     )
     # pg_restore --file=SQL DUMP, as the container's would convert it. With
-    # FAKE_CONVERT_HANG it leaves a process outside its own tree, as a
-    # conversion inside the container is outside the docker client's, with
-    # its environment (the run's mark); records its number for the test
-    # alone, then hangs itself.
+    # FAKE_CONVERT_HANG it leaves a process outside its own tree and, with
+    # setsid, its group, which `timeout` signals whole, as a conversion
+    # inside the container is outside the docker client's; it keeps the
+    # environment (the run's mark). Records its number for the test alone,
+    # then hangs itself.
     stub(
         bin_dir,
         "pg_restore",
         "#!/usr/bin/env bash\n"
         'if [ -n "${FAKE_CONVERT_HANG:-}" ]; then\n'
-        "    (/bin/sleep 30 </dev/null >/dev/null 2>&1 &\n"
+        "    (setsid /bin/sleep 30 </dev/null >/dev/null 2>&1 &\n"
         '        echo "$!" >"$FAKE_STATE/left.pid")\n'
         '    echo "$$" >"$FAKE_STATE/hang.pid"\n'
         "    exec /bin/sleep 30\n"
@@ -573,9 +582,7 @@ def test_the_script_is_executable_bash():
 def test_shellcheck_is_clean():
     """The script passes shellcheck as bash."""
     if shutil.which("shellcheck") is None:
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            pytest.fail("the CI runner lacks shellcheck")
-        pytest.skip("shellcheck is not installed")
+        not_installed("shellcheck")
     result = subprocess.run(
         ["shellcheck", "-s", "bash", str(SCRIPT)], capture_output=True, text=True
     )
@@ -614,6 +621,17 @@ def test_plan_runs_nothing_and_writes_nothing(host):
         assert text in result.stdout
     after = sorted(p.relative_to(host["root"]) for p in host["root"].rglob("*"))
     assert after == before
+
+
+def test_a_run_prefers_gnus_timeout(host):
+    """With a `gnutimeout` on the host (Ubuntu 26.04), its calls run under it
+    (#3563)."""
+    bin_dir = host["tmp"] / "bin"
+    install_gnutimeout(bin_dir)
+    result, _ = restore(host)
+    assert result.returncode == 0, output(result)
+    asked = (bin_dir / "gnutimeout.calls").read_text()
+    assert asked.startswith("--kill-after=30 ") and "--single-transaction" in asked
 
 
 def loaded_marker(host):
@@ -1292,19 +1310,38 @@ def test_a_staging_directory_that_cannot_be_removed_is_not_reported_removed(host
         shutil.rmtree(left, ignore_errors=True)
 
 
-def gnu_timeout():
-    """A GNU coreutils timeout (gtimeout on macOS), or None."""
-    for name in ("timeout", "gtimeout"):
-        found = shutil.which(name)
-        if found:
-            version = subprocess.run(
-                [found, "--version"], capture_output=True, text=True
-            ).stdout
-            if "GNU coreutils" in version:
-                return found
-    return None
+def is_gnu(program):
+    """Whether ``program`` calls itself GNU coreutils' (uutils' does not)."""
+    version = subprocess.run([program, "--version"], capture_output=True, text=True)
+    return "GNU coreutils" in version.stdout
 
 
+@pytest.fixture(params=["own", "GNU"])
+def real_timeout(host, request):
+    """Put a real `timeout` in the stand-in's place: the host's own, then GNU's.
+
+    A server runs GNU's where it has it: as `timeout` on Ubuntu 24.04, and as
+    `gnutimeout`, in a package its coreutils needs, on Ubuntu 26.04, whose own
+    is uutils' (#3563). uutils' ends differently once signalled (#3562); its
+    case is kept for a system that has it and no `gnutimeout`. Where the
+    host's own is GNU's, both cases run that one. A host's `gnutimeout` leads
+    here too (`install_gnu_tools`).
+    """
+    if request.param == "own":
+        real = shutil.which("timeout")
+    else:
+        both = map(shutil.which, ("timeout", "gnutimeout"))
+        real = next((path for path in both if path and is_gnu(path)), None)
+    if real is None:
+        not_installed("timeout" if request.param == "own" else "GNU timeout")
+    # The link keeps the name `timeout`: uutils' programs are one file, which
+    # goes by the name it is started with.
+    timeout = Path(host["env"]["PATH"].split(":")[0]) / "timeout"
+    timeout.unlink()
+    timeout.symlink_to(real)
+
+
+@pytest.mark.usefixtures("real_timeout")
 @pytest.mark.parametrize(
     ("name", "number", "hang"),
     [
@@ -1321,8 +1358,8 @@ def test_a_signal_stops_step_six_at_once(host, name, number, hang):
     The load's session is ended, any conversion in the container stopped by
     its mark, and the copies deleted.
 
-    Runs with the real GNU timeout, so the background job, its timeout and
-    the stand-in docker it waits on are all real processes.
+    Runs with a real timeout, so the background job, its timeout and the
+    stand-in docker it waits on are all real processes.
     """
     text, state = signalled_in_step_six(host, name, number, FAKE_HANG=hang)
     assert "The load did not commit" in text
@@ -1341,12 +1378,6 @@ def signalled_in_step_six(host, name, number, **fake):
     """Run pk-restore until a FAKE call hangs in step 6, send it SIGname, and
     return its output and the stand-ins' state directory once it has ended,
     at once and with the signal's status."""
-    real = gnu_timeout()
-    if real is None:
-        pytest.skip("GNU timeout (or gtimeout) is not installed")
-    timeout = Path(host["env"]["PATH"].split(":")[0]) / "timeout"
-    timeout.unlink()
-    timeout.symlink_to(real)
     state = host["tmp"] / "state"
     # The typed confirmation comes from a file: on Python 3.12, communicate()
     # flushes a stdin pipe the test already closed and raises.
@@ -1361,15 +1392,23 @@ def signalled_in_step_six(host, name, number, **fake):
             env={**host["env"], **fake},
             text=True,
         )
-    deadline = time.monotonic() + 30
-    while not (state / "hang.pid").exists():
-        assert time.monotonic() < deadline, "the load never started"
-        time.sleep(0.05)
-    started = time.monotonic()
-    process.send_signal(getattr(signal, "SIG" + name))
-    text, _ = process.communicate(timeout=20)
+    try:
+        deadline = time.monotonic() + 30
+        while not (state / "hang.pid").exists() and process.poll() is None:
+            if time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired(process.args, 30)
+            time.sleep(0.05)
+        started = time.monotonic()
+        # Nothing is sent to a run that has ended (poll() above reaped it).
+        process.send_signal(getattr(signal, "SIG" + name))
+        text, _ = process.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        # Only the test's own, still unreaped, child is stopped.
+        process.kill()
+        text, _ = process.communicate()
+        pytest.fail(f"pk-restore hung before or after SIG{name}: {text[-1500:]}")
     assert time.monotonic() - started < 10, "the signal waited for the load"
-    assert process.returncode == 128 + number
+    assert process.returncode == 128 + number, text[-1500:]
     assert f"INTERRUPTED: SIG{name} in step 6" in text
     return text, state
 
@@ -1390,6 +1429,7 @@ def ended(pid):
     return False
 
 
+@pytest.mark.usefixtures("real_timeout")
 def test_a_signal_stops_a_conversion_left_outside_the_tree_by_its_mark(host):
     """A conversion the docker client's tree no longer holds (inside the
     container, in production) is found by the mark in its environment and
@@ -1588,12 +1628,20 @@ def sh_c_scripts(text):
     return found
 
 
+# updater_hold's script: the words of each call follow it later (#3555).
+WITHOUT_LOCKS = ("'", 'exec 4<&- 5<&- 6<&-; exec "$@"', " sh)\n")
+
+
 def test_every_sh_c_script_is_fixed_text():
     """No `sh -c` script is built from a value: each is single-quoted, or
     (stop_conversion's) expands only the process-tree block's own two
     functions, and its values follow as positional parameters (PS-R-001,
-    proposed, #2670)."""
+    proposed, #2670). The one that closes the updater's locks is held to
+    its exact text, since its values do not follow there."""
     scripts = sh_c_scripts(SCRIPT.read_text())
+    locks = [s for s in scripts if (*s[:2], s[2][:5]) == WITHOUT_LOCKS]
+    assert len(locks) == 1
+    scripts.remove(locks[0])
     assert len(scripts) == 7
     for quote, script, after in scripts:
         assert after.startswith(' sh "$'), (script, after)

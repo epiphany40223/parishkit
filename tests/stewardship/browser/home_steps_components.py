@@ -154,6 +154,9 @@ HEALTH_PATH = "/home-health"
 # checked, a requested backup never picked up, and (Production) off-site
 # copies not set up; Home counts them in one line since #1673.
 SHARED_PATH = "/home-health-shared"
+# Home whose one problem is the newest Slack alert, which failed (#3457): its
+# task is also the one that failed in the past 24 hours.
+SLACK_PATH = "/home-health-slack"
 
 
 def health_components(context, admin, chrome, actor, configuration):
@@ -230,7 +233,29 @@ def health_components(context, admin, chrome, actor, configuration):
             },
         },
     )
+    slack_html = render_to_string(
+        "stewardship/home.html",
+        context
+        | {
+            "admin_chrome": chrome,
+            "principal": actor,
+            "configuration": configuration,
+            "dashboard": {
+                "campaign": CAMPAIGN,
+                "refreshed_at": None,
+                "health_problems": (
+                    Problem(
+                        "slack_alert_failed",
+                        at=now - timedelta(minutes=25),
+                        task_id=str(UUID(int=3457)),
+                    ),
+                ),
+                "failed_tasks": 1,
+            },
+        },
+    )
     return {
         HEALTH_PATH: ("text/html", html),
         SHARED_PATH: ("text/html", shared_html),
+        SLACK_PATH: ("text/html", slack_html),
     }

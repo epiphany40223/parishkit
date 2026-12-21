@@ -17,6 +17,7 @@ check in its isolated container against a real reload, and
 ``database-sources`` from every service, in both directions.
 """
 
+import ast
 import ipaddress
 import json
 import os
@@ -54,6 +55,18 @@ CRON_BEGIN = "# BEGIN host crontab collection (#235)."
 CRON_END = "# END host crontab collection (#235).\n"
 LOCK_BEGIN = "# BEGIN off-site copy lock (#235)."
 LOCK_END = "# END off-site copy lock (#235).\n"
+# The updater's call that runs the crontab collection (#3574), read from
+# its source: only the host package's own tests may import it.
+CALLS = ROOT / "src" / "parishkit" / "stewardship" / "host" / "docker.py"
+
+
+def uploader_call():
+    """The updater's ``docker.UPLOADER`` script, as its source assigns it."""
+    for node in ast.parse(CALLS.read_text()).body:
+        names = [getattr(target, "id", None) for target in getattr(node, "targets", ())]
+        if names == ["UPLOADER"]:
+            return ast.literal_eval(node.value)
+    raise AssertionError(f"{CALLS} assigns no UPLOADER")
 
 
 def layout_block(path, begin=BEGIN, end=END):
@@ -149,6 +162,45 @@ def test_the_crontab_block_reads_each_crontab_cron_reads(tmp_path):
         "0 3 * * * root system-job",
         "0 5 * * * root cron-d-job",
     ]
+
+
+@pytest.mark.parametrize(
+    ("where", "found"), [("root", True), ("cron.d", True), ("operator", False)]
+)
+def test_the_updaters_call_reads_roots_crontab_and_the_systems_alone(
+    tmp_path, where, found
+):
+    """The updater's own call (``docker.UPLOADER``, #3574) takes the block
+    out of the host half by its first and last lines and runs it as the
+    updater runs the host half, with no SUDO_USER: a line in another user's
+    crontab alone is not found, as the host half would not find it."""
+    line = f"*/5 * * * * {COMPOSE} run --rm -T backup-uploader"
+    (tmp_path / "crontab").write_text("")
+    (tmp_path / "cron.d").mkdir()
+    if where == "cron.d":
+        (tmp_path / "cron.d" / "stewardship").write_text(
+            line.replace("* * * * ", "* * * * root ", 1) + "\n"
+        )
+    # The crontab stand-in answers for root's crontab, or for the one of
+    # the user SUDO_USER would name, whichever holds the line.
+    asked = "root" if where == "root" else "operator"
+    script = tmp_path / "uploader.sh"
+    script.write_text(
+        f'crontab() {{ if [ "$3" = {asked} ]; then echo {shlex.quote(line)}; fi; }}\n'
+        f"set -- {shlex.quote(str(HOST))}\n" + uploader_call() + "\n"
+    )
+    result = subprocess.run(
+        ["bash", str(script)],
+        env={
+            "PATH": os.environ["PATH"],
+            "PK_RESTORE_CRONTAB": str(tmp_path / "crontab"),
+            "PK_RESTORE_CRON_DIR": str(tmp_path / "cron.d"),
+        },
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert bool(result.stdout.strip()) is found, result.stdout
 
 
 def test_the_uploader_line_is_found_by_its_documented_command(tmp_path):
@@ -517,6 +569,7 @@ def test_a_rollout_then_a_rollback_keeps_the_data(tmp_path):
     driver = tmp_path / "driver.sh"
     driver.write_text(
         "set -euo pipefail\n"
+        + "timeout_cmd=timeout\n"
         + layout_block(HOST)
         + "project=$1 compose=$2 work=$3\n"
         + 'dc=(docker compose -f "$compose" -p "$project")\n'
@@ -904,6 +957,7 @@ def test_the_upgrade_path_proves_the_rules_from_every_service(tmp_path):
         driver = tmp_path / "driver.sh"
         driver.write_text(
             "set -euo pipefail\n"
+            + "timeout_cmd=timeout\n"
             + isolated_definition()
             + layout_block(HOST)
             + hba_block(HOST)
@@ -1046,6 +1100,7 @@ def test_the_expand_rollout_and_rollback_fully_stop_for_the_uploader(tmp_path):
         driver = tmp_path / "driver.sh"
         driver.write_text(
             "set -euo pipefail\n"
+            + "timeout_cmd=timeout\n"
             + layout_block(HOST)
             + "project=$1 compose=$2 work=$3\n"
             + 'dc=(docker compose -f "$compose" -p "$project")\n'
