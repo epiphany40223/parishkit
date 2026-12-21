@@ -550,13 +550,30 @@ def test_a_previous_copy_not_flushed_back_is_said():
 
 
 def swept(host):
-    """Sweep the updater's directory of its two names' leftovers, as a
-    run will (R-DUR-26); return the names left."""
-    store = host.durable()
-    for name in host.names(INSTALLED.parent):
-        if durable.leftover_of(name) in (INSTALLED.name, PREVIOUS.name):
-            assert store.remove_leftover(INSTALLED.parent / name)
+    """Sweep the updater's directory of its two names' leftovers, as the
+    next self-update or ``--install-self`` does (``sweep``, R-DUR-26);
+    return the names left, having checked that it removed each."""
+    leftovers = [
+        name
+        for name in host.names(INSTALLED.parent)
+        if durable.leftover_of(name) in (INSTALLED.name, PREVIOUS.name)
+    ]
+    assert selfupdate.sweep(host.durable(), INSTALLED) == leftovers
     return host.names(INSTALLED.parent)
+
+
+def test_a_sweep_removes_only_the_two_names_leftovers():
+    host = world()
+    beside = INSTALLED.parent
+    host.plant(beside / f".{INSTALLED.name}.{'1' * 16}.tmp", b"x")
+    host.plant(beside / f".{PREVIOUS.name}.{'2' * 16}.tmp", b"x")
+    host.plant(beside / f".other.{'3' * 16}.tmp", b"x")
+    host.plant(beside / "notes", b"x")
+    removed = selfupdate.sweep(host.durable(), INSTALLED)
+    assert len(removed) == 2
+    assert sorted(host.names(beside)) == sorted(
+        [INSTALLED.name, f".other.{'3' * 16}.tmp", "notes"]
+    )
 
 
 def everything(host):
@@ -1115,6 +1132,23 @@ def test_install_on_a_server_with_no_updater_keeps_nothing():
     selfupdate.install(store, INSTALLED, SOURCE, sha256, lambda: None)
     assert host.read(INSTALLED) == NEW
     assert host.names(INSTALLED.parent) == [INSTALLED.name]
+
+
+def test_install_that_cannot_put_the_updater_in_place_leaves_no_new_file(
+    monkeypatch,
+):
+    host = world()
+    store = host.durable()
+    store.remove(INSTALLED)
+
+    def refused(new, installed):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(store, "put_in_place", refused)
+    sha256 = hashlib.sha256(NEW).hexdigest()
+    with pytest.raises(selfupdate.Failed, match="could not be put at"):
+        selfupdate.install(store, INSTALLED, SOURCE, sha256, lambda: None)
+    assert host.names(INSTALLED.parent) == []
 
 
 def test_install_refuses_bytes_its_record_does_not_name():

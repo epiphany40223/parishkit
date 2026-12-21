@@ -22,8 +22,9 @@ HT-R-048, which every run that will install makes, and ``--install-self``.
 Each raises ``Failed``, saying in plain words what failed and what was
 replaced. A power cut at any point leaves a whole updater at the
 installed path; what else it leaves is an atomic write's leftover of the
-installed name or the previous copy's, which the run's sweep removes
-(``durable.leftover_of``, R-DUR-26).
+installed name or the previous copy's, which ``sweep`` removes before the
+next self-update or ``--install-self`` writes there (``durable.leftover_of``,
+R-DUR-26).
 
 ``self_test`` is the other side, the new updater's own mode (``updater``
 calls it), which writes nothing: no log, no status file, nothing under
@@ -431,6 +432,7 @@ def install(store, installed, source, sha256, check):
         try:
             store.put_in_place(new, installed)
         except OSError as error:
+            discard(store, new)
             raise Failed(
                 f"The updater could not be put at {installed}: {_why(error)}."
             ) from None
@@ -516,6 +518,26 @@ def discard(store, new):
     if new is not None:
         with contextlib.suppress(OSError):
             store.remove_leftover(new)
+
+
+def sweep(store, installed):
+    """Remove what atomic writes of the installed updater and of its
+    previous copy left beside them (R-DUR-26): a run cut short in
+    ``prove``, ``swap`` or ``install``, or a removal that failed, leaves
+    one. Return the names removed; one that cannot be removed is left for
+    the next sweep."""
+    names = (installed.name, previous_of(installed).name)
+    try:
+        found = store.entries(installed.parent)
+    except OSError:
+        return []
+    removed = []
+    for name in found:
+        if durable.leftover_of(name) in names:
+            with contextlib.suppress(OSError):
+                if store.remove_leftover(installed.parent / name):
+                    removed.append(name)
+    return removed
 
 
 def _why(error):

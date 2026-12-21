@@ -1022,6 +1022,9 @@ class Update(flow.Run):
         to = {"release": offer["release"], "sha256": offer["sha256"]}
         new, step, swapped = None, "prove", False
         self.identity()  # the hand-off record's ``from``
+        # What earlier writes cut short left beside the installed updater
+        # goes first (R-DUR-26).
+        self.sweep(installed, SELF_UPDATE)
         try:
             new, _ = selfupdate.prove(
                 self.store,
@@ -1058,6 +1061,14 @@ class Update(flow.Run):
             failed = self.self_update_failed(step, error, installed, new, swapped)
             raise failed from None
         raise Ending(REFUSED, "The exec of the new updater returned.", SELF_UPDATE)
+
+    def sweep(self, installed, step):
+        """Remove what atomic writes cut short left beside the installed
+        updater (``selfupdate.sweep``, R-DUR-26), logged at ``step``, before
+        a self-update or ``--install-self`` writes there."""
+        if removed := selfupdate.sweep(self.store, installed):
+            said = f"Removed what writes cut short left: {', '.join(removed)}."
+            self.event(said, step)
 
     def handoff_fields(self, to):
         """The hand-off record's fields (HT-R-051), but its number."""
@@ -1143,6 +1154,7 @@ class Update(flow.Run):
         installed = selfupdate.installed_path(self.module.name)
         running = selfupdate.running_file(self.launcher)
         if running != installed:
+            self.sweep(installed, INSTALL)
             try:
                 selfupdate.install(
                     self.store, installed, running, own["sha256"], self.supervisor.check
