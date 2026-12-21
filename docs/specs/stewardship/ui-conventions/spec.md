@@ -4138,7 +4138,9 @@ or time box is at most 15rem wide, and never wider than what holds it (a
 phone with larger text), one rule in `stewardship-parts.css`, so
 Campaign settings' dates are as wide as the schedule pages'; a box a page
 lays out narrower in a line of words, such as the refresh schedule's rule
-rows, keeps its width (decided 2026-12-21 under the Administrator's rule
+rows (7.5rem), keeps its width, never wider than its field either. Refresh
+from ParishSoft's Full refresh times is a list of many times, not a time
+box, and keeps its width (decided 2026-12-21 under the Administrator's rule
 that a minor look follows the recommendation, #2804). The repeat rule's
 "On these days" stands 4 px over its days on every page, as a
 [segmented pair](#binary-choices)'s legend does over its options. The

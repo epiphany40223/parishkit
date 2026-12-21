@@ -112,7 +112,11 @@
 .schedule-labelled > label { grid-row: 1; margin: 0; font-weight: 400; }
 .schedule-labelled > .time-reading { grid-column: 2; }
 .schedule-row-fields select { width: auto; }
-.schedule-row-fields input[type=text] { width: 7.5rem; }
+/* A time box is 7.5rem, or its field's width where that is less (a phone
+   with larger text), so it never runs past its row. The cap, not a
+   min(7.5rem, 100%) width, which would leave "from" and "to"'s columns
+   as wide as a box with no width, and so wider than 7.5rem. */
+.schedule-row-fields input[type=text] { width: 7.5rem; max-width: 100%; }
 /* A time's reading wraps in its field's column rather than widen it, and
    an "at" rule's field takes the rest of its line, so every row's
    controls wrap alike whatever its time reads and Remove keeps the same

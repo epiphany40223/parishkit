@@ -192,10 +192,11 @@ def open_form(page, origin, path, width, size):
 
 SCHEDULE_PANE = "/schedule-editor-mail"
 # Each shown date or time box on a form page (the shared .form-fields, and
-# the report editor's form): its name, its greatest and its own width in
-# rem, how far it runs past the element holding it, whether it sits in a
-# refresh schedule row, which lays its boxes out in a line of words, and
-# whether in a table's cell, whose column sets its width.
+# the report editor's form): its name, its greatest width as drawn and in
+# rem, its own width in rem, how far it runs past the element holding it,
+# whether it sits in a refresh schedule row, which lays its boxes out in a
+# line of words, and whether in a table's cell, whose column sets its
+# width.
 DATE_BOXES = """() => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
   return [...document.querySelectorAll(':is(.form-fields, .report-email-form)'
@@ -204,6 +205,7 @@ DATE_BOXES = """() => {
     .map((box) => {
       const rect = box.getBoundingClientRect();
       return {name: box.name || box.id,
+        cap: getComputedStyle(box).maxWidth,
         most: parseFloat(getComputedStyle(box).maxWidth) / rem,
         width: rect.width / rem,
         past: rect.right - box.parentElement.getBoundingClientRect().right,
@@ -236,13 +238,18 @@ def test_a_date_or_time_box_is_15rem_on_every_form_page(
     rule, where Campaign settings' dates were 12rem (decided 2026-12-21,
     #2804). At a laptop's width each is 15rem wide, but the refresh
     schedule's rule rows, which keep their 7.5rem boxes in a line of words,
-    and a box in a table's cell, as wide as its column lets it be; on a
-    phone with doubled text none is wider, nor runs past what holds it."""
+    capped at their field's width instead, and a box in a table's cell, as
+    wide as its column lets it be; on a phone with doubled text none is
+    wider, nor runs past what holds it (New report email's date and the
+    rule rows' times did, by 70 to 131 px)."""
     failures = open_form(page, component_origin, path, width, size)
     boxes = page.evaluate(DATE_BOXES)
     assert len(boxes) >= DATE_PAGES[path], boxes
     for box in boxes:
-        assert abs(box["most"] - 15) < 0.01, box
+        if box["row"]:
+            assert box["cap"] == "100%", box
+        else:
+            assert abs(box["most"] - 15) < 0.01, box
         assert box["past"] <= 0.5, box
         assert box["width"] < 15.03, box
         if width == 1366 and box["row"]:
