@@ -1117,7 +1117,8 @@ class Update(flow.Run):
         returned an error (HT-R-052): undone (``undo_self_update``), and a
         refusal saying where, why and what runs, notified once while it
         repeats. The site is as this run found it: this run stopped
-        nothing, and in a resume the failed record stays as it was."""
+        nothing, and in a resume the failed record stays as it was, the
+        site held for a person (HT-R-052's "What it leaves")."""
         left = self.undo_self_update(installed, new, swapped)
         why = str(error) if isinstance(error, selfupdate.Failed) else _why(error)
         said = (
@@ -1127,7 +1128,13 @@ class Update(flow.Run):
         if swapped and not left:
             said += f" The updater before it is back at {installed}."
         said += f" {left}" if left else ""
-        said += f" The site runs {self.running.tag}, unchanged by this run."
+        if self.resuming:
+            said += (
+                " The site is as the failed change left it, held for a person; "
+                "its record is unchanged by this run."
+            )
+        else:
+            said += f" The site runs {self.running.tag}, unchanged by this run."
         return Ending(REFUSED, said, SELF_UPDATE, SELF_UPDATE)
 
     def install_self(self):

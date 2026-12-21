@@ -2534,6 +2534,21 @@ def test_an_exec_that_fails_with_a_signal_pending_is_still_undone_and_said():
     assert status(machine.host)["notified"]["cause"] == "self-update"
 
 
+def test_a_self_update_that_fails_in_a_resume_says_the_site_is_held():
+    # Review A's P3-7: in a resume the site is as the failed change left it.
+    machine = updating()
+    failed_change(machine)
+    self_test(machine.host, code=1)
+    _, code = machine.update(target=offering(), kind=engine.RESUME, launcher=SELF)
+    assert code == 1
+    said = ended(machine.host)["message"]
+    assert said.startswith(f"The updater could not update itself to {NEWER.tag}")
+    assert "held for a person" in said
+    assert "unchanged by this run" in said
+    assert "The site runs" not in said
+    assert record(machine.host)["failed"] is True
+
+
 def test_a_signal_before_the_swap_undoes_the_self_update():
     machine = updating()
 
