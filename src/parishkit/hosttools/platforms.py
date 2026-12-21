@@ -4,16 +4,19 @@ The host-tooling spec's Platforms (docs/specs/host-tooling/spec.md,
 Supported set, Checks and refusals). Each ``Release`` is one row of the
 supported set, matched by os-release's ``ID`` and ``VERSION_ID`` exactly
 (HT-R-001, never ``ID_LIKE``), with the vendor's free support end (P-18).
-The table holds the releases the tools support today, not every release
-the spec names: the first version supports one release, Ubuntu 24.04,
-the one the existing installations run (#3527). The others of the spec's
-set (Ubuntu 26.04, Debian 13, and RHEL, Rocky Linux and AlmaLinux 10)
-join with the installer, the first tool to need them, each with its row
-here and its family's words in ``FAMILIES``.
+``SUPPORTED`` holds the spec's six rows (#3611); what the spec's table
+still marks to confirm on a real image (the periodic job, P-2e) each
+row's ``unconfirmed`` says, and a test holds the rows to the table. The
+RHEL family's ``VERSION_ID`` carries the minor release ("10.1"), so its
+rows match any minor of their major release (``Release.minors``,
+*Proposed* in HT-R-001); every other row matches exactly.
 
 A product names the releases its own tools support, from this table
-(Sync's are Ubuntu 24.04's alone), and ``runtime_words`` gives the words
-each tool's ``runtime`` checks say of them (``build.Tool.platform``).
+(Sync's and Stewardship's are Ubuntu 24.04's alone, until their
+installers are tested on the others), and ``runtime_words`` gives the
+words each tool's ``runtime`` checks say of them
+(``build.Tool.platform``). The family a release is in (``Release.family``)
+is how the distribution layer (``distro``) is chosen for a host.
 
 **The checks** (``findings``), in HT-R-001's order, each only looking:
 the machine (x86_64), systemd as PID 1, the release, its end date
@@ -42,13 +45,10 @@ only an interrupt, or a lookup that could not be stopped (R-PROC-19),
 ends the run. ``report`` makes the lines, ending with the supported set
 when a check refused, and the exit status: 1 if any refused, else 0.
 
-**Left for the installer** (the spec's Order of work, item 3): the
-other releases' rows, which need a family-level match for the RHEL
-family, whose ``VERSION_ID`` carries the minor release ("10.1"), where
-HT-R-001 matches exactly today; a product's packages per family
-(``Program.package`` is one name); and a first install's refusal of an
-ended release (HT-R-005), where ``end_of_life`` only warns, as on an
-installed host.
+**Left for the installer** (the spec's Order of work, item 8): a
+product's packages per family (``Program.package`` is one name); and a
+first install's refusal of an ended release (HT-R-005), where
+``end_of_life`` only warns, as on an installed host.
 
 ``CheckHost`` is the run of ``--check-host`` (HT-R-036): it takes no
 lock, writes no log, asks nothing and changes nothing; the only server
@@ -100,10 +100,14 @@ class Release:
     """One release of the supported set.
 
     ``os_id`` and ``version`` are os-release's ``ID`` and ``VERSION_ID``,
-    matched exactly; ``distribution`` is how messages name the
-    distribution ("Ubuntu"), and ``name`` the release ("Ubuntu 24.04");
-    ``end`` is the vendor's free support end (P-18), an ISO date;
-    ``family`` names its ``FAMILIES`` entry.
+    matched exactly (``matches``); ``distribution`` is how messages name
+    the distribution ("Ubuntu"), and ``name`` the release ("Ubuntu
+    24.04"); ``end`` is the vendor's free support end (P-18), an ISO
+    date; ``family`` names its ``FAMILIES`` entry. With ``minors``, a
+    ``VERSION_ID`` of ``version``, a dot and digits (RHEL's "10.1") is
+    this release too. ``unconfirmed`` is what the spec's table still
+    marks "to confirm" or as an estimate, until a real image of the
+    release confirms it (P-2e): empty once nothing is.
     """
 
     os_id: str
@@ -111,11 +115,25 @@ class Release:
     distribution: str
     end: str
     family: str
+    minors: bool = False
+    unconfirmed: str = ""
 
     @property
     def name(self):
         """The release as messages name it ("Ubuntu 24.04")."""
         return f"{self.distribution} {self.version}"
+
+    def matches(self, os_id, version_id):
+        """Whether os-release's ``ID`` and ``VERSION_ID`` are this
+        release's (HT-R-001): the ``ID`` exactly, and the ``VERSION_ID``
+        exactly, or, with ``minors``, as the major release followed by a
+        minor ("10.1"), never anything else after it."""
+        if os_id != self.os_id or not isinstance(version_id, str):
+            return False
+        if version_id == self.version:
+            return True
+        minor = re.escape(self.version) + r"\.[0-9]+"
+        return self.minors and re.fullmatch(minor, version_id) is not None
 
 
 FAMILIES = {
@@ -125,12 +143,62 @@ FAMILIES = {
         openssh="the openssh-client and openssh-server packages",
         ssh_start="sudo systemctl start ssh",
     ),
+    # RHEL, Rocky Linux and AlmaLinux: the configuration file alone no
+    # longer turns SELinux off there, so the kernel's argument does
+    # (HT-R-003); the SSH client's package and the server's unit are
+    # named otherwise than Debian's.
+    "rhel": Family(
+        modules="sudo dnf install python3 python3-libs",
+        selinux_off="sudo grubby --update-kernel ALL --args selinux=0, then reboot",
+        openssh="the openssh-clients and openssh-server packages",
+        ssh_start="sudo systemctl start sshd",
+    ),
 }
 
-# Ubuntu 24.04 LTS: standard support until 2029-05-31 (the spec's
-# table, checked 2026-12-15).
+# The spec's supported set, its table checked 2026-12-15: each release's
+# free support end (P-18), and what is still to confirm on a real image.
 UBUNTU_2404 = Release("ubuntu", "24.04", "Ubuntu", "2029-05-31", "debian")
-SUPPORTED = (UBUNTU_2404,)
+UBUNTU_2604 = Release(
+    "ubuntu",
+    "26.04",
+    "Ubuntu",
+    "2031-05-29",
+    "debian",
+    unconfirmed="its host Python (3.13 or newer) and OpenSSH (10.x)",
+)
+# Debian publishes no end until the next release is out: three years
+# after 13's release of 2025-08-09, as endoflife.date estimates it.
+DEBIAN_13 = Release(
+    "debian",
+    "13",
+    "Debian",
+    "2028-08-09",
+    "debian",
+    unconfirmed="its end date, an estimate",
+)
+_RHEL_KEX = "its post-quantum key exchange under the system crypto policy"
+RHEL_10 = Release(
+    "rhel", "10", "RHEL", "2030-05-31", "rhel", minors=True, unconfirmed=_RHEL_KEX
+)
+ROCKY_10 = Release(
+    "rocky",
+    "10",
+    "Rocky Linux",
+    "2030-05-31",
+    "rhel",
+    minors=True,
+    unconfirmed=_RHEL_KEX,
+)
+ALMA_10 = Release(
+    "almalinux",
+    "10",
+    "AlmaLinux",
+    "2030-05-31",
+    "rhel",
+    minors=True,
+    unconfirmed=_RHEL_KEX,
+)
+SUPPORTED = (UBUNTU_2404, UBUNTU_2604, DEBIAN_13, RHEL_10, ROCKY_10, ALMA_10)
 
 # The machines the tools run on: x86_64 (arm64 later, #2958).
 MACHINES = ("x86_64",)
@@ -419,10 +487,7 @@ def distribution(store, releases):
         system = f"a system that could not be identified ({error})"
     else:
         for release in releases:
-            if (found.get("ID"), found.get("VERSION_ID")) == (
-                release.os_id,
-                release.version,
-            ):
+            if release.matches(found.get("ID"), found.get("VERSION_ID")):
                 return Finding("Release", PASS, release.name), release
         name = shown(found.get("ID") or "an unnamed system")
         system = f"{name} {shown(found.get('VERSION_ID') or '(no version)')}"

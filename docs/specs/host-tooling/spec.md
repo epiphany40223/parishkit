@@ -82,8 +82,15 @@ The table is the supported set. Dates are the vendors' published dates
 (checked 2026-12-15), except Debian 13's: Debian publishes none until
 the next release is out, so the date is three years after its 2025-08-09
 release, as endoflife.date estimates it, replaced by a later release of
-the tools once announced. Versions marked "to confirm" are checked on a
-real image in the platform-layer PR, which updates this table.
+the tools once announced. *(Proposed, #3611)* What is marked "to
+confirm", and Debian 13's estimate, stays so marked here and in the
+code's table (`parishkit.hosttools.platforms`, each row's
+`unconfirmed`), which a test holds to a copy of this one, until a real
+image of the release confirms it in the periodic job (P-2e,
+[#3215](https://github.com/epiphany40223/parishkit/issues/3215)), whose
+pull request then updates all three. The code's table holds all six rows; each
+product names the releases its own tools support from it, Ubuntu 24.04
+alone for both today.
 
 | Release | End of support used | Host Python | OpenSSH | Notes |
 |---|---|---|---|---|
@@ -167,7 +174,10 @@ GNU's, which must change before the tools support that release.
   supported set, its usual cause); x86_64;
   systemd as PID 1 (`/run/systemd/system` is a directory); the release,
   from `/etc/os-release`'s `ID` and `VERSION_ID` matched exactly against
-  the table (never `ID_LIKE`); the release not past its end date by the
+  the table (never `ID_LIKE`; *(Proposed, #3611)* the RHEL family's
+  `VERSION_ID` carries its minor release, so there the table's major
+  release matches it alone or followed by a dot and digits, "10" or
+  "10.1", and nothing else); the release not past its end date by the
   host's clock; SELinux; the post-quantum key exchange; another
   ParishKit product on the server (P-14: a warning, or a refusal for
   Docker beside Podman); then the product's own checks (its
@@ -2969,6 +2979,12 @@ from the timer or by hand with `update --now`
   `parishkit.stewardship.host.needs`, which tests hold to what uses
   each, where the repository names it (nothing else names the redirect
   targets or Docker Hub's hosts):
+  - *(Proposed, #3611)* Its releases: Ubuntu 24.04 alone, the one its
+    host half is tested on, until its installer (slice 8) is tested on
+    the others: Ubuntu 26.04's `timeout` is not GNU's
+    ([Supported set](#supported-set)), and
+    Docker and the backup networks' `INPUT` drop on the RHEL family are
+    still to confirm.
   - Docker Engine, running, 26.0.0 or later or 25.0.5 or a later 25: the
     host half's floor
     ([Contract release](../../guides/stewardship-backup-runbook.md#upgrading-to-the-contract-release)),
@@ -3778,15 +3794,17 @@ slices this draft proposes:
    entry point carrying only `--check-host` (HT-R-036; the update run
    comes in slice 6), P-14's other-product check and the server-wide
    lock. The platform checks, the other-product check and the
-   `--check-host` run are done, in `parishkit.hosttools.platforms`,
-   with the supported-platform table holding Ubuntu 24.04 alone
-   ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)).
+   `--check-host` run are done, in `parishkit.hosttools.platforms`
+   ([#3527](https://github.com/epiphany40223/parishkit/issues/3527)),
+   and the supported-platform table holds the six releases, though each
+   product's tools support Ubuntu 24.04 alone so far
+   ([#3611](https://github.com/epiphany40223/parishkit/issues/3611)).
    So are the updater's entry point, with Stewardship's `--check` and
    `--check-host` modes and its needs, and the server-wide lock, which
    the shared engine takes for an update run
    ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
-   What remains is the distribution layer and the other releases' rows,
-   which the installer needs. *(Proposed)*
+   What remains is the distribution layer, which the installer needs.
+   *(Proposed)*
    Sync's tools, built from the shared core since slice 2, take that
    lock from their first build once Sync's work resumes (it is paused,
    and the builds made meanwhile, which carry the shared entry point, do

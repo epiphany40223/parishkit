@@ -128,6 +128,11 @@ ENDPOINTS = (
     "https://oauth2.googleapis.com/",
 )
 
-NEEDS = platforms.Needs(
-    "stewardship", "docker", platforms.SUPPORTED, PROGRAMS, ENDPOINTS
-)
+# The releases an update supports: Ubuntu 24.04 alone, the one its host
+# half is tested on, though the supported set has six (#3611). The others
+# join once the installer (slice 8) is tested on them: Ubuntu 26.04's
+# ``timeout`` is not GNU's, and Docker on the RHEL family and the backup
+# networks' INPUT drop there are still to confirm.
+RELEASES = (platforms.UBUNTU_2404,)
+
+NEEDS = platforms.Needs("stewardship", "docker", RELEASES, PROGRAMS, ENDPOINTS)
