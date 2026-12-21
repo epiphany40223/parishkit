@@ -1,9 +1,8 @@
-"""The real Submit reply that draws the Family Thank You page's recap (#3092).
+"""The real Submit reply that draws the Family Thank You page's email line (#3092).
 
-The page draws the pledge and the Ministries joined from the answers the tab
-sent; the reply adds who the confirmation email comes from, only when the
-submission queued one. These run the real CSRF-protected HTTP boundary under
-the restricted web grants.
+The reply says who the confirmation email comes from, only when the submission
+queued one, and never recaps the response (#3627). These run the real
+CSRF-protected HTTP boundary under the restricted web grants.
 """
 
 from contextlib import nullcontext
@@ -44,7 +43,7 @@ def submit(harness, form, answers):
 def test_testing_join_reply_names_the_confirmation_from(response_service, restricted):
     """A Testing response that joins a Ministry: the reply names the From of
     the receipt it queued (routed to the Testing recipient), and the stored
-    answers hold the join the page recaps."""
+    answers hold the join, which the reply does not recap."""
     harness = response_service
     # Promoting the Ministry source is the worker's job, not the web role's.
     start(harness)

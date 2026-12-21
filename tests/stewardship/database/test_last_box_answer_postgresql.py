@@ -22,7 +22,7 @@ from .test_member_request_authority_postgresql import restart_rehearsal
 from .test_ministry_reports_postgresql import setup
 from .test_ministry_submit_postgresql import BOTH, Home
 from .test_ministry_submit_postgresql import added as added_member
-from .test_stale_submit_postgresql import Device
+from .test_stale_submit_postgresql import Device, lines
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -185,10 +185,10 @@ def test_an_out_of_date_page_that_showed_the_yes(family):
     device = Device.open(home.harness)
     device.answers = page(device.form)
     home.refresh(ROSTERS)
-    response, reply = device.submit()
+    response, _ = device.submit()
     assert box(response.answers) and response.card_answers is None
     assert home.states(FOUR) == [(PANTRY, "new")]
-    assert reply["recap"]["notes"] == []
+    assert lines(device) == []
 
 
 def test_a_member_the_family_added(response_service):

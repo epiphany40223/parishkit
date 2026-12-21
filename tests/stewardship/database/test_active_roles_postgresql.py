@@ -27,6 +27,7 @@ from parishkit.stewardship.campaigns.models import Campaign
 from parishkit.stewardship.workflows.models import MinistryRequest
 
 from .campaign_builders import change
+from .rebase_notes import rebase_notes
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -420,9 +421,13 @@ def test_an_open_form_of_an_affected_family_is_accepted(response_service):
     answers = answers_for(form)
     answers["additional_information"] = "Please call us"
     leave_out(harness, "Interested")
-    reply = send(harness, form, answers)
+    with rebase_notes() as seen:
+        reply = send(harness, form, answers)
     assert reply.json()["accepted"] is True, reply.content
-    assert reply.json()["recap"]["notes"] == []
+    # Put onto the current form, with nothing left out (#3371), so the
+    # reply has no lines; nor does it recap the response (#3627).
+    assert seen == [[]]
+    assert "notes" not in reply.json() and "recap" not in reply.json()
     assert not MinistryRequest.objects.exists()
     fresh = revisit(harness)
     assert current(form) == [4] and current(fresh) == []

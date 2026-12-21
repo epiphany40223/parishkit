@@ -362,7 +362,7 @@ def test_a_refresh_between_the_form_and_the_submit(response_service):
             {"baseline": form["baseline"], "answers": answers},
         )
     assert reply.status_code == 200, reply.content
-    (line,) = reply.json()["recap"]["notes"]
+    (line,) = reply.json()["notes"]
     assert "is no longer listed in this household" in line
     latest = Submission.objects.order_by("-family_version").first()
     assert MEMBER not in latest.answers["members"]

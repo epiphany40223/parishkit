@@ -13,6 +13,7 @@ from parishkit.stewardship.web.presentation import phone
 
 from ..content_factory import content
 from .campaign_builders import campaign_clock, change
+from .rebase_notes import rebase_notes
 from .response_builders import (
     answers_for,
     load_form,
@@ -123,7 +124,7 @@ def test_a_public_substitution_change_accepts_an_open_form(
     response_service, modules, field, placeholder, value, displayed
 ):
     """A displayed public value is as much of the form as its template: one that
-    changed puts the Submit onto the current form (``recap``, #3371)."""
+    changed puts the Submit onto the current form (``stale.rebased``, #3371)."""
     harness = response_service
     select_content(
         harness,
@@ -156,13 +157,15 @@ def test_a_public_substitution_change_accepts_an_open_form(
         == "applied"
     )
     with web_login():
-        result = post(
-            harness.client,
-            "/family/submit",
-            {"baseline": form["baseline"], "answers": answers_for(form)},
-        )
+        with rebase_notes() as seen:
+            result = post(
+                harness.client,
+                "/family/submit",
+                {"baseline": form["baseline"], "answers": answers_for(form)},
+            )
         assert result.status_code == 200, result.content
-        assert ("recap" in result.json()) is displayed
+        assert "recap" not in result.json()
+        assert len(seen) == (1 if displayed else 0)
         assert Submission.objects.count() == 1
         fresh = revisit(harness)
         # Telephone placeholders render in the display grouping, not E.164.

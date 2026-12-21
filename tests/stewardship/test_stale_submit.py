@@ -17,7 +17,6 @@ from parishkit.stewardship.responses.financial import (
     ShareOption,
     validate_financial_answers,
 )
-from parishkit.stewardship.responses.recap import recap
 from parishkit.stewardship.responses.reviewed import SubmittedPage, page_entry
 from parishkit.stewardship.responses.stale import (
     as_sent,
@@ -804,24 +803,6 @@ def test_several_requests_taken_back():
     assert names == ["Food pantry", "Altar servers", "Ushers"]
 
 
-def test_the_recap_without_the_census():
-    """The names are then the form's own; somebody without one is still named, and
-    nobody without a join is listed. No pledge is asked for."""
-    now = form(census=False, financial=False)
-    extra = deepcopy(now["members"][0]) | {"id": "20", "display_name": ""}
-    now["members"].append(extra)
-    answers = sent(form(census=False, financial=False))
-    answers["members"]["20"] = {}
-    answers["ministries"]["members"]["20"] = {"join": [ALTAR], "leave": []}
-    shown = recap(answers, now, ())
-    assert shown["joins"] == [
-        {"member": "Household member", "names": ["Altar servers"]}
-    ]
-    assert shown["pledge"] is None
-    answers["ministries"]["members"][ALEX]["join"] = [ALTAR]
-    assert recap(answers, now, ())["joins"][0]["member"] == "Alex Sample"
-
-
 def test_every_ministry_chosen():
     """All that the form offers is a possible answer."""
     every = [option["id"] for option in form()["ministries"]["options"]]
@@ -1262,37 +1243,3 @@ def test_a_record_no_response_can_hold():
     assert result["members"]["4"] == {"last_name": ""}
     assert result["financial"] == {"shares": {}}
     assert answers == before
-
-
-def test_the_recap_is_of_what_was_stored():
-    """The people's and Ministries' names are the current form's and answers'."""
-    now = form(added={}, join=(PANTRY,))
-    answers = sent(now)
-    answers["members"][ALEX]["first_name"] = "Al"
-    answers["ministries"]["proposed_members"][NEW]["join"] = [ALTAR, PANTRY]
-    assert recap(answers, now, ("A line.",)) == {
-        "pledge": {"annual_pledge": "100.00", "frequency": "annual"},
-        "joins": [
-            {"member": "Al Sample", "names": ["Food pantry"]},
-            {"member": "Ann Sample", "names": ["Food pantry", "Altar servers"]},
-        ],
-        "notes": ["A line."],
-    }
-    # In the form's order, New Members last, and somebody it lacks after them.
-    second = deepcopy(now)
-    second["members"].insert(0, deepcopy(now["members"][0]) | {"id": "20"})
-    answers = sent(now)
-    for group, key, name in (("members", "20", "Bo"), ("proposed_members", "0", "Cy")):
-        answers[group][key] = {"first_name": name}
-        answers["ministries"][group][key] = {"join": [ALTAR], "leave": []}
-    answers["ministries"]["proposed_members"][NEW]["join"] = [ALTAR]
-    order = [row["member"] for row in recap(answers, second, ())["joins"]]
-    assert order == ["Bo", "Alex Sample", "Ann Sample", "Cy"]
-    nothing = form(given=pledge("0.00", "", (), True), ministries=False)
-    assert recap(
-        sent(nothing) | {"financial": pledge("0.00", "", ())}, nothing, ()
-    ) == {
-        "pledge": None,
-        "joins": [],
-        "notes": [],
-    }

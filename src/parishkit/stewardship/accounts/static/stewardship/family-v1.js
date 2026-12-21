@@ -2243,12 +2243,8 @@
     validators.push(validateShares);
     setConditional();
   }
-  function pledgeSentence(cents, frequency) {
-    // The pledge and its schedule, as Review and the Thank You page's recap
-    // (#3092) both say it. year_label is the upcoming period's years, so it
-    // agrees with Review's start date (#1923).
-    return pledgeTerm() + ": " + pledgeWords(cents, frequency);
-  }
+  // year_label is the upcoming period's years, so it agrees with Review's
+  // start date (#1923).
   function pledgeTerm() { return "Your " + form.financial.year_label + " pledge"; }
   function pledgeWords(cents, frequency) {
     // The pledge's amount and, for one above zero, what each payment is.
@@ -3298,32 +3294,6 @@
       ministries: chosen(Object.keys(payload.ministries?.members || {}).filter(
         (id) => !payload.service.members?.[id]?.cannot_serve), "-ministry")};
   }
-  function responseRecap(payload) {
-    // What this submission sends, for the Thank You page (#3092), read from
-    // its payload before clear() empties the form: Review's pledge sentence
-    // when it pledges more than zero, and each Member who asks to join
-    // Ministries, with the Ministries' shown names. A part with nothing in
-    // it is null or empty, and the page leaves it out. When the server put
-    // the answers onto a newer form, storedRecap() draws its own instead.
-    const financial = form.financial ? payload.financial : null;
-    const cents = financial && !financial.cannot_give ? moneyCents(financial.annual_pledge) : null;
-    // Without the Ministry module the payload still carries the answers'
-    // empty Ministry shape, so the form, not the payload, decides.
-    const joins = !form.ministries ? [] : allMembers().map((member, index) => {
-      const ids = payload.ministries?.[member.proposed ? "proposed_members" : "members"]?.[member.id]?.join || [];
-      return {member: memberName(member, index),
-        names: form.ministries.options.filter((option) => ids.includes(option.id)).map((option) => option.name)};
-    }).filter((entry) => entry.names.length);
-    return {pledge: cents > 0 ? pledgeSentence(cents, financial.frequency) : null, joins};
-  }
-  function storedRecap(stored) {
-    // The recap of a Submit that the server put onto a newer form (#3371;
-    // responses/recap.py): what it stored, which this page may not know, and
-    // a line for each answer that could not be kept.
-    const pledge = form.financial && stored.pledge;
-    return {pledge: pledge ? pledgeSentence(moneyCents(pledge.annual_pledge), pledge.frequency) : null,
-      joins: stored.joins, notes: stored.notes};
-  }
   function ministriesUnsaved(told) {
     // The server kept the response but not its Ministry changes (#3307), and
     // ``told`` the Administrators, unless it could not. Nothing here asks the
@@ -3343,41 +3313,35 @@
     familyNotice("warning", "Your response was submitted, but your changes to ministries were not saved. " + next +
       "You are now signed out.", root, {class: "family-thanks"});
   }
-  function drawRecap(recap, confirmation) {
-    // The Thank You page's recap (#3092), under the success notice and above
-    // the parish's Thank You text: who the confirmation email comes from,
-    // only when the server queued one, then "Your response", only when it
-    // has a pledge or a Ministry to join. Testing draws it the same way; its
-    // receipt goes to the Testing recipient, as all Testing mail does.
-    // One wording, true for every reader: the Family, a household adult
-    // whose own address may not be the one on file, Staff in an Open form
-    // session, and a tester. "held" (a paused delivery holds the receipt
-    // until resume) says it will be sent rather than that it is on its way.
-    if (confirmation?.address) {
-      const from = confirmation.name ? confirmation.name + " (" + confirmation.address + ")" : confirmation.address;
-      node("p", (confirmation.held ? "A confirmation email will be sent" : "A confirmation email is on its way") +
-        " to the household's email address on file, from " + from +
-        (confirmation.held ? ". If it doesn't arrive, check the spam folder." :
-          ". If it doesn't arrive soon, check the spam folder."), root, {class: "family-receipt"});
-    }
-    // What could not be kept of this page's answers (#3371), each in a line.
-    if (recap.notes?.length) {
-      const body = familyNotice("warning", recap.notes[0], root, {class: "family-thanks"})
-        .querySelector(".notice-body");
-      recap.notes.slice(1).forEach((text) => node("p", text, body));
-    }
-    if (!recap.pledge && !recap.joins.length) return;
-    const panel = node("section", null, root, {class: "panel family-recap", "aria-labelledby": "family-recap-heading"});
-    node("h2", "Your response", panel, {id: "family-recap-heading"});
-    if (recap.pledge) node("p", recap.pledge, panel);
-    recap.joins.forEach((entry) => nameList(entry.member + " asked to join:", entry.names, panel));
-    if (!recap.joins.length) return;
-    // The old Ministry text's promise (#2998), kept where a join is made, in
-    // words that do not assume the reader is the one contacted. One distinct
-    // Ministry is "the ministry", however many Members join it.
-    const one = new Set(recap.joins.flatMap((entry) => entry.names)).size === 1;
-    node("p", one ? "Someone from the ministry will be in touch." :
-      "Someone from each ministry will be in touch.", panel);
+  function drawReceipt(confirmation) {
+    // The Thank You page's confirmation email line (#3092), under the
+    // success notice and above the parish's Thank You text: who the email
+    // comes from, only when the server queued one. Testing draws it the
+    // same way; its receipt goes to the Testing recipient, as all Testing
+    // mail does. One wording, true for every reader: the Family, a
+    // household adult whose own address may not be the one on file, Staff
+    // in an Open form session, and a tester. "held" (a paused delivery
+    // holds the receipt until resume) says it will be sent rather than that
+    // it is on its way. The page has no recap of the response: the Family
+    // saw every answer on Review just before (Administrator, #3627).
+    if (!confirmation?.address) return;
+    const from = confirmation.name ? confirmation.name + " (" + confirmation.address + ")" : confirmation.address;
+    node("p", (confirmation.held ? "A confirmation email will be sent" : "A confirmation email is on its way") +
+      " to the household's email address on file, from " + from +
+      (confirmation.held ? ". If it doesn't arrive, check the spam folder." :
+        ". If it doesn't arrive soon, check the spam folder."), root, {class: "family-receipt"});
+  }
+  function drawLeftOut(notes) {
+    // What a Submit put onto a newer form could not keep (#3371), a line
+    // each, so none of the Family's own changes is dropped silently. Not a
+    // recap of the response (#3627).
+    // Only strings: a stray entry must never leave an empty warning box.
+    if (!Array.isArray(notes)) return;
+    const lines = notes.filter((text) => typeof text === "string");
+    if (!lines.length) return;
+    const body = familyNotice("warning", lines[0], root, {class: "family-thanks"})
+      .querySelector(".notice-body");
+    lines.slice(1).forEach((text) => node("p", text, body));
   }
   function review() {
     frame("review");
@@ -3466,10 +3430,6 @@
       const submittedThankYou = form.content.thank_you;
       try {
         const payload = submittedAnswers();
-        // The recap is a courtesy: a fault in it must never stop the answers
-        // being sent, so the Thank You page then simply goes without it.
-        let recap = {pledge: null, joins: []};
-        try { recap = responseRecap(payload); } catch { /* drawn without a recap */ }
         const result = await send("/family/submit", {baseline: form.baseline, answers: payload,
           card_answers: cardAnswers(payload)});
         if (closedForMaintenance) showMessage();
@@ -3478,9 +3438,6 @@
         if (result.accepted) {
           accepted = true;
           uncertainSubmission = false;
-          if (result.recap) {
-            try { recap = storedRecap(result.recap); } catch { recap = {pledge: null, joins: []}; }
-          }
           document.dispatchEvent(new Event("stewardship:family-finished"));
           finished = true; clear(); cancel.hidden = true;
           say("");
@@ -3490,15 +3447,16 @@
           // Said plainly, as the family's success notice with its tick (#2681).
           if (result.unsaved) {
             ministriesUnsaved(result.told);
-            recap.joins = [];
           } else {
             familyNotice("success", "Your response was submitted. You are now signed out.", root,
               {class: "family-thanks"});
           }
-          // The answers are committed by now: a fault in the recap must not
-          // reach the catch below, which would call the submission uncertain
-          // and skip the parish's text. The page just goes without it.
-          try { drawRecap(recap, result.confirmation); } catch { /* drawn without a recap */ }
+          // The answers are committed by now: a fault in the email line or the
+          // lines left out must not reach the catch below, which would call
+          // the submission uncertain and skip the parish's text. The page goes
+          // without that part.
+          try { drawReceipt(result.confirmation); } catch { /* drawn without the email line */ }
+          try { drawLeftOut(result.notes); } catch { /* drawn without them */ }
           if (submittedThankYou) {
             // The parish's words, under the page's h1 like every parish
             // block, so its headings never outrank it (#2648).

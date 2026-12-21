@@ -2875,10 +2875,9 @@ stands while the Family's answer is the one Staff decided on:
   asked for before is new, and To review. The same choice made on two devices is
   one request. A request the parish added after the page was drawn stays.
 
-The Thank You page's recap shows what was stored, so it lists the page's own
-choices: a join that page repeated is listed there although Staff ignored the
-request, which stays Ignored, and the next form shows Staff's decision (the
-Ministry unticked).
+A join that the page repeated is stored although Staff ignored the request,
+which stays Ignored, and the next form shows Staff's decision (the Ministry
+unticked).
 
 What can't be answered any more goes, without a question. The Family is told
 in one line for each on the

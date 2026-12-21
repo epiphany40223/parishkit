@@ -460,7 +460,7 @@ def test_disabled_census_preserves_terminal_ministry_eligibility(
         # As from a form open since before Staff undid a mark (#3336): accepted
         # without the Member, whom the current form doesn't have (#3371).
         assert late.status_code == 200, late.content
-        assert len(late.json()["recap"]["notes"]) == 1
+        assert len(late.json()["notes"]) == 1
         stored = Submission.objects.order_by("-family_version").first().answers
         assert stored["ministries"]["members"] == {}
         form = revisit(harness)

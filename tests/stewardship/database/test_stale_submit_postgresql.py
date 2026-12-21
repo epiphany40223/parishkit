@@ -27,6 +27,7 @@ from ..test_financial_answers import CHECK, OPTIONS, OTHER
 from .campaign_builders import change
 from .census_decisions import decide, mark
 from .household_reports import ADDED, Household, add_person, remove_person
+from .rebase_notes import rebase_notes
 from .response_builders import (
     activate_response_service,
     answers_for,
@@ -54,11 +55,16 @@ GROUPS = ("members", "proposed_members")
 
 @dataclass
 class Device:
-    """One of the Family's devices: its session, its open form and its answers."""
+    """One of the Family's devices: its session, its open form and its answers.
+
+    ``notes`` is what its last Submit's rebase left out (``rebase_notes``), or
+    None when that Submit was not put onto a newer form.
+    """
 
     harness: object
     form: dict
     answers: dict
+    notes: list | None = None
 
     @classmethod
     def open(cls, harness):
@@ -77,25 +83,37 @@ class Device:
         return Device(self.harness, form, answers_for(form))
 
     def post(self, **cards):
-        """Press Submit; the reply as it is."""
-        with web_login():
-            return post(
+        """Press Submit; the reply as it is, and ``notes`` of its rebase."""
+        with web_login(), rebase_notes() as seen:
+            result = post(
                 self.harness.client,
                 "/family/submit",
                 {"baseline": self.form["baseline"], "answers": self.answers} | cards,
             )
+        self.notes = seen[-1] if seen else None
+        return result
 
     def submit(self, **cards):
-        """Press Submit, which must be accepted: the response and the reply."""
+        """Press Submit, which must be accepted: the response and the reply.
+
+        The reply never recaps the response, even one put onto a newer form
+        (#3627), but it carries, for the Thank You page, exactly the lines the
+        rebase could not keep (#3371), and nothing when there are none.
+        """
         result = self.post(**cards)
         assert result.status_code == 200, result.content
         assert result.json()["accepted"] is True
+        assert "recap" not in result.json()
+        assert result.json().get("notes", []) == (self.notes or [])
         return Submission.objects.order_by("-family_version").first(), result.json()
 
 
-def lines(reply):
-    """What the Thank You page says could not be kept."""
-    return reply["recap"]["notes"]
+def lines(device):
+    """What the Thank You page says ``device``'s last Submit could not keep,
+    which must have been put onto a newer form (``Device.submit`` checks the
+    reply carries the same lines)."""
+    assert device.notes is not None, "the Submit was not put onto a newer form"
+    return device.notes
 
 
 def changes():
@@ -135,19 +153,15 @@ def pledging(response_service):
 
 def test_the_pledge_is_the_last_pages(pledging):
     """The phone raises it from $100 to $1,200; then the laptop, opened earlier,
-    changes only the frequency to monthly: $100 monthly, as the page says too."""
+    changes only the frequency to monthly: $100 monthly, and nothing left out."""
     laptop, phone = Device.open(pledging), Device.open(pledging)
     phone.answers["financial"] = pledge("1200.00")
     phone.submit()
     laptop.answers["financial"]["frequency"] = "monthly"
-    row, reply = laptop.submit()
+    row, _ = laptop.submit()
     assert row.answers["financial"] == pledge("100.00", "monthly")
     assert row.annual_pledge == 100
-    assert reply["recap"] == {
-        "pledge": {"annual_pledge": "100.00", "frequency": "monthly"},
-        "joins": [],
-        "notes": [],
-    }
+    assert lines(laptop) == []
 
 
 def test_ministries_are_the_last_pages(response_service):
@@ -157,13 +171,13 @@ def test_ministries_are_the_last_pages(response_service):
     joins(MEMBER, PANTRY)(phone.answers)
     phone.submit()
     joins(MEMBER, USHERS)(laptop.answers)
-    row, reply = laptop.submit()
+    row, _ = laptop.submit()
     assert row.answers["ministries"]["members"][MEMBER] == {
         "join": [USHERS],
         "leave": [],
     }
     assert home.states(MEMBER) == [(PANTRY, "cancelled"), (USHERS, "new")]
-    assert [row["names"] for row in reply["recap"]["joins"]] == [["Ushers"]]
+    assert lines(laptop) == []
 
 
 def test_the_card_answer_is_the_last_pages(live_response_service):
@@ -215,12 +229,12 @@ def test_a_record_is_kept_beside_the_last_pages_pledge(pledging):
     phone.answers["family"]["home_address"] = address(line1="9 Phone Way")
     first, _ = phone.submit()
     laptop.answers["financial"] = pledge("240.00", "monthly")
-    row, reply = laptop.submit()
+    row, _ = laptop.submit()
     assert row.answers["family"]["home_address"]["line1"] == "9 Phone Way"
     assert row.answers["financial"] == pledge("240.00", "monthly")
     change = ProposedChange.objects.get()
     assert (change.submission_id, change.execution) == (first.pk, "pending")
-    assert lines(reply) == []
+    assert lines(laptop) == []
 
 
 @pytest.mark.parametrize("edited", [False, True])
@@ -382,9 +396,9 @@ def pledge_stage(harness, response):
 def test_the_pledge_stored_is_the_pages_never_staffs(
     pledging, decision, between, edited
 ):
-    """Staff decide on the pledge while the form is open. The response and the
-    Thank You page have the page's own, whatever else came between; the decision
-    stands while that is the pledge Staff decided on."""
+    """Staff decide on the pledge while the form is open. The response has the
+    page's own, whatever else came between; the decision stands while that is
+    the pledge Staff decided on."""
     laptop, phone = Device.open(pledging), Device.open(pledging)
     row = Submission.objects.get()
     if between == "device":
@@ -398,18 +412,14 @@ def test_the_pledge_stored_is_the_pages_never_staffs(
         giving(pledging)
     if edited:
         laptop.answers["financial"]["frequency"] = "monthly"
-    stored, reply = laptop.submit()
+    stored, _ = laptop.submit()
     frequency = "monthly" if edited else "weekly"
     assert stored.answers["financial"] == pledge("100.00", frequency)
     assert pledge_stage(pledging, stored) == (
         "to_review" if edited else PLEDGE_STAGES[decision]
     )
     if between != "nothing":
-        assert reply["recap"]["pledge"] == {
-            "annual_pledge": "100.00",
-            "frequency": frequency,
-        }
-        assert lines(reply) == []
+        assert lines(laptop) == []
 
 
 def test_the_same_pledge_again_keeps_the_decision(pledging):
@@ -462,11 +472,11 @@ def test_staffs_ministry_decisions_stand(response_service, between):
     home.decide_request(home.request(MEMBER, PANTRY), "ignore")
     home.decide_request(home.request(MEMBER, USHERS), "edit", value="12")
     more(home, between)
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert chosen(row) == [PANTRY, USHERS]
     assert home.states(MEMBER) == [(PANTRY, "resolved"), (USHERS, "resolved")]
     assert MinistryRequest.objects.count() == 2
-    assert lines(reply) == []
+    assert lines(device) == []
     # The next form shows what is in force.
     assert Device.open(home.harness).answers["ministries"]["members"][MEMBER] == {
         "join": [12],
@@ -534,9 +544,9 @@ def test_a_ministry_the_parish_added_unticked(response_service):
     more(home, "device", phone=phone)
     assert laptop.answers["ministries"]["members"][MEMBER]["join"] == [PANTRY]
     joins(MEMBER)(laptop.answers)
-    row, reply = laptop.submit()
+    row, _ = laptop.submit()
     assert chosen(row) == []
-    assert reply["recap"]["joins"] == []
+    assert lines(laptop) == []
     assert home.states(MEMBER) == [(PANTRY, "resolved")]
 
 
@@ -641,9 +651,9 @@ def test_a_ministry_withdrawn_while_open(response_service):
     device = Device.open(home.harness)
     joins(MEMBER, PANTRY, USHERS)(device.answers)
     configure(home.harness, selected=(CHOIR, USHERS, 12))
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert row.answers["ministries"]["members"][MEMBER]["join"] == [USHERS]
-    assert lines(reply) == [
+    assert lines(device) == [
         "Food pantry is no longer offered, so it isn't in your response."
     ]
 
@@ -671,9 +681,9 @@ def test_pledges_turned_off_while_open(response_service):
     )
     assert receipt.state == "applied"
     response_service.campaign.refresh_from_db()
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert "financial" not in row.answers
-    assert lines(reply) == [
+    assert lines(device) == [
         "This form no longer asks about a pledge, so your answer about it isn't in "
         "your response."
     ]
@@ -708,9 +718,9 @@ def test_a_way_to_give_taken_away_while_open(response_service):
     device.answers["financial"]["shares"][OTHER] = "From my bank"
     second.answers["financial"] = pledge("100.00")
     financial_source(response_service, modules=modules, options=options[1:])
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert row.answers["financial"]["shares"] == {OTHER: "From my bank"}
-    assert lines(reply) == [
+    assert lines(device) == [
         "“Bank check” is no longer offered, so it isn't in your response."
     ]
     refused = second.post()
@@ -745,9 +755,9 @@ def test_a_way_to_give_that_needs_a_note_while_open(response_service):
     device.answers["financial"] = pledge("100.00", shares=(CHECK, OTHER))
     second.answers["financial"] = pledge("100.00", shares=(OTHER,))
     financial_source(response_service, modules=modules, options=after)
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert row.answers["financial"] == pledge("100.00")
-    assert lines(reply) == [
+    assert lines(device) == [
         "“Other” now needs a note, so it isn't in your response. To add it, open "
         "the form again."
     ]
@@ -768,9 +778,9 @@ def test_a_way_to_give_that_needs_a_note_while_open(response_service):
         )
     }
     second.answers["financial"]["shares"][OTHER] = "From my bank"
-    row, reply = second.submit()
+    row, _ = second.submit()
     assert row.answers["financial"]["shares"] == {OTHER: "From my bank"}
-    assert lines(reply) == []
+    assert lines(second) == []
 
 
 def test_the_first_way_to_give_added_while_open(response_service):
@@ -798,9 +808,9 @@ def test_the_first_way_to_give_added_while_open(response_service):
     again = device.post()
     assert (again.status_code, again.json()["error"]) == (409, "reload_required")
     assert not Submission.objects.exists()
-    row, reply = zero.submit()
+    row, _ = zero.submit()
     assert row.answers["financial"] == pledge("0.00", "", shares=())
-    assert lines(reply) == []
+    assert lines(zero) == []
     # Opened after the change, and out of date by now for another reason: the
     # error is shown at its field, and the form stays open.
     device.form = refused.json()["form"]
@@ -856,7 +866,7 @@ def test_a_record_left_alone_never_refuses_the_submit(live_response_service):
     data.families[1].update(primaryAddress1="7 Part Street", primaryCity="")
     promote(*prepare(data), harness.campaign, harness.rings)
     device.answers["members"][MEMBER]["nickname"] = "Mine"
-    row, reply = device.submit()
+    row, _ = device.submit()
     member = row.answers["members"][MEMBER]
     assert (member["nickname"], member["last_name"]) == ("Mine", shown)
     assert (member["email"], member["birth_date"]) == ("not an address", None)
@@ -866,7 +876,7 @@ def test_a_record_left_alone_never_refuses_the_submit(live_response_service):
         "last_name",
         "nickname",
     }
-    assert lines(reply) == []
+    assert lines(device) == []
 
 
 def test_a_blank_household_address_that_is_now_a_part(response_service):
@@ -935,7 +945,7 @@ def test_the_census_turned_off_while_open(response_service, edited):
         device.answers["members"][MEMBER]["first_name"] = "Al"
         added("01890000-0000-7000-8000-000000000001", USHERS)(device.answers)
     configure(home.harness, census=False, selected=(CHOIR, PANTRY, USHERS, 12))
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert row.answers["family"] == row.answers["proposed_members"] == {}
     assert chosen(row) == [PANTRY]
     assert changes() == []
@@ -943,7 +953,7 @@ def test_the_census_turned_off_while_open(response_service, edited):
         "This form no longer asks about your household's details, so your changes "
         "to them aren't in your response."
     )
-    assert lines(reply) == [line] * edited
+    assert lines(device) == [line] * edited
 
 
 # --- People ------------------------------------------------------------------
@@ -980,16 +990,16 @@ def test_a_new_member_taken_off_after_staff_entered_them(response_service, betwe
     elif between != "nothing":
         home.refresh(listed=between == "listed", values={"nickName": "Newer"})
     remove_person(device.form, device.answers)
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert key not in row.answers["proposed_members"]
     found = [(one.submitted_value, one.execution) for one in home.changes("new_member")]
     if between == "listed":
         assert [execution for _, execution in found] == ["resolved_external"]
-        assert lines(reply) == [REMOVED]
+        assert lines(device) == [REMOVED]
         return
     assert found[1:] == [(None, "pending")]
     if between != "nothing":
-        assert lines(reply) == []
+        assert lines(device) == []
 
 
 def test_a_new_member_taken_off_takes_their_ministries(response_service):
@@ -1024,10 +1034,10 @@ def test_a_member_gone_from_the_household(response_service, edited):
     if edited:
         device.answers["members"]["4"]["first_name"] = "Gone edit"
     promote(*prepare(response_source()), harness.campaign, harness.rings)
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert set(row.answers["members"]) == {"3"}
     assert row.answers["members"]["3"]["first_name"] == "Family edit"
-    assert lines(reply) == ([gone("Second Example")] if edited else [])
+    assert lines(device) == ([gone("Second Example")] if edited else [])
 
 
 def test_a_member_listed_again_who_cannot_participate(response_service):
@@ -1056,7 +1066,7 @@ def test_a_member_listed_again_who_cannot_participate(response_service):
     assert now["service"]["members"][other]["cannot_serve"] is True
     assert now["ministries"]["members"][other]["join"] == [PANTRY]
     before = home.states(other), home.stages()
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert row.answers["ministries"]["members"][other] == {
         "join": [],
         "leave": [USHERS],
@@ -1065,7 +1075,7 @@ def test_a_member_listed_again_who_cannot_participate(response_service):
     assert (home.states(other), home.stages()) == before
     asked.refresh_from_db()
     assert asked.superseded_by_id is None
-    assert lines(reply) == []
+    assert lines(device) == []
 
 
 @pytest.mark.parametrize("edited", [False, True])
@@ -1079,14 +1089,14 @@ def test_a_member_reported_moved_on_the_other_device(response_service, edited):
     phone.submit()
     if edited:
         laptop.answers["members"]["4"]["first_name"] = "Too late"
-    row, reply = laptop.submit()
+    row, _ = laptop.submit()
     assert row.answers["members"]["4"] == moved
     assert changes() == [("moved_household", True, "pending")]
     said = (
         "Another form from your household says that Second Example has moved away, "
         "so your changes for this person aren't in your response."
     )
-    assert lines(reply) == [said] * edited
+    assert lines(laptop) == [said] * edited
 
 
 def test_a_member_whose_report_staff_ignored(live_response_service):
@@ -1159,12 +1169,12 @@ def test_a_new_member_staff_have_entered(response_service, edited):
     home.refresh()
     if edited:
         renamed(key)(device.answers)
-    row, reply = device.submit()
+    row, _ = device.submit()
     assert row.answers["proposed_members"] == {}
     (change,) = ProposedChange.objects.filter(entity_key=key)
     assert change.execution == "resolved_external"
     assert home.states(key) == [(PANTRY, "new")]
-    assert lines(reply) == (
+    assert lines(device) == (
         [
             "The parish has already added New Person to its records, so your "
             "changes for this person aren't in your response."
@@ -1205,10 +1215,10 @@ def test_a_report_marked_entered_stays(live_response_service):
     mark(harness, staff, [ProposedChange.objects.get()])
     phone.answers["additional_information"] = "Please call"
     phone.submit()
-    row, reply = laptop.submit()
+    row, _ = laptop.submit()
     assert row.answers["members"][MEMBER] == moved
     assert changes() == [("moved_household", True, "resolved_external")]
-    assert lines(reply) == []
+    assert lines(laptop) == []
 
 
 # --- All correct -------------------------------------------------------------

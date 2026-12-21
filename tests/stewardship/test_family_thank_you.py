@@ -1,12 +1,15 @@
 """The Thank You page's confirmation email line comes from the submit reply (#3092).
 
-The rest of the recap (the pledge and the Ministries joined) is drawn by
-``family-v1.js`` from the answers the tab sent; the browser tests in
-``browser/test_family_thank_you.py`` cover it. These tests need no database.
+The page has no recap of the response (#3627): the reply carries none, even for
+a Submit put onto a newer form (#3371), whose reply carries only the lines for
+what could not be kept (``notes``). ``family-v1.js`` draws the page; the
+browser tests in ``browser/test_family_thank_you.py`` cover it. These tests need
+no database.
 """
 
 import json
 from contextlib import nullcontext
+from dataclasses import fields
 from types import SimpleNamespace
 
 import pytest
@@ -62,15 +65,16 @@ def test_no_from_when_no_receipt_is_sent(monkeypatch, disposition, settings):
     assert receipts.receipt_sender(receipt, 1) is None
 
 
-@pytest.mark.parametrize("confirmation", [FROM, None])
-def test_the_accepted_reply_carries_the_confirmation_from(monkeypatch, confirmation):
-    """Production and Testing reply alike: only ``accepted`` and the From (or
-    null), never the answers, the recipients or the Family's addresses."""
+def _submit(monkeypatch, result):
+    """POST a Submit to the view, whose ``submit_family`` returns ``result``.
+
+    Returns the reply's status and JSON body, and the answers it was given.
+    """
     calls = []
 
     def submit_family(request, service, *, baseline_id, payload, card_answers):
         calls.append(payload)
-        return SubmissionResult(submission=object(), confirmation=confirmation)
+        return result
 
     monkeypatch.setattr(views, "submit_family", submit_family)
     monkeypatch.setattr(views, "runtime", lambda: None)
@@ -83,9 +87,59 @@ def test_the_accepted_reply_carries_the_confirmation_from(monkeypatch, confirmat
         "/family/submit", json.dumps(body), content_type="application/json"
     )
     response = views.submit(request)
-    assert response.status_code == 200
-    assert json.loads(response.content) == {
-        "accepted": True,
-        "confirmation": confirmation,
-    }
+    return response.status_code, json.loads(response.content), calls
+
+
+@pytest.mark.parametrize("confirmation", [FROM, None])
+def test_the_accepted_reply_carries_the_confirmation_from(monkeypatch, confirmation):
+    """Production and Testing reply alike: only ``accepted`` and the From (or
+    null), never the answers, a recap, the recipients or the Family's
+    addresses."""
+    result = SubmissionResult(submission=object(), confirmation=confirmation)
+    status, reply, calls = _submit(monkeypatch, result)
+    assert status == 200
+    assert reply == {"accepted": True, "confirmation": confirmation}
     assert calls == [{"members": {}}]
+
+
+def test_the_reply_names_what_a_rebase_could_not_keep(monkeypatch):
+    """A Submit put onto a newer form (#3371) that could not keep an answer
+    says so, a line each, for the Thank You page's warning notice."""
+    result = SubmissionResult(
+        submission=object(), confirmation=FROM, notes=("A line.",)
+    )
+    status, reply, _calls = _submit(monkeypatch, result)
+    assert status == 200
+    assert reply == {"accepted": True, "confirmation": FROM, "notes": ["A line."]}
+
+
+def test_a_submission_result_has_no_recap():
+    """A Submit put onto a newer form (#3371) no longer says what was stored
+    (#3627): the result, and so the reply, has nothing to carry it."""
+    assert "recap" not in {field.name for field in fields(SubmissionResult)}
+
+
+@pytest.mark.parametrize("told", [True, False])
+def test_unsaved_ministries_still_reach_the_page(monkeypatch, told):
+    """The "not saved" Ministry notice (#3307) keeps its reply fields, beside
+    the email line's From, and no recap."""
+    recorded = []
+
+    def record(request, error, *, route):
+        recorded.append((error, route))
+        return told
+
+    monkeypatch.setattr(views, "record_submit_failure", record)
+    refusal = RuntimeError("refused")
+    result = SubmissionResult(
+        submission=object(), confirmation=FROM, ministry_refusal=refusal
+    )
+    status, reply, _calls = _submit(monkeypatch, result)
+    assert status == 200
+    assert reply == {
+        "accepted": True,
+        "confirmation": FROM,
+        "unsaved": "ministry",
+        "told": told,
+    }
+    assert recorded == [(refusal, views.MINISTRY_ROUTE)]
