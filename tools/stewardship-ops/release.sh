@@ -26,8 +26,10 @@
 #      here may be one that its rules let through. Check that the version
 #      file says VERSION and that no tag for it exists, here or on the
 #      remote; that this gh can run step 5's gh attestation verify with its
-#      flags; and that the tree needs no earlier release first
-#      (release_evidence.py release-order, #1834).
+#      flags; that the tree needs no earlier release first
+#      (release_evidence.py release-order, #1834); and that the release
+#      record's floor and manual prerequisites would pass release.yml's
+#      check-tag (tools/ci/release_record.py floor, #3517).
 #   2. Ask which full CI run covers the release, by release.yml's own rule
 #      (release_evidence.py select). A failed one is refused: release.yml
 #      would refuse it too, after the version was spent. With --test-first
@@ -272,6 +274,46 @@ if [ "$order" = "$OPS_TIMEOUT_STATUS" ]; then
 fi
 if [ "$order" != 0 ]; then
     ops_refuse "#$pull cannot be released yet: it needs an earlier release first (named above); not merging"
+fi
+
+# The release record's floor and manual prerequisites (#3517; host-tooling
+# spec, HT-R-015 and P-16). release.yml's check-tag refuses a release that
+# breaks their rules only once its tag exists, which spends the number, so
+# ask the same now of the pull request's own tree: its floor, its
+# prerequisites file (with docs/, whose guides the entries name) and the
+# tool that reads them, against the release before it. check-tag stays the
+# backstop, and alone asks GitHub whether the floor is a release.
+previous="" found=0 began=$SECONDS
+ops_capture previous ops_lookup "the previous-release lookup" "$python" \
+    "$here/release_evidence.py" previous-release --commit "$pull_head" \
+    --checkout "$checkout" --remote "$remote" || found=$?
+if [ "$found" = "$OPS_TIMEOUT_STATUS" ]; then
+    ops_timeout "a git call in the previous-release lookup (named above)" "its own limit" "$began"
+fi
+if [ "$found" != 0 ] || [ -z "$previous" ]; then
+    # The order check above has just listed the remote's tags, so this is
+    # a tree with no earlier release, which check-tag refuses by itself.
+    ops_log "no release before #$pull (said above): its floor is not checked here"
+else
+    tree=$(mktemp -d) || ops_refuse "Cannot make a directory for #$pull's floor check"
+    copied=0
+    "${git[@]}" archive "$pull_head" tools/ci/release_record.py tools/release_tags.py \
+        tools/stewardship-release-prerequisites.toml src/parishkit/schema_fingerprint.py docs |
+        tar -x -C "$tree" || copied=$?
+    floor="" checked=0
+    if [ "$copied" = 0 ]; then
+        ops_capture floor "$python" "$tree/tools/ci/release_record.py" floor \
+            --tag "$tag" --previous "$previous" || checked=$?
+    fi
+    rm -rf "$tree"
+    if [ "$copied" != 0 ]; then
+        ops_refuse "Cannot copy the release record tool and its files from #$pull ($pull_head); not merging"
+    fi
+    if [ "$checked" != 0 ]; then
+        printf '%s\n' "$floor" >&2
+        ops_refuse "#$pull's release record would break the floor or manual prerequisite rules (named above), and release.yml would refuse it after its number was spent: fix main first; not merging"
+    fi
+    ops_log "#$pull installs over $floor or later (the floor; $previous is the release before it)"
 fi
 
 # Step 5 verifies the image with gh attestation verify; a gh too old for it

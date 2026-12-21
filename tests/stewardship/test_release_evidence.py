@@ -3183,6 +3183,65 @@ def test_what_compares_with_the_previous_release_skips_an_unpublished_one(
     assert parity.previous_release() == "stewardship-v1.50.0"
 
 
+def test_the_parity_tests_floor_is_a_tag_no_newer_than_the_previous_release(
+    tmp_path, monkeypatch
+):
+    """The upgrade-parity test also upgrades from the floor (HT-R-015,
+    #3517): a floor newer than the previous release, or with no tag in the
+    checkout, fails clearly instead of testing nothing."""
+    from .database import test_upgrade_parity_postgresql as parity
+
+    work = checkout_with_remote(tmp_path)
+    commit_files(work, "base")
+    git(work, "tag", "stewardship-v1.50.0")
+    commit_files(work, "next")
+    git(work, "tag", "stewardship-v1.51.0")
+    monkeypatch.setattr(parity, "ROOT", work)
+
+    def floor(version):
+        monkeypatch.setattr(parity.release_tags, "UPGRADE_FLOOR", version)
+
+    floor("1.50.0")
+    assert parity.floor_release("stewardship-v1.51.0") == "stewardship-v1.50.0"
+    assert parity.floor_release("stewardship-v1.50.0") == "stewardship-v1.50.0"
+    floor("1.51.0")
+    with pytest.raises(pytest.fail.Exception, match="is newer than stewardship-v1.50"):
+        parity.floor_release("stewardship-v1.50.0")
+    floor("1.49.0")
+    with pytest.raises(pytest.fail.Exception, match="has no tag stewardship-v1.49.0"):
+        parity.floor_release("stewardship-v1.51.0")
+    floor("1.50")
+    with pytest.raises(pytest.fail.Exception, match="is no version"):
+        parity.floor_release("stewardship-v1.51.0")
+    # A release whose run failed for good, which no host runs (#3339).
+    floor("1.50.0")
+    monkeypatch.setattr(
+        parity.release_tags, "UNPUBLISHED_TAGS", ("stewardship-v1.50.0",)
+    )
+    with pytest.raises(pytest.fail.Exception, match="was never published"):
+        parity.floor_release("stewardship-v1.51.0")
+
+
+@pytest.mark.parametrize("floor", ["stewardship-v1.51.0", "stewardship-v1.50.0"])
+def test_the_parity_test_from_the_floor_never_skips(tmp_path, monkeypatch, floor):
+    """CI's database runs turn a skip into a failure (--require-no-skips),
+    so when the floor is the previous release, which the other parity test
+    upgrades from, the floor's test passes without running it again; below
+    it, it runs the upgrade from the floor (#3517)."""
+    from .database import test_upgrade_parity_postgresql as parity
+
+    ran = []
+    monkeypatch.setattr(parity, "previous_release", lambda: "stewardship-v1.51.0")
+    monkeypatch.setattr(parity, "floor_release", lambda previous: floor)
+    monkeypatch.setattr(
+        parity,
+        "assert_upgrade_matches_fresh_install",
+        lambda tag, path: ran.append((tag, path)),
+    )
+    parity.test_the_floor_upgraded_matches_fresh_install(tmp_path)
+    assert ran == ([] if floor == "stewardship-v1.51.0" else [(floor, tmp_path)])
+
+
 def test_unpublished_tags_are_full_release_tag_names():
     """A bare version or a misspelled tag would be skipped by nothing."""
     tags = evidence.release_tags

@@ -580,11 +580,20 @@ Caddy images it pins, each by digest) and every product adds:
 - `product` and `version`;
 - `upgrade`, what the release needs to be installed:
   - `min_from_version`: the oldest running version it upgrades from
-    unattended;
+    unattended, the product's floor ([HT-R-015](#resolution)): the
+    oldest release whose database the product's tests upgrade to this
+    one. The updater adds its own requirements on the running release,
+    such as host files in its image and a schema fingerprint to compare
+    the database with
+    ([HT-R-042](#checks-before-and-after-a-change)), which a release
+    at the floor may lack: Stewardship's first floor, 1.52.0, has
+    neither;
   - `schema_change`: whether its upgrade may change the database (the
     product's live check still decides);
   - `manual_prerequisites`: a list, empty for a release that installs
-    unattended; each entry has an ID, its guide section, a kind (`input`,
+    unattended, and taken for a new major version from the repository's
+    prerequisites file ([P-16](#resolution)); each entry has an ID, its
+    guide section, a kind (`input`,
     a value to supply, or `action`, an external action to confirm, such
     as a DNS change), a validation (a type and bounds, and optionally the
     product's `validate_prerequisite` hook), `secret` (true or false),
@@ -662,6 +671,30 @@ every updater that pins an older one.
     failed, too-young and stepping releases resolves to the expected
     one; a `release.json` that fails verification stops it before any
     of its fields is read.
+  - **The floor.** *Decided (2026-12-19, #3517; it starts at 1.52.0,
+    the first signed release):* `min_from_version` is the product's
+    floor: the oldest release the new one is tested to install over, a
+    constant in the repository, never newer than the previous release.
+    It is raised only in the pull request that needs it, with the
+    reason. The full CI run a release requires proves the upgrade's
+    database from the floor and from the previous release; the release
+    workflow's own schema gate ([HT-R-045](#the-schema-fingerprint))
+    starts from the previous release only. A withdrawn release
+    ([P-5](#resolution)) may be the floor, since hosts run it, so no
+    record strands a host on one.
+    - *Built for Stewardship (#3517):* the floor is `UPGRADE_FLOOR` in
+      `tools/release_tags.py`. `release.sh` refuses to merge a release
+      pull request whose tree breaks the floor's or the prerequisites'
+      rules (P-16, below), and `release.yml`'s `check-tag` job refuses the
+      same before anything is built, as well as a floor that is a draft
+      or no release at all; `tools/ci/release_record.py` writes the floor
+      into the record. The full CI run a release requires runs the
+      upgrade-parity test from both the previous release and the floor
+      (once when they are the same).
+    - *Test:* a record for a release above the floor names the floor; a
+      floor at or above the release, or newer than the previous release,
+      is refused, and a withdrawn one is not; the upgrade-parity test
+      runs from each starting point.
 - **HT-R-016 No downgrades.** Neither tool installs a release older than
   the running one, except the product's own rollback to the release it
   replaced.
@@ -729,6 +762,28 @@ every updater that pins an older one.
   - **P-16b, supplying them.** *Decided (2026-12-15, #3230):* the
     engine collects them, and each product only declares them
     ([Manual prerequisites](#manual-prerequisites)).
+  - **Declared for every major version.** *Decided (2026-12-19,
+    #3517):* a release with a new major version names its manual
+    prerequisites in the repository's prerequisites file, or states
+    there that it has none; the release workflow refuses it otherwise.
+    - *Built for Stewardship (#3517):* the file is
+      `tools/stewardship-release-prerequisites.toml`, one table per
+      major version above the floor's, each entry of the form
+      [The release record](#the-release-record) gives (its `kind`,
+      `secret` and `phase` checked, and its guide a file under `docs/`).
+      `release.sh` refuses to merge a release whose table is missing, and
+      `check-tag` refuses it before anything is built. The entry goes into
+      the record of each release that starts the major version (one
+      after a failed X.0.0 too). A host on the floor's release may install
+      any later release directly, so a release is refused while the floor
+      is below a major version with prerequisites that the host would
+      pass over: an earlier major version's, or, for a later release of a
+      major version, its own. The floor is raised to that major version's
+      first release once it is published; later releases wait behind it.
+    - *Test:* a new major version with no entry is refused, and with one
+      (empty or not) carries it in its record; a later release of a major
+      version with prerequisites, or of a later major version, is
+      refused until the floor reaches that major version.
 
 ### Verification
 
@@ -1760,8 +1815,10 @@ decision, *Proposed* until the Administrator approves them.
     `schema_read`. Its fingerprint must equal the one about to be
     published, or no release is published and the step names the
     objects that differ. "Previous" is the published, not withdrawn
-    release that `min_from_version` names; its image is the one its own
-    verified `release.json` names. It needs no fingerprint of its own, so
+    release just before the new one; its image is the one its own
+    verified `release.json` names. (The upgrade from the floor that
+    `min_from_version` names is proven by the upgrade-parity test,
+    [HT-R-015](#resolution).) It needs no fingerprint of its own, so
     the first release with one is held to this too.
     - *Built for Stewardship (#3496):* `release.yml`'s `schema-fingerprint`
       job, before anything is signed. Its one script also runs on every
@@ -3971,6 +4028,7 @@ are on #3523:
 | 2026-12-17 | The updater before the installer: the spec; signed releases with `release.json`; the shared updater, Stewardship first; the shared installer; Sync adopts both; #3334's CI changes before all of it | [Order of work](#order-of-work) |
 | 2026-12-19 | The updater updates itself first, then upgrades: the new release's verified updater runs the whole upgrade; an updater never runs only the steps it recognizes; a refusal stays only as the backstop when the self-update fails (nothing stopped, the site on its release, the failure reported) | [Updating itself first](#updating-itself-first) |
 | 2026-12-19 | The draft's Proposed items of that date accepted, as the updater plan's corrections change them; each becomes Decided in the pull request that writes its correction in (HT-R-047 and P-7's start order first) | The status note at the top, [HT-R-047](#the-host-half-under-the-updater) |
+| 2026-12-19 | A release record's `min_from_version` is the floor, from the first signed release (1.52.0) on, and a new major version declares its manual prerequisites, even "none" (#3517) | [Resolution](#resolution) |
 | 2026-12-20 | #3523's five answers, each as the draft recommended: (Q1) a self-update for every newer release, not only for a newer contract; (Q2) a newer updater kept when its run then refuses; (Q3) a timer run under the old unit's shorter limits installs the new units and leaves the upgrade to the next firing; (Q4) `--install-self` in the first updater release; (Q5) the other Proposed items accepted on 2026-12-19 marked Decided as each slice writes its correction in | [Updating itself first](#updating-itself-first) |
 | 2026-12-21 | The updater's units are made the running updater's own by every run that will install, before it installs, not only on a take-over and not at the end of every run (#3584) | [Updating itself first](#updating-itself-first) |
 
@@ -4015,6 +4073,13 @@ are on #3523:
   outside service each host would contact on every run, measuring a
   path other than the one the upload takes; the product's own recent
   uploads measure that path.
+- **Editing later releases' records after a withdrawal,** so that they
+  accept an older release: records are signed and permanent (#3517).
+- **The previous release as `min_from_version`, with a bridging release
+  each time one is withdrawn:** easy to forget, and needed exactly when
+  things are already going wrong (#3517).
+- **No lower bound at all:** nothing would test the upgrade it would
+  allow (#3517).
 - **The installer before the updater** (the order of 2026-12-14):
   replaced on 2026-12-17, since no new install is expected before
   February 2027 and the existing installation can use the updater at

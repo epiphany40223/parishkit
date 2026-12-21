@@ -80,15 +80,14 @@ jobs:
             echo "::error::${GITHUB_REF_NAME} needs an earlier release first, or its order could not be checked (see the log above)"; exit 1
           fi
 
-      # The release record names the oldest release this one upgrades from
-      # unattended (host-tooling spec, "The release record", #3216): the
-      # previous release, which the order check above compares with and the
-      # upgrade-parity test upgrades from. Asked here, where the clone holds
-      # every commit, for sign-release to write. The record is immutable, so
-      # that release must be one a host can run: a lower version (the tool
-      # checks), published and not a prerelease. A draft is invisible to
-      # this job's token and is refused as missing. Refused here, before
-      # anything is built, pushed or signed.
+      # The previous release, which the order check above compares with, the
+      # upgrade-parity test and schema-fingerprint upgrade from, and the
+      # floor below must not be newer than (host-tooling spec, HT-R-015,
+      # #3216). Asked here, where the clone holds every commit. A host must
+      # be able to run it: a lower version (the tool checks), published and
+      # not a prerelease. A draft is invisible to this job's token and is
+      # refused as missing. Refused here, before anything is built, pushed
+      # or signed.
       - name: Name the release this one upgrades from
         id: previous
         env:
@@ -115,6 +114,53 @@ jobs:
           fi
           echo "previous=${previous}" >> "$GITHUB_OUTPUT"
           echo "${GITHUB_REF_NAME} upgrades from ${previous}."
+
+      # The record's min_from_version is the floor, the oldest release this
+      # one is tested to install over (host-tooling spec, HT-R-015, #3517),
+      # and a new major version carries its manual prerequisites (P-16).
+      # release_record.py refuses a floor newer than the previous release, a
+      # major version above the floor's without its table in
+      # tools/stewardship-release-prerequisites.toml, and a release a host on
+      # the floor's release could install while passing over a major
+      # version's prerequisites; sign-release writes the record by the same
+      # rules. release.sh asks the same before it merges; this is the
+      # backstop for a release pull request merged on GitHub. The floor must
+      # be a release, not a draft; a withdrawn one (a prerelease, P-5) still
+      # has hosts on it, which the record must not strand. Both are read
+      # from the tagged commit, so a refusal here spends the number: fix
+      # main, then release the next version (the recovery job's summary
+      # says how).
+      - name: Check the floor and the manual prerequisites
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ steps.previous.outputs.previous }}
+        run: |
+          if ! floor="$(python3 tools/ci/release_record.py floor \
+              --tag "${GITHUB_REF_NAME}" --previous "${PREVIOUS}")"; then
+            printf '%s\n' "${floor}"; exit 1
+          fi
+          if test "${floor}" = "${PREVIOUS}"; then
+            echo "${GITHUB_REF_NAME} installs over ${floor}, the release before it, or later."
+            exit 0
+          fi
+          errors="$(mktemp)"
+          if ! state="$(gh release view "${floor}" --json isDraft,isPrerelease \
+              --jq '"draft=\(.isDraft) prerelease=\(.isPrerelease)"' 2>"${errors}")"; then
+            if ! grep -q 'release not found' "${errors}"; then
+              cat "${errors}"
+              echo "::error::GitHub did not say whether ${floor}, the floor ${GITHUB_REF_NAME} would install over, is published (gh's error is above). Nothing was built and the number is not spent: re-run this run's failed jobs."
+              exit 1
+            fi
+            state=missing
+          fi
+          case "${state}" in
+            "draft=false prerelease="*) ;;
+            *)
+              echo "::error::The floor, ${floor} (UPGRADE_FLOOR in tools/release_tags.py), is not a release (${state}), and the record must name one hosts may run. Correct the floor to a release no newer than ${PREVIOUS} (a withdrawn one counts), saying why, and release the next version."
+              exit 1
+              ;;
+          esac
+          echo "${GITHUB_REF_NAME} installs over ${floor} or later."
 
       # The pull request may have been merged before Release Please rebuilt
       # it for main's newest changes. The release notes then list those
@@ -680,7 +726,8 @@ jobs:
   # repository's code, GitHub's own actions and cosign (#3216 review: the
   # SBOM tool runs in describe-image).
   sign-release:
-    # check-tag names the release this one upgrades from.
+    # check-tag names the previous release, and has checked the floor and
+    # the manual prerequisites the record takes from the tagged commit.
     needs: [check-tag, publish-image, describe-image, schema-fingerprint]
     runs-on: ubuntu-latest
     permissions:
@@ -796,7 +843,8 @@ jobs:
       # release.json, the schema fingerprint and SHA256SUMS (host-tooling
       # spec, "Release assets"; tools/ci/release_record.py says what they
       # hold), new files in a new directory, so nothing earlier is ever
-      # replaced.
+      # replaced. Its min_from_version is the floor, not PREVIOUS, which
+      # the tool needs only to check the floor and the major version.
       - name: Write the release record
         env:
           REFERENCE: ${{ needs.publish-image.outputs.reference }}
