@@ -2518,6 +2518,18 @@ def test_an_exec_that_fails_puts_the_old_updater_back():
     assert state(machine.host)["release"] == RUNNING.tag
 
 
+def test_a_self_update_first_removes_leftovers_beside_the_updater():
+    # Review A's P3: what writes cut short left beside the installed
+    # updater goes before a self-update writes there (R-DUR-26).
+    machine = updating()
+    leftover = OWN.parent / f".{OWN.name}.{'1' * 16}.tmp"
+    machine.host.plant(leftover, b"PK cut short")
+    machine.fake.fail_replace = PermissionError(errno.EACCES, "Permission denied")
+    machine.update(target=offering(), launcher=SELF)
+    assert machine.host.read(leftover) is None
+    assert machine.host.read(OWN) == OLD
+
+
 def test_an_exec_that_fails_with_a_signal_pending_is_still_undone_and_said():
     # Review A's P3-1: the TERM counted as the signals are unblocked must
     # not stop the read that puts the old updater back.
@@ -2814,6 +2826,21 @@ def test_install_self_installs_the_updater_its_release_names_with_its_units():
     assert ("record", NEWER.tag) in machine.releases.seen
     # Nothing of the site: no hook but none, no notice.
     assert machine.product.names() == []
+
+
+def test_install_self_first_removes_leftovers_beside_the_updater():
+    # What writes cut short left beside the installed updater, and beside
+    # its previous copy, goes before --install-self writes there.
+    machine = installing()
+    leftovers = [
+        OWN.parent / f".{OWN.name}.{'1' * 16}.tmp",
+        OWN.parent / f".{PREVIOUS.name}.{'2' * 16}.tmp",
+    ]
+    for leftover in leftovers:
+        machine.host.plant(leftover, b"PK cut short")
+    assert install_self(machine) == 0
+    assert [machine.host.read(each) for each in leftovers] == [None, None]
+    assert machine.host.read(OWN) == NEW
 
 
 NEWEST = b"PK a newer updater than the copy"
