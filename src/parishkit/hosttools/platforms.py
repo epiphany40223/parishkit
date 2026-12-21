@@ -6,7 +6,8 @@ supported set, matched by os-release's ``ID`` and ``VERSION_ID`` exactly
 (HT-R-001, never ``ID_LIKE``), with the vendor's free support end (P-18).
 ``SUPPORTED`` holds the spec's six rows (#3611); what the spec's table
 still marks to confirm on a real image (the periodic job, P-2e) each
-row's ``unconfirmed`` says, and a test holds the rows to the table. The
+row's ``unconfirmed`` says, and a test holds the rows to a copy of the
+spec's table, kept in step with it by hand. The
 RHEL family's ``VERSION_ID`` carries the minor release ("10.1"), so its
 rows match any minor of their major release (``Release.minors``,
 *Proposed* in HT-R-001); every other row matches exactly.
@@ -16,7 +17,10 @@ A product names the releases its own tools support, from this table
 installers are tested on the others), and ``runtime_words`` gives the
 words each tool's ``runtime`` checks say of them
 (``build.Tool.platform``). The family a release is in (``Release.family``)
-is how the distribution layer (``distro``) is chosen for a host.
+is how the distribution layer (``distro``) is chosen for a host. On a
+host outside a product's releases but in the supported set, that row
+still picks the family whose steps the SELinux and SSH checks give
+(``_row``).
 
 **The checks** (``findings``), in HT-R-001's order, each only looking:
 the machine (x86_64), systemd as PID 1, the release, its end date
@@ -46,9 +50,12 @@ ends the run. ``report`` makes the lines, ending with the supported set
 when a check refused, and the exit status: 1 if any refused, else 0.
 
 **Left for the installer** (the spec's Order of work, item 8): a
-product's packages per family (``Program.package`` is one name); and a
-first install's refusal of an ended release (HT-R-005), where
-``end_of_life`` only warns, as on an installed host.
+product's packages per family (``Program.package`` is one name); the
+certificate authorities' bundle per family (``layout.CA_BUNDLE``, which
+the endpoint checks and every download give curl, is Debian's; the RHEL
+family's is ``/etc/pki/tls/certs/ca-bundle.crt``); and a first install's
+refusal of an ended release (HT-R-005), where ``end_of_life`` only
+warns, as on an installed host.
 
 ``CheckHost`` is the run of ``--check-host`` (HT-R-036): it takes no
 lock, writes no log, asks nothing and changes nothing; the only server
@@ -903,6 +910,22 @@ def _checked(name, check, *arguments):
         )
 
 
+def _row(store):
+    """The host's row of the whole supported set, or None: on a host
+    outside a product's own releases, it only picks the family whose
+    steps the SELinux and SSH checks give (HT-R-003), so that an Ubuntu
+    26.04 host gets Debian's steps alone; a host in no row, or one whose
+    release cannot be read (its refusal is the Release check's), gets
+    every family's. Like ``_checked``, only an interrupt or a lookup
+    left running goes on (``distribution`` runs neither)."""
+    try:
+        return distribution(store, SUPPORTED)[1]
+    except (Interrupted, Unfinished):
+        raise
+    except Exception:
+        return None
+
+
 def findings(store, look, now, machine, needs):
     """Every check's ``Finding``, in HT-R-001's order, then the product's
     (its programs, the clock, its endpoints). Each runs whatever the
@@ -922,9 +945,10 @@ def findings(store, look, now, machine, needs):
     found.append(release_found)
     if release is not None:
         found.append(_checked("End of support", end_of_life, release, now))
+    family = release or _row(store)
     found += [
-        _checked("SELinux", selinux, store, release),
-        _checked("Post-quantum SSH", post_quantum, store, look, release),
+        _checked("SELinux", selinux, store, family),
+        _checked("Post-quantum SSH", post_quantum, store, look, family),
         _checked("Other products", other_products, store, needs.product, needs.runtime),
     ]
     found += [

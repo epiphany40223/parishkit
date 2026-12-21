@@ -38,9 +38,9 @@ OUTPUT_DIR = PurePosixPath("/run")
 # directory that cannot exist, so curl reads no default directory of its
 # own: nothing, root included, makes a name under a device (ENOTDIR).
 # The bundle's path is Debian's and Ubuntu's, the one distribution the
-# tools run on today; the RHEL family's comes, by the host's family
-# (``distro``, #3611), when a product's tools first support it, not with
-# a product.
+# tools run on today; the RHEL family's will come by the host's family
+# when a product's tools first support it (the installer's work, slice
+# 8; ``distro``, #3611, has none yet), not with a product.
 CURL = PurePosixPath("/usr/bin/curl")
 CA_BUNDLE = PurePosixPath("/etc/ssl/certs/ca-certificates.crt")
 NO_CA_DIR = DEV_NULL / "nonexistent"

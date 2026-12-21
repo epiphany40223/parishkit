@@ -642,8 +642,66 @@ def test_another_release_is_refused_and_its_end_is_not_asked(content, seen):
     assert found["Release"].verdict == REFUSE
     assert seen in found["Release"].text
     assert "built and tested for Ubuntu 24.04 only" in found["Release"].text
-    # SELinux is still checked, with every family's steps.
+    # SELinux is still checked (its steps by family: the next test).
     assert found["SELinux"].verdict == PASS
+
+
+# Each family's steps in the SELinux and SSH refusals (HT-R-003), and
+# both families' for a host in no row of the supported set.
+DEBIAN_STEPS = (
+    "To turn it off: set SELINUX=disabled in /etc/selinux/config, then reboot.",
+    "newer (the openssh-client and openssh-server packages), and keep",
+    "start the SSH server (sudo systemctl start ssh), then",
+)
+RHEL_STEPS = (
+    "To turn it off: sudo grubby --update-kernel ALL --args selinux=0, then reboot.",
+    "newer (the openssh-clients and openssh-server packages), and keep",
+    "start the SSH server (sudo systemctl start sshd), then",
+)
+EVERY_FAMILYS_STEPS = (
+    "To turn it off: set SELINUX=disabled in /etc/selinux/config, then reboot; "
+    "or sudo grubby --update-kernel ALL --args selinux=0, then reboot.",
+    "newer (the openssh-client and openssh-server packages, or the "
+    "openssh-clients and openssh-server packages), and keep",
+    "start the SSH server (sudo systemctl start ssh or sudo systemctl start "
+    "sshd), then",
+)
+
+
+def family_steps(content):
+    """The SELinux and SSH refusals' text on a healthy host whose release
+    is ``content``, with SELinux enforcing and a server that will not
+    say its key exchanges, for the example product (Ubuntu 24.04 alone,
+    as both products support today)."""
+    host = healthy()
+    change(host, OS_RELEASE_FALLBACK, content)
+    host.plant(SELINUX_ENFORCE, b"1\n", mode=0o644)
+    kex(host, SSHD, "Missing privilege separation directory", 255)
+    found = findings(host)
+    assert found["Release"].verdict == REFUSE
+    assert {found["SELinux"].verdict, found["Post-quantum SSH"].verdict} == {REFUSE}
+    return found["SELinux"].text + " " + found["Post-quantum SSH"].text
+
+
+@pytest.mark.parametrize(
+    ("content", "steps"),
+    [
+        # In the supported set, outside the product's releases: its row
+        # picks its family's steps alone.
+        (b'ID=ubuntu\nVERSION_ID="26.04"\n', DEBIAN_STEPS),
+        (b'ID=debian\nVERSION_ID="13"\n', DEBIAN_STEPS),
+        (b'ID="rhel"\nVERSION_ID="10.1"\n', RHEL_STEPS),
+        (b'ID="rocky"\nVERSION_ID="10.0"\n', RHEL_STEPS),
+        # In no row, or unreadable: every family's.
+        (b'ID="centos"\nID_LIKE="rhel fedora"\nVERSION_ID="10"\n', EVERY_FAMILYS_STEPS),
+        (b'ID=ubuntu\nVERSION_ID="22.04"\n', EVERY_FAMILYS_STEPS),
+        (b"x" * (64 * 1024 + 1), EVERY_FAMILYS_STEPS),
+    ],
+)
+def test_outside_the_products_releases_the_steps_are_the_hosts_familys(content, steps):
+    text = family_steps(content)
+    for words in steps:
+        assert words in text
 
 
 def test_os_release_is_read_as_the_file_first():
@@ -875,6 +933,12 @@ def test_each_supported_release_is_found_by_its_os_release(content, name):
         b'ID="rhel"\nVERSION_ID="10.1.2"\n',
         b'ID="rhel"\nVERSION_ID="100"\n',
         b'ID="rhel"\nVERSION_ID="9.6"\n',
+        b'ID="rhel"\nVERSION_ID="1.0"\n',
+        b'ID="rhel"\nVERSION_ID="9.10"\n',
+        b'ID="rhel"\nVERSION_ID="10a"\n',
+        # The releases P-2a excludes.
+        b'ID=ubuntu\nVERSION_ID="22.04"\n',
+        b'ID=debian\nVERSION_ID="12"\n',
         # Never by ID_LIKE (HT-R-001).
         b'ID="centos"\nID_LIKE="rhel fedora"\nVERSION_ID="10"\n',
         b'ID="rhel"\n',
@@ -885,8 +949,12 @@ def test_a_release_outside_the_set_is_refused(content):
     change(host, OS_RELEASE_FALLBACK, content)
     found = findings(host, Needs("example", "docker", platforms.SUPPORTED))
     assert found["Release"].verdict == REFUSE
-    named = "Ubuntu 24.04 or Ubuntu 26.04 or Debian 13 or RHEL 10 or Rocky Linux 10"
-    assert named in found["Release"].text
+    named = (
+        "Ubuntu 24.04 or Ubuntu 26.04 or Debian 13 or RHEL 10 or Rocky Linux 10 "
+        "or AlmaLinux 10"
+    )
+    assert f"built and tested for {named} only" in found["Release"].text
+    assert found["Release"].text.endswith(f"Use a host running {named}.")
 
 
 RHEL = b'ID="rhel"\nVERSION_ID="10.1"\n'

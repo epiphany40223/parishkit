@@ -85,8 +85,9 @@ release, as endoflife.date estimates it, replaced by a later release of
 the tools once announced. *(Proposed, #3611)* What is marked "to
 confirm", and Debian 13's estimate, stays so marked here and in the
 code's table (`parishkit.hosttools.platforms`, each row's
-`unconfirmed`), which a test holds to a copy of this one, until a real
-image of the release confirms it in the periodic job (P-2e,
+`unconfirmed`), which a test holds to a copy of this table's releases,
+end dates and to-confirm marks, kept in step with it by hand, until a
+real image of the release confirms it in the periodic job (P-2e,
 [#3215](https://github.com/epiphany40223/parishkit/issues/3215)), whose
 pull request then updates all three. The code's table holds all six rows; each
 product names the releases its own tools support from it, Ubuntu 24.04
@@ -203,7 +204,11 @@ GNU's, which must change before the tools support that release.
   refused, as P-2b's test settles. The refusal gives the steps for the
   host's family (on the RHEL family,
   `grubby --update-kernel ALL --args selinux=0` and a reboot, since the
-  configuration file alone no longer disables it).
+  configuration file alone no longer disables it). *(Proposed, #3611)*
+  The family is the one of the host's row of the supported set, even
+  when the product's own releases leave that row out, and so is the
+  family of the post-quantum check's steps; a host in no row gets every
+  family's.
   - **P-2b, permissive mode.** *Decided (2026-12-15, #3216,
     conditionally; changed from the proposal):* permissive mode only
     logs and blocks nothing, so it is allowed with a warning (at the
@@ -3044,7 +3049,11 @@ from the timer or by hand with `update --now`
     the others: Ubuntu 26.04's `timeout` is not GNU's
     ([Supported set](#supported-set)), and
     Docker and the backup networks' `INPUT` drop on the RHEL family are
-    still to confirm.
+    still to confirm, as is the certificate authorities' bundle there:
+    the tools give curl Debian's
+    (`/etc/ssl/certs/ca-certificates.crt`), and the RHEL family's is
+    `/etc/pki/tls/certs/ca-bundle.crt`, which the installer chooses by
+    family.
   - Docker Engine, running, 26.0.0 or later or 25.0.5 or a later 25: the
     host half's floor
     ([Contract release](../../guides/stewardship-backup-runbook.md#upgrading-to-the-contract-release)),
