@@ -7,10 +7,14 @@ names (HT-R-019), so Sync's own readers accept what the engine writes:
 
 - ``state.json`` (HT-R-033): the running ``release``, its ``version``
   and the product's image fields, written from the verified record on
-  success (``succeeded``); the installed ``updater`` (its release and
-  sha256, HT-R-051); and the mark of a failed release (``failed``: the
-  release, time, step and outcome, HT-R-032). Every other field (an
-  install ID, P-13's runtime root and YAML path) is kept as it is;
+  success (``succeeded``); an installed ``updater`` (its release and
+  sha256, HT-R-051), when a take-over or ``--install-self`` wrote one:
+  ``--record-running`` writes none, so no reader relies on it, and the
+  installed updater is told from its own file
+  (``selfupdate.installed_release``); and the mark of a failed release
+  (``failed``: the release, time, step and outcome, HT-R-032). Every
+  other field (an install ID, P-13's runtime root and YAML path) is
+  kept as it is;
 - the ``changing`` record (HT-R-046): Sync's change-record fields (the
   release, version and image it goes from and to) and HT-R-046's: the
   run, the time, the stage, whether the writers are stopped, how far the
