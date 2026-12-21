@@ -725,6 +725,11 @@ jobs:
       - name: Test the commit message rules
         run: node --test tools/ci/commitlint/commitlint.test.mjs
 
+      # Here because this job has Node. tests/test_changelog_once.py has the
+      # rule that the script applies.
+      - name: Test the changelog clean-up
+        run: node --test tools/ci/changelog-once.test.cjs
+
       - name: Check the pull request's commit messages
         env:
           GH_TOKEN: ${{ github.token }}
