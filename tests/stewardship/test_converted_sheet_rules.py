@@ -106,13 +106,12 @@ PINNED_OVERRIDES = {
 }
 
 # The copies the checks below found when they were added (#2804), which
-# they cannot see as redefinitions of one shared selector: each entry names
-# why it exists and the step of the #2804 plan that deletes it (REASON). The
-# lists only shrink: a test fails on an entry that is no longer a copy, so
-# the step that fixes one deletes its entry, and a new copy fails the check.
-# A copy kept on purpose, for good, has a reason that starts "keep:" and
-# says why instead.
-REASON = re.compile(r"(?:step [2-7]|keep): \S")
+# they cannot see as redefinitions of one shared selector. The lists only
+# shrink: a test fails on an entry that is no longer a copy, so a change
+# that fixes one deletes its entry, and a new copy fails the check. Every
+# step of #2804's plan is done, so each entry left is a copy kept on
+# purpose, for good: its reason starts "keep:" and says why (REASON).
+REASON = re.compile(r"keep: \S")
 # Compare on day's field row (a day box and its button) and the table
 # navigator's form share a plain wrapping flex row's five declarations, not
 # one component: neither should follow the other's changes.
@@ -823,10 +822,12 @@ def test_a_settled_form_look_put_back_is_caught(sheet, copy):
     rule as it reached the Registered pair (.campaign-form fieldset >
     legend, 8 px over its options), and the report editor's pair rule that
     outweighed Start from's equal columns (.report-editor
-    fieldset.choice-pair > .choice-pair-options, a flex row). The Move
-    dialog's date width (.schedule-page .calendar-move-dialog
-    input[type=date]) was the shared value written again, so putting it
-    back would change nothing any check could see."""
+    fieldset.choice-pair > .choice-pair-options, a flex row). Two more were
+    the shared values written again, so putting one back would change
+    nothing any check could see: the Move dialog's date width
+    (.schedule-page .calendar-move-dialog input[type=date]) and Start
+    from's centring (.report-start .choice-pair-options > label, centred
+    as the shared segment's label now is)."""
     css = PAGE_CSS[sheet]
     check_page_sheet(SHARED, sheet, css)
     check_hidden_shared(SHARED, sheet, css)
@@ -848,6 +849,17 @@ SETTLED_FORM_LOOKS = {
         "margin": "0 var(--s2) var(--s1) 0",
     },
     "fieldset.choice-pair": {"margin": "0 0 var(--s4)"},
+    "fieldset.choice-pair:has(+ .help)": {"margin-bottom": "var(--s1)"},
+    # A choice of four or more keeps its own widths, wrapping as a row.
+    ".choice-pair-options:has(> label:nth-of-type(4))": {
+        "display": "flex",
+        "flex-wrap": "wrap",
+    },
+    # Each segment's words centred, Start from's three too.
+    ".page .choice-pair-options > label": {
+        "justify-content": "center",
+        "text-align": "center",
+    },
     ".choice-pair-options": {
         "display": "grid",
         "grid-auto-columns": "1fr",
@@ -886,6 +898,9 @@ def test_the_shared_sheet_draws_the_settled_form_looks():
         ("min-width: 0; max-width: 15rem; }", "min-width: 0; max-width: 12rem; }"),
         ("{ min-width: 0; max-width: 15rem; }", "{ max-width: 15rem; }"),
         ("(width < 14em)", "(width < 1em)"),
+        (":has(+ .help) { margin-bottom: var(--s1); }", ":has(+ .help) { }"),
+        ("(4)) { display: flex; flex-wrap: wrap; }", "(4)) { display: flex; }"),
+        ("font-weight: 500; text-align: center;", "font-weight: 500;"),
     ):
         assert SHARED.count(old) == 1, old
         assert settled_form_look_problems(SHARED.replace(old, new)) != [], old
@@ -907,8 +922,8 @@ def test_no_page_rule_repeats_a_components_declarations():
 
 
 def test_each_listed_copy_is_still_one():
-    """The copy lists only shrink: an entry that is no longer a copy (its
-    step of #2804 fixed it) is removed from its list."""
+    """The copy lists only shrink: an entry that is no longer a copy (a
+    change fixed it) is removed from its list."""
     stale = [
         (sheet, key)
         for sheet, key in listed(SHARED_COPIES)
@@ -918,7 +933,8 @@ def test_each_listed_copy_is_still_one():
     found = set(declaration_copies({PARTS: SHARED, **PAGE_CSS}))
     stale += sorted(listed(DECLARATION_COPIES) - found)
     assert stale == []
-    # Every reason names the step of the plan that deletes its entry.
+    # Every reason says why its copy is kept ("keep: ..."), since no step
+    # of #2804's plan is left to delete it.
     reasons = [
         reason
         for allowlist in (SHARED_COPIES, PAGE_SHEET_REPEATS, DECLARATION_COPIES)
@@ -1036,9 +1052,9 @@ def test_the_tightened_checks_catch_each_kind_of_copy(monkeypatch):
         "stewardship-setup.css",
         setup + ".setup-page form .helptext { color: var(--text-muted) }",
     ) == [".setup-page form .helptext"]
-    assert [bool(REASON.match(r)) for r in ("keep: x", "step 2: x", "step 1: x")] == [
+    assert [bool(REASON.match(r)) for r in ("keep: x", "step 2: x", "keep:")] == [
         True,
-        True,
+        False,
         False,
     ]
     # 3. Two page sheets defining one selector, however each wraps it.
