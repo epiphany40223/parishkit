@@ -441,13 +441,14 @@ def test_a_rotation_whose_new_log_cannot_be_opened_says_where_the_run_writes(
 
 
 # Each hook's failure: (hook, outcome, exit status, what runs after it).
+# A failure of stages 2 and 3 is notified (HT-R-031, #3619).
 FAILURES = [
-    ("running_release", "refused", 1, []),
-    ("preflight", "refused", 1, []),
-    ("prune", "refused", 1, []),
-    ("disk_needs", "refused", 1, []),
-    ("images", "refused", 1, []),
-    ("link_needs", "refused", 1, []),
+    ("running_release", "refused", 1, ["notify"]),
+    ("preflight", "refused", 1, ["notify"]),
+    ("prune", "refused", 1, ["notify"]),
+    ("disk_needs", "refused", 1, ["notify"]),
+    ("images", "refused", 1, ["notify"]),
+    ("link_needs", "refused", 1, ["notify"]),
     ("barrier_on", "deferred", 75, ["barrier_off", "notify"]),
     ("quiesce", "abandoned", 1, ["barrier_off", "notify"]),
     ("backup", "abandoned", 1, ["barrier_off", "notify"]),
@@ -561,10 +562,9 @@ def test_a_secret_in_an_ending_is_scrubbed_wherever_the_run_writes_it(hook, fiel
     written += (machine.host.read(FILES.status).decode(), *notices(machine))
     assert all(code not in str(each) for each in written)
     assert said in run.terminal.getvalue()
-    # A refusal before the barrier is noticed by no one; a failed change is.
-    assert [said in notice.message for notice in notices(machine)] == (
-        [True] if field == "last_update" else []
-    )
+    # Both are notified, scrubbed: a failed change, and a refusal of
+    # stage 2 (HT-R-031, #3619).
+    assert [said in notice.message for notice in notices(machine)] == [True]
 
 
 def told(machine, **module):
@@ -1117,6 +1117,144 @@ def test_a_signal_keeps_the_refusal_notified_before_it():
     machine.update()
     assert ended(machine.host)["outcome"] == "done"
     assert cause(machine) is None
+
+
+@pytest.mark.parametrize("hook", ["preflight", "prune"])
+def test_a_raised_refusal_of_stage_two_or_three_is_notified_once_while_it_repeats(
+    hook,
+):
+    # HT-R-031 (Decided 2026-12-21, #3619): a refusal a hook raises, as
+    # Stewardship's preflight or prune raises one for a running release
+    # too old for the updater, is notified as preflight's reasons are.
+    machine = Machine()
+    machine.product.raises[hook] = engine.HookFailed("too old for the updater")
+    _, code = machine.update()
+    assert code == 1
+    (notice,) = notices(machine)
+    assert (notice.outcome, notice.step) == ("refused", hook)
+    assert f"{hook}: too old for the updater." in notice.message
+    assert status(machine.host)["notified"] == {
+        "cause": f"{hook}: refused",
+        "release": TARGET.tag,
+    }
+    # The same refusal again, even in other words, is not notified again.
+    machine.product.raises[hook] = engine.HookFailed("still too old")
+    assert again(machine) == []
+    # Changed: the same hook failing another way, or to another target.
+    machine.product.raises[hook] = KeyError("x")
+    (notice,) = again(machine)
+    assert "failed unexpectedly" in notice.message
+    assert cause(machine) == f"{hook}: failed unexpectedly"
+    (notice,) = again(machine, target=NEWER)
+    assert notice.target == NEWER.tag
+    assert again(machine, target=NEWER) == []
+
+
+def test_a_refusal_in_a_run_that_will_hand_over_is_notified_at_prune():
+    # Such a run skips preflight (HT-R-048), so prune refuses first, as
+    # Stewardship's does a release too old for the updater (#3619).
+    machine = updating()
+    machine.product.raises["prune"] = engine.HookFailed("too old for the updater")
+    target = offering()
+    _, code = machine.update(target=target, launcher=SELF, now=True)
+    assert code == 1
+    assert machine.product.names() == ["running_release", "busy", "prune", "notify"]
+    assert cause(machine) == "prune: refused"
+    assert again(machine, target=target, launcher=SELF, now=True) == []
+
+
+@pytest.mark.parametrize("hook", ["images", "link_needs"])
+def test_a_crash_or_an_overrun_of_a_stage_three_hook_is_notified_once(hook):
+    # HT-R-031 (#3619): the cause names how it failed, never its words,
+    # which differ at each run (an overrun's time, an error's text).
+    machine = Machine()
+    product = machine.product
+    product.raises[hook] = KeyError("one")
+    (notice,) = again(machine)
+    assert f"{hook}: failed unexpectedly (" in notice.message
+    product.raises[hook] = KeyError("two")
+    assert again(machine) == []
+    # An overrun is another failure; one that took longer still the same.
+    del product.raises[hook]
+    product.takes[hook] = hooks.SHORT + 1
+    (notice,) = again(machine)
+    assert f"{hook}: overran its limit" in notice.message
+    assert cause(machine) == f"{hook}: overran"
+    product.takes[hook] = hooks.SHORT + 2
+    assert again(machine) == []
+    assert ended(machine.host)["message"].endswith(f"({hooks.SHORT + 2:g} s).")
+
+
+def test_no_answer_from_disk_needs_is_notified_once():
+    machine = Machine()
+    machine.product.returns["disk_needs"] = None
+    (notice,) = again(machine)
+    assert notice.message == "disk_needs gave no answer."
+    assert cause(machine) == "disk_needs: no answer"
+    assert again(machine) == []
+
+
+def test_preflights_reasons_keep_their_own_notice():
+    # *Proposed, #3574*, unchanged: its reasons, and no answer, are cause
+    # "preflight", once while they repeat; a refusal it raises instead is
+    # another failure (#3619).
+    machine = Machine()
+    machine.product.returns["preflight"] = ["no uploader line"]
+    (notice,) = again(machine)
+    assert "It cannot be installed now (no uploader line)." in notice.message
+    assert cause(machine) == "preflight"
+    machine.product.returns["preflight"] = None
+    assert again(machine) == []
+    machine.product.raises["preflight"] = engine.HookFailed("too old")
+    assert len(again(machine)) == 1
+    assert cause(machine) == "preflight: refused"
+
+
+def test_a_busy_deferral_sends_nothing_whatever_the_first_check_said():
+    # HT-R-031: a busy deferral sends nothing, at stage 2 or 4, nor does
+    # the cheap busy's failure, only logged (#3616), and busy has no cause
+    # (#3619).
+    machine = Machine()
+    machine.product.returns["busy"] = ["a send"]
+    assert again(machine) == []
+    first = []
+
+    def fails_first(context):
+        """The cheap busy fails; stage 4's finds the site busy."""
+        first.append(context)
+        if len(first) == 1:
+            raise engine.HookFailed("no database")
+
+    machine.product.during["busy"] = fails_first
+    assert again(machine) == []
+    end = ended(machine.host)
+    assert (end["outcome"], end["step"]) == ("deferred", "busy")
+    assert machine.product.names().count("busy") == 2
+    assert "notified" not in status(machine.host)
+
+
+def test_a_signal_during_a_stage_three_hook_sends_nothing_new():
+    # A signal is no failure of the hook's (#3619): nothing is sent, and
+    # the refusal notified before it is kept, so that refusal back after
+    # it is not notified again.
+    machine = Machine()
+    machine.product.raises["prune"] = engine.HookFailed("too old")
+    assert len(again(machine)) == 1
+    machine.product.during["prune"] = interrupted
+    assert again(machine) == []
+    assert ended(machine.host)["outcome"] == "interrupted"
+    del machine.product.during["prune"]
+    assert again(machine) == []
+
+
+def test_record_running_names_no_cause_for_its_running_release():
+    # It sends no notice (HT-R-033), so its failure must not count as told
+    # for the timer's next run (#3619).
+    machine = Machine()
+    machine.product.raises["running_release"] = engine.HookFailed("no web")
+    assert again(machine, kind=engine.RECORD, now=True) == []
+    assert "notified" not in status(machine.host)
+    assert len(again(machine)) == 1
 
 
 def test_releases_make_ready_after_the_records_and_clean_up_under_the_locks():

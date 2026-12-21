@@ -57,6 +57,12 @@ prune, the pull and the hand-off. A check that fails, or gives no
 answer, is logged and the run goes on (*Proposed, #3616*); stage 4's two
 checks count no answer as busy before anything stops.
 
+Every failure of a hook of stages 2 and 3 (``PREPARING``: a refusal it
+raises, a crash, an overrun, no answer) is notified once while it repeats,
+and again when it changes (HT-R-031; Decided 2026-12-21, #3619): it has a
+cause (``Update.failure_cause``). A busy deferral, and the cheap ``busy``'s
+logged failure, send nothing, nor does a signal.
+
 A run cut short (HT-R-046, *Proposed, #3577*): the next run settles a
 ``changing`` record that is not marked failed (``settle``). One whose
 change had not begun (at the barrier or the backup, or at ``change`` when
@@ -196,6 +202,15 @@ TRIED_AGAIN = (
 # The step and cause of a hand-off record that a run cut short left
 # (HT-R-051), notified once while it repeats.
 LEFT_HANDOFF = "handoff"
+# The hooks of stages 2 and 3 ("A run") whose every failure is notified
+# once while it repeats (HT-R-031; Decided 2026-12-21, #3619): not
+# ``busy``, whose failure at stage 2 is only logged (#3616) and at stage 4
+# is a deferral, nor the next run's ``undo`` and ``barrier_off``, which
+# ``settle`` notifies as its own causes.
+PREPARING = frozenset(
+    {"running_release", "preflight", "prune", "disk_needs", "images"}
+    | {"schema_read", "link_needs"}
+)
 
 
 def _release(record, side):
@@ -222,9 +237,11 @@ def _why(error):
 class Ending(Exception):
     """What ends a run: its outcome, its plain message, the step, and for
     a refusal the spec has notified (HT-R-020's disk, HT-R-033's
-    backstop, HT-R-042's schema, HT-R-046's held record, and *Proposed,
-    #3574*, ``preflight``'s and a change the timer could not undo) its
-    ``cause``, which is notified once while it repeats."""
+    backstop, HT-R-042's schema, HT-R-046's held record, *Proposed,
+    #3574*, ``preflight``'s reasons and a change the timer could not
+    undo, and, Decided 2026-12-21 (#3619), any failure of a hook of
+    stages 2 and 3, ``Update.failure_cause``) its ``cause``, which is
+    notified once while it repeats."""
 
     def __init__(self, outcome, message, step=None, cause=None):
         super().__init__(message)
@@ -1255,9 +1272,14 @@ class Update(flow.Run):
         refused, ``waiting``), which Home shows and the portal's alert on
         a lasting trouble can see; deferring here would hide it behind a
         busy deferral, which carries the last check over (``BUSY``), at
-        every firing. It is not notified today, a separate gap that
-        #3619 covers. A call that could not be stopped
-        (``Stuck``) or a signal (``Interrupted``) still ends the run."""
+        every firing. That refusal is notified once while it repeats
+        (``failure_cause``, #3619). The failure here is only logged, never
+        notified (*Proposed, #3619*): it ends nothing, and what then ends
+        the run is notified if it is a failure of stages 2 and 3. A notice
+        of its own would need a second "once while it repeats", kept from
+        firing to firing beside the run's own cause, or else go at every
+        firing. A call that could not be stopped (``Stuck``) or a signal
+        (``Interrupted``) still ends the run."""
         try:
             reasons = self.hook("busy")
         except Ending as failed:
@@ -1282,7 +1304,9 @@ class Update(flow.Run):
         hands over leaves it to the new one (HT-R-048). Its refusal is
         notified once while it repeats (*Proposed, #3574*): it is the
         product's condition for a person to put right, which the timer
-        would otherwise meet at every firing in the window unseen."""
+        would otherwise meet at every firing in the window unseen. Its
+        reasons, or no answer, are cause "preflight"; one it raises, or a
+        crash or an overrun, is ``hook``'s (``failure_cause``, #3619)."""
         reasons = self.hook("preflight", self.target, default=[])
         said = "It cannot be installed now"
         self.answered("preflight", reasons, REFUSED, said, cause="preflight")
@@ -1369,9 +1393,11 @@ class Update(flow.Run):
     def disk(self, needs):
         """Refuse unless each filesystem has room for what ``disk_needs``
         says the target needs in its directories (bytes, by path), which
-        may be the product's own account's."""
+        may be the product's own account's. No answer is the hook's
+        failure, notified as any other (``failure_cause``, #3619)."""
         if not isinstance(needs, dict):
-            raise Ending(REFUSED, "disk_needs gave no answer.", "disk_needs")
+            cause = self.failure_cause("disk_needs", "no answer")
+            raise Ending(REFUSED, "disk_needs gave no answer.", "disk_needs", cause)
         devices = {}
         for directory, size in needs.items():
             try:
@@ -1605,7 +1631,8 @@ class Update(flow.Run):
         and return what it returns; ``default`` for one left out or
         covered. Its failure, or its return after its limit (the short
         one for a hook that changes nothing), ends the run with its row's
-        outcome (failed, once the change has begun); a call it could not
+        outcome (failed, once the change has begun) and, for a hook of
+        stages 2 and 3, a cause (``failure_cause``); a call it could not
         stop raises ``Stuck``."""
         function = self.module.hooks.get(name)
         if function is None or name in self.module.covered():
@@ -1632,6 +1659,8 @@ class Update(flow.Run):
             self.host.now,
         )
         given = None
+        # ``how``: the way it failed, in a fixed word, for its cause; ``why``
+        # may differ at each failure (an overrun's time, an error's text).
         try:
             result = function(context, *inputs)
         except Interrupted:
@@ -1639,16 +1668,37 @@ class Update(flow.Run):
         except Unfinished as error:
             raise Stuck(name, error) from None
         except HookFailed as error:
-            why, given = shown(str(error)), error.outcome
+            why, given, how = shown(str(error)), error.outcome, "refused"
         except Exception as error:
-            why = f"failed unexpectedly ({_why(error)})"
+            why, how = f"failed unexpectedly ({_why(error)})", "failed unexpectedly"
         else:
             elapsed = self.supervisor.syscalls.now() - begun
             if elapsed <= limit:
                 return result
-            why = f"overran its limit of {limit:g} s ({elapsed:g} s)"
+            why, how = f"overran its limit of {limit:g} s ({elapsed:g} s)", "overran"
             self.event(why, "limit", step=name, limit=limit, elapsed=elapsed)
-        raise Ending(self.outcome_of(name, given), f"{name}: {why}.", name)
+        outcome, cause = self.outcome_of(name, given), self.failure_cause(name, how)
+        raise Ending(outcome, f"{name}: {why}.", name, cause)
+
+    def failure_cause(self, name, how):
+        """The cause a failure of the hook ``name`` is notified by once
+        while it repeats (HT-R-031; Decided 2026-12-21, #3619), or None.
+
+        A hook of stages 2 and 3 (``PREPARING``) has one before the
+        change: the hook and ``how`` it failed ("refused" for its
+        ``HookFailed``, "failed unexpectedly", "overran", "no answer").
+        Each such failure leaves the site as it was, so the timer meets it
+        again at every firing in the window, unseen but for Home and the
+        portal's alert on a trouble that lasts (#3553). *(Proposed,
+        #3619)* ``report`` compares the cause and the target, never the
+        message, which may differ at every firing; so the same failure is
+        notified once, and another hook, another way of failing or
+        another target again. ``--record-running`` sends no notice
+        (HT-R-033), so it names none; past the point of no return
+        (``schema_read`` after ``change``) the change itself is told."""
+        if name in PREPARING and not self.changed and self.kind != RECORD:
+            return f"{name}: {how}"
+        return None
 
     def outcome_of(self, name, given):
         """The outcome a hook's failure gives: its row's, or failed once

@@ -20,7 +20,9 @@ The running release's own clean-up script and busy query are used, taken
 out of its image, so a running release too old to carry them is refused
 by the first hook that needs one, long before anything stops; ``busy``,
 asked first (stage 2's cheap check, #3616), fails on it, which the
-engine only logs there.
+engine only logs there. The engine notifies that refusal once while it
+repeats, as any failure of these hooks (HT-R-031, #3619); ``notice`` sends
+nothing from the server for it, since it left no ``changing`` record.
 """
 
 import contextlib
@@ -538,12 +540,12 @@ class Before:
         ``preflight``, or ``prune`` first in a run that will hand over
         (which skips ``preflight``), still refuses a release too old to
         have the file: a trouble the status file keeps and Home shows,
-        where a busy deferral would hide it (not notified today, a gap
-        #3619 covers). At the barrier its failure defers. With
-        none of the ``WRITERS`` running nothing is being sent or run, so
-        it is not asked: a resume asks this of a site its failed change
-        may have left with them stopped and the database partly migrated
-        (*Proposed, #3577*)."""
+        where a busy deferral would hide it, and that the engine notifies
+        once while it repeats (#3619). At the barrier its failure defers.
+        With none of the ``WRITERS`` running nothing is being sent or
+        run, so it is not asked: a resume asks this of a site its failed
+        change may have left with them stopped and the database partly
+        migrated (*Proposed, #3577*)."""
         if not any(runs(context, service) for service in WRITERS):
             context.note("No worker, mail-dispatch or scheduler runs: nothing is busy.")
             return []

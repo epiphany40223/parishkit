@@ -540,20 +540,27 @@ def test_a_preflight_refusal_is_notified_once_while_it_repeats():
     assert status(world)["notified"] == {"cause": "preflight", "release": TARGET.tag}
 
 
-def test_a_refusal_is_not_notified_again_the_next_night():
+@pytest.mark.parametrize(
+    ("hook", "cause"),
+    [("preflight", "preflight"), ("prune", "prune: refused")],
+)
+def test_a_refusal_is_not_notified_again_the_next_night(hook, cause):
     # *Proposed, #3619* (HT-R-031): a firing outside the window checks
     # nothing, so it shows nothing of the trouble over; it carries the
     # refusal notified over, as it carries the last check, and the next
     # night's same refusal is not notified again.
     world = machine()
-    world.product.returns["preflight"] = ["no uploader line"]
-    notified = {"cause": "preflight", "release": TARGET.tag}
+    if hook == "preflight":
+        world.product.returns["preflight"] = ["no uploader line"]
+    else:
+        world.product.raises["prune"] = hooks.HookFailed("too old")
+    notified = {"cause": cause, "release": TARGET.tag}
     assert timed(world, f"{DAY}T02:30-05:00") == 1
     assert timed(world, f"{DAY}T12:00-05:00") == 0
     assert ended(world)["step"] == "policy"
     assert status(world)["notified"] == notified
     assert timed(world, "2027-01-16T02:30-05:00") == 1
-    assert ended(world)["step"] == "preflight"
+    assert ended(world)["step"] == hook
     assert world.product.names().count("notify") == 1
     assert status(world)["notified"] == notified
 
