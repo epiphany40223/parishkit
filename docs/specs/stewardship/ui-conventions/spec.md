@@ -640,6 +640,13 @@ never on the step's labels, so every step of the flow looks the same.
   name contains the visible words; the best practice that the name start
   with them, which every other label here follows, is waived for this
   button so a phone shows the dialog's words.
+  With larger text on a phone Back and Next first lose their chevrons, and
+  where the three still do not fit one line the row reflows as the review
+  wizard's does (below): Back and Next keep the first line and Sign out takes
+  a centred one under it, at the same height on every step. Where Review's
+  Back and Submit no longer fit one line either, Submit takes the second,
+  which Review leaves empty
+  ([#3097](https://github.com/epiphany40223/parishkit/issues/3097)).
   The one-line bar keeps 44 px tap targets while covering little of a
   phone's screen. The row is always along the bottom of the screen: on a
   page shorter than the screen it sits at the screen's bottom edge, not
@@ -648,9 +655,9 @@ never on the step's labels, so every step of the flow looks the same.
   sign out, a quiet link, ends the content above the row)
   ([#2063](https://github.com/epiphany40223/parishkit/issues/2063)). The
   row never covers content: the page grows to fill the screen, and a
-  focused field scrolls clear of the row. The session-ending warning that
-  shows above the row in the same bar does cover the page while it shows,
-  the [named exception](#no-layout-shift) to no layout shift. A printed
+  focused field scrolls clear of the row, on one line or two. The
+  session-ending warning that shows above the row in the same bar does cover
+  the page while it shows, the [named exception](#no-layout-shift) to no layout shift. A printed
   page leaves the row out, as it leaves out every button.
 - **Admin wizards.** Back is Back (Return to *step* on a step's sub-page).
   Next holds the step's one primary control

@@ -57,10 +57,18 @@
     if (announce) announce.textContent = words;
   }
   function pad() {
-    // While the warning shows, the scroll padding clears the whole bar, so
-    // a focused field is never under it (WCAG 2.4.11).
-    document.documentElement.style.scrollPaddingBottom = warning.hidden ? "" :
-      warning.parentElement.offsetHeight + 16 + "px";
+    // The scroll padding clears the whole bar, so a focused field is never
+    // under it (WCAG 2.4.11): the button row, on two lines with larger text
+    // on a phone (#3097), and the warning while it shows. Then a line of
+    // the field's error (1.5rem), and half a 2.75rem field: Safari brings
+    // only a text field's caret, at its middle, into view, not its foot.
+    // Never less than the sheet's 6rem. Set in pixels, from the root's text
+    // size as it is now: in Safari a rem in the root's own padding did not
+    // follow larger text, which left a field under a two-line row.
+    const root = document.documentElement;
+    const rem = parseFloat(getComputedStyle(root).fontSize);
+    root.style.scrollPaddingBottom =
+      Math.max(6 * rem, warning.parentElement.offsetHeight + 2.875 * rem) + "px";
   }
   function guard() {
     guardBox = warning.getBoundingClientRect();
@@ -96,8 +104,8 @@
   ["pointerdown", "mousedown", "pointerup", "mouseup", "click"].forEach((type) => {
     window.addEventListener(type, swallow, true);
   });
-  // The padding follows the bar through its working and error lines, a
-  // rotation or a resize.
+  // The padding follows the bar: the row as it is drawn and reflows, the
+  // warning's working and error lines, a rotation or a resize.
   if ("ResizeObserver" in window) new ResizeObserver(pad).observe(warning.parentElement);
   document.addEventListener("stewardship:family-finished", () => {
     if (!session.hasAttribute("data-family-session")) return;
