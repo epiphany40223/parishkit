@@ -25,6 +25,7 @@ from parishkit.stewardship.web.contracts import (
     FieldError,
     validation_response,
 )
+from parishkit.stewardship.web.security import FORM_CAUSE, RefusedForm, csrf_failure
 
 PAGE = {"HTTP_ACCEPT": "text/html", "HTTP_SEC_FETCH_MODE": "navigate"}
 BRANDING = {"parish_branding": {"name": "Sample Parish"}}
@@ -45,6 +46,29 @@ PAGES = {
     ),
 }
 NEUTRAL = "/family-error-neutral"
+# A form its CSRF check refused (#3456), by fixture path -> (cause, heading).
+FORMS = {
+    "/family-error-form-old": (RefusedForm.OUT_OF_DATE, "This page is out of date"),
+    "/family-error-form-no-cookie": (
+        RefusedForm.NO_COOKIE,
+        "This website needs cookies",
+    ),
+    "/family-error-form-refused": (RefusedForm.OTHER, "Request not accepted"),
+}
+
+
+@contextlib.contextmanager
+def parish():
+    """The fixture parish's name and contact text, for the two lookups."""
+    with (
+        mock.patch.object(
+            branding_context, "parish_branding", lambda request: BRANDING
+        ),
+        mock.patch.object(
+            family_authentication, "optional_public_help", lambda slot: CONTACT
+        ),
+    ):
+        yield
 
 
 def render(code, status, *, branded=True):
@@ -55,21 +79,20 @@ def render(code, status, *, branded=True):
         if code is None
         else validation_response([FieldError(code)], status=status)
     )
-    with contextlib.ExitStack() as patches:
-        if branded:
-            patches.enter_context(
-                mock.patch.object(
-                    branding_context, "parish_branding", lambda request: BRANDING
-                )
-            )
-            patches.enter_context(
-                mock.patch.object(
-                    family_authentication, "optional_public_help", lambda slot: CONTACT
-                )
-            )
+    with parish() if branded else contextlib.nullcontext():
         response = error_pages.BrowserErrorMiddleware(lambda _: original)(request)
     assert response.status_code == status
     return response.content.decode()
+
+
+def refused_form(cause):
+    """The card for a Family code form that the CSRF check refused."""
+    request = RequestFactory().post("/", **PAGE)
+    setattr(request, FORM_CAUSE, cause)
+    with parish():
+        page = error_pages.refused_form_page(request, csrf_failure(request))
+    assert page.status_code == 403
+    return page.content.decode()
 
 
 def components(context, admin):
@@ -79,4 +102,6 @@ def components(context, admin):
         for path, (code, status, _title) in PAGES.items()
     }
     pages[NEUTRAL] = ("text/html", render(None, 404, branded=False))
+    for path, (cause, _title) in FORMS.items():
+        pages[path] = ("text/html", refused_form(cause))
     return pages

@@ -9,6 +9,7 @@ use internal routes even when forwarding headers are absent; OPS-03 must retain
 the separate ingress deny rules and must not trust an entire shared network.
 """
 
+from enum import StrEnum
 from ipaddress import ip_address, ip_network
 from urllib.parse import urlsplit
 
@@ -208,14 +209,38 @@ def error_response(request, *, status):
     return private_response(messages[status], status=status)
 
 
+class RefusedForm(StrEnum):
+    """Why the CSRF check refused a form, which picks its page's words (#3456).
+
+    The first two are said only of a form known to come from this site.
+    """
+
+    # A missing or an old token, as after signing in again in another tab.
+    OUT_OF_DATE = "out_of_date"
+    # The browser sent no CSRF cookie: it blocks cookies, or lost them.
+    NO_COOKIE = "no_cookie"
+    # Any other refusal: perhaps a forged post, or a cause that is not certain.
+    OTHER = "other"
+
+
+# Set on a request whose form was refused for a known cause
+# (``accounts.sessions.NamespacedCsrfMiddleware``, the one place that sets it).
+FORM_CAUSE = "stewardship_form_cause"
+# Set on every CSRF refusal: its ``RefusedForm`` cause.
+REFUSED_FORM = "stewardship_refused_form"
+
+
 def csrf_failure(request, reason=""):
     """Do not disclose the supplied origin, cookie, referer or framework reason.
 
     The refusal log records the closed reason ``csrf_failed`` (#1403), never
-    Django's ``reason`` text.
+    Django's ``reason`` text. This plain answer is what a script gets. For a
+    person, ``web.error_pages`` draws a page in its place (#3456), choosing
+    the words by the ``REFUSED_FORM`` mark.
     """
     response = error_response(request, status=403)
     response.stewardship_reason = "csrf_failed"
+    setattr(response, REFUSED_FORM, getattr(request, FORM_CAUSE, RefusedForm.OTHER))
     return response
 
 
@@ -316,6 +341,12 @@ class SecurityBoundaryMiddleware:
             status = response.status_code
             response.close()
             response = error_response(request, status=status)
+        # A refused form's page (#3456) changes no cookie, like the plain answer
+        # above, which drops any the inner middleware set. Even the same CSRF
+        # secret sent again, or an ended session's cookie deleted, could reach
+        # the browser after a sign-in in another tab, and undo it there.
+        if hasattr(response, REFUSED_FORM):
+            response.cookies.clear()
         # A hosted file response (#346) keeps its own sandbox policy.
         if getattr(response, "stewardship_own_policy", False):
             policy = FILE_CSP
