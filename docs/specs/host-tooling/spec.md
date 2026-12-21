@@ -1580,7 +1580,9 @@ steps:
    at the cheap `busy` would hide it behind a busy deferral, which
    carries the last check over, at every firing. That refusal is not
    notified today, a gap in the notice of a refusal raised by a hook
-   rather than given as reasons, which a separate issue covers. A call
+   rather than given as reasons, which
+   [#3619](https://github.com/epiphany40223/parishkit/issues/3619)
+   covers. A call
    that could not be stopped, or a signal, still ends the run
    ([R-PROC-19](../sync/host-tooling/spec.md#process-and-signal-safety)).
    *(Proposed, #3574)* A `preflight` refusal is notified once while it

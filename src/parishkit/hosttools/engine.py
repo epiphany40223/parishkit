@@ -1255,8 +1255,8 @@ class Update(flow.Run):
         refused, ``waiting``), which Home shows and the portal's alert on
         a lasting trouble can see; deferring here would hide it behind a
         busy deferral, which carries the last check over (``BUSY``), at
-        every firing. It is not notified today, a separate gap that a
-        separate issue covers. A call that could not be stopped
+        every firing. It is not notified today, a separate gap that
+        #3619 covers. A call that could not be stopped
         (``Stuck``) or a signal (``Interrupted``) still ends the run."""
         try:
             reasons = self.hook("busy")

@@ -538,8 +538,8 @@ class Before:
         ``preflight``, or ``prune`` first in a run that will hand over
         (which skips ``preflight``), still refuses a release too old to
         have the file: a trouble the status file keeps and Home shows,
-        where a busy deferral would hide it (not notified today, a gap a
-        separate issue covers). At the barrier its failure defers. With
+        where a busy deferral would hide it (not notified today, a gap
+        #3619 covers). At the barrier its failure defers. With
         none of the ``WRITERS`` running nothing is being sent or run, so
         it is not asked: a resume asks this of a site its failed change
         may have left with them stopped and the database partly migrated
