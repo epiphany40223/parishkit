@@ -393,8 +393,9 @@ def test_a_pairs_legend_room_and_segments_are_one_look(
       at a laptop's width and one to a line, as wide as the widest, on a
       phone with doubled text, never breaking a word; each stays inside
       its frame, and the frame inside its fieldset, wherever its longest
-      word fits the frame. Review one at a time's five streams are no pair
-      and keep their own widths."""
+      word fits the frame. A choice of four or more options is no pair
+      and keeps its own widths: Review one at a time's Stream here, whose
+      sample offers all five streams."""
     failures = open_form(page, component_origin, path, width, size)
     found = page.evaluate(PAIRS)
     rem, pairs, days = found["rem"], found["pairs"], found["days"]

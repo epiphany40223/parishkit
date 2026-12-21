@@ -2966,8 +2966,8 @@ Testing rehearsal.
   each is as wide as the widest, and where even their longest words do not
   fit side by side (a phone with larger text) they stack, one to a line,
   each as wide as the widest. So do Start from's three segments on New
-  report email; a choice of four or more (Review one at a time's Stream) is
-  no pair and keeps its own widths (decided 2026-12-21 under the
+  report email; a choice of four or more options is no pair, whatever it
+  chooses, and keeps its own widths (decided 2026-12-21 under the
   Administrator's rule that a minor look follows the recommendation,
   [#2804](https://github.com/epiphany40223/parishkit/issues/2804)). Its
   legend stands 4 px over its options, the room under a field's label and

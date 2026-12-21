@@ -167,12 +167,27 @@ body .money-input:has(> input[aria-invalid="true"]) > .money-prefix { border-col
    room under it, or, when a help line right after it is its own, that line
    close under it, on every page, the report editor's Sends and Frequency
    included (decided 2026-12-21, #2804). It is the container its options
-   read their width from (below). */
+   read their width from (below).
+   Two things follow from that. An inline-size container takes no width
+   from its content, so a pair must sit in block flow, in a parent that
+   gives it a width (as every page's does today), never in a
+   shrink-to-fit parent (inline-block, a float, an auto grid track or a
+   flex item sized by its content), where it would collapse. And it is a
+   layout container, so it is the containing block of a fixed-position
+   descendant: its "i" note is position: fixed, placed in the viewport's
+   coordinates (toggletip.js), which is right where the note opens as a
+   popover (the top layer ignores the container), but on a floor browser
+   with no popover (UI-B-001: Safari before 17, Chrome before 114,
+   Firefox before 125) the note is placed from the pair's corner instead
+   and can land off its button. */
 fieldset.choice-pair { margin: 0 0 var(--s4); container: choice-pair / inline-size; }
 fieldset.choice-pair:has(+ .help) { margin-bottom: var(--s1); }
 /* The legend floats, so an "i" after it stays on its line a step away, and
-   stands 4 px over the options, the room under every label and legend, on
-   every page (decided 2026-12-21, #2804): the options clear it. */
+   stands 4 px over the options, the room under a field's label and every
+   legend over its choices, on every page (decided 2026-12-21, #2804): the
+   options clear it. Where the legend's words and its "i" are wider than
+   the pair (a long one-word legend on a phone with larger text), the "i"
+   takes the line under the legend and the options follow that line. */
 fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
 /* Its segments share the row equally (UX conventions, "Binary choices";
    decided 2026-12-21 for Start from's three and every pair, #2804): each
@@ -190,9 +205,11 @@ fieldset.choice-pair > legend { float: left; margin: 0 var(--s2) var(--s1) 0; }
 @container choice-pair (width < 14em) {
   .choice-pair-options { grid-auto-flow: row; }
 }
-/* A choice of four or more (Review one at a time's five streams) is no
-   pair: its segments keep their own widths and wrap as a row, so they
-   fit the start panel without breaking their words. */
+/* A choice of four or more options is no pair, whatever it chooses
+   (today Review one at a time's Stream, when the reader's menu offers four
+   or more streams; with two or three it is an equal pair): its segments
+   keep their own widths and wrap as a row, so they fit the start panel
+   without breaking their words. */
 .choice-pair-options:has(> label:nth-of-type(4)) { display: flex; flex-wrap: wrap; }
 .page .choice-pair-options > label { position: relative; display: inline-flex; align-items: center; justify-content: center; min-height: calc(var(--control-h-sm) - 6px); margin: 0; padding: 0 var(--s3); border-radius: var(--radius-sm); color: var(--text-muted); font-size: var(--text-sm); font-weight: 500; text-align: center; overflow-wrap: normal; }
 .page .choice-pair-options > label > input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
