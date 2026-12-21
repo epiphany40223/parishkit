@@ -419,11 +419,9 @@ details.by-ministry > section { margin: var(--s2) 0 var(--s3); }
 .review-table .stage-cell .stage-chip { white-space: normal; }
 .review-table .stage-cell .help { display: block; margin-top: var(--s1); }
 /* A Ministry request's Member contact lines (#2398): each email and phone
-   on its own small line; an email may break anywhere rather than widen the
-   column. From a 62rem box (a 1366 px window) the lines take 12.5rem and
-   the name above them that width too. */
-.review-table .member-contact { display: block; max-width: 12.5rem; font-size: var(--text-sm); line-height: 1.25; font-weight: 400; }
-.review-table .member-contact .contact-email { overflow-wrap: anywhere; }
+   on its own small line. From a 62rem box (a 1366 px window) the lines take
+   12.5rem and the name above them that width too. */
+.review-table .member-contact { display: block; max-width: 12.5rem; font-size: var(--text-sm); font-weight: 400; }
 @container review-worklist (width >= 62rem) {
   .review-table .member-contact { min-width: 12.5rem; }
   .review-table th:has(> .member-contact) .cell-clamp.name-clamp { max-width: 12.5rem; }
