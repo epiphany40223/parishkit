@@ -2883,6 +2883,25 @@ def test_install_self_with_no_updater_in_state_json_reads_the_installed_ones_sta
     assert (machine.host.read(OWN) == NEW) is (code == 0)
 
 
+def test_install_self_keeps_the_site_held_and_the_last_check():
+    # Review A's P2-4: a failed change at ``change`` holds the site and
+    # names no release as running; --install-self changes neither, and
+    # checks no release, so the last check stays as it was.
+    machine = installing()
+    store = machine.host.durable()
+    fields = statefiles.changing_record("old", RUNNING, TARGET, "2026-12-20T03:00:00Z")
+    fields |= {"stage": "change", "failed": True}
+    statefiles.write_changing(store, FILES, fields)
+    check = {"time": "2020-01-01T00:00:00Z", "result": "refused"}
+    statefiles.write_status(store, FILES, {"last_check": check})
+    assert install_self(machine) == 0
+    after = status(machine.host)
+    assert after["held_for_person"] is True
+    assert after["running"] is None
+    assert after["last_check"] == check
+    assert after["updater"]["release"] == NEWER.tag
+
+
 @pytest.mark.parametrize("failed", [False, True])
 def test_install_self_refuses_while_a_change_is_not_marked_failed(failed):
     machine = installing()

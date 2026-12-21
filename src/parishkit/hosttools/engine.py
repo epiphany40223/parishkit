@@ -1144,16 +1144,22 @@ class Update(flow.Run):
         the updater that runs is installed once its own release's verified
         record (``releases.record``) names its sha256 and its release is no
         older than the installed updater's; then its units, ``state.json``'s
-        ``updater`` and the hand-off record removed. Nothing else changes.
+        ``updater`` and the hand-off record removed. Nothing else changes,
+        and the status file says the site as it was: held for a person
+        while a failed record is there, with no release named as running
+        once one failed at ``change`` (HT-R-031), and its last check kept
+        (``last_check``), since no release was checked.
         Return how the run ended."""
         files, self.stage = self.files, INSTALL
+        self.held_for_person = self.record_there()
         try:
             self.state = self.load(statefiles.read_state, files.state)
         except FileNotFoundError:
             how = "Record the running release with update --record-running first."
             raise Ending(REFUSED, f"{files.state} is missing. {how}") from None
-        if self.record_there():
+        if self.held_for_person:
             record = self.load(statefiles.read_changing, files.changing, "held")
+            self.lost = record["failed"] and record["stage"] == "change"
             if not record["failed"]:
                 raise self.held_refusal(record)
         self.ready()
@@ -1851,10 +1857,15 @@ class Update(flow.Run):
         show to be over: one busy firing a night must not hide an update
         that then fails each night. Not so with checking turned off, when
         no later check would ever end the trouble; nor is a time still to
-        come kept, which the portal refuses."""
+        come kept, which the portal refuses. ``--install-self`` checks no
+        release, so it keeps the last one too, whatever its outcome: a
+        check that never happened must not end a trouble (#3553); only a
+        server with none yet gets this run's, as the portal needs one."""
         kept = last.get("last_check")
         kept = kept if isinstance(kept, dict) else {}
         then, how = kept.get("time"), (ending.outcome, ending.step)
+        if self.kind == INSTALL and isinstance(then, str) and then <= now:
+            return kept
         keeps = how == (NOTHING, "policy")
         if self.timing is not None and how in BUSY:
             keeps = kept.get("result") in TROUBLES
