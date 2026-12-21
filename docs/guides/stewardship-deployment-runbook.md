@@ -2615,6 +2615,27 @@ When a tool refuses because of the updater, it has changed nothing:
      `sudo parishkit-stewardship-update --record-running --root ROOT --yaml YAML`.
      *(Later release: this release's `--record-running` refuses a server
      without `state.json`, so skip step 5 and leave the updater as it is.)*
+- **"could not update itself to stewardship-vX.Y.Z":** before it installs
+  a newer release, the updater installs that release's own updater and
+  hands the update over to it, and that failed. Nothing was stopped, the
+  site runs the release it ran, and the old updater is back in place. The
+  next run tries again. If every run fails the same way, or the message
+  names a `handoff` record left behind (an update cut short as it handed
+  over), install the new updater by hand, which changes nothing else:
+  1. Verify the release's image's build provenance as step 1 of
+     [Upgrade](#upgrade) does, and pull it: `sudo docker pull NEW_DIGEST`.
+  2. Copy its updater out:
+     `sudo docker create --name pk-updater NEW_DIGEST`, then
+     `sudo docker cp pk-updater:/usr/local/share/parishkit-stewardship/host/parishkit-stewardship-update /root/parishkit-stewardship-update`
+     and `sudo docker rm pk-updater`.
+  3. `sudo /usr/bin/python3 -IS /root/parishkit-stewardship-update --install-self`.
+     It refuses, changing nothing, unless the release's own verified
+     record names exactly that file, and its release is no older than the
+     installed updater's. Otherwise it puts itself in place of the
+     installed updater (keeping that one beside it, with `.previous` after
+     its name), with its systemd units, and removes the `handoff` record.
+  4. `sudo rm /root/parishkit-stewardship-update`, then
+     `sudo parishkit-stewardship-update --now`.
 - **The [scripted upgrade](#scripted-upgrade) refuses,** since the updater
   upgrades the server: `sudo parishkit-stewardship-update --now`. Only if the
   updater cannot (it says a release "needs a newer updater"), set
