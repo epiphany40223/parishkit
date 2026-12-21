@@ -2214,16 +2214,17 @@ limits**); `--install-self` shipped (HT-R-052); and each item marked
 *Decided* as it is built.
 [#3584](https://github.com/epiphany40223/parishkit/issues/3584) built
 them, but for the parts each rule still marks *Proposed*. One rule it
-built differs from the text the Administrator saw: the units are made
-the running updater's own by every run that will install, before it
-installs, not at the end of every run (HT-R-048's **The units**).
+built differs from the text the Administrator first saw, and the
+Administrator chose it on 2026-12-21: the units are made the running
+updater's own by every run that will install, before it installs, not
+at the end of every run (HT-R-048's **The units**).
 
 - **HT-R-048 Update itself first, once.** *Decided (2026-12-20,
   #3523), as built (#3584), but for stage 2's first, cheap `busy` and
   the extra locks, which are not yet built (until they are, a run busy
   at that point updates itself and the new updater defers at its own
-  first `busy`, which #3523's second answer allows), and for **The
-  units**, whose timing is Proposed below.*
+  first `busy`, which #3523's second answer allows). **The units**'
+  timing was decided on 2026-12-21 (#3584).*
   - **When.** A run updates itself when it will install a release and
     the target's updater is newer than the running updater: the process
     that runs, whichever file it was started from, never the file at
@@ -2312,9 +2313,9 @@ installs, not at the end of every run (HT-R-048's **The units**).
     timer) are made by its zipapp, so a run always has its own. Nothing
     replaces the updater at the end of a run. The zipapp alone is
     swapped before the hand-off, since a unit changed under the running
-    service could change its limits partway through. *(Proposed, #3584,
-    as built: it replaces "the end of every run, whatever its outcome",
-    and awaits the Administrator.)* **Every installing run** makes the
+    service could change its limits partway through. *(Decided
+    2026-12-21, #3584, as built: it replaces "the end of every run,
+    whatever its outcome".)* **Every installing run** makes the
     units the running updater's own: every run that will install (a
     timer run whose policy lets it install now, an `update --now`, a
     `--resume`), once its policy lets it and before anything else of the
@@ -3971,6 +3972,7 @@ are on #3523:
 | 2026-12-19 | The updater updates itself first, then upgrades: the new release's verified updater runs the whole upgrade; an updater never runs only the steps it recognizes; a refusal stays only as the backstop when the self-update fails (nothing stopped, the site on its release, the failure reported) | [Updating itself first](#updating-itself-first) |
 | 2026-12-19 | The draft's Proposed items of that date accepted, as the updater plan's corrections change them; each becomes Decided in the pull request that writes its correction in (HT-R-047 and P-7's start order first) | The status note at the top, [HT-R-047](#the-host-half-under-the-updater) |
 | 2026-12-20 | #3523's five answers, each as the draft recommended: (Q1) a self-update for every newer release, not only for a newer contract; (Q2) a newer updater kept when its run then refuses; (Q3) a timer run under the old unit's shorter limits installs the new units and leaves the upgrade to the next firing; (Q4) `--install-self` in the first updater release; (Q5) the other Proposed items accepted on 2026-12-19 marked Decided as each slice writes its correction in | [Updating itself first](#updating-itself-first) |
+| 2026-12-21 | The updater's units are made the running updater's own by every run that will install, before it installs, not only on a take-over and not at the end of every run (#3584) | [Updating itself first](#updating-itself-first) |
 
 ## Rejected approaches
 
