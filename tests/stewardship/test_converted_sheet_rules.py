@@ -44,26 +44,11 @@ PARTS = "stewardship-parts.css"
 # Each group has its own entry, kept apart by comment lines so the groups'
 # branches merge without touching each other's lines.
 KNOWN_OVERRIDES = {
-    # A4: Home (#2757).
-    "stewardship-overview.css": {
-        ".link-cards",
-        ".link-card",
-        ".link-card > a:hover",
-        ".link-card-label",
-        ".link-card-count",
-        ".link-card-note",
-        ".link-card-off",
-        ".link-card-split > a:first-child",
-        ".link-card > a.link-card-other",
-    },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
-        ".stat-tiles",
+        # A value's line is 1.6px taller here, a question for the
+        # Administrator (#2804 step 7).
         ".stat-value",
-        ".stat-value-longest",
-        "@media (max-width: 40rem) .stat-value",
-        "@media (max-width: 40rem) .stat-value-long",
-        "@media (max-width: 40rem) .stat-value-longest",
         ".stat-value .toggletip",
         # The export row's own spacing, which stays (#2804 step 6).
         ".export-actions",
@@ -83,6 +68,15 @@ NARROWER_OVERRIDES = {
     "stewardship-campaign.css": {
         ".campaign-form fieldset.choice-group": ".page .choice-group",
     },
+    # Home keeps its pane's two lines closer, and their lines a little
+    # taller, than My review work: a question for the Administrator (#2804
+    # step 7).
+    "stewardship-overview.css": {
+        ".home .review-work-wizard-text": ".review-work-wizard-text",
+        ".home :is(.review-work-wizard-help, .review-work-wizard-off)": (
+            ".review-work-wizard-help"
+        ),
+    },
     # Ministry follow-up's legends head the parts of its form's panel, as
     # wide as their fieldset (#2804: seen once the guard read #followup-form
     # as a wrapper).
@@ -98,15 +92,19 @@ NARROWER_OVERRIDES = {
         ".mail-page .notice-body > * + *": (
             "div.notice-body > :where(:not(.notice-title)) + *"
         ),
+        # Their disclosures' summaries keep the size of the text round them,
+        # a question for the Administrator (#2804 step 7).
+        ".mail-page .disclosure:not(.chart-table) > summary": ".disclosure > summary",
     },
     # A5: the Reports pages (#2759, #2760).
     "stewardship-reports.css": {
         ".export-pane > form > .export-status": ".export-pane > form > p",
-        # Part 3: the chart's tables keep this sheet's cells, scoped so the
-        # Timeline's shared partials draw as the shared sheet says (#2761).
-        ":where(.chart-table) .data-table :is(th, td)": ".data-table :is(th, td)",
+        # Exact values' table keeps its cells here, a question for the
+        # Administrator (#2804 step 7). So is the room above the table, 8px
+        # here (.chart-table .table-scroll) and 12px on the Mail pages
+        # (.mail-page .disclosure > summary + *), which beats no shared rule.
         ":where(.chart-table) .data-table.whole-words :is(th, td)": (
-            ".data-table.whole-words :is(th, td)"
+            ".data-table :is(th, td)"
         ),
     },
     # The review pages (#2756).
@@ -115,6 +113,15 @@ NARROWER_OVERRIDES = {
             ".page :where(.panel:not(:has(> :is(.panel-header, .panel-body))))"
             " > :where(* + *)"
         ),
+        # My review work's cards are narrower than Home's, to fit their
+        # panels. Their smaller count and tinted greyed card are a question
+        # for the Administrator (#2804 step 7), and so is the name that only
+        # Home's sheet underlines on keyboard focus
+        # (.link-card > a:focus-visible .link-card-label), which beats no
+        # shared rule.
+        ".review-work > .link-cards": ".link-cards",
+        ".review-work .link-card-count": ".link-card-count",
+        ".review-work .link-card-off": ".link-card",
     },
 }
 
@@ -126,15 +133,12 @@ NARROWER_OVERRIDES = {
 # A copy kept on purpose, for good, has a reason that starts "keep:" and
 # says why instead.
 REASON = re.compile(r"(?:step [2-7]|keep): \S")
-CHEVRON = "step 7: the disclosure chevron and summary, one shared rule"
 # Compare on day's field row (a day box and its button) and the table
 # navigator's form share a plain wrapping flex row's five declarations, not
 # one component: neither should follow the other's changes.
 CONTROL_ROW = "keep: a plain flex row, the same as the navigator's form by chance"
 FIELDS = "step 5: a converted form page's field group, once per page sheet"
-LINK_CARDS = "step 7: Home's link cards, the version parts takes"
 SPACING = "step 5: a form page's and its panel body's spacing"
-SPLIT = "step 7: the Review work split, drawn by Home and My review work"
 # Page rules that draw a shared selector only once read as forms(): a member
 # of a shared :is() or :where() list, or a shared selector behind a page
 # wrapper. Page key -> reason, per sheet.
@@ -190,46 +194,12 @@ PAGE_SHEET_REPEATS = {
         "[data-time-entry=time]": FIELDS,
         "[type=date]": FIELDS,
     },
-    ("stewardship-overview.css", "stewardship-review.css"): {
-        ".review-work-kicker": SPLIT,
-        ".review-work-or": SPLIT,
-        ".review-work-or::after": SPLIT,
-        ".review-work-or::before": SPLIT,
-        ".review-work-split": SPLIT,
-        ".review-work-split-row": SPLIT,
-        ".review-work-tables": SPLIT,
-        ".review-work-tables > .review-work-kicker": SPLIT,
-        ".review-work-wizard": SPLIT,
-        ".review-work-wizard > .btn": SPLIT,
-        ".review-work-wizard-help": SPLIT,
-        ".review-work-wizard-off": SPLIT,
-        ".review-work-wizard-text": SPLIT,
-    },
 }
 # Page rules whose declarations are another rule's under another selector
 # (see declaration_copies()). Rule key -> reason, per sheet.
 DECLARATION_COPIES = {
-    "stewardship-go-live.css": {
-        ".go-live-page .go-live-counts > summary": CHEVRON,
-        ".go-live-page .go-live-counts > summary::before": CHEVRON,
-    },
-    "stewardship-mail.css": {
-        ".mail-page details:is([data-keep-open], .copy-email) > summary::before": (
-            CHEVRON
-        ),
-    },
-    "stewardship-overview.css": {
-        ".link-card > a:first-child, .link-card-off": LINK_CARDS,
-    },
     "stewardship-reports.css": {
         ".compare-day-row": CONTROL_ROW,
-        ".contact-details > details > summary::before": CHEVRON,
-        "details.comparison-notes > summary::before": CHEVRON,
-        "details.filter-panel > summary::before": CHEVRON,
-    },
-    "stewardship-review.css": {
-        "details.by-ministry > summary": CHEVRON,
-        "details.by-ministry > summary::before": CHEVRON,
     },
 }
 
@@ -1017,6 +987,43 @@ def test_no_page_rule_repeats_a_small_shared_component():
     found = small_component_copies(SHARED, {"a.css": f".campaign-save {{ {body} }}"})
     assert found == [("a.css", ".campaign-save")]
     assert small_component_copies(SHARED, {"a.css": ".x { text-align: end }"}) == []
+
+
+def chevrons(sheets):
+    """The page sheets' rules that draw a disclosure's chevron, as (sheet,
+    key) pairs: one that hides the browser's own marker, or that turns a
+    ::before or ::after by 45 degrees either way. Both are only ever the
+    chevron's, so a copy is found in part. (A marker drawn another way, as
+    a character or an image, is not found.)"""
+    return sorted(
+        (sheet, key)
+        for sheet, css in sheets.items()
+        for key, declarations in rules(css)
+        if key.endswith("::-webkit-details-marker")
+        or key.endswith(("::before", "::after"))
+        and any(
+            "45deg" in dict(declarations).get(name, "")
+            for name in ("transform", "rotate")
+        )
+    )
+
+
+def test_only_the_shared_sheet_draws_a_disclosures_chevron():
+    """A page's disclosure has the class "disclosure", whose chevron the
+    shared sheet draws; seven page rules each drew it again (#2804 step 7)."""
+    assert chevrons(PAGE_CSS) == []
+    assert len(chevrons({PARTS: SHARED})) == 5
+    # Mutation check: any one of the old copy's three rules put back, or one
+    # drawn after the words with the property of its own.
+    for copy in (
+        "details.by-ministry > summary::-webkit-details-marker { display: none }",
+        ".x > summary::before { width: .4rem; transform: rotate(-45deg) }",
+        ".x[open] > summary::before { transform: rotate(45deg) }",
+        ".x > summary::after { rotate: -45deg }",
+    ):
+        assert len(chevrons({**PAGE_CSS, "stewardship-new.css": copy})) == 1
+    # The help tips' own turned arrows and a rule for the words are none.
+    assert chevrons({"a.css": ".x > summary { font-size: inherit }"}) == []
 
 
 def _is_fieldset(selector):

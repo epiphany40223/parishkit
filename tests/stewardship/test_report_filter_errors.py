@@ -206,14 +206,14 @@ def test_line_is_reserved_and_shows_only_its_own_refusal():
 def test_panel_opens_for_a_refused_filter_with_none_applied():
     """An error inside the Filters panel is never hidden behind it."""
     source = "{% filterpanel query %}<p>x</p>{% endfilterpanel %}"
-    assert '<details class="filter-panel" data-filter-panel>' in render(
+    assert '<details class="disclosure filter-panel" data-filter-panel>' in render(
         source, query=FinancialQuery()
     )
     error = FilterError("first_end", "Enter a date.", FinancialQuery())
     html = render(
         source, query=FinancialQuery(), **error_context(error, FIELD_IDS, FIELD_LINES)
     )
-    assert '<details class="filter-panel" data-filter-panel open>' in html
+    assert '<details class="disclosure filter-panel" data-filter-panel open>' in html
     # The count is of the filters the results use: none.
     assert "none applied" in html
 

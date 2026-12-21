@@ -56,7 +56,7 @@
 <dt>{% translate "Families without an eligible email address" %}</dt><dd>{{ no_email|out_of }}</dd>
 <dt>{% translate "Family emails due at once" %}</dt><dd>{{ families.messages|number }}</dd>
 <dt>{% translate "Report emails due at once" %}</dt><dd>{{ report_messages|number }}</dd></dl>
-<details class="go-live-counts" data-keep-open><summary>{% translate "Combined and skipped sends" %}</summary>
+<details class="disclosure go-live-counts" data-keep-open><summary>{% translate "Combined and skipped sends" %}</summary>
 <dl><dt>{% translate "Family sends combined into one message (not extra messages)" %}</dt><dd>{{ families.coalesced_slots|number }}</dd>
 <dt>{% translate "Family sends skipped" %}</dt><dd>{{ families.skipped_slots|number }}</dd>
 <dt>{% translate "Report sends combined into one message (not extra messages)" %}</dt><dd>{{ digests.coalesced_slots|number }}</dd>

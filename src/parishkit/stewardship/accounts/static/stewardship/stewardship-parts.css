@@ -2,8 +2,8 @@
  * Shared partials on a converted Admin page, in the family look (#2756).
  *
  * The shared partials (the Family hub's section components, the row
- * dialogs, link cards, the binary choice, the export row,
- * the filter templates, the table's navigator, sort
+ * dialogs, disclosures, link cards, the Review work split, the binary
+ * choice, the export row, the filter templates, the table's navigator, sort
  * headings and selection bar, stat tiles, charts, the inactivity dialog)
  * keep the classic classes and plain elements they were written with,
  * when classic pages drew them too (until #3076). No Admin page loads
@@ -455,15 +455,17 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 
 /* A row of cards, each its label, a one-line value, its explanation and
    its share bar. Every value's line is 2rem tall whatever its size, so a
-   value that changes in place moves nothing (UI-R-011). On a phone they
-   stack, and a value shrinks with the room left for it so it never widens
-   the page. */
+   value that changes in place moves nothing (UI-R-011), and stays inside
+   its tile (UX conventions, "Stat tiles"): a row's columns are at least
+   12.5rem, wide enough for its longest value. */
 .stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12.5rem, 100%), 1fr)); gap: var(--s3); margin: 0; padding: 0; list-style: none; }
 .stat-tile { display: flex; flex-direction: column; gap: var(--s1); min-width: 0; padding: var(--s3) var(--s4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-subtle); }
 .stat-label { font-size: var(--text-md); font-weight: 600; color: var(--text-muted); }
 .stat-value { font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .stat-value-long { font-size: var(--text-xl); }
-.stat-value-longest { font-size: var(--text-lg); }
+/* 17 characters at 1rem fit the 12.5rem tile in Linux's wide DejaVu font,
+   and a larger size does not (#1537). */
+.stat-value-longest { font-size: 1rem; }
 .stat-detail { font-size: var(--text-sm); color: var(--text-muted); }
 /* An unknown value's "i" sits in the value's line without growing it: its
    own line is the button's height, not the value's 2rem (#2771). */
@@ -481,14 +483,29 @@ table .nowrap, table td.numeric { white-space: nowrap; }
 :is(.stat-bar, [data-live-status="task"]) progress::-webkit-progress-bar { background: var(--surface-sunken); }
 :is(.stat-bar, [data-live-status="task"]) progress::-webkit-progress-value { background: var(--accent); }
 :is(.stat-bar, [data-live-status="task"]) progress::-moz-progress-bar { background: var(--accent); }
+/* On a phone the tiles stack, and a value shrinks with the room left for
+   it so it never widens the page (#1667): the room is the window less the
+   page's, the panel's and the tile's gutters and borders (6rem and 4px)
+   and 16px for a scrollbar. Each divisor is the width in ems of that
+   size's longest value in DejaVu: 7, 9, 13 and 17 characters (StatTile.fit).
+   So a short value that fits keeps its size (#2804). 12px, not a rem,
+   keeps a value legible at extreme text sizes without outgrowing the
+   room. */
 @media (max-width: 40rem) {
   .stat-tiles { grid-template-columns: minmax(0, 1fr); }
-  .stat-value { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 7, var(--text-2xl)); }
-  .stat-value-long { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 8.4, var(--text-xl)); }
-  .stat-value-longest { font-size: clamp(var(--text-xs), (100vw - 5rem - 20px) / 9.9, var(--text-lg)); }
+  .stat-value { font-size: clamp(12px, (100vw - 6rem - 20px) / 4.5, var(--text-2xl)); }
+  .stat-value-medium { font-size: clamp(12px, (100vw - 6rem - 20px) / 5.8, var(--text-2xl)); }
+  .stat-value-long { font-size: clamp(12px, (100vw - 6rem - 20px) / 8.4, var(--text-xl)); }
+  .stat-value-longest { font-size: clamp(12px, (100vw - 6rem - 20px) / 10.5, 1rem); }
 }
-/* Four tiles go four or two and two across, never three and one. */
+/* Balanced lines (#1537): a row of four or five tiles never leaves one
+   alone on a line, so four go 4 or 2 + 2 across and five go 5 or 3 + 2.
+   Each track's minimum is 12.5rem while the whole row fits on one line,
+   and otherwise a half or a third of the row ("(W - 100%) * 100000" is
+   huge until the row is W wide); five whose third is under 12.5rem stack.
+   W is the row's width with every tile at 12.5rem and the gaps. */
 @media (min-width: 40.0625rem) {
+  .stat-tiles:has(> [data-stat]:nth-child(5):last-child) { grid-template-columns: repeat(auto-fit, minmax(max(clamp(12.5rem, (65.5rem - 100%) * 100000, (100% - 1.5rem) / 3), min(100%, (39rem - 100%) * 100000)), 1fr)); }
   .stat-tiles:has(> [data-stat]:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(clamp(12.5rem, (52.25rem - 100%) * 100000, (100% - var(--s3)) / 2), 1fr)); }
 }
 
@@ -581,18 +598,17 @@ td > .live-changed:not([hidden]) + br { display: none; }
 [data-keep-height] > .visually-hidden:first-child + * { margin-top: 0; }
 [data-keep-height] > :last-child { margin-bottom: 0; }
 
-/* ---- Disclosures: Show unchanged, a chart's Exact values, the Backup
-   encryption key page's steps and cautions, System logs' Filter by
-   identifier, Off-site backups' Google steps and the refresh schedule's Edit
-   as text (#3074) --------------------------------------------------------- */
+/* ---- Disclosures (<details class="disclosure">) -------------------------- */
 
-/* Home's All three parts (#3028) is a button disclosure (aria-expanded)
-   with the same chevron; stewardship-overview.css draws the rest. */
-
-details.hub-unchanged > summary, details.chart-table > summary, details.backup-key-disclosure > summary, details.log-more-filters > summary, details.integration-disclosure > summary, details.schedule-text > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
-:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::-webkit-details-marker { display: none; }
-:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text) > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
-:is(details.hub-unchanged, details.chart-table, details.backup-key-disclosure, details.log-more-filters, details.integration-disclosure, details.schedule-text)[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
+/* Every Admin disclosure with the family's chevron, which turns when open
+   (#2804): a page's sheet sets only what its own summary's words need,
+   never the chevron (test_converted_sheet_rules.py). Home's All three
+   parts (#3028) is a button disclosure (aria-expanded) with the same
+   chevron; stewardship-overview.css draws the rest. */
+.disclosure > summary { display: inline-flex; align-items: center; gap: var(--s2); min-height: 1.5rem; color: var(--accent-text); font-size: var(--text-md); font-weight: 600; list-style: none; cursor: pointer; }
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::before, .home-start-more::before { content: ""; flex: none; width: .4rem; height: .4rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.disclosure[open] > summary::before, .home-start-more[aria-expanded="true"]::before { transform: rotate(45deg); }
 details.hub-unchanged { margin: var(--s3) 0; }
 
 /* ---- Charts (components/chart.html; chart-v1.css draws the figure) ------ */
@@ -649,28 +665,97 @@ body #vg-tooltip-element table tr td.key { color: var(--text-muted); }
   .tabs .tabs-tab[aria-selected="true"] { border-bottom-color: Highlight; }
 }
 
-/* ---- Link cards (Overview pages) ----------------------------------------- */
+/* ---- Link cards (components/link-cards.html) ------------------------------ */
 
-.link-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
-.link-card { border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
-.link-card > a, .link-card.link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
-.link-card > a:hover { background: var(--surface-hover); }
+/* Each card is one link: its name, then its stages and note beneath, and
+   its count large at its end. The start edge and the count's colour only
+   reinforce the count (UX conventions, "Overview pages"): warning while
+   above zero; at zero the edge is the accent, without a count plain. A
+   greyed card is muted text, never a link. Each card is a container, so a
+   narrow one drops its count under its name (below; #3418). My review
+   work's smaller cards are stewardship-review.css's (#2804). */
+.link-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr)); gap: var(--s2); margin: 0; padding: 0; list-style: none; }
+.link-card { container: link-card / inline-size; min-width: 0; border: 1px solid var(--border); border-inline-start-width: .25rem; border-radius: var(--radius); background: var(--surface); }
+.link-card > a, .link-card-off { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label count" "note count"; align-items: center; column-gap: var(--s3); height: 100%; padding: var(--s2) var(--s3); color: var(--text); text-decoration: none; }
+.link-card > a:hover { border-radius: inherit; background: var(--surface-hover); }
 .link-card > a:hover .link-card-label { text-decoration: underline; }
-.link-card-label { grid-area: label; font-weight: 600; font-size: var(--text-md); }
-.link-card > a .link-card-label { color: var(--accent-text); }
-.link-card-note { grid-area: note; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.35; }
-.link-card-count { grid-area: count; font-size: var(--text-xl); font-weight: 650; font-variant-numeric: tabular-nums; }
-/* The number itself says how much waits; its warning colour while above
-   zero only reinforces it, as the classic card's start bar did. */
-.link-card-attention .link-card-count { color: var(--warning); }
-.link-card-off { color: var(--text-muted); background: var(--surface-subtle); }
+.link-card-label { grid-area: label; font-weight: 600; font-size: var(--text-md); color: var(--accent-text); }
 .link-card-off .link-card-label { color: var(--text-muted); }
+.link-card-note { grid-area: note; color: var(--text-muted); font-size: var(--text-sm); line-height: 1.35; }
+.link-card-count { grid-area: count; font-size: var(--text-2xl); font-weight: 650; line-height: 2rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.link-card > a:not(:has(> .link-card-count)) { column-gap: 0; }
+.link-card-attention { border-inline-start-color: var(--warning-border); }
+.link-card-attention .link-card-count { color: var(--warning); }
+.link-card-clear { border-inline-start-color: var(--accent); }
+/* A card with the other mode's count: its small second link at the end,
+   below the card's own on a narrow card, inside the card either way: on a
+   line of its own it may shrink, so enlarged text wraps between its words
+   rather than run past the card's edge (#3568). Neither link of a split
+   card keeps a lone link's height: 100%. The flex line already stretches
+   each beside the other, and where they wrap, a link as tall as the whole
+   card would end below it (#3568). */
 .link-card-split { display: flex; flex-wrap: wrap; }
-/* Neither link of a split card keeps a lone link's height: 100%. The flex
-   line already stretches each beside the other, and where they wrap, a
-   link as tall as the whole card would end below it (#3568). */
-.link-card-split > a:first-child { flex: 1 1 auto; height: auto; }
-.link-card > a.link-card-other { display: flex; align-items: center; height: auto; padding: var(--s2); border-inline-start: 1px solid var(--border); font-size: var(--text-sm); }
+.link-card-split > a:first-child { flex: 1 1 10rem; height: auto; }
+.link-card > a.link-card-other { display: flex; align-items: center; height: auto; min-height: 1.5rem; padding: var(--s1) var(--s3); border-inline-start: 1px solid var(--border); color: var(--accent-text); font-size: var(--text-sm); }
+/* A label breaks only between words, never inside one (UI-R-021): a card
+   too narrow for its name's longest word beside a four-digit count stacks
+   its parts in reading order, the name at the top and its stages, count
+   and note each on a line of its own at the bottom. The name's row takes
+   the card's spare height, so the counts of a row of cards share a top
+   whatever their names' lengths. The count keeps its size, since it is
+   the card's point (#3418: hyphenation and a smaller count were
+   rejected). A greyed card is the container itself, so it keeps its grid;
+   it has no count. */
+@container link-card (width < 13rem) {
+  .link-card > a:first-child { grid-template-columns: minmax(0, 1fr); grid-template-rows: 1fr; grid-template-areas: none; align-items: end; }
+  .link-card > a:first-child > * { grid-area: auto; }
+  .link-card > a:first-child > .link-card-label { align-self: start; }
+  .link-card > a.link-card-other { padding-inline: var(--s2); }
+}
+
+/* ---- The Review work split (review-work-split.html) ---------------------- */
+
+/* Home and My review work (#2123): the One at a time pane, a rule with
+   "or", then the In bulk stream groups, each page's own. The split is a
+   container, so the layout follows the room it has: from 48rem side by
+   side, the pane's button under its text; below, stacked, the rule
+   horizontal. The pane is an ordinary panel (the family's .panel), as tall
+   as what it holds. Beside the groups its one primary button keeps its
+   label on one line, the pane widening rather than wrap it; stacked, the
+   pane is the split's width, so the label may wrap between words, never
+   inside one, and enlarged text never scrolls the page sideways (#3418;
+   UI-R-020, UI-R-021). */
+.review-work-split { container: review-work / inline-size; }
+.review-work-split-row { display: flex; flex-direction: column; gap: var(--s3); }
+.review-work-wizard { display: flex; flex-flow: row wrap; align-items: center; gap: var(--s2) var(--s4); padding: var(--s4); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); }
+.review-work-wizard-text { display: flex; flex: 1 1 16rem; flex-direction: column; gap: var(--s2); }
+/* The halves' labels are sentence case like the family's other labels (the
+   facts' terms): no uppercase or extra letter-spacing (the Administrator,
+   2026-12-09). */
+.review-work-kicker { display: block; color: var(--text-muted); font-size: var(--text-sm); font-weight: 600; }
+.review-work-wizard-help, .review-work-wizard-off { color: var(--text-muted); font-size: var(--text-md); line-height: 1.45; }
+/* Two classes' weight: the family's p:last-child would take the margin. */
+.review-work-wizard > .review-work-wizard-off { margin: 0; }
+.review-work-wizard > .btn { max-width: 100%; white-space: normal; }
+.review-work-or { display: flex; align-items: center; gap: var(--s2); color: var(--text-muted); font-size: var(--text-xs); font-weight: 600; }
+.review-work-or::before, .review-work-or::after { content: ""; flex: 1 1 auto; height: 1px; background: var(--border); }
+.review-work-tables { min-width: 0; }
+.review-work-tables > .review-work-kicker { margin-bottom: var(--s2); }
+@container review-work (width >= 48rem) {
+  .review-work-split-row { flex-direction: row; align-items: stretch; gap: var(--s5); }
+  .review-work-wizard { flex: 0 0 13rem; flex-flow: column nowrap; align-self: flex-start; align-items: flex-start; gap: var(--s3); min-width: min-content; }
+  .review-work-wizard > .btn { max-width: none; white-space: nowrap; }
+  .review-work-wizard-text { flex: none; }
+  .review-work-or { flex-direction: column; }
+  .review-work-or::before, .review-work-or::after { width: 1px; height: auto; }
+  .review-work-tables { flex: 1 1 auto; }
+  /* Beside the pane the groups are narrower: shorter, smaller stream names
+     and narrower cards keep each stream on one row at 1366 px, so both
+     pages still fit 1366 x 768. */
+  .review-work-wizard ~ .review-work-tables :is(h2, h3) { flex-basis: 7.5rem; font-size: var(--text-base); }
+  .review-work-wizard ~ .review-work-tables .link-cards { flex-basis: 20rem; grid-template-columns: repeat(auto-fit, minmax(min(8.5rem, 100%), 1fr)); }
+  .review-work-wizard ~ .review-work-tables :is(.link-card > a:first-child, .link-card-off) { column-gap: var(--s2); padding-inline: var(--s2); }
+}
 
 /* ---- The export row (Downloaded files, Export actions) -------------------- */
 

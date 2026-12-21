@@ -315,14 +315,16 @@ def test_settled_and_waiting_emails_draw_no_form_in_the_panel(path):
     its closed disclosure below (#1563)."""
     html = fixture_page(path)
     assert "<form" not in panel(html)
-    assert '<details id="delivery-note-disclosure" data-keep-open>' in html
+    note = '<details id="delivery-note-disclosure" class="disclosure" data-keep-open>'
+    assert note in html
 
 
 def test_a_settled_emails_history_is_closed():
     """Once an email is delivered its attempt history waits closed."""
     html = fixture_page("/delivery-note-only")
-    assert '<details id="attempt-history-disclosure" data-keep-open>' in html
-    assert '<details id="attempt-history-disclosure"' not in fixture_page("/delivery")
+    history = '<details id="attempt-history-disclosure"'
+    assert history + ' class="disclosure" data-keep-open>' in html
+    assert history not in fixture_page("/delivery")
 
 
 def test_the_question_radios_are_in_no_form():
