@@ -163,6 +163,19 @@ def identity(store, release, path):
     return {"release": release, "sha256": sha256}
 
 
+def still_there(store, fd, path):
+    """Whether ``path`` still holds the very file open at ``fd``, by device
+    and inode, no link followed; False when either cannot be told. Holding
+    the file open is what makes those two enough: a swap leaves the old
+    file without a name, and its inode number could be given to the next
+    file made, but never while it is open."""
+    try:
+        held, named = store.fstat(fd), store.lstat(path)
+    except OSError:
+        return False
+    return (held.st_dev, held.st_ino) == (named.st_dev, named.st_ino)
+
+
 def stamped(data):
     """The release the build stamped into the zipapp ``data``: the fifth
     argument of the call of ``run`` that ends its ``__main__.py``

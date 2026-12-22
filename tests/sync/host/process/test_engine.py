@@ -58,8 +58,10 @@ from parishkit.hosttools.supervise import Child  # noqa: E402
 from .test_locks import conflicts, eventually  # noqa: E402
 from .test_syscalls import SOURCE, tool, wait_for_end  # noqa: E402
 
-# The fake product's update tool, run after the harness with its spec (a
-# JSON object) as its first argument and its own arguments after it.
+# The fake product's update tool, run after the harness with its spec's
+# file (a JSON object) as its first argument and its own arguments after
+# it. The file stands for the zipapp too: a launcher's last argument is the
+# file the run was started from, which must stay there (#3636).
 # Started again as its lock holder, it gets the holder's arguments there
 # instead, as Locks.held writes them after its launcher.
 ENGINE = """
@@ -68,7 +70,8 @@ from pathlib import PurePosixPath
 from parishkit.hosttools import hooks, layout, policy, updater
 from parishkit.hosttools.supervise import Call
 
-spec = json.loads(sys.argv[1])
+with open(sys.argv[1]) as given:
+    spec = json.load(given)
 root = PurePosixPath(spec["root"])
 LAYOUT = layout.Layout(
     spec["name"],
@@ -221,8 +224,9 @@ class Product:
         return self.root / "deployment.lock"
 
     def spec(self, stop=None, hold=False):
-        """The tool's spec: stop at ``stop`` (sleeping, or with ``hold``
-        running a held call that waits for ``release``). The held call
+        """The file of the tool's spec, one for each choice: stop at
+        ``stop`` (sleeping, or with ``hold`` running a held call that waits
+        for ``release``). Written again it stays the same file. The held call
         first writes which of descriptors 3 and 4 (the holder's locks)
         it has to ``fds``, checking its own (``$$``) links in ``/proc``
         before any redirection could open one, then says it started."""
@@ -233,17 +237,18 @@ class Product:
             f"echo started > {self.root}/at-held; "
             f"while [ ! -e {self.root}/release ]; do /bin/sleep 0.05; done"
         )
-        return json.dumps(
-            {
-                "name": self.name,
-                "root": str(self.root),
-                "log": str(self.log),
-                "stop": stop,
-                "hold": hold,
-                "held": held,
-                "path": SOURCE,
-            }
-        )
+        fields = {
+            "name": self.name,
+            "root": str(self.root),
+            "log": str(self.log),
+            "stop": stop,
+            "hold": hold,
+            "held": held,
+            "path": SOURCE,
+        }
+        file = Path(self.root / f"spec-{stop}-{hold}.json")
+        file.write_text(json.dumps(fields))
+        return str(file)
 
     def events(self):
         """The update log's events, in order."""

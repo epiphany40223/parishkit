@@ -273,8 +273,9 @@ def test_what_is_logged_and_told_of_a_hand_off_cut_short(installed, owner):
 
 
 def test_the_verified_release_is_named_when_both_updaters_are_the_same_file():
-    # A run that waited for the locks while another replaced its updater
-    # hands over under its own old release with the new file's sha256.
+    # An updater from before #3636 that waited for the locks while another
+    # run replaced it hands over under its own old release with the new
+    # file's sha256.
     machine = Machine()
     left(machine, NEW, before={"release": TARGET.tag, "sha256": sha(NEW)})
     assert next_run(machine) == 0

@@ -3084,6 +3084,7 @@ def at_exec(machine):
         seen["locked"] = sorted(exclusive)
         seen["hooks"] = machine.product.names()
         seen["ready"] = list(machine.releases.ready)
+        seen["read"] = [each[3] for each in host._handles.values() if each[1] == "read"]
 
     machine.fake.on_replace = look
     return seen
@@ -3105,6 +3106,8 @@ def test_a_newer_updater_is_proved_swapped_in_and_handed_the_run_with_the_locks(
     offer = target.record.updater
     assert ("fetch", target, [target.image], offer) in machine.releases.seen
     assert seen["ready"][-1][0] == "end"
+    # The file the run was started from is closed by then (#3636).
+    assert seen["read"] == []
     # The exec: the interpreter and options it ran with, the installed
     # path, and the three locks it holds, which it keeps across it.
     fds = seen["record"]["locks"]
@@ -3324,7 +3327,7 @@ def test_an_exec_that_returns_is_refused_and_notified():
 def test_a_running_updater_that_cannot_be_read_is_notified_once():
     # *Proposed, #3623*: a target of its own release needs its sha256.
     machine = updating()
-    machine.host.fs_unlink(OWN)
+    machine.host.plant(OWN, OLD, mode=0o777)
     given = {"target": offering(release=TARGET), "launcher": SELF}
     given["updater"] = {"release": TARGET.tag}
     (notice,) = again(machine, **given)

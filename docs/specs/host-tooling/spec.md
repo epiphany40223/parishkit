@@ -2820,7 +2820,8 @@ at the end of every run (HT-R-048's **The units**).
   `updater`, as built (#3584), but for which tools write that field and
   how the installed updater is told, Proposed below (#3608), since
   `--record-running` writes no `updater` of its own accord. **Cut
-  short** stays Proposed, and is built (#3635).*
+  short** stays Proposed, and is built (#3635); so does **Replaced while
+  it waited** (#3636).*
   - **The record** is a file of its own, `handoff`, beside the
     `changing` record in `/var/lib/parishkit-PRODUCT/`, written and
     removed as Sync's
@@ -2918,7 +2919,9 @@ at the end of every run (HT-R-048's **The units**).
       first. A run that waited for the locks while another one replaced
       its updater can hand over naming its own release with the new
       file's sha256, so that both have one sha256; only the release of
-      the one taking over comes from a verified record.
+      the one taking over comes from a verified record. *(Proposed,
+      #3636)* Only an updater from before **Replaced while it waited**
+      (below) can still do so.
     - **The new file.** In the first case, it is removed only when its
       name is an atomic write's leftover of the installed name, only root
       can change it, and its sha256 is the one the record names as taking
@@ -2966,6 +2969,42 @@ at the end of every run (HT-R-048's **The units**).
       over, and then reports nothing. The run's own end is told as any
       run's is. A kill just before that call leaves the event in the log
       alone; it is never told twice.
+  - **Replaced while it waited.** *(Proposed,
+    [#3636](https://github.com/epiphany40223/parishkit/issues/3636), as
+    built.)* Another run can replace the file a run was started from (the
+    installed updater, or the previous copy, which every swap writes)
+    before that run holds the locks: a run by hand waits for the
+    server-wide lock, and any run may wait for the product's own. The run
+    is then still the old updater, whose name for itself, previous copy,
+    units and undo of a change would all be wrong. So a run opens the file
+    it was started from as it begins, once its log is open, and, once it
+    holds every lock and before any other step (the recovery above and the
+    undo of a change included), checks that its path still holds that very
+    file, by device and inode. The file is held open until then, since the
+    inode number of a file no longer there may be given to a new one, but
+    not while it is open. When the path holds another file, or none, then
+    or already as the run opens it:
+    - **the timer's run** ends deferred, and the next firing starts
+      whatever updater is there;
+    - **a run by hand** (`--now`, `--resume`, `--record-running` or
+      `--install-self`) ends refused, and says to run it again.
+
+    Either names the path and, for a path with no file left at it, the
+    way on: the `--install-self` of a verified copy (HT-R-052). Either
+    changes nothing: it lets the locks go, is logged, sends no notice and,
+    as a run refused at the locks, writes no status file, so it is no busy
+    night, uses no turn and leaves the last check as it was. Any other
+    file counts, one with the same bytes too. A run started from a copy
+    elsewhere goes on, whatever happens to the installed updater, since
+    its own file is still there. A run handed over is not checked: its
+    record proves it (HT-R-050). A file that is there but cannot be opened
+    is not taken for one replaced: the run goes on, and the step that must
+    read it refuses ([HT-R-031](#logging-and-status)). *Not covered:* a
+    swap while the updater starts (it loads its modules and opens its
+    log), before it opens that file; and `--check`, which waits for the
+    product's locks too, but installs no release: after a swap it reports
+    as the old updater, and may put that one's pinned cosign back until
+    the next run puts its own in.
   - **An updater that cannot start.** Should an installed updater fail to
     start at all after a swap (the self-test exists to prevent it), no
     run can say so: its unit's failures are in the journal, and the
@@ -2985,13 +3024,19 @@ at the end of every run (HT-R-048's **The units**).
     updater is removed; one under an unverified updater refuses until
     `--install-self` runs, each refusal naming the way on for its reason;
     a record that names one sha256 twice gives the release taking over;
-    a cut during the swap leaves one whole zipapp
-    at the installed path; a newer updater's `state.json` is read by the
-    previous copy; *(Proposed, #3608)* on a server whose `state.json`
-    names no updater (P-12's, which `--record-running` leaves so), a run
-    from the installed path and `--install-self` from a copy tell the
-    installed updater alike, by its file: the same release (its
-    version), and the run also its sha256.
+    *(Proposed, #3636)* each kind of run whose updater is replaced while
+    a run by hand waits, or between its start and each lock, changes
+    nothing, also when the new file has a used inode number or the file is
+    gone as the run begins, and the next run goes on; so does a run from
+    the previous copy, when that is replaced; a run from a copy elsewhere
+    and one handed over are not stopped; a cut during the swap leaves one
+    whole zipapp at the installed path; a newer updater's `state.json` is
+    read by the previous copy;
+    *(Proposed, #3608)* on a server whose `state.json` names no updater
+    (P-12's, which `--record-running` leaves so), a run from the
+    installed path and `--install-self` from a copy tell the installed
+    updater alike, by its file: the same release (its version), and the
+    run also its sha256.
 - **HT-R-052 A failed self-update.** *Decided (2026-12-19, #3216):* it
   is the backstop, and the old updater does not run the change.
   *Decided (2026-12-20, #3523), as built (#3584), but for Home's words
@@ -3112,8 +3157,10 @@ notices.
   that writes its update log (an update run, and each of its modes
   that writes the log) rotates it at the start, once it holds the
   product's intent and deployment locks, so two runs never rotate it
-  at once: a log of 4 MiB or more becomes `NAME.1`, each earlier file
-  moves up one number and four are kept, the oldest replaced. Each
+  at once. *(Proposed, #3636)* A run that HT-R-051's **Replaced while
+  it waited** ends has ended before that. *(Proposed)* A log of 4 MiB
+  or more becomes `NAME.1`, each earlier file moves up one number and
+  four are kept, the oldest replaced. Each
   step is a rename in the log's directory, so no line is lost: what the
   run wrote before, and what a run refused at the locks writes to the
   file it opened, lands in `NAME.1`. A run whose log was rotated by
@@ -3269,7 +3316,8 @@ notices.
         mode is told, since the status file can still be written there);
         a timer run that finds the container runtime stopped, since a
         notice may start it (HT-R-046); and a run refused at the locks,
-        which writes no status.
+        *(Proposed, #3636)* or one whose updater was replaced while it
+        waited (HT-R-051), which writes no status.
       - *A limit, older than #3623:* while the status file cannot be
         written for another reason (a full or read-only filesystem), any
         cause is notified again at each firing that reaches it. That is
