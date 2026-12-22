@@ -215,19 +215,20 @@ structural tests enforce.
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
 | `records` | the strict reading and writing of the tools' JSON files, which `state` and the shared updater's `statefiles` use |
 | `questions` | the shared installer's questions, the checks of their answers, `--answers FILE` and the saved answers ([host tooling](../../host-tooling/spec.md#questions-and-answers)); Sync's installer does not use it |
-| `install` | the shared install run, up to the confirmation, and what a product's installer supplies ([host tooling](../../host-tooling/spec.md#the-install-sequence)); Sync's installer does not use it |
+| `install` | the shared install run, up to the confirmation, what a product's installer supplies, and the shared installer's entry point ([host tooling](../../host-tooling/spec.md#the-install-sequence)); Sync's installer does not use it |
+| `install_steps` | the shared install run's steps that change the server; Sync's installer does not use it |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
-| `resolve` | the updater's: the release an update would install, found from GitHub's list and verified, with its image (HT-R-015); Sync's installer does not use it |
+| `resolve` | the release an update would install, found from GitHub's list and verified, with its image (HT-R-015), and the shared installer's own release, verified the same way; Sync's installer does not use it |
 | `policy` | the shared updater's policy file, its last good copy, and the timing decisions: the window, the deferral and the campaign hold (HT-R-029, P-4, P-6, P-9, P-17, P-21) |
 | `timer` | the shared updater's timer: where an update run reads, keeps and decides by the policy, its questions of systemd, what `--now` skips, and the timer's units ([#3574](https://github.com/epiphany40223/parishkit/issues/3574)) |
 | `statefiles` | the shared updater's own `state.json`, `changing` and `handoff` records and status file, in Sync's field names |
 | `hooks` | the shared updater's hook contract: the hooks' table, a product's module and the check that refuses a defective one |
 | `handoff` | a hand-off's receiving side: the locks it passed on, checked, and its record compared with the run |
 | `engine` | the shared updater's run of the stages and its product's hooks (the [host-tooling spec](../../host-tooling/spec.md)'s "A run") |
-| `entry` | what every tool's entry point shares: its first act, the real machine it builds and its holder mode's start |
-| `updater` | the shared updater's entry point: the update tool's one argument grammar (an update run's options, a product's own modes, its help), and its holder mode's check of the deployment and server-wide locks |
+| `entry` | what every tool's entry point shares: its first act, the real machine it builds and its holder mode's start, with the shared updater's and installer's check of the deployment and server-wide locks |
+| `updater` | the shared updater's entry point: the update tool's one argument grammar (an update run's options, a product's own modes, its help), and its holder mode |
 | `selfupdate` | the shared updater replacing itself with a new release's: the new zipapp proved and tried, put in place with the old one kept, the old one put back, and the self-test mode (HT-R-049, HT-R-050, HT-R-052) |
 | `snapshot` | the snapshot, `snapshot.for`, the swap marker and the rollback copies |
 | `release` | `release.json`, Sync's cosign pin and release signer, verification, pulls |
@@ -250,8 +251,8 @@ structural tests enforce.
 `durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
 `handoff`, `engine`, `entry`, `updater`, `selfupdate`, `download`,
 `https`, `cosign`, `jsondata`, `releases`, `resolve`, `workdir`,
-`platforms`, `policy`, `timer`, `questions` and `install` are the modules
-every product's host tools will share
+`platforms`, `policy`, `timer`, `questions`, `install` and `install_steps`
+are the modules every product's host tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

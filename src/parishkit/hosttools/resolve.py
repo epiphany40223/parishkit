@@ -9,8 +9,9 @@ Stewardship's ``update --check`` calls it and prints what it found. The
 engine takes its target from its product's ``releases.resolve``;
 Stewardship's (``published.Releases.resolve``) calls this walk.
 
-``Resolver``, made once the run holds the product's locks, has made its
-working directory (``workdir``) and holds cosign open (``cosign.kept``):
+``Downloads`` makes a run's working directory (``workdir``) and holds
+cosign open (``cosign.kept``), once the run holds the product's locks; the
+shared installer verifies its own release with it too. Then ``Resolver``:
 
 1. ``newer``: GitHub's public list of releases, a page at a time, no
    token (``releases.listed``), until a page reaches the running release
@@ -41,7 +42,7 @@ hours. Each download and each cosign call has its own bound besides.
 import contextlib
 import dataclasses
 
-from . import cosign, download, releases
+from . import cosign, download, releases, workdir
 from .supervise import said
 from .supervise import status as status_of
 
@@ -78,6 +79,60 @@ class Source:
     product: object
     pinned: object
     report: str
+
+
+class Downloads:
+    """One run's working directory and cosign, for its downloads and their
+    checks: ``source``'s (``Source``), whose ``pin(machine)`` gives cosign's
+    name and sha256 there; ``tool`` is what messages call the run's
+    ("updater"). ``did`` lists what fetching cosign changed (its directory
+    and file, ``cosign.install``), and ``refused`` is the class of the
+    working directory's refusals."""
+
+    def __init__(self, source, pin, tool, refused):
+        self.source, self.pin, self.tool = source, pin, tool
+        self.workdir = workdir.WorkDir(source.pinned.layout, tool, refused)
+        self.cosign_fd = None
+        self.did = []
+
+    def make(self, run):
+        """Make the working directory, then have cosign for this machine
+        (kept, or downloaded), open it for the checks, and make its
+        ``HOME`` in the working directory."""
+        pinned = self.source.pinned
+        run.step = f"making the {self.tool}'s working directory"
+        self.workdir.make(run.store, run.record)
+        run.step = "checking cosign"
+        pin = self.pin(run.host.machine())
+        cosign.install(
+            pinned,
+            pin,
+            run.plain_run,
+            run.store,
+            run.say,
+            run.record,
+            self.did.append,
+        )
+        self.cosign_fd = cosign.kept(pinned, run.store, pin[1])
+        home = run.store.make_dir_at(self.workdir.fd, pinned.home.name, 0o700, 0, 0)
+        run.store.close(home)
+
+    def resolver(self, run, running, limit=None):
+        """The resolution (``Resolver``), for a host that runs version
+        ``running``."""
+        return Resolver(
+            self.source, run, self.workdir.fd, self.cosign_fd, running, limit
+        )
+
+    def close(self, run):
+        """Close cosign, if it is open, and remove the working directory
+        this run made, whether or not that worked."""
+        fd, self.cosign_fd = self.cosign_fd, None
+        try:
+            if fd is not None:
+                run.store.close(fd)
+        finally:
+            self.workdir.remove(run.store, run.say)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -229,9 +284,11 @@ class Resolver:
         what cosign said, and that nothing will install it."""
         result = self.run.plain_run(call)
         if status_of(result) != 0:
+            tool = self.source.pinned.rerun
             raise Refused(
-                f"{refused} ({said(result, 'cosign')}). The updater installs "
-                f"nothing it cannot verify; report it at {self.source.report}."
+                f"{refused} ({said(result, 'cosign')}). {tool[:1].upper()}{tool[1:]} "
+                "installs nothing it cannot verify; report it at "
+                f"{self.source.report}."
             )
 
     def fetch(self, name, url, limit, what, tag=None):

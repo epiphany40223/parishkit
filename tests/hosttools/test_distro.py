@@ -61,8 +61,11 @@ class Runner:
         self.calls = []
 
     def __call__(self, call):
-        """Answer one call."""
+        """Answer one call. In every test here ``change`` knows each call the
+        layer makes: a change, unless it has a lookup's limit (#3659)."""
         self.calls.append(call)
+        lookup = call.limit == distro.LOOK_LIMIT
+        assert (distro.change(call.argv) is None) is lookup, call.argv
         if not self.outcomes:
             raise AssertionError(f"no answer for {call.argv}")
         outcome = self.outcomes.pop(0)
@@ -973,6 +976,54 @@ def test_a_program_that_cannot_be_looked_at_refuses():
     with pytest.raises(Refused, match="/usr/sbin/ufw could not be looked at"):
         layer.open_web()
     assert runner.calls == []
+
+
+# ---- What the layer changes, for the lock holder ----
+
+DNF_ARGV = distro.dnf_call(("podman", "curl")).argv
+
+
+@pytest.mark.parametrize(
+    ("argv", "installs", "half"),
+    [
+        (apt_argv("update", 600), (), ""),
+        (apt_argv("install", 0, *PACKAGES), PACKAGES, distro.APT_HALF),
+        (DNF_ARGV, PACKAGES, distro.DNF_HALF),
+        (nft_add(), (), ""),
+    ],
+)
+def test_a_change_names_what_it_installs(argv, installs, half):
+    assert distro.change(argv) == installs
+    assert distro.half_done(argv) == half
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        (APT_GET,),
+        apt_argv("install", 600),
+        apt_argv("install", 600, "podman", "podman"),
+        apt_argv("install", 600, "--allow-downgrades"),
+        apt_argv("install", 6000, "podman"),
+        (*apt_argv("update", 600), "podman"),
+        (APT_GET, "-o", "DPkg::Lock::Timeout=600", "remove", "podman"),
+        ("/tmp/apt-get", *apt_argv("install", 600, "podman")[1:]),
+        DNF_ARGV[:-2],
+        (*DNF_ARGV, "--allowerasing"),
+        (str(UFW), "disable"),
+        (str(FIREWALL_CMD), "--reload"),
+        (str(NFT), "flush", "ruleset"),
+        (str(NFT), *("add", "rule", "inet")),
+        # A table of another tool's, another family's, and a name that nft
+        # would read as more than one.
+        nft_add("firewalld"),
+        tuple("ip" if part == "inet" else part for part in nft_add()),
+        nft_add(name="input; flush ruleset"),
+        (*nft_add(), "drop"),
+    ],
+)
+def test_any_other_call_is_no_change_of_the_layers(argv):
+    assert distro.change(argv) is None and distro.half_done(argv) == ""
 
 
 # ---- The family, from the platform check ----

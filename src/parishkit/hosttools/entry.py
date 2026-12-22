@@ -14,13 +14,16 @@ checks. Each entry point:
    own ``hold`` (``flow.hold`` over its checks), and returns its status;
 3. otherwise builds its run over ``machine``'s host and supervisor.
 
-Nothing here is a decision: tier P runs it, through the tools that use
-it, against the real machine.
+``holding`` makes the ``hold`` of the tools whose held calls keep the
+deployment and server-wide locks. Nothing else here is a decision: tier P
+runs it, through the tools that use it, against the real machine.
 """
 
 import os
 
+from . import flow, locks
 from .host import Host, report_stream, standard_descriptors
+from .layout import SERVER_LOCK
 from .supervise import Supervisor
 from .syscalls import HELD, REPORT, Syscalls
 
@@ -67,3 +70,33 @@ def holder(arguments, hold, check):
         dict(os.environ),
         lambda: report_stream(REPORT),
     )
+
+
+def holding(tool, layout, holds, programs, refused):
+    """The ``hold`` for ``holder`` of a ``tool`` whose runs keep the
+    deployment and server-wide locks during a held call (the updater's, and
+    the installer's): ``flow.hold`` over these checks: both locks inherited,
+    exclusive, at the holder's first two descriptors, then one of the
+    ``programs`` and a call that ``holds(argv, store)`` accepts
+    (``flow.held_call``). A refusal ends with the status ``refused``."""
+    inherited = (
+        (FIRST_LOCK, layout.locks.deployment, True),
+        (FIRST_LOCK + 1, SERVER_LOCK, True),
+    )
+
+    def hold(arguments, syscalls, store, environment, stream, errors=None):
+        """Run the holder once its checks pass."""
+        return flow.hold(
+            f"{tool} {locks.HOLD} is for its own use",
+            lambda *given: flow.held_call(*given, inherited, holds, programs),
+            arguments,
+            syscalls,
+            store,
+            environment,
+            stream,
+            errors,
+            refused=refused,
+            secrets=layout.secrets,
+        )
+
+    return hold

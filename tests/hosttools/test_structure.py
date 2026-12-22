@@ -399,6 +399,7 @@ WHOLE = "declaring a pattern or a whole module"
 MACHINE = "building the real machine"
 ENTRY = "importing the entry point"
 UPDATER = "importing the update tool's entry point"
+INSTALLER = "importing the installer's entry point"
 PRIMITIVES = "calling durable's filesystem primitives"
 PRIVATE = "reaching another object's private names"
 HOLDER = "calling the lock holder's primitives"
@@ -491,6 +492,7 @@ NETWORK = "reaching the network"
         # only a product's update tool may.
         ("engine", "import:parishkit.hosttools.updater", UPDATER),
         ("entry", "import:parishkit.hosttools.updater", UPDATER),
+        ("engine", "import:parishkit.hosttools.install", INSTALLER),
         # The holder's entry point reads its environment, not syscalls
         # (R-PROC-21), and only the holder calls its primitives.
         ("syscalls", "os.environ", "reading the environment"),
@@ -540,6 +542,7 @@ def test_a_misowned_declaration_fails_on_its_rule(module, name, what):
         ("entry", "import:parishkit.hosttools.syscalls"),
         ("entry", "import:parishkit.hosttools.host"),
         ("updater", "import:parishkit.hosttools.entry"),
+        ("install", "import:parishkit.hosttools.entry"),
         ("syscalls", "os.killpg"),
         ("syscalls", "path:/proc"),
         ("durable", ".fs_rename"),

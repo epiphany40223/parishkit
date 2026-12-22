@@ -1,48 +1,64 @@
-"""The shared install run, up to the confirmation (host-tooling spec, The
-install sequence, steps 1 to 5; #3656).
+"""The shared install run (host-tooling spec, The install sequence): steps 1
+to 5, up to the confirmation (#3656), what a product's installer supplies,
+and the tool's entry point. ``install_steps`` has the steps that change the
+server (#3659).
 
-This module knows no product: ``run`` is given an ``Install``, what a
+This module knows no product: ``main`` is given an ``Install``, what a
 product's installer supplies, and the release that installer installs. No
-product calls it yet. The steps that change the server are not built, so a
-confirmed run says so and ends: only the log and the lock files have
-changed, and every ending that is no success says that nothing was
-(``Installer.changed``).
+product calls it yet. ``Installer.changed`` is set just before the first
+change: until then every ending that is no success says that nothing was
+changed, and from then on none does.
 
-**The mark.** The later piece saves a first install's answers with an
-``install`` field, ``{"id": ..., "release": ...}``, before its first change,
-and takes it out once ``state.json`` is written. A repair never writes it.
+**The mark.** A first install's answers are saved, before its first change,
+with an ``install`` field, ``{"id": ..., "began": ..., "release": ...}``: the
+install ID, the release that began it and the one that goes on with it. It
+is taken out once ``state.json`` is written, and a repair never writes it.
 So ``install`` without ``state.json`` is a first install that did not
 finish; with ``state.json`` the product is installed, whatever the field
 says.
 
+**Held calls.** A call that changes the server runs under a lock holder,
+which keeps the deployment and server-wide locks if this run is killed.
+``accepts`` says which calls those are, and the holder mode runs no other.
+
 **Hooks.** ``HOOKS`` is the installer's own table, apart from
 ``hooks.HOOKS``: a row there would make every product's update module
-faulty until it had an install hook. Each is called with a
-``hooks.Context``, whose ``run`` makes a lookup, unheld, whose ``state`` is
-a copy of ``state.json`` (empty without one), and which names no release and
-takes no report. ``kind`` is what is on the server. After the context come:
+faulty until it had an install hook. The spec's Hooks section is their
+contract. Each is called with a ``hooks.Context``, whose ``record`` holds
+two tags, ``began`` and ``release`` (this installer's); ``kind`` is ``NEW``,
+``UNFINISHED`` or ``REPAIR``. After the context come:
 
-- ``host_checks(context, kind)``: a list of reasons to refuse, each saying
-  what to do, empty for none. For a ``NEW`` server it must name any sign of
-  an installation, and for an ``UNFINISHED`` one a site already in use;
-- ``questions(context, kind, saved)``, given all that ``questions.load``
-  returned: a pair, the ``questions.Question``s to ask, and None or a
-  function that makes the summary of the ``Answer``s by id. It may raise
-  ``questions.Refused``. Each of its lookups, and of the questions' checks
-  while a person answers, has a limit of its own;
-- ``running_release(context)``, asked on a repair only: the running image
-  by digest, or None when nothing runs, also because the container runtime
-  is stopped or missing, which a repair is to put right.
-
-``runtime``, ``setup``, ``first_start``, ``health`` and ``handoff`` are the
-later piece's; ``defects`` already asks for them.
+- ``host_checks(context, kind)``: a list of reasons to refuse;
+- ``questions(context, kind, saved)``: a pair, the ``questions.Question``s,
+  and None or a function that makes the summary of the ``Answer``s by id;
+- ``running_release(context)``: the running image by digest, or None;
+- ``runtime(context, answers, platform, layer)``, with the platform's
+  ``platforms.Release`` and a ``distro.Layer``;
+- ``fetch(context, answers, references)``: where it put the updater;
+- ``setup(context, answers)``: the product's fields for ``state.json``;
+- ``first_start(context, answers)``;
+- ``health(context, answers)``: a list of reasons it is not healthy;
+- ``handoff(context, answers)``: a list of lines to say at the end.
 """
 
 import math
 import posixpath
 from dataclasses import dataclass, field, replace
 
-from . import distro, flow, platforms, questions, records, selfupdate, statefiles
+from . import (
+    cosign,
+    distro,
+    entry,
+    flow,
+    locks,
+    platforms,
+    questions,
+    records,
+    releases,
+    resolve,
+    selfupdate,
+    statefiles,
+)
 from .durable import Untrusted
 from .hooks import (
     FAILED,
@@ -53,7 +69,19 @@ from .hooks import (
     Hook,
     HookFailed,
     copied,
+    held_problems,
     hook_problems,
+)
+from .hooks import accepts as holds_call
+from .install_steps import (
+    AGAIN,
+    ALWAYS,
+    MARK,
+    NEW,
+    REPAIR,
+    UNFINISHED,
+    UNPLACED,
+    Steps,
 )
 from .layout import ROOT, SERVER_LOCK, UNIT_DIR
 from .locks import SERVER_WAIT
@@ -67,15 +95,6 @@ USAGE_STATUS = 64
 # The status of a run that stopped after its first change.
 STOPPED_STATUS = 2
 HELP = ("-h", "--help")
-# What is on the server.
-NEW, UNFINISHED, REPAIR = "new", "unfinished", "repair"
-# The saved answers' field that says a first install has begun.
-MARK = "install"
-AGAIN = "Then run the installer again."
-REPEATED = (
-    "Run the installer again. If the same happens, report it: it is a fault of "
-    "the installer."
-)
 # The most characters of a hook's own reason, which ends with what to do.
 REASON = 1000
 # What a failure of each product function means, for whoever reads it.
@@ -84,6 +103,12 @@ MEANS = {
     "questions": "The questions could not be prepared",
     "running_release": "What runs on this server could not be found out",
     "summary": "The summary could not be made",
+    "runtime": "The container runtime could not be made ready",
+    "fetch": "The release's images could not be fetched",
+    "setup": "The product could not be set up",
+    "first_start": "The product could not be started",
+    "health": "Whether the product is healthy could not be found out",
+    "handoff": "What comes next could not be said",
 }
 
 HOOKS = {
@@ -93,6 +118,7 @@ HOOKS = {
         Hook("questions", False, REFUSED, False),
         Hook("running_release", False, REFUSED, False),
         Hook("runtime", True, FAILED, True),
+        Hook("fetch", True, FAILED, False),
         Hook("setup", True, FAILED, False),
         Hook("first_start", True, FAILED, False),
         Hook("health", False, FAILED, False),
@@ -108,8 +134,14 @@ class Install:
     log; its state ``files``; its ``needs`` (``platforms.Needs``), of which
     only the platform's are checked before the packages are there;
     ``image_field``, the ``state.json`` field naming its own image; the
-    ``packages`` it needs, by distribution family; its ``hooks`` by name;
-    and the limit in seconds of each hook that changes the server."""
+    ``packages`` it needs, by distribution family, and those that its
+    ``runtime`` hook installs from an ``own_source``; its ``hooks`` by name;
+    its releases (``source``, a ``resolve.Source`` over the installer's own
+    working directory) and ``pin``, which gives a machine's cosign
+    (``resolve.Downloads``); its updater's ``units`` (``timer.units``); the
+    limit in seconds of each hook that changes the server; and what those
+    hooks run held, the package layer's calls aside: ``programs`` and
+    ``holds``, as a ``hooks.Module``'s."""
 
     name: str
     layout: object
@@ -118,7 +150,13 @@ class Install:
     image_field: str
     packages: dict
     hooks: dict
+    source: object
+    pin: object
+    units: dict
     limits: dict = field(default_factory=dict)
+    programs: tuple = ()
+    holds: object = None
+    own_source: tuple = ()
 
     @property
     def tool(self):
@@ -144,14 +182,67 @@ def defects(install):
     packages missing for a family it supports. An installer checks its own as
     it starts, and each product's CI is to check its registered one."""
     found = hook_problems(HOOKS, install.hooks, install.limits)
+    found += held_problems(install)
     if install.needs.product != install.name:
         found.append(f"its needs are {install.needs.product}'s")
-    for family in {release.family for release in install.needs.releases}:
+    if install.source.product.name != install.name:
+        found.append(f"its releases are {install.source.product.name}'s")
+    if install.source.pinned.layout != install.layout:
+        found.append("its cosign is not in the installer's own layout")
+    if set(install.units) != set(unit_names(install.name)):
+        found.append("its units are not its updater's two")
+    families = {release.family for release in install.needs.releases}
+    named = {f"for the {each} family": install.packages.get(each) for each in families}
+    if install.own_source:
+        named["from its own source"] = install.own_source
+    for which, names in named.items():
         try:
-            distro.packages(install.packages.get(family, ()))
+            distro.packages(names or ())
         except ValueError as error:
-            found.append(f"its packages for the {family} family: {error}")
+            found.append(f"its packages {which}: {error}")
     return sorted(found)
+
+
+def unit_names(product):
+    """The file names of ``product``'s updater's two units."""
+    name = selfupdate.installed_path(product).name
+    return tuple(f"{name}.{kind}" for kind in ("service", "timer"))
+
+
+def accepts(install, argv, store):
+    """Whether ``argv`` is a call that the product's installer runs held: a
+    change of the package layer (``distro.change``) that installs only the
+    product's packages, any of them, and the core's, or one the product's
+    own ``holds`` accepts. The run asks before each held call, and its holder again."""
+    added = distro.change(argv) if argv else None
+    if added is not None:
+        ours = {ALWAYS}.union(*install.packages.values(), install.own_source)
+        if ours.issuperset(added):
+            return True
+    return holds_call(install, argv, store)
+
+
+def holder_mode(install):
+    """The installer's holder mode (``entry.holding``)."""
+    return entry.holding(
+        install.tool,
+        install.layout,
+        lambda *call: accepts(install, *call),
+        (*distro.PROGRAMS, *install.programs),
+        USAGE_STATUS,
+    )
+
+
+def main(install, release, arguments, launcher, check):
+    """The installer of ``release`` over the real machine, with
+    ``arguments`` (its own, after its name); return the exit status.
+    ``launcher`` is the argument list that starts it again, as its lock
+    holder, and ``check`` the product's check of every call."""
+    entry.start()
+    if arguments[:1] == [locks.HOLD]:
+        return entry.holder(arguments, holder_mode(install), check)
+    host, supervisor = entry.machine(check, install.layout.held_programs)
+    return run(install, release, arguments, launcher, host, supervisor)
 
 
 def usage(install, release):
@@ -198,7 +289,7 @@ def options(arguments):
 
 def trusted(store, file):
     """The whole path of the installer's own ``file``, as Python was given
-    it, once it is proved a file that only root can change
+    it, and the file open, once it is proved one that only root can change
     (``Durable.open_trusted_file``: no link at it or on the way);
     ``Untrusted`` or ``OSError`` otherwise. A ``..`` is refused, since a link
     before one leads elsewhere than its text says."""
@@ -207,8 +298,7 @@ def trusted(store, file):
     path = ROOT / posixpath.abspath(file)
     if path == ROOT:
         raise Untrusted(path, path, "is not a file")
-    store.close(store.open_trusted_file(path))
-    return path
+    return path, store.open_trusted_file(path)
 
 
 def run(install, release, arguments, launcher, host, supervisor, **streams):
@@ -225,8 +315,9 @@ def run(install, release, arguments, launcher, host, supervisor, **streams):
     except ValueError as error:
         out.error(f"{install.tool}: {error}.\n{usage(install, release)}")
         return USAGE_STATUS
+    store = host.durable()
     try:
-        path = trusted(host.durable(), launcher[-1])
+        path, own = trusted(store, launcher[-1])
     except (Untrusted, OSError) as error:
         why = f"{shown(launcher[-1])} cannot be read ({error_words(error)})"
         if isinstance(error, Untrusted):
@@ -241,8 +332,9 @@ def run(install, release, arguments, launcher, host, supervisor, **streams):
         return 1
     launcher = (*launcher[:-1], str(path))
     if check_host:
+        store.close(own)
         return CheckHost(install, host, supervisor, launcher, **streams).perform()
-    installer = Installer(install, release, host, supervisor, launcher, **streams)
+    installer = Installer(install, release, own, host, supervisor, launcher, **streams)
     return installer.perform(answers, yes)
 
 
@@ -276,18 +368,27 @@ class CheckHost(platforms.CheckHost):
 
 
 class Installer(flow.Run):
-    """One run of an installer (``flow.Run``)."""
+    """One run of an installer (``flow.Run``); ``own`` is its own file,
+    held open."""
 
-    REFUSALS = (*flow.Run.REFUSALS, questions.Refused)
+    REFUSALS = (*flow.Run.REFUSALS, questions.Refused, distro.Refused)
+    REFUSALS += (cosign.Refused, releases.Refused, resolve.Refused, selfupdate.Failed)
 
-    def __init__(self, install, release, *machine, **streams):
+    def __init__(self, install, release, own, *machine, **streams):
         super().__init__(install.layout, *machine, **streams)
         # Not ``release``, which is ``flow.Run``'s: it lets the locks go.
-        self.install, self.tag = install, release
+        self.install, self.tag, self.own = install, release, own
         self.run_id = self.host.token()
         # ``state.json``'s fields and the whole saved answers, once read
         # (None without the file), and whether the server was changed.
         self.state, self.saved, self.changed = None, None, False
+        # The releases that began this installation and go on with it now;
+        # the verified one; and the steps that change the server.
+        self.tags = {"began": release, "release": release}
+        self.target = self.steps = None
+        # The limit of the hook that runs, and when it ends; and what to do
+        # if the package call that runs is stopped.
+        self.limit, self.ends, self.half = SHORT, math.inf, ""
 
     def perform(self, *arguments):
         """``flow.Run.perform``; a run stopped after its first change ends
@@ -308,8 +409,30 @@ class Installer(flow.Run):
         )
 
     def note(self, ending):
-        """That nothing was changed, while that is so."""
-        return "" if self.changed else unchanged(ending)
+        """That nothing was changed, while that is so; then how far the run
+        got and what to do (``Steps.note``)."""
+        return self.steps.note(ending) if self.changed else unchanged(ending)
+
+    def failed(self, text, ending):
+        """``flow.Run.failed``; a shared module's or a product's refusal may
+        say that nothing was changed, which is taken out once something was."""
+        if self.changed:
+            text = text.replace(f"{UNCHANGED} ", "").replace(UNCHANGED, "").strip()
+        super().failed(text, ending)
+
+    def holder_keeps(self):
+        """A held call's holder keeps the deployment and server-wide locks,
+        as the updater's does: never the intent lock."""
+        server, _, deployment = self.held
+        return deployment, server
+
+    def cleanup_steps(self):
+        """Its own file closed, the working directory removed, then the
+        locks."""
+        steps = [lambda: self.store.close(self.own)]
+        if self.steps is not None:
+            steps.append(lambda: self.steps.downloads.close(self))
+        return [*steps, *super().cleanup_steps()]
 
     def refused(self, why, remedy, gap=" "):
         """A refusal: why, that nothing was changed while that is so, and
@@ -322,8 +445,16 @@ class Installer(flow.Run):
         remedy = "Report it: nothing on this server can put it right."
         return self.refused(f"This installer is faulty ({why}).", remedy)
 
+    def repeated(self):
+        """What to do about a failure nobody foresaw."""
+        return (
+            "If you can see the cause (a full disk, for example), put it right. "
+            f"{AGAIN} If the same happens, report it at {self.install.source.report}."
+        )
+
     def go(self, answers_file, yes):
-        """The spec's steps 2 to 5; return the exit status."""
+        """The spec's steps 2 to 5, then the rest (``Steps``); return the
+        exit status."""
         wrong = defects(self.install)
         if self.version(self.tag) is None:
             wrong.append(f"{shown(self.tag)} is no release of {self.install.name}'s")
@@ -333,6 +464,7 @@ class Installer(flow.Run):
         if not self.platform(before):
             return 1
         self.take_locks()
+        self.rotate()
         kind = self.look()
         if before and self.state is None:
             # The platform was judged as an installed server's.
@@ -350,10 +482,17 @@ class Installer(flow.Run):
         answers = questions.collect(self, asked, supplied, not yes)
         said = self.summary(kind, asked, answers, summary)
         questions.confirm(self, said, "Go on?", yes)
-        raise questions.Refused(
-            "This installer cannot install yet: the steps that change the server "
-            f"are not built. {UNCHANGED}"
-        )
+        file = selfupdate.running_file(self.launcher)
+        if not selfupdate.still_there(self.store, self.own, file):
+            # Each held call would start whatever is there now.
+            raise self.refused(
+                f"{file} is no longer the file this run was started from.",
+                "Run the installer again.",
+            )
+        needs = self.install.needs
+        _, platform = platforms.distribution(self.store, needs.releases)
+        self.steps = Steps(self, kind, platform, asked, answers)
+        return self.steps.perform()
 
     def platform(self, here):
         """Make the platform's checks and say each result; return whether
@@ -426,7 +565,10 @@ class Installer(flow.Run):
         if newer > 0:
             raise self.refused(
                 f"{release} is installed, and this installer's {self.tag} is newer.",
-                f"Update with: {updater} --now --to {self.tag}",
+                # A run that stopped may have left the update timer off, which
+                # a repair turns on.
+                f"Update with: {updater} --now --to {self.tag}. Then run this "
+                "installer again.",
             )
         if newer < 0:
             raise self.refused(
@@ -445,9 +587,7 @@ class Installer(flow.Run):
         traces = [files.changing, files.handoff]
         if mark is None:
             program = selfupdate.installed_path(self.install.name)
-            units = (
-                UNIT_DIR / f"{program.name}.{kind}" for kind in ("service", "timer")
-            )
+            units = (UNIT_DIR / name for name in unit_names(self.install.name))
             traces += [files.answers, files.policy, files.status, files.notice]
             traces += [program, *units]
         if left := [str(path) for path in traces if records.present(self.store, path)]:
@@ -466,6 +606,7 @@ class Installer(flow.Run):
                 f"this installer's {self.tag} is older.",
                 f"Run the installer of {mark['release']} or of a newer release.",
             )
+        self.tags["began"] = mark["began"]
         return UNFINISHED
 
     def load(self, reader, path):
@@ -491,9 +632,10 @@ class Installer(flow.Run):
             return None
         mark = self.saved[MARK]
         if not isinstance(mark, dict) or not all(
-            isinstance(mark.get(name), str) and mark[name] for name in ("id", "release")
+            isinstance(mark.get(name), str) and mark[name]
+            for name in ("id", "began", "release")
         ):
-            why = f"its {MARK} does not hold an id and a release"
+            why = f"its {MARK} does not hold an id and the two releases"
             raise self.unusable(self.install.files.answers, why)
         return mark
 
@@ -528,18 +670,20 @@ class Installer(flow.Run):
             )
 
     def check_server(self, kind):
-        """Refuse what the product's ``host_checks`` finds, all of it at
-        once; anything but a list of reasons is no answer."""
+        """Refuse what the product's ``host_checks`` finds."""
         reasons = self.hook("host_checks", kind)
+        self.refuse_for("host_checks", reasons, "This server cannot be used as it is")
+
+    def refuse_for(self, name, reasons, what):
+        """Refuse, saying ``what``, for all of the ``reasons`` that the hook
+        ``name`` gave at once, if any; anything but a list of them is no
+        answer."""
         if not isinstance(reasons, list | tuple):
-            raise self.faulty("host_checks gave no list of reasons")
+            raise self.faulty(f"{name} gave no list of reasons")
         if reasons:
             listed = "\n".join(f"- {shown(each, REASON)}" for each in reasons)
-            raise self.refused(
-                f"This server cannot be used as it is:\n{listed}",
-                f"Put that right. {AGAIN}",
-                gap="\n",
-            )
+            remedy = f"Put that right. {AGAIN}"
+            raise self.refused(f"{what}:\n{listed}", remedy, gap="\n")
 
     def asked(self, kind):
         """The product's questions, given a copy of the saved answers, and
@@ -552,8 +696,23 @@ class Installer(flow.Run):
                 and all(isinstance(each, questions.Question) for each in asked)
                 and (summary is None or callable(summary))
             ):
-                return asked, summary
+                return [self.again(each) for each in asked], summary
         raise self.faulty("questions gave no questions with their summary")
+
+    def again(self, question):
+        """``question``; but without the file in place if an earlier run was
+        given another (``UNPLACED``), which must then be given again: else
+        this run would keep the old one and call the server repaired."""
+        unplaced = question.id in (self.saved or {}).get(UNPLACED, ())
+        if not unplaced or question.in_place is None or question.fixed is not None:
+            return question
+        self.say(
+            f"The file that an earlier run was given for {question.what} may not be "
+            "in place, so it must be given again. To keep the file that is there "
+            "now, give a copy of it."
+        )
+        missing = "Give the file again, or a copy of the one in place."
+        return replace(question, in_place=None, missing=missing)
 
     def summary(self, kind, asked, answers, product):
         """What the run will do, then each answer it will use: as the
@@ -570,57 +729,84 @@ class Installer(flow.Run):
         if product is None:
             lines = [f"- {each.what}: {answers[each.id].shown}" for each in asked]
             return "\n".join([first, *lines])
-        said = self.called("summary", math.inf, product, answers)
+        said = self.called("summary", product, answers)
         if not isinstance(said, str):
             raise self.faulty("its summary is no text")
         return f"{first}\n{said}"
 
     def hook(self, name, *inputs):
-        """What the hook ``name``, which changes nothing, returns for
-        ``inputs``, within the short limit. ``questions`` has none for the
-        whole: its lookups go on while a person answers."""
+        """What the hook ``name`` returns for ``inputs``, within its limit,
+        the short one if it changes nothing; None if the product has none.
+        ``questions`` has no limit for the whole: its lookups go on while a
+        person answers."""
+        if name not in self.install.hooks:
+            return None
         self.record(f"{name} begins.")
-        ends = math.inf
+        changes = HOOKS[name].changes
+        self.limit = self.install.limits[name] if changes else SHORT
+        self.ends = math.inf
         if name != "questions":
-            ends = self.supervisor.syscalls.now() + SHORT
+            self.ends = self.supervisor.syscalls.now() + self.limit
         context = Context(
             run_id=self.run_id,
             running=None,
-            target=None,
+            target=self.target,
             state=copied(self.state or {}),
-            record=None,
-            run=lambda call: self.lookup(ends, call),
+            record=dict(self.tags),
+            run=self.held_call if changes else self.lookup,
             report=None,
             note=self.say,
             store=self.store,
             clock=self.host.now,
         )
-        return self.called(name, ends, self.install.hooks[name], context, *inputs)
+        try:
+            return self.called(name, self.install.hooks[name], context, *inputs)
+        finally:
+            self.ends = math.inf
 
-    def called(self, name, ends, function, *inputs):
+    def called(self, name, function, *inputs):
         """What the product's ``function`` returns for ``inputs``. Its own
-        refusal and the run's endings, of a call it made, go on as they are;
-        any other failure, or a return after ``ends``, is a refusal."""
+        refusal, a shared module's and the run's endings, of a call it made,
+        go on as they are; any other failure, or a return after the hook's
+        limit, is a refusal."""
         self.step, means = name, MEANS[name]
         try:
             result = function(*inputs)
-        except (Interrupted, Unfinished, Unwatched, questions.Refused):
+        except (Interrupted, Unfinished, Unwatched, *self.REFUSALS):
             raise
         except HookFailed as error:
             why = shown(str(error).removesuffix("."), REASON)
             raise self.refused(f"{means}: {why}.", f"Put that right. {AGAIN}") from None
         except Exception as error:
             why = f"{name} failed unexpectedly ({error_words(error)})"
-            raise self.refused(f"{means}: {why}.", REPEATED) from None
-        if self.supervisor.syscalls.now() > ends:
-            why = f"{name} took more than its limit of {SHORT:g} s"
-            raise self.refused(f"{means}: {why}.", REPEATED)
+            raise self.refused(f"{means}: {why}.", self.repeated()) from None
+        if self.supervisor.syscalls.now() > self.ends:
+            why = f"{name} took more than its limit of {self.limit:g} s"
+            raise self.refused(f"{means}: {why}.", self.repeated())
         return result
 
-    def lookup(self, ends, call):
-        """Run a product's lookup, unheld, within the short limit and before
-        ``ends``."""
-        left = min(SHORT, ends - self.supervisor.syscalls.now())
+    def within(self, call):
+        """``call``, stopped by the end of the hook that makes it, if one
+        does."""
+        left = self.ends - self.supervisor.syscalls.now()
         if left <= 0:
-            raise HookFailed(f"its time limit of {SHORT:g} s has run out")
-        return self.plain_run(replace(call, limit=min(call.limit, left)))
+            raise HookFailed(f"its time limit of {self.limit:g} s has run out")
+        return replace(call, limit=min(call.limit, left))
+
+    def lookup(self, call):
+        """Run a product's lookup, unheld, within the short limit."""
+        call = self.within(call)
+        return self.plain_run(replace(call, limit=min(call.limit, SHORT)))
+
+    def held_call(self, call):
+        """Run a call that changes the server under a lock holder, once it
+        is one the holder accepts: any other fails here, nothing started,
+        in every tier."""
+        if not accepts(self.install, call.argv, self.store):
+            named = shown(" ".join(map(str, call.argv)))
+            raise self.faulty(f"{shown(call.what)} is no call it may make: {named}")
+        call = self.within(call)
+        self.half = distro.half_done(call.argv)
+        result = self.held_run(call)
+        self.half = ""
+        return result

@@ -1,7 +1,7 @@
 """Stewardship's published releases, as its updater finds, verifies and
 fetches them (#3549).
 
-``Downloads`` is what each of the updater's runs that asks GitHub makes
+``downloads`` gives what each of the updater's runs that asks GitHub makes
 first: its working directory and its pinned cosign, open. ``Releases`` is
 what the shared engine asks (``engine.Update``'s ``releases``): the
 release that runs, the one to install, and that one's images with the
@@ -13,7 +13,7 @@ and any failure refuses the run.
 
 import re
 
-from parishkit.hosttools import cosign, hooks, releases, resolve, workdir
+from parishkit.hosttools import hooks, releases, resolve
 from parishkit.hosttools.output import shown
 
 from . import before, paths, release
@@ -37,66 +37,22 @@ class Refused(Exception):
     why."""
 
 
-class Downloads:
-    """One run's working directory and cosign: ``did`` lists what fetching
-    cosign changed (its directory and file, ``cosign.install``), and
-    ``refused`` is the class of the working directory's refusals."""
-
-    def __init__(self, refused):
-        self.workdir = workdir.WorkDir(paths.LAYOUT, "updater", refused)
-        self.cosign_fd = None
-        self.did = []
-
-    def make(self, run):
-        """Make the working directory, then have cosign for this machine
-        (kept, or downloaded), open it for the checks, and make its
-        ``HOME`` in the working directory."""
-        run.step = "making the updater's working directory"
-        self.workdir.make(run.store, run.record)
-        run.step = "checking cosign"
-        pin = release.pin(run.host.machine())
-        cosign.install(
-            release.PINNED,
-            pin,
-            run.plain_run,
-            run.store,
-            run.say,
-            run.record,
-            self.did.append,
-        )
-        self.cosign_fd = cosign.kept(release.PINNED, run.store, pin[1])
-        home = run.store.make_dir_at(
-            self.workdir.fd, paths.COSIGN_HOME.name, 0o700, 0, 0
-        )
-        run.store.close(home)
-
-    def resolver(self, run, running, limit=None):
-        """The shared resolution, for a host that runs version
-        ``running``."""
-        return resolve.Resolver(
-            SOURCE, run, self.workdir.fd, self.cosign_fd, running, limit
-        )
-
-    def close(self, run):
-        """Close cosign, if it is open, and remove the working directory
-        this run made, whether or not that worked."""
-        fd, self.cosign_fd = self.cosign_fd, None
-        try:
-            if fd is not None:
-                run.store.close(fd)
-        finally:
-            self.workdir.remove(run.store, run.say)
+def downloads(refused):
+    """One run's working directory and cosign (``resolve.Downloads``), with
+    Stewardship's values; ``refused`` is the class of the working
+    directory's refusals."""
+    return resolve.Downloads(SOURCE, release.pin, "updater", refused)
 
 
 class Releases:
     """The engine's ``releases``, for one run (``run``, from ``begin``)."""
 
     def __init__(self):
-        self.downloads = Downloads(Refused)
+        self.downloads = downloads(Refused)
         self.run = None
 
     def begin(self, run):
-        """Make ready for the run: ``Downloads``."""
+        """Make ready for the run (``downloads``)."""
         self.run = run
         self.downloads.make(run)
         return "ready"

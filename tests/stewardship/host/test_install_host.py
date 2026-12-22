@@ -19,7 +19,7 @@ from hosttools.fakeprogram import Outcome, ended
 from parishkit import paths as parish_paths
 from parishkit.hosttools import distro, hooks, install, layout
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.install import NEW, REPAIR, UNFINISHED
+from parishkit.hosttools.install_steps import NEW, REPAIR, UNFINISHED
 from parishkit.stewardship import runtime_network, runtime_paths
 from parishkit.stewardship.host import (
     before,

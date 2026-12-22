@@ -391,9 +391,10 @@ the host for a package manager again. Each family's layer installs the
 packages it is given, says which are missing, and applies P-20. Every
 call is supervised and time-limited
 ([PS-R-012](../process-safety/spec.md#limits-stopping-and-reaping)) in
-the tools' fixed `C.UTF-8` locale. No product calls it yet: the
-installer (slice 8) is its first caller. *(Proposed, #3611)* Where this
-section leaves a detail open, the layer takes the simplest reading:
+the tools' fixed `C.UTF-8` locale. The shared installer calls it, each
+change under a lock holder *(Proposed, #3659)*
+([The install sequence](#the-install-sequence)). *(Proposed, #3611)* Where
+this section leaves a detail open, the layer takes the simplest reading:
 
 - **apt** installs as Sync's installer does (`--no-install-recommends`,
   `--no-remove`, the configuration files an administrator changed
@@ -687,7 +688,10 @@ it needs.
     which nothing is decided later, since the product may place another
     form of it and the portal may replace the file. A secret's sha256 is
     never shown or logged. A file kept in place keeps its entry, if it
-    has one. A missing state directory is made, root's, 0700.
+    has one. *(Proposed, #3659)* Beside `answers`, the field `unplaced`
+    lists the questions whose given file `setup` may not have placed yet
+    ([The install sequence](#the-install-sequence)). A missing state
+    directory is made, root's, 0700.
   - *(Proposed, #3653)* **Reading it.** A field or question not known is
     kept, so a newer release's file stays readable; another `format` is
     refused. So is a damaged file, or one that users other than root may
@@ -748,7 +752,7 @@ it needs.
     | none of the files below | a new server; `host_checks`, which is required, must refuse any sign of an installation, since all of these may be lost |
     | `answers.json` with the `install` mark, no `state.json` | goes on with the first install that did not finish; an installer older than the mark's release is refused; `host_checks` must refuse a site already in use |
     | `state.json` and `answers.json`, the installer's release | a repair |
-    | the same, another release | refused, a newer installer naming `parishkit-PRODUCT-update --now --to` and its tag, an older one the installed release's installer |
+    | the same, another release | refused, a newer installer naming `parishkit-PRODUCT-update --now --to` and its tag, *(Proposed, #3659)* then itself, to be run again after the update, since a run that stopped may have left the update timer off; an older one naming the installed release's installer |
     | `state.json`, no `answers.json` | refused, *Decided (2026-12-22, #3216)*: the site was moved to the updater by hand (P-12), or the file was lost; the updater keeps looking after the site |
     | a failed `changing` record beside `state.json` | refused, naming the updater's `--resume` and `--record-running` |
     | another `changing` record, or a `handoff` record, beside `state.json` | refused, naming `parishkit-PRODUCT-update --now --to` and the installed release's tag, which settles the record and installs nothing newer |
@@ -768,6 +772,10 @@ it needs.
   (Stewardship's deployment UUID, emailed Family codes and links; Sync's
   keyring). There is no flag that does; removing an installation is a
   documented manual procedure in each product's guide.
+  - *(Proposed, #3659)* The installer makes the install ID once, saves it
+    before its first other change and gives it to every hook after that, for
+    a product whose identity it is (Stewardship's deployment UUID). A run
+    that goes on with an unfinished install, and a repair, use the one there.
   - *Test:* a re-run and a repair on a fake installed host leave every
     data, key and identity path untouched.
 - **P-12, existing installs.** *Decided (2026-12-15, #3216):* the tools
@@ -1802,8 +1810,9 @@ needs at each standard step.
 *(Proposed, [#3656](https://github.com/epiphany40223/parishkit/issues/3656),
 the order.)* The images come after the container runtime that pulls them,
 and the timer after `state.json`, without which a timer run is refused.
-Steps 1 to 5 are built, in `parishkit.hosttools.install`; until the rest
-is, a confirmed run ends by saying that this installer cannot install yet.
+Steps 1 to 5 are in `parishkit.hosttools.install`, and steps 6 to 15
+([#3659](https://github.com/epiphany40223/parishkit/issues/3659)) in
+`parishkit.hosttools.install_steps`. No product has an installer yet.
 
 1. **Start:** the arguments are read (Options, below), and the
    installer's own file is proved: only root can change it or a directory
@@ -1811,52 +1820,103 @@ is, a confirmed run ends by saying that this installer cannot install yet.
    holder. Then the install log is opened (HT-R-030).
 2. **Check:** HT-R-001 to HT-R-005, the clock and the other-product
    check, where `--check-host` stops (HT-R-036).
-3. **Lock and read:** the locks (HT-R-018), then the state directory's
-   records, once the directory is proved root's alone.
+3. **Lock and read:** the locks (HT-R-018), *(Proposed, #3659)* the install
+   log rotated if it is full (HT-R-030), then the state directory's records,
+   once the directory is proved root's alone.
 4. **Decide** what is on the server (HT-R-013), on a repair with
    `running_release`; then `host_checks`.
 5. **Ask:** the core asks the `questions`, checks the answers, shows the
    summary, the product's own if its hook gives one, and confirms
-   (HT-R-010 to HT-R-012).
+   (HT-R-010 to HT-R-012). *(Proposed, #3659)* Then it checks that its path
+   still holds the file it was started from, held open since step 1, and
+   refuses if not, since each held call starts whatever is there.
 6. **Save** the answers, a first install's with the mark that it has begun
    (below): the first change.
 7. **Packages:** the core installs the module's packages and `tzdata`
-   (P-6), opens the firewall (P-20) and makes the accounts and directories
-   (HT-R-018); then `runtime`.
-8. **Fetch:** verify the release and pull the images its record names
-   (HT-R-017).
-9. **Set up:** the core copies the module's host files out of the verified
-   image; then `setup`.
+   (P-6) and opens the firewall (P-20); then `runtime`. *(Proposed, #3659)*
+   Then each program the module needs must be there and answer. The
+   accounts and directories (HT-R-018) are `setup`'s, not the core's: they
+   are the product's own.
+8. **Fetch:** cosign is had, and this installer's own release verified: its
+   record, then its image (HT-R-017). *(Proposed, #3659)* A record that names
+   no updater, or not every image the product pairs, is refused. Then `fetch`
+   pulls each image the record names by its digest and takes the host files
+   and the updater out of the verified image, and the updater must have the
+   sha256 the record gives. Nothing of a release is used before this step.
+9. **Set up:** `setup`, whose fields for `state.json` the core keeps. It may
+   give none of the core's own.
 10. **Start:** `first_start`.
-11. **Verify:** the HTTPS check (HT-R-027), and `health`'s own checks;
-    *(Proposed)* on a first install, the database compared with the
-    release's fingerprint as after an update
-    ([HT-R-043](#checks-before-and-after-a-change)). A difference stops
+11. **Verify:** `health`: any reason stops the run. *(Proposed, #3659)* The
+    installer does not make the two checks that follow yet, and the log says
+    so: the HTTPS check (HT-R-027) of the address that `page` names; and
+    *(Proposed)* on a first install, the database compared
+    with the release's fingerprint as after an update
+    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591),
+    [HT-R-043](#checks-before-and-after-a-change)). A difference stops
     the install before `state.json`, naming the differences, with the
     release before its first-use setup (it has served no one and sent
     nothing); a re-run repeats the install and compares again.
 12. **The updater** and its units, from the verified image (HT-R-028).
+    *(Proposed, #3659)* An updater newer than the release stays, with its
+    own units ([Never older](#updating-itself-first)), and `state.json` then
+    names it. The very same one is not written again. systemd is always told
+    to read the units again, since an earlier run may have stopped before it
+    was.
 13. **Record:** the core writes `state.json`, with its `updater`
     ([HT-R-051](#updating-itself-first)). From here the product is
     installed. Then it takes the mark out of the answers.
 14. **Timer:** the update timer is turned on, by a repair too, which says
     so if it was off (HT-R-013).
-15. **Hand over:** `handoff`'s lines are printed.
+15. **Hand over:** `handoff`'s lines are printed. *(Proposed, #3659)* Its
+    failure is only logged, and the run says to see the install guide.
 
-What holds for the whole sequence *(Proposed, #3656;* what is said of
-steps 6 to 15 is not built yet*)*:
+What holds for the whole sequence *(Proposed, #3656)*:
 
 - **A run that stopped.** Steps 6 to 15 are each safe to repeat, so the
   next run goes through them all again, and nothing records how far the
-  last one got.
-- **The mark** is the field `install` of `answers.json`, with the run's
-  `id` and the `release` it installs. Only a first install writes it: a
+  last one got. *(Proposed, #3659)* A file that was given is not kept
+  before `setup` has placed it. So the ending of a run stopped earlier says
+  to keep the file and to give it again, and step 6 lists its question in
+  `answers.json` (`unplaced`) until `setup` has returned. The next run asks
+  a listed question as if no file were in place, and refuses `--yes` without
+  one: a repair never goes on with the old file unnoticed. To keep that one,
+  a copy of it is given.
+- *(Proposed, #3659)* **The endings.** Before step 6's write every ending
+  says that nothing was changed, and after it none does. It then says which
+  step stopped, by number and name, why, whether the installation or the
+  repair is unfinished or the product is installed all the same (from
+  `state.json` on), and what to do: put the cause right and run the
+  installer again, or, when nobody on the server can put it right, to
+  report it. Before step 6 the run says once that it can show nothing new for
+  minutes. A signal stops the call that runs. If that was a package
+  install, the ending also says how to finish the package manager's work;
+  not for an update of apt's lists, which runs no `dpkg`.
+- *(Proposed, #3659)* **Held calls.** Every package, firewall and product
+  call that changes the server runs under a lock holder, which keeps the
+  deployment and server-wide locks if the run is killed, and never the
+  intent lock, as the updater's does (HT-R-018). The holder accepts only
+  the package layer's exact changes, installing no package but the module's,
+  those it names as from its own source, and `tzdata`, and the calls that
+  the module's own check accepts. The calls of systemd in steps 12 and 14
+  are not held, as the updater's are not.
+- **The mark** is the field `install` of `answers.json`, with the install
+  ID (`id`), the `release` it installs and *(Proposed, #3659)* the release
+  that `began` it. The install ID is made once, a UUID, and becomes
+  `state.json`'s `install_id`. A newer installer that goes on with an
+  unfinished install writes its own `release` before its first other
+  change, and keeps the other two. Only a first install writes the mark: a
   repair never does, and its step 6 takes out one it finds. With no
   `state.json` it says that a first install did not finish. Beside
   `state.json` it says nothing: its removal was cut short. Were
   `state.json` lost before a repair took it out, only `host_checks` could
   tell that the site is in use (HT-R-013). Saved answers with neither are
   of a server whose `state.json` was lost.
+- *(Proposed, #3659)* **A newer installer** may go on with an unfinished
+  install, but not every product can: Stewardship's provisioning records the
+  image that it ran with. So every hook is given both releases, the one that
+  began the install and the installer's own, and a product that cannot go on
+  refuses in `host_checks`, before anything is changed, naming the installer
+  to run instead.
 - **Options.** `--check-host` alone; `--yes`, to ask nothing; `--answers
   FILE` (HT-R-012); `-h` or `--help` alone. None names a release: an
   installer installs its own.
@@ -1868,7 +1928,16 @@ steps 6 to 15 is not built yet*)*:
   the locks are held and no question asked before every check has passed;
   every ending before step 6 leaves all but the log and the lock files as
   it was; an installer whose file others may change does not run; an answer
-  that takes longer than a hook's limit is still checked.
+  that takes longer than a hook's limit is still checked. *(Proposed,
+  #3659)* A first install and a repair stopped at each step by a failure, by
+  a signal and by being killed, and a first install killed at each file
+  operation and before and after each program, are finished by the next run,
+  which leaves the same files as a run that was never stopped, but for the
+  temporary file that a cut-short write can leave; every ending after the
+  first change names its step and what to do; a failed signature, image or
+  updater stops before `setup`; the holder refuses any other call; a file
+  given to a repair that stopped before `setup` is asked for again, and
+  `--yes` without it is refused.
 
 ### A run
 
@@ -2314,30 +2383,56 @@ decision, *Proposed* until the Administrator approves them.
 ### Hooks
 
 *(Proposed, #3656)* The installer's hooks are `host_checks`, `questions`,
-`running_release`, `runtime`, `setup`, `first_start`, `health` and
-`handoff`. The core keeps them in a table of their own, with HT-R-039's
-check made of a product's install module alone: in one table, an update
-module without install hooks would count as faulty, and its updater would
-refuse to run. The first two are also given what is on the server
-(HT-R-013): new, unfinished or a repair. For a hook that changes nothing,
-the short limit is of the whole hook, its lookups included; for
+`running_release`, `runtime`, `fetch` *(Proposed, #3659)*, `setup`,
+`first_start`, `health` and `handoff`. The core keeps them in a table of
+their own, with HT-R-039's check made of a product's install module alone:
+in one table, an update module without install hooks would count as
+faulty, and its updater would refuse to run. The first two are also given
+what is on the server (HT-R-013): new, unfinished or a repair. For a hook
+that changes nothing, the short limit is of the whole hook, its lookups
+included; for
 `questions` it is of each lookup, since the checks it gives make theirs
 while a person answers. A hook's own reason is said whole, up to 1,000
-characters. A hook that fails unexpectedly, or runs over its limit, is said
-to be the installer's fault if it repeats.
+characters. A hook that fails unexpectedly, or runs over its limit, is to be
+reported if it repeats. *(Proposed, #3659)* Every
+installer's hook is told the release that began the installation and the
+installer's own ([The install sequence](#the-install-sequence)). Those from
+`runtime` on are also given the answers and the install ID, those from
+`fetch` on the verified release (`runtime` comes before it can be verified),
+and those after `setup` the fields it returned. Each may be called again
+after a run that stopped anywhere. A hook that changes the server makes all
+its calls held, within its declared limit; any other makes only lookups.
+
+*(Proposed, #3659)* What the writer of these hooks must also know:
+
+- **A repair or a first install.** The `state` a hook is given is the whole
+  `state.json` on a repair. On a first install, one that goes on from an
+  unfinished one too, it has no `release`.
+- **Lookups in a hook that changes the server** are held too, so the
+  module's check of held calls must accept them as well. A call that it does
+  not accept stops the run as a fault of the installer.
+- **Saved is not placed.** From step 6 on, the saved answers name a given
+  file where the product keeps it, before `setup` has put it there. So
+  whether a file is in place is read from the disk, never from them.
+- **A file kept in place** has neither content nor sha256 in the answers,
+  and `setup` leaves that file alone.
+- **The working directory** is the installer's own (`Layout.work_dir`). The
+  core makes it before `fetch` and removes it when the run ends, so it may
+  also hold what `setup` needs for this run only.
 
 | Hook | Inputs → outputs | Changes the host | Limit | A failure | May be empty |
 |---|---|---|---|---|---|
 | `host_checks` | → pass, or refusals in HT-R-002's form | no | short | refused | no |
 | `questions` | the saved answers' whole file, or none → *(Proposed, #3656)* a refusal of its own, said whole; or, with an optional function that makes the summary shown before the confirmation from the checked answers, each question with its default, check, whether secret and whether a re-run may change it; *(Proposed, #3653)* also whether it takes a file, which file is in place, where the product keeps it, what to do without one and, if a re-run may not change it, why | no | short | refused | no |
-| `runtime` | *(Proposed, #3656)* the package layer ([Distribution layer](#distribution-layer)) → the container runtime installed and running | yes | declared | the install stops with nothing started; a re-run goes on | yes (its packages are enough) |
-| `setup` | answers → the product's host pieces in place, data kept (HT-R-014) | yes | declared | the install stops with nothing started; a re-run goes on | no |
+| `runtime` | *(Proposed, #3659)* answers, the platform's release (which Ubuntu, say, since a package source depends on it) and *(Proposed, #3656)* the package layer ([Distribution layer](#distribution-layer)) → the container runtime installed and running; the module names the packages it installs from a source of its own (`own_source`), and any of them may then be installed through the layer, as the module's other packages | yes | declared | the install stops with nothing started; a re-run goes on | yes (its packages are enough) |
+| `fetch` | *(Proposed, #3659)* answers, the verified images' references → each pulled by its digest, and what the later hooks need taken out of the product's own; where in the working directory the updater from that image is | yes | declared | the install stops with nothing started; a re-run goes on | no |
+| `setup` | answers → the product's accounts, directories and host pieces in place, with each file that was given, data kept (HT-R-014); *(Proposed, #3659)* the product's own fields for `state.json` | yes | declared | the install stops with nothing started; a re-run goes on | no |
 | `first_start` | answers, release → the release running (on a repair, again) | yes | declared | the install stops; a re-run finishes it | no |
-| `handoff` | → lines to print: where to sign in, what to keep off the host | no | short | logged only | yes |
+| `handoff` | *(Proposed, #3659)* answers → lines to print: where to sign in, what to keep off the host | no | short | logged only | yes |
 | `running_release` | → the image digest the running containers were created from; the core maps it to a release by the image's version label and that release's verified `release.json`, which must name the digest; *(Proposed, #3656)* the installer asks it on a repair only and compares the digest with `state.json`'s alone, and there nothing running is an answer, also when the runtime is stopped or missing, which a repair puts right, so the updater's own hook may not serve | no | short | refused | no |
 | `images` | the verified release record → the digests to verify and pull; *(Proposed, #3656)* the updater's only, since the installer pulls what the record names | no | short | refused | no |
 | `page` | *(Proposed, #3661)* → the address HT-R-027 checks, `https://NAME/PATH`: a page that answers 200 in every healthy state of the site | no | short | update: failed; `--record-running`: a warning only | only where a coarse hook covers `health` (then `--record-running` makes no HTTPS check) |
-| `health` | → the product's own checks' results | no | short | install: stops; update: failed | no (unless a coarse hook covers it, HT-R-035) |
+| `health` | *(Proposed, #3659)* in an install, answers → the product's own checks' results | no | short | install: stops; update: failed | no (unless a coarse hook covers it, HT-R-035) |
 | `preflight` | target release → go, or refused with reasons | no | short | refused | yes |
 | `validate_prerequisite` | prerequisite ID, answer → valid, or why not | no | short | refused | yes (type and bounds only) |
 | `prune` | running and target releases → the images to keep; removes only the product's disposable data | yes | declared | refused | yes (keeps the running release's images) |
@@ -4084,6 +4179,8 @@ Install hooks:
   Ubuntu too they come from Docker's own repository, whose signing key the
   installer pins, not from Ubuntu's packages, whose security fixes
   come much later. The hook adds that source itself, then installs from it.
+- **`fetch`** *(Proposed, #3659)*: each image pulled by its digest; the host
+  half and the updater taken out of the application image.
 - **`setup`:** the one-shot networks' `INPUT` drop unit
   ([the host's INPUT drop](../../guides/stewardship-backup-runbook.md#the-hosts-input-drop),
   which Production requires from the contract release on; on the RHEL
@@ -5019,8 +5116,9 @@ Sync's steps are in its [deployment spec](../sync/deployment/spec.md):
 Podman and its quadlets, the credential keyring, Caddy, the SQLite
 snapshot with automatic restore, the in-app maintenance mode, `migrate`
 and config upgrades, and the host command. Under the shared engine its
-hooks are: `setup`, the data volume, the keyring (`create-key`), the
-swapfile and `multipathd`; `first_start`, `migrate`, `collectstatic`
+hooks are: `fetch`, the pulls and the host files; `setup`, the data
+volume, the keyring (`create-key`), the swapfile and `multipathd`;
+`first_start`, `migrate`, `collectstatic`
 and the quadlets; `health`, its health endpoint through Caddy, failing
 on a failed config upgrade; `handoff`, the one-time setup URL and token;
 `barrier_on`, maintenance mode; `quiesce`, the drain limit, the start
@@ -5077,7 +5175,7 @@ slices this draft proposes:
    the shared engine takes for an update run
    ([#3528](https://github.com/epiphany40223/parishkit/issues/3528)).
    So is the distribution layer, in `parishkit.hosttools.distro`
-   (#3611), which nothing calls until the installer. *(Proposed)*
+   (#3611), which only the shared install run calls. *(Proposed)*
    Sync's tools, built from the shared core since slice 2, take that
    lock from their first build once Sync's work resumes (it is paused,
    and the builds made meanwhile, which carry the shared entry point, do
@@ -5090,7 +5188,7 @@ slices this draft proposes:
    manual prerequisites reuse at the terminal and through
    `--answers FILE` (HT-R-037). Done, in `parishkit.hosttools.questions`
    ([#3653](https://github.com/epiphany40223/parishkit/issues/3653)),
-   which nothing calls until the installer. So are Stewardship's four
+   which only the shared install run calls. So are Stewardship's four
    questions, in its [`install_questions`](#stewardship)
    ([#3655](https://github.com/epiphany40223/parishkit/issues/3655)),
    and its checks of the server, in `install_host`
@@ -5128,9 +5226,9 @@ slices this draft proposes:
    attestation), and P-2b's permissive-mode test on a real RHEL-family
    VM. The deployment runbook gains a procedure for moving an
    installation to another public name. *(Proposed, #3656)* The shared
-   install run comes first, in two pieces: up to the confirmation (done,
-   in `parishkit.hosttools.install`, with `--check-host`; no product
-   calls it yet), then the steps that change the server.
+   install run comes first, in two pieces, both done: up to the
+   confirmation, with `--check-host`, then the steps that change the server
+   *(Proposed, #3659)*. No product calls it yet.
 9. The periodic installer job (P-2e).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
@@ -5420,6 +5518,17 @@ are on #3523:
     forgotten one would then pass CI;
   - *moving Sync's installer into the core:* most of it is about Podman
     and Sync's own files.
+- **The changing steps' alternatives** *(proposed rejections, #3659)*:
+  - *the updater installed before `health`:* a site that never worked would
+    have an updater;
+  - *the timer turned on before `state.json`:* a timer run is refused
+    without it;
+  - *a given file placed when the answers are saved:* where it goes is
+    `setup`'s to make;
+  - *undoing the steps when one fails:* more to go wrong than running the
+    installer again, and data could go with it;
+  - *the core pulling the images itself:* that needs the container runtime
+    interface, which waits for a second runtime (P-1).
 - **Stewardship's questions' alternatives** *(proposed rejections,
   #3655)*:
   - *accepting only the two-field client file:* Google never gives that
