@@ -27,7 +27,8 @@ both products' UI prototypes under docs/specs (#2617),
 tests/test_ui_irreversible_caution.py and tests/test_ui_duid_wording.py
 read every product's templates and sources (UI-R-024, #3050; UI-R-050,
 #3233), and tests/test_host_cosign_pins.py reads both products' cosign
-pins (#3526). A
+pins (#3526), and Sync's rule for a public name beside the shared one
+(#3655). A
 Stewardship-only change there skips Sync's run but cannot slip through:
 Stewardship's own run collects the same tests, so keep them collected in
 both runs.

@@ -51,6 +51,9 @@ TABLE = {
     "before": set(
         words("import:contextlib contextlib.contextmanager contextlib.suppress")
     ),
+    # The installer's questions (#3655): pure logic over the lookup it is
+    # given; ipaddress reads an address's form.
+    "install_questions": set(words("import:ipaddress ipaddress.ip_address")),
     # The updater's entry point: it reads its arguments and the path of its
     # own file, which its lock holder starts, and the shared one (updater,
     # over entry) builds the real machine for it.
