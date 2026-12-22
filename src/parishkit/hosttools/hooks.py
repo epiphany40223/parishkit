@@ -409,7 +409,9 @@ class Context:
     keyword) and ``note`` (say a message of the hook's own words, which
     the engine logs as an event of this step); and, for a hook that keeps
     something of its own (*Proposed, #3590*), the run's ``store`` and
-    ``clock`` (the seconds since the epoch)."""
+    ``clock`` (the seconds since the epoch). An installer's hook also has
+    ``pause(seconds)`` (*Proposed, #3680*): it waits, but never past the
+    hook's limit, and returns the seconds left of that; a signal ends it."""
 
     run_id: str
     running: object
@@ -421,3 +423,4 @@ class Context:
     note: object = None
     store: object = None
     clock: object = None
+    pause: object = None

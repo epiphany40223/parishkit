@@ -2446,6 +2446,8 @@ installer's own ([The install sequence](#the-install-sequence)). Those from
 and those after `setup` the fields it returned. Each may be called again
 after a run that stopped anywhere. A hook that changes the server makes all
 its calls held, within its declared limit; any other makes only lookups.
+*(Proposed, #3680)* A hook may wait (`pause`): never past its limit, and a
+signal ends the wait at once. It is told how much of the limit is left.
 
 *(Proposed, #3659)* What the writer of these hooks must also know:
 

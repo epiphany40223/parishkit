@@ -766,6 +766,7 @@ class Installer(flow.Run):
             note=self.say,
             store=self.store,
             clock=self.host.now,
+            pause=self.pause,
         )
         try:
             return self.called(name, self.install.hooks[name], context, *inputs)
@@ -792,6 +793,13 @@ class Installer(flow.Run):
             why = f"{name} took more than its limit of {self.limit:g} s"
             raise self.refused(f"{means}: {why}.", self.repeated())
         return result
+
+    def pause(self, seconds):
+        """Wait ``seconds``, or to the end of the limit of the hook that
+        waits; return the seconds left of that limit. A signal ends it."""
+        now = self.supervisor.syscalls.now
+        self.supervisor.pause(min(now() + seconds, self.ends))
+        return self.ends - now()
 
     def within(self, call):
         """``call``, stopped by the end of the hook that makes it, if one
