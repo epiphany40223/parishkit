@@ -15,7 +15,7 @@ test as on a server.
 The installer uses the updater's locks, working directory and pinned cosign,
 so the two never run at once, and an update finds cosign there. Its log is its
 own. Its program checks are the updater's, made when its packages are
-installed (``needs.NEEDS``), so an installed server can also update.
+installed (``needs.on``), so an installed server can also update.
 """
 
 import dataclasses
@@ -97,9 +97,11 @@ def _patterns(table):
 
 HELD, LOOKED = _patterns(CHANGES), _patterns(LOOKS)
 # The shared modules' lookups whose arguments are fixed: the platform's and
-# the programs' checks, with no endpoint, since the installer asks none; and
-# the calls of systemd that the shared steps make themselves.
+# the programs' checks, with no endpoint, since the installer asks none; GNU's
+# ``timeout`` by its other name, where a server has it (``needs.on``); and the
+# calls of systemd that the shared steps make themselves.
 SHARED = platforms.calls(dataclasses.replace(needs.NEEDS, endpoints=()))
+SHARED |= {programs.GNU_TIMEOUT_CALL}
 SHARED |= install_steps.systemd_calls(release.PRODUCT.name)
 
 # Where the site keeps the backup key.
@@ -162,6 +164,7 @@ INSTALL = install.Install(
     layout=LAYOUT,
     files=paths.FILES,
     needs=needs.NEEDS,
+    needs_here=needs.on,
     image_field=release.PRODUCT.image_field,
     packages={"debian": tuple(dict.fromkeys(PACKAGES))},
     own_source=install_docker.PACKAGES,
