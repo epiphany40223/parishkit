@@ -2465,6 +2465,8 @@ installer's own ([The install sequence](#the-install-sequence)). Those from
 and those after `setup` the fields it returned. Each may be called again
 after a run that stopped anywhere. A hook that changes the server makes all
 its calls held, within its declared limit; any other makes only lookups.
+*(Proposed, #3680)* A hook may wait (`pause`): never past its limit, and a
+signal ends the wait at once. It is told how much of the limit is left.
 
 *(Proposed, #3659)* What the writer of these hooks must also know:
 
@@ -4646,9 +4648,80 @@ Install hooks:
   web service's rendered settings, for `--record-running` alone: an
   address without `https`, with a port other than 443 or with no public
   DNS name is no answer.
+  - *(Proposed, #3680)* **In an install** the hook is in
+    `parishkit.stewardship.host.install_end`. It only looks, in this order,
+    and stops at the first look that finds something:
+    1. Every service of the Compose file without a profile runs, and is healthy
+       if it has a health check. One-offs, such as a backup, do not count. One
+       that ended, is missing or is unhealthy is told at once, with the command
+       that shows its log. One that is still starting, or that Docker starts
+       again and again, is asked for again every 5 seconds while at least 150 of
+       the hook's 300 seconds are left. Then the first is told as still starting,
+       not as failed, with the advice to wait ten minutes, and the other as
+       stopping and starting again.
+    2. What the updater's own check finds (`before.check_serving`): each service
+       of the product's image runs once, from this release's, the scheduler
+       without debug logging and with its database logins. The advice is to
+       wait ten minutes and then to ask for help, since a busy server fails
+       this look too.
+    3. `pk-stewardship health` inside `web`. With status 1 the checks that are
+       false are told by their names. Status 2, a refusal to look, is told at
+       once. After any other failure it is asked again every 5 seconds while at
+       least 90 seconds are left, and the run says once that it waits.
+  - *(Proposed, #3680)* **`page` in an install** is the sign-in page at the
+    public name that was given. `page_advice` names what keeps a certificate
+    from coming: the name's A record, an AAAA record, and ports 80 and 443 in
+    the hosting company's own firewall or a router.
+  - *Test:* each look failing alone; each exit status; a warning of Compose's
+    in each of its lists; a slow service that gets well, one that does not and
+    one that fails meanwhile; the time left after the longest wait. The services
+    are the golden Compose file's.
+  - **To confirm on a real server:** the words of `docker compose ps --format
+    json`; and how long the services and `web`'s own check take there.
 - **`handoff`:** the Admin sign-in URL, and what to keep off the host
   (the YAML, the UUID, beside the backup private key). The rest stays
-  in the setup wizard.
+  in the setup wizard. *(Proposed, #3680)* As built, in the same module as
+  `health`; no line holds a secret or anything that lets its reader in:
+  - **First,** what is wrong with `/health/live` and `/metrics`, which are for
+    the server's own use: a visitor's request, made as HT-R-027 asks for a page,
+    must be answered 404. Not `/health/` itself, which is no page and always
+    answers 404. A 404 shows that visitors are kept out, not whether the web
+    proxy or the application did it. They are asked for here and not in
+    `health`, when a new site may have no certificate yet. An address that could
+    not be asked for is said too.
+  - **After a repair,** what changed: that every service runs, also any that
+    somebody had stopped; a Google client that was given, with the advice to try
+    it; a backup public key that was given.
+  - **After every run,** the steps that are left, numbered in their order:
+    1. open the sign-in page from another computer and sign in as the first
+       Administrator;
+    2. finish the setup wizard, its step Off-site backups too: without copies to
+       Google Drive the backups are lost with the server, and no update installs
+       (P-8);
+    3. try a backup on System health and see that it is there (cron looks for a
+       request every five minutes);
+    4. have an outside uptime service watch the sign-in page and its
+       certificate;
+    5. save, where the backup's private key is kept: the public name, the
+       deployment ID, the runtime root, the Compose project, the release with
+       its image, and a copy of the YAML.
+
+    Then that the server's own security updates, Docker's too, are a person's to
+    install every month. A first install's text is 28 lines on a screen of 80
+    columns.
+  - **What is done is left out,** as the database says it. If the setup wizard
+    was finished, turning on the copies to Google Drive takes the place of the
+    first two steps, or nothing does if they are on, which is said. A first
+    install asks this too, since its site may have been set up before the
+    install was recorded (`host_checks`, above). A question without an answer is
+    said, and its steps stay. The last three steps are never left out: nothing
+    here knows whether they were done, and a repair may follow a run that ended
+    before it could say them.
+  - *Test:* the whole text, with and without what is done, after either kind of
+    run, and its length; an unclear or missing answer; an inner address that is
+    not closed; no secret in any line; every address, page, button and guide's
+    heading held to the site's source or the guide, and what to keep to the
+    [runbook's list](../../guides/stewardship-deployment-runbook.md#first-installation).
 - **What a re-run may change.** The OAuth client JSON (whose redirect
   URIs must name the same public origin; *Proposed, #3655:* a download
   that does not list it is warned about, not refused, since it may be
@@ -5687,9 +5760,11 @@ slices this draft proposes:
    *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. No product
    calls it yet. Stewardship's `setup` hook is done
    ([#3668](https://github.com/epiphany40223/parishkit/issues/3668),
-   [#3674](https://github.com/epiphany40223/parishkit/issues/3674)), and its
-   `first_start`
-   ([#3679](https://github.com/epiphany40223/parishkit/issues/3679)).
+   [#3674](https://github.com/epiphany40223/parishkit/issues/3674)), and so
+   are its `first_start`
+   ([#3679](https://github.com/epiphany40223/parishkit/issues/3679)) and its
+   `health`, `page` and `handoff` *(Proposed,
+   [#3680](https://github.com/epiphany40223/parishkit/issues/3680))*.
 9. The periodic installer job (P-2e).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
@@ -6035,6 +6110,16 @@ are on #3523:
     for only a moment;
   - *making a wrong status directory anew:* a site that runs would keep the
     old one.
+- **The alternatives of how Stewardship's installation ends** *(proposed
+  rejections, #3680)*:
+  - *every step of the runbook at the end:* nobody reads a long list;
+  - *`/` as the page:* it answers 503 on a healthy site whose Family portal is
+    closed;
+  - *asking for the inner addresses in `health`:* a new site may have no
+    certificate yet, for which the core waits next, for longer than a hook's
+    short limit; and the site is up already, so a refusal protects nobody;
+  - *a wait made by the shell or by Docker:* a signal could not end it as
+    promptly, and the call would have to be a held one.
 - **The alternatives of Stewardship's checks of the server** *(proposed
   rejections, #3662)*. [Its module](#stewardship) says why not to take
   `/opt/parishkit` as a sign of a site, to use the updater's

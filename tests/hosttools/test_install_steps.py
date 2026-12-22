@@ -1032,6 +1032,50 @@ def test_only_a_repairs_hooks_are_given_a_release_in_state():
     assert seen == [None, None, OWN]
 
 
+def test_handoff_is_told_a_repair_from_a_first_install_too():
+    """By then ``state.json`` is written, but the hook's state is not it."""
+    site, seen = Whole(), []
+
+    def noted(context, answers):
+        seen.append((context.state.get("release"), context.target.tag))
+        return []
+
+    site.does["handoff"] = noted
+    assert [site.run(), site.run()] == [0, 0]
+    assert seen == [(None, OWN), (OWN, OWN)]
+
+
+@pytest.mark.parametrize(("name", "limit"), [("health", 300), ("setup", 600)])
+def test_a_hook_may_wait_within_its_limit(name, limit):
+    site, seen = Whole(), []
+    usual = getattr(site, {"health": "is_healthy", "setup": "sets_up"}[name])
+
+    def waits(context, answers):
+        begun = site.fake.clock
+        seen.append(context.pause(10))
+        assert site.fake.clock == begun + 10
+        site.fake.clock += 40
+        seen.append(context.pause(5))
+        seen.append(context.pause(9999))
+        assert site.fake.clock == begun + limit
+        return usual(context, answers)
+
+    # What it still calls, ``setup``'s, is refused, and nothing waits longer.
+    site.does[name] = waits
+    assert site.run() == (0 if name == "health" else 2)
+    assert seen == [limit - 10, limit - 55, 0]
+
+
+def test_a_signal_ends_a_hooks_wait_at_once():
+    site = Whole()
+    site.does["health"] = lambda context, answers: context.pause(100) and []
+    site.fake.signals_at.append((site.fake.clock + 27, signal.SIGTERM))
+    begun = site.fake.clock
+    assert site.run() == 143
+    assert site.fake.clock == begun + 27
+    assert "step 11 of 15" in site.said and site.json(FILES.state) is None
+
+
 def test_a_program_that_is_not_there_after_the_packages_stops_the_run():
     site = Whole()
     site.does["runtime"] = lambda context, *given: context.store.remove(PLAIN.path)

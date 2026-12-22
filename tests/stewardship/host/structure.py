@@ -77,6 +77,8 @@ TABLE = {
     # Docker's public key (#3665), alone in its module: no path, but a line
     # of it starts with a slash.
     "docker_key": set(words("path:/")),
+    # The installation's end (#3680): logic over the run it is given.
+    "install_end": set(),
     # The updater's entry point: it reads its arguments and the path of its
     # own file, which its lock holder starts, and the shared one (updater,
     # over entry) builds the real machine for it.
