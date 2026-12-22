@@ -105,6 +105,7 @@ class FakeDocker:
         self.projects = [{"Name": "other", "ConfigFiles": "x"}]
         self.projects += [{"Name": PROJECT, "ConfigFiles": COMPOSE}]
         self.settings = f"stewardship\n{BACKUPS}\n"
+        self.origin = "https://give.example.org\n"
         self.backups = (
             "20261218T031500Z/database.pgdump.sealed 9000\n"
             "20261218T031500Z/manifest.json 10\n"
@@ -153,12 +154,14 @@ class FakeDocker:
         return ended(found, call)
 
     def jq(self, argv, call):
-        """The web service's settings, or where mail-dispatch's keep
-        credentials."""
+        """The web service's settings, its public address among them, or
+        where mail-dispatch's keep credentials."""
         if argv[-1] == str(APP / "config" / "services" / "mail-dispatch.yaml"):
             assert argv[-2] == ".deployment.paths.credentials"
             return self.act("credentials", lambda: f"{self.credentials}\n", call)
         assert argv[-1] == str(APP) + paths.WEB_SETTINGS
+        if argv[-2] == ".deployment.public_origin":
+            return self.act("origin", lambda: self.origin, call)
         return self.act("jq", lambda: self.settings, call)
 
     def find(self, argv, call):

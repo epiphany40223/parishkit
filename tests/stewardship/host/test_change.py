@@ -50,6 +50,7 @@ from .fakedocker import FAILED, GOOD, PROJECT, SCRIPTS, Image
 from .test_before import (
     NEXT,
     OWN,
+    PAGE,
     PAIRED,
     RUNNING,
     SERVED,
@@ -143,6 +144,9 @@ def test_an_update_by_hand_from_the_list_of_releases_to_the_new_scheduler(host):
     assert (
         sum("not compared, since this updater cannot" in each for each in checks) == 2
     )
+    # The host half asked the site through HTTPS: not asked again (#3661).
+    assert "origin" not in done
+    assert PAGE not in [argv[-1] for argv in host.curl.calls]
     # A good update tells nobody (#3590).
     assert host.docker.notices == [] and said(host, "notify") == []
 
@@ -684,11 +688,26 @@ def test_record_running_after_a_scripted_rollback_settles_the_failed_change(host
     # since the failed change began to migrate, the database seen to be
     # as that release expects (#3577).
     assert "run" in done and host.docker.one_off is None
-    assert done.index("sources") < done.index("render") and done[-1] == "check"
+    assert done.index("sources") < done.index("render")
+    # Last, the site asked through HTTPS (HT-R-027, #3661).
+    assert done[-2:] == ["check", "origin"] and host.curl.calls[-1][-1] == PAGE
+    assert said(host, "check")[-1] == (
+        f"The site answers through HTTPS on this host: {PAGE}."
+    )
     assert "compose stop" not in done and "host half" not in done
     host.docker.done = []
     status, out, _ = started(host, "--now")
     assert status == 0 and f"--now --to {TARGET.tag}" in out
+
+
+def test_record_running_only_warns_of_a_site_with_no_public_name(host):
+    # #3661: this first version records all the same.
+    host.docker.versions[OWN] = "1.60.0"
+    host.docker.origin = "https://10.0.0.1\n"
+    assert started(host, "--record-running")[0] == 0
+    (warned,) = said(host, "warning")
+    assert "/admin/login: not a page of a site by its public name." in warned
+    assert ended(host)["message"] == f"Recorded {RUNNING.tag} as the release that runs."
 
 
 def test_record_running_marks_a_release_a_person_went_back_from(host):

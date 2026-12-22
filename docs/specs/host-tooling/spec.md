@@ -3982,7 +3982,11 @@ Install hooks:
   a healthy site answers 503 there while the Family portal is closed, in a
   restore review and before setup, as Caddy's maintenance page does. The
   host half asks up to six times, 5 seconds apart, each for at most 20
-  seconds, and fails only when the last try fails.
+  seconds, and fails only when the last try fails. *(Proposed, #3661)* The
+  updater's `page` hook gives the same page, at the `public_origin` of the
+  web service's rendered settings, for `--record-running` alone: an
+  address without `https`, with a port other than 443 or with no public
+  DNS name is no answer.
 - **`handoff`:** the Admin sign-in URL, and what to keep off the host
   (the YAML, the UUID, beside the backup private key). The rest stays
   in the setup wizard.
@@ -4136,8 +4140,8 @@ from the timer or by hand with `update --now`
     may have left that way, with the database partly migrated.
 - **Before the site goes down** *(Proposed, #3549)*.
   `stewardship/host/before.py` has `running_release`, `preflight`,
-  `prune`, `disk_needs`, `images`, `busy`, `barrier_on`, `barrier_off`
-  and `serving` (#3577):
+  `prune`, `disk_needs`, `images`, `busy`, `barrier_on`, `barrier_off`,
+  `serving` (#3577) and `page` (#3661):
   - **Its calls** are one table (`docker.py`), each with its whole
     argument list: the hooks run no other, and the updater's lock holder
     accepts no other.

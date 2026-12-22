@@ -17,6 +17,7 @@ import json
 from pathlib import Path, PurePosixPath
 
 import pytest
+from hosttools.fakecurl import scripted
 from hosttools.fakeprogram import Outcome, ended
 from hosttools.test_supervise import Fake
 
@@ -28,6 +29,8 @@ from parishkit.stewardship.host import before, docker, paths, release
 from .fakedocker import BACKUPS, FAILED, PROJECT, SCRIPTS, DockerHost, Image
 
 STOPPED = Outcome(timed_out=True)
+# The page HT-R-027's check asks this host for (#3661).
+PAGE = "https://give.example.org/admin/login"
 CONTAINERD = "/var/lib/containerd"
 OWN, NEXT = (f"{release.REPOSITORY}@sha256:{digit * 64}" for digit in "ab")
 PAIRED = {
@@ -70,6 +73,7 @@ def server():
     """A server that runs release 1.60.0, with 1.61.0's images in the
     registry."""
     found = DockerHost()
+    found.curl.defaults[PAGE] = scripted()
     for directory in ("/run", "/var", "/srv", "/var/lib/docker", CONTAINERD):
         found.plant_dir(directory)
     found.plant_dir("/var/log", mode=0o775, gid=102)
@@ -427,6 +431,27 @@ def test_serving_without_a_migration_asks_no_upgrade_check(host):
     assert host.docker.done == list(SERVED)
 
 
+def test_the_page_checked_is_the_sign_in_page_at_the_sites_public_address(host):
+    # HT-R-027 (#3661), as the host half asks for it (#3660).
+    assert call(host, "page") == PAGE
+    assert host.docker.done == ["origin"]
+    host.docker.origin = "https://give.example.org:443\n"
+    assert call(host, "page") == "https://give.example.org:443/admin/login"
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        *("", "null", "http://give.example.org", "https://localhost:8443"),
+        *("https://give.example.org/", "https://me@give.example.org"),
+        *("https://give.example.org:8443", "https://a.org\nx"),
+    ],
+)
+def test_a_public_address_of_another_form_is_no_page(host, origin):
+    host.docker.origin = f"{origin}\n"
+    assert "the site's public address is not in a form" in refused(host, "page")
+
+
 def test_nothing_is_busy_while_no_writer_runs(host):
     # #3577: a resume asks this of a site its failed change left with the
     # writers stopped, where the database may no longer answer the query.
@@ -476,7 +501,7 @@ def test_a_scheduler_that_did_not_run_is_not_started_by_a_run_put_off(host):
 CALL_LIMITS = {
     **dict.fromkeys(("ps", "inspect", "env", "jq", "info", "size", "find"), 60.0),
     **dict.fromkeys(("compose ls", "compose config", "digests", "offsite"), 60.0),
-    "uploader": 60.0,
+    **dict.fromkeys(("uploader", "origin"), 60.0),
     **dict.fromkeys(("rm", "create", "cp", "health", "debug", "sources"), 60.0),
     "started": 60.0,
     **dict.fromkeys(("render", "check", "busy"), 120.0),
@@ -523,6 +548,7 @@ RESTS_ON = {
         *dict.fromkeys(SERVED),
     ),
     "serving": tuple(dict.fromkeys(SERVED)),
+    "page": ("origin",),
 }
 
 

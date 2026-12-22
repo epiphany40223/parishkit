@@ -127,6 +127,13 @@ PINNED = {
             "/srv/app/config/services/web.yaml",
         ),
     ),
+    "origin": (
+        {"root": "/srv/app"},
+        (
+            *("/usr/bin/jq", "-er", ".deployment.public_origin"),
+            "/srv/app/config/services/web.yaml",
+        ),
+    ),
     "stop": (COMPOSE, (*COMPOSED, "stop", "scheduler")),
     "start": (
         COMPOSE,
