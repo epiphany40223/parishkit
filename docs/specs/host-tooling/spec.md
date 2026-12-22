@@ -632,35 +632,71 @@ it needs.
   have no mode for taking over an installation made by hand. The one
   Stewardship installation made by hand moves to the updater by a
   one-off migration run by hand, and nothing for it is committed: no
-  mode, no tests and no runbook text. *Proposed:* its steps, in this
-  order, each stopping the migration when it fails; the scripted
-  upgrade stays the host's upgrade path until step 3, and its last run
-  delivers a release that carries the updater (slice 6's or later,
+  mode, no tests and no runbook text. *Proposed (reordered in #3640 to
+  what the updater accepts as built):* its steps, in this order, each
+  stopping the migration when it fails; the scripted upgrade stays the
+  host's upgrade path until step 2, and its last run delivers a release
+  that carries the updater (slice 6's or later,
   [Order of work](#order-of-work)):
   1. Verify that release's image with cosign (HT-R-017), extract its
      updater zipapp to a temporary directory and run
      `update --check-host` (HT-R-036) from there, so nothing is
      installed on a host that fails. Every platform check must pass.
-  2. Install the updater and its timer out of the verified image
-     ([HT-R-028](#timer-and-policy)), the timer not enabled, and make
-     HT-R-018's directories. The policy directory already exists (the
-     host half makes it, [Stewardship](#stewardship)); check its owner
-     and mode (P-9).
-  3. End the nightly scripted deploy for this host. From here no
-     scripted upgrade runs against it.
-  4. Run `update --check-schema` (HT-R-042, read-only), given P-13's
-     runtime root and YAML path. A difference stops the migration: the
-     nightly deploy is restored, and the difference goes to the
-     Administrator, whose remedy is a later release delivered by that
-     deploy (HT-R-042), before the migration is run again.
-  5. Run `update --record-running --root ROOT --yaml YAML`
-     ([HT-R-033](#host-state-and-locks)), which writes `state.json`
-     under the locks; its install ID is the deployment UUID.
-  6. The Administrator saves the update settings in the portal: the
-     window and its time zone, the deferral, and the campaign hold
-     (chosen, not defaulted, since the installation's campaign runs in
-     January). `update --check-host` must print that policy.
-  7. Enable the timer.
+  2. End the nightly scripted deploy for this host. From here no
+     scripted upgrade runs against it, and once step 3's file is there
+     one refuses ([HT-R-033](#host-state-and-locks)).
+  3. Write the first `state.json` by hand
+     (`/var/lib/parishkit-stewardship/state.json`, root's, mode 0600; the
+     host half has made the directory, [Stewardship](#stewardship)),
+     since steps 4 and 5 refuse without it. Its fields: `release`, the
+     running release's tag; `project`, Compose's; `root` and `yaml`,
+     P-13's runtime root and YAML path; and `install_id`, the deployment
+     UUID. The file must end with a newline: one without is refused as
+     cut short.
+  4. Run `update --install-self` from step 1's copy
+     ([HT-R-052](#updating-itself-first)). It installs the updater and its
+     units ([HT-R-028](#timer-and-policy)) and does not enable the timer.
+  5. Run `update --record-running` ([HT-R-033](#host-state-and-locks)).
+     It proves which release runs and that the site serves as it, and
+     adds that release's version and images to `state.json`.
+  6. Write the policy file by hand, in a directory made for it, both
+     root's and writable by nobody else (P-9), with the Administrator's
+     window and its time zone, deferral, and campaign hold (chosen, not
+     defaulted, since the installation's campaign runs in January). Read
+     it back with `update --check-host`, as HT-R-036 says.
+  7. Enable the timer, within three days of step 4 or of the last
+     `update --now` that worked, since the portal's alert for no
+     successful check counts from there ([HT-R-031](#logging-and-status)).
+
+  *Proposed:* what a person does if a step fails. No step stops or changes
+  the site. Put right what the step names and run it again; if that cannot
+  be done:
+  - **Step 1:** nothing has changed, and the nightly deploy goes on.
+  - **Steps 2 to 7, while the updater has begun no update:** go back to the
+    nightly deploy. Turn the timer off if it is on; remove `state.json`, so
+    that the host no longer counts as having the tools' state
+    ([HT-R-033](#host-state-and-locks)) and the scripted upgrade runs
+    again; remove the status file (`status/update-status.json` beside it),
+    so that the portal raises no alert for checks that no longer come; and
+    start the nightly deploy again. The updater and its units may stay,
+    since nothing starts them. A later try begins at step 1.
+  - **Once the updater has begun an update,** the migration is over, and
+    the deployment runbook's
+    [steps for a server with the updater](../../guides/stewardship-deployment-runbook.md#on-a-server-with-the-updater)
+    apply.
+
+  Two parts wait for what is not built:
+  - **The schema comparison**
+    ([#3591](https://github.com/epiphany40223/parishkit/issues/3591)).
+    Until then no step makes one. Once it is built, step 1 also runs
+    `update --check-schema` (HT-R-042, read-only), given P-13's runtime
+    root and YAML path. A difference stops the migration with nothing
+    changed: the nightly deploy goes on, and the difference goes to the
+    Administrator, whose remedy is a later release delivered by that
+    deploy (HT-R-042), before the migration is run again.
+  - **The portal's update settings** (P-9), with the policy directory the
+    host half is to make ([Stewardship](#stewardship)). Once they are
+    there, the Administrator saves step 6's choices in them instead.
 
 ## Releases
 
@@ -1037,10 +1073,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
 
     *(Proposed)* A host counts as having the tools' state once its state
     directory holds `state.json`, a `changing` or a `handoff` record, or
-    cannot be looked into; the directory alone, which
-    [P-12](#re-runs)'s step 2 makes earlier, does not count. On any other
-    host the tools behave, and print, as they always did. A `handoff`
-    record is no reason to refuse: its run stopped nothing (HT-R-051).
+    cannot be looked into; the directory alone, which the host half
+    makes on every host ([Stewardship](#stewardship)), does not count.
+    On any other host the tools behave, and print, as they always did. A
+    `handoff` record is no reason to refuse: its run stopped nothing
+    (HT-R-051).
 
     *(Proposed, [#3555](https://github.com/epiphany40223/parishkit/issues/3555))*
     A recovery tool killed outright keeps the locks until the call it was
@@ -2881,7 +2918,7 @@ at the end of every run (HT-R-048's **The units**).
     that clears a record cut short (below). A server [P-12](#re-runs)
     moved has a `state.json` that names no `updater` (written by hand
     until `--record-running` takes `--root` and `--yaml`, P-12's step
-    5), and neither `--record-running`
+    3), and neither `--record-running`
     ([HT-R-033](#host-state-and-locks)) nor an update run adds one, but
     by clearing such a record; one already there is kept. So such a
     server has none until its first self-update or `--install-self`, and
