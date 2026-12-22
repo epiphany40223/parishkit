@@ -908,7 +908,8 @@ host:
 
 1. Add the public origin's sign-in page (for example
    `https://stewardship.example.org/admin/login`) to an external monitoring
-   service that checks certificate expiry, and have it alert the operator and a second person when fewer than 14 days remain. A
+   service that checks certificate expiry, and have it alert the operator
+   and a second person when fewer than 14 days remain. A
    healthy renewal never lets it get that close, so the alert means renewal is
    failing, with two weeks to fix it. Most uptime services include this check;
    the same monitor can also alert when the site stops answering. The
