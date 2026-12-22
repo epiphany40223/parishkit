@@ -22,8 +22,13 @@ from . import needs, paths
 
 # Each program the updater runs, by its absolute path.
 ALLOWED = (str(paths.CURL), str(paths.COSIGN))
-# Each call ``--check-host`` makes, by its whole argument list.
-HOST_CHECKS = platforms.calls(needs.NEEDS) | {platforms.ZONE_CALL}
+# Each call ``--check-host`` makes, by its whole argument list: with GNU's
+# ``timeout`` by its other name, where a server has it (``needs.on``).
+GNU_TIMEOUT_CALL = (str(paths.GNU_TIMEOUT), *needs.TIMEOUT.version)
+HOST_CHECKS = platforms.calls(needs.NEEDS) | {
+    platforms.ZONE_CALL,
+    GNU_TIMEOUT_CALL,
+}
 
 
 class Unsafe(Exception):

@@ -1,4 +1,5 @@
-"""What an update of Stewardship needs of its host: ``NEEDS``, the one list.
+"""What an update of Stewardship needs of its host: ``NEEDS``, the one list,
+which ``on`` fits to the server it is checked on.
 
 ``--check-host`` checks it (``platforms.CheckHost``; HT-R-036 and
 Stewardship's module in docs/specs/host-tooling/spec.md), and
@@ -14,7 +15,9 @@ names, and they do not notice when the host half comes to use another
 program, or an image comes from another registry: add it here then.
 """
 
-from parishkit.hosttools import platforms
+from dataclasses import replace
+
+from parishkit.hosttools import platforms, records
 from parishkit.hosttools.platforms import Program
 
 from . import paths
@@ -31,6 +34,15 @@ DOCKER_VERSION = r"([0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4})(?:\+[0-9A-Za-z.+]*)?"
 # Docker's unit, in Docker's own packages and in Ubuntu's. Its socket
 # starts a stopped Docker for whoever asks it anything.
 DOCKER_SERVICE = (paths.SYSTEMCTL, "docker.service")
+
+TIMEOUT = Program(
+    paths.TIMEOUT,
+    "coreutils",
+    "An update uses it to stop a step that takes too long.",
+    version=("--version",),
+    pattern=r"timeout \(GNU coreutils\) .+",
+    wanted="GNU's timeout",
+)
 
 PROGRAMS = (
     Program(
@@ -84,14 +96,7 @@ PROGRAMS = (
         pattern="iptables v.+",
         wanted="A working iptables",
     ),
-    Program(
-        paths.TIMEOUT,
-        "coreutils",
-        "An update uses it to stop a step that takes too long.",
-        version=("--version",),
-        pattern=r"timeout \(GNU coreutils\) .+",
-        wanted="GNU's timeout",
-    ),
+    TIMEOUT,
     Program(paths.CURL, "curl", "Every download and the site's health check use it."),
     Program(paths.SS, "iproute2", "An update lists this host's open ports with it."),
     Program(paths.IP, "iproute2", "An update reads this host's routes with it."),
@@ -130,9 +135,25 @@ ENDPOINTS = (
 
 # The releases an update supports: Ubuntu 24.04 alone, the one its host
 # half is tested on, though the supported set has six (#3611). The others
-# join once the installer (slice 8) is tested on them: Ubuntu 26.04's
-# ``timeout`` is not GNU's, and Docker on the RHEL family and the backup
-# networks' INPUT drop there are still to confirm.
+# join once the installer (slice 8) is tested on them: what only a real
+# server can show of Ubuntu 26.04 (the spec's supported set), and Docker on
+# the RHEL family and the backup networks' INPUT drop there, are still to
+# confirm.
 RELEASES = (platforms.UBUNTU_2404,)
 
 NEEDS = platforms.Needs("stewardship", "docker", RELEASES, PROGRAMS, ENDPOINTS)
+
+
+def on(store):
+    """``NEEDS``, with the ``timeout`` the host half would run on this server
+    (its ``timeout_cmd``, #3563): GNU's ``gnutimeout`` if it is there, else
+    ``timeout``. On Ubuntu 26.04 GNU's is in a package of its own, and
+    ``coreutils`` brings uutils', so advice to install that would not help.
+    Ubuntu 24.04 has no ``gnutimeout``: this equals ``NEEDS`` there."""
+    timeout = TIMEOUT
+    if records.present(store, paths.GNU_TIMEOUT):
+        timeout = replace(timeout, path=paths.GNU_TIMEOUT)
+    if platforms.distribution(store, (platforms.UBUNTU_2604,))[1]:
+        timeout = replace(timeout, package="gnu-coreutils")
+    fitted = (timeout if one is TIMEOUT else one for one in PROGRAMS)
+    return replace(NEEDS, programs=tuple(fitted))
