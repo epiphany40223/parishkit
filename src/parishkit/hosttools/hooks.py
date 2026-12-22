@@ -30,7 +30,14 @@ Each hook is called with a ``Context`` and the inputs its row names:
 - ``rollback`` returns when it rolled back and raises ``HookFailed`` when
   it leaves the site for a person;
 - ``notify(notice)`` is given a ``Notice``; its failure is logged only, at
-  the journal's ``crit`` (HT-R-026);
+  the journal's ``crit`` (HT-R-026). *(Proposed, #3635)* It is also given
+  the event of a hand-off cut short that the run just cleared (outcome
+  ``interrupted``, step ``handoff``; HT-R-051), before the run goes on. An
+  earlier failed change's ``changing`` record may be there then: the event
+  is not that change's, so its words must not be told as its cause. Should
+  that call not be stoppable, the run ends as held for a person though no
+  record may say so, and calls ``notify`` again to say it while the first
+  call may still act;
 - ``renotify(notice)`` (*Proposed, #3590*) is given the ``Notice`` of a run
   for which ``notify`` is not called, while a ``changing`` record is there
   or the product keeps a notice (``StateFiles.notice``), so that it can try

@@ -1630,7 +1630,7 @@ def no_cosign(machine):
 
 
 def hand_off_left(machine):
-    """A hand-off record that a run cut short left."""
+    """A damaged hand-off record, which no run can clear by itself."""
     machine.host.plant(FILES.handoff, b"{}\n")
 
 
@@ -2436,9 +2436,12 @@ def test_a_hand_off_that_is_not_this_runs_is_refused_leaving_the_record(
     assert "updater" not in state(machine.host)
 
 
-def test_a_hand_off_record_a_run_cut_short_left_is_refused_and_notified_once():
-    # Review A's P2-2: every later run refuses until a person clears it,
-    # so it is notified, once, naming the updaters and the way on.
+def test_a_hand_off_record_no_run_can_judge_is_refused_and_notified_once():
+    # Review A's P2-2: with no installed updater to tell how far the
+    # hand-off got (#3635; ``test_handoff_recovery`` has the rest), every
+    # run that may install refuses until a person clears it (one that the
+    # policy lets install nothing leaves it), so it is notified, once,
+    # naming the updaters and the way on.
     machine = handed_over()
     left = machine.host.read(FILES.handoff)
     for sent in (1, 0):
@@ -2451,7 +2454,7 @@ def test_a_hand_off_record_a_run_cut_short_left_is_refused_and_notified_once():
         f"records a hand-off from updater {RUNNING.tag} to updater "
         f"{UPDATER['release']}, for {TARGET.tag}, that a run cut short left"
     ) in said
-    assert "sudo /usr/local/sbin/parishkit-example-update --install-self" in said
+    assert f"run the --install-self of updater {UPDATER['release']}, copied" in said
     assert status(machine.host)["notified"]["cause"] == "handoff"
     assert machine.product.names() == []
     assert machine.host.read(FILES.handoff) == left

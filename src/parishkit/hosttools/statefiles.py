@@ -8,8 +8,9 @@ names (HT-R-019), so Sync's own readers accept what the engine writes:
 - ``state.json`` (HT-R-033): the running ``release``, its ``version``
   and the product's image fields, written from the verified record on
   success (``succeeded``); an installed ``updater`` (its release and
-  sha256, HT-R-051), when a take-over or ``--install-self`` wrote one:
-  ``--record-running`` writes none, so no reader relies on it, and the
+  sha256, HT-R-051), when a take-over, ``--install-self`` or a run that
+  cleared a hand-off cut short wrote one: ``--record-running`` writes none
+  otherwise, so no reader relies on it, and the
   installed updater is told from its own file
   (``selfupdate.installed_release``); and the mark of a failed release
   (``failed``: the release, time, step and outcome, HT-R-032). Every

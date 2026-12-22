@@ -20,6 +20,8 @@ The words, the recipients and the sending are the image's
   Else the next run an hour or more later tries again, whatever that run
   itself does, and a message that may have arrived for a day at most, since
   the command then sends no more;
+- the engine's event of a hand-off cut short that a run cleared (#3635) is
+  no trouble of the site's: nothing is sent or kept for it;
 - while Docker is stopped nothing is asked of it, which would start it. That
   nobody is told is said once, and the first run that finds it running tells;
 - ``renotify`` starts no notice for a record cut short and not marked
@@ -76,6 +78,13 @@ QUIET = (
     "Nothing is sent from here: the site runs as before this update, and tells its "
     "Administrators itself if this lasts."
 )
+# The engine's event of a hand-off cut short that this run cleared
+# (HT-R-051, #3635), by its outcome and step, and what is said of it.
+HAND_OFF = ("interrupted", "handoff")
+CLEARED = (
+    "Nothing is sent: the hand-off cut short had stopped nothing, and its record "
+    "is cleared."
+)
 INSIDE = (
     "mail-dispatch runs, so the command runs inside it, where Slack's credential "
     "is not: no Slack message goes."
@@ -115,7 +124,14 @@ class Answer:
 def tell(context, notice, hook):
     """Tell of the trouble the ``changing`` record stands for, unless that
     is done or was tried within the hour; ``HookFailed`` says why nobody is
-    known to have been told. ``hook`` is the engine's name for the call."""
+    known to have been told. ``hook`` is the engine's name for the call.
+
+    A hand-off cut short is told of to nobody, also with a failed change's
+    record there: its words are not that change's cause, and a notice kept
+    with them would stay so. The run's own end tells of that change."""
+    if (notice.outcome, notice.step) == HAND_OFF:
+        context.note(CLEARED)
+        return
     kept = recall(context)
     record = trouble(context.store)
     if notice.outcome == DONE or record is None:

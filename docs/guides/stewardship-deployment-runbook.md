@@ -2653,25 +2653,53 @@ When a tool refuses because of the updater, it has changed nothing:
   updater can also be installed by hand, as **"could not update itself"**
   above says, since `--install-self` asks no hand-off.
 - **"records a hand-off from updater … that a run cut short left":** an
-  update was cut short as it handed over to a new updater, and every run
-  refuses until the `handoff` record is cleared; nothing else was
-  changed, and it is told once. Run the installed updater's own
-  `sudo /usr/local/sbin/parishkit-stewardship-update --install-self`,
-  which is either of the two updaters the message names. It checks
-  itself against its own release's verified record, installs its units
-  and removes the record. Then `sudo parishkit-stewardship-update --now`,
-  which updates itself again if it must. If it refuses, install the
-  updater the message names after "to" by hand, as **"could not update
-  itself"** above says.
+  update was cut short as it handed over to a new updater. Nothing was
+  stopped. The next run that may install an update clears the `handoff`
+  record by itself, says so in the update log ("The hand-off for … was cut
+  short") and goes on: nothing to do. With automatic updates off or held,
+  or an update policy file that cannot be used, the timer's runs leave it,
+  and `sudo parishkit-stewardship-update --now` clears it. Only a run that
+  ends refused with these words, or with "records an unfinished hand-off,
+  but cannot be read", may need a person, and its message says what to do.
+  "The copy" below is the updater the message names after "to" (with a
+  record that cannot be read, the newest release's), installed by hand as
+  **"could not update itself"** above says. By what the message says of
+  the installed updater:
+  - "cannot be verified now": wait, since the next run tries again by
+    itself. If it lasts although the server reaches GitHub, install the
+    copy.
+  - "whose verified release record does not name it": it is not its
+    release's updater, and its own `--install-self` would refuse too.
+    Install the copy.
+  - "The installed updater … cannot be read": it is missing, damaged, or
+    others than root may change it, so do not run it. Copy the new one
+    out; if a file is there, move it aside
+    (`sudo mv /usr/local/sbin/parishkit-stewardship-update /root/parishkit-stewardship-update.aside`);
+    then install the copy.
+  - "this run was started from another", or the record itself is the one
+    that "cannot be read": run the installed updater's own
+    `sudo /usr/local/sbin/parishkit-stewardship-update --install-self`. It
+    checks itself against its own release's verified record, installs its
+    units and removes the record. If it refuses or cannot start, install
+    the copy.
+
+  Then run `sudo parishkit-stewardship-update --now`, which updates itself
+  again if it must.
+- **"handoff failed (…). This run stopped nothing, and the next one tries
+  again":** the updater could not clear that record, or take over from the
+  one before it. If every run says so, look at the reason in the brackets:
+  most likely the disk is full or failing (`df -h /var/lib /usr/local`,
+  `sudo dmesg | tail`).
 - **`--install-self` refuses:** nothing was changed.
   - "is not the one … verified release record names": the copy is not
     that release's updater; take it out of the verified image again.
   - "The installed updater, X, is newer than this one": install a copy
     of X's updater, or a newer one's, never an older.
-  - "its release cannot be read from it": nothing tells the installed
-    updater's release. Move it aside by hand
-    (`sudo mv /usr/local/sbin/parishkit-stewardship-update /root/`), then
-    repeat step 3.
+  - "its release cannot be read from it", or "The installed updater …
+    cannot be read": nothing tells the installed updater's release. Move
+    it aside by hand
+    (`sudo mv /usr/local/sbin/parishkit-stewardship-update /root/parishkit-stewardship-update.aside`),
+    then repeat step 3.
   - "state.json is missing": record the running release first, as
     **"missing, damaged or not root's alone"** above says.
   - "is not marked failed": as **"is not marked failed"** above says.
