@@ -68,6 +68,9 @@ from .supervise import OUTPUT_LIMIT, POLL, Call, Child, Interrupts, Refused
 PROBE_WAIT = 5.0
 # How long the installer waits for running host commands (R-LCK-3).
 COMMAND_WAIT = 60.0
+# How long a run that a person started waits for the server-wide lock
+# (Proposed, HT-R-018); a timer's run defers at once.
+SERVER_WAIT = 5.0
 # How often a bounded wait tries a lock again.
 LOCK_POLL = 0.25
 

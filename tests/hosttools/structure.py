@@ -185,6 +185,9 @@ SHARED_TABLE = {
     # Questions, their checks and the saved answers (#3653): pure logic
     # over the run and durable store it is given.
     "questions": set(),
+    # The shared install run (#3656): pure logic over the host it is given;
+    # it makes its own file's path absolute, for its trust check.
+    "install": set(words("import:posixpath posixpath.abspath")),
     # What every tool's run shares (its skeleton, holder mode's check):
     # pure logic over the host, supervisor and durable it is given.
     "flow": set(),

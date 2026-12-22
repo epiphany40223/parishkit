@@ -43,6 +43,7 @@ nothing run.
 from . import locks, output
 from .durable import NotReopened
 from .layout import ROOT, Layout
+from .output import error_words as _why
 from .supervise import Interrupted, NoTerminal, Unfinished, Unwatched
 
 # A holder mode's refusal, and a usage mistake's, status: Sync's tools'
@@ -57,14 +58,6 @@ USAGE_STATUS = 2
 # only at a run's start, so NAME may pass the cap by one run).
 LOG_CAP = 4 << 20
 LOG_KEPT = 4
-
-
-def _why(error):
-    """What an error says, bounded: an ``OSError`` in the system's words
-    (``output.reason``), any other in its own, or its type's name."""
-    if isinstance(error, OSError):
-        return output.reason(error)
-    return output.shown(str(error) or type(error).__name__)
 
 
 class Unopened:

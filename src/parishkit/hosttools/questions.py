@@ -238,9 +238,11 @@ def load(store, files):
     except ValueError as error:
         raise Refused(
             f"The saved answers in {files.answers} cannot be used: {error}. "
-            f"{UNCHANGED} If a newer release wrote them, use that release's "
-            "tool. Otherwise put the file right, or move it aside to be asked "
-            "every question again, then run this again."
+            f"{UNCHANGED} Do not remove the file or move it aside: it says "
+            "whether an installation here was finished. If a newer release wrote "
+            "it, use that release's tool. Otherwise put it right, or put it back "
+            "from a copy, then run this again. With no copy, ask for help; a site "
+            "that is installed runs and is updated without this file."
         ) from None
 
 

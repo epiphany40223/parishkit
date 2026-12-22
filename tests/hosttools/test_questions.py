@@ -820,7 +820,11 @@ def test_damaged_saved_answers_are_refused_never_read_as_none(plant):
     _, status, said = install(host)
     assert (status, host.asked, host.read(CHANGED)) == (1, [], None)
     assert f"The saved answers in {FILES.answers} cannot be used: " in said
-    assert "put the file right, or move it aside" in said
+    # answers.json says whether an installation was finished (HT-R-013), so
+    # it is never to be moved aside.
+    assert "Do not remove the file or move it aside" in said
+    assert "Otherwise put it right, or put it back from a copy, then run" in said
+    assert "ask for help; a site that is installed runs and is updated" in said
     assert host.stat(FILES.answers) == before
 
 

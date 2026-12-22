@@ -744,6 +744,14 @@ def test_the_end_is_warned_of_from_90_days_and_never_refused(days, verdict, word
     assert (found.verdict, words in found.text) == (verdict, True)
 
 
+@pytest.mark.parametrize(("days", "verdict"), [(0, WARN), (-1, REFUSE)])
+def test_an_ended_release_is_refused_where_the_product_is_not_installed(days, verdict):
+    # HT-R-005: from the day after the end date, for a first install.
+    now = 1_874_880_000 - days * DAY + DAY // 2
+    found = platforms.end_of_life(platforms.UBUNTU_2404, now, here=False)
+    assert found.verdict == verdict
+
+
 def test_an_interrupt_during_a_lookup_goes_on():
     host = healthy()
     host.programs[str(SSH)].answers[("-Q", "kex")] = Outcome(raises=Interrupted(15))
