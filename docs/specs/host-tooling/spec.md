@@ -1225,11 +1225,13 @@ chain applies to the timer's runs and to a hand-run `update --now`.
         failed try, and not again while the next ones fail too, whatever
         fails in them; a timer run's own failed `barrier_off`, above, is
         such a first try. With the site down that notice is the only word
-        of it. *(Proposed, #3623)* A timer run that cannot make its tools
-        ready before it undoes the change, or cannot remove the record
-        after, is a failed try like the rest: the same cause, naming the
-        change's release, and a message that says a change is still to be
-        undone.
+        of it. *Decided (2026-12-21, #3623):* Administrators get one
+        message when a change was cut short and the next timer run cannot
+        make its own tools ready before it undoes the change: that is a
+        failed try like the rest, with the same cause, naming the change's
+        release, and a message that says a change is still to be undone.
+        *(Proposed, #3623)* So is a timer run that cannot remove the record
+        after.
       - A run by hand marks the record failed as before: its next run is
         a person's, who sees it.
       - A container runtime that does not run is such a failed try: a
@@ -2820,7 +2822,9 @@ at the end of every run (HT-R-048's **The units**).
   `updater`, as built (#3584), but for which tools write that field and
   how the installed updater is told, Proposed below (#3608), since
   `--record-running` writes no `updater` of its own accord. **Cut
-  short** stays Proposed, and is built (#3635).*
+  short** is built (#3635) and stays Proposed, but for the parts marked
+  Decided in it; **Replaced while it waited** is built (#3636) and stays
+  Proposed.*
   - **The record** is a file of its own, `handoff`, beside the
     `changing` record in `/var/lib/parishkit-PRODUCT/`, written and
     removed as Sync's
@@ -2889,12 +2893,12 @@ at the end of every run (HT-R-048's **The units**).
 
     In the first two cases, and for a stale record, the record is
     removed, `state.json`'s `updater` names the installed updater, the
-    event is logged and notified once (HT-R-026), and the run goes on
-    like any other, updating itself if its target is newer than the
-    installed updater. This run stopped nothing, so it is not an
-    unfinished change and needs no `--resume`. A failed `changing`
-    record of an earlier run stays as it was (HT-R-046), and `--resume`
-    stays the way on from it. An installer repair removes a stale record
+    event is logged and notified once (HT-R-026; Stewardship's `notify`
+    sends nothing for it), and the run goes on like any other, updating
+    itself if its target is newer than the installed updater. This run
+    stopped nothing, so it is not an unfinished change and needs no
+    `--resume`. A failed `changing` record of an earlier run stays as it
+    was (HT-R-046), and `--resume` stays the way on from it. An installer repair removes a stale record
     too. *(Proposed, #3635, the details):*
     - **Which runs act.** Any update run (the timer's, `--now`,
       `--resume`) and `--record-running`, once they hold the locks and
@@ -2909,16 +2913,20 @@ at the end of every run (HT-R-048's **The units**).
     - **The timer acts at every firing,** also outside its window, as it
       settles a change cut short (HT-R-046), but for a run that only
       checks (HT-R-048): one whose policy lets it install nothing at any
-      time (checking or installing off, the campaign hold, or no policy it
-      can use). That one logs the record, leaves it and everything else,
-      sends no notice, and goes on with its check, since it replaces no
-      updater. The next run that may install clears it. `--check` and
-      `--check-host` read no record.
+      time. *Decided (2026-12-21, #3635):* with updates off or on hold
+      (checking or installing off, or the campaign hold), the record stays
+      until updates are on again or a person runs one by hand.
+      *(Proposed, #3635)* So it does with no policy the run can use. Such
+      a run logs the record, leaves it and everything else, sends no
+      notice, and goes on with its check, since it replaces no updater.
+      `--check` and `--check-host` read no record.
     - **The same file twice.** The updater taking over is compared
       first. A run that waited for the locks while another one replaced
       its updater can hand over naming its own release with the new
       file's sha256, so that both have one sha256; only the release of
-      the one taking over comes from a verified record.
+      the one taking over comes from a verified record. *(Proposed,
+      #3636)* Only an updater from before **Replaced while it waited**
+      (below) can still do so.
     - **The new file.** In the first case, it is removed only when its
       name is an atomic write's leftover of the installed name, only root
       can change it, and its sha256 is the one the record names as taking
@@ -2966,6 +2974,42 @@ at the end of every run (HT-R-048's **The units**).
       over, and then reports nothing. The run's own end is told as any
       run's is. A kill just before that call leaves the event in the log
       alone; it is never told twice.
+  - **Replaced while it waited.** *(Proposed,
+    [#3636](https://github.com/epiphany40223/parishkit/issues/3636), as
+    built.)* Another run can replace the file a run was started from (the
+    installed updater, or the previous copy, which every swap writes)
+    before that run holds the locks: a run by hand waits for the
+    server-wide lock, and any run may wait for the product's own. The run
+    is then still the old updater, whose name for itself, previous copy,
+    units and undo of a change would all be wrong. So a run opens the file
+    it was started from as it begins, once its log is open, and, once it
+    holds every lock and before any other step (the recovery above and the
+    undo of a change included), checks that its path still holds that very
+    file, by device and inode. The file is held open until then, since the
+    inode number of a file no longer there may be given to a new one, but
+    not while it is open. When the path holds another file, or none, then
+    or already as the run opens it:
+    - **the timer's run** ends deferred, and the next firing starts
+      whatever updater is there;
+    - **a run by hand** (`--now`, `--resume`, `--record-running` or
+      `--install-self`) ends refused, and says to run it again.
+
+    Either names the path and, for a path with no file left at it, the
+    way on: the `--install-self` of a verified copy (HT-R-052). Either
+    changes nothing: it lets the locks go, is logged, sends no notice and,
+    as a run refused at the locks, writes no status file, so it is no busy
+    night, uses no turn and leaves the last check as it was. Any other
+    file counts, one with the same bytes too. A run started from a copy
+    elsewhere goes on, whatever happens to the installed updater, since
+    its own file is still there. A run handed over is not checked: its
+    record proves it (HT-R-050). A file that is there but cannot be opened
+    is not taken for one replaced: the run goes on, and the step that must
+    read it refuses ([HT-R-031](#logging-and-status)). *Not covered:* a
+    swap while the updater starts (it loads its modules and opens its
+    log), before it opens that file; and `--check`, which waits for the
+    product's locks too, but installs no release: after a swap it reports
+    as the old updater, and may put that one's pinned cosign back until
+    the next run puts its own in.
   - **An updater that cannot start.** Should an installed updater fail to
     start at all after a swap (the self-test exists to prevent it), no
     run can say so: its unit's failures are in the journal, and the
@@ -2985,13 +3029,19 @@ at the end of every run (HT-R-048's **The units**).
     updater is removed; one under an unverified updater refuses until
     `--install-self` runs, each refusal naming the way on for its reason;
     a record that names one sha256 twice gives the release taking over;
-    a cut during the swap leaves one whole zipapp
-    at the installed path; a newer updater's `state.json` is read by the
-    previous copy; *(Proposed, #3608)* on a server whose `state.json`
-    names no updater (P-12's, which `--record-running` leaves so), a run
-    from the installed path and `--install-self` from a copy tell the
-    installed updater alike, by its file: the same release (its
-    version), and the run also its sha256.
+    *(Proposed, #3636)* each kind of run whose updater is replaced while
+    a run by hand waits, or between its start and each lock, changes
+    nothing, also when the new file has a used inode number or the file is
+    gone as the run begins, and the next run goes on; so does a run from
+    the previous copy, when that is replaced; a run from a copy elsewhere
+    and one handed over are not stopped; a cut during the swap leaves one
+    whole zipapp at the installed path; a newer updater's `state.json` is
+    read by the previous copy;
+    *(Proposed, #3608)* on a server whose `state.json` names no updater
+    (P-12's, which `--record-running` leaves so), a run from the
+    installed path and `--install-self` from a copy tell the installed
+    updater alike, by its file: the same release (its version), and the
+    run also its sha256.
 - **HT-R-052 A failed self-update.** *Decided (2026-12-19, #3216):* it
   is the backstop, and the old updater does not run the change.
   *Decided (2026-12-20, #3523), as built (#3584), but for Home's words
@@ -3112,8 +3162,10 @@ notices.
   that writes its update log (an update run, and each of its modes
   that writes the log) rotates it at the start, once it holds the
   product's intent and deployment locks, so two runs never rotate it
-  at once: a log of 4 MiB or more becomes `NAME.1`, each earlier file
-  moves up one number and four are kept, the oldest replaced. Each
+  at once. *(Proposed, #3636)* A run that HT-R-051's **Replaced while
+  it waited** ends has ended before that. *(Proposed)* A log of 4 MiB
+  or more becomes `NAME.1`, each earlier file moves up one number and
+  four are kept, the oldest replaced. Each
   step is a rename in the log's directory, so no line is lost: what the
   run wrote before, and what a run refused at the locks writes to the
   file it opened, lands in `NAME.1`. A run whose log was rotated by
@@ -3238,7 +3290,9 @@ notices.
       after them is another. The target is the one named by then: a
       failure before it is named (`running_release`'s, in a timer run)
       is for none, so the same failure in a `--now --to` run, for its
-      tag, is notified once more.
+      tag, is notified once more. *Decided (2026-12-21, #3623):* two
+      different failures that alternate are each treated as new, so each
+      is notified at every change.
     - **The engine's own checks.** *(Proposed, #3623)* Each names what
       failed and how, by the same rule: making the updater's own tools
       ready (`begin: failed`), the running release's identity
@@ -3269,19 +3323,21 @@ notices.
         mode is told, since the status file can still be written there);
         a timer run that finds the container runtime stopped, since a
         notice may start it (HT-R-046); and a run refused at the locks,
-        which writes no status.
+        *(Proposed, #3636)* or one whose updater was replaced while it
+        waited (HT-R-051), which writes no status.
       - *A limit, older than #3623:* while the status file cannot be
         written for another reason (a full or read-only filesystem), any
         cause is notified again at each firing that reaches it. That is
         left so: a full disk is worth telling.
       - *While a change cut short waits to be undone* (a `changing`
         record not marked failed), a timer run that cannot make its tools
-        ready, or cannot remove the record, names the cause `undo`, as
-        one that cannot undo the change does (HT-R-046): what tells of it
-        may be stopped. A run refused before it can read the record names
-        another cause, and reaches `notify` with the record there too:
-        `state directory: failed`; and `held`, as any record holds the
-        site when `state.json` or a hand-off record refuses the run
+        ready names the cause `undo`, as one that cannot undo the change
+        does (HT-R-046), so it is told once: what tells of it may be
+        stopped (*Decided, 2026-12-21, #3623*). *(Proposed, #3623)* So
+        does one that cannot remove the record. A run refused before it
+        can read the record names another cause, and reaches `notify`
+        with the record there too: `state directory: failed`; and `held`,
+        as any record holds the site when `state.json` or a hand-off record refuses the run
         first. Stewardship's `notify` can send nothing for the first,
         since `state.json`, not read, says which site to ask Docker of;
         that nobody was told is logged at `crit`.
@@ -3906,14 +3962,14 @@ from the timer or by hand with `update --now`
     was, so the server sends nothing, also when the engine calls `notify`
     for it, as for a failure of stages 2 and 3 (HT-R-031: a hook's, #3619,
     or one of the engine's own checks, #3623), such as a running release
-    too old for the updater or an image that is not signed. *(Proposed,
-    #3635)* Nor does it for a hand-off cut short that a run cleared
-    (HT-R-051): nothing had stopped and nobody need act, so it is in the
-    update log alone. With an earlier failed change's record there, that
-    call sends nothing either, since its words are not that change's
-    cause; the run's own end tells of that change. The portal runs
-    and tells of those that last, since one that the next night makes good
-    must write to nobody.
+    too old for the updater or an image that is not signed. *Decided
+    (2026-12-21, #3635):* nor does it for a hand-off cut short that a run
+    cleared by itself (HT-R-051): nothing had stopped and nobody need act,
+    so it is in the update log alone. *(Proposed, #3635)* With an earlier
+    failed change's record there, that call sends nothing either, since
+    its words are not that change's cause; the run's own end tells of that
+    change. The portal runs and tells of those that last, since one that
+    the next night makes good must write to nobody.
     `renotify` starts no notice for a record that is not marked failed (a
     damaged one counts as marked): the next run undoes that change, or
     tells of it with `notify` at its first failed try (HT-R-046).
@@ -4572,6 +4628,8 @@ are on #3523:
 | 2026-12-21 | The updater's units are made the running updater's own by every run that will install, before it installs, not only on a take-over and not at the end of every run (#3584) | [Updating itself first](#updating-itself-first) |
 | 2026-12-21 | Only the backup that would hold the startup interlock at the offline step is fixed: Stewardship's host half holds the upgrade lock from just after its own backup and tests the interlock before `phase=offline`, so any collision ends before the point of no return; no update intent, holds, owed backups, refresh hold-back or greyed button, and the core's extra-lock tests are dropped (#3622) | [Stewardship](#stewardship), [Checks before and after a change](#checks-before-and-after-a-change) |
 | 2026-12-21 | #3622's answers 2 and 3: an update put off three nights in a row because the site was busy is told by an alert and on Home, holding back no other work ("a"); a busy check with no answer means no update that firing before the barrier, the next one tries again, and an alert comes if it still cannot tell a day later (built in #3628) | [HT-R-022](#maintenance-barrier), [HT-R-031](#logging-and-status) |
+| 2026-12-21 | Administrators get one message when a change was cut short and the next timer run cannot make its own tools ready; two different failures that alternate are each treated as new (#3623) | [HT-R-046](#host-state-and-locks), [HT-R-031](#logging-and-status) |
+| 2026-12-21 | A hand-off that recovers by itself sends no message and is only logged; with updates off or on hold its record stays until updates are on again or a person runs one by hand (#3635) | [Updating itself first](#updating-itself-first), [Stewardship](#stewardship) |
 
 ## Rejected approaches
 

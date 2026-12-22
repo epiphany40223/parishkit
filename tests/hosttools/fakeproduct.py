@@ -39,7 +39,9 @@ UPDATER = {"release": "example-v1.1.0", "sha256": "c" * 64}
 # Where the fake keeps the image its containers run, on the disk, as
 # ``change`` and ``rollback`` leave it: what ``running_release`` answers.
 RUNS = PurePosixPath("/srv/example/runs")
-LAUNCHER = ("/usr/bin/python3", "-IS", "/usr/local/sbin/example-update")
+# The file a run is started from unless a test says otherwise: a copy, not
+# the installed updater. ``installed`` plants it.
+LAUNCHER = ("/usr/bin/python3", "-IS", "/opt/example/example-update")
 # Where the fake product takes a target's updater out to (``fetch``).
 TAKEN = PurePosixPath("/run/parishkit-example-update/updater")
 # The one call the fake product's hooks run held, when a test has them
@@ -223,12 +225,13 @@ class FakeReleases:
 def installed(release=RUNNING):
     """A fake host with the example product installed, running
     ``release``: /run for the locks, /var/log as stock Ubuntu has it, the
-    state directory with ``state.json``."""
+    state directory with ``state.json``, and the file ``LAUNCHER`` starts."""
     host = FakeHost()
     host.plant_dir("/run")
     host.plant_dir("/var")
     host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
     host.plant_dir(FILES.directory, mode=0o700)
+    host.plant(LAUNCHER[-1], b"PK a copy", mode=0o755)
     statefiles.write_state(host.durable(), FILES, {"release": release.tag, "extra": 1})
     return host
 

@@ -2685,6 +2685,12 @@ When a tool refuses because of the updater, it has changed nothing:
 
   Then run `sudo parishkit-stewardship-update --now`, which updates itself
   again if it must.
+- **"is no longer the file this run was started from, so this run changed
+  nothing":** another run installed a new updater while this one was
+  starting or waiting. Run the same command again (the timer's run tries
+  again by itself). If no file is at the path the message names, install
+  the newest release's updater by hand, as **"could not update itself"**
+  above says.
 - **"handoff failed (…). This run stopped nothing, and the next one tries
   again":** the updater could not clear that record, or take over from the
   one before it. If every run says so, look at the reason in the brackets:

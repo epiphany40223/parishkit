@@ -856,6 +856,7 @@ def updated(host, change=lambda *_: None, told=None):
     log's end event."""
     host.plant_dir(paths.STATE_DIR, mode=0o700)
     statefiles.write_state(host.durable(), paths.FILES, STATE)
+    host.plant("/x", mode=0o755)  # the file the run is started from
     told = [] if told is None else told
     rest = {
         "change": change,

@@ -173,9 +173,12 @@ def started(host, *arguments, running=None, check=docker.check, tool=TOOL):
     ``running`` is ``UPDATES`` for an update run (``RUNS``), no older than
     any release the tests install, whose records name no updater, which a
     newer release's must (#3584); else ``RUNNING``. ``tool`` is the
-    file it runs from."""
+    file it runs from, planted for an update run unless it is there: one
+    that is gone counts as replaced (#3636)."""
     if running is None:
         running = UPDATES if RUNS & set(arguments) else RUNNING
+    if RUNS & set(arguments) and host.stat(tool) is None:
+        host.plant(tool, b"PK the updater", mode=0o755)
 
     def machine(given, held):
         """``entry.machine``, given Stewardship's check and cosign."""

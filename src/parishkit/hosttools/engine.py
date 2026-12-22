@@ -469,6 +469,10 @@ class Update(flow.Run):
         self.recorded = self.barrier = self.changed = self.held_for_person = False
         # Whether ``releases`` was given this run, so cleanup ends it.
         self.begun = False
+        # The file the run was started from, held open from its beginning
+        # until the locks are held, and whether it was gone by then
+        # (``hold_own_file``).
+        self.own_file, self.own_gone = None, False
         # How stage 2's cheap ``busy`` failed in this run (``hook``'s
         # ``how``, or "no answer"), or None: ``first_busy`` reads it.
         self.busy_failed = None
@@ -514,6 +518,8 @@ class Update(flow.Run):
         the exit status. ``given`` is a hand-off's ``handoff.Handoff``. A
         signal ends the run as ``flow.Run`` says, once the end event and
         the status file are written (``interrupted``)."""
+        if given is None:
+            self.hold_own_file()
         if isinstance(target, Release):
             self.target = target
         self.wanted = target.tag
@@ -644,7 +650,10 @@ class Update(flow.Run):
         """Take the server-wide lock, then the product's, or check the
         three a hand-off passed on (HT-R-050). The server-wide lock is
         never waited for long: a timer run that finds it held defers, and
-        ``--now`` waits ``SERVER_WAIT``, then refuses."""
+        ``--now`` waits ``SERVER_WAIT``, then refuses. A run whose updater
+        was replaced before it held them all goes no further
+        (``not_replaced``); one handed over is not asked, since its record
+        proves it (``handed``)."""
         files = self.layout.locks
         paths = (SERVER_LOCK, files.intent, files.deployment)
         if given is not None:
@@ -670,6 +679,56 @@ class Update(flow.Run):
             self.held += self.locks.for_installer()
         except locks.LockRefused as error:
             raise Ending(REFUSED, str(error)) from None
+        self.not_replaced()
+
+    def hold_own_file(self):
+        """As the run begins, once its log is open: open the file it was
+        started from, the installed updater or a copy, so that
+        ``not_replaced`` can tell whether another run replaced it
+        (*Proposed, #3636*)."""
+        try:
+            self.own_file = self.store.open_read(selfupdate.running_file(self.launcher))
+        except FileNotFoundError:
+            # The run did start from it, so it is gone since.
+            self.own_gone = True
+        except OSError:
+            # No sign that it was replaced: the run goes on, and the step
+            # that must read it refuses, notified (``identity``).
+            pass
+
+    def close_own_file(self):
+        """Close what ``hold_own_file`` opened, if it is open still."""
+        fd, self.own_file = self.own_file, None
+        if fd is not None:
+            self.store.close(fd)
+
+    def not_replaced(self):
+        """End a run when its path no longer holds the file it was started
+        from (HT-R-051's **Replaced while it waited**, *Proposed, #3636*):
+        this process is then the updater before, which would name itself
+        with the new file's sha256, keep the new file as the previous copy
+        and put its own units back. A timer's run is put off to the next
+        firing, and a person's refused. The locks go first, so it is
+        reported as a run that never got them is: logged, with no status
+        file written, since that would name the updater before, and no
+        notice."""
+        path = selfupdate.running_file(self.launcher)
+        if self.own_file is not None:
+            there = selfupdate.still_there(self.store, self.own_file, path)
+            self.close_own_file()
+        else:
+            there = not self.own_gone
+        if there:
+            return
+        self.release()
+        again = "Run it again" if self.now else "The timer's next firing tries again"
+        raise Ending(
+            REFUSED if self.now else DEFERRED,
+            f"{path} is no longer the file this run was started from, so this run "
+            f"changed nothing. {again}. If no file is there, run the "
+            f"{selfupdate.INSTALL_SELF} of the newest release's updater, copied out "
+            "of its verified image.",
+        )
 
     def said_of_log(self, text):
         """What the log's rotation did (``flow.Run.rotate``), as its own
@@ -1086,10 +1145,11 @@ class Update(flow.Run):
         updater, told by its file's sha256, is all there is to settle:
 
         - the one taking over: the swap happened, but not the take-over. It
-          is looked for first: a run that waited for the locks while another
-          replaced its updater names its own release with the new file's
-          sha256 as the one handing over, so the two may be the same bytes,
-          and only this one's release comes from a verified record;
+          is looked for first: an updater before #3636 that waited for the
+          locks while another run replaced it names its own release with the
+          new file's sha256 as the one handing over, so the two may be the
+          same bytes, and only this one's release comes from a verified
+          record;
         - the one handing over: the swap never happened; a new file left
           beside it goes, once its sha256 proves it the hand-off's;
         - neither: the record is stale if the installed updater is the one
@@ -2118,9 +2178,11 @@ class Update(flow.Run):
         return self.held_run(call)
 
     def cleanup_steps(self):
-        """Cleanup's steps: what ``releases`` made ready, then the locks."""
+        """Cleanup's steps: the file the run was started from closed, if
+        it never held every lock, what ``releases`` made ready, then the
+        locks."""
         ending = [self.releases.end] if self.begun else []
-        return [*ending, *super().cleanup_steps()]
+        return [self.close_own_file, *ending, *super().cleanup_steps()]
 
     def unwound(self, ending):
         """Unwind what the run did (``unwind``); any failure while doing so
