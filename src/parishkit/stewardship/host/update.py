@@ -79,7 +79,6 @@ from parishkit.hosttools import (
     policy,
     releases,
     resolve,
-    timer,
     updater,
 )
 
@@ -113,15 +112,8 @@ CHECK_HOST_HELP = (
 # (#3216's slice 18), which adds the account that runs the portal; this
 # narrows P-9's Decided owners (root or the product's account) until then.
 POLICY = policy.place(release.PRODUCT.name, (0,), campaigns=True)
-# The timer's two units, which this zipapp carries (#3574) and installs as
-# it takes a run over or installs itself (#3584). *Proposed:* systemd
-# waits a quarter hour past the host half's own hour between its TERM and
-# its KILL (HT-R-047), so its clean-up and the run's records finish; and
-# the service is ordered after Docker's units, so a shutdown stops the
-# run, and its host half's clean-up, before Docker stops its containers.
-STOP_TIMEOUT = docker.HOST_HALF_GRACE + 15 * 60
-DOCKER_UNITS = ("docker.service", "containerd.service")
-UNITS = timer.units(release.PRODUCT.name, STOP_TIMEOUT, DOCKER_UNITS)
+# The timer's two units (``docker.UNITS``).
+UNITS = docker.UNITS
 # What the check does not do yet, said with what it would install.
 NOT_YET = (
     "This check does not yet apply the update policy's deferral or the "

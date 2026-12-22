@@ -999,10 +999,11 @@ def findings(store, look, now, machine, needs, here=True):
     return found
 
 
-def report(found, releases):
+def report(found, releases, what="check"):
     """The report's lines, each finding's (its verdict, its check and its
     words), then the outcome, and the exit status: 1 if any check
-    refused, saying the supported set (HT-R-002), else 0."""
+    refused, saying the supported set (HT-R-002), else 0. ``what`` is what
+    each check is called when all passed."""
     lines = [f"{finding.verdict}: {finding.check}: {finding.text}" for finding in found]
     refused = sum(finding.verdict == REFUSE for finding in found)
     warned = sum(finding.verdict == WARN for finding in found)
@@ -1013,7 +1014,7 @@ def report(found, releases):
         )
         return lines, 1
     also = f", {warned} with a warning" if warned else ""
-    lines.append(f"Every check passed{also}. Nothing was changed.")
+    lines.append(f"Every {what} passed{also}. Nothing was changed.")
     return lines, 0
 
 

@@ -79,6 +79,9 @@ TABLE = {
     "docker_key": set(words("path:/")),
     # The installation's end (#3680): logic over the run it is given.
     "install_end": set(),
+    # The installer's entry point (#3685): it reads its arguments and the
+    # path of its own file, and the shared install builds the real machine.
+    "installer": set(words("import:parishkit.hosttools.install import:sys sys.argv")),
     # The updater's entry point: it reads its arguments and the path of its
     # own file, which its lock holder starts, and the shared one (updater,
     # over entry) builds the real machine for it.
@@ -120,8 +123,9 @@ OWNERS = {
     # (And the text of Docker's key, which only looks like one.)
     "holding a host path": {f"{PACKAGE_NAME}.paths", f"{PACKAGE_NAME}.docker_key"},
     # The updater's entry point, which runs through the shared one
-    # (updater), never through entry itself.
+    # (updater), never through entry itself; and the installer's.
     "importing the update tool's entry point": {f"{PACKAGE_NAME}.update"},
+    "importing the installer's entry point": {f"{PACKAGE_NAME}.installer"},
 }
 
 SOURCES = structure.modules(

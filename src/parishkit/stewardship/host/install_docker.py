@@ -9,8 +9,8 @@ another Docker is refused before anything is asked (``install_host``), but
 for a repair, which leaves Ubuntu's as it is: the updater accepts it.
 
 The package layer makes apt's calls. ``holds`` accepts each other one, all of
-which the installer runs under its lock holder. Stewardship's ``Install`` is
-to give ``PACKAGES`` as its ``own_source`` and ``LIMIT`` as this hook's.
+which the installer runs under its lock holder. Stewardship's ``Install`` gives
+``PACKAGES`` as its ``own_source`` and ``LIMIT`` as this hook's.
 """
 
 import dataclasses
@@ -117,15 +117,6 @@ def runtime(context, answers, platform, layer):
             f"Warning: in the group docker are {named(users)}. Whoever is in it can do "
             "all that root can on this server. To take somebody out: sudo gpasswd "
             "--delete NAME docker."
-        )
-    if not ubuntus:
-        context.note(
-            "Ubuntu's automatic updates do not update Docker, and nothing will remind "
-            "you. Update it yourself regularly, since updates carry security fixes. "
-            "It stops the site for a few minutes, so choose a quiet time when no "
-            "backup is running: sudo apt-get update, then sudo apt-get install "
-            f"--only-upgrade {' '.join(PACKAGES)}. If the versions never change, ask "
-            "for help."
         )
 
 

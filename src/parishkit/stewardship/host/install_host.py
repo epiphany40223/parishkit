@@ -3,9 +3,9 @@
 
 ``host_checks`` and ``running_release`` are two of the shared installer's
 hooks (``hosttools.install``). Both only look: they change nothing, start
-nothing and contact no other server. Nothing calls them until Stewardship's
-installer exists. ``CALLS`` is every call they make, but for two of the
-shared modules' own: dpkg's list of packages, and Docker's version.
+nothing and contact no other server. ``CALLS`` is every call they make, but
+for two of the shared modules' own: dpkg's list of packages, and Docker's
+version.
 
 **A site comes first.** On a new server ``host_checks`` looks for one before
 anything else, since the file that records it, ``state.json``, may be lost.

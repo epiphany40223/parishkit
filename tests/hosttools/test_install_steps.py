@@ -95,6 +95,8 @@ RUNTIME = ("example-engine", "example-engine-cli")
 FROM, SECRET = PurePosixPath("/root/key"), b"made-up-secret"
 TAKEN = LAYOUT.work_dir / "updater"
 LAST = install_steps.LAST
+# How every ending after the first change ends.
+LOG = f" The whole run, for whoever helps you, is in {LAYOUT.log}.\n"
 # The steps that only write files, so a signal is met as the next begins.
 FILES_ONLY = (6, 13)
 # Every held call the product makes itself, by its arguments.
@@ -628,7 +630,7 @@ def test_a_run_killed_at_any_moment_is_finished_by_the_next(whole):
 
 
 def test_a_file_not_placed_yet_is_to_be_given_again():
-    keep = "Keep the file you gave for the key, and give it again in the next run."
+    keep = "Keep each file you gave (the key), and give it again in the next run."
     for step, asked in ((8, True), (9, True), (10, False)):
         site = Whole(stops=(step, "refused"))
         assert site.run() == 2
@@ -671,7 +673,7 @@ def test_the_whole_ending_of_a_first_install_and_of_a_repair():
         "The product could not be started: a container ended at once. Put that "
         "right. Then run the installer again. The installation is not finished: "
         "this run stopped at step 10 of 15, starting Example. Do not delete "
-        "anything it has made.\n"
+        "anything it has made." + LOG
     )
     site = installed()
     site.stops = (10, "refused")
@@ -679,7 +681,7 @@ def test_the_whole_ending_of_a_first_install_and_of_a_repair():
     assert site.said.endswith(
         "The repair is not finished: this run stopped at step 10 of 15, starting "
         "Example. The data is kept. The site may not work until a repair "
-        "finishes.\n"
+        "finishes." + LOG
     )
     # Nothing of the site was touched yet.
     site.stops = (6, "refused")
@@ -708,8 +710,16 @@ def test_a_network_fault_is_tried_again_before_it_is_reported():
     site.run()
     assert site.said.endswith(
         "give it again in the next run. A network fault can look the same, so run "
-        "the installer again before you report it.\n"
+        "the installer again before you report it." + LOG
     )
+
+
+def test_a_log_that_could_not_be_opened_is_not_named():
+    site = Whole(stops=(10, "refused"))
+    site.host.plant_dir(LAYOUT.log.parent)
+    site.host.plant_dir(LAYOUT.log)
+    assert site.run() == 2
+    assert "stopped at step 10" in site.said and LOG not in site.said
 
 
 def test_answers_that_cannot_be_saved_leave_the_server_unchanged():
@@ -728,7 +738,8 @@ def test_a_products_words_that_nothing_was_changed_are_not_repeated_after_a_chan
     site.does["setup"] = raises(Refused("The disk is odd. Nothing was changed. Ask."))
     assert site.run() == 2
     assert "\nThe disk is odd. Ask. The installation is not finished: " in site.said
-    assert site.said.endswith("Put the cause right, then run the installer again.\n")
+    again = "Put the cause right, then run the installer again."
+    assert site.said.endswith(again + LOG)
 
 
 @pytest.mark.parametrize(("command", "said"), [("update", False), ("install", True)])
@@ -767,7 +778,8 @@ def test_a_call_that_cannot_be_watched_ends_with_what_to_do():
     site = Whole()
     site.does["first_start"] = raises(Unwatched("up"))
     assert site.run() == 2
-    assert site.said.endswith("has made. Run the installer again to finish.\n")
+    again = "has made. Run the installer again to finish."
+    assert site.said.endswith(again + LOG)
 
 
 def raises(error):
@@ -803,7 +815,8 @@ def test_the_page_is_asked_once_after_health_and_before_the_updater(repair):
     def noted(argv, call):
         if argv[-1] == PAGE:
             seen.append((site.names()[-2:], list(site.did)))
-            assert not call.locks
+            # As a product's check of every call may tell it.
+            assert https.asks_page(argv) and not call.locks
         return curl(argv, call)
 
     site.host.programs[str(CURL)] = noted

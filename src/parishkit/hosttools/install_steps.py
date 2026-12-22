@@ -14,6 +14,7 @@ from pathlib import PurePosixPath
 
 from . import (
     distro,
+    flow,
     https,
     platforms,
     questions,
@@ -103,6 +104,7 @@ class Steps:
             ("saying what comes next", self.handoff),
         )
         run.say(
+            "The checks and the questions, steps 1 to 5, are done. "
             "This can take a while, and for minutes at a time nothing new may appear "
             "here. Leave this window open until it says that it is done."
         )
@@ -116,7 +118,7 @@ class Steps:
     def note(self, ending):
         """What the ``ending`` of a run that changed the server adds: how far
         the installation is, the step that stopped, and what to do unless
-        its own words say so."""
+        its own words say so; last, where the log is."""
         run, said = self.run, str(ending).lower()
         cut = isinstance(ending, (Interrupted, Unfinished, Unwatched))
         at = f"this run stopped at step {self.number} of {LAST}, {self.words}"
@@ -134,7 +136,7 @@ class Steps:
         if self.given and not self.placed:
             what = ", ".join(each.what for each in self.given)
             words.append(
-                f"Keep the file you gave for {what}, and give it again in the next run."
+                f"Keep each file you gave ({what}), and give it again in the next run."
             )
         if cut and run.half:
             words.append(run.half)
@@ -151,6 +153,9 @@ class Steps:
             )
         elif "report it" not in said:
             words.append("Put the cause right, then run the installer again.")
+        if not isinstance(run.log, flow.Unopened):
+            log = run.layout.log
+            words.append(f"The whole run, for whoever helps you, is in {log}.")
         return " ".join(words)
 
     # Steps 6 to 8.

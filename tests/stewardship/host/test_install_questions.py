@@ -524,6 +524,13 @@ def test_on_an_installed_server_only_the_client_may_change():
     assert "Admin portal" in found[ADMINISTRATOR].fixed
     assert '"Replacing the key" in the Steward' in found[BACKUP_KEY].fixed
     assert '"Installing the public key" there' in found[BACKUP_KEY].fixed
+    # The same answer given again is no change; the key's is compared with the
+    # file in place.
+    assert found[NAME].same("Stewardship.Example.ORG")
+    assert found[ADMINISTRATOR].same("First@Example.org")
+    assert not found[NAME].same("other.example.org")
+    assert not found[ADMINISTRATOR].same("second@example.org")
+    assert not found[BACKUP_KEY].same(KEY)
     # A key file that is missing there is asked for: that is its repair.
     found = ask(saved=SAVED, installed=True)
     assert found[BACKUP_KEY].fixed is None

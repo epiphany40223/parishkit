@@ -134,7 +134,9 @@ class Question:
     is saved). ``missing`` says what to do, in one line or more, to someone
     who has no file yet: with none in place, an empty answer then stops
     the run with it (P-19). ``fixed`` says in one line why a
-    re-run may not change the answer it has, and what to do instead.
+    re-run may not change the answer it has, and what to do instead;
+    ``same(given)`` then says whether another text, or a file's bytes, is
+    that same answer all the same, which may be no secret.
 
     A malformed one is a defect of the product's module: ``ValueError``.
     """
@@ -150,6 +152,7 @@ class Question:
     destination: object = None
     missing: object = None
     fixed: object = None
+    same: object = None
 
     def __post_init__(self):
         if not isinstance(self.id, str) or not ID.fullmatch(self.id):
@@ -185,6 +188,8 @@ class Question:
                 return "fixed is one printable line"
             if self.default is None and self.in_place is None:
                 return "a fixed question needs the answer it has"
+        if self.same is not None and (self.secret or not callable(self.same)):
+            return "same is a function, and of no secret"
         return None
 
 
@@ -419,14 +424,17 @@ def confirm(run, summary, question, yes):
 
 def _fixed(run, question, entry):
     """The answer a ``fixed`` question has; ``Wrong``, with the question's
-    reason, if ``entry`` supplies another (HT-R-013). A text is compared as
-    it is, and shown as it is saved: it is not checked again, since a check
-    that fails today (a name that does not resolve) must not stop a repair
-    over an answer that cannot change."""
+    reason, if ``entry`` supplies another (HT-R-013): neither the very text
+    or the product's own file, nor what the question calls the ``same``. A
+    text is shown as it is saved, and not checked again, since a check that
+    fails today (a name that does not resolve) must not stop a repair over
+    an answer that cannot change."""
     if question.file:
         same = entry is None or _names_own(question, entry)
     else:
         same = entry in (None, question.default)
+    if not same and question.same is not None:
+        same = question.same(_content(run.store, entry) if question.file else entry)
     if not same:
         raise Wrong(question.fixed)
     if question.file:

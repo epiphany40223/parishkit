@@ -4,10 +4,10 @@ and the tool's entry point. ``install_steps`` has the steps that change the
 server (#3659).
 
 This module knows no product: ``main`` is given an ``Install``, what a
-product's installer supplies, and the release that installer installs. No
-product calls it yet. ``Installer.changed`` is set just before the first
-change: until then every ending that is no success says that nothing was
-changed, and from then on none does.
+product's installer supplies (Stewardship's ``installer``, #3685), and the
+release that installer installs. ``Installer.changed`` is set just before the
+first change: until then every ending that is no success says that nothing
+was changed, and from then on none does.
 
 **The mark.** A first install's answers are saved, before its first change,
 with an ``install`` field, ``{"id": ..., "began": ..., "release": ...}``: the
@@ -340,8 +340,8 @@ def run(install, release, arguments, launcher, host, supervisor, **streams):
         return 1
     launcher = (*launcher[:-1], str(path))
     if check_host:
-        store.close(own)
-        return CheckHost(install, host, supervisor, launcher, **streams).perform()
+        check = CheckHost(install, release, own, host, supervisor, launcher, **streams)
+        return check.perform()
     installer = Installer(install, release, own, host, supervisor, launcher, **streams)
     return installer.perform(answers, yes)
 
@@ -357,22 +357,6 @@ def unchanged(ending):
     """What an ending that does not say so itself adds."""
     said = "nothing was changed." in str(ending).lower()
     return "" if said else UNCHANGED
-
-
-class CheckHost(platforms.CheckHost):
-    """The installer's ``--check-host``: the platform's checks alone."""
-
-    def __init__(self, install, *machine, **streams):
-        super().__init__(install.layout, *machine, install.platform, **streams)
-        self.files = install.files
-
-    def installed(self):
-        """Whether an ended release is only warned of."""
-        return installed(self.store, self.files)
-
-    def note(self, ending):
-        """That nothing was changed, as every ending says."""
-        return unchanged(ending)
 
 
 class Installer(flow.Run):
@@ -510,7 +494,7 @@ class Installer(flow.Run):
         found = platforms.findings(
             self.store, self.plain_run, host.now(), host.machine(), needs, here
         )
-        lines, status = platforms.report(found, needs.releases)
+        lines, status = platforms.report(found, needs.releases, "check of the system")
         for line in lines:
             self.say(line)
         return status == 0
@@ -826,3 +810,34 @@ class Installer(flow.Run):
         result = self.held_run(call)
         self.half = ""
         return result
+
+
+class CheckHost(Installer):
+    """The installer's ``--check-host`` (HT-R-036): the platform's checks, then
+    the product's ``host_checks`` on a server that has no record of it, as an
+    install makes them. It only looks, so it takes no lock and writes no log."""
+
+    output = flow.Run.output
+
+    def open_log(self):
+        """No log."""
+        return flow.Unlogged()
+
+    def go(self):
+        """Make the checks; return the exit status."""
+        files, product = self.install.files, self.layout.product
+        here = installed(self.store, files)
+        if not self.platform(here):
+            return 1
+        if here or records.present(self.store, files.answers):
+            self.say(
+                f"What {product} itself needs of this server was not checked, since "
+                "its installation is here or has begun."
+            )
+            return 0
+        self.check_server(NEW)
+        self.say(
+            f"This server can be used for {product}. Nothing was changed. Whether it "
+            "can fetch what it needs, and your answers, are checked when you install."
+        )
+        return 0

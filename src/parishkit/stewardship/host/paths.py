@@ -21,6 +21,8 @@ from parishkit.hosttools import layout
 # /var/log/parishkit/PRODUCT-update.log).
 LOG_DIR = PurePosixPath("/var/log/parishkit")
 UPDATE_LOG = LOG_DIR / "stewardship-update.log"
+# And the installer's own (``installer``).
+INSTALL_LOG = LOG_DIR / "stewardship-install.log"
 
 # The state directory and the shared updater's own files in it
 # (HT-R-018's /var/lib/parishkit-PRODUCT): state.json, the records of a

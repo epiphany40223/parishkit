@@ -1,4 +1,5 @@
-"""Stewardship's host tools: the updater (#3216, #3526).
+"""Stewardship's host tools: the updater (#3216, #3526) and the
+installer (#3685).
 
 Like Sync's host package, and unlike the rest of Stewardship, these
 modules run on the host itself, as a zipapp under the host's own Python

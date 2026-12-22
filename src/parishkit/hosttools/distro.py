@@ -205,6 +205,15 @@ FIREWALL_CHANGES = frozenset(
         (str(FIREWALL_CMD), "--permanent", *FIREWALLD_PORTS),
     )
 )
+# The layer's lookups whose arguments are fixed (``asks``).
+LOOKUPS = frozenset(
+    (
+        (str(UFW), "status"),
+        (str(SYSTEMCTL), "is-active", "firewalld.service"),
+        (str(SYSTEMCTL), "is-active", "nftables.service"),
+        (str(NFT), "--json", "list", "chains"),
+    )
+)
 APT_WAIT = re.compile(r"DPkg::Lock::Timeout=([0-9]{1,3})")
 # An nftables table's or chain's name, as nft reads one unquoted.
 NFT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
@@ -366,6 +375,24 @@ def change(argv):
         return None
 
 
+def asks(argv):
+    """Whether ``argv`` is one of this layer's lookups, which change nothing
+    and run unheld: so a product's check of every call can allow them, each
+    argument held to what the layer writes (#3685)."""
+    argv = tuple(argv)
+    if argv[:4] == (str(NFT), "--json", "list", "chain"):
+        names = argv[5:]
+        named = len(names) == 2 and all(map(NFT_NAME.fullmatch, names))
+        return argv[4:5] == ("inet",) and named
+    for begins in ((str(DPKG_QUERY), *SHOW), (str(RPM), *RPM_QUERY)):
+        if argv[: len(begins)] == begins:
+            try:
+                return bool(packages(argv[len(begins) :]))
+            except ValueError:
+                return False
+    return argv in LOOKUPS
+
+
 def half_done(argv):
     """What to do once the change ``argv`` was stopped after it had started:
     for an install, how to finish or check the package manager's work, else
@@ -512,8 +539,8 @@ class Layer:
         if all(one.state in (ABSENT, LEFT) for one in found):
             self.say(
                 "No active firewall was found on this host, so none was changed. "
-                "A cloud provider's firewall is the operator's: allow TCP 80 and "
-                "443 in it."
+                "If your hosting company has a firewall of its own, allow TCP ports "
+                "80 and 443 in it."
             )
         return found
 

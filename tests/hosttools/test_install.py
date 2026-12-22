@@ -187,7 +187,8 @@ class Site:
         def hook(context, *inputs):
             self.called.append((name, *inputs))
             self.contexts[name] = context
-            self.held[name] = self.locked()
+            # To look would make the lock files, which --check-host may not.
+            self.held[name] = [] if self.untouched() else self.locked()
             does = self.does.get(name, usual.get(name))
             return does(context, *inputs) if callable(does) else does
 
@@ -825,9 +826,12 @@ def test_an_installer_of_no_release_blames_itself(release):
 def test_check_host_takes_no_lock_writes_no_log_and_contacts_no_server(records):
     site = Site(**records)
     assert site.run("--check-host") == 0
-    assert site.said.endswith("Every check passed. Nothing was changed.\n")
-    assert site.untouched()
-    assert site.called == [] and site.host.curl.calls == []
+    assert "Every check of the system passed. Nothing was changed.\n" in site.said
+    assert site.untouched() and site.host.curl.calls == []
+    # The product's own checks are for a server that has no record of it.
+    assert site.called == ([] if records else [("host_checks", "new")])
+    last = "What Example itself needs of this server was not" if records else "This ser"
+    assert site.said.splitlines()[-1].startswith(last)
     # Nor is a program of the product's asked, which is not installed yet.
     platform = site.product().platform
     assert {call.argv for call in site.host.calls} == calls(platform)
@@ -845,6 +849,15 @@ def test_check_host_is_refused_as_an_install_would_be():
     site.host.architecture = "aarch64"
     assert site.run("--check-host") == 1
     assert "1 of 9 checks refused this host" in site.said
+    assert site.untouched() and site.called == []
+    # And for what the product itself finds.
+    site = Site()
+    site.does["host_checks"] = ["Port 80 is taken."]
+    assert site.run("--check-host") == 1
+    assert site.said.endswith(
+        "This server cannot be used as it is:\n- Port 80 is taken.\nNothing was "
+        "changed. Put that right. Then run the installer again.\n"
+    )
     assert site.untouched()
 
 

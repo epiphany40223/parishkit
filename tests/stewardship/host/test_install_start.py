@@ -424,10 +424,11 @@ def test_a_first_start_makes_the_runtime_guides_calls_in_its_order():
     assert all(one["runs"] and one["made"] == 1 for one in site.containers.values())
     assert site.record() == "done" and not site.one_off
     assert site.host.read(paths.BACKUP_CRON) is not None
-    *waits, cron = site.notes
+    # How long it can take is said once, before the first wait.
+    first, *waits, cron = site.notes
+    assert "but up to 50 on a slow server" in first
     assert len(waits) == len(FIRST) and "backups now start" in cron
-    for each, limit in zip(waits, [50, *[30] * 5, 50, 50, 50], strict=True):
-        assert each.startswith("Now ") and f"but up to {limit} on a slow" in each
+    assert all(re.fullmatch(r"Now [^.]+\.", each) for each in waits)
 
 
 @pytest.mark.parametrize(("make", "stop", "end"), CASES)

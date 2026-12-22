@@ -471,8 +471,13 @@ DONE = "The setup wizard is finished, and copies to Google Drive are on.\n"
 RUNS = "All of Stewardship's services run, also any that somebody had stopped.\n"
 
 
-def text(*before, start=1, done=""):
-    """The closing words: ``before`` are the steps that may be left out."""
+def text(*before, start=1, done="", given=False):
+    """The closing words: ``before`` are the steps that may be left out, and
+    ``given`` is whether the Google client's file was given."""
+    delete = f"""\
+{start + 2}. Delete the Google sign-in client's file that you copied to this server. \
+It holds a secret, and Stewardship has its own copy.
+"""
     return f"""\
 {done}What to do now, in this order:
 {"".join(before)}\
@@ -481,16 +486,18 @@ backup now, then Apply. After ten minutes, Backups must say "Last backup finishe
 and a new time. If it does not after half an hour, ask for help.
 {start + 1}. Have an uptime service on the Internet watch {SITE}/admin/login and its \
 certificate.
-{start + 2}. Save these where you keep the backup's private key, never only on this \
-server. A restore on another server needs them all:
+{delete * given}\
+{start + 2 + given}. Save these where you keep the backup's private key, never only on \
+this server. A restore on another server needs them all:
 - Public name: {NAME}
 - Deployment ID: {UUID}
 - Data folder: /opt/parishkit. Compose project: parishkit-stewardship
 - Release (each update changes it): {TAG}, {IMAGE}
 - A copy of the file /etc/parishkit/stewardship-deployment.yaml
-Every month, install this server's own security updates, Docker's too; Stewardship \
-updates only itself. Docker's stop the site for a moment: see "Upgrading Docker \
-Engine" in the Stewardship backup runbook."""
+Every month, install this server's own security updates, and Docker's, which Ubuntu \
+may not install by itself; Stewardship updates only itself. Docker's stop the site \
+for a few minutes, so choose a quiet time, and follow "Upgrading Docker Engine" in \
+the Stewardship backup runbook."""
 
 
 FIRST = text(WIZARD, start=3)
@@ -505,13 +512,20 @@ def test_the_whole_text_after_a_first_install():
     site = Site()
     site.used = "f"
     assert site.handoff() == FIRST
-    assert rows(FIRST) <= 28
+    give(site, install_questions.CLIENT)
+    first = text(WIZARD, start=3, given=True)
+    assert site.handoff() == first and rows(first) <= 31
+
+
+def give(site, *names):
+    """Have the files of these questions given in this run."""
+    for name in names:
+        site.given[name] = Answer({"secret": SECRET}, "shown", "f" * 64)
 
 
 def repair(**files):
     site = Site(release=TAG)
-    for name in files:
-        site.given[name] = Answer({"secret": SECRET}, "shown", "f" * 64)
+    give(site, *files)
     return site
 
 

@@ -160,6 +160,19 @@ def call(layout, what, url, output, limit, total):
     return _call(layout, what, url, output, limit, total)[0]
 
 
+def downloads(layout, argv):
+    """Whether ``argv`` is exactly the call that ``call`` makes for some
+    download into one of the ``layout``'s two places: so a product's check
+    of every call can allow no other use of curl."""
+    options = ("-o", "--max-filesize", "--max-time")
+    try:
+        output, limit, total = (argv[argv.index(each) + 1] for each in options)
+        given = (argv[-1], output, int(limit), int(total))
+        return call(layout, "a download", *given).argv == tuple(argv)
+    except (ValueError, IndexError):
+        return False
+
+
 def _call(layout, what, url, output, limit, total):
     """``call``'s call, and the directory its output is in (``directory_of``,
     read once), as a tuple."""

@@ -5,8 +5,7 @@ summary (host-tooling spec, Stewardship, #3655).
 ``hosttools.questions``, which asks them, saves the answers and keeps the
 client secret out of every message; ``summary`` shows the answers. This
 module writes nothing: the only programs it runs are two lookups of the
-public name, through the lookup it is given. Nothing calls it until
-Stewardship's installer exists.
+public name, through the lookup it is given.
 
 The site checks each value again with parsers of its own, which this
 package may not import. Every check here is at least as strict, and the
@@ -28,7 +27,7 @@ from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.questions import UNCHANGED, Checked, Question, Refused, Wrong
 from parishkit.hosttools.supervise import Call, Result, program_answer
 
-from . import paths
+from . import docker, paths
 
 # The questions' ids, in the order they are asked.
 NAME, ADMINISTRATOR = "public_name", "first_administrator"
@@ -37,6 +36,7 @@ CLIENT, BACKUP_KEY = "google_oauth", "backup_key"
 # A lookup's limit and its grace, in seconds: a resolver that does not
 # answer must not hold the questions up for long.
 LIMIT, GRACE = 30, 5.0
+CALLS = {"addresses": (str(paths.GETENT), "ahostsv<family>", "<host>")}
 # getent's documented status for a name it has nothing for.
 NO_ENTRY = 2
 # A line of ``getent ahostsv4 NAME``: an address, the kind of socket, and
@@ -177,7 +177,7 @@ class Client:
     redirects: object = None
 
 
-def asked(saved, installed, in_place, root, look, settled=()):
+def asked(saved, installed, in_place, root, look, settled=(), key_there=None):
     """The four questions, in order.
 
     ``saved`` is the whole of what ``questions.load`` returned, None with no
@@ -188,6 +188,8 @@ def asked(saved, installed, in_place, root, look, settled=()):
     asked, after this returns, so it must work for as long as that takes.
     ``settled`` are the ids of the text answers that a first install which
     did not finish has already used for good (``install_setup.settled``).
+    ``key_there`` is the content of the backup key's file in place, which
+    an installed server's is compared with.
 
     On an installed server only the Google client may change. Saved
     answers that lack one that may not change are ``Refused``, to be
@@ -223,6 +225,11 @@ def asked(saved, installed, in_place, root, look, settled=()):
         kept = root / "credentials" / target / "credential"
         return {"file": True, "in_place": here, "destination": kept}
 
+    def same(name):
+        """What tells that a text is the saved one, which its check saved in
+        lowercase: the same command must work again on an installed server."""
+        return lambda given: given.lower() == texts[name].lower()
+
     key = file(BACKUP_KEY, "backup_data")
     path = "Full path, on this server, of the"
     none = (
@@ -236,6 +243,7 @@ def asked(saved, installed, in_place, root, look, settled=()):
             lambda given: _name(given, look),
             default=texts[NAME],
             fixed=fixed.get(NAME),
+            same=same(NAME),
         ),
         Question(
             ADMINISTRATOR,
@@ -245,6 +253,7 @@ def asked(saved, installed, in_place, root, look, settled=()):
             _administrator,
             default=texts[ADMINISTRATOR],
             fixed=fixed.get(ADMINISTRATOR),
+            same=same(ADMINISTRATOR),
         ),
         Question(
             CLIENT,
@@ -262,6 +271,8 @@ def asked(saved, installed, in_place, root, look, settled=()):
             _backup_key,
             missing=KEY_LOST if installed else NO_KEY,
             fixed=KEY_FIXED if installed and key["in_place"] else None,
+            # It may come with other line ends.
+            same=lambda given: given.split() == (key_there or b"").split(),
             **key,
         ),
     )
@@ -354,7 +365,8 @@ def _addresses(look, name, version):
     there is no clear answer, or None. ``getent`` gives one status for a
     name with none and for a resolver that failed: no addresses. What it
     wrote is never said, being the resolver's words."""
-    argv = (str(paths.GETENT), f"ahostsv{version}", name)
+    fields = {"family": str(version), "host": name}
+    argv = docker.argv("addresses", CALLS, **fields)
     try:
         result = look(Call(f"looking up {name} (IPv{version})", argv, LIMIT, GRACE))
     except OSError as error:
