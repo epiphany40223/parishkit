@@ -607,6 +607,28 @@ def _ensure_uploader(database, cursor, configuration, marker):
     _open_login(cursor, configuration, login, role)
 
 
+def _require_existing_passwords(cursor, passwords):
+    """Refuse unless each existing login's file could still sign it in.
+
+    ``passwords`` maps login names to their files' passwords. Each is compared
+    with the stored verifier, never by connecting as the login: the source
+    rules accept only the operator from this profile's network. A connection
+    would also have shown a login past its VALID UNTIL, which ``_check_role``
+    does not read, so that is refused here.
+    """
+    from .uploader_password import require_matching_password
+
+    for login, password in passwords.items():
+        require_matching_password(cursor, login, password)
+    cursor.execute(
+        "SELECT count(*) FROM pg_roles WHERE rolname=ANY(%s) "
+        "AND rolvaliduntil<=clock_timestamp()",
+        [list(passwords)],
+    )
+    if cursor.fetchone()[0]:
+        raise ConfigError("An existing database login is past its VALID UNTIL.")
+
+
 def provision_roles(configuration, deployment_id):
     """Create all foundation roles atomically before migrations, with matching retry."""
     if not isinstance(deployment_id, UUID):
@@ -636,18 +658,15 @@ def provision_roles(configuration, deployment_id):
             )
             for name, login, role, _ in identities
         }
-        for name, login, role, _ in identities:
-            if not existing[name]:
-                continue
-            if role is ServiceRole.BACKUP_UPLOADER:
-                from .uploader_password import require_matching_password
-
-                # The source rules refuse the uploader from this profile's
-                # network, so its password is checked against the verifier.
-                require_matching_password(cursor, login, passwords[name])
-                continue
-            with _connection(configuration, login, passwords[name]):
-                pass  # Verify matching supplied password; never ALTER PASSWORD.
+        # Verify matching supplied passwords; never ALTER PASSWORD.
+        _require_existing_passwords(
+            cursor,
+            {
+                login: passwords[name]
+                for name, login, _, _ in identities
+                if existing[name]
+            },
+        )
         cursor.execute(
             sql.SQL("COMMENT ON DATABASE {} IS {}").format(
                 sql.Identifier(configuration.postgres.name), sql.Literal(marker)

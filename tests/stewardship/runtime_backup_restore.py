@@ -381,19 +381,21 @@ def restore_database(file, project, configuration, deployment, dump):
     compose_run(
         file, project, "up", "--detach", "--wait", "postgres", "valkey", timeout=120
     )
-    # Step 5: the roles, with the restored password files.
-    compose_run(
-        file,
-        project,
-        "run",
-        "--rm",
-        "database-provision",
-        "database-roles",
-        "--config",
-        str(layout.service_directory / "database-provision.yaml"),
-        "--confirm-deployment",
-        deployment,
-    )
+    # Step 5: the roles, with the restored password files; twice, as a
+    # restore resumed at this step runs it (#3682).
+    for _ in range(2):
+        compose_run(
+            file,
+            project,
+            "run",
+            "--rm",
+            "database-provision",
+            "database-roles",
+            "--config",
+            str(layout.service_directory / "database-provision.yaml"),
+            "--confirm-deployment",
+            deployment,
+        )
     # Step 6, command for command: copy in, convert, then empty and load the
     # schema in one transaction.
     prefix = [

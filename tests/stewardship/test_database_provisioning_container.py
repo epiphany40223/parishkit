@@ -188,12 +188,41 @@ def test_initial_database_roles_retry_and_refuse_takeover(empty_operator_databas
                 False,
                 role is ServiceRole.MIGRATION,
             )
-    path = RuntimeLayout(configuration).database_password("web")
-    write_private(path, b"different-password")
-    with pytest.raises(psycopg.OperationalError):
+
+    def catalog():
+        """Every role's attributes and verifier, and the database's privileges."""
+        with connect(configuration) as database:
+            return database.execute(
+                "SELECT to_jsonb(a),shobj_description(a.oid,'pg_authid'),"
+                "(SELECT array_agg(s.setconfig) FROM pg_db_role_setting s "
+                "WHERE s.setrole=a.oid),d.datacl::text "
+                "FROM pg_authid a, pg_database d "
+                "WHERE d.datname=current_database() ORDER BY a.rolname"
+            ).fetchall()
+
+    # A file that no longer matches is refused for any login, not only the
+    # uploader, and neither a role nor the database changes. A difference that
+    # a completed run would put back shows that the refusal came first.
+    with connect(configuration) as database:
+        database.execute("ALTER ROLE pk_stewardship_scheduler RESET search_path")
+    before = catalog()
+    for name in ("web", "worker"):
+        path = RuntimeLayout(configuration).database_password(name)
+        write_private(path, b"different-password")
+        with pytest.raises(ConfigError, match=f"pk_stewardship_{name} password file"):
+            provision_roles(configuration, deployment)
+        # A plain comparison, so that a failure prints no verifier.
+        unchanged = catalog() == before
+        assert unchanged
+        write_private(path, PASSWORD.encode())
+    # An expired login, which no other check of a repeat sees.
+    with connect(configuration) as database:
+        database.execute("ALTER ROLE pk_stewardship_web VALID UNTIL '2000-01-01'")
+    with pytest.raises(ConfigError, match="VALID UNTIL"):
         provision_roles(configuration, deployment)
-    with connect(configuration, "pk_stewardship_web"):
-        pass  # A mismatching file did not alter the existing database password.
+    with connect(configuration) as database:
+        database.execute("ALTER ROLE pk_stewardship_web VALID UNTIL 'infinity'")
+    assert provision_roles(configuration, deployment)["database_roles_provisioned"]
 
 
 def test_provisioning_and_migrate_refuse_isolation_drift(empty_operator_database):

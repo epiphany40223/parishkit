@@ -2053,7 +2053,9 @@ It then:
   step 6 fail with `out of shared memory` (the load rolls back), raise it
   with `ALTER SYSTEM SET max_locks_per_transaction = 512` as the operator
   and `docker compose ... restart postgres`, then run again with
-  `--from 6`.
+  `--from 6`. This step runs the set's own release. One from before #3682
+  cannot repeat it once it has made the roles: if `--from 5` fails at
+  `database-roles` with an `OperationalError`, run again with `--from 6`.
 - **Steps 6 to 8:** as on the same host.
 
 The runtime root and its `logs` directory are created first when missing,

@@ -364,7 +364,9 @@ def test_complete_foundation_bootstrap_and_online_exclusion(
                     )
         file.write_text(json.dumps(compose))
         compose_run(file, project, "up", "--detach", "--wait", "postgres", "valkey")
-        for command in ("database-roles",):
+        # Twice: a repeat must pass under the rendered source rules, which
+        # accept only the operator from this profile's network (#3682).
+        for command in ("database-roles", "database-roles"):
             compose_run(
                 file,
                 project,
