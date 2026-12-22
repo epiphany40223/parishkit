@@ -10,11 +10,12 @@ test's, in the CI job's container (tests/sync/host/process).
 """
 
 import io
+import itertools
 from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import layout, platforms
+from parishkit.hosttools import layout, platforms, policy, timer
 from parishkit.hosttools.layout import (
     OS_RELEASE,
     OS_RELEASE_FALLBACK,
@@ -30,8 +31,10 @@ from parishkit.hosttools.supervise import Interrupted, Supervisor, Unfinished
 from .fakecurl import scripted
 from .fakefs import Clock
 from .fakehost import FakeHost
+from .fakeproduct import FILES
 from .fakeprogram import Outcome, ended
 from .neutral import SECRETS
+from .test_policy import DIRECTORY, OWNER, PLACE, at, content
 from .test_supervise import Fake
 
 # Releases of no real distribution, for the words of a set of several.
@@ -824,8 +827,9 @@ LAYOUT = layout.Layout(
 )
 
 
-def check_host(host):
-    """Run ``--check-host`` on ``host``; return its status and output."""
+def check_host(host, updates=None):
+    """Run ``--check-host`` on ``host``, for a product with the update
+    policy ``updates`` if given; return its status and output."""
     out, errors = io.StringIO(), io.StringIO()
     run = platforms.CheckHost(
         LAYOUT,
@@ -833,6 +837,7 @@ def check_host(host):
         Supervisor(Fake(), None, held=()),
         ("/usr/bin/python3", "-IS", "/usr/local/sbin/parishkit-example-update"),
         NEEDS,
+        updates,
         terminal=out,
         errors=errors,
     )
@@ -862,6 +867,323 @@ def test_check_host_exits_1_when_a_check_refuses():
     # A server not installed is to be installed, not started.
     assert "openssh-server packages" in out and "systemctl start" not in out
     assert "checks refused this host" in out.splitlines()[-1]
+
+
+# The update policy it prints (HT-R-036, P-9; #3639).
+
+FILE_SAYS = f"Update policy (from {PLACE.path}):"
+OTHER_SAYS = "Update policy:"
+DEFAULT_USED = "the default policy is used"
+NIGHTLY = "02:00 and 05:00 (time zone America/New_York)"
+INSTALLS = (
+    "This policy lets updates install by themselves while the updater's timer is "
+    "on. To see whether it is on, run: systemctl is-enabled "
+    "parishkit-example-update.timer"
+)
+LOOKS = "the updater's timer may only look for a new release, once a day."
+OFF = "Updates do not install by themselves: "
+ON_HOLD = f"{OFF}the campaign hold is on, and it holds every release. For now, {LOOKS}"
+WITHDRAWN = ", or none if the running release is withdrawn"
+FIX = (
+    "To fix this, correct the policy file (or write it again if it is missing), "
+    "then run this check again."
+)
+
+
+def with_policy(
+    data=None, copy=None, zone="Asia/Tokyo", mode=0o644, uid=OWNER, directory=0o755
+):
+    """A healthy host with the policy file and its last good copy, each if
+    given, and systemd naming ``zone`` as the server's."""
+    host = healthy()
+    host.programs[str(TIMEDATECTL)].answers[platforms.ZONE_ASKED] = answer(f"{zone}\n")
+    if data is not None:
+        host.plant_dir(DIRECTORY.parent)
+        host.plant_dir(DIRECTORY, mode=directory, uid=OWNER)
+        host.plant(PLACE.path, data, mode=mode, uid=uid)
+    if copy is not None:
+        host.plant(FILES.policy, copy)
+    return host
+
+
+def policy_said(host, where=PLACE):
+    """The lines ``--check-host`` prints of the policy on ``host``, having
+    shown that it wrote nothing, the last good copy included, and that the
+    checks' own lines and exit status are as without a policy; and that
+    the server's zone was asked only if the default is what is used."""
+    before = host.snapshot()
+    plain = check_host(host)
+    host.calls.clear()
+    status, out, errors = check_host(host, (where, FILES))
+    assert host.snapshot() == before and not host._handles
+    assert (status, errors) == (plain[0], "")
+    assert out.startswith(plain[1])
+    lines = out.removeprefix(plain[1]).splitlines()
+    asked = platforms.ZONE_CALL in {call.argv for call in host.calls}
+    assert asked == any(DEFAULT_USED in line for line in lines)
+    return lines
+
+
+def settings(**changes):
+    """The settings' lines, those of ``content()`` with ``changes``."""
+    chosen = {
+        "Check for new releases": "on",
+        "Install updates automatically": "on",
+        "Install how often": "at most once a day",
+        "Start installing between": NIGHTLY,
+        "Wait after a release is published": f"2 days{WITHDRAWN}",
+        "Campaign hold": "off",
+    }
+    changes = {name.replace("_", " "): value for name, value in changes.items()}
+    assert set(changes) <= set(chosen)
+    return [f"  {name}: {value}" for name, value in (chosen | changes).items()]
+
+
+HELD = settings(Install_updates_automatically="off, because of the warning above")
+
+
+def test_a_good_policy_file_is_printed_in_plain_words():
+    assert policy_said(with_policy(content())) == [FILE_SAYS, INSTALLS, *settings()]
+
+
+def test_the_timer_it_names_is_the_products_unit():
+    assert INSTALLS.split()[-1] in timer.units(NEEDS.product, 1)
+
+
+@pytest.mark.parametrize(
+    ("changes", "shown"),
+    [
+        (
+            {"cadence": "hourly", "deferral_days": 1},
+            {
+                "Install_how_often": "at most once an hour",
+                "Wait_after_a_release_is_published": f"1 day{WITHDRAWN}",
+            },
+        ),
+        (
+            {"cadence": "weekly", "weekday": "sunday", "deferral_days": 0},
+            {
+                "Install_how_often": "at most once a week, on Sunday",
+                "Wait_after_a_release_is_published": "0 days",
+            },
+        ),
+        *(
+            (
+                {"start": start, "end": "02:00"},
+                {
+                    "Start_installing_between": f"{start} and 02:00 the next day "
+                    "(time zone America/New_York)"
+                },
+            )
+            # Equal times are a whole day.
+            for start in ("22:00", "02:00")
+        ),
+    ],
+)
+def test_each_cadence_and_window_is_printed(changes, shown):
+    lines = policy_said(with_policy(content(**changes)))
+    assert lines == [FILE_SAYS, INSTALLS, *settings(**shown)]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        *(
+            content(
+                check=check,
+                install=install,
+                campaign_hold=hold,
+                cadence=cadence,
+                weekday="sunday",
+            )
+            for check, install, hold, cadence in itertools.product(
+                (True, False), (True, False), (True, False), policy.CADENCES
+            )
+        ),
+        b"{",
+    ],
+)
+def test_the_words_say_what_the_timer_may_do(data):
+    # Rule: they promise what ``policy.decide`` allows inside the window
+    # (here a Sunday's), no more and no less.
+    host = with_policy(data, zone="America/New_York")
+    loaded = platforms.update_policy(host.durable(), host.run, PLACE, FILES)
+    may = policy.decide(loaded, at("2026-12-20T03:00-05:00"), synchronized=True)
+    lines = policy_said(host)
+    assert (INSTALLS in lines) == may.install
+    looks = any(line.endswith(LOOKS) for line in lines)
+    assert looks == (may.check and not may.install)
+
+
+@pytest.mark.parametrize(
+    ("changes", "plain", "shown"),
+    [
+        (
+            {"install": False},
+            f"{OFF}installing updates automatically is off. For now, {LOOKS}",
+            {"Install_updates_automatically": "off"},
+        ),
+        (
+            {"campaign_hold": True},
+            ON_HOLD,
+            {"Campaign_hold": "on"},
+        ),
+        # Held, the updater looks once a day whatever the cadence (P-21).
+        (
+            {"campaign_hold": True, "cadence": "weekly", "weekday": "friday"},
+            ON_HOLD,
+            {
+                "Campaign_hold": "on",
+                "Install_how_often": "at most once a week, on Friday",
+            },
+        ),
+        # ``Loaded.barred`` says nothing of this one.
+        (
+            {"check": False},
+            f"{OFF}checking for new releases is off.",
+            {"Check_for_new_releases": "off"},
+        ),
+    ],
+)
+def test_a_policy_that_installs_nothing_says_why(changes, plain, shown):
+    lines = policy_said(with_policy(content(**changes)))
+    assert lines == [FILE_SAYS, plain, *settings(**shown)]
+
+
+@pytest.mark.parametrize(
+    ("given", "why"),
+    [
+        ({"data": b"{"}, "it is not whole JSON (line 1, column 2)"),
+        ({"data": b""}, "it is empty"),
+        ({"data": content(), "uid": 1234}, "it belongs to user 1234, not root or"),
+        ({"data": content(), "mode": 0o666}, "it is writable by others than its"),
+        ({"data": content(), "directory": 0o777}, f"its directory {DIRECTORY} is wr"),
+    ],
+)
+def test_a_damaged_file_is_a_warning_and_its_copy_is_used(given, why):
+    found = f"warning: {PLACE.path} cannot be used: {why}"
+    lines = policy_said(with_policy(**given, copy=content()))
+    assert lines[0] == OTHER_SAYS and lines[1].startswith(found)
+    assert lines[1].endswith("; its last good copy is used.")
+    assert lines[2:] == [FIX, INSTALLS, *settings()]
+    # With no copy nothing is installed, though the default would.
+    lines = policy_said(with_policy(**given, zone="America/New_York"))
+    assert lines[0] == OTHER_SAYS and lines[1].startswith(found)
+    assert lines[1].endswith("nothing is installed until the file is put right.")
+    assert lines[2:] == [FIX, f"Until then, {LOOKS}", *HELD]
+
+
+def test_with_no_file_and_no_copy_the_default_is_said_with_no_warning():
+    lines = policy_said(with_policy(zone="America/New_York"))
+    missing = (
+        f"There is no {PLACE.path}; {DEFAULT_USED}. To choose other settings, "
+        "write that file."
+    )
+    assert lines == [OTHER_SAYS, missing, INSTALLS, *settings()]
+
+
+def test_with_no_file_its_last_good_copy_is_used_with_a_warning():
+    lines = policy_said(with_policy(copy=content()))
+    missing = f"warning: There is no {PLACE.path}; its last good copy is used."
+    assert lines == [OTHER_SAYS, missing, FIX, INSTALLS, *settings()]
+    lines = policy_said(with_policy(copy=b"{", zone="America/New_York"))
+    assert lines[1].startswith(f"warning: There is no {PLACE.path}; its last good")
+    assert lines[1].endswith("nothing is installed until the file is written again.")
+    assert lines[2:] == [FIX, f"Until then, {LOOKS}", *HELD]
+
+
+@pytest.mark.parametrize(
+    ("said", "used"),
+    [
+        (answer("Asia/Tokyo\n"), "Asia/Tokyo"),
+        (answer("Asia/Tokyo\n", 1), None),
+        (answer("No/Where\n"), None),
+        (Outcome(raises=OSError("it cannot be started")), None),
+    ],
+)
+def test_the_defaults_window_is_in_the_servers_zone_or_utc(said, used):
+    host = with_policy()
+    host.programs[str(TIMEDATECTL)].answers[platforms.ZONE_ASKED] = said
+    zone = used or "UTC, also used when the server's own cannot be told"
+    window = f"  Start installing between: 02:00 and 05:00 (time zone {zone})"
+    assert window in policy_said(host)
+
+
+def test_text_from_the_policy_file_is_printed_escaped_and_bounded():
+    # Rule: a value read from a file cannot move the cursor or fake a line,
+    # and each is cut (``output.shown``); the file's size bounds how many.
+    lines = policy_said(with_policy(content(**{"\x1b[2J\nok: fine": 1})))
+    assert lines[1] == (
+        f"warning: {PLACE.path} has fields not known here, passed over: "
+        "\\x1b[2J\\x0aok: fine."
+    )
+    assert lines[2:] == [INSTALLS, *settings()]
+    lines = policy_said(with_policy(content(time_zone="\u202e\n" + "x" * 3000)))
+    assert "\\u202e\\x0a" in lines[1] and len(lines[1]) < 600
+
+
+def test_a_time_zones_name_is_escaped_where_it_is_printed(monkeypatch):
+    real = policy._zone
+    monkeypatch.setattr(
+        policy, "_zone", lambda name: real("UTC" if "\x1b" in name else name)
+    )
+    out = "\n".join(policy_said(with_policy(content(time_zone="A\x1b[2J"))))
+    assert "(time zone A\\x1b[2J)" in out and "\x1b" not in out
+
+
+def test_without_a_time_zone_database_it_says_that_nothing_is_installed(monkeypatch):
+    monkeypatch.setattr(policy, "_zone", lambda name: None)
+    assert policy_said(with_policy(content())) == [
+        OTHER_SAYS,
+        f"warning: This{policy.NO_ZONES.removeprefix('this')}.",
+        "Until then, updates do not install by themselves and no new release is "
+        "looked for.",
+    ]
+
+
+def test_a_refused_host_is_told_its_policy_and_still_refused():
+    host = with_policy(content())
+    gone(host, SSHD)
+    # It says what the policy allows, not that updates will install.
+    assert policy_said(host)[:2] == [FILE_SAYS, INSTALLS]
+    assert check_host(host, (PLACE, FILES))[0] == 1
+
+
+def test_a_product_without_campaigns_is_told_no_hold():
+    where = policy.Place(PLACE.path, PLACE.owners)
+    lines = policy_said(with_policy(content(campaign_hold=None)), where)
+    assert lines == [FILE_SAYS, INSTALLS, *settings()[:-1]]
+
+
+def test_a_policy_that_cannot_be_read_leaves_the_checks_result(monkeypatch):
+    def broken(*arguments):
+        """A fault of the reader's own."""
+        raise RuntimeError("a fault\x1b[2J")
+
+    monkeypatch.setattr(policy, "read", broken)
+    assert policy_said(with_policy(content())) == [
+        "warning: The update policy could not be read (a fault\\x1b[2J), so this "
+        "check cannot say whether updates install by themselves. The result of the "
+        "checks above stands."
+    ]
+
+
+@pytest.mark.parametrize(
+    ("ending", "last"),
+    [
+        (Interrupted(15), "Stopped by signal 15; cleaning up.\n"),
+        # The supervisor says this one.
+        (Unfinished("timedatectl"), ""),
+    ],
+)
+def test_what_ends_the_run_at_the_policy_loses_no_checks_result(ending, last):
+    host = with_policy()
+    _, plain, _ = check_host(host)
+    asked = Outcome(raises=ending)
+    host.programs[str(TIMEDATECTL)].answers[platforms.ZONE_ASKED] = asked
+    status, out, _ = check_host(host, (PLACE, FILES))
+    # Not the checks' 0; a real signal's is the supervisor's to give.
+    assert (status, out) == (1, plain + last)
 
 
 # The spec's supported-set table (docs/specs/host-tooling/spec.md,

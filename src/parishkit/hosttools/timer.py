@@ -52,19 +52,13 @@ import datetime
 from . import platforms, policy, statefiles
 from .layout import TIMEDATECTL, TOOLS_DIR
 from .output import shown
-from .supervise import Call, Interrupted, status
+from .supervise import Interrupted
 
 # The option the timer's unit runs the update tool with.
 OPTION = "--timer"
-# What systemd is asked for the server's own time zone (the IANA name
-# ``/etc/localtime`` links to), for the default window (P-6). The shared
-# file layer reads no link, so systemd says it.
-ZONE_ASKED = ("show", "--property=Timezone", "--value")
 # The whole argument lists of the two calls a run with a ``Timing`` makes,
 # which a product's check of every call allows as they are.
-CALLS = frozenset(
-    (str(TIMEDATECTL), *asked) for asked in (platforms.CLOCK_ASKED, ZONE_ASKED)
-)
+CALLS = frozenset({(str(TIMEDATECTL), *platforms.CLOCK_ASKED), platforms.ZONE_CALL})
 # The update tool's exit status for a deferral (``engine.STATUS``), which
 # its service counts as success, so a deferred run never marks it failed.
 DEFERRED_STATUS = 75
@@ -120,29 +114,11 @@ class Timing:
         """The policy in force (``policy.Loaded``): the file, its copy or
         the default, the default in the server's own zone; ``loaded`` is
         one already read without the zone. The zone is asked of systemd
-        only when the default is what is used."""
-        if loaded is None:
-            loaded = policy.read(run.store, self.where, run.files)
-        if loaded.source != policy.DEFAULT or loaded.policy is None:
-            return loaded
-        return policy.read(run.store, self.where, run.files, self.zone(run))
-
-    def zone(self, run):
-        """The server's own time zone as systemd names it, or None when it
-        cannot say (the default window is then in UTC, P-6)."""
-        call = Call(
-            "asking systemd for this server's time zone",
-            (str(TIMEDATECTL), *ZONE_ASKED),
-            platforms.LIMIT,
-            platforms.GRACE,
-            env=(),
+        only when the default is what is used
+        (``platforms.update_policy``, which ``--check-host`` reads by too)."""
+        return platforms.update_policy(
+            run.store, run.plain_run, self.where, run.files, loaded
         )
-        try:
-            result = run.plain_run(call)
-        except OSError:
-            return None
-        said = (result.output or b"").decode("utf-8", "replace").strip()
-        return said if status(result) == 0 and said else None
 
     def synchronized(self, run):
         """Whether systemd calls the clock synchronized (``platforms.clock``,

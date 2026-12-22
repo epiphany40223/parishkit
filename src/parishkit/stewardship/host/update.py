@@ -28,11 +28,11 @@ and the holder mode are all its, as every product's are. What it does:
   with what Stewardship needs of it (``needs.NEEDS``), and says each
   result, changing nothing at all. It is the shared
   ``platforms.CheckHost``, under ``programs.check_host``, so it makes no
-  other call. It takes no lock and writes no log, and reads nothing of
+  other call. It takes no lock and writes no log, and needs nothing of
   Stewardship's own, so it works where the updater was never set up and
   where the site is stopped; a stopped Docker is refused, never asked,
-  since asking would start it. It does not yet print the update policy
-  (HT-R-036), which has no file or reader yet.
+  since asking would start it. Then it prints the update policy the
+  timer would use (``POLICY``, #3639), which never changes its status.
 
 ``--check``, as one ``flow.Run`` whose messages the update log takes as
 JSON events, as an update run's (HT-R-030):
@@ -103,9 +103,10 @@ CHECK_HELP = (
 )
 # ``--check-host``'s.
 CHECK_HOST_HELP = (
-    "check that this server has what Stewardship's updates need, and say "
-    "what to do about each thing it lacks; it changes nothing, and cannot "
-    "check the hosts Docker Hub sends image downloads from, which change"
+    "check that this server has what Stewardship's updates need, say what "
+    "to do about each thing it lacks, and print the update policy; it "
+    "changes nothing, and cannot check the hosts Docker Hub sends image "
+    "downloads from, which change"
 )
 # Stewardship's update policy file (P-9), with its campaign hold (P-17).
 # *Proposed (#3574):* root's alone until the portal's settings write it
@@ -177,8 +178,9 @@ def parts(version):
     def run_check_host(host, supervisor):
         """``--check-host``, over the same; it makes no held call, so it
         is given no launcher."""
+        updates = (POLICY, paths.FILES)
         return platforms.CheckHost(
-            paths.LAYOUT, host, supervisor, (), needs.NEEDS
+            paths.LAYOUT, host, supervisor, (), needs.NEEDS, updates
         ).perform()
 
     source = published.Releases()

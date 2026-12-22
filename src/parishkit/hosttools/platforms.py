@@ -60,8 +60,11 @@ warns, as on an installed host.
 ``CheckHost`` is the run of ``--check-host`` (HT-R-036): it takes no
 lock, writes no log, asks nothing and changes nothing; the only server
 it contacts is each endpoint the product names, once, for its answer's
-headers. ``calls`` names every program call it makes, so a product's
-check of every call can let through those and no other. Pure logic over
+headers. Given a product's update policy, it then prints the one the
+timer would use (*Proposed, #3639*), which is information and no check.
+``calls`` names every program call the checks make, and ``ZONE_CALL``
+the one the policy may add, so a product's check of every call can let
+through those and no other. Pure logic over
 the ``durable`` store and ``look`` (a run's ``plain_run``) it is given,
 so all of it is tested against the fake host.
 """
@@ -71,7 +74,7 @@ import re
 import stat
 from dataclasses import dataclass
 
-from . import download, flow
+from . import download, flow, policy
 from .layout import (
     CA_BUNDLE,
     OS_RELEASE,
@@ -233,6 +236,12 @@ PRODUCTS = {"sync": ("Sync", "podman"), "stewardship": ("Stewardship", "docker")
 SSH_ASKED = ("-Q", "kex")
 SSHD_ASKED = ("-T",)
 CLOCK_ASKED = ("show", "--property=NTPSynchronized", "--value")
+# What systemd is asked for the server's own time zone (the IANA name
+# ``/etc/localtime`` links to), for the update policy's default window
+# (P-6), and that call whole. The shared file layer reads no link, so
+# systemd says it.
+ZONE_ASKED = ("show", "--property=Timezone", "--value")
+ZONE_CALL = (str(TIMEDATECTL), *ZONE_ASKED)
 # What systemctl is asked of a program's service (``Program.service``),
 # which starts nothing, and its two answers that the service does not
 # run: not active, and no such unit (systemctl(1), Exit status).
@@ -847,6 +856,31 @@ def clock(store, look):
     return Finding("Clock", REFUSE, f"{found}. {why}")
 
 
+def host_zone(look):
+    """The server's own time zone as systemd names it, or None when it
+    cannot say (the default window is then in UTC, P-6)."""
+    asking = "asking systemd for this server's time zone"
+    try:
+        result = look(_lookup(asking, TIMEDATECTL, *ZONE_ASKED))
+    except OSError:
+        return None
+    status, _ = program_answer(result, TIMEDATECTL.name)
+    return (_text(result).strip() or None) if status == 0 else None
+
+
+def update_policy(store, look, where, files, loaded=None):
+    """The update policy in force (``policy.read``), the default in the
+    server's own zone, which is asked only when the default is what is
+    used; ``loaded`` is one already read without the zone. The timer's run
+    and ``--check-host`` both read it here, so the check prints what the
+    timer would use."""
+    if loaded is None:
+        loaded = policy.read(store, where, files)
+    if loaded.source != policy.DEFAULT or loaded.policy is None:
+        return loaded
+    return policy.read(store, where, files, host_zone(look))
+
+
 def reach(look, url):
     """One HTTPS endpoint the product reaches: any HTTP answer to a
     request for its headers (``download.reach_call``) counts, a 4xx or a
@@ -985,12 +1019,17 @@ class CheckHost(flow.Run):
     A ``flow.Run`` for its supervisor's handlers, its saying what ends it
     and its cleanup; but it takes no lock and writes no log
     (``flow.Unlogged``), since it changes nothing. ``needs`` are the
-    product's (``Needs``).
+    product's (``Needs``), and ``updates`` its update policy's file
+    (``policy.Place``) and the updater's own files
+    (``layout.StateFiles``, for its last good copy), or None for a
+    product with no policy, which prints none.
     """
 
-    def __init__(self, layout, host, supervisor, launcher, needs, **streams):
+    def __init__(
+        self, layout, host, supervisor, launcher, needs, updates=None, **streams
+    ):
         super().__init__(layout, host, supervisor, launcher, **streams)
-        self.needs = needs
+        self.needs, self.updates = needs, updates
 
     def open_log(self):
         """No log: the check changes nothing."""
@@ -1004,4 +1043,29 @@ class CheckHost(flow.Run):
         lines, status = report(found, self.needs.releases)
         for line in lines:
             self.say(line)
+        # Read only now: what ends the run here loses no check's result.
+        for line in self.policy_lines():
+            self.say(line)
         return status
+
+    def policy_lines(self):
+        """The update policy in force, in words (``policy.described``), and
+        nothing for a product without one (*Proposed, #3639*). It only
+        informs: whatever it finds, an error of its own included, the
+        checks' result stands. An interrupt, or a lookup that could not be
+        stopped, ends the run, as in ``_checked``. It never calls
+        ``policy.keep``, which writes."""
+        if self.updates is None:
+            return []
+        try:
+            loaded = update_policy(self.store, self.plain_run, *self.updates)
+            timer = f"parishkit-{self.needs.product}-update.timer"
+            return policy.described(loaded, self.updates[0], timer)
+        except (Interrupted, Unfinished):
+            raise
+        except Exception as error:
+            return [
+                f"warning: The update policy could not be read "
+                f"({shown(str(error))}), so this check cannot say whether updates "
+                "install by themselves. The result of the checks above stands."
+            ]
