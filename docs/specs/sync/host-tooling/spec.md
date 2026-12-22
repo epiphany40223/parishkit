@@ -214,6 +214,7 @@ structural tests enforce.
 | `locks` | the deployment, intent and host-command locks, and the lock holder |
 | `host` | the boundary between the flows and the machine (see [Testing](#testing)); the real host is built only by each tool's entry point |
 | `records` | the strict reading and writing of the tools' JSON files, which `state` and the shared updater's `statefiles` use |
+| `questions` | the shared installer's questions, the checks of their answers, `--answers FILE` and the saved answers ([host tooling](../../host-tooling/spec.md#questions-and-answers)); Sync's installer does not use it |
 | `state` | `state.json`, the `changing` record, the start hold, the pending list |
 | `jsondata` | JSON the tools did not write, read strictly: UTF-8, each name once, no NaN or infinity, numbers bounded, and lists and objects nested at most 500 deep on every Python, whatever its own `json` allows ([#3537](https://github.com/epiphany40223/parishkit/issues/3537)) |
 | `releases` | the updater's: which release to install from GitHub's list (HT-R-015, HT-R-016, P-5) and what its verified record says (P-16); Sync's installer does not use it |
@@ -247,7 +248,8 @@ structural tests enforce.
 `durable`, `records`, `statefiles`, `locks`, `host`, `flow`, `hooks`,
 `handoff`, `engine`, `entry`, `updater`, `selfupdate`, `download`,
 `cosign`, `jsondata`, `releases`, `resolve`, `workdir`, `platforms`,
-`policy` and `timer` are the modules every product's host tools will share
+`policy`, `timer` and `questions` are the modules every product's host
+tools will share
 ([#3216](https://github.com/epiphany40223/parishkit/issues/3216)), in
 `parishkit.hosttools`; the others are Sync's, in `parishkit.sync.host`.
 The shared ones import none of Sync's (`tests/hosttools/test_imports.py`).

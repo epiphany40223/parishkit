@@ -7,9 +7,9 @@ The modules of this package, which every product's host tools share
 ``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``entry``,
 ``updater``, ``selfupdate``, ``download``, ``cosign``, ``jsondata``,
 ``releases``, ``resolve``, ``workdir``, ``platforms``, ``policy``,
-``timer`` and ``distro``;
-#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574, #3611), import none of
-a product's modules: a test in
+``timer``, ``distro`` and ``questions``;
+#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574, #3611, #3653), import
+none of a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
 as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)
@@ -117,10 +117,12 @@ class StateFiles:
     (``update-status.json``, HT-R-031); and the last good copy of the
     update policy (``update-policy.json``, P-9), which ``policy`` reads
     and writes; and the notice the product's hooks keep (``notice``,
-    HT-R-026), whose fields are theirs. Tier L points ``directory`` at a
-    fake host's; every product's is its own. The status file alone is in a
-    directory of its own under it (``status_dir``), which the product's
-    portal mounts: the portal sees none of the others."""
+    HT-R-026), whose fields are theirs; and the installer's saved answers
+    (``answers.json``, HT-R-012), which ``questions`` reads and writes.
+    Tier L points ``directory`` at a fake host's; every product's is its
+    own. The status file alone is in a directory of its own under it
+    (``status_dir``), which the product's portal mounts: the portal sees
+    none of the others."""
 
     directory: PurePosixPath
 
@@ -161,12 +163,18 @@ class StateFiles:
         return self.directory / "notice.json"
 
     @property
+    def answers(self):
+        """The installer's saved answers (HT-R-012, *Proposed, #3653*). It
+        never says that the product is installed: ``state`` alone does."""
+        return self.directory / "answers.json"
+
+    @property
     def written(self):
-        """Every file the shared updater writes here, atomically: the
-        names its own sweep of an atomic write's leftovers will look for
-        (R-DUR-26)."""
+        """Every file the shared tools write here, atomically: the names
+        the updater's own sweep of an atomic write's leftovers will look
+        for (R-DUR-26)."""
         ours = (self.state, self.changing, self.handoff, self.status, self.policy)
-        return (*ours, self.notice)
+        return (*ours, self.notice, self.answers)
 
 
 @dataclass(frozen=True)

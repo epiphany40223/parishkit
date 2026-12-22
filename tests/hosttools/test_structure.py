@@ -309,6 +309,7 @@ DURABLE_CALLS = {
     "make_dir_at": "fd = disk.make_dir_at(fd, 'x', 0o700, 1, 1)\n",
     "open_read_at": "fd = disk.open_read_at(fd, 'x')\n",
     "read_open": "data = disk.read_open(fd, 16)\n",
+    "read_capped": "data = disk.read_capped(fd, 16)\n",
     "pread": "data = disk.pread(fd, 16, 0)\n",
     "make_private_at": "fd, name = disk.make_private_at(fd, 'x')\n",
     "copy_open": "n = disk.copy_open(fd, fd, 16, limit=1, what='x')\n",

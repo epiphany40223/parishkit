@@ -526,11 +526,7 @@ def _content(store, where):
         _owned(found, where.owners, "it")
         if found.st_nlink != 1:
             raise ValueError("it has another name too")
-        data = b""
-        while len(data) <= LIMIT and (
-            more := store.read_open(held[-1], LIMIT + 1 - len(data))
-        ):
-            data += more
+        data = store.read_capped(held[-1], LIMIT)
     except Untrusted as error:
         if error.missing:
             raise FileNotFoundError(str(error)) from None

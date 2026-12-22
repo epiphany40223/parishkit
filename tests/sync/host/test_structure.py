@@ -151,6 +151,8 @@ WRITE_EXEMPT = {
     f"{SHARED}.policy": {
         "store.write(files.policy, records.dumped(loaded.fields, checked))"
     },
+    # The shared installer's saved answers (#3653), in ``StateFiles`` too.
+    f"{SHARED}.questions": {"store.write(files.answers, data)"},
 }
 
 

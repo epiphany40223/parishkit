@@ -1017,12 +1017,7 @@ class Durable:
         """
         reader = self.fs.fs_open_read(path)
         try:
-            data = b""
-            # One byte past the limit is enough to know it is too large.
-            while len(data) <= limit and (
-                more := self.fs.fs_read(reader, limit + 1 - len(data))
-            ):
-                data += more
+            data = self.read_capped(reader, limit)
         finally:
             with contextlib.suppress(OSError):
                 self.fs.fs_close(reader)
@@ -1182,6 +1177,17 @@ class Durable:
     def read_open(self, fd, size):
         """Read up to ``size`` bytes from an open descriptor."""
         return self.fs.fs_read(fd, size)
+
+    def read_capped(self, fd, limit):
+        """Read an open file from its position to its end, but at most one
+        byte past ``limit``: enough for the caller to know, by the length,
+        that it is too large."""
+        data = b""
+        while len(data) <= limit and (
+            more := self.read_open(fd, limit + 1 - len(data))
+        ):
+            data += more
+        return data
 
     def pread(self, fd, size, offset):
         """Read up to ``size`` bytes from ``offset`` of an open file."""

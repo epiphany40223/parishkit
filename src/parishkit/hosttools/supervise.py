@@ -168,7 +168,8 @@ def question(what, text):
     """The bytes of a question for the terminal: ``text`` must be one
     printable line of at most ``QUESTION_LIMIT`` bytes, so that a
     single write shows all of it; ``ValueError`` otherwise, since the
-    question is the tool's own text, never a value read from outside."""
+    question is the tool's own text. A value read from outside is in it
+    only escaped and bounded (a current answer, ``questions``)."""
     data = text.encode("utf-8")
     if not text.isprintable() or not 0 < len(data) <= QUESTION_LIMIT:
         raise ValueError(
