@@ -1062,6 +1062,10 @@ every updater that pins an older one.
   is to confirm in GitHub's documentation before they are turned on; if
   not, P-5 returns to the Administrator first. A host whose checks are
   off (P-21) learns of a withdrawal only from a hand-run `update --now`.
+  *(Proposed, #3668)* One exception: a first install begun with a release
+  may be finished with that release's installer even if it was withdrawn
+  since, because once the data is prepared no other can
+  ([Stewardship](#stewardship), another release's first install).
 - **P-16, manual prerequisites.** *Decided (2026-12-14):* a major
   release or a long migration needs no manual go-ahead. *Decided
   (2026-12-15, #3216):* a release whose `manual_prerequisites` is not
@@ -4048,12 +4052,13 @@ Install hooks:
   |---|---|---|---|
   | a sign of a site | refused | – | – |
   | the site already in use | – | refused | – |
+  | *(Proposed, #3668)* provisioning begun by another release | – | refused | – |
   | Docker stopped, or gone with containers left | refused | refused | – |
   | anyone who would be cut off | refused | refused | refused |
   | other Docker packages, an older Docker, TCP 80 and 443 | refused | refused | – |
   | a container, memory, disk | refused | – | – |
 
-  - **A site comes first.** If one of the first three rows refuses, only
+  - **A site comes first.** If one of the first four rows refuses, only
     those rows are told: the advice of the others (stop what holds port 80,
     remove these packages) would take a site down whose `state.json` was
     lost. Otherwise everything found is told at once.
@@ -4089,6 +4094,14 @@ Install hooks:
     two containers the refusal says to start or remove neither, since a
     second database on the same data would ruin it. Data in the runtime
     root's `run/persistent/postgresql` with no container is refused too.
+  - *(Proposed, #3668)* **Another release's first install** (why:
+    [a newer installer](#the-install-sequence)). Once one of provisioning's
+    two marker files is in the runtime root, only an installer of the release
+    in the mark goes on. Any other is refused, naming that release and saying
+    to ask for help if its installer cannot finish either. That installer may
+    finish the install even if its release was withdrawn since
+    ([P-5](#resolution)). Until then a newer one may go on. A site already in
+    use is told instead, alone.
   - **Nobody is cut off.** The site's networks have three fixed ranges
     (172.29.240.0/24, 172.29.241.0/24 and 172.29.242.0/24), and the `INPUT`
     drop is for the last. A route or an IPv4 address of the server that
@@ -4226,7 +4239,63 @@ Install hooks:
   rule's form is to confirm on a real RHEL 10 image in the
   platform-layer PR); the deployment UUID and the Compose project name;
   the deployment YAML; the credential files with their owner and mode;
-  the backup and uploader cron lines (P-8).
+  the backup and uploader cron lines (P-8). *(Proposed, #3668)* Its first
+  half is `parishkit.stewardship.host.install_setup`; the unit, the
+  credential files, the status directory and the cron lines are not built
+  yet. Each step looks before it acts, in this order:
+  - **The deployment UUID** is the install ID (HT-R-014), which the shared run
+    keeps in the mark. The hook gives `state.json` the fields `project`
+    (`parishkit-stewardship`), `root` and `yaml`.
+  - **The runtime root,** `/opt/parishkit`, is a directory of user and group
+    10001 with mode 0700. An empty one with another owner or mode is made
+    anew. One that holds anything goes on only with one of provisioning's
+    markers and the right owner and mode. Any other, or a link, is refused.
+  - **The deployment YAML,** at `/etc/parishkit/stewardship-deployment.yaml`,
+    root's with mode 0644, holds what the
+    [runbook](../../guides/stewardship-deployment-runbook.md#before-you-start)
+    lists for it. The site's parser has no field for the UUID, so a comment
+    has it. One that is there must have each of the installer's lines once,
+    under the same keys. Settings that a person added are kept, and the run
+    names them; blank lines and other comments do not count. It is refused if
+    one of the installer's lines is missing, different or set again, naming
+    the key, what is there and what was expected, and never saying to replace
+    the file. So is one with a line whose place only a YAML parser could tell,
+    such as a text of several lines, and one that not every user may read.
+    One difference is written over: the public name, before provisioning has
+    begun, in a file that is otherwise exactly what the installer wrote.
+  - **`provision-runtime`** runs unless its completed marker is there. The
+    marker does not hold the UUID, so it is held to the public name, the root
+    and the image, and refused if one differs. One cut short is run again and
+    goes on by itself.
+  - **`collect-static`** fills `cache/static.next`, as in an upgrade. Then
+    all in it is flushed and it is renamed to `cache/static`, which only an
+    empty directory may hold. So a tree in place is always whole, and of this
+    image. A `static.next` that an earlier run left is moved to
+    `cache/static.unfinished-RUN`, never deleted, and the run says so.
+  - **The one-offs** run from the verified image by digest, held, each with
+    the [runbook's command](../../guides/stewardship-deployment-runbook.md#commands-and-generated-paths)
+    but for two things: nothing is pulled, and a fixed name takes the place
+    of `--rm`, so that the next run first removes a container that outlived
+    the run that started it.
+  - **A repair** only compares the YAML, at `state.json`'s path. One that is
+    missing is refused too, since a person may have had more in it. The root,
+    the markers and the static files are not looked at.
+  - **For the later pieces:**
+    - `setup`'s own limit must exceed both one-offs' (2 × 600 s), the
+      removals of their containers and the second half's work;
+    - `first_start` must handle a root that is missing or was changed, since a
+      repair does not look at it;
+    - the deployment ID in `bootstrap.json` must be compared with the install
+      ID before going on;
+    - what the second half puts under the root must go where the YAML says,
+      since a setting that a person added may move one of its paths.
+  - *Test:* on a fake host, a run killed at each operation on a file and at
+    each moment of each one-off is finished by the next, which leaves the same
+    files, a static tree moved aside and an atomic write's leftover excepted,
+    and a third run changes nothing. The YAML goes through the site's own
+    parser, and provisioning's record of it is what the hook reads.
+  - **To confirm on a real server:** that the image takes both calls, and
+    how long they take there (each has 10 minutes).
 - **`first_start`:** the first deployment's order
   ([startup and upgrades](../stewardship/operations/spec.md#startup-and-upgrades)).
 - **`health`:** the Admin sign-in page `/admin/login`, where only a 200
@@ -4258,6 +4327,12 @@ Install hooks:
   address was mistyped, so that nobody can sign in, the way back is
   [offline Admin-access recovery](../stewardship/operations/spec.md#offline-admin-access-recovery),
   which works before the setup wizard has run too; the refusal names it.
+  *(Proposed, #3668)* A first install that did not finish is between the two:
+  the public name is fixed once provisioning has begun, since provisioning
+  goes on only with the same settings, and the first Administrator's address
+  once the site has recorded one (`config/deployment/bootstrap.json` in the
+  runtime root). Both are shown with the reason and not asked. The two files
+  may still be changed.
   The backup public key changes only by the backup runbook's
   [Replacing the key](../../guides/stewardship-backup-runbook.md#replacing-the-key),
   which the refusal names. The deployment UUID and the Compose project
@@ -5269,7 +5344,8 @@ slices this draft proposes:
    install run comes first, in two pieces, both done: up to the
    confirmation, with `--check-host`, then the steps that change the server
    *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. No product
-   calls it yet.
+   calls it yet. Of Stewardship's `setup` hook the first half is done
+   ([#3668](https://github.com/epiphany40223/parishkit/issues/3668)).
 9. The periodic installer job (P-2e).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
@@ -5586,6 +5662,19 @@ are on #3523:
     standard library;
   - *moving Sync's name rule now:* Sync is paused; a test keeps the two
     copies equal.
+- **The alternatives of the first half of Stewardship's `setup`** *(proposed
+  rejections, #3668)*:
+  - *a `provision-runtime` that may be repeated:* its refusal guards a site's
+    data, and the installer can look first;
+  - *`collect-static` into `cache/static` itself, with a file that says it is
+    done:* a mark can disagree with the tree, and a rename cannot;
+  - *deleting a half-made static tree:* moving it aside costs little;
+  - *running `retarget-image` so that a newer installer can always go on:* it
+    is made for a finished site, and the older installer is still there;
+  - *refusing a YAML to which a person added a setting:* the runbooks allow
+    for such settings, and every repair of that site would be refused;
+  - *a YAML parser in the host tools:* Python's standard library has none, and
+    the installer needs only to find its own lines.
 - **The alternatives of Stewardship's checks of the server** *(proposed
   rejections, #3662)*. [Its module](#stewardship) says why not to take
   `/opt/parishkit` as a sign of a site, to use the updater's

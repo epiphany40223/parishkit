@@ -20,10 +20,10 @@ import dataclasses
 import ipaddress
 import re
 
-from parishkit.hosttools import distro, jsondata, layout, platforms, records
+from parishkit.hosttools import distro, jsondata, layout, platforms, questions, records
 from parishkit.hosttools.durable import Untrusted, unopened_file
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.install_steps import NEW, REPAIR, UNFINISHED
+from parishkit.hosttools.install_steps import MARK, NEW, REPAIR, UNFINISHED
 from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.supervise import program_answer
 
@@ -113,7 +113,8 @@ def host_checks(context, kind):
     with what to do; empty for none. What is only advised against goes to
     ``context.note``. ``kind`` is what the installer found (HT-R-013): a
     ``NEW`` server may hold no sign of a site, an ``UNFINISHED`` one no site
-    already in use, and a ``REPAIR`` is only kept from cutting anyone off."""
+    already in use or prepared by another release, and a ``REPAIR`` is only
+    kept from cutting anyone off."""
     here = records.present(context.store, paths.DOCKER)
     runs = here and awake(context)
     if kind != REPAIR:
@@ -132,7 +133,7 @@ def host_checks(context, kind):
         if kind == NEW:
             found = signs(context, runs) + found
         elif not found:
-            found = in_use(context, here)
+            found = in_use(context, here) or other_release(context)
         if found:
             return found
     found = overlaps(context, kind, runs)
@@ -385,6 +386,32 @@ def in_use(context, here):
         "which records it, is missing. Going on could change a site that people "
         f"use. Do not remove anything. Put {paths.FILES.state} back from a copy, or, "
         "if there never was one, ask for help."
+    ]
+
+
+def begun(store, unknown):
+    """Whether provisioning has begun in the runtime root, or is done; the
+    refusal for a root that cannot be read goes to ``unknown``."""
+    return not set(MARKERS).isdisjoint(names(store, paths.RUNTIME_ROOT, unknown))
+
+
+def other_release(context):
+    """The refusal for a first install that another release has begun to
+    provision: that records the image it ran with, and refuses any other.
+    The mark still names that release, since this check comes before a run
+    writes its own there."""
+    unknown = []
+    if not begun(context.store, unknown):
+        return unknown
+    theirs = questions.load(context.store, paths.FILES)[MARK]["release"]
+    if theirs == context.record["release"]:
+        return []
+    return [
+        f"An installation of {theirs} did not finish here, and it has already "
+        "prepared the site's data for that release, so only that release's installer "
+        "can finish it. Do not remove anything. Download the installer of "
+        f"{theirs}, run it, and update Stewardship afterwards. If that installer "
+        "cannot finish it either, ask for help. Do not go on with this installer."
     ]
 
 

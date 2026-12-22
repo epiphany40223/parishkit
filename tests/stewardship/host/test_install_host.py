@@ -40,6 +40,7 @@ PROJECT = install_host.PROJECT
 BRIDGE = "br-0123456789ab"
 ROOT, STATE = paths.RUNTIME_ROOT, str(paths.FILES.state)
 STATE_FIELDS = {"project": PROJECT}
+OURS = "stewardship-v1.30.0"
 DATA = ROOT / "run/persistent/postgresql"
 # The hooks' calls: the table's, and the shared modules' two.
 PATTERNS = {name: docker.pattern(call) for name, call in install_host.CALLS.items()}
@@ -110,6 +111,12 @@ class Server:
     def add_ours(self, service, image=IMAGE, runs=True):
         """Give it one of the installer's site."""
         self.add(f"{PROJECT}-{service}-1", image, PROJECT, service, runs)
+
+    def plant_mark(self, release):
+        """The saved answers of a first install that ``release`` went on with."""
+        mark = {"id": "x", "began": "stewardship-v1.0.0", "release": release}
+        fields = {"format": 1, "answers": {}, "install": mark}
+        self.host.plant(paths.FILES.answers, json.dumps(fields).encode() + b"\n")
 
     def plant_database(self):
         """The database's data, as provisioning and PostgreSQL make it."""
@@ -212,7 +219,7 @@ class Server:
             running=None,
             target=None,
             state=self.state,
-            record=None,
+            record={"began": OURS, "release": OURS},
             run=self.host.run,
             report=None,
             note=self.notes.append,
@@ -301,6 +308,7 @@ def test_each_sign_alone_refuses_a_new_server_and_no_other(name):
     plant, words = SIGNS[name]
     server = Server()
     plant(server)
+    server.plant_mark(OURS)
     head, sign = server.refusals()
     assert STATE in head and "Do not remove anything named here" in head
     assert "from a copy, or ask for help" in head
@@ -471,6 +479,35 @@ def test_a_database_without_its_container_is_refused(docker):
     assert server.refusals(UNFINISHED) == []
     server.plant_database()
     assert f"{DATA} holds a database" in server.refusal(UNFINISHED)
+
+
+@pytest.mark.parametrize("marker", install_host.MARKERS)
+def test_another_release_may_not_go_on_once_provisioning_has_begun(marker):
+    server = Server()
+    server.plant_mark("stewardship-v1.29.0")
+    server.host.plant_dir(ROOT)
+    assert server.refusals(UNFINISHED) == []
+    server.host.plant(ROOT / marker, b"", uid=10001, gid=10001)
+    found = server.refusal(UNFINISHED)
+    assert "Download the installer of stewardship-v1.29.0" in found
+    assert "Do not remove anything" in found
+    # Its release may have the fault that stopped it, or be withdrawn since.
+    assert "cannot finish it either, ask for help" in found
+    # The installer's own last words are to run it again: not this one.
+    assert found.endswith("Do not go on with this installer.")
+    # A site in use is told alone, and the same release goes on.
+    server.add_ours("postgres", "postgres:18", runs=False)
+    assert "docker start" in server.refusal(UNFINISHED)
+    server.containers.clear()
+    server.plant_mark(OURS)
+    assert server.refusals(UNFINISHED) == []
+
+
+def test_a_root_that_cannot_be_read_stops_an_unfinished_install():
+    server = Server()
+    server.host.plant_link(ROOT, "/elsewhere")
+    (found,) = server.call(install_host.other_release)
+    assert found.startswith(f"{ROOT} is a link, which is never followed")
 
 
 # Nobody is cut off.

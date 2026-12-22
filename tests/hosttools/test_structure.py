@@ -318,6 +318,7 @@ DURABLE_CALLS = {
     "unlink_at": "disk.unlink_at(fd, 'x')\n",
     "remove_dir_at": "disk.remove_dir_at(fd, 'x')\n",
     "remove_tree_at": "disk.remove_tree_at(fd, 'x')\n",
+    "move_dir_at": "disk.move_dir_at(fd, 'x', 'y')\n",
     "list_dir": "found = disk.list_dir(fd)\n",
 }
 
