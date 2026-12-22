@@ -1,20 +1,26 @@
 """All resolved portal routes share setup/current-role/maintenance admission."""
 
+from contextlib import nullcontext
 from dataclasses import replace
 from datetime import timedelta
 from uuid import uuid4
 
 import pytest
+from django.contrib.sessions.models import Session
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from parishkit.stewardship.accounts import family_maintenance
 from parishkit.stewardship.accounts.authentication import AuthRuntime
 from parishkit.stewardship.accounts.models import PortalSession
+from parishkit.stewardship.audit.models import AuditEvent
 
 from ..policy_factory import address, domain
 from .auth_builders import signed_in
 from .campaign_builders import change, restored_runtime
+from .test_family_maintenance_postgresql import change as switch_portal
+from .user_builders import web
 
 pytestmark = pytest.mark.django_db(transaction=True)
 
@@ -55,6 +61,54 @@ def test_incomplete_setup_blocks_family_routes_and_partial_posts(
         assert response.status_code == 503
         assert b"not configured yet" in response.content
         assert b"/admin/login" not in response.content
+
+
+@pytest.mark.parametrize(
+    "state", ["closed", "restored", "not set up", "no Google sign-in"]
+)
+def test_the_sign_in_page_answers_200_in_every_state_of_a_healthy_site(
+    auth_service, google, settings, monkeypatch, state
+):
+    """The upgrade script asks this page whether the site works (#3660).
+
+    ``/`` answers 503 on a healthy site, so it cannot tell. The script asks up
+    to six times, which leaves no session and no audit event behind.
+    """
+    # This test's own copy of the switch's cached state.
+    monkeypatch.setattr(
+        family_maintenance, "_cache", {**family_maintenance._cache, "at": None}
+    )
+    gate = nullcontext()
+    if state == "closed":
+        browser, _ = signed_in()
+        assert switch_portal(browser, "close").status_code == 302
+    elif state == "restored":
+        gate = restored_runtime(timezone.now() - timedelta(hours=1))
+    elif state == "not set up":
+        settings.STEWARDSHIP_AUTH_RUNTIME = replace(
+            auth_service, setup_complete=lambda: False
+        )
+    else:
+        settings.SOCIALACCOUNT_PROVIDERS = {}
+
+    def ask(path):
+        """One request without cookies, as curl's, under the real web login."""
+        with web():
+            return Client().get(path)
+
+    def kept():
+        """How many sessions and audit events there are."""
+        models = (PortalSession, Session, AuditEvent)
+        return [model.objects.count() for model in models]
+
+    with gate:
+        if state != "no Google sign-in":
+            assert ask("/").status_code == 503
+        # The first may also record that the limiter's store was seen.
+        assert ask("/admin/login").status_code == 200
+        before = kept()
+        assert [ask("/admin/login").status_code for _ in range(5)] == [200] * 5
+        assert kept() == before
 
 
 def test_non_admin_cannot_enter_setup_or_maintenance_workflows(

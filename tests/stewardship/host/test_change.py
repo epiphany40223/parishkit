@@ -1792,6 +1792,7 @@ LITERALS = {
     ("layout_limited", 30, "reading the gateway of $probe_network"): (1, 1),
     ("layout_limited", 30, "resolving www.googleapis.com"): (1, 1),
     ("layout_limited", 30, "listing the host's listening ports"): (1, 1),
+    ("limited", 30, "asking for $page"): (1, 6),
     ("limited", 120, "the egress probe"): (1, 1),
     ("limited", 120, "the off-site uploader's password check"): (1, 1),
     ("hba_sql", 10, "the hba check"): (1, 5),
@@ -1870,7 +1871,7 @@ def test_the_limit_is_the_host_halfs_own_added_up_in_whole_hours():
     for (wrapper, seconds, what), (_, times) in LITERALS.items():
         after = int(what.partition("=")[2]) if wrapper == "timeout" else kill[wrapper]
         whole += (seconds + after) * times
-    assert whole == 58160
+    assert whole == 58520
     # The limit is that sum rounded up to whole hours: only a script that
     # hangs reaches it.
     hours = math.ceil(whole / 3600)

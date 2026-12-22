@@ -1441,9 +1441,9 @@ After the services have started, no check passes without an answer
 questions are asked once more, under the same limit
 ([PS-R-012](../../process-safety/spec.md#limits-stopping-and-reaping)): the
 online services, their states, the project's containers with their settings,
-and the running services. The images, each source check and the public origin
-are asked once. With no answer the run fails with the site left up, and names
-what was not checked. An online service that Docker does not list as running
+and the running services. The images and each source check are asked once, the
+public origin's sign-in page up to six times. With no answer the run fails
+with the site left up, and names what was not checked. An online service that Docker does not list as running
 counts as not checked for its database sources. So does every service left
 once that list has no answer or two source checks in a row reach their limit,
 so that a Docker that hangs does not hold the run for an hour. A one-off

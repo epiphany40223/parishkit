@@ -75,7 +75,7 @@ GRACE = 10.0
 # own steps, so this only ends one that hangs: 17 hours is all of their
 # limits added up, each with its call's grace before KILL, in a run that
 # meets every one of them as often as it can, rounded up to whole hours
-# (about 58,200 s; test_change adds them up from the script). Its clean-up
+# (about 58,500 s; test_change adds them up from the script). Its clean-up
 # starts services again, so a TERM is given an hour before the KILL
 # (HT-R-047).
 HOST_HALF_LIMIT = 17 * 3600.0

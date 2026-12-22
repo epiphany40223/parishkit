@@ -58,6 +58,11 @@ REPO = "ghcr.io/example/stewardship"
 OFFICIAL_REPO = "ghcr.io/epiphany40223/parishkit/stewardship"
 UUID = "00000000-0000-4000-8000-000000000000"
 CURRENT = f"{REPO}@sha256:" + "a" * 64
+# How a scripted upgrade asks for the Admin sign-in page.
+PAGE_PROBE = (
+    "curl -fsS -o /dev/null -w %{http_code} --max-time 20 "
+    "https://stewardship.example.test/admin/login"
+)
 TARGET = f"{REPO}@sha256:" + "b" * 64
 # The local laptop environment's images: LOCAL tags built inside its VM.
 LOCAL_CURRENT = "parishkit-stewardship-local:" + "c" * 40 + "-1700000000"
@@ -1432,12 +1437,23 @@ def run_host(
     )
     # The host's routes for the uploader's subnet-overlap preflight (#235).
     executable_stub(bin_dir, "ip", 'echo "ip $*" >>"$FAKE_LOG"; echo "$FAKE_ROUTES"')
-    # The stand-in answers as the application does through caddy (the local
-    # mode reads the Server header; Production only the exit status).
+    # The stand-in answers as the application does through caddy. The local
+    # mode reads the Server header; Production curl's status and the HTTP
+    # code. There FAKE_PAGE has a line "STATUS CODE WORDS" for each try, the
+    # last for every later one too, and FAKE_ORIGIN_FAIL is a refused port.
     executable_stub(
         bin_dir,
         "curl",
-        'echo "curl $*" >>"$FAKE_LOG"; [ -z "$FAKE_ORIGIN_FAIL" ] || exit 7; '
+        'echo "curl $*" >>"$FAKE_LOG"; '
+        'if [[ "$*" == *"%{http_code}"* ]]; then '
+        'answers=${FAKE_PAGE:-0 200}; [ -z "$FAKE_ORIGIN_FAIL" ] || '
+        'answers="7 000 curl: (7) Failed to connect"; '
+        'echo >>"$FAKE_STATE/page"; tries=$(wc -l <"$FAKE_STATE/page"); '
+        "read -r status code said "
+        '<<<"$(head -n "$tries" <<<"$answers" | tail -n 1)"; '
+        '[ -z "$said" ] || printf "%s\\n" "$said" "" "More details here:" >&2; '
+        'printf "%s" "$code"; exit "$status"; fi; '
+        '[ -z "$FAKE_ORIGIN_FAIL" ] || exit 7; '
         'printf "HTTP/2 200\\r\\nserver: %s\\r\\n" "${FAKE_ORIGIN_SERVER:-gunicorn}"; '
         '[ -z "$FAKE_ORIGIN_CUT" ] || exit 28',
     )
@@ -1662,8 +1678,8 @@ def test_an_upgrade_follows_the_runbook_order(tmp_path):
     assert (cache / "static" / "new.js").exists()
     assert not (cache / "static" / "old.js").exists()
     assert (cache / f"static.{'a' * 64}" / "old.js").exists()
-    origin = "https://stewardship.example.test"
-    assert f"curl -fsS -o /dev/null --max-time 20 {origin}/" in calls
+    # The sign-in page once, never / (#3660).
+    assert [call for call in calls if call.startswith("curl ")] == [PAGE_PROBE]
     assert f"Upgraded to {TARGET} in" in output
     assert f"Replaced release: {CURRENT}" in output
 
@@ -2370,7 +2386,8 @@ def test_problems_after_the_start_fail_the_run_and_name_them(tmp_path, mode):
     assert "web health check failing" in output
     assert "web: web running unhealthy" in output
     assert "/stewardship-id-worker: PARISHKIT_DEBUG_LOGGING=1" in output
-    assert "public origin https://stewardship.example.test does not answer" in output
+    page = "https://stewardship.example.test/admin/login"
+    assert f"the public address does not serve the sign-in page {page}: " in output
     # The other services were still started.
     assert any("up --detach --wait worker" in call for call in calls)
 
@@ -2591,8 +2608,7 @@ def test_production_mode_is_unchanged_by_a_local_marker(tmp_path):
     # Production exports 0 whatever the caller's environment says, so the
     # containers answering 0 is not a problem.
     assert "NOT healthy" not in output and f"Upgraded to {TARGET} in" in output
-    probe = "curl -fsS -o /dev/null --max-time 20 https://stewardship.example.test/"
-    assert probe in calls
+    assert PAGE_PROBE in calls
 
 
 def test_production_mode_still_requires_the_uploaded_offsite_copy(tmp_path):

@@ -1048,16 +1048,53 @@ def test_the_public_address_is_asked_of_the_local_proxy(tmp_path, origin, addres
 
     calls, _, _ = update(tmp_path, prepare=named)
     assert [call for call in calls if call.startswith("curl ")] == [
-        "curl -q -fsS -o /dev/null --max-time 20 --noproxy * --proto =https "
-        f"--resolve {address}:127.0.0.1 {origin}/"
+        "curl -q --noproxy * --proto =https "
+        f"--resolve {address}:127.0.0.1 -fsS -o /dev/null -w %{{http_code}} "
+        f"--max-time 20 {origin}/admin/login"
     ]
 
 
-def test_a_local_proxy_that_does_not_answer_fails_the_run(tmp_path):
-    """After the background services started: for a person (P-7)."""
-    _, output, _ = update(tmp_path, status=1, origin_fail=1)
-    assert "the local proxy does not answer for the public origin" in output
-    assert progress(tmp_path) == [*STOPS, "phase=offline", *UP, "outcome=failed"]
+@BOTH
+@pytest.mark.parametrize("mode", ["upgrade", "rollback"])
+def test_a_page_that_answers_at_a_later_try_is_enough(tmp_path, run, mode):
+    """#3660: one slow answer fails nothing, and each failed try is logged."""
+    slow = "curl: (28) Operation timed out after 20000 milliseconds"
+    calls, output, _ = run(tmp_path, mode, page=f"28 000 {slow}\n0 302\n0 200")
+    assert len([call for call in calls if call.startswith("curl ")]) == 3
+    page = "https://stewardship.example.test/admin/login"
+    assert f"try 1 of 6, {page}: {slow}\n" in output
+    assert f"try 2 of 6, {page}: curl ended with status 0, HTTP status 302" in output
+    assert "NOT healthy" not in output and "online services healthy" in output
+
+
+REFUSED = "curl: (22) The requested URL returned error: 503"
+EXPIRED = "curl: (60) SSL certificate problem: certificate has expired"
+
+
+@BOTH
+@pytest.mark.parametrize(
+    ("answer", "why"),
+    [
+        (f"22 503 {REFUSED}", f"it answers 503: caddy's maintenance page, .*{REFUSED}"),
+        # The same answer over HTTP/2 from some curls.
+        ("56 503 curl: (56) Error: 503", "it answers 503: caddy's maintenance page"),
+        (f"60 000 {EXPIRED}", f"its certificate, or .* not accepted ({EXPIRED})"),
+        ("7 000 curl: (7) Refused", "no answer (curl: (7) Refused)"),
+        ("0 302", "it answers HTTP 302, not 200 (curl ended with status 0, "),
+    ],
+    ids=["503", "503 over HTTP/2", "certificate", "no answer", "redirect"],
+)
+def test_a_page_that_never_answers_fails_the_run(tmp_path, run, answer, why):
+    """Six tries, then a person is told what is wrong. Under the updater that is
+    after the background services started (P-7)."""
+    calls, output, _ = run(tmp_path, status=1, page=answer)
+    assert len([call for call in calls if call.startswith("curl ")]) == 6
+    where = "the local proxy" if run is update else "the public address"
+    page = "https://stewardship.example.test/admin/login"
+    said = f"{where} does not serve the sign-in page {page}: {why}"
+    assert re.search(re.escape(said).replace(r"\.\*", ".*"), output)
+    if run is update:
+        assert progress(tmp_path) == [*STOPS, "phase=offline", *UP, "outcome=failed"]
 
 
 # ---------------------------------------------------------------------------

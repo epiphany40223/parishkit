@@ -3936,10 +3936,15 @@ Install hooks:
   the backup and uploader cron lines (P-8).
 - **`first_start`:** the first deployment's order
   ([startup and upgrades](../stewardship/operations/spec.md#startup-and-upgrades)).
-- **`health`:** the origin page `/`, since Caddy denies `/health/`
-  publicly (the deployment runbook's
-  [first installation](../../guides/stewardship-deployment-runbook.md#first-installation)),
-  with `pk-stewardship health` run inside `web` as its own check.
+- **`health`:** the Admin sign-in page `/admin/login`, where only a 200
+  is an answer, with `pk-stewardship health` run inside `web` as its own
+  check. Caddy denies `/health/` publicly (the deployment runbook's
+  [first installation](../../guides/stewardship-deployment-runbook.md#first-installation)).
+  Not `/` ([#3660](https://github.com/epiphany40223/parishkit/issues/3660)):
+  a healthy site answers 503 there while the Family portal is closed, in a
+  restore review and before setup, as Caddy's maintenance page does. The
+  host half asks up to six times, 5 seconds apart, each for at most 20
+  seconds, and fails only when the last try fails.
 - **`handoff`:** the Admin sign-in URL, and what to keep off the host
   (the YAML, the UUID, beside the backup private key). The rest stays
   in the setup wizard.
@@ -4308,7 +4313,7 @@ from the timer or by hand with `update --now`
     the next one fetches, before anything stops.
   - **Its limit is 17 hours:** the sum of the script's own limits, each
     taken as often as a run can meet it and each with its call's 30 or 10
-    seconds between TERM and KILL (about 58,200 seconds), rounded up to
+    seconds between TERM and KILL (about 58,500 seconds), rounded up to
     whole hours, so that only a script that hangs reaches it. With it go
     the 3,600 seconds of grace (HT-R-047). `change`'s own limit adds the
     start of the scheduler and its checks.
