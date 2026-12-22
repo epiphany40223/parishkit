@@ -64,11 +64,10 @@ in its Distribution layer section:
   operator's, so the message names it and asks for the rule to be added
   there.
 
-Nothing calls this layer yet: the installer (the spec's slice 8) is its
-first caller. Whether that one holds the changing calls under a lock
-holder, as Sync's installer holds apt's (7.2-Q10), is the installer's
-to settle: the layer runs every call through the one ``run`` it is
-given.
+The layer runs every call through the one ``run`` it is given. The shared
+installer, its one caller, runs each that changes the server under a lock
+holder, as Sync's installer runs apt's (7.2-Q10): ``change`` says which
+those are, and what each installs.
 """
 
 import re
@@ -183,6 +182,18 @@ FIREWALLD_PORTS = ("--add-port=80/tcp", "--add-port=443/tcp")
 NFT_PORTS = "{ 80, 443 }"
 MARK = "parishkit-web"
 NFT_RULE = f'tcp dport {NFT_PORTS} accept comment "{MARK}"'
+# The programs the layer changes a server with, and its fixed changes to a
+# firewall (``change``); and apt's wait for dpkg's lock, as ``apt_call``
+# writes it, at most ``LOCK_WAIT``'s three digits.
+PROGRAMS = (APT_GET, DNF, UFW, FIREWALL_CMD, NFT)
+FIREWALL_CHANGES = frozenset(
+    (
+        (str(UFW), "allow", UFW_PORTS),
+        (str(FIREWALL_CMD), *FIREWALLD_PORTS),
+        (str(FIREWALL_CMD), "--permanent", *FIREWALLD_PORTS),
+    )
+)
+APT_WAIT = re.compile(r"DPkg::Lock::Timeout=([0-9]{1,3})")
 # An nftables table's or chain's name, as nft reads one unquoted.
 NFT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")
 # The tables other tools keep in nftables, whose chains the rule never
@@ -292,6 +303,50 @@ def dnf_call(names):
     lock (``LOCK_WAIT``) on top of the step's time."""
     argv = (str(DNF), *DNF_INSTALL, *names)
     return Call("dnf install", argv, STEP_LIMIT + LOCK_WAIT, GRACE)
+
+
+def nft_add(chain):
+    """nft's arguments that append P-20's rule to ``chain``, as ``(family,
+    table, chain)``. nft joins them and parses them as one rule, so the set
+    and the quoted comment are each one argument."""
+    rule = ("tcp", "dport", NFT_PORTS, "accept", "comment", f'"{MARK}"')
+    return ("add", "rule", *chain, *rule)
+
+
+def change(argv):
+    """The packages that ``argv``, a change this layer makes, installs
+    (none for a list's update or a firewall's change); None for any other
+    call, the layer's own lookups among them. The installer runs exactly
+    these under a lock holder, whose own check reads them here too, so each
+    argument is held to what the layer writes (#3659)."""
+    argv = tuple(argv)
+    if argv in FIREWALL_CHANGES:
+        return ()
+    if argv[0] == str(NFT):
+        family, table, name = chain = (*argv[3:6], "", "", "")[:3]
+        ours = family == "inet" and table not in OTHERS
+        named = NFT_NAME.fullmatch(table) and NFT_NAME.fullmatch(name)
+        return () if ours and named and argv[1:] == nft_add(chain) else None
+    begins = dnf_call(()).argv
+    if wait := APT_WAIT.fullmatch(argv[2]) if len(argv) > 2 else None:
+        if argv == apt_call("update", int(wait[1])).argv:
+            return ()
+        begins = apt_call("install", int(wait[1])).argv
+    if argv[: len(begins)] != begins:
+        return None
+    try:
+        return packages(argv[len(begins) :])
+    except ValueError:
+        return None
+
+
+def half_done(argv):
+    """What to do once the change ``argv`` was stopped after it had started:
+    for an install, how to finish or check the package manager's work, else
+    nothing (an update of apt's lists runs no dpkg)."""
+    if not change(argv):
+        return ""
+    return APT_HALF if argv[0] == str(APT_GET) else DNF_HALF
 
 
 def nft_objects(data):
@@ -587,16 +642,13 @@ class Layer:
         conf = self.nftables_conf
         for family, table, chain in wanted:
             # Appended, so the chain's earlier rules (an operator's
-            # blocklist or rate limit) still apply to 80 and 443. nft
-            # joins its arguments and parses them as one rule, so the set
-            # and the quoted comment are each one argument; the names are
-            # those input_chains checked, and one that is a word of nft's
-            # own refuses here, as nft says.
+            # blocklist or rate limit) still apply to 80 and 443. The names
+            # are those input_chains checked, and one that is a word of
+            # nft's own refuses here, as nft says.
             self._change(
                 f"opening TCP 80 and 443 in nftables' chain {family} {table} {chain}",
                 NFT,
-                *("add", "rule", family, table, chain, "tcp", "dport", NFT_PORTS),
-                *("accept", "comment", f'"{MARK}"'),
+                *nft_add((family, table, chain)),
                 hint=(
                     f"Add the rule by hand (sudo nft add rule {family} {table} "
                     f"{chain} '{NFT_RULE}'), and to {conf}, or put right what nft "
