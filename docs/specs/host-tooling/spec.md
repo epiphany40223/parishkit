@@ -610,8 +610,11 @@ it needs.
 - **HT-R-010 Questions at the terminal.** The installer asks what it
   needs at the terminal (*Proposed, #3653:* no longer "`/dev/tty`"; see
   below), each question with its current or default answer, and checks
-  each answer as it is given (for example a DNS name that resolves to
-  this host). The product's `questions` hook lists them. It changes
+  each answer as it is given (for example a DNS name that resolves;
+  *Proposed, #3655:* not "to this host", since a server behind a router
+  does not know its public address; on a new server a wrong address shows
+  when no certificate can be issued, so HT-R-027's check fails). The
+  product's `questions` hook lists them. It changes
   nothing until the Administrator confirms the whole set, or passes
   `--yes` (as Sync's
   [R-REF-15](../sync/host-tooling/spec.md#refusals-and-state-checks)
@@ -3863,9 +3866,61 @@ Install hooks:
 - **`questions`:** the public DNS name (an A record to this host and no
   AAAA record, as
   [production ingress](../stewardship/operations/spec.md#production-ingress-and-tls)
-  requires), the initial Administrator's Google address, the
-  operational alert recipients, the Google OAuth client JSON and the
-  backup public key (P-19).
+  requires), the initial Administrator's Google address, the Google OAuth
+  client JSON and the backup public key (P-19). *Decided (2026-12-22,
+  #3216):* the operational alert recipients are not asked for: alerts
+  already go to every Administrator. The checks below are in
+  `parishkit.stewardship.host.install_questions`, each at least as strict
+  as the site's own of the same value, but for the numbers in the backup
+  key (below).
+  - *(Proposed, #3655)* **The public name** is held to the form of
+    [Sync's portal name](../sync/host-tooling/spec.md#the-installer),
+    shared in `parishkit.hosttools.names`, and saved in lowercase. It is
+    then looked up twice with `getent`, each time-limited. No IPv4
+    address is refused, saying that the A record may be missing or this
+    server's DNS failing, since `getent` cannot tell them apart; so is a
+    lookup with no clear answer. An IPv6 address is refused with the
+    reason (all IPv6 visitors would seem to be one, and so share the
+    sign-in limits), but for an IPv4 address written in IPv6 form. A lookup
+    that finds no address at all there, or gives no clear answer, is a
+    warning that this could not be checked: `getent` may find none on a
+    server with no IPv6 of its own, whatever the name has. The summary shows
+    the IPv4 address, to compare with the server's public one, and warns if
+    it is not a public address; a loopback one is told as the server itself,
+    most likely from its hosts file, so that DNS was not checked.
+  - *(Proposed, #3655)* **The initial Administrator** is one plain email
+    address, of at most 254 characters, saved in lowercase. The question
+    says that it must be a Google account and that this is not checked.
+  - *(Proposed, #3655)* **The Google client** is taken as the two-field
+    file the site reads or as Google's own download, both fields under
+    `web`; the answer is the two-field form of either. A byte-order mark
+    before it is ignored. A desktop client, a service account's key and the
+    local test placeholder are refused. So are two values that look
+    swapped, a secret with the ID's usual ending or an ID with the start of
+    Google's newer secrets (`GOCSPX-`), before the ID, then the secret, is
+    shown. A secret that is part of the client ID is too, since it must be
+    hidden and the client ID, which the summary shows, must not. A missing
+    secret is told as one that Google gives only when it is created. A
+    client ID without Google's usual ending is a warning, and so, in the
+    summary alone, is a download that does not list
+    `https://NAME/admin/oauth/callback`: it may be older than Google's
+    settings.
+  - *(Proposed, #3655)* **The backup public key** is one PEM block of at
+    most 4,096 bytes holding an ML-KEM-1024 key, told by its length and
+    its fixed first bytes. A file that holds a private key is refused
+    first, saying to delete it from the server and make a new pair, since
+    that key counts as exposed. It is known by its label or, without it or
+    under a public key's, by how the common private keys start (PKCS#8,
+    encrypted or not, and the older RSA and EC forms), in base64 or not; a
+    raw key without such a start is only refused as no public key. The
+    summary shows the key's fingerprint, as the runbook's command prints
+    it, to compare. The image's `backup-key-check` proves the key itself,
+    in `setup`. With no key in place, an empty answer gives P-19's steps; on
+    an installed server it says to give the same key again, since the
+    backups made so far need its private half.
+  - *(Proposed, #3655)* **To confirm on a real Ubuntu server** before the
+    installer ships: what `getent` gives there for a name with an AAAA
+    record and for one without, on a server with IPv6 and on one with none.
 - **`runtime`** *(Proposed, #3656, moved from `setup`)*: Docker Engine and
   Compose at the required version floor. *Decided (2026-12-22, #3216):* on
   Ubuntu too they come from Docker's own repository, whose signing key the
@@ -3888,9 +3943,19 @@ Install hooks:
 - **`handoff`:** the Admin sign-in URL, and what to keep off the host
   (the YAML, the UUID, beside the backup private key). The rest stays
   in the setup wizard.
-- **What a re-run may change.** The alert recipients, the OAuth client
-  JSON (whose redirect URIs must name the same public origin), and the
-  initial Administrator's address only until the setup wizard has run.
+- **What a re-run may change.** The OAuth client JSON (whose redirect
+  URIs must name the same public origin; *Proposed, #3655:* a download
+  that does not list it is warned about, not refused, since it may be
+  older than Google's settings, and a two-field file, which lists none,
+  cannot be checked), and the initial Administrator's address only until
+  the setup wizard has run.
+  *(Proposed, #3655)* Until a later piece can ask the running site, that
+  address and the public name stay fixed once Stewardship is installed: a
+  re-run whose saved answers lack either is refused, and only a backup key
+  file that is missing is asked for again. If the first Administrator's
+  address was mistyped, so that nobody can sign in, the way back is
+  [offline Admin-access recovery](../stewardship/operations/spec.md#offline-admin-access-recovery),
+  which works before the setup wizard has run too; the refusal names it.
   The backup public key changes only by the backup runbook's
   [Replacing the key](../../guides/stewardship-backup-runbook.md#replacing-the-key),
   which the refusal names. The deployment UUID and the Compose project
@@ -3900,7 +3965,8 @@ Install hooks:
   breaks links already sent and every sign-in. A re-run refuses a
   changed public name once any Family mail has been sent (asked of the
   running release, read-only; an answer that cannot be had counts as
-  sent), saying why; before the first Family mail it may change, and the
+  sent), saying why; before the first Family mail it may change (*Proposed,
+  #3655:* not yet, see **What a re-run may change**), and the
   refusal or confirmation names the OAuth redirect URIs to update.
   Moving an installation that has sent Family mail to another name is a
   documented manual procedure in the deployment runbook, never an
@@ -4819,7 +4885,9 @@ slices this draft proposes:
    manual prerequisites reuse at the terminal and through
    `--answers FILE` (HT-R-037). Done, in `parishkit.hosttools.questions`
    ([#3653](https://github.com/epiphany40223/parishkit/issues/3653)),
-   which nothing calls until the installer.
+   which nothing calls until the installer. So are Stewardship's four
+   questions, in its [`install_questions`](#stewardship)
+   ([#3655](https://github.com/epiphany40223/parishkit/issues/3655)).
 6. The update run with `update --now`, `--resume`, `--check-schema`,
    `--record-running`, the unfinished change (HT-R-046), manual
    prerequisites, the notice from the host (HT-R-026) and the checks
@@ -4979,6 +5047,7 @@ are on #3523:
 | 2026-12-22 | The installer refuses a site that was moved to the updater by hand; the updater keeps looking after it (#3656) | [HT-R-013](#re-runs) |
 | 2026-12-22 | A repair by the installer turns the update timer back on if a person turned it off, and says so; updates are turned off in the update settings | [HT-R-013](#re-runs) |
 | 2026-12-22 | Automatic updates may be turned on before the database comparison (#3591) exists | [Stewardship](#stewardship) |
+| 2026-12-22 | Stewardship's installer does not ask for the operational alert recipients: alerts already go to every Administrator (#3216) | [Stewardship](#stewardship) |
 
 ## Rejected approaches
 
@@ -5144,6 +5213,18 @@ are on #3523:
     forgotten one would then pass CI;
   - *moving Sync's installer into the core:* most of it is about Podman
     and Sync's own files.
+- **Stewardship's questions' alternatives** *(proposed rejections,
+  #3655)*:
+  - *accepting only the two-field client file:* Google never gives that
+    form, so everyone would convert it by hand;
+  - *refusing a download that does not list the redirect address:* it can
+    be older than Google's settings;
+  - *comparing the name's address with the server's own:* it refuses
+    correct servers behind a router;
+  - *checking the backup key with `cryptography`:* the tools use only the
+    standard library;
+  - *moving Sync's name rule now:* Sync is paused; a test keeps the two
+    copies equal.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):

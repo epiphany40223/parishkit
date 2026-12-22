@@ -83,6 +83,10 @@ IP = PurePosixPath("/usr/bin/ip")
 # systemd's, asked whether Docker runs before Docker is asked anything.
 SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
 
+# What the installer's questions look the site's name up with
+# (``install_questions``, #3655).
+GETENT = PurePosixPath("/usr/bin/getent")
+
 # The host's own Python, which starts the updater as a lock holder.
 PYTHON = PurePosixPath("/usr/bin/python3")
 # What else the hooks run (``docker``): bash (the images' own scripts, and
@@ -152,3 +156,9 @@ LAYOUT = layout.Layout(
     cosign=COSIGN,
     secrets=SECRETS,
 )
+
+
+def oauth_callback(name):
+    """The address on the site ``name`` that Google sends a browser back to
+    after a sign-in: no host path, but this module holds every path."""
+    return f"https://{name}/admin/oauth/callback"
