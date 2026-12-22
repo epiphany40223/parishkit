@@ -87,6 +87,27 @@ SYSTEMCTL = PurePosixPath("/usr/bin/systemctl")
 # (``install_questions``, #3655).
 GETENT = PurePosixPath("/usr/bin/getent")
 
+# What the installer's checks of the server read and ask (``install_host``,
+# #3662). First, where a site is: its runtime root (P-13's, also the older
+# command-line tools' directory) and the database's data in it, its
+# deployment YAML where the operators' tools look for it, and the unit of
+# the backup networks' INPUT drop.
+RUNTIME_ROOT = PurePosixPath("/opt/parishkit")
+DATABASE_DATA = RUNTIME_ROOT / "run/persistent/postgresql"
+DEPLOYMENT_YAML = PurePosixPath("/etc/parishkit/stewardship-deployment.yaml")
+INPUT_DROP = layout.UNIT_DIR / "stewardship-offline-input-drop.service"
+# Every crontab: the system's, its directory of them, and the users' own.
+CRONTAB = PurePosixPath("/etc/crontab")
+CRON_DIR = PurePosixPath("/etc/cron.d")
+USER_CRONTABS = PurePosixPath("/var/spool/cron/crontabs")
+# Docker's data, if not set up otherwise, and Docker installed as a snap.
+DOCKER_DATA = PurePosixPath("/var/lib/docker")
+SNAP_DOCKER = PurePosixPath("/snap/bin/docker")
+# The C library's program that tells the memory, and systemd's that tells a
+# container.
+GETCONF = PurePosixPath("/usr/bin/getconf")
+DETECT_VIRT = PurePosixPath("/usr/bin/systemd-detect-virt")
+
 # The host's own Python, which starts the updater as a lock holder.
 PYTHON = PurePosixPath("/usr/bin/python3")
 # What else the hooks run (``docker``): bash (the images' own scripts, and

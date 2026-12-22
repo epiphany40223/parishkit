@@ -356,7 +356,7 @@ INSTALLED = selfupdate.installed_path(release.PRODUCT.name)
 FIELD = re.compile("<([a-z]+)>")
 
 
-def _pattern(arguments):
+def pattern(arguments):
     """The pattern of a call's arguments, joined by NULs, which none can
     hold; a field given twice has one value."""
     seen, made = set(), []
@@ -371,14 +371,14 @@ def _pattern(arguments):
     return re.compile("".join(made))
 
 
-PATTERNS = tuple(_pattern(arguments) for arguments in CALLS.values())
+PATTERNS = tuple(pattern(arguments) for arguments in CALLS.values())
 
 
 def holds(argv, store=None):
     """Whether ``argv`` is exactly one of ``CALLS``, each field's value of
     its form (``hooks.Module.holds``; it reads nothing of the host)."""
     joined = "\0".join(argv)
-    return any(pattern.fullmatch(joined) for pattern in PATTERNS)
+    return any(each.fullmatch(joined) for each in PATTERNS)
 
 
 def check(call):
@@ -425,13 +425,14 @@ def valid(field, value, what):
     return value
 
 
-def argv(name, **fields):
-    """The call ``name`` with its ``fields`` filled in, each held to its
-    form."""
+def argv(name, table=None, **fields):
+    """The call ``name`` of ``table`` (``CALLS``, or the installer's own)
+    with its ``fields`` filled in, each held to its form."""
     for field, value in fields.items():
         valid(field, value, f"the {field}")
     return tuple(
-        FIELD.sub(lambda found: fields[found[1]], argument) for argument in CALLS[name]
+        FIELD.sub(lambda found: fields[found[1]], argument)
+        for argument in (table or CALLS)[name]
     )
 
 
