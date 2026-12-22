@@ -424,6 +424,17 @@ HOST_TOOLS_MENTIONS = {
         "quantum computer. Install OpenSSH 8.9 or newer (",
         "), and keep one of those names in the server's KexAlgorithms.",
     },
+    # Stewardship's installer looks at the SSH connections to the server, so
+    # that Docker's networks do not cut them off (#3662): a process name that
+    # it compares, and words printed to a person. It starts no ssh.
+    "src/parishkit/stewardship/host/install_host.py": {
+        "sshd",
+        "listing the SSH connections to this server",
+        "An SSH connection to this server comes from ",
+        "It may be SSH, by which you reach this server, so do not just stop it. "
+        "Give SSH another port, and try that in a second window before you close "
+        "this one, or use another server, ",
+    },
 }
 
 

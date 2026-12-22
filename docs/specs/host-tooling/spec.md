@@ -3861,8 +3861,128 @@ its hooks run them.
 
 Install hooks:
 
-- **`host_checks`:** its memory and disk minimums, measured in its
-  installer PR, and TCP 80 and 443 free.
+- **`host_checks`** *(Proposed, #3662, the details)*, in
+  `parishkit.stewardship.host.install_host`. It changes nothing, starts
+  nothing and contacts no other server; every call it and
+  `running_release` make is in one table, but for two of the shared
+  modules' own: dpkg's list of packages, and Docker's version. Each refusal
+  says what was found, why it matters and what to do. *(Proposed, #3662,
+  awaiting the Administrator)* It leaves out the supported releases, which
+  [HT-R-002](#checks-and-refusals) asks of every refusal: another release
+  would put none of these right, and the core has already checked the
+  server's own. What it checks depends on what is on the server
+  ([HT-R-013](#re-runs)):
+
+  | Check | New | Unfinished | Repair |
+  |---|---|---|---|
+  | a sign of a site | refused | – | – |
+  | the site already in use | – | refused | – |
+  | Docker stopped, or gone with containers left | refused | refused | – |
+  | anyone who would be cut off | refused | refused | refused |
+  | other Docker packages, an older Docker, TCP 80 and 443 | refused | refused | – |
+  | a container, memory, disk | refused | – | – |
+
+  - **A site comes first.** If one of the first three rows refuses, only
+    those rows are told: the advice of the others (stop what holds port 80,
+    remove these packages) would take a site down whose `state.json` was
+    lost. Otherwise everything found is told at once.
+  - **Signs of a site.** Any one refuses, and all are named, with the advice
+    to remove none of them and to put `state.json` back from a copy or ask
+    for help: one of provisioning's two marker files in the runtime root
+    (`/opt/parishkit`; a site that P-13 lets have another is found by its
+    other signs only); the deployment YAML,
+    `/etc/parishkit/stewardship-deployment.yaml`; the unit of the one-shot
+    networks' `INPUT` drop; a line that names `backup-worker` or
+    `backup-uploader` in the system's crontab, a file of `/etc/cron.d` that
+    cron reads, or any user's crontab, comments aside; and a container,
+    running or not, of the release image, of the Compose project
+    `parishkit-stewardship`, or of a service named `mail-dispatch`,
+    `backup-worker` or `backup-uploader`.
+  - **A runtime root that is not empty,** with no marker, is refused with a
+    message of its own: the older ParishKit command-line tools use the same
+    directory, which is no sign of a site by itself, but provisioning needs
+    it empty.
+  - **What cannot be known is refused.** A directory or crontab that cannot
+    be read, or is a link, may hide a site. So may a Docker that is stopped:
+    systemd is asked first, and Docker nothing, since any question starts it
+    and whatever ran in it. The refusal says to start it. With no Docker,
+    containers left in `/var/lib/docker/containers` are refused, saying to
+    install Docker Engine so that they can be looked at. A Docker that is
+    just starting or stopping, or a lookup that gives no clear answer, fails
+    the check.
+  - **A first install that did not finish** is refused if the setup wizard
+    was completed, as the database in the running `postgres` container says,
+    in a session that can change nothing. A database without its tables is
+    not in use. One that is stopped is refused with the command that starts
+    it, and one that gives no answer with the command that shows its log. Of
+    two containers the refusal says to start or remove neither, since a
+    second database on the same data would ruin it. Data in the runtime
+    root's `run/persistent/postgresql` with no container is refused too.
+  - **Nobody is cut off.** The site's networks have three fixed ranges
+    (172.29.240.0/24, 172.29.241.0/24 and 172.29.242.0/24), and the `INPUT`
+    drop is for the last. A route or an IPv4 address of the server that
+    overlaps one is refused, once for each interface, and so is an SSH
+    connection now open that comes from one, an IPv4 address written in IPv6
+    form included. Default routes do not count, nor any broader than /8,
+    which a VPN writes in place of one; nor, on a server where a site was
+    begun, the networks Docker made (`br-` and 12 digits), most likely the
+    site's own. An SSH connection from 172.17.0.0 to 172.19.255.255, which
+    Docker gives its first three networks, is refused too: Docker cannot see
+    a network behind a gateway, so it would take the range and cut the
+    connection. One from the network of an address of the server's own
+    passes, since Docker takes no range that such a network is in; the
+    addresses of `docker0` and of the networks Docker made do not count. So
+    does any on a repair with Docker running, whose networks are there
+    already. Not seen are SSH by another program than `sshd` (Tailscale's,
+    Dropbear, a console in a browser), a network nobody is connected from
+    during the run, and ranges Docker takes after its first three.
+  - **Docker.** Refused, with the command that removes them, are the
+    packages Docker's install page for Ubuntu says to remove first
+    (`docker.io`, `docker-compose`, `docker-compose-v2`, `docker-doc`,
+    `docker-buildx`, `podman-docker`, `containerd`, `runc`), and Docker as a
+    snap. So is a Docker Engine below the updater's floor, with the command
+    that upgrades Docker's own packages. The installer removes and upgrades
+    none itself, since that stops what runs in it. The advice is to use
+    another server if anything in the packages is needed, and else to
+    remove the containers first, or the next run refuses those left (above);
+    after a first install that did not finish it says to leave the site's
+    own, without which nobody can tell whether the site is in use. A
+    repair does not look: the updater accepts Ubuntu's Docker. An active
+    `nftables` service is a warning, since its rules usually begin by
+    removing Docker's.
+  - **Ports.** A program that listens on TCP 80 or 443, at any address, is
+    refused by name. If it may be SSH, the message says to move SSH first,
+    never only to stop it. The site's own Caddy may hold them after a first
+    install that did not finish, through Docker's proxy or Docker itself.
+  - **What the server needs** *(Proposed, #3662: the numbers are not
+    measured yet, and await the Administrator)*: at least 3.5 GiB of memory,
+    with a warning under 7 GiB; at least 20 GiB free on each filesystem that
+    is to hold the runtime root, Docker's data or containerd's; and not a
+    container (LXC, WSL), where Docker and `iptables` may not work.
+    HT-R-021's combined minimums are not built: the only other product runs
+    on Podman, so its server is refused already.
+  - **Other containers** *(Proposed, #3662, awaiting the Administrator)* are
+    allowed, with a warning that names them.
+  - *Test:* on a fake host: each sign alone; each limit just under and at
+    it; a stopped Docker is asked nothing; every call is one of the table's
+    or the shared two, and nothing is written. The runtime root, the
+    database's directory and name, the project and the services are held to
+    the golden Compose file of a production site; the markers, the ranges,
+    the YAML path, the unit's name and the setup question to the code that
+    owns them. Nothing holds what belongs to the system: Docker's list of
+    packages, and the paths of cron, the snap and Docker's data.
+  - **To confirm on a real Ubuntu server** before the installer ships: the
+    words of `ss`, `ip -json`, `getconf`, `systemd-detect-virt` and `docker
+    ps`; that the SSH session of whoever runs the installer is seen; which
+    ranges Docker takes and leaves out; whether root's Docker client, if it
+    was set to another server (`docker context use`), would ask that one;
+    and the memory and disk that a site uses.
+- **`running_release`** for a repair *(Proposed, #3662)*, in the same
+  module: the image that the running `web` container of `state.json`'s
+  project was made from. With no Docker, a stopped one or no running `web`,
+  nothing runs, which the repair puts right; the updater's own hook fails
+  there. Two such containers, an image that is no release's by digest, or a
+  Docker that is just starting is a failure.
 - **`questions`:** the public DNS name (an A record to this host and no
   AAAA record, as
   [production ingress](../stewardship/operations/spec.md#production-ingress-and-tls)
@@ -4892,7 +5012,9 @@ slices this draft proposes:
    ([#3653](https://github.com/epiphany40223/parishkit/issues/3653)),
    which nothing calls until the installer. So are Stewardship's four
    questions, in its [`install_questions`](#stewardship)
-   ([#3655](https://github.com/epiphany40223/parishkit/issues/3655)).
+   ([#3655](https://github.com/epiphany40223/parishkit/issues/3655)),
+   and its checks of the server, in `install_host`
+   ([#3662](https://github.com/epiphany40223/parishkit/issues/3662)).
 6. The update run with `update --now`, `--resume`, `--check-schema`,
    `--record-running`, the unfinished change (HT-R-046), manual
    prerequisites, the notice from the host (HT-R-026) and the checks
@@ -5230,6 +5352,18 @@ are on #3523:
     standard library;
   - *moving Sync's name rule now:* Sync is paused; a test keeps the two
     copies equal.
+- **The alternatives of Stewardship's checks of the server** *(proposed
+  rejections, #3662)*. [Its module](#stewardship) says why not to take
+  `/opt/parishkit` as a sign of a site, to use the updater's
+  `running_release`, or to remove Ubuntu's Docker packages for the person.
+  The others:
+  - *reading Docker's own files while it is stopped:* their form is Docker's
+    to change; only whether any are left is read, once Docker is gone;
+  - *choosing free network ranges:* the recovery tools, the firewall unit
+    and the database's access rules depend on them, and a refusal is rare
+    and clear;
+  - *only a warning for an SSH connection from Docker's first ranges:* with
+    `--yes` nobody reads it before the connection is cut.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):
