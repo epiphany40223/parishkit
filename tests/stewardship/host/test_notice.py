@@ -20,7 +20,7 @@ from hosttools.fakeprogram import Outcome
 from parishkit.hosttools import output, statefiles
 from parishkit.hosttools.hooks import HOOKS, Notice
 from parishkit.stewardship import cli, update_notice
-from parishkit.stewardship.host import docker, notice, paths
+from parishkit.stewardship.host import docker, notice, paths, published
 from parishkit.stewardship.jobs.update_notice_models import AGAIN_AFTER, AGAIN_WITHIN
 
 from .fakedocker import APP, GOOD, NOTICE_LOG, SERVICES
@@ -667,6 +667,37 @@ def test_an_update_that_left_the_site_as_it_was_is_the_portals_to_tell(host, sto
     assert started(host, "--now")[0] != 0
     assert host.docker.notices == [] and crit(host) == []
     assert host.read(paths.FILES.notice) is None
+
+
+def test_an_engine_check_that_fails_with_no_record_is_the_portals_to_tell(
+    host, monkeypatch
+):
+    """#3623: the engine calls ``notify`` for it, and with no ``changing``
+    record Stewardship's asks Docker nothing and sends nothing (#3590)."""
+
+    def fetch(releases, *given):
+        raise published.Refused("the image is not signed")
+
+    monkeypatch.setattr(published.Releases, "fetch", fetch)
+    for _ in range(2):
+        assert started(host, "--now")[0] == 1
+        assert "the image is not signed" in ended(host)["message"]
+        # Asked at the first alone, since the second is the same trouble.
+        assert said(host, "note").count(notice.QUIET) == 1
+    assert read(host, paths.FILES.status)["notified"]["cause"] == "fetch: failed"
+    assert host.docker.notices == [] and tries(host) == 0 and crit(host) == []
+    assert host.read(paths.FILES.notice) is None
+
+
+def test_a_state_directory_not_to_be_trusted_tells_nobody_though_one_is_owed(host):
+    """#3623: ``state.json`` is not read from one, so nothing says which
+    site to ask Docker of: a message is owed, and none can go."""
+    cut_at_night(host)
+    host.plant_dir(paths.STATE_DIR).mode = 0o777
+    assert started(host, "--timer")[0] == 1
+    told = read(host, paths.FILES.status)["notified"]
+    assert told["cause"] == "state directory: failed"
+    assert host.docker.notices == [] and len(crit(host)) == 1
 
 
 def test_a_damaged_change_record_is_told_once_under_this_runs_own_id(host):

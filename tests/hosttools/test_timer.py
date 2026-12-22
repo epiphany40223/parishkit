@@ -9,6 +9,7 @@ keeps for the next run, and the last look before ``barrier_on``.
 """
 
 import datetime
+import errno
 import json
 import signal
 from pathlib import PurePosixPath
@@ -542,7 +543,13 @@ def test_a_preflight_refusal_is_notified_once_while_it_repeats():
 
 @pytest.mark.parametrize(
     ("hook", "cause"),
-    [("preflight", "preflight"), ("prune", "prune: refused")],
+    [
+        ("preflight", "preflight"),
+        ("prune", "prune: refused"),
+        # The engine's own checks too (*Proposed, #3623*).
+        ("resolve", "resolve: failed"),
+        ("images", "fetch: failed"),
+    ],
 )
 def test_a_refusal_is_not_notified_again_the_next_night(hook, cause):
     # *Proposed, #3619* (HT-R-031): a firing outside the window checks
@@ -552,9 +559,12 @@ def test_a_refusal_is_not_notified_again_the_next_night(hook, cause):
     world = machine()
     if hook == "preflight":
         world.product.returns["preflight"] = ["no uploader line"]
-    else:
+    elif hook == "prune":
         world.product.raises["prune"] = hooks.HookFailed("too old")
-    notified = {"cause": cause, "release": TARGET.tag}
+    else:
+        world.releases.refuse[cause.split(":")[0]] = "GitHub gave no answer"
+    named = None if hook == "resolve" else TARGET.tag
+    notified = {"cause": cause, "release": named}
     assert timed(world, f"{DAY}T02:30-05:00") == 1
     assert timed(world, f"{DAY}T12:00-05:00") == 0
     assert ended(world)["step"] == "policy"
@@ -986,6 +996,73 @@ def test_a_failed_try_at_undoing_is_tried_again_at_the_next_firing(
     assert world.host.read(FILES.changing) is None
 
 
+def test_a_cut_short_change_whose_next_run_cannot_make_ready_is_notified_once():
+    # *Proposed, #3623*: nothing was undone, and what tells of it may be
+    # among what the change had stopped, as when the undo itself fails.
+    world = machine()
+    cut_short(world, turn=DAY)
+    world.releases.refuse["begin"] = "no cosign"
+    for minute in ("30", "45"):
+        assert timed(world, f"{DAY}T02:{minute}-05:00") == 1
+    assert unmarked(world) and status(world)["held_for_person"] is False
+    assert world.product.names() == ["notify"]
+    # It says what is still to be undone, and that the next firing tries.
+    (notice,) = notices(world)
+    assert (notice.step, notice.target) == ("records", TARGET.tag)
+    assert "could not undo: The updater's own tools: no cosign." in notice.message
+    assert notice.message.endswith(engine.TRIED_AGAIN)
+    told = {"cause": "undo", "release": TARGET.tag}
+    assert status(world)["notified"] == told
+    # Another step fails at the next tries: still the same change (HT-R-046).
+    del world.releases.refuse["begin"]
+    world.product.raises["barrier_off"] = hooks.HookFailed("web is not healthy")
+    assert timed(world, f"{DAY}T03:00-05:00") == 1
+    world.releases.refuse["begin"] = "no cosign"
+    assert timed(world, f"{DAY}T03:15-05:00") == 1
+    assert len(notices(world)) == 1 and status(world)["notified"] == told
+    del world.releases.refuse["begin"]
+    world.product.raises.clear()
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert undone(world)
+
+
+@pytest.mark.parametrize("finished", [False, True])
+def test_a_record_that_cannot_be_removed_is_notified_once_and_goes_later(finished):
+    # *Proposed, #3623*: a try that undid the change, or found it finished,
+    # but could not remove its record (a full disk, say) is a failed try
+    # like the rest, so another failure after it is not told again.
+    world = machine()
+    cut_short(world)
+    if finished:
+        state = statefiles.read_state(world.host.durable(), FILES)
+        done = {**state, "release": TARGET.tag}
+        statefiles.write_state(world.host.durable(), FILES, done)
+    unlink = world.host.fs_unlink
+
+    def stuck(path):
+        if path == FILES.changing:
+            raise OSError(errno.EIO, "Input/output error")
+        return unlink(path)
+
+    world.host.fs_unlink = stuck
+    for minute in ("30", "45"):
+        assert timed(world, f"{DAY}T02:{minute}-05:00") == 1
+        assert unmarked(world) and status(world)["held_for_person"] is False
+    (notice,) = notices(world)
+    assert (notice.outcome, notice.step) == ("refused", "record")
+    words = "that finished, but" if finished else "cut short at backup, which"
+    assert words in notice.message
+    assert "record failed (Input/output error)" in notice.message
+    world.releases.refuse["begin"] = "no cosign"
+    assert timed(world, f"{DAY}T03:00-05:00") == 1
+    assert len(notices(world)) == 1
+    assert status(world)["notified"] == {"cause": "undo", "release": TARGET.tag}
+    del world.releases.refuse["begin"]
+    world.host.fs_unlink = unlink
+    assert timed(world, f"{DAY}T12:00-05:00") == 0
+    assert world.host.read(FILES.changing) is None
+
+
 def test_a_run_by_hand_that_cannot_undo_marks_the_record():
     world = machine()
     cut_short(world, turn=DAY)
@@ -1059,8 +1136,14 @@ def test_the_timer_undoes_nothing_while_the_container_runtime_is_stopped(by_time
         run()
         assert undone(world) and unit.calls == []
         return
+    # No notice either: what sends one may start the runtime. Nor when the
+    # updater cannot make its own tools ready first (*Proposed, #3623*).
+    world.releases.refuse["begin"] = "no cosign"
     assert run() == 1
-    # No notice either: what sends one may start the runtime.
+    assert "no cosign" in ended(world)["message"]
+    assert world.product.names() == [] and "notified" not in status(world)
+    del world.releases.refuse["begin"]
+    assert run() == 1
     assert world.product.names() == [] and unmarked(world)
     assert "exampled is not running" in ended(world)["message"]
     assert status(world)["held_for_person"] is False

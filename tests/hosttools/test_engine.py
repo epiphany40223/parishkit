@@ -345,7 +345,10 @@ def test_a_resolution_past_its_limit_refuses_the_run():
     (limit,) = [event for event in found if event["event"] == "limit"]
     assert (limit["step"], limit["limit"]) == ("resolve", hooks.SHORT)
     assert ended(machine.host)["step"] == "resolve"
-    assert machine.product.names() == ["running_release"]
+    # Notified (*Proposed, #3623*), once however late each answer is.
+    assert machine.product.names() == ["running_release", "notify"]
+    assert cause(machine) == "resolve: overran"
+    assert again(machine, target=engine.Wanted()) == []
 
 
 def test_a_run_refused_at_the_server_lock_never_rotates(monkeypatch):
@@ -1381,7 +1384,7 @@ def test_releases_that_cannot_make_ready_refuse_and_are_still_cleaned_up():
     machine.releases.refuse["begin"] = "no cosign"
     assert machine.update()[1] == 1
     assert ended(machine.host)["message"] == "The updater's own tools: no cosign."
-    assert machine.product.names() == []
+    assert machine.product.names() == ["notify"]
     assert [act[0] for act in machine.releases.ready] == ["begin", "end"]
 
 
@@ -1411,18 +1414,236 @@ def test_releases_calls_are_held_to_what_the_module_holds():
     assert machine.host.calls == []
 
 
-@pytest.mark.parametrize(
-    ("which", "notified"),
-    [("identify", False), ("fetch", False), ("check_schema", True)],
-)
-def test_a_release_that_cannot_be_checked_is_refused(which, notified):
+# The engine's own checks through ``releases``: the method, and the cause
+# its failure is notified by (*Proposed, #3623*; the schema's is
+# HT-R-042's own).
+CHECKS = [
+    ("begin", "begin: failed"),
+    ("identify", "identify: failed"),
+    ("resolve", "resolve: failed"),
+    ("fetch", "fetch: failed"),
+    ("check_schema", "schema"),
+]
+
+
+@pytest.mark.parametrize(("which", "named"), CHECKS)
+def test_a_release_that_cannot_be_checked_is_refused_and_notified_once(which, named):
+    # HT-R-031 (#3623): once while it repeats, whatever its words; a
+    # failure of another kind is told, and so is this one back after that
+    # one, or after a run that went past it with nothing wrong.
     machine = Machine()
+    eligible = {"target": engine.Wanted()}
     machine.releases.refuse[which] = "not verified"
-    _, code = machine.update()
-    assert code == 1
+    (notice,) = again(machine, **eligible)
+    assert notice.outcome == "refused" and "not verified" in notice.message
     assert "barrier_on" not in machine.product.names()
-    assert "not verified" in ended(machine.host)["message"]
-    assert bool(notices(machine)) == notified
+    early = which in ("begin", "identify", "resolve")
+    release = None if early else TARGET.tag
+    assert status(machine.host)["notified"] == {"cause": named, "release": release}
+    machine.releases.refuse[which] = "no answer in 61 s"
+    assert again(machine, **eligible) == []
+    # Changed: another check's failure is notified, once.
+    del machine.releases.refuse[which]
+    machine.product.raises["link_needs"] = engine.HookFailed("no uplink")
+    assert len(again(machine, **eligible)) == 1
+    assert again(machine, **eligible) == []
+    # And this one again after it.
+    machine.releases.refuse[which] = "not verified"
+    assert len(again(machine, **eligible)) == 1
+    assert cause(machine) == named
+    # A run that finds nothing wrong shows it over.
+    del machine.releases.refuse[which]
+    machine.product.raises.clear()
+    machine.product.returns["busy"] = ["a send"]
+    machine.update(**eligible)
+    assert (ended(machine.host)["step"], cause(machine)) == ("busy", None)
+    machine.product.returns["busy"] = []
+    machine.releases.refuse[which] = "not verified"
+    assert len(again(machine, **eligible)) == 1
+
+
+def test_a_check_back_after_a_run_with_nothing_to_do_is_notified_again():
+    # HT-R-031 (#3623): that run identified the release that runs.
+    machine = Machine()
+    machine.releases.refuse["identify"] = "not verified"
+    assert len(again(machine, target=RUNNING)) == 1
+    del machine.releases.refuse["identify"]
+    assert again(machine, target=RUNNING) == []
+    assert ended(machine.host)["outcome"] == "none" and cause(machine) is None
+    machine.releases.refuse["identify"] = "not verified"
+    assert len(again(machine, target=RUNNING)) == 1
+
+
+def test_a_directory_whose_room_cannot_be_checked_is_notified_once():
+    # *Proposed, #3623*: another trouble than too little room.
+    machine = Machine()
+    gone, srv = PurePosixPath("/srv/gone"), PurePosixPath("/srv")
+    machine.host.mount(srv, BLOCK)
+    machine.product.returns["disk_needs"] = {gone: BLOCK}
+    (notice,) = again(machine)
+    assert (notice.outcome, notice.step) == ("refused", "disk_needs")
+    assert f"{gone} cannot be checked" in notice.message
+    assert cause(machine) == "disk: failed"
+    assert again(machine) == []
+    machine.product.returns["disk_needs"] = {srv: 2 * BLOCK}
+    assert len(again(machine)) == 1
+    assert cause(machine) == "disk"
+
+
+def test_a_state_json_missing_or_damaged_is_notified_once_each():
+    # *Proposed, #3623*: the engine's own comparison in stage 3 needs it.
+    machine = Machine()
+    machine.host.fs_unlink(FILES.state)
+    (notice,) = again(machine)
+    assert "is missing" in notice.message
+    assert cause(machine) == "state.json: missing"
+    assert again(machine) == []
+    machine.host.plant(FILES.state, b"{")
+    assert len(again(machine)) == 1
+    assert cause(machine) == "state.json: damaged"
+    assert again(machine) == []
+
+
+def test_a_step_of_the_engines_own_that_fails_before_the_barrier_is_notified():
+    # *Proposed, #3623*: here the first ``changing`` record's write, just
+    # before the barrier, which leaves the site as it was.
+    machine = Machine()
+    create = machine.host.fs_create
+
+    def full(path, *given):
+        if made_beside(FILES.changing)(("fs_create", path)):
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return create(path, *given)
+
+    machine.host.fs_create = full
+    (notice,) = again(machine)
+    assert (notice.outcome, notice.step) == ("refused", "record")
+    assert cause(machine) == "record: failed unexpectedly"
+    assert again(machine) == []
+
+
+def test_a_step_that_fails_among_the_records_is_named_for_them(monkeypatch):
+    # Review A P3-2 (#3623): not for the step before them, the policy's.
+    class Policy(TimerRun):
+        """A timer's run that read its policy, as ``Timing.kept`` does."""
+
+        def kept(self, run):
+            run.stage = "policy"
+
+    def broken(store, files):
+        raise OSError(errno.EIO, "Input/output error")
+
+    machine = Machine()
+    monkeypatch.setattr(statefiles, "read_state", broken)
+    (notice,) = again(machine, timing=Policy())
+    assert notice.message == "records failed (Input/output error)."
+    assert cause(machine) == "records: failed unexpectedly"
+
+
+def test_a_state_directory_that_cannot_be_trusted_is_notified_once():
+    # *Proposed, #3623*.
+    machine = Machine()
+    machine.host.plant_dir(FILES.directory).mode = 0o777
+    (notice,) = again(machine)
+    assert f"{FILES.directory} cannot be used" in notice.message
+    assert cause(machine) == "state directory: failed"
+    assert again(machine) == []
+
+
+def test_a_state_directory_that_is_not_there_is_not_notified():
+    # The status file is under it, so it could not be kept as told, and
+    # each firing would tell it again (#3623).
+    machine = Machine()
+    above = machine.host.plant_dir(FILES.directory.parent)
+    del above.entries[FILES.directory.name]
+    assert again(machine) == []
+    assert f"{FILES.directory} cannot be used" in ended(machine.host)["message"]
+    (unkept,) = [e for e in events(machine.host) if e["event"] == "status"]
+    assert unkept["message"].startswith("The status file was not written")
+
+
+@pytest.mark.parametrize("there", ["a file", "a dangling link", "EIO"])
+def test_a_state_directory_that_cannot_be_opened_is_not_notified(there):
+    # Reviews A P2-2, B P3-1: the same, where something is there that is
+    # no directory, or that cannot be opened.
+    machine = Machine()
+    above = machine.host.plant_dir(FILES.directory.parent)
+    opened = machine.host.fs_open_dir
+
+    def fails(at, name):
+        if name == FILES.directory.name:
+            raise OSError(errno.EIO, "Input/output error")
+        return opened(at, name)
+
+    if there == "EIO":
+        machine.host.fs_open_dir = fails
+    else:
+        del above.entries[FILES.directory.name]
+        if there == "a file":
+            machine.host.plant(FILES.directory, b"")
+        else:
+            machine.host.plant_link(FILES.directory, "/nowhere")
+    for _ in range(2):
+        assert again(machine) == []
+    assert f"{FILES.directory} cannot be used" in ended(machine.host)["message"]
+
+
+def test_a_flaky_check_with_quiet_runs_between_is_notified_once():
+    # #3623: a run that names no cause and shows nothing of the trouble
+    # over keeps it: a signal, a refusal that names none (a timer's run
+    # that finds the container runtime stopped), a busy site.
+    class Asleep(TimerRun):
+        """A timer's run that finds the container runtime stopped."""
+
+        def asleep(self, run):
+            return "exampled is not running"
+
+        def off(self):
+            return False
+
+    class Awake(Asleep):
+        """The same, once the runtime runs."""
+
+        def asleep(self, run):
+            return None
+
+    machine = Machine()
+    machine.releases.refuse["fetch"] = "no route"
+    assert len(again(machine, timing=Awake())) == 1
+    assert again(machine, timing=Asleep()) == []
+    assert ended(machine.host)["message"] == "exampled is not running."
+    assert cause(machine) == "fetch: failed"
+    assert again(machine, timing=Awake()) == []
+    machine.product.during["prune"] = interrupted
+    assert again(machine, timing=Awake()) == []
+    del machine.product.during["prune"]
+    machine.product.returns["busy"] = ["a send"]
+    assert again(machine, timing=Awake()) == []
+    machine.product.returns["busy"] = []
+    assert again(machine, timing=Awake()) == []
+    assert ended(machine.host)["step"] == "images"
+
+
+@pytest.mark.parametrize("kind", [engine.RECORD, engine.INSTALL])
+def test_a_run_that_sends_no_notice_names_no_cause_for_an_engine_check(kind):
+    # #3623: else the timer's next run would take it for told.
+    machine = Machine()
+    machine.releases.refuse["begin"] = "no cosign"
+    assert again(machine, kind=kind, now=True) == []
+    assert "notified" not in status(machine.host)
+    assert len(again(machine)) == 1
+
+
+def test_a_resume_with_nothing_to_resume_keeps_the_refusal_notified():
+    # #3623: it names no cause, and stopped before it could show that
+    # trouble over.
+    machine = Machine()
+    machine.releases.refuse["fetch"] = "not signed"
+    assert len(again(machine)) == 1
+    assert again(machine, kind=engine.RESUME, now=True) == []
+    assert "nothing to resume" in ended(machine.host)["message"]
+    assert cause(machine) == "fetch: failed"
+    assert again(machine) == []
 
 
 def test_a_state_json_naming_another_release_is_notified():
@@ -2147,7 +2368,12 @@ def test_a_hand_off_that_is_not_this_runs_is_refused_leaving_the_record(
     given = handoff.Handoff(fds, START_TIME)
     _, code = machine.update(run_id="run-h", handoff=given)
     assert code == 1
-    assert machine.product.names() == []
+    # Notified (*Proposed, #3623*), but where its locks are not held: such
+    # a run writes nothing and calls nothing.
+    unheld = why.startswith("descriptor")
+    assert machine.product.names() == ([] if unheld else ["notify"])
+    if not unheld:
+        assert cause(machine) == "handoff: another run's"
     assert why in ended(machine.host)["message"]
     assert machine.host.read(FILES.handoff) == before
     assert "updater" not in state(machine.host)
@@ -2172,6 +2398,25 @@ def test_a_hand_off_record_a_run_cut_short_left_is_refused_and_notified_once():
     assert status(machine.host)["notified"]["cause"] == "handoff"
     assert machine.product.names() == []
     assert machine.host.read(FILES.handoff) == left
+
+
+@pytest.mark.parametrize(
+    ("data", "named"), [(None, "handoff: missing"), (b"{", "handoff: damaged")]
+)
+def test_a_hand_off_with_no_record_it_can_read_is_notified(data, named):
+    # *Proposed, #3623*: the damaged one's next run is ``left_handoff``'s,
+    # another cause, whose notice says the way on.
+    machine = handed_over()
+    machine.host.fs_unlink(FILES.handoff)
+    if data is not None:
+        machine.host.plant(FILES.handoff, data)
+    given = handoff.Handoff(HANDED, START_TIME)
+    _, code = machine.update(run_id="run-h", handoff=given)
+    assert (code, cause(machine)) == (1, named)
+    assert len(notices(machine)) == 1
+    if data is not None:
+        assert len(again(machine)) == 1
+        assert cause(machine) == "handoff"
 
 
 def test_a_hand_offs_record_is_checked_before_state_json_is_read():
@@ -2985,6 +3230,47 @@ def test_an_updater_that_cannot_be_the_next_refuses_with_nothing_copied(target, 
     machine.product.calls.clear()
     machine.update(target=target, launcher=SELF)
     assert notices(machine) == []
+
+
+def test_the_fetch_has_one_cause_in_a_run_that_hands_over_and_in_an_ordinary_one():
+    # *Proposed, #3623*: the same pull or signature may fail in either, so
+    # it is notified once across both. An updater before this recorded
+    # "self-update" for the hand-over's: it is told once more, then not.
+    machine = updating()
+    machine.releases.refuse["fetch"] = "not signed"
+    store = machine.host.durable()
+    old = {"notified": {"cause": "self-update", "release": NEWER.tag}}
+    statefiles.write_status(store, FILES, old)
+    assert len(again(machine, target=offering(), launcher=SELF)) == 1
+    assert ended(machine.host)["step"] == "self-update"
+    assert cause(machine) == "fetch: failed"
+    assert again(machine, target=offering(), launcher=SELF) == []
+    assert again(machine, target=NEWER, updater={"release": NEWER.tag}) == []
+    assert ended(machine.host)["step"] == "images"
+
+
+def test_an_exec_that_returns_is_refused_and_notified():
+    # *Proposed, #3623*: not expected of any exec, but a run it left going
+    # on must not end unseen.
+    machine = updating()
+    machine.fake.replace = lambda *given: None
+    _, code = machine.update(target=offering(), launcher=SELF)
+    (notice,) = notices(machine)
+    assert (code, notice.outcome, notice.step) == (1, "refused", "self-update")
+    assert notice.message == "The exec of the new updater returned."
+    assert cause(machine) == "self-update"
+
+
+def test_a_running_updater_that_cannot_be_read_is_notified_once():
+    # *Proposed, #3623*: a target of its own release needs its sha256.
+    machine = updating()
+    machine.host.fs_unlink(OWN)
+    given = {"target": offering(release=TARGET), "launcher": SELF}
+    given["updater"] = {"release": TARGET.tag}
+    (notice,) = again(machine, **given)
+    assert "cannot be read" in notice.message
+    assert cause(machine) == "updater: failed"
+    assert again(machine, **given) == []
 
 
 def test_a_target_of_this_updaters_own_release_copies_no_updater():

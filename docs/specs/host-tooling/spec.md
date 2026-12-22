@@ -1222,7 +1222,11 @@ chain applies to the timer's runs and to a hand-run `update --now`.
         failed try, and not again while the next ones fail too, whatever
         fails in them; a timer run's own failed `barrier_off`, above, is
         such a first try. With the site down that notice is the only word
-        of it.
+        of it. *(Proposed, #3623)* A timer run that cannot make its tools
+        ready before it undoes the change, or cannot remove the record
+        after, is a failed try like the rest: the same cause, naming the
+        change's release, and a message that says a change is still to be
+        undone.
       - A run by hand marks the record failed as before: its next run is
         a person's, who sees it.
       - A container runtime that does not run is such a failed try: a
@@ -1579,7 +1583,9 @@ steps:
    made first), within the short limit of a step that changes nothing,
    so a run put off at the server-wide lock, or refused for an
    unfinished change, has fetched nothing; a target that cannot be
-   named refuses the run, logged.
+   named refuses the run, logged and *(Proposed, #3623)* notified once
+   while it repeats ([HT-R-031](#logging-and-status)'s **The engine's
+   own checks**).
 2. **Decide:** nothing to do, refused (a manual prerequisite not yet
    supplied, P-16, or `preflight`), deferred (outside the window,
    held, or a first, cheap `busy` that spares a busy site stage 3's
@@ -1647,6 +1653,8 @@ steps:
    timer again at every firing, so it is notified once while the same
    failure repeats, and again when it changes
    ([HT-R-031](#logging-and-status)'s **The refusal notified**).
+   *(Proposed, #3623)* So is a failure of the core's own checks of this
+   stage (**The engine's own checks** there).
 4. **Gate and barrier** ([HT-R-022, HT-R-023](#maintenance-barrier)):
    the window again (a timer run now past its end is deferred to the
    next window, since stage 3 can take an hour),
@@ -2755,7 +2763,11 @@ at the end of every run (HT-R-048's **The units**).
 
     A failure in these is logged and ends the run refused, with nothing
     stopped and the record left for the next run (HT-R-051); the locks
-    go as the process ends.
+    go as the process ends. *(Proposed, #3623)* Once the locks are proved
+    held, it is also notified (`handoff: missing`, `handoff: damaged` or
+    `handoff: another run's`, [HT-R-031](#logging-and-status)). The next
+    run, which finds the record left, is notified again, as `handoff`, on
+    purpose: that second notice is the one that names the way on.
   - **Nobody can fake a hand-off.** The lock files are root's, mode
     0600 ([R-LCK-6](../sync/host-tooling/spec.md#locking)), so only root
     can hold an open file description on one, and only the process that
@@ -3123,14 +3135,11 @@ notices.
     (HT-R-037), whether it refuses, fails unexpectedly or overruns its
     limit, or, for `disk_needs` and `images`, gives no answer, once
     while the same failure repeats and again when it changes. A site
-    found busy names no cause, nor does a signal. *Not yet built:* the
-    engine's own checks of stage 3 name no cause, so they are not
-    notified
-    ([#3623](https://github.com/epiphany40223/parishkit/issues/3623)):
-    naming the target, the running release's identity, the image fetch
-    and verification (named `self-update` only in a run that will hand
-    over), a directory of `disk_needs` that cannot be checked, and
-    `releases.begin`. *(Proposed, #3619, the details)*:
+    found busy names no cause, nor does a signal. *(Proposed,
+    [#3623](https://github.com/epiphany40223/parishkit/issues/3623))*
+    Every failure of the engine's own checks and steps before the
+    barrier is notified the same way (**The engine's own checks**).
+    *(Proposed, #3619, the details)*:
     - **The same failure** is the same hook failing the same way
       (`prune: refused`, `images: overran`) for the same target, never
       the same words, which may differ at every firing (an overrun's
@@ -3142,6 +3151,52 @@ notices.
       failure before it is named (`running_release`'s, in a timer run)
       is for none, so the same failure in a `--now --to` run, for its
       tag, is notified once more.
+    - **The engine's own checks.** *(Proposed, #3623)* Each names what
+      failed and how, by the same rule: making the updater's own tools
+      ready (`begin: failed`), the running release's identity
+      (`identify: failed`), naming the target (`resolve: failed`, or
+      `resolve: overran` past its limit; a release not yet old enough is
+      a deferral, no failure), the images' fetch and verification
+      (`fetch: failed`), a directory of `disk_needs` that cannot be
+      checked (`disk: failed`; too little room stays `disk`), a state
+      directory that cannot be trusted (`state directory: failed`), a
+      `state.json` that is not there or damaged (`state.json: missing`,
+      `state.json: damaged`), a hand-off record that the run it was
+      handed to cannot take (`handoff: missing`, `handoff: damaged`,
+      `handoff: another run's`), the running updater's own file that
+      cannot be read (`updater: failed`), and any other step of the
+      engine's that stops the run before the barrier, by its name
+      (`record: failed unexpectedly`, when a new `changing` record cannot
+      be written). A refusal and a crash of a check are both `failed`:
+      the product's own code raises either.
+      - The fetch has one cause in a run that will hand over and in an
+        ordinary one, since the same pull or signature may fail in both.
+        An updater before #3623 recorded the first as `self-update`, so
+        a server with that recorded is told of it at most once more.
+        `self-update` stays the cause of the steps of HT-R-052.
+      - *Not notified:* a state directory that cannot be opened (not
+        there, no directory, a link, an input/output error), since the
+        status file is under it: that it was told could not be kept,
+        and every firing would tell it again (one with the wrong owner or
+        mode is told, since the status file can still be written there);
+        a timer run that finds the container runtime stopped, since a
+        notice may start it (HT-R-046); and a run refused at the locks,
+        which writes no status.
+      - *A limit, older than #3623:* while the status file cannot be
+        written for another reason (a full or read-only filesystem), any
+        cause is notified again at each firing that reaches it. That is
+        left so: a full disk is worth telling.
+      - *While a change cut short waits to be undone* (a `changing`
+        record not marked failed), a timer run that cannot make its tools
+        ready, or cannot remove the record, names the cause `undo`, as
+        one that cannot undo the change does (HT-R-046): what tells of it
+        may be stopped. A run refused before it can read the record names
+        another cause, and reaches `notify` with the record there too:
+        `state directory: failed`; and `held`, as any record holds the
+        site when `state.json` or a hand-off record refuses the run
+        first. Stewardship's `notify` can send nothing for the first,
+        since `state.json`, not read, says which site to ask Docker of;
+        that nobody was told is logged at `crit`.
     - **Busy.** Stage 2's cheap `busy` that fails is only logged, since
       it ends nothing and the run goes on. When stage 4's first `busy`
       then fails too (refuses, fails unexpectedly, overruns or gives no
@@ -3167,8 +3222,11 @@ notices.
       or at the units, or one with checking off), so the same trouble
       back after it is notified again. A busy deferral at stage 4 keeps
       it although the run went past the step that refused: nothing told
-      anyone that trouble was over. `--record-running` sends no notice
-      (HT-R-033), so it names no cause.
+      anyone that trouble was over. *(Proposed, #3623)* So does a refusal
+      that names no cause (the container runtime stopped, say), which
+      stopped before it could show that, though it writes a last check of
+      its own. `--record-running` and `--install-self` send no notice
+      (HT-R-033, HT-R-052), so a failed check of theirs names no cause.
     - **What a notice sends** is the product's `notify`'s:
       Stewardship's sends nothing from the server for a run that left
       no `changing` record, which the portal tells of once it lasts
@@ -3427,9 +3485,7 @@ from the timer or by hand with `update --now`
     parts those rules mark not yet built.
   - Built: the notices
     ([HT-R-031](#logging-and-status)'s **The refusal notified**, and
-    **`notify`** below; #3590, #3619), except the engine's own checks of
-    stage 3
-    ([#3623](https://github.com/epiphany40223/parishkit/issues/3623)).
+    **`notify`** below; #3590, #3619, #3623).
   - Not built yet, each tracked on its own issue, or on
     [#3214](https://github.com/epiphany40223/parishkit/issues/3214)
     (Stewardship updates) where it has none:
@@ -3747,10 +3803,11 @@ from the timer or by hand with `update --now`
     run could not undo: a `changing` record that is still there says so. A
     run refused, put off or abandoned that left no record left the site as it
     was, so the server sends nothing, also when the engine calls `notify`
-    for it, as for a failure of stages 2 and 3 (HT-R-031, #3619), such as
-    a running release too old for the updater. The portal runs and tells
-    of those that last, since one that the next night makes good must
-    write to nobody.
+    for it, as for a failure of stages 2 and 3 (HT-R-031: a hook's, #3619,
+    or one of the engine's own checks, #3623), such as a running release
+    too old for the updater or an image that is not signed. The portal runs
+    and tells of those that last, since one that the next night makes good
+    must write to nobody.
     `renotify` starts no notice for a record that is not marked failed (a
     damaged one counts as marked): the next run undoes that change, or
     tells of it with `notify` at its first failed try (HT-R-046).

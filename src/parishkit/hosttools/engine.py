@@ -63,7 +63,13 @@ raises, a crash, an overrun, no answer) is notified once while it repeats,
 and again when it changes (HT-R-031; Decided 2026-12-21, #3619): it has a
 cause (``Update.failure_cause``). A site found busy names no cause (a
 deferral behind the barrier still calls ``notify``, its ``changing``
-record written), nor does a signal, which sends nothing.
+record written), nor does a signal, which sends nothing. The same rule
+notifies every failure of the engine's own checks and steps up to the
+barrier (*Proposed, #3623*): naming the target (``resolve``),
+the running release's identity (``identify``), the images' fetch and
+verification (``fetch``, in a run that will hand over too), a directory
+that cannot be checked for room (``disk``) and the rest that
+``failure_cause`` lists.
 *Proposed, #3619:* the cheap ``busy``'s failure is only logged, but when
 stage 4's first ``busy`` fails too, that deferral names a cause of
 ``busy``'s (``Update.first_busy``).
@@ -307,8 +313,9 @@ class Ending(Exception):
     a refusal the spec has notified (HT-R-020's disk, HT-R-033's
     backstop, HT-R-042's schema, HT-R-046's held record, *Proposed,
     #3574*, ``preflight``'s reasons and a change the timer could not
-    undo, and, Decided 2026-12-21 (#3619), any failure of a hook of
-    stages 2 and 3, ``Update.failure_cause``) its ``cause``, which is
+    undo, Decided 2026-12-21 (#3619), any failure of a hook of
+    stages 2 and 3, and, *Proposed, #3623*, of the engine's own checks,
+    ``Update.failure_cause``) its ``cause``, which is
     notified once while it repeats. A hook's failure also says ``how`` it
     failed, in a fixed word (``Update.hook``), so that stage 4's first
     ``busy`` can name a cause from it (``Update.first_busy``)."""
@@ -597,7 +604,10 @@ class Update(flow.Run):
             # behind the barrier, refused before it.
             outcome = FAILED if self.changed else ABANDONED if self.barrier else REFUSED
             said = f"{self.stage} failed ({_why(error)})."
-            ending = Ending(outcome, said, self.stage)
+            cause = None
+            if outcome == REFUSED:
+                cause = self.failure_cause(self.stage, "failed unexpectedly")
+            ending = Ending(outcome, said, self.stage, cause)
         else:
             return self.finish()
         return self.unwound(ending)
@@ -653,24 +663,33 @@ class Update(flow.Run):
         refused, any unfinished change settled or refused (``unfinished``),
         and ``running_release`` compared with ``state.json`` (HT-R-033); in
         a resume, the failed change's running release instead."""
-        files = self.files
+        files, self.stage = self.files, "records"
         try:
             self.store.close(self.store.open_trusted(files.directory))
         except (Untrusted, OSError) as error:
+            # Only a directory that was opened and found wanting names a
+            # cause (#3623). The status file is under it: with one that is
+            # not there, is no directory or cannot be opened, that it was
+            # told could not be kept, and every firing would tell it again.
+            wanting = isinstance(error, Untrusted) and error.opened
+            cause = self.failure_cause("state directory") if wanting else None
             why = f"{files.directory} cannot be used: {_why(error)}."
-            raise Ending(REFUSED, why) from None
+            raise Ending(REFUSED, why, cause=cause) from None
         # Until it is read (``unfinished``), any record there holds the site,
         # so a run refused before that (a damaged state.json) says so too.
         self.held_for_person = self.record_there()
         found = None if given is None else self.handed(given)
         try:
-            self.state = self.load(statefiles.read_state, files.state)
+            damaged = self.failure_cause("state.json", "damaged")
+            self.state = self.load(statefiles.read_state, files.state, damaged)
         except FileNotFoundError:
             how = "Record the running release with update --record-running."
             if self.kind == RECORD:
                 # *Proposed (#3577):* the first state.json is P-12's, by hand.
                 how = "--record-running records the running release only in one."
-            raise Ending(REFUSED, f"{files.state} is missing. {how}") from None
+            said = f"{files.state} is missing. {how}"
+            cause = self.failure_cause("state.json", "missing")
+            raise Ending(REFUSED, said, cause=cause) from None
         if found is not None:
             self.take_over(found)
         elif records.present(self.store, files.handoff):
@@ -683,7 +702,10 @@ class Update(flow.Run):
             # Every run's, whatever the policy says (HT-R-046): the timer's
             # too, outside its window or with updates off, so what a change
             # cut short had stopped runs again at the next firing.
-            self.ready()
+            try:
+                self.ready()
+            except Ending as why:
+                raise self.unsettled(record, why) from None
             record = self.settle(record)
         self.found = record
         if record is None and self.kind == RESUME:
@@ -703,11 +725,15 @@ class Update(flow.Run):
         if record is not None:
             return self.resumed_from(record)
         if self.by_timer and (why := self.timing.asleep(self)):
-            # Its first question of the product would start it (HT-R-036).
+            # Its first question of the product would start it (HT-R-036),
+            # and so might a notice, so this names no cause, as in ``settle``.
             raise Ending(REFUSED, f"{why}.", "running_release")
         digest = self.hook("running_release")
         self.running = self.checked(
-            "The running release", self.releases.identify, digest
+            "The running release",
+            self.releases.identify,
+            digest,
+            cause=self.failure_cause("identify"),
         )
         if self.state["release"] != self.running.tag:
             raise Ending(
@@ -726,7 +752,10 @@ class Update(flow.Run):
         run is to go on."""
         if not self.begun:
             self.stage, self.begun = "records", True
-            self.checked("The updater's own tools", self.releases.begin, self)
+            cause = self.failure_cause("begin")
+            self.checked(
+                "The updater's own tools", self.releases.begin, self, cause=cause
+            )
 
     def unfinished(self):
         """The ``changing`` record, if there is one (HT-R-046): a record
@@ -776,11 +805,12 @@ class Update(flow.Run):
         refuses and the next firing tries again (``put_off``). Nor does it
         ask anything of a container runtime that does not run
         (``Timing.asleep``), since that would start it; nor have a notice
-        sent then, which may need that runtime too."""
+        sent then, which may need that runtime too. A record that cannot
+        be removed is a failed try like the rest (``unsettled``)."""
         if self.state["release"] == record["to_release"]:
             # The change finished and was recorded (HT-R-019); only its
             # record's removal was cut short.
-            self.forget(self.spent)
+            self.forget_settled(record)
             self.held_for_person = False
             said = f"The change to {shown(record['to_release'])} finished and was "
             self.event(f"{said}recorded: its record is removed.", "undo")
@@ -803,7 +833,7 @@ class Update(flow.Run):
             return self.marked(why)  # before ``finally``: the record's context
         finally:
             self.changing, self.running, self.target = None, None, given
-        self.forget(self.spent)
+        self.forget_settled(record)
         self.held_for_person, self.undone_to = False, record["to_release"]
         said = f"The change to {shown(record['to_release'])} cut short at "
         self.event(f"{said}{record['stage']} had not begun: undone.", "undo")
@@ -820,6 +850,32 @@ class Update(flow.Run):
             statefiles.write_state(self.store, self.files, self.state)
         self.store.remove(self.files.changing)
 
+    def forget_settled(self, record):
+        """``forget`` the record that ``settle`` is done with; one that
+        cannot be is still the next firing's (``unsettled``)."""
+        try:
+            self.forget(self.spent)
+        except Interrupted:
+            raise
+        except Exception as error:
+            said = f"{self.stage} failed ({_why(error)})."
+            cause = self.failure_cause(self.stage, "failed unexpectedly")
+            why = Ending(REFUSED, said, self.stage, cause)
+            raise self.unsettled(record, why) from None
+
+    def unsettled(self, record, why):
+        """How a run ends when a step of the engine's own around the undo
+        fails, ``why``: ``ready`` before it, or ``forget`` after it. A
+        timer's run ends as when the undo itself fails (``put_off``), so
+        one change cut short is notified once whatever fails, firing after
+        firing (HT-R-046, *Proposed, #3623*), and not while the container
+        runtime is stopped. A person's run, who sees it, ends as it
+        failed."""
+        if not self.by_timer:
+            return why
+        cause = None if self.timing.asleep(self) else "undo"
+        return self.put_off(record, why, cause)
+
     def put_off(self, record, why, cause="undo"):
         """The refusal of a timer's run that could not undo the change cut
         short now (*Proposed, #3574*): its record is left unmarked. The site
@@ -827,13 +883,16 @@ class Update(flow.Run):
         after firing, it alerts as any update that cannot be installed. But
         what sends that alert may be among what the change had stopped, so
         with its ``cause`` it is also notified, once while it repeats; the
-        release it names is the change's."""
+        release it names is the change's. One that finished, whose record
+        alone is left (``settle``), is said to have."""
         self.wanted = record["to_release"]
+        left = f"cut short at {record['stage']}, which this run could not undo"
+        if self.state["release"] == record["to_release"]:
+            left = "that finished, but this run could not remove its record"
         return Ending(
             REFUSED,
             f"{self.files.changing} records a change to "
-            f"{shown(record['to_release'])} cut short at {record['stage']}, which "
-            f"this run could not undo: {why.message} {TRIED_AGAIN}",
+            f"{shown(record['to_release'])} {left}: {why.message} {TRIED_AGAIN}",
             why.step,
             cause,
         )
@@ -930,7 +989,9 @@ class Update(flow.Run):
         with the run's signal handlers in place, within the short limit
         of a step that changes nothing (``hooks.SHORT``, its calls each
         bounded by their own limits): its failure, or an answer after
-        the limit, refuses the run, logged."""
+        the limit, refuses the run, logged, and is notified once while it
+        repeats (``failure_cause``, *Proposed, #3623*). A release not old
+        enough yet is no failure."""
         self.stage = "resolve"
         begun = self.supervisor.syscalls.now()
         try:
@@ -943,13 +1004,15 @@ class Update(flow.Run):
             raise Ending(DEFERRED, f"{young}.", "resolve") from None
         except Exception as error:
             why = f"The target cannot be named: {_why(error)}."
-            raise Ending(REFUSED, why, "resolve") from None
+            cause = self.failure_cause("resolve")
+            raise Ending(REFUSED, why, "resolve", cause) from None
         elapsed = self.supervisor.syscalls.now() - begun
         if elapsed > SHORT:
             why = "Resolving the target overran its limit of "
             why += f"{SHORT:g} s ({elapsed:g} s)"
             self.event(why, "limit", step="resolve", limit=SHORT, elapsed=elapsed)
-            raise Ending(REFUSED, f"{why}.", "resolve")
+            cause = self.failure_cause("resolve", "overran")
+            raise Ending(REFUSED, f"{why}.", "resolve", cause)
         self.resolved = True
         self.target, self.wanted = target, target.tag
         self.out.fields["to"] = target.tag
@@ -963,20 +1026,26 @@ class Update(flow.Run):
     def handed(self, given):
         """The hand-off record, read and checked to name this run before
         anything else is read (HT-R-050); anything else is a refusal that
-        leaves it for the next run."""
+        leaves it for the next run. Its causes are not ``left_handoff``'s,
+        whose notice, at that run, is the one that says the way on."""
         path = self.files.handoff
+        cause = self.failure_cause
         try:
             found = statefiles.read_handoff(self.store, self.files)
         except FileNotFoundError:
-            raise Ending(REFUSED, f"No hand-off record is at {path}.") from None
+            said = f"No hand-off record is at {path}."
+            missing = cause(LEFT_HANDOFF, "missing")
+            raise Ending(REFUSED, said, cause=missing) from None
         except ValueError as error:
-            raise Ending(REFUSED, f"{path} cannot be used: {error}.") from None
+            said = f"{path} cannot be used: {error}."
+            damaged = cause(LEFT_HANDOFF, "damaged")
+            raise Ending(REFUSED, said, cause=damaged) from None
         wrong = handoff.differences(
             found, self.run_id, self.host.pid(), self.identity(), self.wanted, given
         )
         if wrong:
             said = f"{path} is not this run's: its {', '.join(wrong)} differ."
-            raise Ending(REFUSED, said)
+            raise Ending(REFUSED, said, cause=cause(LEFT_HANDOFF, "another run's"))
         return found
 
     def left_handoff(self):
@@ -1033,7 +1102,8 @@ class Update(flow.Run):
                 found = selfupdate.identity(self.store, self.updater["release"], path)
             except (Untrusted, OSError, ValueError) as error:
                 why = f"The updater that runs, {path}, cannot be read: {_why(error)}."
-                raise Ending(REFUSED, why, SELF_UPDATE) from None
+                cause = self.failure_cause("updater")
+                raise Ending(REFUSED, why, SELF_UPDATE, cause) from None
             self.updater = found
         return self.updater
 
@@ -1179,7 +1249,8 @@ class Update(flow.Run):
                 swapped = swapped or error.swapped
             failed = self.self_update_failed(step, error, installed, new, swapped)
             raise failed from None
-        raise Ending(REFUSED, "The exec of the new updater returned.", SELF_UPDATE)
+        said = "The exec of the new updater returned."
+        raise Ending(REFUSED, said, SELF_UPDATE, SELF_UPDATE)
 
     def sweep(self, installed, step):
         """Remove what atomic writes cut short left beside the installed
@@ -1413,20 +1484,25 @@ class Update(flow.Run):
         alone, reads nothing else of the record, and has the product take
         that updater out of it, instead of the target's other files;
         return where it is, else None. No list of digests is the hook's
-        failure, notified as any other, as ``disk_needs``' (#3619)."""
+        failure, notified as any other, as ``disk_needs``' (#3619). The
+        fetch's own failure has one cause in both runs (*Proposed, #3623*),
+        since the same registry or signature may fail in either, and in
+        the new updater's run after a hand-off."""
+        failed = self.failure_cause("fetch")
         if offer is None:
             digests = self.hook("images", self.target)
             if not isinstance(digests, list | tuple):
                 cause = self.failure_cause("images", "no answer")
                 raise Ending(REFUSED, "images gave no answer.", "images", cause)
             fetch = self.releases.fetch
-            self.checked("The target's images", fetch, self.target, digests)
+            what = "The target's images"
+            self.checked(what, fetch, self.target, digests, cause=failed)
             return None
         self.stage = SELF_UPDATE
         return self.checked(
             "The target's image and its updater",
             lambda: self.releases.fetch(self.target, [self.target.image], offer),
-            cause=SELF_UPDATE,
+            cause=failed,
         )
 
     def checks(self):
@@ -1487,7 +1563,9 @@ class Update(flow.Run):
         """Refuse unless each filesystem has room for what ``disk_needs``
         says the target needs in its directories (bytes, by path), which
         may be the product's own account's. No answer is the hook's
-        failure, notified as any other (``failure_cause``, #3619)."""
+        failure, notified as any other (``failure_cause``, #3619); a
+        directory that cannot be checked is this check's (*Proposed,
+        #3623*), another trouble than too little room ("disk")."""
         if not isinstance(needs, dict):
             cause = self.failure_cause("disk_needs", "no answer")
             raise Ending(REFUSED, "disk_needs gave no answer.", "disk_needs", cause)
@@ -1501,7 +1579,8 @@ class Update(flow.Run):
                     self.store.close(fd)
             except (Untrusted, OSError) as error:
                 why = f"{directory} cannot be checked: {_why(error)}."
-                raise Ending(REFUSED, why, "disk_needs") from None
+                cause = self.failure_cause("disk")
+                raise Ending(REFUSED, why, "disk_needs", cause) from None
             need, _, first = devices.get(device, (0, room, directory))
             devices[device] = (need + size, room, first)
         for need, room, directory in devices.values():
@@ -1812,32 +1891,47 @@ class Update(flow.Run):
                 return result
             why, how = f"overran its limit of {limit:g} s ({elapsed:g} s)", "overran"
             self.event(why, "limit", step=name, limit=limit, elapsed=elapsed)
-        outcome, cause = self.outcome_of(name, given), self.failure_cause(name, how)
+        outcome = self.outcome_of(name, given)
+        cause = self.failure_cause(name, how) if name in PREPARING else None
         raise Ending(outcome, f"{name}: {why}.", name, cause, how)
 
-    def failure_cause(self, name, how):
-        """The cause a failure of the hook ``name`` is notified by once
-        while it repeats (HT-R-031; Decided 2026-12-21, #3619), or None.
+    def failure_cause(self, name, how="failed"):
+        """The cause a failure before the barrier is notified by once while
+        it repeats (HT-R-031): what failed, ``name``, and ``how``, in fixed
+        words. None in a run that sends no notice (``--record-running``,
+        HT-R-033, and ``--install-self``), whose failure must not count as
+        told for the timer's next run.
 
-        A hook of stages 2 and 3 (``PREPARING``) has one: the hook and
-        ``how`` it failed ("refused" for its
-        ``HookFailed``, "failed unexpectedly", "overran" for a late return
-        or a call it had no time left for, ``OutOfTime``, "no answer").
+        *A hook of stages 2 and 3* (``PREPARING``; Decided 2026-12-21,
+        #3619): the hook, and "refused" for its ``HookFailed``, "failed
+        unexpectedly", "overran" for a late return or a call it had no
+        time left for (``OutOfTime``), or "no answer".
+
+        *One of the engine's own checks or steps* (*Proposed, #3623*):
+        ``begin``, ``identify``, ``resolve``, ``fetch``, ``disk`` (a
+        directory that cannot be checked) and ``updater`` (the running one
+        cannot be read) "failed", since ``releases`` raises whatever says
+        what is wrong, so a refusal and a crash look alike; ``resolve``
+        "overran" too; ``state directory`` "failed" (it cannot be trusted);
+        ``state.json`` "missing" or "damaged"; ``handoff``
+        "missing", "damaged" or "another run's"; and any other step of
+        its own that stops the run before the barrier, by its ``stage``,
+        "failed unexpectedly". ``schema`` has its own cause. While a
+        timer's run has a change cut short to undo, a failed ``begin`` is
+        a failed try at that instead (``unsettled``).
+
         Each such failure leaves the site as it was, so the timer meets it
         again at every firing in the window, unseen but for Home and the
         portal's alert on a trouble that lasts (#3553). *(Proposed,
         #3619)* ``report`` compares the cause and the target, never the
         message, which may differ at every firing; so the same failure is
-        notified once, and another hook, another way of failing or
-        another target again. ``--record-running`` sends no notice
-        (HT-R-033), so it names none. Past the point of no return
+        notified once, and another check or hook, another way of failing
+        or another target again. Past the point of no return
         (``schema_read`` after ``change``) this cause is never told: the
         failed change's own ending replaces it (``roll_back`` and ``left``
         name none, a held site is "held"), and the change is told as one,
         its ``changing`` record there."""
-        if name in PREPARING and self.kind != RECORD:
-            return f"{name}: {how}"
-        return None
+        return None if self.kind in (RECORD, INSTALL) else f"{name}: {how}"
 
     def outcome_of(self, name, given):
         """The outcome a hook's failure gives: its row's, or failed once
@@ -2118,10 +2212,14 @@ class Update(flow.Run):
         trouble over, so it drops it (one that installs, one that only
         checks, one put off at the last look or at the units, one with
         checking off), and the same trouble back after it is notified
-        again. A busy deferral at stage 4 keeps it although the run went
-        past the step that refused: no notice told anyone that it was
-        over."""
-        return self.keeps_check(ending, last, now) or ending.outcome == INTERRUPTED
+        again. But a refusal that names no cause (*Proposed, #3623*: a
+        container runtime that does not run, a ``--record-running`` or a
+        ``--resume`` refused) stopped before it could show that, so it
+        keeps it, though its last check is its own. A busy deferral at
+        stage 4 keeps it although the run went past the step that refused:
+        no notice told anyone that it was over."""
+        nothing = ending.outcome in (INTERRUPTED, REFUSED)
+        return nothing or self.keeps_check(ending, last, now)
 
     def keeps_check(self, ending, last, now):
         """Whether this run keeps the last check as it was, as
