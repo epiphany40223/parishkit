@@ -82,9 +82,13 @@ PRIVATE_DER = re.compile(
 )
 PEM_BEGIN, PEM_END = "-----BEGIN PUBLIC KEY-----", "-----END PUBLIC KEY-----"
 
-# The guides by their titles: a path would mean nothing on a server.
-RUNBOOK = "the Stewardship backup runbook"
-RUNTIME_GUIDE = "the Stewardship runtime operator guide"
+# The guides by their titles and addresses: a path would mean nothing on a
+# server.
+GUIDES = "https://github.com/epiphany40223/parishkit/blob/main/docs/guides/"
+RUNBOOK = f"the Stewardship backup runbook ({GUIDES}stewardship-backup-runbook.md)"
+RUNTIME_GUIDE = (
+    f"the Stewardship runtime operator guide ({GUIDES}stewardship-runtime.md)"
+)
 # The runbook's own commands, character for character (a test holds them
 # equal). A Mac's name Homebrew's openssl, so they are left to the runbook.
 MAKE_PUBLIC = (

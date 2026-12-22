@@ -430,8 +430,8 @@ def architecture(machine):
         "Machine",
         REFUSE,
         f"This host is {shown(machine)}. ParishKit's host tools and images "
-        f"are built for {' or '.join(MACHINES)} only (arm64 is to come, "
-        "#2958). Use an x86_64 host.",
+        f"are built for {' or '.join(MACHINES)} only (arm64 is to come). "
+        "Use an x86_64 host.",
     )
 
 
@@ -572,7 +572,7 @@ def selinux(store, release):
             "SELinux",
             WARN,
             "SELinux is in permissive mode, which only logs. It is allowed "
-            "for now (P-2b); if testing finds that it causes problems, it "
+            "for now; if testing finds that it causes problems, it "
             f"will be refused as enforcing mode is. To turn it off: {steps}.",
         )
     if mode is not None:
@@ -686,8 +686,8 @@ def other_products(store, product, ours):
             f"{' and '.join(name for name, _ in clash)} runs on "
             f"{' and '.join(theirs for _, theirs in clash)} and this product "
             f"on {ours}: Docker's firewall rules can break Podman's "
-            "networking, so they never share a server (P-14; #3231 moves "
-            "Stewardship to Podman). Put each product on a server of its own.",
+            "networking, so they never share a server. Put each product "
+            "on a server of its own.",
         )
     return Finding(
         "Other products",

@@ -466,10 +466,12 @@ def test_the_steps_for_making_a_pair_are_the_runbooks():
 
 
 def guide(path, title):
-    """The text of the guide at ``path``, which must have the ``title`` that
-    messages give it ("the ...")."""
+    """The text of the guide at ``path``, which must have the ``title`` and
+    the address that messages give it ("the ... (https://...)")."""
     text = (REPOSITORY / path).read_text(encoding="utf-8")
+    title, _, address = title.partition(" (")
     assert text.startswith(f"# {title.removeprefix('the ')}\n")
+    assert address == f"https://github.com/epiphany40223/parishkit/blob/main/{path})"
     return text
 
 
