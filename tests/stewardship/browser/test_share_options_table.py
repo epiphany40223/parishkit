@@ -20,7 +20,7 @@ from .settings_components import (
     SHARE_REFUSED,
     SHARE_TABLE,
 )
-from .stepper_components import DIRECT
+from .stepper_components import CONTENT, DIRECT
 from .test_admin_notices import open_page
 from .test_components import axe_violations
 from .waits import (
@@ -867,7 +867,7 @@ def test_the_wizard_saves_the_moved_list_directly(page, component_origin):
     page.get_by_role("button", name="Add an option").click()
     page.locator("textarea:focus").fill("A gift card")
     save.click()
-    eventually(page, "location.pathname.endsWith('-content')")
+    page.wait_for_url(component_origin + CONTENT)
     (body,) = sent
     assert body["action"] == ["save"]
     assert body["options-6-ORDER"] == ["1"] and body["options-0-ORDER"] == ["2"]
