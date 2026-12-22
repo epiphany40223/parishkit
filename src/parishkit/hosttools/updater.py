@@ -61,8 +61,7 @@ at each stage.
 
 import dataclasses
 
-from . import engine, entry, flow, handoff, locks, selfupdate, statefiles, timer
-from .layout import SERVER_LOCK
+from . import engine, entry, handoff, locks, selfupdate, statefiles, timer
 from .output import Output, shown
 
 # A usage mistake's status, and a holder mode's refusal's (Proposed, "A
@@ -326,44 +325,16 @@ def options(arguments, modes=()):
 
 
 def holder_mode(parts):
-    """The update tool's ``flow.hold``, over its holder mode's checks: the
-    deployment and server-wide locks inherited, exclusive, at the
-    holder's first two descriptors, then the module's programs and
-    calls (``flow.held_call``, over ``hooks.Module.programs`` and
-    ``holds``: what the engine checks each held call against before it
-    runs one, ``hooks.accepts``)."""
+    """The update tool's holder mode (``entry.holding``), for the module's
+    programs and calls (``hooks.Module.programs`` and ``holds``): what the
+    engine checks each held call against before it runs one
+    (``hooks.accepts``)."""
     module = parts.module
-    inherited = (
-        (entry.FIRST_LOCK, module.layout.locks.deployment, True),
-        (entry.FIRST_LOCK + 1, SERVER_LOCK, True),
-    )
 
     def holds(argv, store):
         """Whether ``argv`` is a call the module's hooks hold."""
         return module.holds is not None and module.holds(argv, store)
 
-    def held_call(arguments, syscalls, store):
-        """The call a holder's ``arguments`` name, once proved one an
-        update run holds."""
-        return flow.held_call(
-            arguments, syscalls, store, inherited, holds, module.programs
-        )
-
-    def hold(arguments, syscalls, store, environment, stream, errors=None):
-        """Run the holder once its checks pass (``flow.hold``); a refusal
-        is a usage mistake (``USAGE_STATUS``)."""
-        whose = f"{tool(parts)} {locks.HOLD} is for its own use"
-        return flow.hold(
-            whose,
-            held_call,
-            arguments,
-            syscalls,
-            store,
-            environment,
-            stream,
-            errors,
-            refused=USAGE_STATUS,
-            secrets=module.layout.secrets,
-        )
-
-    return hold
+    return entry.holding(
+        tool(parts), module.layout, holds, module.programs, USAGE_STATUS
+    )

@@ -272,7 +272,7 @@ def _coverage_problems(module):
     return found
 
 
-def _held_problems(module):
+def held_problems(module):
     """What is wrong with what a module's hooks run held: a check of the
     calls without programs, or programs without a check, a check that is
     not a function, or a program that is not an absolute path."""
@@ -327,10 +327,10 @@ def hook_problems(table, hooks, limits, covered=()):
 def defects(module):
     """What is wrong with a module's hooks (HT-R-039), sorted: its hooks
     and limits against the table (``hook_problems``), any wrong coverage,
-    held calls declared wrong (``_held_problems``), and a ``health`` with no
+    held calls declared wrong (``held_problems``), and a ``health`` with no
     ``page``, whose update would skip HT-R-027's check unsaid. The shared
     contract test and the engine's start both use it."""
-    found = _coverage_problems(module) + _held_problems(module)
+    found = _coverage_problems(module) + held_problems(module)
     if "health" in module.hooks and "page" not in module.hooks:
         found.append("health is given without page, which HT-R-027's check needs")
     found += hook_problems(HOOKS, module.hooks, module.limits, module.covered())
