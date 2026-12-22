@@ -8,8 +8,8 @@ coarse hook with the stages it covers, and some static data: its
 machine name, the ``state.json`` field naming its own image, the
 group that may read its status file, and the programs and calls its
 hooks run held (``accepts``). ``HOOKS`` is the spec's hooks table
-(its update rows, and ``validate_prerequisite``; the install rows come
-with the installer), and ``defects`` the one contract check the engine
+(its update rows, and ``validate_prerequisite``; the installer's are
+``install.HOOKS``), and ``defects`` the one contract check the engine
 makes at its start and each product's CI makes over its registered
 module (HT-R-039).
 
