@@ -4050,7 +4050,9 @@ its hooks run them.
 
 **The installer** *(Proposed,
 [#3685](https://github.com/epiphany40223/parishkit/issues/3685))* is
-`parishkit-stewardship-install`. Its options, its help and its exit
+`parishkit-stewardship-install`, a zipapp of its own that
+`parishkit.stewardship.host.tools` builds beside the updater's. Neither
+carries a module that only the other needs. Its options, its help and its exit
 statuses are the shared ones ([The install sequence](#the-install-sequence)).
 What it gives the shared run is in `parishkit.stewardship.host.installer`:
 

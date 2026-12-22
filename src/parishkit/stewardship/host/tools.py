@@ -10,7 +10,10 @@ set): ``python -m parishkit.stewardship.host.tools TOOL --release X.Y.Z
 The updater is built here, and by Stewardship's image build
 (deploy/stewardship/Dockerfile), which carries it at
 ``paths.IMAGE_UPDATER`` for a running updater to take out of a verified
-image (HT-R-049, #3582). It is no release asset of its own.
+image (HT-R-049, #3582). It is no release asset of its own. The installer
+(#3685) is a zipapp of its own, so that neither tool carries what only
+the other runs; nothing publishes it yet, and no image carries it. Its entry
+module is ``installer``, since ``install`` is the shared one's name.
 """
 
 from parishkit.hosttools import build, platforms
@@ -23,10 +26,10 @@ SHARED = "parishkit.hosttools"
 # name in a tool's list is this package's.
 FROM_SHARED = frozenset(
     {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
-    | {"hooks", "host", "https", "jsondata", "layout", "locks", "names"}
-    | {"output", "platforms", "policy", "records", "releases", "resolve"}
-    | {"selfupdate", "statefiles", "supervise", "syscalls", "timer", "updater"}
-    | {"workdir"}
+    | {"distro", "hooks", "host", "https", "install", "install_steps"}
+    | {"jsondata", "layout", "locks", "names", "output", "platforms", "policy"}
+    | {"questions", "records", "releases", "resolve", "selfupdate"}
+    | {"statefiles", "supervise", "syscalls", "timer", "updater", "workdir"}
 )
 # What each tool's runtime checks say of the systems it is for: the
 # releases ``--check-host`` accepts, Ubuntu 24.04 alone today (#3527).
@@ -53,6 +56,22 @@ TOOLS: dict[str, build.Tool] = {
             "workdir",
         ),
         f"{HOST}.update",
+        platform=PLATFORM,
+    ),
+    "parishkit-stewardship-install": build.Tool(
+        "parishkit-stewardship-install",
+        named(
+            *("before", "cosign", "distro", "docker", "docker_key", "download"),
+            *("durable", "entry", "flow", "hooks", "host", "https", "install"),
+            *("install_cron", "install_docker", "install_end", "install_host"),
+            *("install_questions", "install_server", "install_setup"),
+            *("install_start", "install_steps", "installer", "jsondata"),
+            *("layout", "locks", "names", "needs", "output", "paths"),
+            *("platforms", "policy", "programs", "questions", "records"),
+            *("release", "releases", "resolve", "selfupdate", "statefiles"),
+            *("supervise", "syscalls", "timer", "workdir"),
+        ),
+        f"{HOST}.installer",
         platform=PLATFORM,
     ),
 }
