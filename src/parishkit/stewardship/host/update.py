@@ -25,7 +25,7 @@ and the holder mode are all its, as every product's are. What it does:
   and says what it would do, changing nothing but the updater's pinned
   cosign and its log ("What an update would install").
 - ``--check-host`` (HT-R-036) runs every platform check on this server,
-  with what Stewardship needs of it (``needs.NEEDS``), and says each
+  with what Stewardship needs of it (``needs.on``), and says each
   result, changing nothing at all. It is the shared
   ``platforms.CheckHost``, under ``programs.check_host``, so it makes no
   other call. It takes no lock and writes no log, and needs nothing of
@@ -179,7 +179,7 @@ def parts(version):
         """``--check-host``, over the same; it makes no held call, so it
         is given no launcher."""
         updates = (POLICY, paths.FILES)
-        return platforms.CheckHost(
+        return CheckHost(
             paths.LAYOUT, host, supervisor, (), needs.NEEDS, updates
         ).perform()
 
@@ -200,6 +200,15 @@ def parts(version):
         policy=POLICY,
         runtime=needs.DOCKER,
     )
+
+
+class CheckHost(platforms.CheckHost):
+    """``--check-host``, of the needs fitted to this server."""
+
+    def go(self):
+        """Fit the needs, once the store is there, and run every check."""
+        self.needs = needs.on(self.store)
+        return super().go()
 
 
 class Updater(flow.Run):

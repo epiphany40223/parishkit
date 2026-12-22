@@ -110,8 +110,27 @@ Ubuntu 26.04's `timeout` is uutils', which may leave part of a call running
 past its limit; Stewardship's host scripts run GNU's `gnutimeout` there, so
 for their limits that release is settled
 ([#3563](https://github.com/epiphany40223/parishkit/issues/3563)). The check
-of [Stewardship's needs](#stewardship) still wants `timeout` itself to be
-GNU's, which must change before the tools support that release.
+of [Stewardship's needs](#stewardship) looks for the same program
+*(Proposed, #3671)*.
+
+*(Proposed, #3671)* What else Stewardship's updater asks for on Ubuntu
+26.04, by Ubuntu's package lists, manual pages and release notes (read
+2026-12-22):
+
+- GNU's `timeout` is `/usr/bin/gnutimeout`, in the package
+  `gnu-coreutils`, which the default `coreutils` needs too.
+- `docker`, `jq`, `flock`, `curl`, `ss` and `ip` are at the paths the
+  updater uses, in the packages it names, and Compose is in the one it
+  names for Ubuntu's Docker. That Docker (29.1.3) and Compose (2.40.3) are
+  above its floors.
+- `sudo` is sudo-rs by default. The updater runs no `sudo`; only its
+  advice to a person does.
+- `/usr/sbin/iptables` is a link that its package makes when it is
+  installed, so it is not in the package's list of files.
+- Only a real server can show what each program answers when asked for
+  its version, that `iptables` works, and that the host half runs with
+  the other core utilities, which are uutils' but for `cp`, `mv`, `rm`,
+  `df` and `true`.
 
 - **P-2a, the version table.** *Decided (2026-12-15, #3216):* the six
   releases above: Ubuntu 24.04 and 26.04, Debian 13, and RHEL, Rocky
@@ -4256,7 +4275,7 @@ from the timer or by hand with `update --now`
   targets or Docker Hub's hosts):
   - *(Proposed, #3611)* Its releases: Ubuntu 24.04 alone, the one its
     host half is tested on, until its installer (slice 8) is tested on
-    the others: Ubuntu 26.04's `timeout` is not GNU's
+    the others: what only a real server can show of Ubuntu 26.04
     ([Supported set](#supported-set)), and
     Docker and the backup networks' `INPUT` drop on the RHEL family are
     still to confirm, as is the certificate authorities' bundle there:
@@ -4273,7 +4292,9 @@ from the timer or by hand with `update --now`
     `start_interval` to Docker.
   - What its host half runs that a supported release may lack: `jq`,
     `flock`, `iptables`, GNU `timeout`, curl, and `ss` and `ip`
-    (iproute2).
+    (iproute2). *(Proposed, #3671)* The `timeout` is the one the host
+    half would run: `gnutimeout` where it is there, else `timeout`. The
+    installer, once it checks these programs, asks for the same one.
   - Its endpoints: GitHub's release list and downloads, and GHCR, with
     the hosts GitHub's downloads and GHCR's blobs are redirected to;
     Docker Hub's registry and its tokens, for the PostgreSQL, Valkey

@@ -22,6 +22,7 @@ from hosttools.test_platforms import (
     DEBIAN_STEPS,
     EVERY_FAMILYS_STEPS,
     RHEL_STEPS,
+    Answers,
     answer,
     change,
     gone,
@@ -146,7 +147,10 @@ def test_a_healthy_server_passes_and_nothing_is_changed():
     asked = [call.argv for call in host.calls if call.argv[0] == str(paths.CURL)]
     assert [argv[-1] for argv in asked] == list(needs.ENDPOINTS)
     assert all("--head" in argv and "--location" not in argv for argv in asked)
-    assert lookups | set(asked) == programs.HOST_CHECKS
+    # But GNU's timeout by its other name, which Ubuntu 24.04 lacks (#3671).
+    assert needs.on(host.durable()) == needs.NEEDS
+    other = {programs.GNU_TIMEOUT_CALL}
+    assert lookups | set(asked) == programs.HOST_CHECKS - other
 
 
 def test_it_prints_stewardships_policy_where_the_updater_was_never_set_up():
@@ -256,6 +260,83 @@ def test_each_need_not_met_is_refused_and_the_rest_still_checked(case):
     assert (status, refused(found)) == (1, names)
     assert words in found[names[0]][1]
     assert last.startswith(f"{len(names)} of {len(found)} checks refused this host.")
+
+
+GNUS = "timeout (GNU coreutils) 9.7\n"
+UUTILS = "timeout (uutils coreutils) 0.10.0\n"
+REFUSES_UUTILS = (
+    "timeout answered timeout (uutils coreutils) 0.10.0, but GNU's timeout is "
+    "needed. An update uses it to stop a step that takes too long. Install a "
+    "released version of the {} package."
+)
+
+
+@pytest.mark.parametrize(
+    ("release", "timeout", "gnutimeout", "asked", "found"),
+    [
+        # Ubuntu 24.04: the call, result and words from before #3671.
+        ("24.04", GNUS, None, "timeout", ("ok", GNUS.strip())),
+        (
+            "24.04",
+            None,
+            None,
+            None,
+            (
+                "refused",
+                "/usr/bin/timeout is not "
+                "installed. An update uses it to stop a step that takes too long. "
+                "Install the coreutils package.",
+            ),
+        ),
+        (
+            "24.04",
+            UUTILS,
+            None,
+            "timeout",
+            ("refused", REFUSES_UUTILS.format("coreutils")),
+        ),
+        # 26.04, as Ubuntu ships it; without GNU's; with one that is not.
+        ("26.04", UUTILS, GNUS, "gnutimeout", ("ok", GNUS.strip())),
+        (
+            "26.04",
+            UUTILS,
+            None,
+            "timeout",
+            ("refused", REFUSES_UUTILS.format("gnu-coreutils")),
+        ),
+        (
+            "26.04",
+            GNUS,
+            UUTILS,
+            "gnutimeout",
+            ("refused", "gnu" + REFUSES_UUTILS.format("gnu-coreutils")),
+        ),
+    ],
+)
+def test_the_timeout_asked_is_the_one_the_host_half_would_run(
+    release, timeout, gnutimeout, asked, found
+):
+    """#3671: only the one it would run is asked, and it must be GNU's."""
+    host = server()
+    change(host, OS_RELEASE_FALLBACK, f'ID=ubuntu\nVERSION_ID="{release}"\n'.encode())
+    gone(host, paths.TIMEOUT)
+    for path, said in ((paths.TIMEOUT, timeout), (paths.GNU_TIMEOUT, gnutimeout)):
+        if said is not None:
+            host.plant(path, b"\x7fELF", mode=0o755)
+            host.programs[str(path)] = Answers({VERSION: answer(said)})
+    _, checks, _ = check_host(host)
+    name = asked or "timeout"
+    assert checks[name] == found
+    assert sum("timeout" in check for check in checks) == 1
+    calls = [call.argv for call in host.calls if "timeout" in call.argv[0]]
+    assert calls == ([(f"/usr/bin/{asked}", "--version")] if asked else [])
+
+
+def test_the_host_half_chooses_between_the_same_two_timeouts():
+    chosen = re.findall(
+        r"(?m)^timeout_cmd=\$\(command -v (\S+) \|\| echo (\S+)\)$", HOST_HALF
+    )
+    assert chosen == [(paths.GNU_TIMEOUT.name, paths.TIMEOUT.name)]
 
 
 def test_a_stopped_docker_is_never_asked_anything():

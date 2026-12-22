@@ -78,6 +78,9 @@ JQ = PurePosixPath("/usr/bin/jq")
 FLOCK = PurePosixPath("/usr/bin/flock")
 IPTABLES = PurePosixPath("/usr/sbin/iptables")
 TIMEOUT = PurePosixPath("/usr/bin/timeout")
+# GNU's, where ``timeout`` is another's (Ubuntu 26.04): used instead
+# wherever it is there, as the host half's ``timeout_cmd`` is (#3671).
+GNU_TIMEOUT = PurePosixPath("/usr/bin/gnutimeout")
 SS = PurePosixPath("/usr/bin/ss")
 IP = PurePosixPath("/usr/bin/ip")
 # systemd's, asked whether Docker runs before Docker is asked anything.
