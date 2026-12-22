@@ -53,10 +53,12 @@ by nobody; the scripts and the zipapp have mode 0555 and the query 0444. The
 image's signature covers them, so a host that has verified the image can take
 them from it instead of from a checkout. The scripted upgrade still uploads
 its own; `parishkit-stewardship-update --now` takes them from the image
-(#3549), on a server set up for updates, which none is yet. With them it
-takes the new updater, which nothing puts in place yet: a run's update of
-itself ([HT-R-049](../../host-tooling/spec.md#updating-itself-first)) comes
-with [#3584](https://github.com/epiphany40223/parishkit/issues/3584). The
+(#3549), on a server set up for updates, which none is yet. It takes the
+new updater from the image too, and puts that in its own place before it
+installs the release
+([HT-R-048](../../host-tooling/spec.md#updating-itself-first)); the first
+updater on a server is put in place by a person
+([P-12](../../host-tooling/spec.md#re-runs)). The
 [host-tooling spec](../../host-tooling/spec.md#stewardship) says what the
 shared updater takes from the image.
 
@@ -1400,9 +1402,12 @@ scripted upgrade retires, and a hand-run upgrade is the updater run by
 hand
 ([HT-R-033](../../host-tooling/spec.md#host-state-and-locks)).
 
-The updater (on no server yet) will run the same host half as the scripted
-upgrade and the local environment's `deploy`. *Decided (2026-12-19, on #3216;
-written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
+The updater is built but on no server yet; a person puts the first one in
+place ([P-12](../../host-tooling/spec.md#re-runs)), and its
+[timer](../../host-tooling/spec.md#timer-and-policy) starts it by itself
+only once a person has turned that on. It runs the same host half as the
+scripted upgrade and the local environment's `deploy`. *Decided (2026-12-19,
+on #3216; written in [#3468](https://github.com/epiphany40223/parishkit/issues/3468)):*
 it sets a run ID, and only then the host half differs, as
 [HT-R-047](../../host-tooling/spec.md#the-host-half-under-the-updater) says.
 Everything below describes the run without it. On a server that has the

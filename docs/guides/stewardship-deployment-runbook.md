@@ -2492,9 +2492,10 @@ without one, Home says that automatic updates are not set up.
 
 On a server that has one of those files, use the scripts, never the manual
 steps above, which take no lock
-([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). Steps
-marked *later release* cannot be done yet: this release's updater has no
-timer, so it installs nothing by itself.
+([HT-R-033](../specs/host-tooling/spec.md#host-state-and-locks)). The
+updater starts by itself only while its timer is on, and then does what
+[the update policy](#the-update-policy) says. Putting the updater in place
+does not turn its timer on.
 
 **To update by hand,** run `sudo parishkit-stewardship-update --now` (with
 `--to stewardship-vX.Y.Z` for a release other than the newest that fits). It
@@ -2539,9 +2540,38 @@ site for a person. It ends in one of these ways:
     scheduler may be stopped. The next run, or `--record-running`, starts
     it again, as above.
 
-1. **Keep the updater from starting by itself.** *(Later release: the one
-   that brings its timer gives the command here.)* Otherwise it could update
-   the site between the steps below, or after a tool that failed part-way.
+1. **Keep the updater from starting by itself.** Otherwise its timer could
+   update the site between the steps below, or after a tool that failed
+   part-way.
+   1. See whether the timer is on:
+      `systemctl is-enabled parishkit-stewardship-update.timer`. Write the
+      answer down, since step 6 needs it. If you do these steps again, keep
+      the first answer: after the next command it is always `disabled`.
+      - `enabled` (the timer is on) or `disabled` (it is off): go on.
+      - `not-found`, or a message that there is no such file: this server
+        has no timer. Go on with step 2, and leave out step 6.
+   2. Turn it off:
+      `sudo systemctl disable --now parishkit-stewardship-update.timer`. It
+      stays off when the server restarts. The command says that it removed a
+      link, or nothing.
+   3. Check: `systemctl is-active parishkit-stewardship-update.timer` must
+      say `inactive`. If it does not, repeat the command before.
+   4. An update that the timer has already started goes on. Look for one:
+      `systemctl is-active parishkit-stewardship-update.service`.
+      - `inactive` or `failed`: the timer's run has ended. (`failed` means
+        that it was refused or went wrong.)
+      - `activating` or `deactivating`: it still runs. Do not stop it. Ask
+        again every few minutes until the answer is one of the two above. An
+        update often takes an hour or more. The updater itself ends one that
+        hangs, but that can take a day or more.
+   5. See how far the run is, or how it ended:
+      `sudo tail -n 40 /var/log/parishkit/stewardship-update.log`. Once it has
+      ended, and if it installed an update, or one failed or was cut short:
+      1. Wait until `sudo docker ps` shows no one-off container, as
+         **Failed** above says: one can outlast its run.
+      2. The site is not as it was, so decide again whether to go back. If
+         you do not, do as **Failed** or **Stopped part-way** above says if
+         the update did not finish, then go to step 6.
 2. **Run the [scripted rollback](#scripted-rollback) or
    [`pk-restore`](stewardship-backup-runbook.md#scripted-same-host-restore).**
    If it refuses, see below. If it fails later, do what its last lines say.
@@ -2565,7 +2595,33 @@ site for a person. It ends in one of these ways:
    its last lines say why. Then it removes a failed change's record. After
    a rollback, go on to the release with the fix once there is one:
    `sudo parishkit-stewardship-update --now --to stewardship-vX.Y.Z`.
-6. **Let the updater start by itself again.** *(Later release, as step 1.)*
+6. **Let the updater start by itself again,** only if the answer you wrote
+   down in step 1 was `enabled`. Do it once step 5 has worked, or, if you
+   decided not to go back, once the site works. If the answer was `disabled`,
+   leave the timer off: turning it on would start automatic updates on a
+   server where nobody had.
+   1. Turn it on:
+      `sudo systemctl enable --now parishkit-stewardship-update.timer`. It
+      says that it created a link.
+   2. Check: `systemctl is-active parishkit-stewardship-update.timer` must
+      say `active`. If it does not,
+      `systemctl status --no-pager parishkit-stewardship-update.timer` says
+      why.
+
+   The updater then starts at every quarter hour, and does what
+   [the update policy](#the-update-policy) lets it do.
+
+**A timer left off is noticed.** Once no check for updates has worked for
+three days, Admin Home says so, and an alert goes to the Administrators. A
+`--now` that works counts as a check; `--check` and `--record-running` do
+not. So where the timer is off on purpose, expect that alert unless somebody
+runs `--now` at least every three days.
+
+**After a rollback, the same alert can come with the timer on,** and one that
+the server could not install updates. Until a release newer than the one you
+left is published, every check is refused, and the update log says "nothing
+newer is published". Nothing is wrong with the timer, and a plain `--now` is
+refused too. Wait for the newer release.
 
 **When an update leaves the site held, or down,** the server itself emails
 the Administrators at once, and Slack where that is set up, also when a person
@@ -2621,7 +2677,9 @@ When a tool refuses because of the updater, it has changed nothing:
      differs) and the deployment YAML's path as well:
      `sudo parishkit-stewardship-update --record-running --root ROOT --yaml YAML`.
      *(Later release: this release's `--record-running` refuses a server
-     without `state.json`, so skip step 5 and leave the updater as it is.)*
+     without `state.json`, as every update does. So skip steps 5 and 6, and
+     turn the timer off as step 1 says if it is on. Until a release that can
+     do this step, the updater installs nothing.)*
 - **"could not update itself to stewardship-vX.Y.Z":** before it installs
   a newer release, the updater installs that release's own updater and
   hands the update over to it, and that failed. Nothing was stopped, the
@@ -2754,6 +2812,100 @@ for the same reasons, with nothing removed, built or stopped.
   the updater refuses every update. What it should record then, and whether
   the deploy should refuse a server with the updater, is not decided yet.
   After one of a released image, go on with step 5 above.
+
+#### The update policy
+
+The policy says when the updater, started by its timer, may look for a new
+release and install it. It is one small file, which a person writes:
+`/etc/parishkit-stewardship/policy/update-policy.json`. `--now` and
+`--resume` do not wait for what it says.
+
+**If there was never a file,** the updater uses this default: every day
+between 02:00 and 05:00, in the server's own time zone, it installs the
+newest release that is at least two days old, with no campaign hold. So a
+timer that is on installs updates even if nobody wrote a policy.
+`timedatectl show --property=Timezone --value` names the server's time zone.
+It is often UTC, by which 02:00 is the evening before in most of the United
+States.
+
+**To write or change the policy:**
+
+1. Make its directory:
+   `sudo install -d -o root -g root -m 755 /etc/parishkit-stewardship /etc/parishkit-stewardship/policy`.
+   It prints nothing, and does no harm if the directory is there.
+2. Open the file:
+   `sudo nano /etc/parishkit-stewardship/policy/update-policy.json`. Write
+   this, with your own choices. As it stands it is the default, with the time
+   zone named. To save, press Ctrl-O and Enter; to leave, Ctrl-X.
+
+   ```json
+   {
+     "format": 1,
+     "check": true,
+     "install": true,
+     "cadence": "daily",
+     "window": {
+       "start": "02:00",
+       "end": "05:00",
+       "time_zone": "America/New_York"
+     },
+     "deferral_days": 2,
+     "campaign_hold": false
+   }
+   ```
+
+3. Look for typing mistakes:
+   `sudo python3 -m json.tool /etc/parishkit-stewardship/policy/update-policy.json`
+   must print the file again. If it prints an error instead, look at the line
+   it names and the one before: most likely a comma or a quotation mark is
+   missing, or there is a comma after the last line of a group.
+4. Only root may be able to change the file:
+   `sudo stat -c '%U %a' /etc/parishkit-stewardship/policy/update-policy.json`
+   must say `root 644`. If it does not, run
+   `sudo chown root:root /etc/parishkit-stewardship/policy/update-policy.json`,
+   then
+   `sudo chmod 644 /etc/parishkit-stewardship/policy/update-policy.json`.
+5. See what the updater makes of it:
+   `sudo parishkit-stewardship-update --check-host`. It changes nothing. After
+   its checks of the server it shows the update policy: where it comes from,
+   what is wrong with the file, if anything, and when updates install. It must
+   come from this file, with your choices. If it comes from the last good copy
+   or is the default, or there is a warning about the file, put right what it
+   names, and run this again.
+
+The updater reads the file each time it runs, so nothing needs a restart.
+
+Every line of the example is needed. What each one means:
+
+- **`format`** is always 1.
+- **`check`** and **`install`** are `true` or `false`. With `install` false,
+  the updater still looks once a day, names in the update log the release it
+  found, and installs nothing. With `check` false it does not even look, so
+  after three days Home and the alert say that no check has worked: to stop
+  automatic updates, set `install` to false instead.
+- **`cadence`** is `hourly` (each hour of the window), `daily` or `weekly`.
+  With `weekly`, add a line for the day below that one, in English and in
+  small letters: `"weekday": "sunday",`. The updater then looks only on that
+  day, so later in each week Home and the alert say that no check has worked
+  for three days.
+- **`window`** is when an update may start, from 00:00 to 23:59, for at least
+  an hour. One that has started may finish later. An end at or before the
+  start is on the next day.
+- **`deferral_days`,** from 0 to 30, is how many days old a release must be.
+- **`campaign_hold`:** with `true`, the updater installs no release at all,
+  security fixes included, whether or not a campaign is live. Nothing turns
+  it off when the campaign ends: somebody must set it back to `false`. A
+  person can still update with `--now`.
+
+**If the file is damaged or gone,** the updater goes by the last good one, of
+which it keeps a copy (`/var/lib/parishkit-stewardship/update-policy.json`;
+do not change that one). So deleting the file does not bring the default
+back: write the default's values instead. If there is no good copy to go by,
+because the copy is damaged, or the file is damaged and was never good, it
+installs nothing until you write the file again.
+
+The exact rules are in the host-tooling spec's
+[Timer and policy](../specs/host-tooling/spec.md#timer-and-policy) (P-9).
 
 ### Scripted rollback
 
