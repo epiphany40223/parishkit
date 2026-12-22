@@ -6,6 +6,28 @@ Release Please writes this file in each release pull request
 ([Versioning and releases](../specs/intro/spec.md#versioning-and-releases));
 do not edit it by hand.
 
+## [1.53.1](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.53.0...stewardship-v1.53.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **stewardship:** draw Show all 24 px high ([2c7b380](https://github.com/epiphany40223/parishkit/commit/2c7b3807e2c2e1f836b87183505c689535d28ca1))
+* **stewardship:** draw the settled form looks once, in the shared sheet ([cd7b77b](https://github.com/epiphany40223/parishkit/commit/cd7b77bf25a00c052305b53e8b0a4a45c229745d)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** draw tiles, cards and disclosures in one sheet ([2a7ff00](https://github.com/epiphany40223/parishkit/commit/2a7ff0006fd02b674db7d1733f2fde757f509728))
+* **stewardship:** drop the response recap from the Thank You page ([63b851d](https://github.com/epiphany40223/parishkit/commit/63b851dcfd4f74fffda7de5296a5e7ca8b17697e)), refs [#3627](https://github.com/epiphany40223/parishkit/issues/3627)
+* **stewardship:** keep a form's date box inside a phone's form ([f0cbced](https://github.com/epiphany40223/parishkit/commit/f0cbcedfc32bab9ff82488edd158a45a630af14e)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** keep backups out of an upgrade's offline step ([056ae19](https://github.com/epiphany40223/parishkit/commit/056ae19975c38cec8b509633f806b52766a9144b)), refs [#3622](https://github.com/epiphany40223/parishkit/issues/3622)
+* **stewardship:** keep follow-up's short fields inside a phone's form ([178a138](https://github.com/epiphany40223/parishkit/commit/178a138468acce5133126be4d9ff09ab4e3ce963)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** keep the refresh rows' times inside a phone's row ([a51c675](https://github.com/epiphany40223/parishkit/commit/a51c6752a34def8254ccbb0fa9d49ba84335001b)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** make Data notes 14 px and pin the review count ([1a2b7e1](https://github.com/epiphany40223/parishkit/commit/1a2b7e18983409f88bc8a70feb0201b38623c4fc)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** make follow-up's contact date and time 15rem ([28ba6de](https://github.com/epiphany40223/parishkit/commit/28ba6de3e510f61190a2f0759780ffa279649a1a)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** prefer GNU's timeout for the host scripts' limits ([8f5a756](https://github.com/epiphany40223/parishkit/commit/8f5a75697c1474ff0e00f081a20c235edcf1f70b))
+* **stewardship:** say plainly why a stale Submit was not saved ([cb201b5](https://github.com/epiphany40223/parishkit/commit/cb201b584fa5d2cc81ce50a5c7331c7ae2c81cf6))
+* **stewardship:** say what a pair's container asks of its page ([4fb6f16](https://github.com/epiphany40223/parishkit/commit/4fb6f160847012a00252c46c2b400069ed6a4792)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** settle step 7's five shared looks ([ce41d64](https://github.com/epiphany40223/parishkit/commit/ce41d64863c07b206cc70cd5e455f66957cf5515)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+* **stewardship:** share the last disclosures and form page spacing ([67b316f](https://github.com/epiphany40223/parishkit/commit/67b316f93a2873b30269141a4fa86c672b0cdbbf))
+* **stewardship:** stand every choice group's legend 4 px over it ([91d14ae](https://github.com/epiphany40223/parishkit/commit/91d14ae046d3e4eb53ea3b1fd3b15a29f828cc61)), refs [#2804](https://github.com/epiphany40223/parishkit/issues/2804)
+
 ## [1.53.0](https://github.com/epiphany40223/parishkit/compare/stewardship-v1.52.0...stewardship-v1.53.0) (2026-12-21)
 
 
