@@ -127,8 +127,15 @@ WRITTEN_ATOMICALLY = frozenset({COSIGN, NOTICE_FACTS, NOTICE_SERVICE})
 # Family links and its sign-in, automation and other tokens. A test holds
 # the code that makes and checks the passwords, and the local sign-in and
 # automation tokens, to this shape. A message says "[secret removed]" in
-# place of one: Stewardship has no setup codes.
-TOKEN = re.compile(r"(?<![A-Za-z0-9_-])[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])")
+# place of one: Stewardship has no setup codes. The start of a Google
+# client ID can be 43 characters too (a project number of 10 digits, "-"
+# and 32 more). It is no secret, and is left alone, but only as digits,
+# "-", then lowercase letters and digits, right before Google's own ending.
+TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_-])"
+    r"(?![0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com(?!\.?[\w-]))"
+    r"[A-Za-z0-9_-]{43}(?![A-Za-z0-9_-])"
+)
 SECRETS = layout.Secrets(TOKEN, "[secret removed]")
 
 # What the shared modules are given of Stewardship's own

@@ -3420,7 +3420,9 @@ notices.
   message says in place of one (Sync: a setup code's shape, its one-off
   containers' names spared, "[setup code removed]"; Stewardship: a
   token's, 43 URL-safe characters, "[secret removed]"); the shared tools
-  know no product's.
+  know no product's. *(Proposed, #3655)* Stewardship's spares the start of
+  a Google client ID, which can be as long and is no secret, only right
+  before `.apps.googleusercontent.com`.
   Every message is scrubbed of them wherever it goes: the terminal or
   journal, standard error, the log and the status file. Only a
   program's own output that a tool passes to the terminal is not

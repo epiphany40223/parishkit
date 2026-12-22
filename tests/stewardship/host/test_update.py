@@ -548,6 +548,22 @@ def test_stewardships_secrets_have_its_own_words_and_keep_within_a_word():
     assert within_a_word(paths.TOKEN)
 
 
+def test_a_google_client_id_is_shown_and_nothing_else_of_its_length_is():
+    # A project number of 10 digits makes the ID's start as long as a token.
+    start = "1234567890-" + "a1" * 16
+    ending = ".apps.googleusercontent.com"
+    scrub = output.Scrubber(paths.SECRETS)
+    assert len(start) == 43
+    for after in ("", ".", ". Warning", " x", "\\x0a"):
+        text = f"client ID {start}{ending}{after}"
+        assert scrub(text) == text
+    # The same characters without Google's whole ending, and a token with it.
+    for after in ("", ".", ".apps", f"{ending}.evil.org", f"{ending}x", f"{ending}-x"):
+        assert scrub(f"{start}{after}") == f"{REMOVED}{after}"
+    for token in ("Q" * 43, "1234567890-" + "A1" * 16, "1" * 43, f"_{start[1:]}"):
+        assert scrub(f"{token}{ending}") == f"{REMOVED}{ending}"
+
+
 # The code that makes or checks Stewardship's secrets, and what each must
 # still say for them to be 43 URL-safe characters: read as text, since the
 # host tests import none of it (it needs what a host lacks).
