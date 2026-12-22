@@ -18,14 +18,15 @@ installer) and
 updater).
 
 **Status: draft under review.** *Decided* marks an Administrator's
-decision (2026-12-14 to 2026-12-20, on #3214, #3215, #3216, #3523 and
-[#3230](https://github.com/epiphany40223/parishkit/pull/3230); each gives
-its date and source) or an existing Stewardship policy they reaffirmed,
-and covers only what the decision says. *Proposed* marks a detail
-awaiting the Administrator. Everything else is the draft's design. On
-2026-12-19 the Administrator accepted the Proposed items then in this
-draft, as the updater plan's corrections change them (#3216); each
-marker becomes *Decided* in the pull request that writes its
+decision (2026-12-14 to 2026-12-22, on #3214, #3215, #3216, #3523,
+[#3230](https://github.com/epiphany40223/parishkit/pull/3230) and the
+issues that [Decisions](#decisions) names; each gives its date and
+source) or an existing Stewardship policy they reaffirmed, and covers
+only what the decision says. *Proposed* marks a detail awaiting the
+Administrator. Everything else is the draft's design. On 2026-12-19 the
+Administrator accepted the Proposed items then in this draft, as the
+updater plan's corrections change them (#3216);
+each marker becomes *Decided* in the pull request that writes its
 correction in, and so far only HT-R-047 (with its exception in
 Stewardship's operations spec), P-7's start order, HT-R-033's
 recovery tools, and the policy file's owners and the checks after the
@@ -590,21 +591,106 @@ it needs.
 ## Questions and answers
 
 - **HT-R-010 Questions at the terminal.** The installer asks what it
-  needs at the terminal (`/dev/tty`), each question with its current or
-  default answer, and checks each answer as it is given (for example a
-  DNS name that resolves to this host). The product's `questions` hook
-  lists them. It changes nothing until the Administrator confirms the
-  whole set, or passes `--yes` (as Sync's
+  needs at the terminal (*Proposed, #3653:* no longer "`/dev/tty`"; see
+  below), each question with its current or default answer, and checks
+  each answer as it is given (for example a DNS name that resolves to
+  this host). The product's `questions` hook lists them. It changes
+  nothing until the Administrator confirms the whole set, or passes
+  `--yes` (as Sync's
   [R-REF-15](../sync/host-tooling/spec.md#refusals-and-state-checks)
   says).
-- **HT-R-011 Secrets.** A secret answer (a credential file's content) is
-  read from a path or pasted, never echoed, never logged and never saved
-  among the answers; the answers record only where it was placed and its
-  fingerprint.
+  - *(Proposed, #3653)* **Which terminal.** Standard input's own, never
+    `/dev/tty` opened by name
+    ([an answer at the terminal](../sync/host-tooling/spec.md#processes-and-signals));
+    the bootstrap makes `/dev/tty` the standard input
+    ([The one command](#the-one-command)).
+  - *(Proposed, #3653)* **Asking again.** Enter keeps the current answer:
+    a text is checked again, a file in place is not read. A wrong answer
+    is told why and asked again, three tries for each question; then the
+    run stops. A line too long or not UTF-8, the end of input, no answer
+    in time and no terminal stop it at once, saying how to answer without
+    a terminal. A signal ends the run as it ends any, up to the end of the
+    confirmation, and with `--yes` too. Only `y` or `yes` confirms.
+    Nothing has changed in any of these.
+  - *(Proposed, #3653)* **Two kinds of question.** One takes a line of
+    text: printable, of 1 to 255 bytes, spaces around it dropped. The
+    other takes the path of a file whose content is the answer. The log
+    has each question, never what was typed.
+  - *(Proposed, #3653)* **No file yet.** A question for a file may say
+    what to do without one (P-19's steps). With no file in place, an
+    empty answer then says that and stops the run at once, as no wrong
+    answer; with `--yes` it stands in the refusal for the missing answer.
+- **HT-R-011 Secrets.** *Decided (2026-12-22, #3653):* a secret answer (a
+  credential file's content) is read from a file only, never typed or
+  pasted at the terminal. It is never echoed, never logged and never
+  saved among the answers; the answers record only where it was placed
+  and its fingerprint.
+  - *(Proposed, #3653)* **The file** is named by an absolute path,
+    printable and with no `..`: a plain file of at most 64 KiB, with no
+    link followed at its name or on the way. It is read once, so the
+    content checked is the content used, and the operator's own copy is
+    never changed or removed. Whoever may write its directory is not
+    looked at, since it may be the operator's own.
+  - *(Proposed, #3653)* **Kept out of messages.** The output scrubs a
+    secret file's own text from before the product's check runs, and the
+    strings the check names once it returns. Each is scrubbed whole,
+    without the blanks at its ends, and line by line, also in the escaped
+    form that messages use. A line of fewer than 4 characters is not
+    scrubbed by itself, since a JSON file's `{` or `},` is no secret and
+    would garble later messages. A part of a line is scrubbed only if the
+    check names it. A secret's check that names nothing, or shows
+    something it names, is a defect. The reason a check gives for a wrong
+    answer is scrubbed too, and one that is not a printable line is a
+    defect. A check that fails unexpectedly is told by its error's type
+    alone.
 - **HT-R-012 Saved answers.** The non-secret answers are saved in the
-  product's `state.json` (see [Host state](#host-state-and-locks)). An
-  unattended run (the periodic tests, a scripted rebuild) gives
-  `--answers FILE`, a JSON file of the same form, with `--yes`.
+  product's `answers.json` *(Proposed, #3653, in place of `state.json`;
+  see [Host state](#host-state-and-locks))*. An unattended run (the
+  periodic tests, a scripted rebuild) gives `--answers FILE`, a JSON file
+  of the same form, with `--yes`.
+  - *(Proposed, #3653)* **The saved file,** root's, 0600, is written
+    atomically after the confirmation and before the first change to the
+    server:
+
+    ```json
+    {
+      "format": 1,
+      "answers": {
+        "public_name": "stewardship.example.org",
+        "google_oauth": {"file": "/path/the/product/keeps/it/at", "sha256": "64 hexadecimal digits"}
+      }
+    }
+    ```
+
+    A text answer is text. A file's entry is where the product keeps it
+    and the sha256 of what the product was given to keep: a record, by
+    which nothing is decided later, since the product may place another
+    form of it and the portal may replace the file. A secret's sha256 is
+    never shown or logged. A file kept in place keeps its entry, if it
+    has one. A missing state directory is made, root's, 0700.
+  - *(Proposed, #3653)* **Reading it.** A field or question not known is
+    kept, so a newer release's file stays readable; another `format` is
+    refused. So is a damaged file, or one that users other than root may
+    change: it is never read as none. The state directory is refused,
+    here and before saving, if it or a directory above it is a link or
+    may be changed by anyone but root. No tool deletes the file
+    (HT-R-014), and it never says that the product is installed:
+    `state.json` alone does.
+  - *(Proposed, #3653)* **`--answers FILE`** is named by an absolute path
+    and read as HT-R-011's file is. A file's entry there names the file to
+    read; its sha256 may be left out, and must match when given. An entry
+    that names the product's own file, as every saved one does, means
+    "keep the file in place" instead: the file is not read and the sha256
+    not compared, so a saved `answers.json` can be given back after the
+    product changed its file. It is a wrong answer while the product has
+    no file in place. A text is held to what a typed one can be
+    (HT-R-010), without spaces around it. A question that is not asked, or
+    an answer of the other kind, refuses the file before anything is
+    asked, so an answer kept from another release, to a question no longer
+    asked, must be taken out first. What it leaves out, or gives wrongly,
+    is asked for at the terminal, unless it may not change (HT-R-013).
+    With `--yes` nothing is asked, and one refusal names every missing or
+    wrong answer.
 
 ## Re-runs
 
@@ -621,6 +707,13 @@ it needs.
   installer meets, since the updater ships first (see
   [Order of work](#order-of-work)). An older release is refused (no
   downgrade); each product's own way back is in its module.
+  - *(Proposed, #3653)* An answer that may not change is shown as it is
+    saved, at the terminal with the reason, and not asked. It is not
+    checked again, so a check that fails today (a name that does not
+    resolve) never stops a repair. One given in `--answers FILE` counts as
+    the same only if its text is the saved one exactly, or its file is the
+    product's own file; any other is refused with the reason, before
+    anything is asked.
 - **HT-R-014 Nothing is reset.** No run of the installer or the updater
   deletes or regenerates a product's data, keys, keyrings or identity
   (Stewardship's deployment UUID, emailed Family codes and links; Sync's
@@ -983,6 +1076,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   | What | Path |
   |---|---|
   | State, records, hold | `/var/lib/parishkit-PRODUCT/` |
+  | *(Proposed, #3653)* Saved answers (HT-R-012) | `/var/lib/parishkit-PRODUCT/answers.json` |
   | *(Proposed)* Status, which the portal mounts (HT-R-031) | `/var/lib/parishkit-PRODUCT/status/` |
   | Host configuration and the update policy | `/etc/parishkit-PRODUCT/` |
   | Locks | `/run/parishkit-PRODUCT-install.lock`, `.intent`, `/run/parishkit-PRODUCT-command.lock` |
@@ -2082,7 +2176,7 @@ decision, *Proposed* until the Administrator approves them.
 | Hook | Inputs → outputs | Changes the host | Limit | A failure | May be empty |
 |---|---|---|---|---|---|
 | `host_checks` | → pass, or refusals in HT-R-002's form | no | short | refused | yes |
-| `questions` | saved answers → each question with its default, check, whether secret and whether a re-run may change it | no | short | refused | no |
+| `questions` | saved answers → each question with its default, check, whether secret and whether a re-run may change it; *(Proposed, #3653)* also whether it takes a file, which file is in place, where the product keeps it, what to do without one and, if a re-run may not change it, why | no | short | refused | no |
 | `setup` | answers → the product's host pieces in place, data kept (HT-R-014) | yes | declared | the install stops with nothing started; a re-run goes on | no |
 | `first_start` | answers, release → the release running (on a repair, again) | yes | declared | the install stops; a re-run finishes it | no |
 | `handoff` | → lines to print: where to sign in, what to keep off the host | no | short | logged only | yes |
@@ -2128,19 +2222,20 @@ the engine collects them, and each product only declares its own.
   with a form, to the Administrator only. It checks each answer (type
   and bounds, then `validate_prerequisite`) and stores it: a secret
   only through the product's existing credential sealing, never in the
-  policy file, the answers file, the update log or the status file;
-  other answers and confirmations in a bounded answers file beside the
-  policy file, read as P-9 says. Once every `before` prerequisite is
-  answered and checked, the release is eligible at the next window like
-  any other, and P-16's notice goes. The engine checks each answer again
-  on the host before the barrier (stage 3), so the downtime never starts
-  with a bad answer; a bad one is a refusal, with nothing changed.
+  policy file, the portal's answers file, the update log or the status
+  file; other answers and confirmations in that answers file, a bounded
+  one beside the policy file, read as P-9 says. Once every `before`
+  prerequisite is answered and checked, the release is eligible at the
+  next window like any other, and P-16's notice goes. The engine checks
+  each answer again on the host before the barrier (stage 3), so the
+  downtime never starts with a bad answer; a bad one is a refusal, with
+  nothing changed.
   - **When the portal cannot ask** (it or its database is down, or a
     prerequisite cannot be collected in a browser): `update --now` at a
     terminal asks for each one as the installer asks (HT-R-010,
     HT-R-011); without a terminal it reads `--answers FILE`, the
-    installer's saved-answers form (HT-R-012), a secret naming a file to
-    read. A missing or bad answer stops it before the barrier, with
+    form of the installer's `answers.json` (HT-R-012), a secret naming a
+    file to read. A missing or bad answer stops it before the barrier, with
     nothing changed.
 - **HT-R-038 Confirmed during the downtime.** A `during` prerequisite
   is possible only while the site is down. The timer never starts a
@@ -4599,7 +4694,9 @@ slices this draft proposes:
 4. The runtime interface and its Docker adapter.
 5. Questions and saved answers (HT-R-010 to HT-R-012), which slice 6's
    manual prerequisites reuse at the terminal and through
-   `--answers FILE` (HT-R-037).
+   `--answers FILE` (HT-R-037). Done, in `parishkit.hosttools.questions`
+   ([#3653](https://github.com/epiphany40223/parishkit/issues/3653)),
+   which nothing calls until the installer.
 6. The update run with `update --now`, `--resume`, `--check-schema`,
    `--record-running`, the unfinished change (HT-R-046), manual
    prerequisites, the notice from the host (HT-R-026) and the checks
@@ -4749,6 +4846,7 @@ are on #3523:
 | 2026-12-21 | #3622's answers 2 and 3: an update put off three nights in a row because the site was busy is told by an alert and on Home, holding back no other work ("a"); a busy check with no answer means no update that firing before the barrier, the next one tries again, and an alert comes if it still cannot tell a day later (built in #3628) | [HT-R-022](#maintenance-barrier), [HT-R-031](#logging-and-status) |
 | 2026-12-21 | Administrators get one message when a change was cut short and the next timer run cannot make its own tools ready; two different failures that alternate are each treated as new (#3623) | [HT-R-046](#host-state-and-locks), [HT-R-031](#logging-and-status) |
 | 2026-12-21 | A hand-off that recovers by itself sends no message and is only logged; with updates off or on hold its record stays until updates are on again or a person runs one by hand (#3635) | [Updating itself first](#updating-itself-first), [Stewardship](#stewardship) |
+| 2026-12-22 | A secret answer is given to the installer as a file only; pasting one at the terminal is dropped (#3653) | [HT-R-011](#questions-and-answers) |
 
 ## Rejected approaches
 
@@ -4885,6 +4983,22 @@ are on #3523:
   - *reading nftables' whole ruleset:* its sets (a blocklist of many
     thousands of addresses) could pass a call's output limit and stop an
     install on a host where nothing is wrong.
+- **Pasting a secret at the terminal** (HT-R-011): rejected by the
+  Administrator on 2026-12-22 (#3653). It needs echo turned off and
+  always restored, even after a kill, and a way to read many lines. A
+  file needs neither, and an unattended run needs files anyway.
+- **The questions' alternatives** *(proposed rejections, #3653)*:
+  - *answers in `state.json`:* a first install has no release to name
+    there, every reader refuses one without, and one written early would
+    tell the other tools that an unfinished server is installed;
+  - *answers in a temporary file, moved into `state.json` at the end:*
+    two forms and a move to get right, for no gain;
+  - *saving each answer as it is given:* nothing may change before the
+    confirmation, and the list is short;
+  - *stopping at the first wrong answer,* as Sync's one question does:
+    with several questions, one typing mistake would mean starting again;
+  - *a question that chooses from a list:* nothing asks one;
+  - *a form or menu library:* the tools use only the standard library.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):
