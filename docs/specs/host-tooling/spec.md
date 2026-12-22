@@ -4421,14 +4421,7 @@ Install hooks:
       place, since `setup` then asks for it. `install_setup.in_place` says
       which files count;
     - the installer's list of held programs needs Docker, `systemctl` and
-      `iptables`;
-    - `first_start` must see to it that a running `web` reads a Google client
-      that a repair replaced: the container holds the old file until it is
-      made again;
-    - `first_start` must handle a root that is missing or was changed, since a
-      repair does not look at it;
-    - the deployment ID in `bootstrap.json` must be compared with the install
-      ID before going on.
+      `iptables`.
   - *Test:* on a fake host, a run killed at each operation on a file and at
     each moment of each call is finished by the next, which leaves the same
     files, unit and rules, a static tree moved aside and an atomic write's
@@ -4442,9 +4435,123 @@ Install hooks:
     copy, whose directory on the server is root's alone; that `restart` leaves
     the rule first with ufw on; and the words of `iptables -S INPUT`.
 - **`first_start`:** the first deployment's order
-  ([startup and upgrades](../stewardship/operations/spec.md#startup-and-upgrades)).
-  *(Proposed, #3677)* Its last act is the backup's cron file (P-8), in
-  `parishkit.stewardship.host.install_cron`. It is the only part built yet:
+  ([the runtime guide](../../guides/stewardship-runtime.md#first-database-and-application-startup)).
+  *(Proposed, #3679)* It is `parishkit.stewardship.host.install_start`, which
+  makes these calls in this order, always with `compose.json`, each held and
+  with its own limit, and says before each what the run now waits for:
+
+  | Call | Limit |
+  |---|---|
+  | `up` of `postgres` and `valkey` | 3,000 s |
+  | the commands of that guide's steps 2 to 6, on a first install only: `database-roles`, bootstrap `prepare`, `migration`, `database-grants`, bootstrap `import` | 1,800 s each |
+  | `up` of `web` | 3,000 s |
+  | `up` of every other service that runs all the time, but Caddy | 3,000 s |
+  | `up` of `caddy` | 3,000 s |
+
+  `web` starts alone, since they all load the same program and would slow each
+  other down on a small server. Caddy starts last, so nobody meets a site that
+  cannot answer, and none of Let's Encrypt's few tries is spent on one. Each
+  `up` waits up to 900 s for health, pulls nothing and starts no service that
+  it does not name. The five commands run as `setup`'s one-offs do, in a
+  container of a fixed name. The hook's own limit, 22,500 s, covers all its
+  calls together, with the questions and the removals. Then comes the cron
+  file.
+  - **Where the site is** is asked before the commands, never remembered: of
+    the bootstrap's own record (`config/deployment/bootstrap.json`), and of
+    the running database, in a session that can change nothing: whether
+    `stewardship_system_configuration` has its row. The record alone would
+    not do. The import commits that row before it changes the record, and from
+    then on `database-roles`, `migration` and `database-grants` ask for a
+    recent backup, which nobody could have. The database is asked over TCP
+    first, for up to 50 s, whether it takes connections. In an empty folder,
+    PostgreSQL's image first runs a temporary server on its socket alone,
+    which the service's health check takes for the real one.
+
+    | The record says | The row | The commands that run |
+    |---|---|---|
+    | nothing (it is missing), or `provisioning` | missing | all five |
+    | `provisioning` or `retiring_journals` | there | `import`, which goes on by itself |
+    | `materialized` | there | none |
+    | any other pair | | refused |
+
+    All five run again after a stop between them. This rests on
+    [#3682](https://github.com/epiphany40223/parishkit/issues/3682): before
+    it, a second `database-roles` was always refused by the database's own
+    login rules, so it has to be in the first release that has this hook.
+
+  - **What is refused before anything starts:** a runtime root, or a folder in
+    it that is looked at, that is missing, a link or not to be read; one with
+    no `compose.json`; an empty database folder beside any record, since the
+    bootstrap writes its record only once there is a database, and a start
+    would make a new, empty one; a record that cannot be read, or that names
+    another deployment ID or first Administrator than this installation's; a
+    `compose.json` for another image than the verified one; a root that is not
+    `/opt/parishkit`, since only there does this hook look; and, on a repair,
+    a record that is missing or says anything but `materialized`. The
+    messages say to delete nothing, and for missing data to see whether its
+    disk is there or to restore a backup.
+  - **What is refused with only the database and Valkey running:** a pair that
+    the table does not have, a row with another deployment ID, a restore that
+    is not finished, and a database that does not answer clearly within its
+    time limit, which never counts as "no".
+  - **A restore that is not finished** is one that `pk-restore` loaded, going
+    by the comment it leaves on the schema, but whose review never began, or
+    one whose review is still open. The other services could then send emails
+    again that the site sent before the restore. The refusal says which of the
+    two it is, that nothing in the database was changed, and where the
+    [backup runbook](../../guides/stewardship-backup-runbook.md#restore-for-real)
+    goes on from there. Not seen are a `pk-restore` that stopped after it had
+    put the files back but before it had loaded the database, and a restore by
+    hand that stopped before `restore-begin`.
+  - **A power cut while PostgreSQL makes its files,** a matter of seconds,
+    leaves a folder that no later run can use, and every run then stops at the
+    database. The installer does not empty it. Without a bootstrap's record
+    the message says that a site that was never in use has no data to lose.
+  - **A repair** makes the four `up` calls and none of the commands. It also
+    starts what a person had stopped, and says so. Compose makes a container
+    again only if its service in `compose.json` or its image has changed, so
+    one that runs and has not changed goes on, and Caddy is left alone. A
+    newer Docker Compose, or debug logging switched on or off since, can still
+    have containers made again. That does no harm: the certificate is on the
+    disk.
+  - **The Google client** is a file that `web` holds from its start, and
+    Compose does not see it change. So its SHA-256 on the disk is compared
+    with the one inside a running `web`, on each run. If they differ, `web`
+    alone is made again. No hash is told or logged. The backup key is read
+    anew by each backup, and nothing else that a container holds is changed by
+    this installer.
+  - **A call that fails** stops the run with the last two lines it wrote.
+    After an `up`, the message also says how to look at the containers, and
+    that `docker restart` may help one that runs but stays unhealthy, which
+    `up` leaves as it is. Each run first removes a one-off container that an
+    earlier one left.
+  - *Test:* on a fake host whose commands refuse where the site's do, a run
+    killed at each operation on a file and at each moment of each call, the
+    command ending there or going on without it, is finished by the next,
+    which leaves the same files, database and containers, with Caddy made
+    once. Every service, path and option is held to the golden Compose file
+    of a production site, the runtime guide and the command's own list of
+    options. The question about a restore is held to `pk-restore`'s text and
+    the site's models, and the wait to the golden health check.
+  - **To confirm in a container or on a real server:**
+    - the whole order with the real programs and the rendered login rules,
+      with a stop after each of the five commands, and after the import's
+      commit, then a second run;
+    - that the wait ends on a first start, though the login rules let nobody
+      in over that address; that it does not end while the temporary server
+      runs; and that `timeout` in the image ends it;
+    - that PostgreSQL takes the three questions, and that the one about a
+      restore answers `none` on a new site and after a review was ended,
+      `loaded` after `pk-restore` loaded a set and stopped, and `review` while
+      the review is open;
+    - that the oldest Compose allowed (2.24.0) takes these options, and leaves
+      an unchanged container alone;
+    - how soon an `up` after a failure sees that a service has become healthy;
+    - that `sha256sum` in `web` reads the file;
+    - how long each call takes on a small server.
+
+  *(Proposed, #3677)* **The backup's cron file** (P-8) is the hook's last act,
+  in `parishkit.stewardship.host.install_cron`:
   - **The file** is `/etc/cron.d/parishkit-stewardship`, root's with mode
     0644, written atomically. cron skips a name with a dot: this one has
     none, and the temporary file's has, so cron never reads half a file.
@@ -5533,7 +5640,9 @@ slices this draft proposes:
    *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. No product
    calls it yet. Stewardship's `setup` hook is done
    ([#3668](https://github.com/epiphany40223/parishkit/issues/3668),
-   [#3674](https://github.com/epiphany40223/parishkit/issues/3674)).
+   [#3674](https://github.com/epiphany40223/parishkit/issues/3674)), and its
+   `first_start`
+   ([#3679](https://github.com/epiphany40223/parishkit/issues/3679)).
 9. The periodic installer job (P-2e).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into
@@ -5902,6 +6011,11 @@ are on #3523:
     uses a proxy would be refused, and apt's failure says as much;
   - *upgrading an older Docker for the person:* it restarts whatever runs
     in it.
+- **The alternatives of Stewardship's `first_start`** *(proposed rejections,
+  #3679)*:
+  - *asking for a backup first when the commands want one:* there is nothing
+    to back up yet;
+  - *making all services again on each run:* it interrupts a site that works.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):
