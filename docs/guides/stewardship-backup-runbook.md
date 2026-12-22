@@ -444,13 +444,13 @@ append the line to a log that goes with them. The Google Drive copy below
 sends only the set, so with it, send the line off the host yourself: for
 example, have cron mail the command's output to the operators, or append it
 to a file that another off-host copy picks up. Schedule it
-from the host's cron twice a day, twelve hours apart and in UTC (a host set
-to UTC, or `CRON_TZ=UTC` where the host's cron supports it; for example
-after the campaign's nightly work and again twelve hours later), and
-once immediately before Production activation and before every upgrade. The
+from the host's cron twice a day, twelve hours apart by the host's own
+clock and not between midnight and 4:00, when clocks change (for example at
+11:17 and 23:17), and once immediately before Production activation and
+before every upgrade. `CRON_TZ` has no effect in Ubuntu's default cron. The
 overdue alert below fires after 24 hours without a completed backup, so a
-single nightly run would page on any late night, and a local-time schedule
-gains an hour at the daylight-saving change.
+single nightly run would page on any late night. Where the clock changes
+for summer time, one gap a year is 11 hours and one is 13, well within that.
 
 Also schedule **request mode** every five minutes, so an Administrator's
 **Take a backup now** on the System health page runs soon after it is asked
@@ -911,8 +911,12 @@ Install it in root's crontab (`sudo crontab -e`) exactly in this form, or
 with `root` as the user field in `/etc/crontab` or in an `/etc/cron.d` file
 whose name has only letters, digits, `_` and `-` (cron skips any other, such
 as `stewardship.bak`). The `...` is the deployment's own `-f` and `-p`
-options; `docker` may be named by its path, and `upload` with its options
-and a redirection of the output may follow the service. The scripted
+options, as in
+[every command](stewardship-deployment-runbook.md#commands-and-generated-paths):
+`compose.json` from the first day on. A line that names another of the
+rendered files works as well and needs no change. `docker` may be named by
+its path, and `upload` with its options and a redirection of the output may
+follow the service. The scripted
 upgrade, rollback and restore read exactly those places (and, when run
 with `sudo`, the `sudo` user's crontab) and recognize the line by that
 command: `docker compose`, `run`, the service `backup-uploader`. A wrapper
@@ -1308,8 +1312,9 @@ Three more guards on every drill host:
   `restart: unless-stopped`, so a clone boots the whole stack on its own
   and its first cron backup uploads into the live folder and prunes it.
 - **Check the crontabs before step 4**: `sudo crontab -l -u root` and
-  `crontab -l` as the operator user must show no backup, request-mode,
-  off-site uploader (`backup-uploader`) or off-host copy job.
+  `crontab -l` as the operator user, and the files in `/etc/cron.d`, must
+  show no backup, request-mode, off-site uploader (`backup-uploader`) or
+  off-host copy job.
 - **Block outbound traffic** as a backstop, so nothing on the host can
   reach Google. A host firewall such as `ufw` does not stop containers,
   because Docker's own rules bypass it. For a manual drill, once step 3 has
@@ -1445,8 +1450,8 @@ A real restore follows the launch scope's
 [manual restore procedure](../plans/stewardship/v1-launch.md#manual-restore-for-v1-replaces-item-2)
 and the deployment runbook's [rollback](stewardship-deployment-runbook.md#rollback).
 Commands below follow the deployment's usual `docker compose` prefix: the one
-rendered Compose file the deployment runs (`compose.json` or
-`compose-slack.json`) and its fixed project name. Paths are the default
+rendered Compose file the deployment runs (`compose.json`, or the one it
+already runs under) and its fixed project name. Paths are the default
 layout; where the deployment YAML overrides a path, use that path instead.
 `docker compose ... exec -T` passes the shell's standard input to the
 container, so a command that needs none ends in `</dev/null`: run from a

@@ -75,9 +75,10 @@ is read-only and only its `src` subtree is exposed. Do not put secrets in source
 
 This creates independent SQL and web/worker/scheduler/mail-dispatch Valkey passwords, the restricted server ACL,
 the stable startup inode, exact per-service YAML, and three complete Compose files
-under `config/services/`: `compose-initial.json`, `compose.json` and
-`compose-slack.json`. They describe the same service identities and durable
-storage; only worker/mail provider mount selections differ.
+under `config/services/`: `compose.json`, which every command uses,
+`compose-initial.json` and `compose-slack.json`. The last two are for
+deployments that already use them; the deployment runbook says
+[how they differ](stewardship-deployment-runbook.md#commands-and-generated-paths).
 It creates empty provider/key/handoff/storage directories, but does not connect
 to a database, initialize an application, start services, or generate provider
 credentials. The private provisioning intent/completion markers are not ordinary
@@ -126,7 +127,7 @@ No other provider credential is needed for this pre-wizard foundation.
 
 ## First database and application startup
 
-Use `compose-initial.json` and a stable explicit project name for **every**
+Use `compose.json` and a stable explicit project name for **every**
 command. The following arguments follow that common `docker compose` prefix;
 replace the placeholders with the exact generated profile configuration paths.
 Generate and retain one deployment UUID and select the initial Admin Google email.
@@ -164,9 +165,8 @@ setup, shows each step and how many services have acknowledged each key.
 No server step follows
 ([setup credential pickup](../specs/stewardship/operations/spec.md#setup-credential-pickup)).
 `worker` and `mail-dispatch` already mount the ParishSoft, Google Workspace
-and Slack credential directories read-only, in `compose-initial.json` as in
-`compose.json`. Once a target installer renames its tested key into place
-(`awaiting_ack`), the consumer that needs it reads the file from its own mount
+and Slack credential directories read-only, from their first start. Once a
+target installer renames its tested key into place (`awaiting_ack`), the consumer that needs it reads the file from its own mount
 within about 30 seconds and, when the bytes match the installed fingerprint,
 records its acknowledgement through its own database login. Neither the
 application nor an installer controls Docker. These initial ACKs retain
@@ -186,8 +186,8 @@ the server. The system remains in Testing; no live invitations are sent.
 logs for `credential_pickup_overdue` or `startup_rejected`. After fixing the
 cause, or when a credential has an individually overridden path (which keeps
 a single-file mount and no automatic pickup), finish the step by hand: use
-the same Compose file the deployment runs (`compose.json`, or
-`compose-slack.json`; select exactly one file, not an overlay combination,
+the same Compose file the deployment runs (`compose.json`, or the one it
+already runs under; select exactly one file, not an overlay combination,
 since Compose volume merging can retain a superseded configuration mount) and
 the same explicit project name to recreate the entire `worker` and
 `mail-dispatch` services with `up --detach --force-recreate`, then run
