@@ -135,7 +135,7 @@ class Site:
 
     def health(self):
         """The reasons, each as the installer can say it: one plain line."""
-        found = self.call(install_end.health)
+        found = [str(each) for each in self.call(install_end.health)]
         for reason in found:
             assert reason.isprintable() and reason.endswith(".")
             assert len(reason) <= install.REASON
@@ -266,7 +266,8 @@ def test_each_service_that_failed_is_told_at_once(service, state, words):
     )
     assert site.reason() == (
         f"{service} {words}. See its log (sudo docker logs --tail 50 "
-        f"{PROJECT}-{service}-1), or ask for help."
+        f"{PROJECT}-{service}-1) and put that right. Then run the installer again, or "
+        "ask for help."
     )
     assert site.waits == 0
 

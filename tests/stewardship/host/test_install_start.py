@@ -343,7 +343,8 @@ class Site:
             self.run()
         text = str(failed.value)
         assert text.isprintable() and len(text) <= install.REASON
-        assert not re.search(r"\.$|\.\.|  ", text) and "GOCSPX" not in text
+        assert not re.search(r"\.\.|  ", text) and "GOCSPX" not in text
+        assert text.endswith(".") is bool(failed.value.advice)
         return text
 
     def end(self):
@@ -482,7 +483,7 @@ def test_a_call_that_fails_stops_the_run_and_the_next_goes_on(argv, outcome, wor
     site = Site()
     site.ends[" ".join(argv)] = outcome
     text = site.failure()
-    assert words in text and "Do not delete anything: the next run goes on" in text
+    assert words in text and "installer again: it goes on from here." in text
     # A command's container is removed, so only a start's can be looked at.
     assert ("sudo docker logs NAME" in text) == (argv not in STEPS)
     assert ("no data that could be lost" in text) == (argv == STORES)

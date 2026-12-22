@@ -200,9 +200,9 @@ def call(context, name, what, limit, fields, more=""):
                 "help."
             )
         raise HookFailed(
-            f"{what} failed: {failed}. Do not delete anything: the next run goes on "
-            f"from here.{more} If it stops here again, ask for help and show this "
-            "message"
+            f"{what} failed: {failed}",
+            advice="Do not delete anything. Run the installer again: it goes on from "
+            f"here.{more} If it stops here again, ask for help and show this message.",
         )
 
 
@@ -258,19 +258,20 @@ def lost(why):
     empty database in its place."""
     return HookFailed(
         f"Stewardship's data in {paths.RUNTIME_ROOT} is missing or cannot be read "
-        f"({why}), so nothing was started. If the data is on a separate disk, check "
-        "that the disk is connected. Do not make a folder there yourself. If the data "
-        'is lost, it must come back from a backup ("Restore for real" in '
-        f"{RUNBOOK}). If you are not sure, ask for help"
+        f"({why}), so nothing was started",
+        advice="If it is on a separate disk that is not connected, connect that and "
+        "run the installer again. Do not make a folder there yourself. If the data is "
+        f'lost, it must come back from a backup ("Restore for real" in {RUNBOOK}). If '
+        "you are not sure, ask for help.",
     )
 
 
 def wrong(why, started="nothing"):
     """The refusal for data that does not fit this site or itself."""
     return HookFailed(
-        f"{why}, so {started} was started. Do not delete or change anything, since "
-        "this may be the only copy of a site's data. Ask for help, and show this "
-        "message"
+        f"{why}, so {started} was started",
+        advice="Do not delete or change anything, since this may be the only copy of a "
+        "site's data. Ask for help, and show this message.",
     )
 
 
@@ -331,9 +332,10 @@ def left(context, fields, state):
         failed, said = trouble(ended), docker.output(ended).strip()
         if failed or not re.fullmatch(form, said):
             raise HookFailed(
-                f"{what} gave no clear answer: {failed or shown(said) or 'nothing'}. "
-                f"Do not delete anything: the next run asks again.{unused(state)} If "
-                "it stops here again, ask for help and show this message"
+                f"{what} gave no clear answer: {failed or shown(said) or 'nothing'}",
+                advice="Do not delete anything. Run the installer again: it asks "
+                f"again.{unused(state)} If it stops here again, ask for help and show "
+                "this message.",
             )
         return said
 
@@ -356,8 +358,10 @@ def left(context, fields, state):
         raise HookFailed(
             "A restore of this site from a backup is not finished, and the site could "
             "send emails again that it has already sent. So nothing but the database "
-            "and Valkey was started, and nothing in the database was changed. What is "
-            f"unfinished: {UNFINISHED[restore]}. If you are not sure, ask for help"
+            "and Valkey was started, and nothing in the database was changed",
+            advice=f"What is unfinished: {UNFINISHED[restore]}. When the "
+            "restore is finished, run the installer again. If you are not sure, "
+            "ask for help.",
         )
     return LEFT[found]
 

@@ -88,8 +88,9 @@ def input_drop(context):
         )
         raise HookFailed(
             "the firewall rule that keeps Stewardship's backup networks away from "
-            f"this server was added, but {found}. If this happens a second time, ask "
-            "for help and show this message"
+            f"this server was added, but {found}",
+            advice="Run the installer again. If this happens a second time, ask for "
+            "help and show this message.",
         )
 
 
@@ -105,9 +106,8 @@ def status_directory(store):
     found = store.lstat(path)
     if not stat.S_ISDIR(found.st_mode):
         raise HookFailed(
-            f"{path} is a link or a file, but the updater needs a folder of that "
-            "name. If you know what it is, move it to another place; if not, ask "
-            "for help"
+            f"{path} is a link or a file, but the updater needs a folder of that name",
+            advice=install_host.MOVE,
         )
     if (found.st_uid, found.st_gid, found.st_mode & 0o7777) != (0, group, mode):
         raise HookFailed(

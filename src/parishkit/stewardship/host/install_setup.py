@@ -231,8 +231,8 @@ def runtime_root(store):
             if not stat.S_ISDIR(found.st_mode):
                 raise HookFailed(
                     f"{root} is a link or a file, but Stewardship keeps its data in a "
-                    "folder of that name. If you know what it is, move it to another "
-                    "place; if not, ask for help"
+                    "folder of that name",
+                    advice=install_host.MOVE,
                 )
             with opened(store) as fd:
                 inside = store.list_dir(fd)
@@ -243,8 +243,8 @@ def runtime_root(store):
                 raise HookFailed(
                     f"{root} must be empty, because Stewardship keeps its data there, "
                     f"but it holds {install_host.named(inside)}, which this installer "
-                    "did not put there. If you know what that is, move it to another "
-                    "place. If not, leave it and ask for help"
+                    "did not put there",
+                    advice=install_host.MOVE,
                 )
             if inside and not ours:
                 raise HookFailed(
@@ -286,14 +286,15 @@ def deployment_yaml(context, fields, name, begun=True):
     except FileNotFoundError:
         if "release" in context.state:
             raise HookFailed(
-                f"{path} is missing, and Stewardship's other tools need it. Put it "
-                "back from the copy you keep away from this server, "
-                f"{install_host.ASK}"
+                f"{path} is missing, and Stewardship's other tools need it",
+                advice="Put it back from the copy you keep away from this server. "
+                f"{install_host.THEN}",
             ) from None
     except ValueError as error:
         raise HookFailed(
-            f"{path} cannot be used: {error}. Stewardship's other tools need it, so "
-            "do not remove it. If you do not know how to put it right, ask for help"
+            f"{path} cannot be used: {error}",
+            advice="Stewardship's other tools need it, so do not remove it. Put it "
+            f"right. {install_host.THEN}",
         ) from None
     else:
         ours, theirs = settings(path, text), settings(path, there)
@@ -318,8 +319,9 @@ def compare(context, path, ours, theirs):
             has = " and ".join(f'"{shown(each)}"' for each in found[:2]) or "nothing"
             raise HookFailed(
                 f"{path} has {has} for {'.'.join(key)}, where this installation has "
-                f'"{shown(line)}". Put only that right, and keep every other '
-                "line. If you do not know why it differs, ask for help"
+                f'"{shown(line)}"',
+                advice="Put only that right, keep every other line, and run the "
+                "installer again. If you do not know why it differs, ask for help.",
             )
     if not context.store.lstat(path).st_mode & stat.S_IROTH:
         raise HookFailed(
@@ -331,9 +333,10 @@ def compare(context, path, ours, theirs):
     if moving := [key for key in added if key.startswith(refused)]:
         raise HookFailed(
             f"{path} contains {install_host.named(moving)}. This installer works "
-            "only with the usual folders and the usual backup network. If "
-            "Stewardship has already run on this server, change nothing and ask for "
-            "help. If it has not, remove that setting from the file"
+            "only with the usual folders and the usual backup network",
+            advice="If Stewardship has already run on this server, change nothing and "
+            "ask for help. If it has not, remove that setting from the file and run "
+            "the installer again.",
         )
     # A setting with others under it is told alone.
     added = [key for key in added if key.rpartition(".")[0] not in added]
@@ -361,9 +364,10 @@ def settings(path, text):
             elif not ITEM.fullmatch(line):
                 raise HookFailed(
                     f"{path} is written in a way that this installer cannot check: "
-                    f'line {number} is "{shown(said)}". Write that setting with its '
-                    "name and value on one line, or as a list with one item on each "
-                    f"line, {install_host.ASK}"
+                    f'line {number} is "{shown(said)}"',
+                    advice="Write that setting with its name and value on one line, "
+                    "or as a list with one item on each line. "
+                    f"{install_host.THEN}",
                 )
     return found
 
@@ -395,8 +399,8 @@ def provision(context, fields, name):
         was, this = (", ".join(map(shown, side)) for side in zip(*pairs, strict=True))
         differs = f"Its record says {was}, and this installer has {this}"
     raise HookFailed(
-        f"{root} was prepared for another site or release than this one. {differs}. "
-        "Remove nothing: it may be a site's data. Ask for help"
+        f"{root} was prepared for another site or release than this one. {differs}",
+        advice="Remove nothing: it may be a site's data. Ask for help.",
     )
 
 
@@ -468,10 +472,11 @@ def credential(context, target, what, given):
     except (Untrusted, OSError) as error:
         why = reason(error) if isinstance(error, OSError) else error
         raise HookFailed(
-            f"{what} cannot be read or written at {path}: {why}. This folder holds "
-            "the site's data, so do not delete or create anything in it. If the data "
-            "is on a separate disk, check that the disk is connected. If not, ask "
-            "for help"
+            f"{what} cannot be read or written at {path}: {why}",
+            advice="This folder holds the site's data, so do not delete or create "
+            "anything in it. If the disk is full, free some space, or if the "
+            "folder is on a separate disk that is not connected, connect that. "
+            "Then run the installer again. If it is neither, ask for help.",
         ) from None
 
 
@@ -504,7 +509,8 @@ def one_off(context, name, what, fields):
         docker.answer(context.run, name, what, table=CALLS, **given)
     except HookFailed as error:
         raise HookFailed(
-            f"{error}. Do not empty or remove {fields['root']}, even if the message "
-            "above seems to say so. Nothing is lost: running the installer again goes "
-            "on from here"
+            str(error),
+            advice=f"Do not empty or remove {fields['root']}, even if the message "
+            "above seems to say so. Nothing is lost: put the cause right and run the "
+            "installer again, which goes on from here.",
         ) from None

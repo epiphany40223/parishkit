@@ -689,6 +689,17 @@ def test_the_whole_ending_of_a_first_install_and_of_a_repair():
     assert "The data is kept." in site.said and "may not work" not in site.said
 
 
+def test_after_a_change_too_a_products_own_advice_is_the_only_one():
+    site, own = Whole(), HookFailed("the data is odd", advice="Ask for help.")
+    for name, does in (("first_start", raises(own)), ("health", lambda *given: [own])):
+        site.does = {name: does}
+        assert site.run() == 2
+        assert "the data is odd. Ask for help." in site.said
+        # After it comes only where the log is.
+        assert "Do not delete anything it has made. The whole run, " in site.said
+        assert "right" not in site.said and "installer again" not in site.said
+
+
 def test_a_full_disk_is_no_fault_of_the_installer():
     """Also in a hook, whose own error it then is."""
     full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))

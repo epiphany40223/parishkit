@@ -60,7 +60,7 @@ def test_a_rule_that_is_gone_later_or_there_twice_is_first_again(rules):
         (["-A INPUT -i lo -j ACCEPT", RULE], '"-A INPUT -i lo -j ACCEPT"'),
         ([RULE.replace("DROP", "ACCEPT"), RULE], "-j ACCEPT"),
         ([RULE.replace("242", "24"), RULE], "172.29.24.0/24"),
-        ([], "the firewall does not list it. If this"),
+        ([], "the firewall does not list it. Run the"),
     ],
 )
 def test_a_rule_that_is_not_first_after_the_start_stops_the_run(rules, words):
@@ -69,7 +69,7 @@ def test_a_rule_that_is_not_first_after_the_start_stops_the_run(rules, words):
     site.ends[RULES] = Outcome(0, listed)
     found = site.failure()
     assert "away from this server was added, but " in found and words in found
-    assert found.endswith("a second time, ask for help and show this message")
+    assert found.endswith("a second time, ask for help and show this message.")
 
 
 @pytest.mark.parametrize("argv", [RELOAD, ENABLE, RESTART, RULES])

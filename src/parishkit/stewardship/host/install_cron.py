@@ -83,14 +83,13 @@ def write(context, data):
     try:
         context.store.close(context.store.open_trusted(paths.CRON_DIR))
     except Untrusted as error:
-        put_right = (
-            "Install cron (sudo apt-get install cron) and run the installer again"
+        advice = (
+            "Install cron (sudo apt-get install cron) and run the installer again."
             if error.missing
-            else "If you do not know how to put that right, ask for help"
+            else f"Put that right. {install_host.THEN}"
         )
-        raise HookFailed(
-            f"{error}, so nothing starts Stewardship's backups. {put_right}"
-        ) from None
+        why = f"{error}, so nothing starts Stewardship's backups"
+        raise HookFailed(why, advice=advice) from None
     context.store.write(paths.BACKUP_CRON, data, mode=0o644)
     first, second = (f"{hour}:{MINUTE}" for hour in HOURS)
     context.note(

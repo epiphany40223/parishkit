@@ -121,6 +121,7 @@ class Steps:
         its own words say so; last, where the log is."""
         run, said = self.run, str(ending).lower()
         cut = isinstance(ending, (Interrupted, Unfinished, Unwatched))
+        own = isinstance(ending, questions.Refused) and ending.advised
         at = f"this run stopped at step {self.number} of {LAST}, {self.words}"
         if self.recorded:
             words = [f"{run.layout.product} {run.tag} is installed, but {at}."]
@@ -144,7 +145,7 @@ class Steps:
             words.append("Run the installer again to finish.")
         elif not isinstance(ending, run.REFUSALS):
             words.append(run.repeated())
-        elif "run the installer again" in said:
+        elif own or "run the installer again" in said:
             pass
         elif isinstance(ending, resolve.Refused):
             words.append(

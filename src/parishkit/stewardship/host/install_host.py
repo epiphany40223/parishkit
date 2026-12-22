@@ -111,11 +111,18 @@ CALLS = {
 }
 
 ASK = "or ask for help"
+# The ends of several refusals' own advice.
+THEN = f"Then run the installer again, {ASK}."
+MOVE = (
+    "If you know what it is, move it to another place and run the installer again. If "
+    "not, leave it and ask for help."
+)
 
 
 def host_checks(context, kind):
     """The reasons not to install on this server, or not to repair it, each
-    with what to do; empty for none. What is only advised against goes to
+    with what to do, as its own ``advice`` where "put that right and run the
+    installer again" is not enough; empty for none. What is only advised against goes to
     ``context.note``. ``kind`` is what the installer found (HT-R-013): a
     ``NEW`` server may hold no sign of a site, an ``UNFINISHED`` one no site
     already in use, unless it is that install's own, or prepared by another
@@ -125,19 +132,22 @@ def host_checks(context, kind):
     if kind != REPAIR:
         found = [] if here else lost_docker(context.store)
         if here and not runs:
-            found.append(
+            why = (
                 "Docker is installed but not running, so what it holds cannot be "
                 "known: a Stewardship site may be among it. The installer does not "
-                "start Docker, because that also starts whatever ran in it before. "
+                "start Docker, because that also starts whatever ran in it before."
+            )
+            advice = (
                 "Start it yourself (sudo systemctl start docker.service), and if it "
                 "does not start, find out why (sudo systemctl status docker.service) "
                 f"{ASK}. If there is no such service, an install of Docker may have "
                 "stopped half-way, perhaps in an earlier run of this installer. Finish "
                 "it: sudo dpkg --configure -a, then sudo apt-get install docker-ce. "
-                "Then run the installer again. If nobody installed Docker here, the "
-                "docker command is another program's, most likely Podman's: sudo "
-                "apt-get remove podman-docker."
+                "If nobody installed Docker here, the docker command is another "
+                "program's, most likely Podman's: sudo apt-get remove podman-docker. "
+                "After any of these, run the installer again."
             )
+            found.append(HookFailed(why, advice=advice))
         if kind == NEW:
             found = signs(context, runs) + found
         elif not found:
@@ -163,16 +173,16 @@ def running_release(context):
         return None
     if len(found) > 1:
         raise HookFailed(
-            f"{len(found)} web containers of Stewardship run, not one. See which "
-            "(sudo docker ps), and stop the one that should not run, "
-            f"{ASK}"
+            f"{len(found)} web containers of Stewardship run, not one",
+            advice="See which (sudo docker ps), and stop the one that should not run. "
+            f"{THEN}",
         )
     image = ask(context, "image of", "reading web's image", container=found[0])
     if not re.fullmatch(docker.FIELDS["image"], image.strip()):
         raise HookFailed(
             f"Stewardship's web container runs {shown(image.strip())}, which is no "
-            "released image of Stewardship. Find out who started it, "
-            f"{ASK}"
+            "released image of Stewardship",
+            advice=f"Find out who started it, {ASK}.",
         )
     return image.strip()
 
@@ -215,7 +225,9 @@ def awake(context):
     if word in ("activating", "deactivating"):
         raise HookFailed(
             f"Docker is just starting or stopping (systemd says {word}), so what it "
-            "holds cannot be known yet. That usually takes less than a minute"
+            "holds cannot be known yet",
+            advice="That usually takes less than a minute. Wait that long, then run "
+            "the installer again.",
         )
     return word is None
 
@@ -232,9 +244,10 @@ def named(items):
 def unreadable(path, error):
     """The refusal for something that may say that a site is here."""
     why = unopened_file(error) if isinstance(error, OSError) else "is too large to read"
-    return (
+    return HookFailed(
         f"{path} {why}, so whether a Stewardship site is on this server cannot be "
-        "known. Do not remove it. Ask for help, and say what this message says."
+        "known.",
+        advice="Do not remove it. Ask for help, and say what this message says.",
     )
 
 
@@ -256,13 +269,18 @@ def lost_docker(store):
     left = names(store, path, unknown)
     if not left:
         return unknown
-    return [
+    why = (
         f"Docker is not installed, but {path} still holds containers of an earlier "
         f"one ({len(left)}). A Stewardship site may be among them, and without Docker "
-        "that cannot be known. Do not remove them. Install Docker Engine as "
-        "https://docs.docker.com/engine/install/ubuntu/ says, which starts them "
-        f"again, so that the installer can look, or use another server, {ASK}."
-    ]
+        "that cannot be known."
+    )
+    advice = (
+        "Do not remove them. Install Docker Engine as "
+        "https://docs.docker.com/engine/install/ubuntu/ says, which starts them again, "
+        "and run the installer again, so that it can look. Or use another server, "
+        f"{ASK}."
+    )
+    return [HookFailed(why, advice=advice)]
 
 
 def signs(context, runs):
@@ -274,12 +292,14 @@ def signs(context, runs):
     if not set(MARKERS).isdisjoint(inside):
         found.append(f"{root} holds a Stewardship site's data.")
     elif inside:
-        unknown.append(
-            f"{root} is not empty (it holds {named(inside)}), and Stewardship needs "
-            "it empty for its data. If the older ParishKit command-line tools use it, "
-            "install Stewardship on another server. If you do not know what it is, "
-            "do not remove it: it may be a Stewardship site's data. Ask for help."
+        why = f"{root} is not empty (it holds {named(inside)}), and Stewardship needs "
+        why += "it empty for its data."
+        advice = (
+            "If the older ParishKit command-line tools use it, install Stewardship on "
+            "another server. If you do not know what it is, do not remove it: it may "
+            "be a Stewardship site's data. Ask for help."
         )
+        unknown.append(HookFailed(why, advice=advice))
     for path, what in (
         (paths.DEPLOYMENT_YAML, "a Stewardship site's settings"),
         (paths.INPUT_DROP, "the firewall rule of a Stewardship site"),
@@ -299,13 +319,13 @@ def signs(context, runs):
                 "disk too, and a change to Docker stops both for a while."
             )
     if found:
-        found.insert(
-            0,
+        head = HookFailed(
             "Stewardship seems to be on this server already, although "
-            f"{paths.FILES.state}, which records it, is missing. Do not remove "
-            "anything named here: it may be the only copy of the site. Put "
-            f"{paths.FILES.state} back from a copy, {ASK}. What was found:",
+            f"{paths.FILES.state}, which records it, is missing.",
+            advice="Do not remove anything named here: it may be the only copy of the "
+            f"site. Put {paths.FILES.state} back from a copy, {ASK}. What was found:",
         )
+        found.insert(0, head)
     return found + unknown
 
 
@@ -358,23 +378,19 @@ def in_use(context, here):
         data, found = paths.DATABASE_DATA, []
         if not names(context.store, data, found):
             return found
-        return [
-            f"{data} holds a database, but its container is gone, {unknown}. Do not "
-            f"remove it. If the site was in use, put {paths.FILES.state} back from "
-            f"a copy, {ASK}."
-        ]
+        why = f"{data} holds a database, but its container is gone, {unknown}."
+        advice = f"Do not remove it. If the site was in use, put {paths.FILES.state} "
+        return [HookFailed(why, advice=f"{advice}back from a copy, {ASK}.")]
     if len(made) > 1:
         # Never to be started: two on the same data would ruin it.
-        return [
-            f"There are {len(made)} database containers of Stewardship, not one, "
-            f"{unknown}. Do not start or remove any of them. Ask for help."
-        ]
+        why = f"There are {len(made)} database containers of Stewardship, not one, "
+        advice = "Do not start or remove any of them. Ask for help."
+        return [HookFailed(f"{why}{unknown}.", advice=advice)]
     runs = ask(context, "find", what, **of_postgres).split()
     if not runs:
-        return [
-            f"The database's container does not run, {unknown}. Start it (sudo docker "
-            f"start {shown(made[0][:12])}) and wait a minute, {ASK}."
-        ]
+        why = f"The database's container does not run, {unknown}."
+        advice = f"Start it (sudo docker start {shown(made[0][:12])}) and wait a "
+        return [HookFailed(why, advice=f"{advice}minute. {THEN}")]
     fields = {"container": runs[0], "database": DATABASE}
     what = "asking the database whether the site is in use"
     for name in ("migrated", "in use"):
@@ -382,11 +398,10 @@ def in_use(context, here):
         said = docker.output(ended).strip()
         if docker.why(ended) or said not in ("t", "f"):
             why = docker.why(ended) or f"it said {shown(said) or 'nothing'}"
-            return [
-                f"The database gave no answer ({why}), {unknown}. If it has just "
-                "started, wait a minute. Otherwise see its log (sudo docker logs "
-                f"{shown(runs[0][:12])}), {ASK}."
-            ]
+            why = f"The database gave no answer ({why}), {unknown}."
+            advice = "If it has just started, wait a minute. Otherwise see its log "
+            advice += f"(sudo docker logs {shown(runs[0][:12])}). {THEN}"
+            return [HookFailed(why, advice=advice)]
         if said == "f":
             return []
     if set_up(context):
@@ -396,12 +411,12 @@ def in_use(context, here):
             "installation is left to finish."
         )
         return []
-    return [
+    why = (
         f"Stewardship is already in use on this server, but {paths.FILES.state}, "
-        "which records it, is missing. Going on could change a site that people "
-        f"use. Do not remove anything. Put {paths.FILES.state} back from a copy, or, "
-        "if there never was one, ask for help."
-    ]
+        "which records it, is missing. Going on could change a site that people use."
+    )
+    advice = f"Do not remove anything. Put {paths.FILES.state} back from a copy, or, "
+    return [HookFailed(why, advice=f"{advice}if there never was one, ask for help.")]
 
 
 @contextlib.contextmanager
@@ -457,13 +472,17 @@ def other_release(context):
     theirs = questions.load(context.store, paths.FILES)[MARK]["release"]
     if theirs == context.record["release"]:
         return []
-    return [
+    why = (
         f"An installation of {theirs} did not finish here, and it has already "
         "prepared the site's data for that release, so only that release's installer "
-        "can finish it. Do not remove anything. Download the installer of "
-        f"{theirs}, run it, and update Stewardship afterwards. If that installer "
-        "cannot finish it either, ask for help. Do not go on with this installer."
-    ]
+        "can finish it."
+    )
+    advice = (
+        f"Do not remove anything. Download the installer of {theirs}, run it, and "
+        "update Stewardship afterwards. If that installer cannot finish it either, "
+        "ask for help. Do not go on with this installer."
+    )
+    return [HookFailed(why, advice=advice)]
 
 
 # Whether anyone would be cut off.
@@ -611,12 +630,13 @@ def other_docker(context, kind, runs):
             "containers are left, the installer stops again and says how to go on."
         )
     if records.present(context.store, paths.SNAP_DOCKER):
-        found.append(
-            "Docker is installed as a snap, and Stewardship cannot use that one or "
-            "run beside it. If you do not know what uses it, use another server, "
-            f"{ASK}. Otherwise remove it: sudo snap remove docker. That stops "
-            "everything that runs in it and removes its data."
+        why = "Docker is installed as a snap, and Stewardship cannot use that one or "
+        advice = (
+            f"If you do not know what uses it, use another server, {ASK}. Otherwise "
+            "remove it (sudo snap remove docker), which stops everything that runs in "
+            "it and removes its data, and run the installer again."
         )
+        found.append(HookFailed(f"{why}run beside it.", advice=advice))
     if runs and "docker.io" not in there:
         engine = platforms.installed(context.store, context.run, ENGINE)
         if engine.verdict != platforms.PASS:
@@ -648,6 +668,7 @@ def ports(context, runs):
             f"TCP port {port} is in use by {named(sorted(programs))}. Stewardship "
             "needs ports 80 and 443 for its web pages. "
         )
+        advice = ""
         # Docker itself holds a container's port if it is set to use no proxy.
         if programs <= {"docker-proxy", "dockerd"}:
             caddy = {"project": PROJECT, "service": "caddy"}
@@ -659,10 +680,11 @@ def ports(context, runs):
                 "which): give that one another port, or use another server."
             )
         elif any(name == "systemd" or name.startswith("sshd") for name in programs):
-            text += (
-                "It may be SSH, by which you reach this server, so do not just stop "
-                "it. Give SSH another port, and try that in a second window before "
-                f"you close this one, or use another server, {ASK}."
+            text += "It may be SSH, by which you reach this server."
+            advice = (
+                "Do not just stop it. Give SSH another port, try that in a second "
+                "window before you close this one, and run the installer again. Or use "
+                f"another server, {ASK}."
             )
         else:
             text += (
@@ -670,7 +692,7 @@ def ports(context, runs):
                 "again (for example: sudo systemctl disable --now nginx). Otherwise "
                 "use another server."
             )
-        found.append(text)
+        found.append(HookFailed(text, advice=advice))
     return found
 
 
@@ -726,10 +748,9 @@ def disk(context, runs):
         except (Untrusted, OSError) as error:
             untrusted = isinstance(error, Untrusted)
             why = f"{error.component} {error.why}" if untrusted else reason(error)
-            found.append(
-                f"The free disk space for {path} could not be read ({why}), so "
-                f"whether there is enough cannot be known. Put that right, {ASK}."
-            )
+            why = f"The free disk space for {path} could not be read ({why}), so "
+            why += "whether there is enough cannot be known."
+            found.append(HookFailed(why, advice=f"Put that right. {THEN}"))
             continue
         rooms.setdefault(device, (free or 0, []))[1].append(str(path))
     for free, held in rooms.values():
