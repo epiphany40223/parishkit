@@ -317,13 +317,16 @@ HOST_KILLS = {
 # $! variables: tee_pid only gets `kill -0`; job is what stop_job signals.
 HOST_DIRECT = {"stewardship-upgrade-host.sh": ["tee_pid", "job"]}
 # A line printed for a person who meets a lock of the updater's that is held
-# (#3550): the script itself never runs fuser.
+# (#3550), or the startup interlock held before the retarget (#3622): the
+# script itself never runs fuser.
 FUSER_HINT = 'echo "Find it with: sudo fuser -v $path" >&2'
+INTERLOCK_FUSER_HINT = 'echo "Find it with: sudo fuser -v $lock" >&2'
 # The one `jobs -…` line: job_running's list, only compared with a $!.
 HOST_JOB_LISTS = {
     "stewardship-upgrade-host.sh": [
         "case $NEWLINE$(jobs -rp)$NEWLINE in",
         FUSER_HINT,
+        INTERLOCK_FUSER_HINT,
     ],
     "stewardship-prune-images.sh": [FUSER_HINT],
 }

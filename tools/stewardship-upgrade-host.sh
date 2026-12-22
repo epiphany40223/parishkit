@@ -1543,9 +1543,10 @@ limiter_note() {
     echo "    valkey restarted: expect one \"Sign-in rate limiter state was lost\" alert (limiter_state_lost), which clears by itself about five minutes after web starts"
 }
 
-# The offline phase holds the off-site copy lock (after step 1, below) with
-# util-linux flock; refuse now, before step 1's backup and copy, as
-# pk-restore does, rather than find it missing hours later.
+# The offline phase holds the off-site copy lock and the upgrade lock (in
+# step 1, below) and tests the startup interlock with util-linux flock;
+# refuse now, before step 1's backup and copy, as pk-restore does, rather
+# than find it missing hours later.
 command -v flock >/dev/null || { echo "flock is not installed (util-linux); refusing." >&2; exit 1; }
 
 # On a server with the updater (header). Run by the updater, this script asks
@@ -2626,6 +2627,94 @@ if [ "$testing_mail" = 1 ]; then
     testing_mail_settled "Nothing was changed." || exit 1
 fi
 
+# BEGIN upgrade lock (#3622). tests/stewardship/test_database_layout.py runs
+# this block, with the off-site copy lock's, against util-linux flock.
+# The upgrade lock and the startup interlock (#3622; operations
+# specification, "Backup"). A backup holds the interlock shared, and the
+# offline step's commands take it exclusively and refuse at once if anything
+# holds it; that refusal comes after `phase=offline`, so a backup that cron
+# starts after step 1's would fail the run with the site left down, though
+# nothing changed. So from just after step 1's backup this run holds the
+# upgrade lock, which every backup of a release that has it takes
+# shared before the interlock and keeps until it has let the interlock go,
+# and does not start while this run holds it; and just before the offline
+# step it checks that nothing else holds the interlock.
+upgrade_lock_take() {
+    # upgrade_lock_take DIR SECONDS: hold the upgrade lock, an exclusive
+    # flock on the configuration directory DIR, for the rest of the run on
+    # descriptor 8, which `limited` and `oneoff` close for the calls they
+    # run (the few direct "$timeout_cmd" calls keep it, as they keep the
+    # copy lock's 9: each is a short client under its own limit, so after a
+    # killed shell one holds the lock, and backups skip, until that limit
+    # at most). It waits at most SECONDS for a backup that began before it,
+    # logging an expired wait with what, the limit and the elapsed time,
+    # and returning 75 (flock's), and any other flock failure with its
+    # status. The open descriptor must be the directory at that name, as
+    # copy_lock_take checks. Returns non-zero, having said why, on every
+    # refusal: 75 for the expired wait alone.
+    local dir=$1 limit=$2 started rc
+    { [ -d "$dir" ] && [ ! -L "$dir" ]; } ||
+        { echo "The configuration directory $dir is not a directory." >&2; return 1; }
+    if ! exec 8<"$dir"; then
+        echo "Could not open the upgrade lock on $dir." >&2
+        return 1
+    fi
+    if ! { [ -d /dev/fd/8 ] && copy_lock_same 8 "$dir"; }; then
+        exec 8<&-
+        echo "The configuration directory $dir is not a directory." >&2
+        return 1
+    fi
+    started=$(date -u +%s)
+    rc=0
+    flock -E 75 -w "$limit" 8 || rc=$?
+    if [ "$rc" -eq 75 ]; then
+        echo "TIMEOUT: waiting for the upgrade lock on $dir gave up after $(($(date -u +%s) - started))s (limit ${limit}s)" >&2
+        return 75
+    elif [ "$rc" -ne 0 ]; then
+        echo "FAILED: flock on the upgrade lock on $dir exited with status $rc after $(($(date -u +%s) - started))s" >&2
+        return 1
+    fi
+}
+interlock_free() {
+    # interlock_free FILE: whether nothing holds the startup interlock FILE,
+    # taken exclusively without waiting, as the offline commands take it,
+    # and let go at once. Returns non-zero, having said why, otherwise.
+    #
+    # As copy_lock_take does, it locks a descriptor this shell opened, not
+    # the name: `<` never creates a missing file, and the open descriptor
+    # must be the plain file at that name, by device and inode, so a link
+    # swapped in after the check refuses instead of being followed. The
+    # descriptor is 10, since 3 to 9 are taken (3 the log, 4 to 6 the
+    # updater's locks, 7 the wait for every command under the updater, 8
+    # and 9 the upgrade and copy locks), and it is closed before this
+    # returns, so no later call inherits it.
+    local lock=$1 rc=0
+    { [ -f "$lock" ] && [ ! -L "$lock" ]; } ||
+        { echo "The startup interlock $lock is not a plain file; nothing was retargeted." >&2; return 1; }
+    if ! exec 10<"$lock"; then
+        echo "Could not open the startup interlock $lock; nothing was retargeted." >&2
+        return 1
+    fi
+    if ! { [ -f /dev/fd/10 ] && copy_lock_same 10 "$lock"; }; then
+        exec 10<&-
+        echo "The startup interlock $lock is not a plain file; nothing was retargeted." >&2
+        return 1
+    fi
+    flock -n -E 75 10 || rc=$?
+    exec 10<&-
+    if [ "$rc" -eq 75 ]; then
+        echo "Something still holds the startup interlock $lock: a backup or another one-off" >&2
+        echo "container of a release before the upgrade lock, or a command a person runs. The" >&2
+        echo "retarget would refuse; nothing was retargeted. Try again once it has ended." >&2
+        echo "Find it with: sudo fuser -v $lock" >&2
+        return 1
+    elif [ "$rc" -ne 0 ]; then
+        echo "FAILED: flock on the startup interlock $lock exited with status $rc; nothing was retargeted." >&2
+        return 1
+    fi
+}
+# END upgrade lock (#3622).
+
 step "1. Backup (required) and its off-host copy"
 share_copy_window
 # A repeated users upgrade (#952) whose earlier run already retargeted to
@@ -2664,6 +2753,33 @@ if [ "$recorded" != true ] && [ "${#backup_args[@]}" -gt 0 ] &&
     echo "    REUSED BACKUP: the earlier run's base migration stopped partway; its backup of"
     echo "    $(jq -r '.reused_backup.completed_at' <<<"$backup") (manifest $(jq -r '.reused_backup.manifest_digest' <<<"$backup")) stays this upgrade's restore point"
     recorded=true
+fi
+# The upgrade lock (#3622, above), from here to the end of the run: taken only
+# once this run's own backup has ended, since that backup takes it too, and
+# before the off-site copy, so that a backup cron starts meanwhile does not.
+# A backup that began before it is waited for, within the copy's limit; an
+# expiry abandons the run before web stops (the EXIT trap restarts the
+# background services). The directories come from web.yaml, as the copy
+# lock's does, read now so that a refusal comes before web stops.
+if [ "$recorded" = true ]; then
+    config_dir=$(jq -er '.deployment.paths.config' "$services/web.yaml" 2>/dev/null) ||
+        { echo "Could not read the configuration directory from $services/web.yaml; abandoning the $mode." >&2; exit 1; }
+    run_dir=$(jq -er '.deployment.paths.run' "$services/web.yaml" 2>/dev/null) ||
+        { echo "Could not read the run directory from $services/web.yaml; abandoning the $mode." >&2; exit 1; }
+    share_copy_window
+    step "1. Holding the upgrade lock: no backup starts until this run ends"
+    # Only an expired wait (75) means a backup still runs; every other
+    # refusal has said what it was.
+    rc=0
+    upgrade_lock_take "$config_dir" "$copy_wait" || rc=$?
+    if [ "$rc" -eq 75 ]; then
+        echo "A backup that began during this $mode's own still runs; abandoning the $mode." >&2
+        echo "Try again once it has ended." >&2
+        exit 1
+    elif [ "$rc" -ne 0 ]; then
+        echo "Could not take the upgrade lock; abandoning the $mode." >&2
+        exit 1
+    fi
 fi
 # The off-site uploader (#235, operations specification, "Scripted
 # upgrades"): when the running image has its `upload` command and the
@@ -2774,6 +2890,16 @@ if [ "$mode" = rollback ]; then
     [ "$answer" = t ] || refuse_rollback "$answer"
     echo "    answer: t"
 fi
+
+# The startup interlock (#3622, above), the last thing before the point of no
+# return: nothing of this run holds it now, and no backup takes it under the
+# upgrade lock, so the retarget's own lease, which never waits, finds it free
+# unless a one-off of an older release or a person's command holds it. Then
+# the run ends here with nothing retargeted (phase stopped: everything starts
+# again, or, after a run that left web down, the maintenance page stays up),
+# not just after, with the site left down.
+step "2. Checking that nothing holds the startup interlock"
+interlock_free "$run_dir/startup.lock" || exit 1
 
 step "3. Retargeting the image"
 announce phase=offline

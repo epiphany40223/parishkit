@@ -1530,3 +1530,206 @@ def _null():
     from contextlib import nullcontext
 
     return nullcontext()
+
+
+# The upgrade lock (#3622): the backup command against the real startup
+# interlock and the real lock on the configuration directory, the upgrade's
+# host half and other backups stood in for by flocks of this process (each
+# on its own open file, so they conflict as two processes' would), and the
+# database and the set itself replaced. The host half's side is in
+# test_upgrade_script.py (container-only).
+
+
+def lock_free(path, mode):
+    """Whether another process could take ``mode`` (``fcntl.LOCK_SH`` or
+    ``LOCK_EX``) on ``path`` now, without waiting; let go at once."""
+    import fcntl
+    import os
+
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        fcntl.flock(descriptor, mode | fcntl.LOCK_NB)
+        return True
+    except BlockingIOError:
+        return False
+    finally:
+        os.close(descriptor)
+
+
+def hold_upgrade_lock(deployment, mode):
+    """Hold the upgrade lock as the host half (``LOCK_EX``) or another
+    backup (``LOCK_SH``) does; return the descriptor to close."""
+    import fcntl
+    import os
+
+    descriptor = os.open(deployment.paths["config"], os.O_RDONLY | os.O_DIRECTORY)
+    fcntl.flock(descriptor, mode | fcntl.LOCK_NB)
+    return descriptor
+
+
+@pytest.fixture
+def backup_command(deployment, monkeypatch):
+    """Run ``pk-stewardship backup`` (``--request`` for request mode) with
+    the real interlock and upgrade lock and nothing else of the host's.
+
+    Returns ``(run, seen)``: ``run(mode)`` gives the exit code, and ``seen``
+    records what was called and which locks another process could take
+    while the set was made and as the interlock was let go.
+    """
+    import fcntl
+
+    from parishkit.stewardship import (
+        backup_boundaries,
+        backup_commands,
+        backup_requests,
+        operator_commands,
+        runtime_database,
+        startup_interlock,
+    )
+
+    config = deployment.paths["config"]
+    interlock = RuntimeLayout(deployment).interlock
+    seen = []
+    quiet_logging(monkeypatch)
+    monkeypatch.setattr(backup_commands, "load_deployment", lambda path: deployment)
+    monkeypatch.setattr(backup_boundaries, "admit_backup_service", lambda c: None)
+    monkeypatch.setattr(
+        operator_commands,
+        "configure_operator_database",
+        lambda c: seen.append("database"),
+    )
+    monkeypatch.setattr(backup_requests, "waiting", object)
+    monkeypatch.setattr(backup_commands, "_admit_backup_identity", lambda: None)
+    monkeypatch.setattr(runtime_database, "require_backup_schema", lambda: None)
+    monkeypatch.setattr(runtime_database, "require_current_schema", lambda: None)
+
+    def run(configuration, *, wait, request_mode):
+        """Make no set; note which locks another process could take."""
+        seen.append(
+            {
+                "set": "scheduled" if wait else "request",
+                "upgrade": lock_free(config, fcntl.LOCK_EX),
+                "backup": lock_free(config, fcntl.LOCK_SH),
+                "offline": lock_free(interlock, fcntl.LOCK_EX),
+            }
+        )
+        manifest = {
+            "database": {"plaintext_bytes": 1},
+            "files": {"plaintext_bytes": 1},
+            "recipient_fingerprint": "f" * 16,
+        }
+        recorded = {"recipient_changed": False, "manifest_digest": "d" * 64}
+        return manifest, recorded, None, None
+
+    class Watched(startup_interlock.StartupLease):
+        """The real lease, noting whether the upgrade lock is still held as
+        the interlock is let go."""
+
+        def __exit__(self, *exception):
+            seen.append({"released": lock_free(config, fcntl.LOCK_EX)})
+            return super().__exit__(*exception)
+
+    monkeypatch.setattr(backup_commands, "_run", run)
+    monkeypatch.setattr(startup_interlock, "StartupLease", Watched)
+
+    def command(mode):
+        """One backup command in ``mode``; its exit code."""
+        options = ["--request"] if mode == "request" else []
+        return main(["backup", "--config", "unused", *options])
+
+    return command, seen
+
+
+def skipped(caplog):
+    """The levels of the logged ``backup_skipped_upgrade`` lines."""
+    return [
+        record.levelname
+        for record in caplog.records
+        if getattr(record, "extra", {}).get("failure_kind") == "backup_skipped_upgrade"
+    ]
+
+
+@pytest.mark.parametrize("mode", ["scheduled", "request"])
+def test_a_backup_holds_the_upgrade_lock_until_it_lets_the_interlock_go(
+    backup_command, deployment, capsys, mode
+):
+    """Before, during or after an upgrade's host half, outside its hold: the
+    backup runs, holding the upgrade lock shared from before the interlock
+    until after it, so the host half's exclusive take waits for it (and,
+    past its limit, abandons the upgrade before web stops). Another backup
+    still shares the lock."""
+    import fcntl
+
+    command, seen = backup_command
+    assert command(mode) == 0
+    assert json.loads(capsys.readouterr().out)["backup_recorded"] is True
+    # The database, then the set with the upgrade lock held shared (an
+    # upgrade's exclusive take fails, another backup's shared one does not)
+    # and the interlock held, then the interlock let go first.
+    during = {"set": mode, "upgrade": False, "backup": True, "offline": False}
+    assert seen == ["database", during, {"released": False}]
+    # Both let go once the command has ended.
+    assert lock_free(deployment.paths["config"], fcntl.LOCK_EX)
+    assert lock_free(RuntimeLayout(deployment).interlock, fcntl.LOCK_EX)
+
+
+@pytest.mark.parametrize("mode", ["scheduled", "request"])
+def test_a_backup_runs_beside_another_backup_holding_the_lock(
+    backup_command, deployment, mode
+):
+    """Backups share the upgrade lock: only an upgrade's exclusive hold stops one."""
+    import fcntl
+    import os
+
+    command, seen = backup_command
+    descriptor = hold_upgrade_lock(deployment, fcntl.LOCK_SH)
+    try:
+        assert command(mode) == 0
+    finally:
+        os.close(descriptor)
+    assert any(isinstance(entry, dict) and "set" in entry for entry in seen)
+
+
+@pytest.mark.parametrize("mode", ["scheduled", "request"])
+def test_no_backup_starts_while_an_upgrade_holds_the_lock(
+    backup_command, deployment, capsys, caplog, mode
+):
+    """From the upgrade's own backup to the end of its run (the off-site
+    copy, web's stop, the offline work and between its commands): exit 0,
+    nothing printed, the database and the interlock never touched. A
+    scheduled run says at INFO that it skipped; a request stays silent and
+    waiting, for a poll after the upgrade."""
+    import fcntl
+    import logging
+    import os
+
+    command, seen = backup_command
+    descriptor = hold_upgrade_lock(deployment, fcntl.LOCK_EX)
+    try:
+        with caplog.at_level(logging.INFO):
+            assert command(mode) == 0
+        # The interlock stayed free for the offline step's own lease.
+        assert lock_free(RuntimeLayout(deployment).interlock, fcntl.LOCK_EX)
+    finally:
+        os.close(descriptor)
+    assert capsys.readouterr().out == ""
+    assert seen == []
+    assert skipped(caplog) == (["INFO"] if mode == "scheduled" else [])
+
+
+@pytest.mark.parametrize("mode", ["scheduled", "request"])
+@pytest.mark.parametrize("damage", ["missing", "link"])
+def test_an_upgrade_lock_that_cannot_be_opened_refuses_the_backup(
+    backup_command, deployment, tmp_path, capsys, mode, damage
+):
+    """A configuration directory that is gone, or a link, is never taken for
+    a free lock: the generic refusal, exit 2, nothing else touched."""
+    command, seen = backup_command
+    config = deployment.paths["config"]
+    moved = tmp_path / "config-elsewhere"
+    config.rename(moved)
+    if damage == "link":
+        config.symlink_to(moved)
+    assert command(mode) == 2
+    assert "ERROR: backup refused or incomplete" in capsys.readouterr().err
+    assert seen == []

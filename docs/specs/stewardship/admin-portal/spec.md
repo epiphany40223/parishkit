@@ -14192,8 +14192,15 @@ the backup login. Instead:
    `stewardship_backup_request` row: who, when, state `waiting`, and the
    session's sign-in instant) and returns at once.
 2. A new host cron entry runs the `backup-worker` profile in **request mode**
-   every five minutes. Request mode first reads the database for a request
-   that is waiting and not expired, before it takes any lock. When there is
+   every five minutes. Like every backup run, request mode first takes the
+   upgrade lock shared, without waiting; while an upgrade holds it, request
+   mode exits quietly and leaves the request waiting, and a scheduled run
+   does not back up
+   ([operations specification](../operations/spec.md#backup), #3622). An
+   upgrade usually outlasts a request's 30 minutes, so a request made
+   during one usually lapses. Request mode then reads the database for a
+   request that is waiting and not expired, before it takes any other
+   lock. When there is
    none, it exits at once, prints nothing and logs nothing, so an idle poll
    leaves no trace and never touches the startup interlock that migration,
    upgrade, restore and recovery hold. When the database cannot be read

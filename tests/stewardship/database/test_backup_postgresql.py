@@ -342,6 +342,8 @@ def test_the_backup_command_says_when_the_key_changed(monkeypatch, capsys):
     monkeypatch.setattr(
         startup_interlock, "StartupLease", lambda path, offline: nullcontext()
     )
+    # No upgrade holds the upgrade lock (#3622; test_backup.py runs the real one).
+    monkeypatch.setattr(backup, "upgrade_lock_free", lambda c: nullcontext(True))
     monkeypatch.setattr(backup, "run_backup", run_backup)
 
     def changed():

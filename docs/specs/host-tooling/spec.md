@@ -1419,7 +1419,7 @@ needs at each standard step.
   change ([HT-R-040](#checks-before-and-after-a-change)), logging and
   status, and the order of the steps. A product's module is only its
   hook implementations and some static data (its packages, its host
-  files, its release-record image fields, any extra lock it names); it
+  files, its release-record image fields); it
   never re-implements a stage.
   - *Test:* a fake product whose hooks record their calls sees them in
     the order below for an install, a re-run, an update, a deferred
@@ -1595,8 +1595,8 @@ steps:
 3. **Prepare, with the site up:** the core takes the locks (a run
    handed over already holds them), reads any
    unfinished change ([HT-R-046](#host-state-and-locks)), compares
-   `state.json` with `running_release` (HT-R-033), tests the extra
-   locks (an extra lock held defers), runs `prune` and checks the disk
+   `state.json` with `running_release` (HT-R-033), runs `prune` and
+   checks the disk
    against `disk_needs` (HT-R-020), verifies and pulls the `images`
    (only the product's image, in an updater that will hand over),
    and, when the target's updater is newer than the one running,
@@ -1615,7 +1615,7 @@ steps:
    ([HT-R-031](#logging-and-status)'s **The refusal notified**).
 4. **Gate and barrier** ([HT-R-022, HT-R-023](#maintenance-barrier)):
    the window again (a timer run now past its end is deferred to the
-   next window, since stage 3 can take an hour) and the extra locks,
+   next window, since stage 3 can take an hour),
    `busy`, the `changing` record (HT-R-046), `barrier_on`, `busy` again
    (busy: `barrier_off`, deferred), then `quiesce`.
 5. **Pre-change copy** (HT-R-025): `backup`.
@@ -1695,7 +1695,7 @@ common engine (HT-R-034) to the checks.
 | The running version meets the target's `min_from_version` | [HT-R-015](#resolution) | all of it | `running_release` | refused |
 | Free disk space | [HT-R-020](#disk-budget) | the prune, the measure and the refusal | `prune`, `disk_needs` | refused |
 | No other update, install, restore or unfinished change | [HT-R-018](#host-state-and-locks), [HT-R-033](#host-state-and-locks), [HT-R-046](#host-state-and-locks) | the locks, the `changing` record and the refusal | none | refused |
-| No backup or backup upload running | [P-6](#timer-and-policy) | tests each extra lock in stage 3 and again just before `barrier_on`: taken without waiting and released at once, never held | names its extra locks (Stewardship: the scheduled-backup lock and the off-site copy lock, #235) | deferred |
+| No backup in the way of the offline work | [P-6](#timer-and-policy) | nothing: *Decided (2026-12-21, [#3622](https://github.com/epiphany40223/parishkit/issues/3622)),* the core tests no lock of the product's | the product's own host half (Stewardship: **Backups during a change**, in [its module](#stewardship)) | the host half abandons, before anything changed |
 | Not busy, checked twice | [HT-R-022, HT-R-023](#maintenance-barrier) | the two checks, the barrier's undo and the deferral; before them, stage 2's cheap check ([A run](#a-run), #3616) | `busy`, `barrier_on`, `barrier_off` | deferred |
 | The internet link, before anything stops | HT-R-041 | the loss and upload-time check and the deferral | `link_needs`: how much must be uploaded after the stop, if anything | deferred |
 | The database as the running release left it | HT-R-042 | the fingerprints, the comparison, the named differences, the accepted differences, the refusal | `schema_read`: reads the live schema | refused |
@@ -2229,8 +2229,9 @@ the engine collects them, and each product only declares its own.
   viewer's browser time, per
   [UI-R-018](../ui-conventions/spec.md#controls-and-saving)); a busy
   product is retried every 15 minutes inside the window, then the next
-  window; the run also waits for a scheduled backup to finish (the
-  extra-lock row of [the checks](#checks-before-and-after-a-change)). A
+  window; a backup already running is waited for, and one that would
+  start during the change does not (the backup row of
+  [the checks](#checks-before-and-after-a-change), #3622). A
   named zone needs the system's time-zone database, which the standard
   library's `zoneinfo` reads (no Python package may supply it), so the
   installer installs the distribution's `tzdata` package. So the window
@@ -2393,10 +2394,10 @@ updater's own by every run that will install, before it installs, not
 at the end of every run (HT-R-048's **The units**).
 
 - **HT-R-048 Update itself first, once.** *Decided (2026-12-20,
-  #3523), as built (#3584; stage 2's first, cheap `busy` by #3616),
-  but for the extra locks, which are not yet built (until they are, a
-  run that one held would put off goes on, updating itself first if it
-  would, and Stewardship's host half takes them itself, as today).
+  #3523), as built (#3584; stage 2's first, cheap `busy` by #3616).
+  The extra locks it once named, which would have put a run off, were
+  dropped on 2026-12-21 (#3622): Stewardship's host half takes the
+  upgrade and copy locks, and tests the startup interlock, itself.
   **The units**' timing was decided on 2026-12-21 (#3584).*
   - **When.** A run updates itself when it will install a release and
     the target's updater is newer than the running updater: the process
@@ -2420,7 +2421,7 @@ at the end of every run (HT-R-048's **The units**).
     hold) or by stage 2's first, cheap `busy`, and a run with nothing to
     install never replace the updater. A run the new updater then
     refuses (a manual prerequisite not supplied, `preflight`, a target
-    withdrawn meanwhile) or defers (busy at the barrier, an extra lock)
+    withdrawn meanwhile) or defers (busy at the barrier)
     has replaced it already. That is intended: the new updater is newer
     and genuine, and the next run needs it anyway.
   - **The first release that carries the updater** meets no older one:
@@ -3319,8 +3320,7 @@ from the timer or by hand with `update --now`
     ([HT-R-048](#updating-itself-first)), so a target whose host half
     speaks an unknown contract is refused before anything stops; the
     schema comparisons (HT-R-042, HT-R-043), each logged as not made;
-    `link_needs`; the extra locks' tests, which leaves a backup or an
-    upload that runs to the host half's own wait; `rollback`'s own
+    `link_needs`; `rollback`'s own
     work; and any notice.
   - *(Proposed, [#3577](https://github.com/epiphany40223/parishkit/issues/3577))*
     The `change` hook waits until none of the project's one-off
@@ -3495,12 +3495,36 @@ from the timer or by hand with `update --now`
   copy: about the size of the last nightly backup, the off-site
   provider's endpoints, the rate the uploader's recent copies achieved,
   and the host half's limit for that copy; nothing elsewhere.
-- **Extra locks:** the scheduled backup's lock and the off-site copy
-  lock (#235), tested as [the checks](#checks-before-and-after-a-change)
-  say. The core never holds them, since the host half takes both itself
-  (a held lock would leave its `flock` waiting out its limit); a backup
-  or upload that starts after the test is waited for by the host half,
-  within its limit, as today.
+- **Backups during a change:** *Decided (2026-12-21,
+  [#3622](https://github.com/epiphany40223/parishkit/issues/3622)).*
+  The host half keeps this for itself, run by the updater and by the
+  scripted upgrade alike, and the core tests no lock of Stewardship's
+  (the extra locks once proposed here are dropped). Only one overlap
+  matters: a backup holds the startup interlock shared, and the offline
+  step's commands take it exclusively and refuse at once, after
+  `phase=offline`, so a backup there would fail a change that changed
+  nothing, with the site left for a person. So the host half holds the
+  upgrade lock (the
+  [operations specification's Backup section](../stewardship/operations/spec.md#backup)
+  says what it is) from just after its own backup to the end of its
+  run, waiting for a backup that began during its own, within the
+  copy's limit, and abandoning with web still serving if one outlives
+  it; and, just before `phase=offline`, it tests the interlock and
+  abandons, nothing retargeted, if anything still holds it. The rest
+  needs nothing: a backup running before the host half starts is
+  waited for by its own backup (the scheduled wait for the backup
+  lock), and an off-site copy by its wait for the copy lock, both
+  before web stops; a backup that would start during the change does
+  not start (a scheduled one logs `backup_skipped_upgrade` and the next
+  scheduled run backs up as usual; a requested one waits, as for any
+  other held lock, and since a change usually outlasts a request's 30
+  minutes, one made during it usually lapses); and one after the run is
+  an ordinary backup. What is left is an older release's one-off, or a
+  person's command, taking the interlock between the test and the
+  retarget's own lease, which fails as any refusal at the offline step
+  does. That gap is usually seconds, but under the updater it includes
+  the flush of the progress file's `phase=offline` line, which may take
+  up to that flush's limit (120 seconds) on a slow disk.
 - **`busy`:** *Decided (2026-12-14):* busy while a Family send, a task
   run or a message submission is in flight (what `predeploy-check.sh`
   checks today). *Proposed (#3549):* the running image's `predeploy.sql`
@@ -3530,8 +3554,9 @@ from the timer or by hand with `update --now`
   background services, with their stop grace (up to 30 minutes), and
   logs any task or send the stop ended unfinished (how the worker
   reports one is to confirm in the module PR).
-- **`backup`:** the required pre-upgrade backup and its off-host copy,
-  then the off-site copy lock (#235), held to the end of the change.
+- **`backup`:** the required pre-upgrade backup, then the upgrade lock
+  (#3622), its off-host copy, then the off-site copy lock (#235), both
+  locks held to the end of the change.
 - **`change`:** stops `web` (Caddy serves the maintenance page),
   retargets the images, runs the migrations and refreshes the static
   files. *Proposed (#3549),* for the host half that does it
@@ -3826,7 +3851,7 @@ so none is dropped. Each duty the core owns is done once, by one side:
 
 | Duty | Today (host half, or the scripted upgrade) | First phase |
 |---|---|---|
-| Locks and host state | the backup and off-site copy locks (#235); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child, and tests the extra locks; the host half keeps taking the backup and copy locks itself |
+| Locks and host state | the upgrade and off-site copy locks and the startup interlock's test (#235, #3622); on a host with the tools' state, also HT-R-033's locks | the core takes its locks and writes `changing` (HT-R-046) and `state.json` around the child; the host half keeps taking the upgrade and copy locks and testing the interlock itself |
 | Image pulls | pulls the application image by digest and fetches the service images, with no signature check | the core verifies and pulls all of them (HT-R-017) first; the host half skips its pulls, as its local mode skips the application's, and only checks each digest is present |
 | Busy check | the operator runs `predeploy-check.sh` by hand | the core, through `busy`: once in stage 2, cheaply, then twice at the barrier |
 | Barrier | step 1 stops every background service at once | the core's `barrier_on` stops the scheduler before the second busy check (`barrier_off` starts it again); the host half stops the rest, and its abandon path restarts only what it stopped. It never starts the scheduler, after a success either: the core does, once the host half has ended (HT-R-047) |
@@ -3895,7 +3920,8 @@ is shown.
       [R-LCK-8](../sync/host-tooling/spec.md#requirements)), and never
       starts the script while an earlier one runs.
     - It stops the script with TERM to its process group, since the script
-      answers a TERM sent to it alone only after a wait for the copy lock.
+      answers a TERM sent to it alone only after a wait for the copy lock
+      or the upgrade lock.
       Its grace before a KILL is at least 3,600 seconds: the script's
       clean-up starts services again, which may take nearly that long.
       *(Proposed, [#3561](https://github.com/epiphany40223/parishkit/issues/3561))*
@@ -4258,6 +4284,7 @@ are on #3523:
 | 2026-12-19 | A release record's `min_from_version` is the floor, from the first signed release (1.52.0) on, and a new major version declares its manual prerequisites, even "none" (#3517) | [Resolution](#resolution) |
 | 2026-12-20 | #3523's five answers, each as the draft recommended: (Q1) a self-update for every newer release, not only for a newer contract; (Q2) a newer updater kept when its run then refuses; (Q3) a timer run under the old unit's shorter limits installs the new units and leaves the upgrade to the next firing; (Q4) `--install-self` in the first updater release; (Q5) the other Proposed items accepted on 2026-12-19 marked Decided as each slice writes its correction in | [Updating itself first](#updating-itself-first) |
 | 2026-12-21 | The updater's units are made the running updater's own by every run that will install, before it installs, not only on a take-over and not at the end of every run (#3584) | [Updating itself first](#updating-itself-first) |
+| 2026-12-21 | Only the backup that would hold the startup interlock at the offline step is fixed: Stewardship's host half holds the upgrade lock from just after its own backup and tests the interlock before `phase=offline`, so any collision ends before the point of no return; no update intent, holds, owed backups, refresh hold-back or greyed button, and the core's extra-lock tests are dropped (#3622) | [Stewardship](#stewardship), [Checks before and after a change](#checks-before-and-after-a-change) |
 
 ## Rejected approaches
 
@@ -4449,6 +4476,17 @@ By P-item, the alternatives the Administrator did not take on
 - **P-24:** keeping Stewardship's scripted upgrade as a second upgrade
   path beside the updater, under the same locks (the draft's proposal):
   two paths would be maintained, tested and kept in step separately.
+- **Backups during a change (#3622):** an update intent that every
+  backup reads, with holds, backups owed for later, a held-back refresh
+  and a greyed "Take a backup now" (the issue's first design): the
+  Administrator narrowed it on 2026-12-21 to the one fault. The host
+  half holding the startup interlock through the offline work: its own
+  offline commands, each in a container of its own, take the interlock
+  afresh and would refuse. The off-site copy lock as the backups'
+  signal: every ordinary copy holds it, for up to four hours, so
+  scheduled backups would be skipped on ordinary nights. The core's
+  extra-lock tests: they would only put a run off for a backup the host
+  half already waits for.
 
 ## Changing this spec
 

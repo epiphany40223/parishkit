@@ -465,8 +465,9 @@ file already passes to the profile. With no request waiting it exits `0` at
 once and prints nothing, so it needs no log of its own. It also exits
 quietly when the database cannot be read, when another backup is running,
 when offline work (an upgrade, a migration, a restore) holds the startup
-interlock, and during a bulk Family email send, when the request waits for
-the send to finish. When it runs a backup, it prints the same JSON line as
+interlock, while an upgrade holds the upgrade lock (below), and during a
+bulk Family email send, when the request waits for the send, or the
+upgrade, to finish. When it runs a backup, it prints the same JSON line as
 the scheduled run plus `request_id`, so send its output off the host the
 same way. A request it never picks up lapses after 30 minutes and is never
 run late: the page then says the server did not pick it up and links this
@@ -479,6 +480,24 @@ request that is waiting. Both request mode and scheduled runs record
 requests they expired or found stuck as `task_timed_out` entries
 (`lease`), with the limit, the oldest one's age and how many. During a
 restore review no request is claimed; a scheduled run still backs up.
+
+No backup starts during an upgrade
+([#3622](https://github.com/epiphany40223/parishkit/issues/3622)): from
+just after its own step-1 backup to the end of its run, the upgrade's host
+half holds the *upgrade lock*, a lock on the deployment's configuration
+directory, and every backup takes that lock, without waiting, before
+anything else. A scheduled run that finds it held exits `0`, prints
+nothing and records an INFO `task_failed` entry (`backup_skipped_upgrade`)
+in the process log: the upgrade's own backup, made at its start, stands
+in for it, and the next scheduled run backs up as usual. Request mode
+exits quietly, as above, and since an upgrade usually outlasts a
+request's 30 minutes, a request made during one usually lapses. A backup
+that began during the upgrade's own is waited for, within the step-1
+copy's limit; one that outlasts it abandons the upgrade before web stops.
+A backup run that cannot open the configuration directory refuses (exit
+`2`) rather than take the lock as free. The
+[operations specification](../specs/stewardship/operations/spec.md#backup)
+holds the rule.
 
 Request mode arrived with the release that added Take a backup now. Its
 upgrade is a schema and grant change: run the
@@ -932,8 +951,10 @@ running release has it): it waits up to 30 minutes for a copy already
 running and must report a verified copy of the step-1 set (LOCAL also
 accepts `not_configured`), or the upgrade is abandoned before web stops.
 After step 1 the host holds the copy lock until the run ends, so a cron
-uploader exits at the lock at once. Then, with the backup profile's copy
-still in place:
+uploader exits at the lock at once (and the upgrade lock above, so no
+backup starts either, once the running release's backups take that lock).
+Then, with the backup
+profile's copy still in place:
 
 1. Prove the login: `database-sources` from the uploader profile (above).
 2. Run the probe-only smoke check from the uploader profile, then one

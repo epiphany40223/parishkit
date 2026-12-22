@@ -213,6 +213,8 @@ def test_the_backup_command_seals_to_the_configured_key(rotated, monkeypatch, ca
     monkeypatch.setattr(
         startup_interlock, "StartupLease", lambda path, offline: nullcontext()
     )
+    # No upgrade holds the upgrade lock (#3622; test_backup.py runs the real one).
+    monkeypatch.setattr(backup, "upgrade_lock_free", lambda c: nullcontext(True))
     monkeypatch.setattr(backup, "run_backup", run_backup)
     with backup_login():
         assert main(["backup", "--config", "unused"]) == 0

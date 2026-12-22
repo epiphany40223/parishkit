@@ -55,6 +55,10 @@ CRON_BEGIN = "# BEGIN host crontab collection (#235)."
 CRON_END = "# END host crontab collection (#235).\n"
 LOCK_BEGIN = "# BEGIN off-site copy lock (#235)."
 LOCK_END = "# END off-site copy lock (#235).\n"
+# The upgrade's own lock and its test of the startup interlock (#3622),
+# which use the copy lock block's copy_lock_same.
+UPGRADE_LOCK_BEGIN = "# BEGIN upgrade lock (#3622)."
+UPGRADE_LOCK_END = "# END upgrade lock (#3622).\n"
 # The updater's call that runs the crontab collection (#3574), read from
 # its source: only the host package's own tests may import it.
 CALLS = ROOT / "src" / "parishkit" / "stewardship" / "host" / "docker.py"
@@ -379,6 +383,209 @@ def test_a_backups_directory_that_is_not_one_refuses(tmp_path, plant):
     assert "is not a directory" in result.stderr
     assert not log.exists()
     assert list(real.iterdir()) == []
+
+
+# The host half's upgrade lock and its test of the startup interlock (#3622),
+# run from the script's own block: `take DIR` runs upgrade_lock_take DIR 2,
+# `free FILE` runs interlock_free FILE, and each prints the status and
+# whether descriptor 10, the interlock's, was left open. With `check`, a
+# lock taken is then tested from a second open, shared and without
+# waiting, as a backup takes it.
+UPGRADE_LOCK_RUN = """rc=0
+case $1 in
+    take) upgrade_lock_take "$2" 2 || rc=$? ;;
+    free) interlock_free "$2" || rc=$? ;;
+esac
+echo "status=$rc"
+[ ! -e /dev/fd/10 ] || echo "descriptor 10 open"
+if [ "${3-}" = check ] && [ "$rc" -eq 0 ]; then
+    shared=0
+    flock -n -s -E 75 "$2" true || shared=$?
+    echo "shared take: $shared"
+fi
+"""
+
+
+def run_upgrade_lock(tmp_path, stand_ins, *arguments, env=None):
+    """Run the upgrade-lock block after the copy lock's (its copy_lock_same),
+    under ``set -euo pipefail`` as the host half is, with ``stand_ins``
+    (shell functions) defined first; bounded, so a hang fails the test."""
+    from .host_stubs import install_gnu_tools
+
+    if shutil.which("bash") is None:
+        pytest.skip("bash is not installed")
+    bin_dir = tmp_path / "bin"
+    install_gnu_tools(bin_dir)
+    script = tmp_path / "upgrade-lock.sh"
+    script.write_text(
+        "set -euo pipefail\n"
+        + layout_block(HOST, LOCK_BEGIN, LOCK_END)
+        + layout_block(HOST, UPGRADE_LOCK_BEGIN, UPGRADE_LOCK_END)
+        + stand_ins
+        + UPGRADE_LOCK_RUN
+    )
+    return subprocess.run(
+        ["bash", str(script), *arguments],
+        env={"PATH": f"{bin_dir}:{os.environ['PATH']}", **(env or {})},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
+# The flock stand-in is a shell function, as in the copy lock's test above;
+# it exits FLOCK_STATUS. SWAP makes `stat -c` on the name report another
+# inode, as a name swapped between the check and the open would.
+STAND_INS = (
+    'flock() { echo "$*" >>"$FLOCK_LOG"; return "${FLOCK_STATUS:-0}"; }\n'
+    "stat() {\n"
+    '    if [ -n "${SWAP-}" ] && [ "$1" = -c ]; then echo 0:0; return 0; fi\n'
+    '    command stat "$@"\n'
+    "}\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("plant", "flock_status"),
+    [
+        ("none", "0"),
+        ("none", "75"),
+        ("none", "1"),
+        ("link", "0"),
+        ("file", "0"),
+        ("swapped", "0"),
+    ],
+)
+def test_the_upgrade_lock_is_only_the_directory_and_says_why_it_failed(
+    tmp_path, plant, flock_status
+):
+    """Only the real directory at the name is locked, on descriptor 8, and
+    only an expired wait returns 75, so that only it is taken for a backup
+    still running; any other refusal returns 1 (#3622)."""
+    real = tmp_path / "real"
+    real.mkdir()
+    config = tmp_path / "config"
+    if plant == "link":
+        config.symlink_to(real)
+    elif plant == "file":
+        config.write_text("")
+    else:
+        config.mkdir()
+    log = tmp_path / "flock.log"
+    env = {"FLOCK_LOG": str(log), "FLOCK_STATUS": flock_status}
+    if plant == "swapped":
+        env["SWAP"] = "1"
+    result = run_upgrade_lock(tmp_path, STAND_INS, "take", str(config), env=env)
+    if plant != "none":
+        assert result.stdout.splitlines() == ["status=1"], result.stderr
+        assert "is not a directory" in result.stderr
+        assert not log.exists()
+        return
+    assert log.read_text().splitlines() == ["-E 75 -w 2 8"]
+    if flock_status == "0":
+        assert result.stdout.splitlines() == ["status=0"], result.stderr
+    elif flock_status == "75":
+        assert result.stdout.splitlines() == ["status=75"]
+        assert "TIMEOUT: waiting for the upgrade lock" in result.stderr
+        assert "(limit 2s)" in result.stderr
+    else:
+        assert result.stdout.splitlines() == ["status=1"]
+        assert "FAILED: flock on the upgrade lock" in result.stderr
+        assert "exited with status 1" in result.stderr
+        assert "TIMEOUT" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("plant", "flock_status"),
+    [
+        ("none", "0"),
+        ("none", "75"),
+        ("none", "1"),
+        ("link", "0"),
+        ("directory", "0"),
+        ("missing", "0"),
+        ("swapped", "0"),
+    ],
+)
+def test_the_interlock_test_locks_only_the_file_it_opened(
+    tmp_path, plant, flock_status
+):
+    """The interlock is tested on a descriptor of its own (10), opened
+    without creating and checked to be the plain file at the name, so a
+    link or a swapped name refuses and a missing interlock is never made;
+    the descriptor is closed whatever the outcome, and a held interlock
+    says how to find its holder (#3622)."""
+    run = tmp_path / "run"
+    run.mkdir()
+    lock = run / "startup.lock"
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.write_text("kept\n")
+    if plant == "link":
+        lock.symlink_to(elsewhere)
+    elif plant == "directory":
+        lock.mkdir()
+    elif plant != "missing":
+        lock.write_text("parishkit-stewardship-startup-v1\n")
+    log = tmp_path / "flock.log"
+    env = {"FLOCK_LOG": str(log), "FLOCK_STATUS": flock_status}
+    if plant == "swapped":
+        env["SWAP"] = "1"
+    result = run_upgrade_lock(tmp_path, STAND_INS, "free", str(lock), env=env)
+    assert "descriptor 10 open" not in result.stdout
+    if plant != "none":
+        assert result.stdout.splitlines() == ["status=1"], result.stderr
+        assert "is not a plain file; nothing was retargeted" in result.stderr
+        assert not log.exists()
+        assert plant != "missing" or not lock.exists()
+        assert elsewhere.read_text() == "kept\n"
+        return
+    assert log.read_text().splitlines() == ["-n -E 75 10"]
+    if flock_status == "0":
+        assert result.stdout.splitlines() == ["status=0"], result.stderr
+    elif flock_status == "75":
+        assert result.stdout.splitlines() == ["status=1"]
+        assert "Something still holds the startup interlock" in result.stderr
+        assert f"Find it with: sudo fuser -v {lock}" in result.stderr
+    else:
+        assert result.stdout.splitlines() == ["status=1"]
+        assert "FAILED: flock on the startup interlock" in result.stderr
+        assert "fuser" not in result.stderr
+
+
+@pytest.mark.skipif(shutil.which("flock") is None, reason="util-linux flock only")
+def test_the_upgrade_lock_and_interlock_test_meet_a_backups_real_flocks(tmp_path):
+    """On a host with flock: the two functions against a backup's own holds
+    (#3622), Python flocks on separate open files as a backup's process
+    takes them. A backup's shared hold on the configuration directory makes
+    the exclusive wait expire (75); let go, the lock is taken and outlives
+    flock(1), so a backup's shared take without waiting then fails. A
+    shared hold on the interlock makes its test refuse; let go, it passes.
+    """
+    import fcntl
+
+    config = tmp_path / "config"
+    config.mkdir()
+    lock = tmp_path / "startup.lock"
+    lock.write_text("parishkit-stewardship-startup-v1\n")
+    for path, flags in ((config, os.O_DIRECTORY), (lock, 0)):
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | flags)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_SH)
+            mode = "take" if path == config else "free"
+            held = run_upgrade_lock(tmp_path, "", mode, str(path))
+        finally:
+            os.close(descriptor)
+        free = run_upgrade_lock(tmp_path, "", mode, str(path), "check")
+        assert "descriptor 10 open" not in held.stdout + free.stdout
+        if mode == "take":
+            assert held.stdout.splitlines() == ["status=75"], held.stderr
+            assert "TIMEOUT: waiting for the upgrade lock" in held.stderr
+            assert free.stdout.splitlines() == ["status=0", "shared take: 75"]
+        else:
+            assert held.stdout.splitlines() == ["status=1"], held.stderr
+            assert "Something still holds the startup interlock" in held.stderr
+            assert free.stdout.splitlines() == ["status=0", "shared take: 0"]
+    assert lock.read_text() == "parishkit-stewardship-startup-v1\n"
 
 
 def test_both_scripts_carry_the_same_layout_block():
