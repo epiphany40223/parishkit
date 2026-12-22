@@ -288,6 +288,9 @@ def provision_runtime(configuration, *, image, checkout=None, bind_source_root=N
                 acl,
                 RuntimeLayout(configuration).interlock,
                 pending,
+                # Not there yet, but a killed writer may have left its
+                # temporary file (#3672).
+                completed,
             },
         )
         for directory in sorted(
