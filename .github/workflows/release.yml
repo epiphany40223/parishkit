@@ -736,6 +736,9 @@ jobs:
       packages: write
       id-token: write
       attestations: write
+    outputs:
+      # The publish job uploads no installer but these bytes (#3689).
+      installer-sha256: ${{ steps.installer.outputs.sha256 }}
     env:
       # The keyless signer: this workflow file at the exact tag it ran
       # from, as sync-release.yml's SIGNER is Sync's, and the issuer a host
@@ -781,6 +784,28 @@ jobs:
             echo "::error::The schema fingerprint (sha256 ${found}) is not the one the schema-fingerprint job made (${FINGERPRINT_SHA256}). Nothing was signed and ${GITHUB_REF_NAME} stays unpublished; re-run all of this run's jobs."
             exit 1
           fi
+
+      # The installer a person fetches and runs as root (host-tooling spec,
+      # HT-R-007, #3689): one file, built from the tagged checkout by its own
+      # build tool, as release_host_files.py rebuilds the updater, so the same
+      # tag always gives the same bytes. Built in this job, so that no
+      # artifact another job could change is attested, and before anything is
+      # signed, so that a failure leaves nothing signed.
+      - name: Build the installer
+        id: installer
+        env:
+          PYTHONPATH: src
+          SOURCE_DATE_EPOCH: "315532800"
+        run: |
+          version="${GITHUB_REF_NAME#stewardship-v}"
+          name="parishkit-stewardship-install-${version}.pyz"
+          if ! python3 -B -m parishkit.stewardship.host.tools parishkit-stewardship-install \
+              --release "${version}" --out "${RUNNER_TEMP}/${name}"; then
+            echo "::error::The installer could not be built from the tagged checkout (the build tool's message is above). Nothing was signed and ${GITHUB_REF_NAME} stays unpublished. Re-run this run's failed jobs only if that message blames the runner; the same checkout otherwise fails again."
+            exit 1
+          fi
+          echo "name=${name}" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "${RUNNER_TEMP}/${name}" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
 
       # cosign and the attestations push to GHCR with this login.
       - name: Log in to GHCR
@@ -840,17 +865,19 @@ jobs:
           push-to-registry: true
           create-storage-record: false
 
-      # release.json, the schema fingerprint and SHA256SUMS (host-tooling
-      # spec, "Release assets"; tools/ci/release_record.py says what they
-      # hold), new files in a new directory, so nothing earlier is ever
-      # replaced. Its min_from_version is the floor, not PREVIOUS, which
-      # the tool needs only to check the floor and the major version.
+      # release.json, the schema fingerprint, the installer and SHA256SUMS
+      # (host-tooling spec, "Release assets"; tools/ci/release_record.py says
+      # what they hold), new files in a new directory, so nothing earlier
+      # is ever replaced. The record's min_from_version is the floor, not
+      # PREVIOUS, which the tool needs only to check the floor and the
+      # major version.
       - name: Write the release record
         env:
           REFERENCE: ${{ needs.publish-image.outputs.reference }}
           SERVICES: ${{ needs.publish-image.outputs.services }}
           UPDATER_SHA256: ${{ needs.publish-image.outputs.updater-sha256 }}
           PREVIOUS: ${{ needs.check-tag.outputs.previous }}
+          INSTALLER: ${{ steps.installer.outputs.name }}
         run: |
           printf '%s\n' "${SERVICES}" > "${RUNNER_TEMP}/service-images.json"
           mkdir "${RUNNER_TEMP}/release-record"
@@ -858,7 +885,8 @@ jobs:
             --image "${REFERENCE}" --services "${RUNNER_TEMP}/service-images.json" \
             --updater-sha256 "${UPDATER_SHA256}" \
             --previous "${PREVIOUS}" --out "${RUNNER_TEMP}/release-record" \
-            --fingerprint "${RUNNER_TEMP}/fingerprint/schema-fingerprint.json"
+            --fingerprint "${RUNNER_TEMP}/fingerprint/schema-fingerprint.json" \
+            --installer "${RUNNER_TEMP}/${INSTALLER}"
           cat "${RUNNER_TEMP}/release-record/release.json" "${RUNNER_TEMP}/release-record/SHA256SUMS"
 
       # Each with its own build provenance, kept as a Sigstore bundle that
@@ -877,6 +905,13 @@ jobs:
         with:
           subject-path: ${{ runner.temp }}/release-record/schema-fingerprint.json
 
+      - name: Attest the installer's build provenance
+        id: installer-provenance
+        timeout-minutes: 10
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/release-record/${{ steps.installer.outputs.name }}
+
       - name: Attest the checksums' build provenance
         id: sums-provenance
         timeout-minutes: 10
@@ -888,19 +923,23 @@ jobs:
         env:
           RECORD_BUNDLE: ${{ steps.record-provenance.outputs.bundle-path }}
           FINGERPRINT_BUNDLE: ${{ steps.fingerprint-provenance.outputs.bundle-path }}
+          INSTALLER_BUNDLE: ${{ steps.installer-provenance.outputs.bundle-path }}
           SUMS_BUNDLE: ${{ steps.sums-provenance.outputs.bundle-path }}
+          INSTALLER: ${{ steps.installer.outputs.name }}
         run: |
           cp "${RECORD_BUNDLE}" "${RUNNER_TEMP}/release-record/release.json.sigstore.json"
           cp "${FINGERPRINT_BUNDLE}" "${RUNNER_TEMP}/release-record/schema-fingerprint.json.sigstore.json"
+          cp "${INSTALLER_BUNDLE}" "${RUNNER_TEMP}/release-record/${INSTALLER}.sigstore.json"
           cp "${SUMS_BUNDLE}" "${RUNNER_TEMP}/release-record/SHA256SUMS.sigstore.json"
 
       # What a host does with these assets (host-tooling spec,
-      # "Verification", steps 3, 4 and 6): the bundles of SHA256SUMS,
-      # release.json and the schema fingerprint, the two files against the
-      # checksums and this release, then the image the record names, its
-      # signature and both attestations from the registry, each for this
-      # workflow at this exact tag. Then another release's identity, which
-      # must be refused. A failure fails this job, so the publish job never
+      # "Verification", steps 3, 4 and 6), and a person with the installer:
+      # the bundles of SHA256SUMS, release.json, the schema fingerprint and
+      # the installer, the three files against the checksums and this
+      # release, then the image the record names, its signature and both
+      # attestations from the registry, each for this workflow at this
+      # exact tag. Then another release's identity, which must be refused.
+      # A failure fails this job, so the publish job never
       # runs and no GitHub Release names the image.
       - name: Verify as a host will
         timeout-minutes: 10
@@ -908,11 +947,12 @@ jobs:
         env:
           REFERENCE: ${{ needs.publish-image.outputs.reference }}
           UPDATER_SHA256: ${{ needs.publish-image.outputs.updater-sha256 }}
+          INSTALLER: ${{ steps.installer.outputs.name }}
         run: |
           identity="${SIGNER}@refs/tags/${GITHUB_REF_NAME}"
           wrong="${SIGNER}@refs/tags/stewardship-v0.0.0"
           provenance=https://slsa.dev/provenance/v1
-          for asset in SHA256SUMS release.json schema-fingerprint.json; do
+          for asset in SHA256SUMS release.json schema-fingerprint.json "${INSTALLER}"; do
             cosign verify-blob-attestation --bundle "${asset}.sigstore.json" \
               --type "${provenance}" --certificate-identity "${identity}" \
               --certificate-oidc-issuer "${OIDC_ISSUER}" "${asset}"
@@ -982,6 +1022,7 @@ jobs:
           # match them.
           REFERENCE: ${{ needs.publish-image.outputs.reference }}
           NOTES_SHA256: ${{ needs.validate.outputs.notes-sha256 }}
+          INSTALLER_SHA256: ${{ needs.sign-release.outputs.installer-sha256 }}
         run: |
           # Release Please drafted this release with its changelog section
           # (#3241). Add the release record's assets, then set the complete
@@ -993,8 +1034,9 @@ jobs:
             echo "::error::${GITHUB_REF_NAME} has no draft release to publish (isDraft: ${draft}). If Release Please has not made it, run its workflow (gh workflow run release-please.yml), then re-run this job."
             exit 1
           fi
-          # The notes must be the very bytes validate wrote, and the record
-          # must name the image publish-image pushed (#3216).
+          # The notes must be the very bytes validate wrote, the record must
+          # name the image publish-image pushed (#3216), and the installer
+          # must be the one sign-release built (#3689).
           if test "$(sha256sum release-notes.md | cut -d ' ' -f 1)" != "${NOTES_SHA256}"; then
             echo "::error::The release notes are not the ones the validate job wrote (sha256 ${NOTES_SHA256}). ${GITHUB_REF_NAME} stays unpublished; re-run all of this run's jobs."
             exit 1
@@ -1004,26 +1046,33 @@ jobs:
             echo "::error::The release record names ${recorded}, but publish-image pushed ${REFERENCE}. ${GITHUB_REF_NAME} stays unpublished; re-run all of this run's jobs, so that one attempt makes both."
             exit 1
           fi
+          installer="parishkit-stewardship-install-${GITHUB_REF_NAME#stewardship-v}.pyz"
+          found="$(sha256sum "release-record/${installer}" | cut -d ' ' -f 1)"
+          if test -z "${found}" || test "${found}" != "${INSTALLER_SHA256}"; then
+            echo "::error::The installer (sha256 ${found:-none}) is not the one the sign-release job built (${INSTALLER_SHA256}). ${GITHUB_REF_NAME} stays unpublished; re-run all of this run's jobs."
+            exit 1
+          fi
           gh release view "${GITHUB_REF_NAME}" --json body --jq .body > notes.md
           # The release names the exact immutable reference the deployment
           # configuration must carry; operators copy it, never a tag.
           cat release-notes.md >> notes.md
           # shellcheck disable=SC2016 # Markdown backticks, not an expansion.
           printf '\nApplication image: `%s`\n' "${REFERENCE}" >> notes.md
-          # The record, the schema fingerprint, their checksums and each
-          # one's provenance bundle (HT-R-007), never replaced (no
-          # --clobber): one this job's earlier attempt left on the draft
-          # must be the very same file. Only a finished upload counts; a
-          # broken one, or any failed transfer, gets the same way out as a
-          # different file.
+          # The record, the schema fingerprint, the installer, their
+          # checksums and each one's provenance bundle (HT-R-007), never
+          # replaced (no --clobber): one this job's earlier attempt left on
+          # the draft must be the very same file. Only a finished upload
+          # counts; a broken one, or any failed transfer, gets the same way
+          # out as a different file.
           stop() {
-            echo "::error::$1 The draft of ${GITHUB_REF_NAME} stays unpublished. Delete the draft's release.json, schema-fingerprint.json, SHA256SUMS and their .sigstore.json bundles, those it has (gh release delete-asset ${GITHUB_REF_NAME} NAME), then re-run this job."
+            echo "::error::$1 The draft of ${GITHUB_REF_NAME} stays unpublished. Delete the draft's release.json, schema-fingerprint.json, ${installer}, SHA256SUMS and their .sigstore.json bundles, those it has (gh release delete-asset ${GITHUB_REF_NAME} NAME), then re-run this job."
             exit 1
           }
           uploaded="$(gh release view "${GITHUB_REF_NAME}" --json assets \
             --jq '.assets[] | select(.state == "uploaded") | .name')"
-          for asset in release.json schema-fingerprint.json SHA256SUMS \
-            release.json.sigstore.json schema-fingerprint.json.sigstore.json SHA256SUMS.sigstore.json; do
+          for asset in release.json schema-fingerprint.json "${installer}" SHA256SUMS \
+            release.json.sigstore.json schema-fingerprint.json.sigstore.json \
+            "${installer}.sigstore.json" SHA256SUMS.sigstore.json; do
             if ! grep -qxF "${asset}" <<<"${uploaded}"; then
               gh release upload "${GITHUB_REF_NAME}" "release-record/${asset}" ||
                 stop "Uploading ${asset} failed."

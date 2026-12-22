@@ -1221,13 +1221,17 @@ gh() {
     esac
 }
 """
-# Stewardship's release record (#3216), as the publish job downloads it.
+# Stewardship's release record (#3216) and installer (#3689), as the publish
+# job downloads them.
+INSTALLER = "parishkit-stewardship-install-1.2.3.pyz"
 RECORD = (
     "release.json",
     "schema-fingerprint.json",
+    INSTALLER,
     "SHA256SUMS",
     "release.json.sigstore.json",
     "schema-fingerprint.json.sigstore.json",
+    f"{INSTALLER}.sigstore.json",
     "SHA256SUMS.sigstore.json",
 )
 
@@ -1245,8 +1249,9 @@ NOTES = "\nEvidence.\n"
 
 def publish(tmp_path, product, recorded="x", **env):
     """Run a release workflow's publish step, with a record naming the image
-    recorded, the pushed image x and the notes' own checksum as Stewardship's
-    job outputs (env may replace them); return its result and gh calls."""
+    recorded, the pushed image x and the notes' and the installer's own
+    checksums as Stewardship's job outputs (env may replace them); return
+    its result and gh calls."""
     name, job = ("release.yml", "publish")
     if product == "sync":
         name, job = ("sync-release.yml", "release")
@@ -1274,6 +1279,9 @@ def publish(tmp_path, product, recorded="x", **env):
             "BODY": "## [1.2.3] The changelog",
             "REFERENCE": "x",
             "NOTES_SHA256": hashlib.sha256(NOTES.encode()).hexdigest(),
+            "INSTALLER_SHA256": hashlib.sha256(
+                record_file(INSTALLER).encode()
+            ).hexdigest(),
             **env,
         },
         capture_output=True,
@@ -1344,6 +1352,10 @@ def test_only_a_draft_is_ever_changed(tmp_path, product):
             {"NOTES_SHA256": "0" * 64},
             "The release notes are not the ones the validate job wrote",
         ),
+        # An installer that is not the one sign-release built (#3689), or no
+        # checksum to hold it to.
+        ({"INSTALLER_SHA256": "0" * 64}, "is not the one the sign-release job built"),
+        ({"INSTALLER_SHA256": ""}, "is not the one the sign-release job built"),
     ],
 )
 def test_the_artifacts_must_match_the_job_outputs(tmp_path, change, error):
@@ -1375,9 +1387,9 @@ def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
     uploaded again; anything else leaves the draft unpublished (HT-R-007)."""
     earlier = tmp_path / "earlier-assets"
     earlier.mkdir()
-    for asset in RECORD[:3]:
+    for asset in RECORD[:4]:
         (earlier / asset).write_text(record_file(asset))
-    on_draft = "\n".join(RECORD[:3])
+    on_draft = "\n".join(RECORD[:4])
     result, calls = publish(
         tmp_path / "same", "stewardship", ASSETS=on_draft, EARLIER=str(earlier)
     )
@@ -1392,7 +1404,7 @@ def test_a_re_run_finishes_the_draft_without_replacing_an_asset(tmp_path):
         call for call in calls if call.startswith(("release upload", "release edit"))
     ]
     assert writes == [
-        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[3:]),
+        *(f"release upload {tag} release-record/{asset}" for asset in RECORD[4:]),
         f"release edit {tag} --title {tag} --notes-file notes.md "
         "--draft=false --latest",
     ]

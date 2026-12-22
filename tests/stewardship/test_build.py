@@ -219,7 +219,8 @@ def test_a_release_attaches_no_python_distribution():
     wheel: test_configuration_schema.py's
     test_wheel_includes_frozen_schema_catalog, in the non-database suite,
     with the locked frontend. Its only assets are the release record's
-    (#3216; tests/test_release_please.py runs the step that uploads them)."""
+    (#3216) and the installer (#3689); tests/test_release_please.py runs the
+    step that uploads them."""
     text = (ROOT / ".github/workflows/release.yml").read_text()
     for gone in ("python -m build", "dist/", "wheel", "sdist"):
         assert gone not in text, gone

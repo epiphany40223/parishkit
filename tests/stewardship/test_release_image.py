@@ -518,6 +518,10 @@ TAG = f"stewardship-v{_MAJOR}.{_MINOR + 1}.0"
 UPDATER_SHA256 = "f" * 64
 SIGNER = "https://github.com/epiphany40223/parishkit/.github/workflows/release.yml"
 PINNED = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40}")
+# The installer's name in that release (#3689), and what the signing job's
+# step that builds it hands to the later ones.
+INSTALLER = f"parishkit-stewardship-install-{TAG.removeprefix('stewardship-v')}.pyz"
+INSTALLER_NAME = "${{ steps.installer.outputs.name }}"
 
 
 def sync_release():
@@ -706,6 +710,7 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
     for name, asset in (
         ("Attest the release record's build provenance", "release.json"),
         ("Attest the schema fingerprint's build provenance", "schema-fingerprint.json"),
+        ("Attest the installer's build provenance", INSTALLER_NAME),
         ("Attest the checksums' build provenance", "SHA256SUMS"),
     ):
         step = steps[name]
@@ -715,8 +720,12 @@ def test_the_record_is_written_attested_and_kept_for_the_release():
         }
         bundle = f"steps.{step['id']}.outputs.bundle-path"
         keep = steps["Keep each bundle beside what it attests"]
-        assert bundle in json.dumps(keep["env"])
-        assert f"release-record/{asset}.sigstore.json" in keep["run"]
+        (variable,) = [name for name, value in keep["env"].items() if bundle in value]
+        kept = asset.replace(INSTALLER_NAME, "${INSTALLER}")
+        copied = f"${{RUNNER_TEMP}}/release-record/{kept}.sigstore.json"
+        assert f'cp "${{{variable}}}" "{copied}"\n' in keep["run"]
+    for name in ("Keep each bundle beside what it attests", "Verify as a host will"):
+        assert steps[name]["env"]["INSTALLER"] == INSTALLER_NAME
     upload = steps["Upload the release record"]["with"]
     assert upload["name"] == "release-record"
     assert upload["if-no-files-found"] == "error"
@@ -943,6 +952,54 @@ def fingerprint_file(tmp_path):
     return path
 
 
+def build_installer(tmp_path, **env):
+    """Run the signing job's own step that builds the installer (#3689) into
+    tmp_path; return its result and its outputs."""
+    step = steps_of(release()["jobs"]["sign-release"])["Build the installer"]
+    output = tmp_path / "installer-output"
+    output.write_text("")
+    env = {**step["env"], "GITHUB_OUTPUT": str(output), **env}
+    result = run_step(tmp_path, step, cwd=ROOT, **env)
+    return result, dict(line.split("=") for line in output.read_text().splitlines())
+
+
+def test_the_signing_job_builds_the_installer_before_it_signs(tmp_path):
+    """From the tagged checkout, the same bytes each time, with its sha256 as
+    a job output for the publish job (#3689)."""
+    built = []
+    for name in ("first", "second"):
+        (tmp_path / name).mkdir()
+        result, outputs = build_installer(tmp_path / name)
+        assert result.returncode == 0, result.stdout + result.stderr
+        data = (tmp_path / name / INSTALLER).read_bytes()
+        assert outputs == {
+            "name": INSTALLER,
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
+        built.append(data)
+    assert built[0] == built[1]
+    jobs = release()["jobs"]
+    job = jobs["sign-release"]
+    assert steps_of(job)["Build the installer"]["id"] == "installer"
+    assert job["outputs"] == {
+        "installer-sha256": "${{ steps.installer.outputs.sha256 }}"
+    }
+    names = [step.get("name") for step in job["steps"]]
+    assert names.index("Build the installer") < names.index("Sign the image")
+    publish = steps_of(jobs["publish"])["Publish GitHub release"]
+    assert publish["env"]["INSTALLER_SHA256"] == (
+        "${{ needs.sign-release.outputs.installer-sha256 }}"
+    )
+
+
+def test_an_installer_that_does_not_build_stops_the_release(tmp_path):
+    """Before anything is signed, with words that say what to do (#3689)."""
+    result, outputs = build_installer(tmp_path, SOURCE_DATE_EPOCH="")
+    assert result.returncode == 1 and outputs == {}
+    assert "::error::The installer could not be built" in result.stdout
+    assert "Nothing was signed" in result.stdout
+
+
 def verify(tmp_path, **env):
     """Run the "Verify as a host will" step on a record written for IMAGE;
     return its result and cosign's calls."""
@@ -950,6 +1007,8 @@ def verify(tmp_path, **env):
     assert step["working-directory"] == "${{ runner.temp }}/release-record"
     folder = tmp_path / "release-record"
     folder.mkdir()
+    built, _ = build_installer(tmp_path)
+    assert built.returncode == 0, built.stdout + built.stderr
     answer = tmp_path / "service-images.json"
     answer.write_text(
         json.dumps(dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64))
@@ -970,6 +1029,8 @@ def verify(tmp_path, **env):
                 PREVIOUS,
                 "--fingerprint",
                 str(fingerprint_file(tmp_path)),
+                "--installer",
+                str(tmp_path / INSTALLER),
                 "--out",
                 str(folder),
             ]
@@ -991,6 +1052,7 @@ def verify(tmp_path, **env):
             "RUNNER_TEMP": str(tmp_path),
             "REFERENCE": IMAGE,
             "UPDATER_SHA256": UPDATER_SHA256,
+            "INSTALLER": INSTALLER,
             **env,
         },
         capture_output=True,
@@ -1041,6 +1103,14 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
             *exact,
             "schema-fingerprint.json",
         ],
+        [
+            blob,
+            "--bundle",
+            f"{INSTALLER}.sigstore.json",
+            *provenance,
+            *exact,
+            INSTALLER,
+        ],
         ["verify", *exact, IMAGE],
         ["verify-attestation", *provenance, *exact, IMAGE],
         [
@@ -1069,12 +1139,13 @@ def test_the_workflow_verifies_the_release_as_a_host_will(tmp_path, capsys):
         # A bundle that does not verify: nothing of the record is read.
         ({"FAIL_ON": "release.json.sigstore.json"}, 2, None),
         # The record names another image than the one pushed.
-        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 3, "not the pushed"),
+        ({"REFERENCE": IMAGE.replace("a" * 64, "b" * 64)}, 4, "not the pushed"),
         # Or another updater than the one taken out of it (#3582).
-        ({"UPDATER_SHA256": "e" * 64}, 3, "but the pushed image's updater"),
+        ({"UPDATER_SHA256": "e" * 64}, 4, "but the pushed image's updater"),
         ({"FAIL_ON": "schema-fingerprint.json.sigstore.json"}, 3, None),
-        ({"FAIL_ON": "spdx"}, 6, None),
-        ({"ACCEPT_WRONG": "1"}, 7, "accepted another release's identity"),
+        ({"FAIL_ON": f"{INSTALLER}.sigstore.json"}, 4, None),
+        ({"FAIL_ON": "spdx"}, 7, None),
+        ({"ACCEPT_WRONG": "1"}, 8, "accepted another release's identity"),
     ],
 )
 def test_a_failed_check_stops_the_release(tmp_path, env, calls_made, error):
@@ -1198,10 +1269,14 @@ def test_only_the_fingerprint_that_was_proved_is_signed(tmp_path, same):
     assert result.returncode == 0, result.stdout + result.stderr
     # The same file then goes into the release.
     answer = dict.fromkeys(record_tool.SERVICES, "caddy@sha256:" + "c" * 64)
+    assert build_installer(tmp_path)[0].returncode == 0
+    writing = steps_of(signing)["Write the release record"]
+    assert writing["env"]["INSTALLER"] == INSTALLER_NAME
     result = run_step(
         tmp_path,
-        steps_of(signing)["Write the release record"],
+        writing,
         cwd=ROOT,
+        INSTALLER=INSTALLER,
         REFERENCE=IMAGE,
         SERVICES=json.dumps(answer),
         UPDATER_SHA256=UPDATER_SHA256,

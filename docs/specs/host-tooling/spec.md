@@ -569,8 +569,12 @@ statement of what its upgrade needs.
   - from the installer's first release on (the updater ships first,
     see [Order of work](#order-of-work)), the installer zipapp,
     `parishkit-PRODUCT-install-X.Y.Z.pyz`, its sha256 in `SHA256SUMS`,
-    and its build-provenance attestation as a Sigstore bundle asset;
-  - and with it the one-command script (below, "the bootstrap script"),
+    and its build-provenance attestation as a Sigstore bundle asset
+    *(Proposed, [#3689](https://github.com/epiphany40223/parishkit/issues/3689):
+    the job that signs builds it, from the tagged checkout, and the job that
+    publishes uploads only those bytes)*;
+  - and with it *(Proposed, #3689: later, after the first install on a real
+    server)* the one-command script (below, "the bootstrap script"),
     `parishkit-PRODUCT-install-X.Y.Z.sh`, with its own sha256 in
     `SHA256SUMS` and its own build-provenance attestation, as the
     installer has.
@@ -5851,8 +5855,9 @@ slices this draft proposes:
    *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. All of
    Stewardship's hooks are done and joined into one command
    ([#3655](https://github.com/epiphany40223/parishkit/issues/3655) to
-   [#3685](https://github.com/epiphany40223/parishkit/issues/3685)), which no
-   release carries yet.
+   [#3685](https://github.com/epiphany40223/parishkit/issues/3685)), which
+   each Stewardship release publishes as one signed file *(Proposed,
+   [#3689](https://github.com/epiphany40223/parishkit/issues/3689))*.
 9. The periodic installer job (P-2e); for Stewardship, *(Proposed, #3688)* the
    [whole install in CI](#periodic-installer-tests).
 10. The Python port of Stewardship's host half, splitting the coarse

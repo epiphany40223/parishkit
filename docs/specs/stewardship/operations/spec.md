@@ -80,8 +80,9 @@ spec's [release assets](../../host-tooling/spec.md#release-assets)
 (HT-R-007) require (#3216); a failure of any of them publishes no release
 (#392). The release helper and the upgrade runbook verify the provenance
 with `gh attestation verify` before the digest is deployed. Besides the
-image, a release ships only its record: its GitHub Release has notes, which
-name the digest, and the record's assets, and no Python wheel or sdist
+image, a release ships only its record and *(Proposed, #3689)* the installer:
+its GitHub Release has notes, which name the digest, and those assets, and no
+Python wheel or sdist
 (Administrator, 2026-12-15, #3241: nothing used them; those of releases up
 to 1.48.0 stay).
 Merging the release pull request is the release, and needs a human's
