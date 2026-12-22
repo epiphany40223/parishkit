@@ -315,6 +315,7 @@ DURABLE_CALLS = {
     "copy_open": "n = disk.copy_open(fd, fd, 16, limit=1, what='x')\n",
     "flush_open": "disk.flush_open('the backup', 'x', fd)\n",
     "link_new": "name = disk.link_new(fd, fd, ['y'])\n",
+    "write_at": "disk.write_at(fd, 'x', b'', 0o600, 1, 1)\n",
     "unlink_at": "disk.unlink_at(fd, 'x')\n",
     "remove_dir_at": "disk.remove_dir_at(fd, 'x')\n",
     "remove_tree_at": "disk.remove_tree_at(fd, 'x')\n",

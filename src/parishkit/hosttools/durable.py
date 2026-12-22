@@ -85,6 +85,8 @@ through here (R-DUR-2). What it provides:
   is at a name in a directory open at a descriptor, a directory with
   all it holds, through descriptors, no link followed, bounded in names
   and depth, and never onto another filesystem (``NotRemoved``).
+- **A file written where others than root may change names**: ``write_at``
+  is ``write`` through the descriptor of the file's directory.
 - **A tree put in place**: ``move_dir_at`` flushes all that a directory
   holds, then renames it to a name that must be free, or an empty
   directory's, so a tree another program filled is there whole or not.
@@ -609,6 +611,25 @@ class Durable:
             self._discard(temp)
             raise
         self.flush(f"the new content of {path}", [path.parent])
+
+    def write_at(self, at, name, data, mode, uid, gid):
+        """``write`` for the file ``name`` in the directory open at ``at``:
+        for a directory that others than root may change, where a path could
+        be led somewhere else. What a power cut leaves beside it (a name
+        that ``leftover_of`` knows) is the caller's to remove."""
+        barrier, name = f"the new content of {name}", _component(name)
+
+        temp, fd = self._temporary(
+            name, lambda temp: self.fs.fs_create_at(at, temp, mode, uid, gid)
+        )
+        try:
+            self._fill(fd, [data], temp, barrier)
+            self.fs.fs_rename_at(at, temp, name)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                self.fs.fs_unlink_at(at, temp)
+            raise
+        self.flush_open(barrier, name, at)
 
     def write_by(self, path, fill, check, mode=PRIVATE, uid=ROOT, gid=ROOT):
         """Replace ``path``'s content atomically, as ``write`` does, with
@@ -1493,7 +1514,16 @@ class Durable:
         return True
 
     def _beside(self, path, mode, uid, gid):
-        """Create a temporary file beside ``path``; return it and its fd.
+        """Create a temporary file beside ``path``; return it and its fd."""
+        temp, fd = self._temporary(
+            path.name,
+            lambda temp: self.fs.fs_create(path.with_name(temp), mode, uid, gid),
+        )
+        return path.with_name(temp), fd
+
+    def _temporary(self, name, create):
+        """Have ``create`` make a temporary file for ``name``, given its
+        name; return that and what ``create`` returned.
 
         Each try takes a fresh token, refused (ValueError) unless it has
         the one form; a name already taken (by anything, a link included)
@@ -1506,9 +1536,9 @@ class Durable:
                     f"a temporary name's token must be {TOKEN_LENGTH} lowercase "
                     f"hexadecimal characters, not {token!r}"
                 )
-            temp = path.with_name(TEMPORARY.format(name=path.name, token=token))
+            temp = TEMPORARY.format(name=name, token=token)
             try:
-                return temp, self.fs.fs_create(temp, mode, uid, gid)
+                return temp, create(temp)
             except FileExistsError as error:
                 taken = error
         raise taken
