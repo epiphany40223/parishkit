@@ -1,0 +1,10 @@
+# Stewardship's backups, written by its installer: the backup twice a day,
+# one that was asked for on the site, and the copy to Google Drive.
+# To switch one off, put a "#" before its line. Do not write a line in
+# another way: updates and restores look for this form (backup runbook,
+# "The uploader's cron line").
+PATH=/usr/sbin:/usr/bin:/sbin:/bin
+COMPOSE_PROGRESS=quiet
+17 11,23 * * * root docker compose -f /opt/parishkit/config/services/compose.json -p parishkit-stewardship run --rm backup-worker >>/var/log/stewardship-backup.log 2>&1
+*/5 * * * * root docker compose -f /opt/parishkit/config/services/compose.json -p parishkit-stewardship run --rm backup-worker backup --request --config /opt/parishkit/config/services/backup-worker.yaml >>/var/log/stewardship-backup.log 2>&1
+*/5 * * * * root docker compose -f /opt/parishkit/config/services/compose.json -p parishkit-stewardship run --rm -T backup-uploader >>/var/log/stewardship-backup.log 2>&1

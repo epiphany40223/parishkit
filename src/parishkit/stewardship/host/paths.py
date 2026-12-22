@@ -110,6 +110,13 @@ IMAGE_KEY = PurePosixPath("/key") / KEY_GIVEN.name
 CRONTAB = PurePosixPath("/etc/crontab")
 CRON_DIR = PurePosixPath("/etc/cron.d")
 USER_CRONTABS = PurePosixPath("/var/spool/cron/crontabs")
+# The installer's own file of the backups' cron lines (``install_cron``,
+# #3677), and the log that they and the upgrade's own backups write to.
+BACKUP_CRON = CRON_DIR / "parishkit-stewardship"
+BACKUP_LOG = PurePosixPath("/var/log/stewardship-backup.log")
+# When two of the lines start: no path, but the structural test takes its
+# slash for one.
+EVERY_FIVE_MINUTES = "*/5 * * * *"
 # Docker's data, if not set up otherwise, and Docker installed as a snap.
 DOCKER_DATA = PurePosixPath("/var/lib/docker")
 SNAP_DOCKER = PurePosixPath("/snap/bin/docker")
@@ -142,6 +149,10 @@ IMAGE_TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 WEB_SETTINGS = "/config/services/web.yaml"
 SCHEDULER_SETTINGS = "/config/services/scheduler.yaml"
 MAIL_SETTINGS = "/config/services/mail-dispatch.yaml"
+# The rendered Compose file that every cron line names, and the settings of
+# the backup's service, both under the runtime root too.
+COMPOSE = "/config/services/compose.json"
+BACKUP_SETTINGS = "/config/services/backup-worker.yaml"
 # The site's page that HT-R-027's check asks for (``before.Before.page``),
 # as the host half asks for it: no file of the host.
 SIGN_IN = "/admin/login"
@@ -159,7 +170,15 @@ PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
 # The installer's credential files are not here either: ``install_setup``
 # removes what is left of its own writes in their directories.
 WRITTEN_ATOMICALLY = frozenset(
-    {COSIGN, NOTICE_FACTS, NOTICE_SERVICE, DEPLOYMENT_YAML, KEY_GIVEN, INPUT_DROP}
+    {
+        COSIGN,
+        NOTICE_FACTS,
+        NOTICE_SERVICE,
+        DEPLOYMENT_YAML,
+        KEY_GIVEN,
+        INPUT_DROP,
+        BACKUP_CRON,
+    }
 )
 
 # Stewardship's secrets, which every message its updater writes is

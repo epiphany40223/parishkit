@@ -4219,10 +4219,10 @@ Install hooks:
   family, where `iptables` is deprecated in favour of nftables, the
   rule's form is to confirm on a real RHEL 10 image in the
   platform-layer PR); the deployment UUID and the Compose project name;
-  the deployment YAML; the credential files with their owner and mode;
-  the backup and uploader cron lines (P-8). *(Proposed, #3668 and #3674)* It
+  the deployment YAML; the credential files with their owner and mode.
+  *(Proposed, #3668 and #3674)* It
   is `parishkit.stewardship.host.install_setup`, with what it puts outside
-  the runtime root in `install_server`; the cron lines are not built yet.
+  the runtime root in `install_server`.
   Each step looks before it acts, in this order, but for the deployment UUID,
   which is only used, and the one-offs, which are told of together:
   - **The backup key's check** *(Proposed, #3674)*. A key that was given is
@@ -4359,6 +4359,44 @@ Install hooks:
     the rule first with ufw on; and the words of `iptables -S INPUT`.
 - **`first_start`:** the first deployment's order
   ([startup and upgrades](../stewardship/operations/spec.md#startup-and-upgrades)).
+  *(Proposed, #3677)* Its last act is the backup's cron file (P-8), in
+  `parishkit.stewardship.host.install_cron`. It is the only part built yet:
+  - **The file** is `/etc/cron.d/parishkit-stewardship`, root's with mode
+    0644, written atomically. cron skips a name with a dot: this one has
+    none, and the temporary file's has, so cron never reads half a file.
+  - **Its lines** are the backup runbook's, run as root: the
+    [scheduled backup](../../guides/stewardship-backup-runbook.md#the-nightly-backup)
+    at 11:17 and 23:17, the request mode every five minutes and
+    [the uploader](../../guides/stewardship-backup-runbook.md#the-uploaders-cron-line)
+    every five minutes. The file sets its own `PATH`. The output is appended
+    to `/var/log/stewardship-backup.log`, where the upgrade records its own
+    backups; nothing rotates that log yet.
+  - **The times** are by the server's own clock, since Ubuntu's cron has no
+    time zone per file. Where that clock changes for summer time, two
+    backups are once 11 and once 13 hours apart each year, well within the 24
+    hours of the overdue alert.
+  - **The Compose file** they name is `compose.json`, from the first day on.
+    The three that provisioning renders differ only in the name of the
+    worker's settings file, and those two settings files are the same, so the
+    lines never have to change.
+  - **A file that is there** is never written over, on a repair either. One
+    that is not exactly the installer's text, or is a link, not root's or
+    writable by others, is left alone and named with a warning: somebody may
+    have switched the backups off for a restore. The warning says how to get
+    the installer's own back. A missing one is written, on a repair too, and
+    the run says when the backups now start. With no `/etc/cron.d` the hook
+    fails, saying to install cron.
+  - *Test:* the text goes through the upgrade script's own look for such
+    lines, and the installer's (`host_checks`); every line is held to the
+    runbook, and every service, option and path to the golden Compose file of
+    a production site or the code that owns it. The three rendered files are
+    compared for every profile, with overrides, a source root and a checkout.
+    A run killed at any operation leaves no half file under a name that cron
+    reads.
+  - **To confirm on a real server:** that cron takes the file and runs all
+    three lines, that Compose itself writes nothing to the log when all
+    goes well (`COMPOSE_PROGRESS=quiet`), and that cron runs on a new
+    Ubuntu server.
 - **`health`:** the Admin sign-in page `/admin/login`, where only a 200
   is an answer, with `pk-stewardship health` run inside `web` as its own
   check. Caddy denies `/health/` publicly (the deployment runbook's
@@ -4996,7 +5034,10 @@ from the timer or by hand with `update --now`
   configured, since the production upgrade already abandons without an
   off-host copy. Until then, a new install included, the updater only
   reports available releases, and Home says "Automatic updates wait
-  for off-site backup copies".
+  for off-site backup copies". *Proposed (#3677):* the lines are written
+  at the end of `first_start` instead of in `setup`. Until the site runs
+  they could only fail, two of them every five minutes, and an install that
+  waits for its next run can stay so for days.
 - **Fail forward.** *Decided (Stewardship's existing fail-forward
   policy, in its operations spec and the deployment runbook's
   [Rollback](../../guides/stewardship-deployment-runbook.md#rollback),
