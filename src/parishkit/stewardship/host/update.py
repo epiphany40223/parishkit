@@ -43,7 +43,7 @@ JSON events, as an update run's (HT-R-030):
    (``flow.Run.rotate``, HT-R-030), as an update run does.
 2. The working directory in ``/run``, made fresh, and cosign, kept if it
    hashes to this machine's pin, else downloaded; every check runs
-   through its one descriptor (``published.Downloads``).
+   through its one descriptor (``published.downloads``).
 3. The shared resolution (``resolve``) with Stewardship's values
    (``published.SOURCE``): its releases newer than the running one, each
    verified oldest first, the newest that fits chosen, and its image
@@ -204,7 +204,7 @@ def parts(version):
 
 class Updater(flow.Run):
     """One run of ``--check`` (``flow.Run``): the release that runs, and
-    the working directory and cosign (``published.Downloads``)."""
+    the working directory and cosign (``published.downloads``)."""
 
     REFUSALS = (
         Refusal,
@@ -219,7 +219,7 @@ class Updater(flow.Run):
         call, so it needs no launcher."""
         super().__init__(paths.LAYOUT, host, supervisor, ())
         self.running = version
-        self.downloads = published.Downloads(Refusal)
+        self.downloads = published.downloads(Refusal)
 
     def output(self):
         """The update log's JSON events, as the engine's, which writes the
