@@ -43,6 +43,9 @@ from parishkit.stewardship.host import (
     update,
 )
 
+from ..test_update_health import DAY, watched
+from ..test_update_health import FAILED as UPDATE_FAILED
+from ..test_update_health import STOPPED as UPDATE_CHECKS_STOPPED
 from .fakedocker import FAILED, GOOD, PROJECT, SCRIPTS, Image
 from .test_before import (
     NEXT,
@@ -685,7 +688,7 @@ def test_record_running_after_a_scripted_rollback_settles_the_failed_change(host
     assert "compose stop" not in done and "host half" not in done
     host.docker.done = []
     status, out, _ = started(host, "--now")
-    assert status == 1 and f"--now --to {TARGET.tag}" in out
+    assert status == 0 and f"--now --to {TARGET.tag}" in out
 
 
 def test_record_running_marks_a_release_a_person_went_back_from(host):
@@ -705,7 +708,7 @@ def test_record_running_marks_a_release_a_person_went_back_from(host):
         "rolled back from",
     )
     status, out, _ = started(host, "--now")
-    assert status == 1 and f"--now --to {TARGET.tag}" in out
+    assert status == 0 and f"--now --to {TARGET.tag}" in out
 
 
 def rolled_back(host):
@@ -733,7 +736,7 @@ def test_record_running_after_a_rollback_from_a_stopped_change_marks_its_target(
     assert (state["release"], state["failed"]["release"]) == (RUNNING.tag, TARGET.tag)
     assert state["failed"]["outcome"] == "rolled back from"
     status, out, _ = started(host, "--now")
-    assert status == 1 and f"--now --to {TARGET.tag}" in out
+    assert status == 0 and f"--now --to {TARGET.tag}" in out
 
 
 def test_a_resume_after_the_services_were_started_again_checks_busy_first(host):
@@ -1343,11 +1346,23 @@ def test_nothing_newer_published_ends_the_run_with_nothing_to_do(host):
     assert host.docker.done == ["ps", "inspect"]
 
 
+def advice(tag):
+    """The log's line while the failed release ``tag`` is still published:
+    its command ends the line, with no full stop to copy with it."""
+    return (
+        f"{tag} failed on this server and nothing newer than it is published. "
+        "To try it again once the cause is gone: "
+        f"sudo parishkit-stewardship-update --now --to {tag}"
+    )
+
+
 def test_a_release_that_failed_here_is_tried_again_only_by_its_name(host):
     mark = {"release": TARGET.tag, "time": "x", "step": "x", "outcome": "x"}
     statefiles.write_state(host.durable(), paths.FILES, STATE | {"failed": mark})
+    # Nothing to do, and the person is told why (*Proposed, #3646*).
     status, out, _ = started(host, "--now")
-    assert status == 1 and f"--now --to {TARGET.tag}" in out
+    assert status == 0 and "already runs; nothing to do" in out
+    assert advice(TARGET.tag) in out.splitlines()
     assert "compose stop" not in host.docker.done
     assert started(host, "--now", "--to", TARGET.tag)[0] == 0
     assert "failed" not in read(host, paths.FILES.state)
@@ -1370,47 +1385,134 @@ def nightly(host, day):
     return started(host, "--timer")[0], read(host, paths.FILES.status)
 
 
-def portal(host, tmp_path, monkeypatch):
-    """The kinds of trouble Home and the alerts read in the status file, a
-    quarter of an hour after the last run, on a site that runs 1.60.0."""
-    monkeypatch.setattr(update_status, "VERSION", "1.60.0")
-    file = tmp_path / "update-status.json"
-    file.write_bytes(host.read(paths.FILES.status))
-    now = datetime.datetime.fromtimestamp(host.wall.now + 900, datetime.UTC)
-    return [each.kind for each in update_status.read(now, file).troubles]
+def told(host, site):
+    """What the portal makes of the status file in the day after the last
+    run: the alerts it sends, and the troubles it reads, Home's line first."""
+    site.path.write_bytes(host.read(paths.FILES.status))
+    site.now = datetime.datetime.fromtimestamp(host.wall.now, datetime.UTC)
+    alerts = [notice[:2] for notice in site.work(DAY)]
+    found = update_status.read(site.now, site.path)
+    return alerts, [trouble.kind for trouble in found.troubles]
 
 
-def test_checks_go_on_working_while_only_a_failed_release_is_newer(
+def test_a_failed_release_is_told_once_while_nothing_newer_is_published(
     host, tmp_path, monkeypatch
 ):
-    # *Proposed, #3642*: as after a rollback, for longer than the portal
-    # allows with no check that worked (three days).
-    mark = {"release": TARGET.tag, "time": "2027-01-10T08:00:00Z"}
-    mark |= {"step": "change", "outcome": "rolled back"}
-    statefiles.write_state(host.durable(), paths.FILES, STATE | {"failed": mark})
+    # HT-R-032 (*Proposed, #3642, #3646*): for longer than the portal allows
+    # with no check that worked (three days).
+    monkeypatch.setattr(update_status, "VERSION", "1.60.0")
+    site = watched(tmp_path / "update-status.json", monkeypatch)
+    host.wall.now = datetime.datetime.fromisoformat(
+        "2027-01-10T04:00-05:00"
+    ).timestamp()
+    failed_once(host)
+    assert told(host, site) == ([(UPDATE_FAILED, "opened")], ["held", "failed"])
+    # A person goes back, by the runbook's steps.
+    rolled_back(host)
+    assert started(host, "--record-running")[0] == 0
+    mark = read(host, paths.FILES.state)["failed"]
+    host.docker.done = []
     for day in range(11, 17):
         code, found = nightly(host, day)
-        assert (code, ended(host)["outcome"]) == (1, "refused")
-        assert ended(host)["message"] == (
-            f"The target cannot be named: {TARGET.tag} failed on this server and "
-            f"nothing newer is published; to try it again: --now --to {TARGET.tag}."
-        )
-        worked = {"time": f"2027-01-{day}T09:00:00Z", "turn": f"2027-01-{day}"}
+        assert (code, ended(host)["outcome"]) == (0, "none")
+        assert ended(host)["message"] == f"{RUNNING.tag} already runs; nothing to do."
+        logged = [each["message"] for each in events(host)]
+        assert logged.count(advice(TARGET.tag)) == day - 10, logged[-8:]
+        time = f"2027-01-{day}T09:00:00Z"
+        worked = {"time": time, "turn": f"2027-01-{day}"}
+        assert found["last_check"] == {"time": time, "result": "none"}
         assert found["last_successful_check"] == worked
-        assert found["notified"] == {"cause": "resolve: failed", "release": None}
-        # The refusal and the failure are still told; stopped checks are not.
-        assert portal(host, tmp_path, monkeypatch) == ["stopped", "failed"]
-    # GitHub stops answering: those checks do not count, and are noticed.
+        assert found["failed"] == mark and "notified" not in found
+        assert told(host, site) == ([], ["failed"])
+    assert "compose stop" not in host.docker.done
+    # GitHub stops answering: refused, no successful check, and told.
     url = published.releases.list_url(1)
     host.curl.defaults[url] = scripted(22, said=b"curl: (22)\n", code=b"503")
-    for day in range(17, 21):
+    again, silent = (UPDATE_FAILED, "repeated"), UPDATE_CHECKS_STOPPED
+    for day, alerts in (
+        (17, [again]),
+        (18, [again]),
+        (19, [again, (silent, "escalated")]),
+        (20, [again, (silent, "repeated")]),
+    ):
         code, found = nightly(host, day)
         assert (code, found["last_successful_check"]) == (1, worked)
-    assert portal(host, tmp_path, monkeypatch) == ["stale", "stopped", "failed"]
+        assert found["notified"] == {"cause": "resolve: failed", "release": None}
+        assert told(host, site)[0] == alerts
+    # It answers again: that refusal is over, the failure not told anew.
+    listed(host, listing(entry("1.61.0"), entry("1.60.0")))
+    code, found = nightly(host, 21)
+    assert code == 0 and "notified" not in found
+    assert told(host, site) == ([(silent, "resolved")], ["failed"])
     # A newer release is chosen as before.
     three(host)
-    nightly(host, 21)
+    nightly(host, 22)
     assert ended(host)["to"] == "stewardship-v1.63.0"
+
+
+@pytest.mark.parametrize("arguments", [("--timer",), ("--now",)])
+def test_a_release_older_than_the_failed_one_is_not_installed(host, arguments):
+    # HT-R-032: 1.61.0 is newer than the running one, but only its name, as
+    # the failed one's, installs it.
+    three(host)
+    listed(host, listing(*map(entry, ("1.62.0", "1.61.0", "1.60.0"))))
+    mark = {"release": "stewardship-v1.62.0", "time": "2027-01-10T08:00:00Z"}
+    mark |= {"step": "change", "outcome": "rolled back"}
+    statefiles.write_state(host.durable(), paths.FILES, STATE | {"failed": mark})
+    night = datetime.datetime.fromisoformat("2027-01-11T04:00-05:00")
+    host.wall.now = night.timestamp()
+    status, out, _ = started(host, *arguments)
+    assert status == 0
+    logged = [each["message"] for each in events(host)]
+    assert logged.count(advice("stewardship-v1.62.0")) == 1
+    assert "compose stop" not in host.docker.done
+    assert read(host, paths.FILES.state)["release"] == RUNNING.tag
+    assert started(host, "--now", "--to", TARGET.tag)[0] == 0
+    assert read(host, paths.FILES.state)["release"] == TARGET.tag
+
+
+@pytest.mark.parametrize("between", [("1.61.0",), ()])
+def test_a_failed_release_since_withdrawn_is_named_without_a_command(host, between):
+    # HT-R-032, P-5: withdrawn, it is refused by its name too, so the log
+    # gives no command for it, with or without a release between.
+    withdrawn = entry("1.62.0", prerelease=True)
+    listed(host, listing(withdrawn, *map(entry, (*between, "1.60.0"))))
+    tag = "stewardship-v1.62.0"
+    mark = {"release": tag, "time": "x", "step": "x", "outcome": "x"}
+    statefiles.write_state(host.durable(), paths.FILES, STATE | {"failed": mark})
+    status, out, _ = started(host, "--now")
+    assert status == 0 and "already runs; nothing to do" in out
+    assert (
+        f"{tag} failed on this server and nothing newer than it is published. "
+        "It is no longer published itself, so it cannot be tried again."
+    ) in out.splitlines()
+    assert "--to" not in out and "compose stop" not in host.docker.done
+    status, out, _ = started(host, "--now", "--to", tag)
+    assert status == 1 and "is no published Stewardship release newer" in out
+
+
+def test_a_failed_release_older_than_the_running_one_changes_nothing(host):
+    # HT-R-032: the mark stays once a newer release runs, and is settled.
+    mark = {"release": "stewardship-v1.59.0", "time": "x", "step": "x", "outcome": "x"}
+    statefiles.write_state(host.durable(), paths.FILES, STATE | {"failed": mark})
+    listed(host, listing(*map(entry, ("1.60.0", "1.59.0"))))
+    status, out, _ = started(host, "--now")
+    assert status == 0 and "already runs; nothing to do" in out
+    assert "failed on this server" not in out
+    listed(host, listing(*map(entry, ("1.61.0", "1.60.0", "1.59.0"))))
+    status, out, _ = started(host, "--now")
+    assert status == 0 and "failed on this server" not in out
+    state = read(host, paths.FILES.state)
+    assert (state["release"], state["failed"]) == (TARGET.tag, mark)
+
+
+def test_a_failed_change_still_held_is_refused_as_before(host):
+    # HT-R-046, not HT-R-032: a person must act, so no "nothing to do".
+    failed_once(host)
+    code, found = nightly(host, 11)
+    assert (code, ended(host)["outcome"]) == (1, "refused")
+    assert "is marked failed: the site is held" in ended(host)["message"]
+    assert found["held_for_person"] and found["notified"]["cause"] == "held"
 
 
 def waiting(host):

@@ -276,6 +276,20 @@ def test_a_stuck_update_beside_a_failed_release_is_told_a_day_on(nights):
     assert nights.troubles() == ["put_off", "failed"]
 
 
+def test_a_failed_release_alone_newer_is_told_once(nights):
+    """*Proposed, #3646*: rolled back by the updater, and nothing newer to
+    install for five nights, which the product's resolution says by naming
+    the running release. Home names the failure all along."""
+    world = nights.world
+    world.product.raises["health"] = engine.HookFailed("not healthy")
+    assert nights.pass_by() == [(FAILED, "opened", "15 02:00")]
+    world.product.raises.clear()
+    world.releases.resolve = lambda tag, running: running
+    for _ in range(5):
+        assert nights.pass_by() == []
+        assert nights.troubles() == ["failed"]
+
+
 def test_a_weekly_server_alerts_once_of_what_was_put_right(nights):
     """Review C P3-1: cut short on a Thursday and not undone until Friday
     noon, the alert is not repeated each day until the next Friday's check."""
