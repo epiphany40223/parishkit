@@ -57,16 +57,14 @@ TABLE = {
     # The installer's checks of the server (#3662): logic over the lookup
     # and the store it is given; ipaddress reads networks.
     "install_host": set(
-        words("import:ipaddress ipaddress.ip_address ipaddress.ip_network")
+        words(
+            "import:contextlib contextlib.contextmanager import:ipaddress "
+            "ipaddress.ip_address ipaddress.ip_network"
+        )
     ),
     # The installer's runtime root, its settings and credentials (#3668,
     # #3674): logic over the run and the store it is given.
-    "install_setup": set(
-        words(
-            "import:contextlib contextlib.contextmanager import:stat stat.S_IROTH "
-            "stat.S_ISDIR"
-        )
-    ),
+    "install_setup": set(words("import:stat stat.S_IROTH stat.S_ISDIR")),
     # Its firewall unit and status directory (#3674): the same.
     "install_server": set(words("import:stat stat.S_ISDIR")),
     # The first start (#3679): logic over the run and the store it is given.

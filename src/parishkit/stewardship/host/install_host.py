@@ -14,8 +14,13 @@ other checks (free port 80, remove these packages) would take that site down.
 
 **Docker is asked only while it runs.** Any question to a stopped one starts
 it, by its socket, and the site with it, so systemd is asked first.
+
+**A site set up too early.** A new site can be used a little before its
+install is recorded. So an unfinished install goes on although its site is in
+use, if the site's own record has this install's ID (``set_up``, #3681).
 """
 
+import contextlib
 import dataclasses
 import ipaddress
 import re
@@ -113,8 +118,8 @@ def host_checks(context, kind):
     with what to do; empty for none. What is only advised against goes to
     ``context.note``. ``kind`` is what the installer found (HT-R-013): a
     ``NEW`` server may hold no sign of a site, an ``UNFINISHED`` one no site
-    already in use or prepared by another release, and a ``REPAIR`` is only
-    kept from cutting anyone off."""
+    already in use, unless it is that install's own, or prepared by another
+    release, and a ``REPAIR`` is only kept from cutting anyone off."""
     here = records.present(context.store, paths.DOCKER)
     runs = here and awake(context)
     if kind != REPAIR:
@@ -343,8 +348,8 @@ def containers(context):
 
 def in_use(context, here):
     """The refusal for a first install that did not finish, on a server
-    whose site is already in use (its setup wizard was completed) or whose
-    database cannot say."""
+    whose site is already in use (its setup wizard was completed), unless it
+    is this install's own, which is told, or whose database cannot say."""
     unknown = "so whether the site here is already in use cannot be known"
     of_postgres = {"project": PROJECT, "service": "postgres"}
     what = "finding the database's container"
@@ -384,12 +389,55 @@ def in_use(context, here):
             ]
         if said == "f":
             return []
+    if set_up(context):
+        context.note(
+            "The site on this server is set up already, before its installation was "
+            "recorded as finished. Its data and its settings are kept: only the "
+            "installation is left to finish."
+        )
+        return []
     return [
         f"Stewardship is already in use on this server, but {paths.FILES.state}, "
         "which records it, is missing. Going on could change a site that people "
         f"use. Do not remove anything. Put {paths.FILES.state} back from a copy, or, "
         "if there never was one, ask for help."
     ]
+
+
+@contextlib.contextmanager
+def opened(store, *names):
+    """The runtime root open, or the directory ``names`` lead to from it."""
+    fd = store.open_trusted(paths.RUNTIME_ROOT.parent)
+    try:
+        for name in (paths.RUNTIME_ROOT.name, *names):
+            outer, fd = fd, store.open_dir_at(fd, name)
+            store.close(outer)
+        yield fd
+    finally:
+        store.close(fd)
+
+
+def set_up(context):
+    """Whether the bootstrap's record says that the site is set up, for the
+    deployment ID that this unfinished install made. Anything unclear is no.
+    The record belongs to the images' user, so it is only compared."""
+    store, record = context.store, paths.BOOTSTRAPPED
+    try:
+        with opened(store, *record.relative_to(paths.RUNTIME_ROOT).parts[:-1]) as at:
+            fd = store.open_read_at(at, record.name)
+            try:
+                links = store.fstat(fd).st_nlink
+                data = store.read_capped(fd, records.LIMIT)
+            finally:
+                store.close(fd)
+        found = jsondata.parsed(data, lambda fields: None)
+    except (Untrusted, OSError, ValueError):
+        return False
+    if links != 1 or len(data) > records.LIMIT or not isinstance(found, dict):
+        return False
+    install_id = questions.load(store, paths.FILES)[MARK]["id"]
+    ours = {"version": 1, "deployment": install_id, "state": "materialized"}
+    return ours == {name: found.get(name) for name in ours}
 
 
 def begun(store, unknown):

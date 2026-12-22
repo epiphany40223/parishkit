@@ -17,7 +17,7 @@ from hosttools.fakehost import FakeHost
 from hosttools.fakeprogram import Outcome, ended
 
 from parishkit import paths as parish_paths
-from parishkit.hosttools import distro, hooks, install, layout
+from parishkit.hosttools import distro, hooks, install, layout, records
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.install_steps import NEW, REPAIR, UNFINISHED
 from parishkit.stewardship import runtime_network, runtime_paths
@@ -112,9 +112,9 @@ class Server:
         """Give it one of the installer's site."""
         self.add(f"{PROJECT}-{service}-1", image, PROJECT, service, runs)
 
-    def plant_mark(self, release):
+    def plant_mark(self, release, install_id="x"):
         """The saved answers of a first install that ``release`` went on with."""
-        mark = {"id": "x", "began": "stewardship-v1.0.0", "release": release}
+        mark = {"id": install_id, "began": "stewardship-v1.0.0", "release": release}
         fields = {"format": 1, "answers": {}, "install": mark}
         self.host.plant(paths.FILES.answers, json.dumps(fields).encode() + b"\n")
 
@@ -446,6 +446,120 @@ def test_an_unfinished_install_whose_site_is_in_use_is_refused():
     found = server.refusal(UNFINISHED)
     assert "already in use on this server" in found
     assert f"Put {STATE} back from a copy, or, if there never was one" in found
+
+
+# A site that was set up before its own install was recorded (#3681).
+
+INSTALL_ID = "0f8fad5b-d9cb-469f-a165-70867728950e"
+SET_UP = {
+    "version": 1,
+    "deployment": INSTALL_ID,
+    "admin": "admin@example.org",
+    "state": "materialized",
+}
+
+
+def set_up(record=SET_UP):
+    """A server whose site is in use, begun by this install, with what the
+    bootstrap wrote: ``record``, or its bytes; None for no record."""
+    server = Server()
+    server.add_ours("postgres", "postgres:18")
+    server.answers["in use"] = "t\n"
+    server.plant_mark(OURS, INSTALL_ID)
+    for directory in (ROOT, ROOT / "config", paths.BOOTSTRAPPED.parent):
+        server.host.plant_dir(directory, 0o700, 10001, 10001)
+    server.host.plant(ROOT / install_host.MARKERS[1], b"{}", uid=10001, gid=10001)
+    if record is not None:
+        data = record if isinstance(record, bytes) else json.dumps(record).encode()
+        server.host.plant(paths.BOOTSTRAPPED, data, 0o600, 10001, 10001)
+    return server
+
+
+def refused_as_ever(server):
+    """Whether it is refused in the words of any site in use, and only so."""
+    (found,) = server.refusals(UNFINISHED)
+    return "already in use on this server" in found and server.notes == []
+
+
+def test_an_unfinished_install_goes_on_when_its_own_site_was_set_up():
+    server = set_up()
+    server.listening = socket("*", 443, "docker-proxy")
+    server.add_ours("caddy")
+    assert server.refusals(UNFINISHED) == []
+    (told,) = server.notes
+    assert "set up already" in told and "left to finish" in told
+    # The images' user could turn a directory of the path into a link.
+    read = [
+        each[0] for each in server.host.operations if paths.BOOTSTRAPPED.name in each
+    ]
+    assert read == ["fs_open_read_at"]
+    # A new server's checks look at no record: this is somebody's site.
+    assert any("seems to be on this server" in each for each in server.refusals(NEW))
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        None,
+        {**SET_UP, "deployment": INSTALL_ID.replace("0", "1")},
+        {name: SET_UP[name] for name in SET_UP if name != "deployment"},
+        {**SET_UP, "deployment": None},
+        {**SET_UP, "deployment": [INSTALL_ID]},
+        {**SET_UP, "state": "provisioning"},
+        {**SET_UP, "state": "retiring_journals"},
+        {**SET_UP, "version": 2},
+        [SET_UP],
+        b"",
+        b"null",
+        b"\xff",
+        json.dumps(SET_UP).encode()[:-1],
+        json.dumps(SET_UP).encode()[:-1] + b', "state": "materialized"}',
+        json.dumps(SET_UP).encode() + b" " * records.LIMIT,
+    ],
+)
+def test_any_other_record_leaves_a_site_in_use_refused(record):
+    assert refused_as_ever(set_up(record))
+
+
+@pytest.mark.parametrize("at", [paths.BOOTSTRAPPED, paths.BOOTSTRAPPED.parent])
+def test_the_record_is_read_through_no_link(at):
+    server = set_up(None)
+    server.host.plant_dir("/srv")
+    server.host.plant("/srv/bootstrap.json", json.dumps(SET_UP).encode())
+    if at != paths.BOOTSTRAPPED:
+        server.host.fs_rename(str(at), "/srv/old")
+    server.host.plant_link(at, "/srv/bootstrap.json" if at.suffix else "/srv")
+    assert refused_as_ever(server)
+
+
+def test_a_record_that_is_no_file_or_has_another_name_is_not_read():
+    server = set_up(None)
+    server.host.plant_fifo(paths.BOOTSTRAPPED)
+    assert refused_as_ever(server)
+    server = set_up()
+    server.host.fs_link(str(paths.BOOTSTRAPPED), str(ROOT / "again"))
+    assert refused_as_ever(server)
+
+
+def test_a_record_below_a_directory_that_others_may_change_is_not_read():
+    server = set_up()
+    server.host.plant_dir(ROOT.parent).mode = 0o777
+    assert refused_as_ever(server)
+
+
+def test_a_site_set_up_early_is_still_held_to_every_other_check():
+    server = set_up()
+    server.plant_mark("stewardship-v1.29.0", INSTALL_ID)
+    found = server.refusal(UNFINISHED)
+    assert "only that release's installer can finish it" in found
+    server = set_up()
+    server.sessions = session("172.29.242.9")
+    assert "would be cut off" in server.refusal(UNFINISHED)
+    # The database is asked first: one that is stopped is refused as ever.
+    server = set_up()
+    server.containers.clear()
+    server.add_ours("postgres", "postgres:18", runs=False)
+    assert "docker start" in server.refusal(UNFINISHED) and server.notes == []
 
 
 @pytest.mark.parametrize("name", ["migrated", "in use"])
@@ -923,6 +1037,21 @@ def test_the_markers_and_the_databases_question_are_the_sites_own():
         encoding="utf-8"
     )
     assert f"SELECT EXISTS (SELECT 1 FROM {install_host.SETUP})" in script
+
+
+def test_the_record_of_a_site_that_is_set_up_is_the_bootstraps_own():
+    # Its module loads the database's driver, so its text is read.
+    source = (REPOSITORY / "src/parishkit/stewardship/bootstrap.py").read_text(
+        encoding="utf-8"
+    )
+    fields = '"version": 1,\n "deployment": str(self.deployment_id),\n "admin": '
+    assert fields in re.sub(r"\n +", "\n ", source)
+    last = (
+        'write_private(marker, _json(identity.document() | {"state": "materialized"}))'
+    )
+    assert source.index(last) > source.index(
+        "_retire_journals(layout, identity, lease)"
+    )
 
 
 def test_the_paths_are_those_the_tools_and_the_runbook_use():
