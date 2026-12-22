@@ -12,7 +12,8 @@ The updater is built here, and by Stewardship's image build
 ``paths.IMAGE_UPDATER`` for a running updater to take out of a verified
 image (HT-R-049, #3582). It is no release asset of its own. The installer
 (#3685) is a zipapp of its own, so that neither tool carries what only
-the other runs; nothing publishes it yet, and no image carries it. Its entry
+the other runs; each release publishes it as a file of its own
+(.github/workflows/release.yml, #3689), and no image carries it. Its entry
 module is ``installer``, since ``install`` is the shared one's name.
 """
 
