@@ -31,9 +31,21 @@ from hosttools.test_platforms import (
 from hosttools.test_supervise import Fake
 
 from parishkit.hosttools import build, platforms, releases
-from parishkit.hosttools.layout import OS_RELEASE_FALLBACK, SSHD, product_dirs
+from parishkit.hosttools.layout import (
+    OS_RELEASE_FALLBACK,
+    SSHD,
+    TIMEDATECTL,
+    product_dirs,
+)
 from parishkit.hosttools.supervise import Call, Supervisor
-from parishkit.stewardship.host import needs, paths, programs, release, tools
+from parishkit.stewardship.host import (
+    needs,
+    paths,
+    programs,
+    release,
+    tools,
+    update,
+)
 
 from .stewardshiphost import StewardshipHost
 from .test_update import RUNNING, started
@@ -53,6 +65,8 @@ SAID = {
 }
 ASKED = ("docker", "docker compose", "jq", "flock", "iptables", "timeout", "curl")
 LABELS = (*ASKED, "ss", "ip")
+# How the update policy's lines begin (#3639).
+POLICY_SAYS = "Update policy"
 
 
 def server():
@@ -64,6 +78,8 @@ def server():
     curl = host.programs[str(paths.CURL)]
     supported(host, answers, needs.ENDPOINTS)
     host.programs[str(paths.CURL)] = curl
+    zone = answer("America/New_York\n")
+    host.programs[str(TIMEDATECTL)].answers[platforms.ZONE_ASKED] = zone
     for directory in ("/run", "/var/log", paths.LIB_DIR.parent):
         host.plant_dir(directory)
     return host
@@ -77,18 +93,27 @@ def says(host, path, arguments, text, status=0):
 def check_host(host):
     """Run the mode; return its status and its lines, each check's by its
     name, having shown that it changed nothing: no log, no lock's file,
-    nothing left open."""
+    nothing left open. The update policy's lines after them, which every
+    run has, are ``policy_lines``'."""
     before = host.snapshot()
     status, out, errors = started(host, "--check-host", check=programs.check_host)
     assert errors == ""
     assert host.snapshot() == before and not host._handles
-    *lines, last = out.splitlines()
+    checks, policy_said = out.split(POLICY_SAYS)
+    assert policy_said
+    *lines, last = checks.splitlines()
     found = {}
     for line in lines:
         verdict, rest = line.split(": ", 1)
         name = next(n for n in (*needs.ENDPOINTS, rest.split(": ")[0]) if n in rest)
         found[name] = (verdict, rest.removeprefix(f"{name}: "))
     return status, found, last
+
+
+def policy_lines(host):
+    """The update policy's lines, after its heading's first words."""
+    _, out, _ = started(host, "--check-host", check=programs.check_host)
+    return out.split(POLICY_SAYS)[1].splitlines()
 
 
 def refused(found):
@@ -110,6 +135,8 @@ def test_a_healthy_server_passes_and_nothing_is_changed():
         ("/usr/bin/ssh", "-Q", "kex"),
         ("/usr/sbin/sshd", "-T"),
         ("/usr/bin/timedatectl", "show", "--property=NTPSynchronized", "--value"),
+        # The default policy's window is in the server's zone (#3639).
+        ("/usr/bin/timedatectl", "show", "--property=Timezone", "--value"),
         ("/usr/bin/systemctl", *RUNS),
         ("/usr/bin/docker", *ENGINE),
         ("/usr/bin/docker", *COMPOSE),
@@ -120,6 +147,29 @@ def test_a_healthy_server_passes_and_nothing_is_changed():
     assert [argv[-1] for argv in asked] == list(needs.ENDPOINTS)
     assert all("--head" in argv and "--location" not in argv for argv in asked)
     assert lookups | set(asked) == programs.HOST_CHECKS
+
+
+def test_it_prints_stewardships_policy_where_the_updater_was_never_set_up():
+    # #3639: the default installs updates, which a person is told here.
+    heading, missing, plain, *settings, hold = policy_lines(server())
+    path = "/etc/parishkit-stewardship/policy/update-policy.json"
+    assert heading == ":"
+    assert missing.startswith(f"There is no {path}; the default policy is used.")
+    assert plain.startswith("This policy lets updates install by themselves")
+    assert plain.split()[-1] in update.UNITS
+    assert any("02:00 and 05:00 (time zone America/New_York)" in s for s in settings)
+    assert hold == "  Campaign hold: off"
+
+
+def test_its_policy_file_is_roots_alone_and_a_damaged_one_never_refuses():
+    host = server()
+    host.plant(update.POLICY.path, b"{}\n", mode=0o644, uid=1000)
+    _, warning, fix, plain, *_ = policy_lines(host)
+    assert warning.startswith(f"warning: {update.POLICY.path} cannot be used: ")
+    assert "belongs to user 1000, not root" in warning
+    assert fix.startswith("To fix this, ")
+    assert plain.startswith("Until then, the updater's timer may only look")
+    assert check_host(host)[0] == 0
 
 
 # Each case: what it changes on a healthy server, the checks that then
@@ -305,6 +355,8 @@ def test_it_is_given_alone():
         ("/usr/bin/docker", "compose", "up", "--detach"),
         ("/usr/bin/docker", *ENGINE, "more"),
         (str(paths.CURL), "-q", needs.ENDPOINTS[0]),
+        (*platforms.ZONE_CALL, "--all"),
+        (str(TIMEDATECTL), "set-timezone", "UTC"),
     ],
 )
 def test_its_check_refuses_every_call_but_the_platform_checks(argv):
@@ -313,12 +365,12 @@ def test_its_check_refuses_every_call_but_the_platform_checks(argv):
 
 
 def test_its_check_refuses_its_own_calls_given_anything_more():
-    argv = ("/usr/bin/docker", *ENGINE)
-    programs.check_host(Call("x", argv, 5, 1))
     given = ({"env": (("DOCKER_HOST", "x"),)}, {"program_fd": 9}, {"locks": (5,)})
-    for more in given:
-        with pytest.raises(programs.Unsafe):
-            programs.check_host(Call("x", argv, 5, 1, **more))
+    for argv in (("/usr/bin/docker", *ENGINE), platforms.ZONE_CALL):
+        programs.check_host(Call("x", argv, 5, 1))
+        for more in given:
+            with pytest.raises(programs.Unsafe):
+                programs.check_host(Call("x", argv, 5, 1, **more))
 
 
 def test_no_other_mode_gains_a_program_by_it():
@@ -457,6 +509,9 @@ def test_the_built_zipapp_carries_the_mode_and_runs_it(tmp_path):
     launcher = {"__name__": "launcher"}
     exec(compile(main, "__main__.py", "exec"), launcher)
     host, out = server(), io.StringIO()
+    # The fake host raises the repository's own ``durable.Untrusted``, which
+    # the archive's modules do not know: the walk to the policy must pass.
+    host.plant_dir(product_dirs("stewardship")[1])
 
     def machine(check, held):
         """``entry.machine``: the fake host, under the archive's check."""
@@ -483,7 +538,9 @@ def test_the_built_zipapp_carries_the_mode_and_runs_it(tmp_path):
     # Nothing came from the repository instead.
     assert set(tool.modules) <= set(loaded)
     assert all(file.startswith(f"{path}/") for file in loaded.values()), loaded
-    assert (status, out.getvalue().splitlines()[-1]) == (
+    checks, policy_said = out.getvalue().split(POLICY_SAYS)
+    assert (status, checks.splitlines()[-1]) == (
         0,
         "Every check passed. Nothing was changed.",
     )
+    assert "the default policy is used" in policy_said

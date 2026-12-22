@@ -20,6 +20,8 @@ seconds since the epoch) and is answered for that moment.
 - ``decide`` answers for a moment; ``last_look``, with the policy read
   again, whether a run it let install may still pass ``barrier_on``; and
   ``too_new`` answers for a release's age.
+- ``described`` gives it in a person's words, for ``--check-host``
+  (HT-R-036, #3639).
 
 The window is in local times of a named zone. It opens the first time
 that zone's clocks reach the start, and closes the first time after that
@@ -269,6 +271,82 @@ def read(store, where, files, host_zone=None):
         right = "written again" if missing else "put right"
         why += f", and nothing is installed until the file is {right}"
     return Loaded(_default(host_zone, where), DEFAULT, why, damaged)
+
+
+def described(loaded, where, timer):
+    """The policy in force as ``--check-host`` prints it (HT-R-036, #3639),
+    in lines for a person who may never have seen the file: what is wrong
+    with it and what to do, what the policy allows, and each setting.
+    What it allows is not what will happen: the check does not look at
+    whether the updater's timer (the unit ``timer``) is on, and a check
+    that refused may stop an update too.
+
+    The file is untrusted: its zone's name is escaped here (``shown``), and
+    every name of its in ``Loaded.said`` already is (each bounded, in a
+    file of at most ``LIMIT`` bytes); the rest is this module's own words."""
+    policy = loaded.policy
+    default = loaded.source == DEFAULT
+    source = f" (from {where.path})" if loaded.source == FILE else ""
+    lines = [f"Update policy{source}:"]
+    said = f"{loaded.said[0].upper()}{loaded.said[1:]}." if loaded.said else None
+    if default and not loaded.damaged:
+        # How every server starts: nothing is wrong.
+        lines.append(f"{said} To choose other settings, write that file.")
+    elif said:
+        lines.append(f"warning: {said}")
+    if policy is None:
+        lines.append(
+            "Until then, updates do not install by themselves and no new "
+            "release is looked for."
+        )
+        return lines
+    if loaded.source == COPY or (default and loaded.damaged):
+        lines.append(
+            "To fix this, correct the policy file (or write it again if it is "
+            "missing), then run this check again."
+        )
+    on_off = {True: "on", False: "off"}
+    installs = on_off[policy.install]
+    looks = "the updater's timer may only look for a new release, once a day."
+    if not policy.check:
+        # ``barred`` leaves this to ``decide``, which asks it first.
+        lines.append(
+            "Updates do not install by themselves: checking for new releases is off."
+        )
+    elif loaded.barred is None:
+        lines.append(
+            "This policy lets updates install by themselves while the updater's "
+            f"timer is on. To see whether it is on, run: systemctl is-enabled {timer}"
+        )
+    elif default:
+        # The default bars only for a damaged file, just warned of.
+        installs = "off, because of the warning above"
+        lines.append(f"Until then, {looks}")
+    else:
+        lines.append(
+            f"Updates do not install by themselves: {loaded.barred}. For now, {looks}"
+        )
+    often = {HOURLY: "an hour", DAILY: "a day", WEEKLY: "a week"}[policy.cadence]
+    if policy.cadence == WEEKLY:
+        often += f", on {WEEKDAYS[policy.weekday].capitalize()}"
+    next_day = " the next day" if policy.end <= policy.start else ""
+    zone = shown(policy.time_zone)
+    if default and zone == "UTC":
+        zone += ", also used when the server's own cannot be told"
+    wait = f"{policy.deferral_days} day{'' if policy.deferral_days == 1 else 's'}"
+    if policy.deferral_days:
+        wait += ", or none if the running release is withdrawn"
+    lines += [
+        f"  Check for new releases: {on_off[policy.check]}",
+        f"  Install updates automatically: {installs}",
+        f"  Install how often: at most once {often}",
+        f"  Start installing between: {policy.start:%H:%M} and "
+        f"{policy.end:%H:%M}{next_day} (time zone {zone})",
+        f"  Wait after a release is published: {wait}",
+    ]
+    if where.campaigns:
+        lines.append(f"  Campaign hold: {on_off[policy.campaign_hold]}")
+    return lines
 
 
 def keep(store, where, files, loaded):

@@ -10,8 +10,9 @@ one. A call of any other program is refused (``Unsafe``) before it
 starts.
 
 ``--check-host`` runs under a check of its own, ``check_host``: the
-platform checks' calls for Stewardship's needs, each whole, and nothing
-else, so no other mode gains a program by it.
+platform checks' calls for Stewardship's needs and the update policy's
+question of the server's zone (#3639), each whole, and nothing else, so
+no other mode gains a program by it.
 """
 
 from parishkit.hosttools import platforms
@@ -22,7 +23,7 @@ from . import needs, paths
 # Each program the updater runs, by its absolute path.
 ALLOWED = (str(paths.CURL), str(paths.COSIGN))
 # Each call ``--check-host`` makes, by its whole argument list.
-HOST_CHECKS = platforms.calls(needs.NEEDS)
+HOST_CHECKS = platforms.calls(needs.NEEDS) | {platforms.ZONE_CALL}
 
 
 class Unsafe(Exception):

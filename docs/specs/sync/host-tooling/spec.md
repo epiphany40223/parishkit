@@ -204,7 +204,7 @@ structural tests enforce.
 | Module | Owns |
 |---|---|
 | `runtime` | the checks of [Runtime](#runtime), whose refusals name the systems the tool's product supports, stamped in by the build |
-| `platforms` | the supported-platform table, from which each product's runtime words come, and the shared platform checks and their `--check-host` run ([host tooling](../../host-tooling/spec.md#checks-and-refusals)) |
+| `platforms` | the supported-platform table, from which each product's runtime words come, and the shared platform checks and their `--check-host` run, which prints the update policy too ([host tooling](../../host-tooling/spec.md#checks-and-refusals)) |
 | `layout` | the paths every product's tools share (the CA bundle's is Debian's and Ubuntu's, until the shared updater's distribution layer), and the `Layout` value that carries one tool's product's own names and paths (its log and what messages call it, lock files, working and library directories, cosign, and its secrets' patterns) to the shared modules |
 | `paths` | every host path of Sync's, in one table, and Sync's `Layout` (`paths.LAYOUT`), with its secrets (`paths.SECRETS`): a setup code's shape, one-off names spared (`paths.SETUP_CODE`), and "[setup code removed]" in its place |
 | `output` | messages and the install log: UTC timestamps, bounded display of untrusted values, the scrubbing of every message with the product's secrets' patterns, in its words (its `Layout`'s); the shared updater's log as JSON events |

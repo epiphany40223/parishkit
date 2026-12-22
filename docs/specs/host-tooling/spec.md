@@ -261,9 +261,29 @@ GNU's, which must change before the tools support that release.
   found, so a person fixes them all at once. The installer's contacts
   no server. They skip the product's own checks, which an installed
   product's own ports would fail. Both run on an installed host.
-  *(Proposed)* The updater's also prints the update policy it would
-  use (P-9's file, or the defaults and why); not built yet, it comes
-  with slice 6, which makes the file and its reader.
+  - *(Proposed, #3639)* **The update policy.** After the checks, the
+    updater's reads the policy as the timer's run does
+    ([Timer and policy](#timer-and-policy)) and prints it in plain
+    words: where it came from (P-9's file, its last good copy or the
+    default); what is wrong with the file, if anything, as a warning
+    with what to do; whether the policy lets updates install by
+    themselves, and why not if not; and each setting. A missing file
+    is a warning only if there is a last good copy, since every server
+    starts with neither. It does not look at whether the timer is on;
+    where the policy lets updates install, it gives the command that
+    tells. The policy is information, not a check: it is read once the
+    checks' results are said, is not counted among them and never
+    changes the exit status, except when a signal ends the run or the
+    question below cannot be stopped. One that cannot be read because
+    of an unexpected error is said while the checks' result stands. It
+    never writes the last good copy. Text from the file is printed
+    escaped. When the default is used, and only then, it asks systemd
+    for the server's zone, the one call this adds to those the check
+    may make. A product with no policy prints none.
+    - *Test:* on fake hosts with a good, damaged and missing file,
+      with and without a last good copy, it prints the policy the
+      timer would use, writes nothing, and exits as the checks alone
+      would.
   - *(Proposed, #3527)* The updater's also checks what an update relies
     on beyond the platform, as its product's module names it (its
     needs, beside its [hooks](#hooks); Stewardship's are in
@@ -282,14 +302,17 @@ GNU's, which must change before the tools support that release.
     and the rest still run. The report says the supported set once, at
     its end, for every refusal it holds (HT-R-002). It runs no program
     but to ask these questions: every call it makes is checked, whole,
-    against the list its module's needs give, a narrower check than the
+    against the list its module's needs give (and the policy's one,
+    above, *Proposed, #3639*), a narrower check than the
     updater's other runs have. A question can itself start a service
     that is stopped, as any `docker` command can start Docker through
     its socket, and the site with it. So a program that answers through
     a service names it, and is asked only once systemd says the service
     runs; otherwise the check refuses, and says how to start it. It
-    reads nothing of the product's own, so it works on a server where
-    the updater was never set up, and where the site is stopped. It
+    reads nothing of the product's own (but the policy's file and its
+    copy, which may be missing, *Proposed, #3639*), so it works on a
+    server where the updater was never set up, and where the site is
+    stopped. It
     exits 0 when no check refuses (a warning does not), 1 when one does
     or an error stops it, 128 plus the signal when a signal ends it, and
     64 for a usage mistake ([A run](#a-run), Exit status).
@@ -2384,8 +2407,9 @@ the engine collects them, and each product only declares its own.
     is used, the update log, the status file and `--check-host` say what
     is, and what is wrong with the file. The status file's `policy`
     field does so for every run that read the policy
-    ([HT-R-031](#logging-and-status)); `--check-host` printing it is
-    still to come.
+    ([HT-R-031](#logging-and-status)). *(Proposed, #3639)*
+    `--check-host` prints the whole policy, whatever its source
+    ([HT-R-036](#checks-and-refusals)).
 - **P-17, campaign hold.** *Decided (2026-12-15, #3216):* when the
   Administrator turns the hold on, it holds every release, security
   fixes included, for as long as it is on, and Home says so.
