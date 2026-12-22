@@ -177,6 +177,45 @@ def test_atomic_writer_residue_does_not_strand_exact_provisioning_retry(
     assert read_private(residue) == b"partial-private-unpublished-bytes"
 
 
+@pytest.mark.parametrize("spoil", [None, "mode", "symlink", "name"])
+def test_a_stop_while_writing_the_completed_marker_can_be_finished(
+    tmp_path, monkeypatch, spoil
+):
+    """A writer killed at its last file leaves only a private temporary file,
+    and the next run finishes (#3672). Anything but that file is refused."""
+    config = configuration_at(tmp_path / "runtime")
+    completed = config.paths.root / provisioning.PROVISIONING_RECORD
+    residue = completed.with_name(f".{completed.name}.a1234567.tmp")
+    if spoil == "name":
+        residue = completed.with_name(".another.json.a1234567.tmp")
+    retain = provisioning._retain
+
+    def killed(path, value):
+        """Leave the last file's temporary behind, in place of the file."""
+        if path != completed:
+            return retain(path, value)
+        if spoil == "symlink":
+            residue.symlink_to(tmp_path / "elsewhere")
+        else:
+            write_private(residue, b"partial")
+        if spoil == "mode":
+            residue.chmod(0o640)
+        raise OSError("simulated kill")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(provisioning, "_retain", killed)
+        with pytest.raises(OSError, match="simulated kill"):
+            provisioning.provision_runtime(config, image=IMAGE)
+    if spoil:
+        with pytest.raises(ConfigError):
+            provisioning.provision_runtime(config, image=IMAGE)
+        assert not completed.exists()
+    else:
+        provisioning.provision_runtime(config, image=IMAGE)
+        assert completed.is_file()
+        assert read_private(residue) == b"partial"
+
+
 def test_interrupted_provisioning_does_not_overwrite_changed_artifact(
     tmp_path, monkeypatch
 ):
