@@ -531,11 +531,14 @@ for every change.
     server trusts. The test puts it where Caddy keeps its own while an install
     is stopped, so the Caddyfile stays Production's and nobody is asked for
     one.
-  - **The cases**, on one server in this order: `--check-host`; a run stopped
-    once the database has its accounts; a run to the end, with the site's
-    pages, the updater, its timer and the firewall rule looked at; and a
-    repair with another Google client, after which only `web` is new and the
-    backups' cron lines run and stay quiet.
+  - **The cases**, on one server in this order: `--check-host`; runs
+    of which each stops after one more of the first start's commands, and one
+    is killed while its command goes on; a run stopped between the import's
+    commit and its record of it, where a lock in the database holds it; a run
+    to the end, which must run the import alone again, with the site's inner
+    page, the updater, its timer and the firewall looked at; and a repair with
+    another Google client, after which only `web` is new and the backups' cron
+    lines run and stay quiet.
   - **Not proved there:** a public certificate, the ports as the Internet sees
     them, a Google sign-in, a restart of the server, somebody's SSH session,
     Docker's default image store (the runner uses the older one, for a mirror

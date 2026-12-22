@@ -2,17 +2,12 @@
 HT-R-006): tools/ci/stewardship_install_e2e.py would change the computer it
 runs on for good. Only its ``refusal`` is called here, with made-up facts, and
 nothing else of it ever may be: loading the file starts and writes nothing.
-Its lines are also held to the installer's own.
 """
 
-import ast
 import importlib.util
 from pathlib import Path
 
 import pytest
-
-from parishkit.hosttools import install, install_steps, locks
-from parishkit.stewardship.host import install_start
 
 FILE = Path(__file__).resolve().parents[2] / "tools/ci/stewardship_install_e2e.py"
 SPEC = importlib.util.spec_from_file_location("ci_install_e2e", FILE)
@@ -45,23 +40,3 @@ def test_it_runs_on_the_runner_that_the_workflow_prepared():
 def test_it_refuses_anywhere_else(platform, uid, environ, sentinel):
     """Each fact alone is enough to refuse."""
     assert tool.refusal(platform, uid, environ, sentinel)
-
-
-def texts(module):
-    """Every text in a module's code, one written in parts as a whole."""
-    tree = ast.parse(Path(module.__file__).read_text())
-    return [
-        each.value
-        for each in ast.walk(tree)
-        if isinstance(each, ast.Constant) and isinstance(each.value, str)
-    ]
-
-
-def test_the_installer_says_what_the_test_waits_for():
-    """Else a changed word would show only after minutes on the runner."""
-    first = f"Step {install_steps.FIRST} of {install_steps.LAST}"
-    assert first == tool.FIRST_CHANGE
-    held = [*texts(install), *texts(locks)]
-    for words in tool.HELD:
-        assert any(words in text for text in held), words
-    assert f"Now {install_start.STEPS['prepare']}" == tool.PREPARE

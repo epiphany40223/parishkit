@@ -20,6 +20,7 @@ import json
 import os
 import re
 import secrets
+import select
 import shutil
 import signal
 import subprocess
@@ -40,6 +41,7 @@ INSTALL_LOG = LOGS / "stewardship-install.log"
 CRON = Path("/etc/cron.d/parishkit-stewardship")
 CRON_LOG = Path("/var/log/stewardship-backup.log")
 COMPOSE = ROOT / "config/services/compose.json"
+BOOTSTRAPPED = ROOT / "config/deployment/bootstrap.json"
 UPDATER = "/usr/local/sbin/parishkit-stewardship-update"
 TIMER = "parishkit-stewardship-update.timer"
 UNITS = ("docker", "cron", "stewardship-offline-input-drop", TIMER)
@@ -60,8 +62,17 @@ BEGAN = time.monotonic()
 HELD = ("is changing this server", "update is running", "is still running, so nothing")
 # The installer's first change to the server.
 FIRST_CHANGE = "Step 6 of 15"
-# What it says before the first start's commands (``install_start.STEPS``).
+# What it says before the first start begins, before each of its commands
+# (``install_start.STEPS``), and after them.
+STORES = "Now starting the database"
+ACCOUNTS = "Now making the database's accounts"
 PREPARE = "Now making the site's keys"
+MIGRATION = "Now making the database's tables"
+GRANTS = "Now giving the database's accounts their rights"
+IMPORT = "Now writing the first settings into the database"
+WEB = "Now starting the site's web pages"
+# The container of each command.
+ONE_OFF = "parishkit-stewardship-update"
 
 OPENSSL = f"""\
 [req]
@@ -80,6 +91,7 @@ authorityKeyIdentifier = keyid
 """
 
 hidden = []  # the made-up Google secrets, which no line may show
+locks = []  # the lock that one case takes and the next lets go
 
 
 class Failed(Exception):
@@ -252,6 +264,43 @@ def container(service):
     return found[0]
 
 
+def psql(*more, server=None):
+    """The arguments of a session in the site's database, as its operator."""
+    asks = ("psql", "-X", "-q", "-At", "-v", "ON_ERROR_STOP=1")
+    asks += ("-U", "pk_stewardship_operator", "-d", "stewardship")
+    return ("docker", "exec", "-i", server or container("postgres"), *asks, *more)
+
+
+class TableLock:
+    """A lock on the table that the import writes to once it has committed
+    the site's first settings. It keeps out writers alone: whoever only reads
+    the table, as the import and its triggers do before that, goes on."""
+
+    TABLE = "public.stewardship_credential_deployment"
+    # How many sites the database has, and how many wait for the lock.
+    ASKED = (
+        "SELECT (SELECT count(*) FROM public.stewardship_system_configuration), "
+        f"(SELECT count(*) FROM pg_locks WHERE relation = '{TABLE}'::regclass "
+        "AND NOT granted)"
+    )
+
+    def __init__(self):
+        self.child = subprocess.Popen(
+            psql(), stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True
+        )
+        locked = f"BEGIN; LOCK TABLE {self.TABLE} IN SHARE MODE; SELECT 'locked';\n"
+        self.child.stdin.write(locked)
+        self.child.stdin.flush()
+        ready, _, _ = select.select([self.child.stdout], [], [], 60)
+        said = self.child.stdout.readline().strip() if ready else "nothing"
+        expect(said == "locked", f"the lock's session said {said or 'nothing'}")
+
+    def release(self):
+        """End the session, and its lock with it."""
+        self.child.stdin.close()
+        self.child.wait(60)
+
+
 def answers_file(name, **answers):
     """An answers file with a made-up Google client of its own; its path."""
     secret = f"GOCSPX-{secrets.token_urlsafe(21)}"
@@ -323,18 +372,72 @@ def case_1(tag):
     expect(not there, f"after --check-host there is {', '.join(there)}")
 
 
+def reach(words):
+    """Begin the first install, or go on with it, up to the line ``words``."""
+    run = begin(HOME / "first.json")
+    run.until(words)
+    return run
+
+
 def case_2(tag):
     """the first run, stopped as it begins to make the site's keys"""
-    run = begin(HOME / "first.json")
-    run.until(PREPARE)
-    run.stop()
+    reach(PREPARE).stop()
     certificate()
 
 
+def case_3(tag):
+    """stopped as it begins to make the database's tables"""
+    reach(MIGRATION).stop()
+
+
+def case_4(tag):
+    """killed while it makes the database's tables, which goes on without it"""
+    run = reach(MIGRATION)
+    # The longest of the commands, so it is still at work after the kill.
+    working = ("docker", "ps", "--quiet", "--filter", f"name={ONE_OFF}")
+    wait_for("the command's container", lambda: out(*working).strip(), 60)
+    run.stop(signal.SIGKILL)
+    expect(out(*working).strip(), "the killed run's last command did not go on")
+
+
+def case_5(tag):
+    """stopped as it begins to write the first settings"""
+    reach(IMPORT).stop()
+
+
+def case_6(tag):
+    """stopped after the import's commit, and before its record of it"""
+    run = reach(IMPORT)
+    # Its container takes seconds to start, and the lock a moment.
+    locks.append(TableLock())
+    seen = [None]
+
+    def between():
+        """Whether the site is in the database, and the import waits."""
+        expect(not run.said(WEB), "the import did not wait for the lock")
+        expect(run.child.poll() is None, "the installer ended during the import")
+        seen.append(out(*psql("-c", TableLock.ASKED)).strip())
+        if seen[-1] != seen[-2]:
+            say(f"Sites in the database|waiting for the lock: {seen[-1]}")
+        return seen[-1] == "1|1"
+
+    wait_for("the import waiting after its commit", between, 600)
+    run.stop()
+    state = json.loads(BOOTSTRAPPED.read_text())["state"]
+    expect(state == "provisioning", f"the import's record says {state} already")
+
+
 def case_7(tag):
-    """the run to the end"""
-    run = begin(HOME / "first.json")
+    """the run to the end, which has only the import left to do"""
+    # By then it has removed the stopped import's container, which would else
+    # go on and finish its work as soon as the lock is gone.
+    run = reach(STORES)
+    locks.pop().release()
     run.end()
+    expect(run.said(IMPORT), "the import was not run again")
+    done = (ACCOUNTS, PREPARE, MIGRATION, GRANTS)
+    again = [each for each in done if run.said(each)]
+    expect(not again, f"more than the import was run again: {again}")
     # The installer itself has just asked for the sign-in page.
     status = status_of("/metrics")
     expect(status == "404", f"/metrics answers {status}, not 404")
@@ -399,17 +502,19 @@ def backups(began):
     expect(not wrong, "\n".join([f"{CRON_LOG} is not empty:", *wrong[:20]]))
 
 
-CASES = (case_1, case_2, case_7, case_8)
+CASES = (case_1, case_2, case_3, case_4, case_5, case_6, case_7, case_8)
 
 
 def diagnose():
     """All that may say why a case failed. Each look may fail by itself."""
     compose = ("docker", "compose", "-f", COMPOSE, "-p", PROJECT)
+    waits = "SELECT pid, state, wait_event_type, left(query, 80) FROM pg_stat_activity"
     for argv in (
         ("tail", "--lines=40", INSTALL_LOG),
         ("docker", "ps", "--all"),
         (*compose, "ps", "--all"),
         (*compose, "logs", "--no-color", "--tail=25"),
+        psql("-c", waits, server=f"{PROJECT}-postgres-1"),
         *(("systemctl", "status", "--no-pager", "--lines=15", each) for each in UNITS),
         ("iptables", "-S", "INPUT"),
         ("ufw", "status"),
