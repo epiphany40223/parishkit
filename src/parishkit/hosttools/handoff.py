@@ -10,8 +10,9 @@ then checks that the hand-off record names this run, this process (its
 PID and start time, which only an exec keeps), the same descriptors,
 itself as the updater taking over, and the target this run installs
 (``differences``). The engine then writes ``state.json``'s ``updater``
-and removes the record. The sending side, the take-over's cosign and a
-run cut short in the hand-off come with slice 11.
+and removes the record. The sending side is ``engine.Update.hand_over``,
+over ``selfupdate``, and a record that a run cut short left is
+``engine.Update.recover``'s.
 """
 
 import dataclasses

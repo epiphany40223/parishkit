@@ -10,6 +10,7 @@ the real Docker takes these calls, is not shown here.
 
 import dataclasses
 import datetime
+import hashlib
 import io
 import json
 import secrets
@@ -17,7 +18,7 @@ import secrets
 import pytest
 from hosttools.fakeprogram import Outcome
 
-from parishkit.hosttools import output, statefiles
+from parishkit.hosttools import output, selfupdate, statefiles
 from parishkit.hosttools.hooks import HOOKS, Notice
 from parishkit.stewardship import cli, update_notice
 from parishkit.stewardship.host import docker, notice, paths, published
@@ -687,6 +688,66 @@ def test_an_engine_check_that_fails_with_no_record_is_the_portals_to_tell(
     assert read(host, paths.FILES.status)["notified"]["cause"] == "fetch: failed"
     assert host.docker.notices == [] and tries(host) == 0 and crit(host) == []
     assert host.read(paths.FILES.notice) is None
+
+
+def hand_off_cut_short(host):
+    """The record of a hand-off that a run killed before the swap left,
+    with the updater handing over installed."""
+    own = b"PK the updater handing over"
+    host.plant(selfupdate.installed_path("stewardship"), own, mode=0o755)
+    fields = {"run": "run-cut", "time": "2026-12-20T03:00:00Z"}
+    fields |= {"options": {"arguments": ["--timer"]}}
+    before = {"release": RUNNING.tag, "sha256": hashlib.sha256(own).hexdigest()}
+    fields |= {"from": before, "to": {"release": TARGET.tag, "sha256": "e" * 64}}
+    fields |= {"target": {"release": TARGET.tag, "sha256": "d" * 64}}
+    fields |= {"pid": 9, "start_time": 9, "locks": [3, 4, 5]}
+    statefiles.write_handoff(host.durable(), paths.FILES, fields)
+    return before
+
+
+def test_a_hand_off_cut_short_is_logged_and_sends_nothing(host):
+    """#3635: the engine clears it, calls ``notify`` and goes on. Nothing
+    had stopped and nobody need act, so Stewardship's sends nothing."""
+    before = hand_off_cut_short(host)
+    assert started(host, "--now")[0] == 0
+    assert ended(host)["outcome"] == "done"
+    assert host.read(paths.FILES.handoff) is None
+    assert read(host, paths.FILES.state)["updater"] == before
+    assert "was cut short before" in said(host, "handoff")[-1]
+    # In its own words: nothing lasts, so nobody will tell of it later.
+    assert said(host, "note").count(notice.CLEARED) == 1
+    assert notice.QUIET not in said(host, "note")
+    assert host.docker.notices == [] and tries(host) == 0 and crit(host) == []
+
+
+def test_a_failed_change_not_yet_told_is_told_by_its_own_words_after_one(host):
+    """#3635: the hand-off's words, "had stopped nothing", are not the
+    failed change's cause; the run's own end tells of that change."""
+    kept = failed_once(host)
+    host.docker.notices.clear()
+    host.docker.told.clear()
+    host.durable().remove(paths.FILES.notice)
+    hand_off_cut_short(host)
+    assert started(host, "--timer")[0] == 1
+    assert host.read(paths.FILES.handoff) is None
+    (given,) = facts(host)
+    assert (given["run"], given["outcome"]) == (kept["run"], "failed")
+    assert given["cause"] == ended(host)["message"]
+    assert "--resume" in given["cause"] and "hand-off" not in given["cause"]
+    fire(host, 8)
+    assert len(facts(host)) == 1 and crit(host) == []
+
+
+def test_a_hand_off_cut_short_in_a_resume_does_not_tell_of_the_change_again(host):
+    """#3635: the failed change was told when it failed; its record stays."""
+    failed_once(host)
+    told, kept = list(host.docker.notices), host.read(paths.FILES.changing)
+    assert len(told) == 1
+    hand_off_cut_short(host)
+    assert started(host, "--timer")[0] == 1
+    assert host.read(paths.FILES.handoff) is None
+    assert host.read(paths.FILES.changing) == kept
+    assert host.docker.notices == told and crit(host) == []
 
 
 def test_a_state_directory_not_to_be_trusted_tells_nobody_though_one_is_owed(host):

@@ -24,7 +24,8 @@ replaced. A power cut at any point leaves a whole updater at the
 installed path; what else it leaves is an atomic write's leftover of the
 installed name or the previous copy's, which ``sweep`` removes before the
 next self-update or ``--install-self`` writes there (``durable.leftover_of``,
-R-DUR-26).
+R-DUR-26). ``clear`` is its counterpart for a run that finds a hand-off
+record left (HT-R-051): it removes only the hand-off's own new file.
 
 ``self_test`` is the other side, the new updater's own mode (``updater``
 calls it), which writes nothing: no log, no status file, nothing under
@@ -611,6 +612,31 @@ def sweep(store, installed):
             with contextlib.suppress(OSError):
                 if store.remove_leftover(installed.parent / name):
                     removed.append(name)
+    return removed
+
+
+def clear(store, installed, sha256):
+    """Settle the installed updater's directory after a hand-off cut short
+    (HT-R-051, *Proposed, #3635*), before its record goes; return the names
+    removed. Given the new updater's ``sha256`` (it was never swapped in),
+    the new file goes: an atomic write's leftover of the installed name,
+    only root's to change, that holds exactly those bytes. Any other
+    leftover proves nothing, so it is left for ``sweep`` at the next
+    self-update. The directory is flushed in every case: a kill between
+    the swap's rename and its flush leaves a new updater that a power cut
+    could still undo once nothing says so."""
+    removed = []
+    for name in store.entries(installed.parent) if sha256 else ():
+        if durable.leftover_of(name) != installed.name:
+            continue
+        path = installed.parent / name
+        try:
+            found = hashlib.sha256(_whole(store, path)).hexdigest()
+        except FAULTS:
+            continue
+        if found == sha256 and store.remove_leftover(path):
+            removed.append(name)
+    store.flush("clearing a hand-off cut short", [installed.parent])
     return removed
 
 

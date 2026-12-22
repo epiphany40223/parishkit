@@ -1118,6 +1118,9 @@ chain applies to the timer's runs and to a hand-run `update --now`.
       is kept): it puts no updater in place, and every tool tells the
       installed updater from its own file
       ([HT-R-051](#updating-itself-first)). It sends no notice.
+      *(Proposed, #3635)* One that first clears a hand-off record left by
+      a run cut short names the installed updater there, as any run that
+      clears one does (HT-R-051's **Cut short**).
     - The failed mark is cleared, as on success (HT-R-032).
   - *Test:* each recovery tool, on a fake managed host, waits for and
     then refuses held locks, refuses a `changing` record not marked
@@ -2139,9 +2142,12 @@ the engine collects them, and each product only declares its own.
     nothing to do (exit status 0), saying why and when its next turn
     begins, so a timer run outside its turn contacts neither GitHub nor
     Docker, except to settle a change cut short (Docker, and GitHub only
-    if the updater's own copy of cosign is missing). It decides under the locks rather than before them, so that
-    the turns it compares are ones no other run is writing, and its
-    status file, which needs the locks, says why. A run that may only
+    if the updater's own copy of cosign is missing) or *(Proposed, #3635)*
+    to verify an installed updater that a hand-off record left by a run
+    cut short does not name (GitHub, HT-R-051's **Cut short**). It decides
+    under the locks rather than before them, so that the turns it compares
+    are ones no other run is writing, and its status file, which needs the
+    locks, says why. A run that may only
     check (installing off or held) resolves, and ends deferred with the
     release found waiting, installing nothing; so does one that finds no
     newer release old enough yet (P-4), naming the first to be, and one
@@ -2429,18 +2435,23 @@ deferred once the new units are in (HT-R-048's **The old unit's
 limits**); `--install-self` shipped (HT-R-052); and each item marked
 *Decided* as it is built.
 [#3584](https://github.com/epiphany40223/parishkit/issues/3584) built
-them, but for the parts each rule still marks *Proposed*. One rule it
+them, but for the parts each rule still marks *Proposed*, and
+[#3635](https://github.com/epiphany40223/parishkit/issues/3635)
+the recovery from a hand-off cut short (HT-R-051). One rule it
 built differs from the text the Administrator first saw, and the
 Administrator chose it on 2026-12-21: the units are made the running
 updater's own by every run that will install, before it installs, not
 at the end of every run (HT-R-048's **The units**).
 
 - **HT-R-048 Update itself first, once.** *Decided (2026-12-20,
-  #3523), as built (#3584; stage 2's first, cheap `busy` by #3616).
-  The extra locks it once named, which would have put a run off, were
-  dropped on 2026-12-21 (#3622): Stewardship's host half takes the
-  upgrade and copy locks, and tests the startup interlock, itself.
-  **The units**' timing was decided on 2026-12-21 (#3584).*
+  #3523), as built (#3584; stage 2's first, cheap `busy` by #3616), but
+  for the part of **The old unit's limits** marked not yet built. The
+  extra locks it once named, which would have put a run off, were dropped
+  on 2026-12-21 (#3622): Stewardship's host half takes the upgrade and
+  copy locks, and tests the startup interlock, itself. **The units**'
+  timing was decided on 2026-12-21 (#3584).* *(Proposed, #3635)* A
+  hand-off record that a run cut short left is handled as HT-R-051's
+  **Cut short** says.
   - **When.** A run updates itself when it will install a release and
     the target's updater is newer than the running updater: the process
     that runs, whichever file it was started from, never the file at
@@ -2766,8 +2777,9 @@ at the end of every run (HT-R-048's **The units**).
     go as the process ends. *(Proposed, #3623)* Once the locks are proved
     held, it is also notified (`handoff: missing`, `handoff: damaged` or
     `handoff: another run's`, [HT-R-031](#logging-and-status)). The next
-    run, which finds the record left, is notified again, as `handoff`, on
-    purpose: that second notice is the one that names the way on.
+    run, which finds the record left, clears it (HT-R-051's **Cut
+    short**, #3635); or, when it cannot, is notified again, as `handoff`,
+    on purpose: that second notice is the one that names the way on.
   - **Nobody can fake a hand-off.** The lock files are root's, mode
     0600 ([R-LCK-6](../sync/host-tooling/spec.md#locking)), so only root
     can hold an open file description on one, and only the process that
@@ -2807,14 +2819,8 @@ at the end of every run (HT-R-048's **The units**).
   *Decided (2026-12-20, #3523): the record and `state.json`'s
   `updater`, as built (#3584), but for which tools write that field and
   how the installed updater is told, Proposed below (#3608), since
-  `--record-running` writes no `updater`. A run cut short stays
-  Proposed and not yet built: until it is, a record left behind is a
-  refusal that changes nothing, notified once while it repeats, whose
-  message names the two updaters and the target the record names and
-  the way on: the installed updater's own `--install-self` (which is
-  either updater the record names, whether or not the swap happened),
-  or that of the updater taken over to, copied out of its verified
-  image; either clears it (HT-R-052).*
+  `--record-running` writes no `updater` of its own accord. **Cut
+  short** stays Proposed, and is built (#3635).*
   - **The record** is a file of its own, `handoff`, beside the
     `changing` record in `/var/lib/parishkit-PRODUCT/`, written and
     removed as Sync's
@@ -2843,20 +2849,23 @@ at the end of every run (HT-R-048's **The units**).
     updater by its release and sha256: the one the last tool that knew
     it wrote. *(Proposed, #3608.)* Its writers are the installer's step
     8, each new updater as it takes over, before it removes the record
-    (HT-R-050), `--install-self` (HT-R-052) and, once it is built, a run
+    (HT-R-050), `--install-self` (HT-R-052) and *(#3635)* a run
     that clears a record cut short (below). A server [P-12](#re-runs)
     moved has a `state.json` that names no `updater` (written by hand
     until `--record-running` takes `--root` and `--yaml`, P-12's step
     5), and neither `--record-running`
-    ([HT-R-033](#host-state-and-locks)) nor an update run adds one; one
-    already there is kept. So such a server has none until its first
-    self-update or `--install-self`, and a hand-off cut short past the
-    swap leaves it naming the updater before, or none. No tool therefore
-    relies on it, and on every server the installed updater is told as
-    above. As in Sync's `state.json`, a reader accepts a field it does
-    not know, and a field keeps its name and meaning in later releases,
-    so the previous copy reads what a newer updater wrote.
-  - **Cut short.** A kill or a power cut between the record and the
+    ([HT-R-033](#host-state-and-locks)) nor an update run adds one, but
+    by clearing such a record; one already there is kept. So such a
+    server has none until its first self-update or `--install-self`, and
+    a hand-off cut short past the swap leaves it naming the updater
+    before, or none. No tool therefore relies on it, and on every server
+    the installed updater is told as above. As in Sync's `state.json`, a
+    reader accepts a field it does not know, and a field keeps its name
+    and meaning in later releases, so the previous copy reads what a
+    newer updater wrote.
+  - **Cut short.** *(Proposed,
+    [#3635](https://github.com/epiphany40223/parishkit/issues/3635), as
+    built.)* A kill or a power cut between the record and the
     take-over leaves the record. The next run, from the timer or by
     hand, reports it as soon as it reads it, and acts on it only under
     the locks, before any other step; a run that only checks reports it
@@ -2868,11 +2877,13 @@ at the end of every run (HT-R-048's **The units**).
       took over (it did not start, or its run was cut short as it
       started);
     - neither: something else put an updater there since (an installer
-      repair, `--install-self`, a person). When the running updater is
-      the installed one and its sha256 is `updater.sha256` in its own
-      release's verified `release.json`, the record is stale. Otherwise
-      it is a refusal that names all three and changes nothing, as
-      HT-R-033's backstop does; its remedy is `--install-self`
+      repair, `--install-self`, a person), or the run cut short was
+      started from a copy, such as the previous one run by hand (**An
+      updater that cannot start**), and never swapped. When the running
+      updater is the installed one and its sha256 is `updater.sha256` in
+      its own release's verified `release.json`, the record is stale.
+      Otherwise it is a refusal that names all three and changes nothing,
+      as HT-R-033's backstop does; its remedy is `--install-self`
       (HT-R-052), which removes the record once it has verified what it
       installs.
 
@@ -2884,7 +2895,77 @@ at the end of every run (HT-R-048's **The units**).
     unfinished change and needs no `--resume`. A failed `changing`
     record of an earlier run stays as it was (HT-R-046), and `--resume`
     stays the way on from it. An installer repair removes a stale record
-    too.
+    too. *(Proposed, #3635, the details):*
+    - **Which runs act.** Any update run (the timer's, `--now`,
+      `--resume`) and `--record-running`, once they hold the locks and
+      have read `state.json`, before the `changing` record is judged.
+      None goes on with the cut-short run's own options: a `--now --to`
+      cut short is given again by the person. `--now` acts whatever the
+      policy says. `--resume` then goes on with the failed change.
+      `--record-running` acts too, though it installs nothing: it is the
+      person's way on from a held site, and sends no notice.
+      `--install-self` compares nothing: it proves itself, then removes
+      the record (HT-R-052).
+    - **The timer acts at every firing,** also outside its window, as it
+      settles a change cut short (HT-R-046), but for a run that only
+      checks (HT-R-048): one whose policy lets it install nothing at any
+      time (checking or installing off, the campaign hold, or no policy it
+      can use). That one logs the record, leaves it and everything else,
+      sends no notice, and goes on with its check, since it replaces no
+      updater. The next run that may install clears it. `--check` and
+      `--check-host` read no record.
+    - **The same file twice.** The updater taking over is compared
+      first. A run that waited for the locks while another one replaced
+      its updater can hand over naming its own release with the new
+      file's sha256, so that both have one sha256; only the release of
+      the one taking over comes from a verified record.
+    - **The new file.** In the first case, it is removed only when its
+      name is an atomic write's leftover of the installed name, only root
+      can change it, and its sha256 is the one the record names as taking
+      over. Any other
+      leftover proves nothing, and is left for the sweep that the next
+      self-update makes first (HT-R-049); so is the new file of a
+      hand-off begun from a copy.
+    - **The order.** The new file goes; the updater's directory is
+      flushed, in every case, since a kill between the swap's rename and
+      its flush leaves a rename that a power cut could still undo;
+      `state.json` is written; and the record goes last, flushed. So a
+      recovery itself cut short leaves the record until all else is
+      done, and the next run makes each step again. A step that fails
+      refuses the run (`handoff: failed unexpectedly`), the record left.
+    - **Cut short again and again.** Nothing limits how often: a hand-off
+      uses no turn, so if something cut every one short before its swap,
+      each firing in the window would clear the record, hand over and be
+      cut short again. No likely cause is known, nothing stops, and the
+      status file's last check, which no such run writes, stops moving,
+      which the portal shows (P-10).
+    - **The stale record.** The running updater proves itself as
+      `--install-self` does: run from the installed path, its own
+      release's record verified, naming the installed file's sha256. When
+      that cannot be done now (GitHub does not answer, say), the run is
+      refused, and the next one tries again.
+    - **The way on a refusal names** fits its reason, since
+      `--install-self` makes the same checks:
+      - the installed updater cannot be verified now: the next run tries
+        again; if that lasts, the `--install-self` of a copy of the
+        updater taking over, from its verified image;
+      - its verified record does not name it: that copy's;
+      - it cannot be read, or others may change it: that copy's too, once
+        the installed file is moved aside, since `--install-self` reads
+        it to tell its release (HT-R-052);
+      - the run was started from another file, or the record cannot be
+        read: the installed updater's own; if that refuses or cannot
+        start, a copy's.
+    - **A record that cannot be read** names no updater to compare, so it
+      is refused in every run, one that only checks included, until
+      `--install-self` clears it. An atomic write cut short never leaves
+      one.
+    - **Said once.** The engine calls `notify` as soon as the record is
+      gone, with the outcome `interrupted`, the step `handoff` and the
+      hand-off's target: before the run goes on, since it may itself hand
+      over, and then reports nothing. The run's own end is told as any
+      run's is. A kill just before that call leaves the event in the log
+      alone; it is never told twice.
   - **An updater that cannot start.** Should an installed updater fail to
     start at all after a swap (the self-test exists to prevent it), no
     run can say so: its unit's failures are in the journal, and the
@@ -2895,10 +2976,16 @@ at the end of every run (HT-R-048's **The units**).
   - *Why:* a run cut short in the gap must leave the host on one updater
     or the other, never with a hand-off half made and nothing saying so.
   - *Test:* a kill after each step of HT-R-050, then a run: each finds
-    the record, removes it, reports once and goes on; a check-only run
-    reports it and leaves it; a stale record under a verified installed
+    the record, removes it, reports once and goes on; the recovery itself
+    cut after each of its steps is finished by the next run, and so is
+    HT-R-052's undo of an exec that failed; a leftover
+    that is not the hand-off's stays; a check-only run
+    reports it and leaves it; an earlier failed `changing` record stays
+    as it was; a stale record under a verified installed
     updater is removed; one under an unverified updater refuses until
-    `--install-self` runs; a cut during the swap leaves one whole zipapp
+    `--install-self` runs, each refusal naming the way on for its reason;
+    a record that names one sha256 twice gives the release taking over;
+    a cut during the swap leaves one whole zipapp
     at the installed path; a newer updater's `state.json` is read by the
     previous copy; *(Proposed, #3608)* on a server whose `state.json`
     names no updater (P-12's, which `--record-running` leaves so), a run
@@ -3124,7 +3211,8 @@ notices.
     repeats firing after firing is notified once: HT-R-020's disk,
     HT-R-033's backstop, HT-R-042's schema, a site held for a person
     (HT-R-046), the updater's units and self-update and a hand-off
-    record a run cut short left (HT-R-048, HT-R-052, HT-R-051), and
+    record a run cut short left that no run can clear (HT-R-048,
+    HT-R-052, HT-R-051), and
     *(Proposed, #3574)* `preflight`'s reasons and a change the timer
     could not undo. *Decided (2026-12-21,
     [#3619](https://github.com/epiphany40223/parishkit/issues/3619)):*
@@ -3232,6 +3320,13 @@ notices.
       the refusal notified as it was, but for a `--record-running` that
       recorded the release that runs, which drops it: the site is no
       longer held, so one held again is told.
+    - **A hand-off record cleared.** *(Proposed, #3635)* It is an event,
+      not a refusal, so it names no cause and is not kept in `notified`:
+      its record is gone, so it cannot repeat. Any run that writes the
+      status file with no hand-off record there drops a refusal notified
+      of one (`handoff`, or `handoff:` and how), whichever run removed
+      it, so that one left later is told as new; but not
+      `handoff: missing`, whose trouble is that no record is there.
     - **What a notice sends** is the product's `notify`'s:
       Stewardship's sends nothing from the server for a run that left
       no `changing` record, which the portal tells of once it lasts
@@ -3486,8 +3581,9 @@ from the timer or by hand with `update --now`
   - A release marked failed is tried again only by its name, since only a
     person knows whether the cause is gone.
   - Built: the updater's update of itself first, with its hand-off
-    ([HT-R-048](#updating-itself-first) to HT-R-052, #3584), but for the
-    parts those rules mark not yet built.
+    ([HT-R-048](#updating-itself-first) to HT-R-052, #3584), and its
+    recovery by itself from a hand-off cut short (HT-R-051's **Cut
+    short**, #3635), but for the parts those rules mark not yet built.
   - Built: the notices
     ([HT-R-031](#logging-and-status)'s **The refusal notified**, and
     **`notify`** below; #3590, #3619, #3623).
@@ -3810,7 +3906,12 @@ from the timer or by hand with `update --now`
     was, so the server sends nothing, also when the engine calls `notify`
     for it, as for a failure of stages 2 and 3 (HT-R-031: a hook's, #3619,
     or one of the engine's own checks, #3623), such as a running release
-    too old for the updater or an image that is not signed. The portal runs
+    too old for the updater or an image that is not signed. *(Proposed,
+    #3635)* Nor does it for a hand-off cut short that a run cleared
+    (HT-R-051): nothing had stopped and nobody need act, so it is in the
+    update log alone. With an earlier failed change's record there, that
+    call sends nothing either, since its words are not that change's
+    cause; the run's own end tells of that change. The portal runs
     and tells of those that last, since one that the next night makes good
     must write to nobody.
     `renotify` starts no notice for a record that is not marked failed (a

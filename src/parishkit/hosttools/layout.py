@@ -85,6 +85,8 @@ CONFIG_ROOT = PurePosixPath("/etc")
 # (``parishkit-PRODUCT-update``, as Sync's host command is), which its
 # timer's service runs.
 TOOLS_DIR = PurePosixPath("/usr/local/sbin")
+# Root's home, where a refusal has a person move a file aside (#3635).
+ROOT_HOME = PurePosixPath("/root")
 # Where an updater installs its two systemd units, and the program it asks
 # about the one it runs in and reloads them with (HT-R-048, The units;
 # #3584).
