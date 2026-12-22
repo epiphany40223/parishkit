@@ -863,7 +863,7 @@ TOGETHER = "its held calls' programs and check are not given together"
         (module_with(("busy",)), ["the required hook busy is missing"]),
         (
             module_with(("page",)),
-            ["health is given without page, which HT-R-027's check needs"],
+            ["health is given without page, which the site's check needs"],
         ),
         (module_with(limits={"barrier_on": None}), ["barrier_on declares no limit"]),
         (

@@ -502,7 +502,7 @@ def _asked(run, question):
             run.say(_sentence(f"that answer cannot be used: {wrong}"))
     raise Refused(
         f"None of {TRIES} answers for {question.what} could be used. "
-        f"{UNCHANGED} {GIVE_ANSWERS}"
+        f"{UNCHANGED} Run the installer again. {GIVE_ANSWERS}"
     )
 
 

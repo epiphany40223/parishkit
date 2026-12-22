@@ -284,6 +284,11 @@ root, in both forms) and add `--bind-source-root DAEMON_RUNTIME_ROOT` to
 
 ## First installation
 
+A new installer does all of this with one command, on a new server with Ubuntu
+24.04: see [Installing Stewardship with the installer](stewardship-install.md).
+It is new, and nobody has used it on a parish's server yet. The steps below are
+the installation by hand.
+
 Run the steps of the [runtime guide](stewardship-runtime.md) in this order.
 Each step is idempotent in the sense the guide describes: a repeated command
 either resumes with the same inputs or refuses; none deletes or adopts data.

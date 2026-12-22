@@ -251,7 +251,7 @@ CASES = {
         lambda host: setattr(host, "architecture", "aarch64"),
         "Machine",
         REFUSE,
-        ["This host is aarch64", "x86_64 only", "#2958"],
+        ["This host is aarch64", "x86_64 only", "Use an x86_64 host"],
     ),
     "no systemd": (
         lambda host: host.plant(SYSTEMD_BOOTED, b""),
@@ -269,7 +269,7 @@ CASES = {
         lambda host: host.plant(SELINUX_ENFORCE, b"0", mode=0o644),
         "SELinux",
         WARN,
-        ["permissive mode", "(P-2b)", "SELINUX=disabled"],
+        ["permissive mode", "allowed for now; if", "SELINUX=disabled"],
     ),
     "SELinux's mode unreadable": (
         lambda host: host.plant_fifo(SELINUX_ENFORCE),
@@ -321,7 +321,7 @@ CASES = {
         lambda host: host.plant_dir("/etc/parishkit-sync"),
         "Other products",
         REFUSE,
-        ["Sync's tools (/etc/parishkit-sync)", "Sync runs on podman", "#3231"],
+        ["Sync's tools (/etc/parishkit-sync)", "Sync runs on podman", "never share"],
     ),
     "the program missing": (
         lambda host: gone(host, TOOL.path),

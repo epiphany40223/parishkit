@@ -753,7 +753,7 @@ def test_an_inactive_firewall_is_never_turned_on():
     ]
     assert said[0] == (
         "ufw is installed but not active, so it was left off: the tools never "
-        "turn a firewall on (P-20)."
+        "turn a firewall on."
     )
     assert said[-1].startswith("No active firewall was found")
 
@@ -849,7 +849,7 @@ def test_nftables_beside_an_active_firewalld_says_firewalld_manages_it():
     assert [one.state for one in layer.open_web()] == [ABSENT, OPENED, LEFT]
     assert said[2] == (
         "nftables is installed but not active, so it was left off: the tools "
-        "never turn a firewall on (P-20). firewalld, which is active, keeps its "
+        "never turn a firewall on. firewalld, which is active, keeps its "
         "own rules in nftables and was opened above."
     )
 

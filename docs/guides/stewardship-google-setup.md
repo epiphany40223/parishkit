@@ -256,6 +256,9 @@ client.
 
 ### The file the host needs
 
+This part is only for an installation by hand: Stewardship's installer takes
+the file that Google downloads as it is.
+
 Stewardship reads a JSON file with exactly two fields and nothing else:
 
 ```json

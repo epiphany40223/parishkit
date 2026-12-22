@@ -632,7 +632,7 @@ def test_the_guides_have_what_the_closing_words_say():
             "docs/guides/stewardship-deployment-runbook.md",
         )
     )
-    assert install_questions.RUNBOOK == "the Stewardship backup runbook"
+    assert install_questions.RUNBOOK.startswith("the Stewardship backup runbook (")
     assert "\n#### Upgrading Docker Engine\n" in backup
     # What the runbook has the operators record, and nothing left out.
     kept = " ".join(

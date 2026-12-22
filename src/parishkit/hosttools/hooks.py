@@ -332,7 +332,7 @@ def defects(module):
     contract test and the engine's start both use it."""
     found = _coverage_problems(module) + held_problems(module)
     if "health" in module.hooks and "page" not in module.hooks:
-        found.append("health is given without page, which HT-R-027's check needs")
+        found.append("health is given without page, which the site's check needs")
     found += hook_problems(HOOKS, module.hooks, module.limits, module.covered())
     return sorted(set(found))
 

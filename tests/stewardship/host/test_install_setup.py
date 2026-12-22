@@ -35,6 +35,7 @@ from parishkit.stewardship.host.install_questions import (
     BACKUP_KEY,
     CLIENT,
     NAME,
+    RUNBOOK,
     Client,
     asked,
 )
@@ -883,7 +884,7 @@ def test_the_reader_takes_the_client_as_it_is_placed():
             ),
             "Copy stewardship-backup.pub again from the computer where the pair was "
             "made, and give that file. If this happens again, make a new pair as "
-            '"Making the pair" in the Stewardship backup runbook says',
+            f'"Making the pair" in {RUNBOOK} says',
         ),
         (Outcome(timed_out=True), "it did not finish within its limit"),
         (Outcome(125, b"docker: no such image"), "docker: no such image"),

@@ -306,7 +306,7 @@ def _left(firewall, also=""):
         firewall,
         LEFT,
         f"{firewall} is installed but not active, so it was left off: the tools "
-        f"never turn a firewall on (P-20).{also}",
+        f"never turn a firewall on.{also}",
     )
 
 

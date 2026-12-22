@@ -253,7 +253,10 @@ def test_a_wrong_answer_says_why_and_asks_again_three_times():
     host = machine("typed-1", "typed-2", "typed-3", "ok.example")
     _, status, said = install(host)
     assert (status, len(host.asked), unchanged(host)) == (1, 3, True)
-    assert "None of 3 answers for the public name could be used. Nothing was" in said
+    assert (
+        "None of 3 answers for the public name could be used. Nothing was changed. "
+        "Run the installer again. To answer without a terminal, give --answers FILE."
+    ) in said
 
 
 @pytest.mark.parametrize(
