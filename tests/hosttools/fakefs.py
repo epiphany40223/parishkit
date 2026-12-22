@@ -636,7 +636,8 @@ class FakeFilesystem(durable.Filesystem):
 
     def fs_rename_at(self, at, old, new):
         """Rename a name in an open directory to another there, replacing
-        a file (not a directory) at ``new``; one operation there."""
+        what is at ``new`` as Linux does (a directory only an empty one);
+        one operation there."""
         self._operation("fs_rename_at", at, old, new)
         parent = self._dir(at)
         node = parent.entries.get(old)
@@ -645,9 +646,13 @@ class FakeFilesystem(durable.Filesystem):
         there = parent.entries.get(new)
         if there is node:
             return
-        if node.kind == "dir" or (there is not None and there.kind == "dir"):
-            # The tools rename only files so; the fake models no more.
-            raise NotImplementedError(f"{old}: the fake renames files only here")
+        if there is not None:
+            if node.kind == "dir" and there.kind != "dir":
+                raise error(errno.ENOTDIR, new)
+            if node.kind != "dir" and there.kind == "dir":
+                raise error(errno.EISDIR, new)
+            if there.kind == "dir" and there.entries:
+                raise error(errno.ENOTEMPTY, new)
         del parent.entries[old]
         parent.entries[new] = node
         effects = (("drop", old), ("set", new, node))

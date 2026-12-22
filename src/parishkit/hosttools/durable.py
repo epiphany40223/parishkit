@@ -85,10 +85,13 @@ through here (R-DUR-2). What it provides:
   is at a name in a directory open at a descriptor, a directory with
   all it holds, through descriptors, no link followed, bounded in names
   and depth, and never onto another filesystem (``NotRemoved``).
+- **A tree put in place**: ``move_dir_at`` flushes all that a directory
+  holds, then renames it to a name that must be free, or an empty
+  directory's, so a tree another program filled is there whole or not.
 - **Interrupts**: a bounded copy or comparison calls ``stop``, when
   given, between its chunks, so a signal ends it promptly and its
   cleanup runs as after any failure (R-PROC-2); so does a tree's
-  removal between its names.
+  removal or move between its names.
 """
 
 import contextlib
@@ -396,7 +399,8 @@ class Filesystem:
         """Rename the name ``old`` to ``new``, both in the directory open
         at ``at``, replacing a file already at ``new`` (``renameat``; no
         link is followed, a link at ``old`` renamed as itself). Nothing
-        at ``old`` raises ``FileNotFoundError``."""
+        at ``old`` raises ``FileNotFoundError``. A directory replaces only
+        an empty one (``ENOTEMPTY``, or ``ENOTDIR`` for anything else)."""
         raise NotImplementedError
 
     def fs_list_dir(self, fd):
@@ -1428,6 +1432,39 @@ class Durable:
 
         remove(at, (_component(name),), expected)
         return removed
+
+    def move_dir_at(self, at, old, new):
+        """Rename the directory ``old`` to ``new``, both in the directory
+        open at ``at``, once every file and directory in it is flushed,
+        whoever wrote them: after a power cut ``new`` never lacks a part of
+        what ``old`` held. Nothing is replaced: ``new`` must be free, or an
+        empty directory (``OSError`` otherwise). No link is followed."""
+        barrier = f"moving {old} to {new}"
+        fd = self.open_dir_at(at, old)
+        try:
+            self._flush_tree(barrier, old, fd)
+        finally:
+            self._close_quietly(fd)
+        self.fs.fs_rename_at(at, _component(old), _component(new))
+        self.flush_open(barrier, new, at)
+
+    def _flush_tree(self, barrier, what, fd):
+        """Flush the directory open at ``fd``, after all it holds."""
+        for name in self.list_dir(fd):
+            if self._stop is not None:
+                self._stop()
+            mode = self.fs.fs_stat_at(fd, name).st_mode
+            if stat.S_ISDIR(mode):
+                inside, flush = self.open_dir_at(fd, name), self._flush_tree
+            elif stat.S_ISREG(mode):
+                inside, flush = self.open_read_at(fd, name), self.flush_open
+            else:
+                continue
+            try:
+                flush(barrier, f"{what}{layout.ROOT}{name}", inside)
+            finally:
+                self._close_quietly(inside)
+        self.flush_open(barrier, what, fd)
 
     def list_dir(self, fd):
         """The names in the directory open at ``fd``, sorted."""

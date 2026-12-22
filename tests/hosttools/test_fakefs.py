@@ -852,6 +852,26 @@ def test_a_rename_through_a_descriptor_is_one_operation_in_it():
     }
 
 
+def test_a_directory_renamed_through_a_descriptor_replaces_only_an_empty_one():
+    fs = fresh()
+    fs.plant(D / "tree/x", b"x")
+    fs.plant(D / "file")
+    fs.plant_dir(D / "empty")
+    fs.plant(D / "full/y")
+    at = opened(fs, D)
+    for old, new, number in (
+        ("tree", "file", errno.ENOTDIR),
+        ("file", "empty", errno.EISDIR),
+        ("tree", "full", errno.ENOTEMPTY),
+    ):
+        with pytest.raises(OSError) as raised:
+            fs.fs_rename_at(at, old, new)
+        assert raised.value.errno == number
+    fs.fs_rename_at(at, "tree", "empty")
+    assert fs.names(D) == ["empty", "file", "full"]
+    assert fs.read(D / "empty/x") == b"x"
+
+
 def test_removals_through_a_descriptor_are_operations_in_it():
     fs = fresh()
     fs.plant(D / "f")

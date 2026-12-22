@@ -1923,6 +1923,59 @@ def test_free_space_is_what_others_than_root_may_use_on_the_descriptors_filesyst
     assert refused.value.why == "could not be opened (no reason given)"
 
 
+# A tree that another program filled, put in place.
+
+
+def filled():
+    """``trusted`` with TRUSTED/new as another program left it, nothing of
+    it on the disk yet, beside an empty TRUSTED/tree; and TRUSTED's
+    descriptor."""
+    fs, disk = trusted()
+    fs.plant_dir(TRUSTED / "tree")
+    fs.place_dir(TRUSTED / "new")
+    fs.place_dir(TRUSTED / "new/css")
+    fs.place(TRUSTED / "new/css/a", b"aa")
+    fs.place(TRUSTED / "new/b", b"bb")
+    fs.plant_link(TRUSTED / "new/link", "/etc/shadow")
+    return fs, disk, disk.open_trusted(TRUSTED)
+
+
+def test_a_tree_is_put_in_place_whole_or_not_at_all_whenever_the_power_is_cut():
+    fs, disk, at = filled()
+    before = len(fs.operations)
+    disk.move_dir_at(at, "new", "tree")
+    assert fs.names(TRUSTED) == ["tree"] and list(fs._handles) == [at]
+    # On the disk already, with nothing left to flush.
+    assert [each.names(TRUSTED) for each in fs.reboots()] == [["tree"]]
+    for cut in range(before, len(fs.operations)):
+        fs, disk, at = filled()
+        fs.cut_at = cut
+        with pytest.raises(PowerCut):
+            disk.move_dir_at(at, "new", "tree")
+        for rebooted in fs.reboots():
+            if rebooted.names(TRUSTED / "tree"):
+                assert rebooted.read(TRUSTED / "tree/css/a") == b"aa"
+                assert rebooted.read(TRUSTED / "tree/b") == b"bb"
+
+
+def test_a_tree_never_replaces_one_that_holds_anything():
+    fs, disk, at = filled()
+    fs.plant(TRUSTED / "tree/kept", b"kept")
+    with pytest.raises(OSError) as raised:
+        disk.move_dir_at(at, "new", "tree")
+    assert raised.value.errno == errno.ENOTEMPTY
+    assert fs.read(TRUSTED / "tree/kept") == b"kept"
+    assert fs.read(TRUSTED / "new/b") == b"bb"
+
+
+def test_a_tree_whose_flush_fails_is_not_moved():
+    fs, disk, at = filled()
+    fs.fs_fsync = lambda fd: (_ for _ in ()).throw(OSError(errno.EIO, "I/O error"))
+    with pytest.raises(durable.NotFlushed, match="new/b for moving new to tree"):
+        disk.move_dir_at(at, "new", "tree")
+    assert fs.names(TRUSTED) == ["new", "tree"] and list(fs._handles) == [at]
+
+
 # A tree removed through descriptors (R-PROC-11): the installer's working
 # directory, left by a run killed outright.
 
