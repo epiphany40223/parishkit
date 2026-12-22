@@ -86,9 +86,11 @@ class Getent:
         return ended(self.answers[database], call)
 
 
-def ask(look=None, saved=None, installed=False, in_place=()):
+def ask(look=None, saved=None, installed=False, in_place=(), settled=()):
     """The questions by their ids."""
-    found = install_questions.asked(saved, installed, in_place, ROOT, look or Getent())
+    found = install_questions.asked(
+        saved, installed, in_place, ROOT, look or Getent(), settled
+    )
     return {question.id: question for question in found}
 
 
@@ -534,6 +536,27 @@ def test_on_an_installed_server_only_the_client_may_change():
 def test_an_installed_server_without_its_fixed_answers_is_refused(saved):
     with pytest.raises(Refused, match="Nothing was changed"):
         ask(saved=saved, installed=True)
+
+
+def test_an_unfinished_install_keeps_only_the_answers_it_has_used_for_good():
+    found = ask(saved=SAVED, settled=(NAME,))
+    assert "were made for it" in found[NAME].fixed and found[NAME].default == SITE
+    assert [q.fixed for q in found.values()][1:] == [None] * 3
+    # The key is still a new one, not one that backups were made for.
+    assert found[BACKUP_KEY].missing == install_questions.NO_KEY
+    found = ask(saved=SAVED, settled=(NAME, ADMINISTRATOR))
+    # There may be no Admin portal yet to change it in.
+    fixed = found[ADMINISTRATOR].fixed
+    assert "finish the installation, then add the right one" in fixed
+    assert "recover-admin" in fixed and "Admin portal" not in fixed
+    # What it has used must be there; what it has not may be asked for.
+    ask(saved={"answers": {NAME: SITE}}, settled=(NAME,))
+    address = r"its first Administrator's address \(first_administrator\)"
+    with pytest.raises(Refused, match=f"no longer holds {address}, which"):
+        ask(saved={"answers": {NAME: SITE}}, settled=(NAME, ADMINISTRATOR))
+    both = rf"no longer holds its public name \(public_name\) and {address}"
+    with pytest.raises(Refused, match=both):
+        ask(settled=(ADMINISTRATOR, NAME))
 
 
 # The summary.

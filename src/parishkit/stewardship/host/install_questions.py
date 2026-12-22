@@ -141,11 +141,23 @@ NAME_FIXED = (
     "the public name cannot be changed here once Stewardship is installed, "
     "since links already sent and the Google sign-in use it"
 )
+# In a first install that did not finish.
+NAME_BEGUN = (
+    "the public name cannot be changed any more, since the site's files on this "
+    "server were made for it; if it is wrong, ask for help before you go on"
+)
+RECOVER = (
+    'recover-admin command, as "Offline work and upgrade boundary" in '
+    f"{RUNTIME_GUIDE} says"
+)
+ADMINISTRATOR_BEGUN = (
+    "the site has already recorded this address as its first Administrator; if it "
+    f"is wrong, finish the installation, then add the right one with the {RECOVER}"
+)
 ADMINISTRATOR_FIXED = (
     "once Stewardship is installed, Administrators are changed in its Admin "
     "portal, on the Users page; if nobody can sign in there, add one with the "
-    'recover-admin command, as "Offline work and upgrade boundary" in '
-    f"{RUNTIME_GUIDE} says"
+    f"{RECOVER}"
 )
 KEY_FIXED = (
     "once Stewardship is installed, its backup key is changed only as "
@@ -165,7 +177,7 @@ class Client:
     redirects: object = None
 
 
-def asked(saved, installed, in_place, root, look):
+def asked(saved, installed, in_place, root, look, settled=()):
     """The four questions, in order.
 
     ``saved`` is the whole of what ``questions.load`` returned, None with no
@@ -174,9 +186,11 @@ def asked(saved, installed, in_place, root, look):
     runtime root. ``look`` makes one supervised lookup (as
     ``flow.Run.plain_run`` does). The checks call it while the questions are
     asked, after this returns, so it must work for as long as that takes.
+    ``settled`` are the ids of the text answers that a first install which
+    did not finish has already used for good (``install_setup.settled``).
 
-    On an installed server only the Google client may change. One whose
-    saved answers lack an answer that may not change is ``Refused``, to be
+    On an installed server only the Google client may change. Saved
+    answers that lack one that may not change are ``Refused``, to be
     told as any refusal: asking would let it change. A backup key file that
     is missing there is asked for, since the runbook's repair is to install
     it again.
@@ -186,12 +200,21 @@ def asked(saved, installed, in_place, root, look):
         name: answers[name] if isinstance(answers.get(name), str) else None
         for name in (NAME, ADMINISTRATOR)
     }
-    if installed and None in texts.values():
+    fixed = {NAME: NAME_BEGUN, ADMINISTRATOR: ADMINISTRATOR_BEGUN}
+    fixed = {name: fixed[name] for name in settled}
+    if installed:
+        fixed = {NAME: NAME_FIXED, ADMINISTRATOR: ADMINISTRATOR_FIXED}
+    said = {
+        NAME: "its public name",
+        ADMINISTRATOR: "its first Administrator's address",
+    }
+    lost = [name for name in said if name in fixed and texts[name] is None]
+    if lost:
+        words = " and ".join(f"{said[name]} ({name})" for name in lost)
         raise Refused(
-            "Stewardship is installed on this server, but the saved answers in "
-            f"{paths.FILES.answers} do not hold both its public name ({NAME}) and "
-            f"its first Administrator ({ADMINISTRATOR}), which cannot be changed "
-            f"here. {UNCHANGED} Put that file right, then run this again."
+            f"{paths.FILES.answers} no longer holds {words}, which Stewardship on "
+            "this server already uses, so it cannot be changed here. "
+            f"{UNCHANGED} Put that file right, then run this again."
         )
 
     def file(name, target):
@@ -212,7 +235,7 @@ def asked(saved, installed, in_place, root, look):
             "The site's public name, such as stewardship.example.org",
             lambda given: _name(given, look),
             default=texts[NAME],
-            fixed=NAME_FIXED if installed else None,
+            fixed=fixed.get(NAME),
         ),
         Question(
             ADMINISTRATOR,
@@ -221,7 +244,7 @@ def asked(saved, installed, in_place, root, look):
             "account, which cannot be checked here)",
             _administrator,
             default=texts[ADMINISTRATOR],
-            fixed=ADMINISTRATOR_FIXED if installed else None,
+            fixed=fixed.get(ADMINISTRATOR),
         ),
         Question(
             CLIENT,

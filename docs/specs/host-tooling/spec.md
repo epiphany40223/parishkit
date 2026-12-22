@@ -4308,6 +4308,12 @@ Install hooks:
   address was mistyped, so that nobody can sign in, the way back is
   [offline Admin-access recovery](../stewardship/operations/spec.md#offline-admin-access-recovery),
   which works before the setup wizard has run too; the refusal names it.
+  *(Proposed, #3668)* A first install that did not finish is between the two:
+  the public name is fixed once provisioning has begun, since provisioning
+  goes on only with the same settings, and the first Administrator's address
+  once the site has recorded one (`config/deployment/bootstrap.json` in the
+  runtime root). Both are shown with the reason and not asked. The two files
+  may still be changed.
   The backup public key changes only by the backup runbook's
   [Replacing the key](../../guides/stewardship-backup-runbook.md#replacing-the-key),
   which the refusal names. The deployment UUID and the Compose project
