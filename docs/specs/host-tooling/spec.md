@@ -1776,6 +1776,16 @@ needs at each standard step.
   - **A hook's own words.** *(Proposed, #3549)* A hook may give the core
     a message to log as it runs (`note`), since a step of an hour must say
     what it does, and a reason is cut to one short line.
+  - **A hook's own advice.**
+    *(Proposed, [#3686](https://github.com/epiphany40223/parishkit/issues/3686))*
+    After the reason of an installer's hook the core says "Put that right.
+    Then run the installer again." A failure for which that is wrong or not
+    enough (ask for help, wait, restore first) carries its own advice, and
+    the core then says that alone, also in the ending of a run that changed
+    the server. A reason in the list of `host_checks` or `health` may carry
+    its own too. It is then said beside that reason, and one line after the
+    whole list, "Do only what this list says.", takes the place of the
+    core's. Failures of the updater's hooks carry none.
   - **Time limit:** *short* is 5 minutes, for a hook that changes
     nothing; *declared* is a limit the module sets beside the hook,
     above the step's worst case on a slow host. The core enforces it
@@ -1937,8 +1947,9 @@ What holds for the whole sequence *(Proposed, #3656)*:
   repair is unfinished or the product is installed all the same (from
   `state.json` on), and what to do: put the cause right and run the
   installer again, or, when nobody on the server can put it right, to
-  report it. Before step 6 the run says once that it can show nothing new for
-  minutes. A signal stops the call that runs. If that was a package
+  report it; *(Proposed, #3686)* or only what the hook's own advice says
+  ([HT-R-035](#the-engine-and-its-hooks)). Before step 6 the run says once
+  that it can show nothing new for minutes. A signal stops the call that runs. If that was a package
   install, the ending also says how to finish the package manager's work;
   not for an update of apt's lists, which runs no `dpkg`. *(Proposed, #3685)*
   After the first change the ending names the install log.
@@ -4082,6 +4093,13 @@ What it gives the shared run is in `parishkit.stewardship.host.installer`:
 
 Install hooks:
 
+- *(Proposed, #3686)* **Their own advice**
+  ([HT-R-035](#the-engine-and-its-hooks)). Every refusal or failure of these
+  hooks that says to ask for help or to wait carries its own advice, and says
+  to run the installer again only where that is safe. One exception is a
+  Docker or Compose that is too old: its advice, to upgrade it and to ask for
+  help if the version stays the same, is followed by the core's line.
+  - *Test:* the hooks' source has no such words outside an advice.
 - **`host_checks`** *(Proposed, #3662, the details)*, in
   `parishkit.stewardship.host.install_host`. It changes nothing, starts
   nothing and contacts no other server; every call it and
@@ -4638,8 +4656,8 @@ Install hooks:
     2. What the updater's own check finds (`before.check_serving`): each service
        of the product's image runs once, from this release's, the scheduler
        without debug logging and with its database logins. The advice is to
-       wait ten minutes and then to ask for help, since a busy server fails
-       this look too.
+       wait ten minutes, *(Proposed, #3686)* to run the installer again, and
+       only then to ask for help, since a busy server fails this look too.
     3. `pk-stewardship health` inside `web`. With status 1 the checks that are
        false are told by their names. Status 2, a refusal to look, is told at
        once. After any other failure it is asked again every 5 seconds while at

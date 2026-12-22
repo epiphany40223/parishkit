@@ -76,7 +76,10 @@ class Wrong(Exception):
 
 class Refused(Exception):
     """The run must stop, nothing having been changed: its message says
-    what is wrong and what to do."""
+    what is wrong and what to do. ``advised`` is whether a product's hook said
+    what to do, so that nothing is added to it (``Installer.advised``)."""
+
+    advised = False
 
 
 @dataclass(frozen=True)

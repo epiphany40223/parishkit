@@ -432,9 +432,10 @@ HOST_TOOLS_MENTIONS = {
         "sshd",
         "listing the SSH connections to this server",
         "An SSH connection to this server comes from ",
-        "It may be SSH, by which you reach this server, so do not just stop it. "
-        "Give SSH another port, and try that in a second window before you close "
-        "this one, or use another server, ",
+        "It may be SSH, by which you reach this server.",
+        "Do not just stop it. Give SSH another port, try that in a second window "
+        "before you close this one, and run the installer again. Or use another "
+        "server, ",
     },
     # Advice printed to a person, and Docker's public signing key, whose
     # base64 text holds "scp" by chance (#3665).

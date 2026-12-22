@@ -28,7 +28,8 @@ contract. Each is called with a ``hooks.Context``, whose ``record`` holds
 two tags, ``began`` and ``release`` (this installer's); ``kind`` is ``NEW``,
 ``UNFINISHED`` or ``REPAIR``. After the context come:
 
-- ``host_checks(context, kind)``: a list of reasons to refuse;
+- ``host_checks(context, kind)``: a list of reasons to refuse, as
+  ``health``'s is: each a text, or a ``HookFailed`` with its own ``advice``;
 - ``questions(context, kind, saved)``: a pair, the ``questions.Question``s,
   and None or a function that makes the summary of the ``Answer``s by id;
 - ``running_release(context)``: the running image by digest, or None;
@@ -432,6 +433,14 @@ class Installer(flow.Run):
         kept = "" if self.changed else f"{UNCHANGED} "
         return questions.Refused(f"{why}{gap}{kept}{remedy}")
 
+    def advised(self, why, advice, gap=" "):
+        """The refusal of a product's own reason: with its own ``advice``, if
+        it gave any, else to put that right and run the installer again.
+        ``Steps.note`` adds no advice to a product's own."""
+        refusal = self.refused(why, advice or f"Put that right. {AGAIN}", gap)
+        refusal.advised = bool(advice)
+        return refusal
+
     def faulty(self, why):
         """The refusal of an installer that is itself wrong."""
         remedy = "Report it: nothing on this server can put it right."
@@ -669,13 +678,14 @@ class Installer(flow.Run):
     def refuse_for(self, name, reasons, what):
         """Refuse, saying ``what``, for all of the ``reasons`` that the hook
         ``name`` gave at once, if any; anything but a list of them is no
-        answer."""
+        answer. If one has its own advice, the last line only points to it."""
         if not isinstance(reasons, list | tuple):
             raise self.faulty(f"{name} gave no list of reasons")
         if reasons:
             listed = "\n".join(f"- {shown(each, REASON)}" for each in reasons)
-            remedy = f"Put that right. {AGAIN}"
-            raise self.refused(f"{what}:\n{listed}", remedy, gap="\n")
+            own = any(isinstance(each, HookFailed) and each.advice for each in reasons)
+            advice = "Do only what this list says." if own else ""
+            raise self.advised(f"{what}:\n{listed}", advice, gap="\n")
 
     def asked(self, kind):
         """The product's questions, given a copy of the saved answers, and
@@ -768,8 +778,9 @@ class Installer(flow.Run):
         except (Interrupted, Unfinished, Unwatched, *self.REFUSALS):
             raise
         except HookFailed as error:
-            why = shown(str(error).removesuffix("."), REASON)
-            raise self.refused(f"{means}: {why}.", f"Put that right. {AGAIN}") from None
+            why = shown(str(error.reason).removesuffix("."), REASON)
+            advice = shown(error.advice, REASON)
+            raise self.advised(f"{means}: {why}.", advice) from None
         except Exception as error:
             why = f"{name} failed unexpectedly ({error_words(error)})"
             raise self.refused(f"{means}: {why}.", self.repeated()) from None

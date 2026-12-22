@@ -346,11 +346,14 @@ def copied(value):
 class HookFailed(Exception):
     """A hook's own plain reason why it could not do its part. A coarse
     hook covering a stage before the point of no return may give
-    ``outcome=ABANDONED``: nothing past it changed (HT-R-047)."""
+    ``outcome=ABANDONED``: nothing past it changed (HT-R-047). An
+    installer's hook may give its own ``advice``, whole sentences, which the
+    run says instead of "Put that right. Then run the installer again."
+    (*Proposed, #3686*); the text of the exception is then both."""
 
-    def __init__(self, reason, outcome=None):
-        super().__init__(reason)
-        self.outcome = outcome
+    def __init__(self, reason, outcome=None, advice=""):
+        super().__init__(f"{reason.rstrip('.')}. {advice}" if advice else reason)
+        self.reason, self.outcome, self.advice = reason, outcome, advice
 
 
 class Unchanged(Interrupted):

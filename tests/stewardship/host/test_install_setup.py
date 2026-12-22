@@ -320,7 +320,7 @@ class Site:
         assert self.host.snapshot() == before
         text = str(failed.value)
         assert text.isprintable() and len(text) <= install.REASON
-        assert not text.endswith(".")
+        assert text.endswith(".") is bool(failed.value.advice)
         return text
 
     def tree(self):

@@ -145,7 +145,7 @@ def test_nothing_is_written_where_cron_or_root_would_not_trust_it(plant, words):
     assert text.startswith("/etc/cron.d ") and words in text
     assert "so nothing starts Stewardship's backups" in text
     assert text.isprintable() and len(text) <= install.REASON
-    assert not text.endswith(".")
+    assert failed.value.advice.endswith(".")
 
 
 def test_a_run_killed_anywhere_leaves_no_half_file_that_cron_reads():

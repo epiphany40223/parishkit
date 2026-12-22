@@ -7,6 +7,7 @@ may be written. That the real programs answer in these words is for a real
 server to show.
 """
 
+import ast
 import ipaddress
 import json
 import re
@@ -235,7 +236,7 @@ class Server:
 
     def refusals(self, kind=NEW):
         """What ``host_checks`` refuses: each one line, said whole."""
-        found = self.call(install_host.host_checks, kind)
+        found = [str(each) for each in self.call(install_host.host_checks, kind)]
         for text in (*found, *self.notes):
             assert text.isprintable() and len(text) <= install.REASON
             assert text.endswith((".", ":"))
@@ -398,8 +399,8 @@ def test_a_stopped_docker_is_refused_and_never_asked(word, kind):
     head, podman = found.split("If nobody installed Docker here, ")
     assert head.endswith(
         "Finish it: sudo dpkg --configure -a, then sudo apt-get install docker-ce. "
-        "Then run the installer again. "
     )
+    assert podman.endswith("After any of these, run the installer again.")
     assert "sudo apt-get remove podman-docker" in podman
 
 
@@ -631,7 +632,7 @@ def test_a_root_that_cannot_be_read_stops_an_unfinished_install():
     server = Server()
     server.host.plant_link(ROOT, "/elsewhere")
     (found,) = server.call(install_host.other_release)
-    assert found.startswith(f"{ROOT} is a link, which is never followed")
+    assert str(found).startswith(f"{ROOT} is a link, which is never followed")
 
 
 # Nobody is cut off.
@@ -862,7 +863,7 @@ def test_a_port_that_ssh_holds_is_never_just_to_be_stopped(program):
     server = Server()
     server.listening = socket("*", 443, program)
     found = server.refusal()
-    assert "do not just stop it" in found and "disable" not in found
+    assert "Do not just stop it" in found and "disable" not in found
 
 
 @pytest.mark.parametrize("program", ["docker-proxy", "dockerd"])
@@ -1075,3 +1076,29 @@ def test_the_two_hooks_are_the_installers():
     server = Server()
     with pytest.raises(HookFailed):
         server.call(before.Before().running_release)
+
+
+# What the shared installer adds to a refusal (#3686).
+
+
+def test_a_refusal_that_says_to_wait_or_to_ask_for_help_has_its_own_advice():
+    """Else the shared "Put that right. Then run the installer again." would
+    follow it. Read from the source: each statement of the hooks with such
+    words names ``advice``, but for a note, and what makes no refusal."""
+    words = re.compile(r"for help|\b[Ww]ait\b|\b(?:ASK|THEN|MOVE|LATER)\b")
+    simple, seen = (ast.Raise, ast.Return, ast.Expr, ast.Assign, ast.AugAssign), 0
+    for path in Path(install_host.__file__).parent.glob("install_*.py"):
+        text = path.read_text()
+        for function in ast.parse(text).body:
+            if getattr(function, "name", "") in ("see", "inner", "steps"):
+                continue  # One is an advice's text, two are handoff's lines.
+            for each in ast.walk(function):
+                said = ast.get_source_segment(text, each) or ""
+                if not isinstance(function, ast.FunctionDef) or not (
+                    isinstance(each, simple) and words.search(said)
+                ):
+                    continue
+                if not said.startswith(('"""', "context.note(")):
+                    assert "advice" in said, f"{path.name}: {said}"
+                    seen += 1
+    assert seen > 20

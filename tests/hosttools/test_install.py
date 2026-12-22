@@ -619,6 +619,27 @@ def test_a_hook_that_fails_is_a_refusal(does, words):
     assert site.names() == ["host_checks"]
 
 
+@pytest.mark.parametrize("listed", [False, True])
+def test_a_refusal_with_its_own_advice_says_no_other(listed):
+    """A listed one says it in its place, also beside one without (#3686)."""
+    site, own = Site(), HookFailed("A site is here.", advice="Ask for help.")
+
+    def checks(context, kind):
+        if listed:
+            return ["Port 80 is in use.", own]
+        raise own
+
+    site.does["host_checks"] = checks
+    ending = "checked: A site is here. Nothing was changed. Ask for help.\n"
+    if listed:
+        ending = (
+            "it is:\n- Port 80 is in use.\n- A site is here. Ask for help.\n"
+            "Nothing was changed. Do only what this list says.\n"
+        )
+    assert site.run("--yes") == 1
+    assert site.said.endswith(ending) and "Put that right" not in site.said
+
+
 @pytest.mark.parametrize(
     "given", [None, [], (["public_name"], None), (None, None), ([], "a summary")]
 )

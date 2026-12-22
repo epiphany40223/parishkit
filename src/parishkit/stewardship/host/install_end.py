@@ -41,6 +41,8 @@ PAGE_ADVICE = (
     "hosting company's own firewall (or your router) must let everyone reach TCP "
     "ports 80 and 443 of this server."
 )
+# What to do about what may only need more time, before what ``see`` says.
+LATER = "wait ten minutes and run the installer again. If it is no better then:"
 # Why copies to Google Drive matter, and what a restore needs (``notes``).
 UNTIL = (
     "Until that is done, the backups are only on this server and are lost with it, and "
@@ -90,7 +92,8 @@ def page(context, answers):
 
 def see(container):
     """What to do about a service that has trouble."""
-    return f"See its log (sudo docker logs --tail 50 {container}), {install_host.ASK}."
+    log = f"See its log (sudo docker logs --tail 50 {container}) and put that right."
+    return f"{log} {install_host.THEN}"
 
 
 def services(context, files):
@@ -143,16 +146,18 @@ def states(context, files, listed, what):
             continue
         state, well, how, log = found[name]
         if state == "restarting":
-            slow[name] = f"{name} keeps stopping and starting again. {log}"
+            why = f"{name} keeps stopping and starting again."
+            slow[name] = HookFailed(why, advice=log)
         elif state != "running":
-            failed.append(f"{name} does not run ({how}). {log}")
+            failed.append(HookFailed(f"{name} does not run ({how}).", advice=log))
         elif well == "starting":
-            slow[name] = (
-                f"{name} is still starting. A small server can need longer: wait ten "
-                f"minutes. If it is no better then: {log}"
+            slow[name] = HookFailed(
+                f"{name} is still starting.",
+                advice=f"A small server can need longer: {LATER} {log}",
             )
         elif well not in ("healthy", ""):
-            failed.append(f"{name} runs, but does not work ({shown(well)}). {log}")
+            why = f"{name} runs, but does not work ({shown(well)})."
+            failed.append(HookFailed(why, advice=log))
     return failed, slow
 
 
@@ -163,10 +168,9 @@ def serving(context):
     try:
         before.check_serving(context, context.target)
     except HookFailed as error:
-        return [
-            f"{str(error).rstrip('.')}. Wait ten minutes. If it is no better then, ask "
-            "for help, and say if somebody changed a service by hand."
-        ]
+        advice = "Wait ten minutes, then run the installer again. If it is no better "
+        advice += "then, ask for help, and say if somebody changed a service by hand."
+        return [HookFailed(str(error), advice=advice)]
     return []
 
 
@@ -192,11 +196,10 @@ def own_check(context):
             )
     log = see(web[:12])
     if wrong := failing(docker.output(ended)):
-        return [f"Stewardship's own check failed: {install_host.named(wrong)}. {log}"]
-    return [
-        f"Stewardship's own check gave no answer: {said.rstrip('.')}. If the server is "
-        f"busy, wait ten minutes. If it is no better then: {log}"
-    ]
+        why = f"Stewardship's own check failed: {install_host.named(wrong)}."
+        return [HookFailed(why, advice=log)]
+    why = f"Stewardship's own check gave no answer: {said}"
+    return [HookFailed(why, advice=f"If the server is busy, {LATER} {log}")]
 
 
 def failing(said):
