@@ -100,7 +100,13 @@ DATABASE_INPUTS = (
 # its paths, and validate's tests/test_commitlint.py read them, so they run
 # no heavy group, although the rest of tools/ci is in ALWAYS_RUN.
 # tools/ci/affected.py's COMMIT_CHECK spares Sync's jobs the same way.
-COMMIT_CHECK = ("tools/ci/commitlint/*",)
+# The whole-install test's two files (#3688) likewise: a workflow of their own
+# runs them, and validate has their unit test.
+COMMIT_CHECK = (
+    "tools/ci/commitlint/*",
+    ".github/workflows/stewardship-install.yml",
+    "tools/ci/stewardship_install_e2e.py",
+)
 
 # A Release Please pull request's version files (#3241), which
 # tests/test_release_please.py holds to nothing but version numbers: they
