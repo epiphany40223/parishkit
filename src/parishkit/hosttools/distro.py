@@ -12,6 +12,8 @@ narrow interface:
 - ``install(names)``: install those missing, then check that each is
   installed. The packages are the caller's, from its product's module;
   this layer knows none;
+- ``add_source(path, ...)``, apt's alone (#3665): a package source, its
+  signing key in the same file. Address, suite and key are the caller's;
 - ``open_web()``: P-20's firewall rule. ufw, firewalld and nftables are
   each looked for: one that is active gets TCP 80 and 443 opened, one
   that is not is left as it is (never turned on), and what was found of
@@ -73,9 +75,12 @@ those are, and what each installs.
 import re
 from dataclasses import dataclass
 
-from . import jsondata
+from . import jsondata, records
+from .durable import unopened_file
 from .layout import (
     APT_GET,
+    APT_SOURCES,
+    APT_SOURCES_DIR,
     DNF,
     DPKG_QUERY,
     FIREWALL_CMD,
@@ -138,6 +143,13 @@ APT_ENVIRONMENT = (
     ("UCF_FORCE_CONFFOLD", "1"),
     ("APT_LISTCHANGES_FRONTEND", "none"),
 )
+# The endings of the names of the source files that apt reads
+# (sources.list(5)); one it ignores without a word (apt.conf(5),
+# Dir::Ignore-Files-Silently); and the packages' architecture
+# (``platforms.MACHINES``), as Debian names it.
+SOURCE_NAMES = (".list", ".sources")
+TURNED_OFF = ".disabled"
+ARCHITECTURE = "amd64"
 # apt's status and the start of its line for a lock it could not get.
 LOCKED = 100
 LOCK_LINE = "E: Could not get lock "
@@ -296,6 +308,20 @@ def apt_call(command, wait, names=()):
     argv = (str(APT_GET), "-o", f"DPkg::Lock::Timeout={wait}")
     argv += (*APT_COMMANDS[command], *names)
     return Call(f"apt-get {command}", argv, STEP_LIMIT + wait, GRACE, APT_ENVIRONMENT)
+
+
+def source(address, suite, component, key):
+    """The content of one of apt's source files (deb822, sources.list(5)):
+    packages from ``address``, trusted only if signed by ``key``, an armoured
+    public key, which the file holds itself. There a line of a value starts
+    with a space, and an empty one is a dot."""
+    lines = (
+        "# Written by ParishKit's installer, which replaces any change made here.",
+        *("Types: deb", f"URIs: {address}", f"Suites: {suite}"),
+        *(f"Components: {component}", f"Architectures: {ARCHITECTURE}", "Signed-By:"),
+        *(f" {line or '.'}" for line in key.strip().splitlines()),
+    )
+    return "".join(f"{line}\n" for line in lines).encode("ascii")
 
 
 def dnf_call(names):
@@ -745,6 +771,55 @@ class Apt(Layer):
                 f"Could not tell which packages are installed: {failed(call, result)}"
             )
         return tuple(name for name in names if found[name] != INSTALLED)
+
+    def add_source(self, path, address, suite, component, key):
+        """Have apt install from ``address`` too (``source``), by the file
+        ``path``, the caller's own; return whether it had to be written.
+        Any other content there is replaced: a changed key, or a repair.
+        ``Refused``, nothing written, if another file names the address:
+        apt reads no source at all while two give one address different
+        keys. apt reads the new file at its next update (``install``)."""
+        self._refuse_others(path, address)
+        content = source(address, suite, component, key)
+        try:
+            if records.whole(self.store, path) == content:
+                return False
+        except (FileNotFoundError, ValueError):
+            pass  # not there, or not a plain file that only root may change
+        self.store.write(path, content, mode=0o644)
+        return True
+
+    def _refuse_others(self, path, address):
+        """Refuse a source file but ``path`` that names ``address``, by
+        http too, outside a comment, or that cannot be read."""
+        place = address.partition("://")[2]
+        files = [APT_SOURCES_DIR / name for name in self.store.entries(APT_SOURCES_DIR)]
+        for file in (APT_SOURCES, *files):
+            if file == path or not file.name.endswith(SOURCE_NAMES):
+                continue
+            try:
+                text = self.store.read(file, records.LIMIT).decode("utf-8", "replace")
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError) as error:
+                known = isinstance(error, OSError)
+                why = unopened_file(error) if known else "is too large to read"
+                raise Refused(
+                    f"{shown(str(file))} {why}, so whether it names {address} cannot "
+                    f"be known. {AGAIN}"
+                ) from None
+            lines = [line for line in text.splitlines() if place in line]
+            if any(not line.lstrip().startswith("#") for line in lines):
+                name = shown(str(file))
+                raise Refused(
+                    f"{name} already gives apt the address {address}. The installer "
+                    "adds that address itself, and apt stops working if two files "
+                    "give it with different keys. If the file holds nothing else, "
+                    f"turn it off: sudo mv {name} {name}{TURNED_OFF}. If it holds "
+                    "other entries too, put a # before each line of this one (in a "
+                    ".sources file, all lines up to the next empty one). Then run "
+                    "the installer again."
+                )
 
     def _install(self, names):
         """apt-get's update, then its install of ``names``."""

@@ -391,6 +391,14 @@ def test_a_stopped_docker_is_refused_and_never_asked(word, kind):
     assert "Docker is installed but not running" in found
     assert "sudo systemctl start docker.service" in found
     assert server.asked == ["awake"]
+    # apt stopped with Docker's command there and its service not yet (#3665):
+    # finishing that comes before the advice to remove another's command.
+    head, podman = found.split("If nobody installed Docker here, ")
+    assert head.endswith(
+        "Finish it: sudo dpkg --configure -a, then sudo apt-get install docker-ce. "
+        "Then run the installer again. "
+    )
+    assert "sudo apt-get remove podman-docker" in podman
 
 
 def test_signs_are_named_beside_a_stopped_docker():

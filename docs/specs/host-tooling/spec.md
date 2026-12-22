@@ -389,9 +389,10 @@ The shared core has one small layer per family:
   family, each in a fixed locale with bounded lock waits, with failures
   reported in the package manager's own words (as Sync's
   [R-OTH-9](../sync/host-tooling/spec.md#other-safety-requirements)
-  says for apt). The packages each product needs are its module's. The
-  layer adds no package source: a product whose runtime needs one adds it
-  in its `runtime` hook ([Hooks](#hooks)).
+  says for apt). The packages each product needs are its module's, and so
+  is any package source: a product whose runtime needs one has its
+  `runtime` hook ([Hooks](#hooks)) add it *(Proposed, #3665)* through the
+  layer, which knows how, but no address or key.
 - **Firewall.** **P-20.** *Decided (2026-12-15, #3216):* when
   the distribution's firewall (ufw, nftables through its service, or
   firewalld) is active, the installer opens TCP 80 and 443 and leaves the
@@ -427,6 +428,23 @@ this section leaves a detail open, the layer takes the simplest reading:
   afterwards. A failure names the command, quotes its last five lines,
   and says what to do; a stopped `apt-get update`, which runs no dpkg,
   does not send the operator to `dpkg --configure -a`.
+- **A package source** *(Proposed, #3665)*, for apt alone: one file in
+  `/etc/apt/sources.list.d`, root's and readable by all, that holds the
+  address, the suite, the component, `amd64` and the signing key itself
+  (`Signed-By` takes a whole key). So no key is downloaded on the server,
+  `gpg` is not needed, and no second file can disagree. The caller names
+  the file and gives the rest. A plain file of root's with exactly that
+  text is left alone; anything else there is replaced, by an atomic write.
+  First every other file that apt reads there, and
+  `/etc/apt/sources.list`, if there, is looked at: one that names the same
+  address, by `http` too, is refused by name, since apt reads no source at
+  all while two give one address different keys. The refusal gives the
+  command that turns the file off, by adding `.disabled` to its name, which
+  apt ignores without a word (apt.conf(5)), and, for a file with other
+  entries too, says to put a `#` before that entry's lines. Neither then
+  counts. An entry turned off by `Enabled: no` still does. A file there
+  that is a link or cannot be read is refused too. apt reads the source at
+  the update before the next install.
 - **Every firewall** of the three is looked for, whatever the family, and
   each active one is opened. Whether firewalld or nftables is active is
   asked of systemd, since its own client can start its service; one
@@ -4081,11 +4099,13 @@ Install hooks:
   - **What cannot be known is refused.** A directory or crontab that cannot
     be read, or is a link, may hide a site. So may a Docker that is stopped:
     systemd is asked first, and Docker nothing, since any question starts it
-    and whatever ran in it. The refusal says to start it. With no Docker,
-    containers left in `/var/lib/docker/containers` are refused, saying to
-    install Docker Engine so that they can be looked at. A Docker that is
-    just starting or stopping, or a lookup that gives no clear answer, fails
-    the check.
+    and whatever ran in it. The refusal says to start it or, where it has no
+    such service, first how to finish an install of Docker's packages that
+    stopped half-way *(Proposed, #3665)*, then how to remove Podman's
+    `docker` command. With no Docker, containers left in
+    `/var/lib/docker/containers` are refused, saying to install Docker
+    Engine so that they can be looked at. A Docker that is just starting or
+    stopping, or a lookup that gives no clear answer, fails the check.
   - **A first install that did not finish** is refused if the setup wizard
     was completed, as the database in the running `postgres` container says,
     in a session that can change nothing. A database without its tables is
@@ -4229,7 +4249,71 @@ Install hooks:
   Compose at the required version floor. *Decided (2026-12-22, #3216):* on
   Ubuntu too they come from Docker's own repository, whose signing key the
   installer pins, not from Ubuntu's packages, whose security fixes
-  come much later. The hook adds that source itself, then installs from it.
+  come much later. *(Proposed, #3665, the details)* It is in
+  `parishkit.stewardship.host.install_docker`. It removes and upgrades no
+  package and undoes nothing when it fails. Stopped anywhere, it goes on in
+  the next run, but for one case: apt stopped with Docker's command there and
+  its service not yet. The checks of the server then refuse the next run,
+  unless it is a repair, and say how to finish that install first (above).
+  In order:
+  - **Docker's settings.** `/etc/docker/daemon.json` with `iptables` set to
+    `false` is refused, before anything is installed: without its firewall
+    rules, containers reach nothing. So is one with `userns-remap` set,
+    which changes the users of the containers: the site's services run as
+    fixed users and could not use their own files. So is a file there that
+    is a link, too large or not whole JSON. `iptables` given on Docker's
+    command line is not seen; `userns-remap` is, once Docker runs (below).
+  - **The packages** are the five that Docker's install page for Ubuntu
+    names: `docker-ce`, `docker-ce-cli`, `containerd.io`,
+    `docker-buildx-plugin` and `docker-compose-plugin`. With all five there
+    and no source of this installer's, they are used and no source is
+    added: somebody else chose where they come from. A source of this
+    installer's that was deleted is therefore not put back by a repair,
+    since nothing on the server tells the two apart: dpkg does not record
+    where a package came from. Otherwise `parishkit-docker.sources` is
+    written or put right ([Distribution layer](#distribution-layer)), and
+    those missing are installed. A source of Docker's that somebody else
+    added is refused then, by name. Of a Docker only partly there, apt may
+    bring a package up to date if a missing one needs that.
+  - **Ubuntu's own Docker** (`docker.io`), which only a repair can meet, is
+    left as it is with no source added, since the updater accepts it.
+  - **The suite** is `noble` on Ubuntu 24.04 and `resolute` on 26.04, from the
+    module's own table, never from the server's text; another release is
+    refused. The updater does not accept 26.04 yet, and this changes nothing
+    there.
+  - **The key** is in the package, in `docker_key`. A test computes its
+    fingerprint and compares it with the one Docker's install page gave
+    until 2021, `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`. When
+    Docker changes its key, a new installer release brings it, and a repair
+    rewrites the source.
+  - **A failed fetch** says that the server may not be allowed to reach
+    `download.docker.com`, and whom to ask, beside apt's own words: apt's
+    update can end well without a source it could not reach, and its install
+    then finds no such package.
+  - **The service** is enabled and started, always, which changes nothing
+    where both are so already. On a repair that starts a stopped site too.
+    Then Docker Engine and Compose are held to the updater's own floors,
+    with the command that upgrades Docker's own packages, or, for Ubuntu's
+    Docker, the updater's advice. A rootless Docker, which root's client may
+    have been set to ask, is refused, and so is one that changes the users
+    of its containers, wherever that was set.
+  - **What the person is told:** what was installed; who is in the group
+    `docker`, whose members are root in effect, and how to take somebody out
+    (nobody is added); and, but for Ubuntu's Docker, that Ubuntu's automatic
+    updates leave Docker out and nothing gives a reminder, with the commands
+    that update it, to be run at a quiet time with no backup running, and to
+    ask for help if the versions never change. Who installs its later
+    updates is not decided yet (#3216).
+  - *Test:* on a fake host, with the real package layer: the whole source
+    file for each release; each state of the packages; a run killed at each
+    file operation and before and after each call, then finished by the
+    next; and every call but the layer's lookups one that the lock holder
+    accepts.
+  - **To confirm on a real Ubuntu server** before the installer ships: that
+    apt on 24.04 and on 26.04 takes the source and its key, that Docker's
+    packages start the service, that the commands for an install of Docker
+    that stopped half-way finish it, and that `docker info` answers in these
+    words.
 - **`fetch`** *(Proposed, #3659)*: each image pulled by its digest; the host
   half and the updater taken out of the application image.
 - **`setup`:** the one-shot networks' `INPUT` drop unit
@@ -5429,7 +5513,9 @@ slices this draft proposes:
    questions, in its [`install_questions`](#stewardship)
    ([#3655](https://github.com/epiphany40223/parishkit/issues/3655)),
    and its checks of the server, in `install_host`
-   ([#3662](https://github.com/epiphany40223/parishkit/issues/3662)).
+   ([#3662](https://github.com/epiphany40223/parishkit/issues/3662)),
+   and its `runtime` hook, in `install_docker`
+   ([#3665](https://github.com/epiphany40223/parishkit/issues/3665)).
 6. The update run with `update --now`, `--resume`, `--check-schema`,
    `--record-running`, the unfinished change (HT-R-046), manual
    prerequisites, the notice from the host (HT-R-026) and the checks
@@ -5826,6 +5912,17 @@ are on #3523:
     and clear;
   - *only a warning for an SSH connection from Docker's first ranges:* with
     `--yes` nobody reads it before the connection is cut.
+- **The alternatives of installing Docker** *(proposed rejections,
+  #3665)*:
+  - *fetching the key during the install:* whoever answers for that
+    address could then give any key;
+  - *a key file beside the source, as Docker's page has it:* one more file
+    that can disagree;
+  - *Docker's convenience script:* it runs unchecked code as root;
+  - *asking `download.docker.com` with curl first:* a server whose apt
+    uses a proxy would be refused, and apt's failure says as much;
+  - *upgrading an older Docker for the person:* it restarts whatever runs
+    in it.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):

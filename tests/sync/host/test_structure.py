@@ -153,6 +153,9 @@ WRITE_EXEMPT = {
     },
     # The shared installer's saved answers (#3653), in ``StateFiles`` too.
     f"{SHARED}.questions": {"store.write(files.answers, data)"},
+    # A product's own source of packages (#3665), whose path its installer
+    # gives: no updater's file.
+    f"{SHARED}.distro": {"self.store.write(path, content, mode=420)"},
 }
 
 
