@@ -59,6 +59,14 @@ def reason(error):
     return error.strerror or "no reason given"
 
 
+def error_words(error):
+    """What an error says, bounded: an ``OSError`` in the system's words
+    (``reason``), any other in its own, or its type's name."""
+    if isinstance(error, OSError):
+        return reason(error)
+    return shown(str(error) or type(error).__name__)
+
+
 def shown(value, limit=SHOWN_LIMIT):
     """Return an untrusted value as plain, bounded text for a message.
 

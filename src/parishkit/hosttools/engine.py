@@ -149,7 +149,6 @@ the earlier file, never lost.
 """
 
 import dataclasses
-import json
 
 from . import flow, handoff, locks, policy, records, selfupdate, statefiles
 from .durable import Untrusted
@@ -172,10 +171,13 @@ from .hooks import (
     Release,
     Unchanged,
     accepts,
+    copied,
     defects,
 )
 from .layout import ROOT_HOME, SERVER_LOCK, SYSTEMCTL
-from .output import CRIT, Events, reason, shown, timestamp
+from .locks import SERVER_WAIT
+from .output import CRIT, Events, shown, timestamp
+from .output import error_words as _why
 from .releases import published as utc_time
 from .releases import tag_parts
 from .supervise import Call, Interrupted, Unfinished, program_answer
@@ -198,9 +200,6 @@ TROUBLES = (REFUSED, ABANDONED, FAILED, INTERRUPTED)
 # reasons), which puts the firing off as busy does but is counted as a
 # time the site could not be told, never as a night it was busy.
 SAID_BUSY, SAID_IDLE, NO_ANSWER = "busy", "idle", "no answer"
-# How long --now waits, in seconds, for another run to let the server go;
-# a timer run defers at once (Proposed, HT-R-018).
-SERVER_WAIT = 5.0
 # What ``hook`` returns for a hook left out or covered, when the caller
 # must tell that from a hook that returned nothing.
 NONE = object()
@@ -279,20 +278,6 @@ def _release(record, side):
     it names it (its tag, version and own image)."""
     names = ("release", "version", "image")
     return Release(*(record[f"{side}_{name}"] for name in names))
-
-
-def _copied(value):
-    """A copy of JSON data a hook may change freely, the engine's own
-    left as it is."""
-    return json.loads(json.dumps(value))
-
-
-def _why(error):
-    """What an error says, bounded: an ``OSError`` in the system's words
-    (``reason``), any other in its own, or its type's name."""
-    if isinstance(error, OSError):
-        return reason(error)
-    return shown(str(error) or type(error).__name__)
 
 
 def _said(reasons):
@@ -2088,8 +2073,8 @@ class Update(flow.Run):
             self.run_id,
             self.running,
             self.target,
-            _copied(self.state or {}),
-            _copied(record),
+            copied(self.state or {}),
+            copied(record),
             self.hook_call,
             self.reported,
             self.noted,

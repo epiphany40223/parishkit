@@ -97,6 +97,7 @@ and, interrupted, that nothing changed (``Unchanged``).
 """
 
 import dataclasses
+import json
 import math
 
 from .layout import ROOT
@@ -220,11 +221,11 @@ class Module:
         return [name for names in self.covers.values() for name in names]
 
 
-def _limit_problem(name, limit):
-    """What is wrong with the limit a module declares for ``name``, or
-    None: only a hook that changes the host declares one (the others
-    have the short limit), in seconds, a finite number above zero."""
-    row = HOOKS.get(name)
+def _limit_problem(table, name, limit):
+    """What is wrong with the limit declared for ``name``, a hook of
+    ``table``, or None: only a hook that changes the host declares one (the
+    others have the short limit), in seconds, a finite number above zero."""
+    row = table.get(name)
     if row is None:
         return f"a limit names {name}, which is no hook"
     if not row.changes:
@@ -287,32 +288,45 @@ def accepts(module, argv, store):
     return str(argv[0]) in programs and bool(module.holds(tuple(argv), store))
 
 
-def defects(module):
-    """What is wrong with a module's hooks (HT-R-039), sorted: a hook or
-    limit of a name that is no hook (a misspelt optional hook would pass
-    as left out), a required hook missing and not covered, a host-changing
-    hook without its limit or a limit on one that changes nothing, any
-    wrong coverage, and held calls declared wrong (``_held_problems``).
-    The shared contract test and the engine's start both use it."""
-    found = _coverage_problems(module) + _held_problems(module)
-    for name, function in module.hooks.items():
-        if name not in HOOKS:
+def hook_problems(table, hooks, limits, covered=()):
+    """What is wrong with a product's ``hooks`` by name and their ``limits``
+    against ``table`` (the update's ``HOOKS``, or the installer's own): a
+    hook or limit of a name that is no hook (a misspelt optional hook would
+    pass as left out), a required hook missing and not ``covered``, or a
+    host-changing hook without its limit or a limit on one that changes
+    nothing."""
+    found = []
+    for name, function in hooks.items():
+        if name not in table:
             found.append(f"{name} is no hook")
         elif not callable(function):
             found.append(f"{name} is not a function")
-    found += [
-        problem
-        for name, limit in module.limits.items()
-        if (problem := _limit_problem(name, limit))
-    ]
-    covered = module.covered()
-    for row in HOOKS.values():
-        here = callable(module.hooks.get(row.name))
+    for name, limit in limits.items():
+        if problem := _limit_problem(table, name, limit):
+            found.append(problem)
+    for row in table.values():
+        here = callable(hooks.get(row.name))
         if not (here or row.optional or row.name in covered):
             found.append(f"the required hook {row.name} is missing")
-        if here and row.changes and row.name not in module.limits:
+        if here and row.changes and row.name not in limits:
             found.append(f"{row.name} declares no limit")
+    return found
+
+
+def defects(module):
+    """What is wrong with a module's hooks (HT-R-039), sorted: its hooks
+    and limits against the table (``hook_problems``), any wrong coverage,
+    and held calls declared wrong (``_held_problems``). The shared contract
+    test and the engine's start both use it."""
+    found = _coverage_problems(module) + _held_problems(module)
+    found += hook_problems(HOOKS, module.hooks, module.limits, module.covered())
     return sorted(set(found))
+
+
+def copied(value):
+    """A copy of JSON data a hook may change freely, the run's own left as
+    it is."""
+    return json.loads(json.dumps(value))
 
 
 class HookFailed(Exception):
