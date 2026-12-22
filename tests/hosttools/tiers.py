@@ -48,7 +48,7 @@ LOGIC = frozenset(
         "test_durable.py test_engine.py test_fakecosign.py test_fakefs.py "
         "test_https.py test_jsondata.py "
         "test_fakehost.py test_guard.py test_handoff_recovery.py test_install.py "
-        "test_locks.py test_output.py "
+        "test_install_steps.py test_locks.py test_output.py "
         "test_names.py test_platforms.py test_policy.py test_questions.py "
         "test_records.py test_releases.py "
         "test_replaced.py test_resolve.py "

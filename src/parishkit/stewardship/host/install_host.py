@@ -23,7 +23,7 @@ import re
 from parishkit.hosttools import distro, jsondata, layout, platforms, records
 from parishkit.hosttools.durable import Untrusted, unopened_file
 from parishkit.hosttools.hooks import HookFailed
-from parishkit.hosttools.install import NEW, REPAIR, UNFINISHED
+from parishkit.hosttools.install_steps import NEW, REPAIR, UNFINISHED
 from parishkit.hosttools.output import reason, shown
 from parishkit.hosttools.supervise import program_answer
 

@@ -186,8 +186,14 @@ SHARED_TABLE = {
     # over the run and durable store it is given.
     "questions": set(),
     # The shared install run (#3656): pure logic over the host it is given;
-    # it makes its own file's path absolute, for its trust check.
-    "install": set(words("import:posixpath posixpath.abspath")),
+    # it makes its own file's path absolute, for its trust check; and its
+    # entry point (#3659), over entry's machine.
+    "install": set(
+        words("import:parishkit.hosttools.entry import:posixpath posixpath.abspath")
+    ),
+    # Its steps that change the server (#3659): pure logic over the run it
+    # is given; it makes the install ID from the host's tokens.
+    "install_steps": set(words("import:uuid uuid.UUID pathlib.PurePosixPath")),
     # The rule for a site's public name (#3655): pure logic.
     "names": set(),
     # What every tool's run shares (its skeleton, holder mode's check):
@@ -487,11 +493,12 @@ REAL_MACHINE_IMPORTS = tuple(f"import:{module}" for module in REAL_MACHINE)
 # environment for any module that imports it (review B1 of #3528's
 # second part), so importing it is gated as the real machine's modules
 # are: only each tool's entry point may. So is importing the shared update
-# tool's: its ``main`` hands entry's machine to any mode of its caller's,
-# under the caller's own check.
+# tool's or installer's: its ``main`` hands entry's machine to any mode or
+# hook of its caller's, under the caller's own check.
 ENTRY = f"{SHARED_NAME}.entry"
 UPDATER = f"{SHARED_NAME}.updater"
-GATED = (*REAL_MACHINE, ENTRY, UPDATER)
+INSTALLER = f"{SHARED_NAME}.install"
+GATED = (*REAL_MACHINE, ENTRY, UPDATER, INSTALLER)
 
 
 def shared(*names):
@@ -540,14 +547,20 @@ RULES = (
     # over a Syscalls).
     ("building the real machine", REAL_MACHINE_IMPORTS, shared("entry")),
     # entry does both for whoever imports it, so only the tools' entry
-    # points import it: the shared updater's, and those of a product's
-    # tools that have a grammar of their own (Sync's).
-    ("importing the entry point", (f"import:{ENTRY}",), shared("updater")),
+    # points import it: the shared updater's and installer's, and those of a
+    # product's tools that have a grammar of their own (Sync's).
+    ("importing the entry point", (f"import:{ENTRY}",), shared("updater", "install")),
     # And updater for whoever calls its main: only a product's update tool
     # does, and it never imports entry itself.
     (
         "importing the update tool's entry point",
         (f"import:{UPDATER}",),
+        frozenset(),
+    ),
+    # Nor does any shared module import the installer's (#3659).
+    (
+        "importing the installer's entry point",
+        (f"import:{INSTALLER}",),
         frozenset(),
     ),
     ("importing by name", ("importlib.import_module",), shared("runtime")),

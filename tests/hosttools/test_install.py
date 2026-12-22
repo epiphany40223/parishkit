@@ -11,7 +11,14 @@ from pathlib import PurePosixPath
 
 import pytest
 
-from parishkit.hosttools import install, selfupdate, timer, updater
+from parishkit.hosttools import (
+    install,
+    releases,
+    resolve,
+    selfupdate,
+    timer,
+    updater,
+)
 from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.layout import (
     OS_RELEASE_FALLBACK,
@@ -25,13 +32,13 @@ from parishkit.hosttools.platforms import UBUNTU_2404, Needs, calls
 from parishkit.hosttools.questions import Checked, Question, Refused, Wrong
 from parishkit.hosttools.supervise import (
     Call,
-    Interrupted,
     NoTerminal,
     Supervisor,
     Unfinished,
     Unwatched,
 )
 
+from . import test_cosign, test_resolve
 from .fakefs import Clock
 from .fakehost import FakeHost
 from .fakeproduct import DIGEST, FILES, LAUNCHER, SYSLOG, TARGET, Machine
@@ -44,13 +51,26 @@ LAYOUT = dataclasses.replace(
     EXAMPLE,
     log=PurePosixPath("/var/log/parishkit/example-install.log"),
     log_label="install log",
+    work_dir=PurePosixPath("/run/parishkit-example-install"),
 )
+PINNED = dataclasses.replace(
+    test_cosign.PINNED,
+    layout=LAYOUT,
+    home=LAYOUT.work_dir / "home",
+    rerun="the installer",
+)
+SOURCE = resolve.Source(
+    releases.Product("example", test_cosign.SIGNER, "example_image", ("proxy_image",)),
+    PINNED,
+    "https://example.org/report",
+)
+UNITS = timer.units("example", 60)
 FILE = PurePosixPath("/root/example-install.pyz")
 GIVEN = PurePosixPath("/root/answers.json")
 LOCKS = (SERVER_LOCK, EXAMPLE.locks.intent, EXAMPLE.locks.deployment)
 # After Ubuntu 24.04's end, 2029-05-31.
 ENDED = 1_900_000_000
-MARK = {"id": "an id", "release": OWN}
+MARK = {"id": "an id", "began": OWN, "release": OWN}
 STATE = {"release": OWN, "version": "1.10.0", "example_image": DIGEST}
 ANSWERS = {"public_name": "old.example.org"}
 SAVED = {"format": 1, "answers": ANSWERS}
@@ -68,10 +88,20 @@ TRACES = [
     *(FILES.policy, FILES.status, FILES.notice, UPDATER),
     *(UNIT_DIR / name for name in timer.units("example", 60)),
 ]
-NOT_BUILT = (
-    "This installer cannot install yet: the steps that change the server are "
-    "not built. Nothing was changed."
-)
+# What a confirmed run says here, where its other half is left out: that
+# half has its own tests (``test_install_steps.py``).
+CONFIRMED = "The steps that change the server begin. Nothing was changed."
+
+
+@pytest.fixture(autouse=True)
+def first_half(monkeypatch):
+    """Every run here ends where the first change would be made."""
+
+    def begin(steps):
+        steps.run.supervisor.check()
+        raise Refused(CONFIRMED)
+
+    monkeypatch.setattr(install.Steps, "perform", begin)
 
 
 class Host(FakeHost):
@@ -100,10 +130,13 @@ LACKS = (
 class Site:
     """A server, and the made-up product's installer. ``said`` is what the
     last run said on standard output, ``wrong`` on standard error, and
-    ``called`` the hooks it called, with their inputs."""
+    ``called`` the hooks it called, with their inputs. ``Host`` is the
+    class of its host."""
+
+    Host = Host
 
     def __init__(self, state=None, saved=None, changing=None, handoff=None):
-        self.host = host = supported(Host(), {}, ())
+        self.host = host = supported(self.Host(), {}, ())
         for directory in ("/run", "/var", "/var/lib", FILE.parent):
             host.plant_dir(directory)
         host.plant_dir("/var/log", mode=0o775, gid=SYSLOG)
@@ -186,6 +219,9 @@ class Site:
             "image_field": "example_image",
             "packages": {"debian": ("examplejq",)},
             "hooks": given,
+            "source": SOURCE,
+            "pin": lambda machine: test_cosign.PIN,
+            "units": UNITS,
             "limits": limits,
         }
         return install.Install(**{**fields, **self.changes})
@@ -254,7 +290,7 @@ def asked(site):
 # The three kinds of server that a run goes on from.
 
 
-def test_a_new_server_is_asked_and_told_that_the_rest_is_not_built():
+def test_a_new_server_is_asked_and_goes_on():
     site = Site()
     site.host.answers = ["new.example.org", "y"]
     assert site.run() == 1
@@ -264,7 +300,7 @@ def test_a_new_server_is_asked_and_told_that_the_rest_is_not_built():
         "Example example-v1.10.0 will be installed on this server.\n"
         "- the public name: new.example.org\n"
     ) in site.said
-    assert site.said.endswith(f"{NOT_BUILT}\n")
+    assert site.said.endswith(f"{CONFIRMED}\n")
 
 
 def test_a_server_without_the_state_directory_is_new():
@@ -279,7 +315,7 @@ def test_a_server_without_the_state_directory_is_new():
 
 @pytest.mark.parametrize("release", [OLDER, OWN])
 def test_an_unfinished_install_goes_on_with_the_same_or_a_newer_installer(release):
-    saved = {**MARKED, "install": {**MARK, "release": release}}
+    saved = {**MARKED, "install": {**MARK, "began": OLDER, "release": release}}
     site = Site(saved=saved)
     # The updater and its units are there before state.json is, and an
     # updater run by hand then leaves its own files.
@@ -290,9 +326,11 @@ def test_an_unfinished_install_goes_on_with_the_same_or_a_newer_installer(releas
         ("host_checks", "unfinished"),
         ("questions", "unfinished", saved),
     ]
+    # A product that cannot go on over an older release's work can tell.
+    assert site.contexts["host_checks"].record == {"began": OLDER, "release": OWN}
     assert "going on from an installation that did not finish.\n" in site.said
     assert "- the public name: old.example.org\n" in site.said
-    assert site.said.endswith(f"{NOT_BUILT}\n")
+    assert site.said.endswith(f"{CONFIRMED}\n")
 
 
 @pytest.mark.parametrize(
@@ -315,7 +353,7 @@ def test_the_same_release_is_repaired_with_its_saved_answers(saved):
     ]
     assert site.contexts["running_release"].state == STATE
     assert "will be repaired. Its data is kept.\n" in site.said
-    assert site.said.endswith(f"{NOT_BUILT}\n")
+    assert site.said.endswith(f"{CONFIRMED}\n")
 
 
 # The servers that are refused (HT-R-013, HT-R-033).
@@ -331,7 +369,8 @@ LOST = "state.json is missing, but what only an installed server has is here: "
         (
             {"state": {**STATE, "release": OLDER}, "saved": SAVED},
             f"{OLDER} is installed, and this installer's {OWN} is newer. Nothing "
-            f"was changed. Update with: {NOW} --to {OWN}",
+            f"was changed. Update with: {NOW} --to {OWN}. Then run this "
+            "installer again.",
         ),
         (
             {"state": {**STATE, "release": NEWER}, "saved": SAVED},
@@ -396,7 +435,7 @@ LOST = "state.json is missing, but what only an installed server has is here: "
             "answers.json cannot be used: its install does not hold",
         ),
         (
-            {"saved": {**SAVED, "install": {"id": "", "release": OWN}}},
+            {"saved": {**SAVED, "install": {**MARK, "id": ""}}},
             "answers.json cannot be used: its install does not hold",
         ),
     ],
@@ -479,7 +518,7 @@ def test_a_repair_with_nothing_running_goes_on():
     site = Site(STATE, SAVED)
     site.does["running_release"] = None
     assert site.run("--yes") == 1
-    assert site.said.endswith(f"{NOT_BUILT}\n")
+    assert site.said.endswith(f"{CONFIRMED}\n")
 
 
 def test_a_running_image_is_refused_when_state_json_names_none():
@@ -600,7 +639,7 @@ def test_a_person_may_take_longer_than_a_lookup():
     site.host.during = wait
     site.host.answers = ["plain", "new.example.org", "y"]
     assert site.run() == 1
-    assert site.said.endswith(f"{NOT_BUILT}\n")
+    assert site.said.endswith(f"{CONFIRMED}\n")
     limits = [call.limit for call in site.host.calls if call.what == LOOKUP.what]
     assert limits == [60]
 
@@ -616,7 +655,7 @@ def test_a_questions_lookup_has_the_short_limit_at_most():
 
     site.does["questions"] = looks
     assert site.run("--yes") == 1
-    assert site.said.endswith(f"{NOT_BUILT}\n")
+    assert site.said.endswith(f"{CONFIRMED}\n")
     limits = [call.limit for call in site.host.calls if call.what == LOOKUP.what]
     assert limits == [300, 300]
 
@@ -694,28 +733,6 @@ def test_a_hook_cannot_change_what_the_run_read(runs):
     assert (runs[0].state, runs[0].saved) == (STATE, saved)
 
 
-@pytest.mark.parametrize(
-    ("ends", "status"),
-    [(HookFailed("the disk is full"), 2), (OSError(5, "x"), 2), (Interrupted(2), 130)],
-)
-def test_a_run_that_changed_the_server_never_says_otherwise(runs, ends, status):
-    """For the steps to come: from the first change on, the exit status is
-    2, or a signal's, and no message says that nothing was changed."""
-    site = Site()
-
-    def changes(context, kind):
-        runs[0].changed = True
-        if status == 130:
-            site.fake.handler(signal.SIGINT)
-        raise ends
-
-    site.does["host_checks"] = changes
-    site.unchanged = False
-    assert site.run("--yes") == status
-    said = site.said.split("Every check passed. Nothing was changed.\n")[1]
-    assert said and "nothing was changed" not in said.lower()
-
-
 @pytest.mark.parametrize("ending", [Unfinished("a lookup"), Unwatched("a lookup")])
 def test_a_lookup_that_cannot_be_stopped_ends_the_run_saying_nothing_changed(ending):
     site = Site()
@@ -752,7 +769,26 @@ def test_a_whole_install_has_no_defect():
         (lambda p: p["limits"].update(setup=True), "setup's limit is not a number"),
         (lambda p: p["limits"].update(setup=float("nan")), "setup's limit is not a n"),
         (lambda p: p["packages"].clear(), "its packages for the debian family:"),
-        (lambda p: p.update(name="other"), "its needs are example's"),
+        (lambda p: p.update(own_source=("-y",)), "its packages from its own source:"),
+        (lambda p: p["hooks"].pop("fetch"), "the required hook fetch is missing"),
+        (lambda p: p.update(programs=("/bin/x",)), "its held calls' programs and"),
+        (lambda p: p.update(units={}), "its units are not its updater's two"),
+        (
+            lambda p: p.update(source=test_resolve.SOURCE),
+            "its cosign is not in the installer's own layout",
+        ),
+        (
+            lambda p: p.update(needs=dataclasses.replace(p["needs"], product="other")),
+            "its needs are other's",
+        ),
+        (
+            lambda p: p.update(
+                source=dataclasses.replace(
+                    SOURCE, product=dataclasses.replace(SOURCE.product, name="other")
+                )
+            ),
+            "its releases are other's",
+        ),
     ],
 )
 def test_a_faulty_install_is_refused_before_any_check_or_lock(changes, words):
@@ -924,7 +960,7 @@ def test_a_signal_at_a_question_ends_the_run(when, signum):
     site.host.answers = ["new.example.org", "y"]
     assert site.run() == 128 + signum
     assert f"Stopped by signal {signum:d}; cleaning up. Nothing was" in site.said
-    assert "cannot install yet" not in site.said
+    assert CONFIRMED not in site.said
 
 
 def test_a_signal_with_nothing_to_ask_ends_the_run_too():
@@ -936,7 +972,7 @@ def test_a_signal_with_nothing_to_ask_ends_the_run_too():
 
     site.does["questions"] = interrupted
     assert site.run("--yes") == 128 + signal.SIGTERM
-    assert "cannot install yet" not in site.said
+    assert CONFIRMED not in site.said
 
 
 def test_no_terminal_is_a_refusal_that_says_what_to_give():
@@ -1075,7 +1111,7 @@ def test_the_log_has_the_run_as_json_events():
     }
     messages = [event["message"] for event in events]
     assert "host_checks begins." in messages and "questions begins." in messages
-    assert messages[-1] == NOT_BUILT
+    assert messages[-1] == CONFIRMED
     assert "ok: Release: Ubuntu 24.04" in messages
 
 

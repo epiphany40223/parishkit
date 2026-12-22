@@ -7,9 +7,9 @@ The modules of this package, which every product's host tools share
 ``host``, ``flow``, ``hooks``, ``handoff``, ``engine``, ``entry``,
 ``updater``, ``selfupdate``, ``download``, ``cosign``, ``jsondata``,
 ``releases``, ``resolve``, ``workdir``, ``platforms``, ``policy``,
-``timer``, ``distro``, ``questions`` and ``install``;
-#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574, #3611, #3653, #3656),
-import none of a product's modules: a test in
+``timer``, ``distro``, ``questions``, ``install`` and ``install_steps``;
+#3469, #3216, #3521, #3526, #3527, #3528, #3551, #3574, #3611, #3653, #3656,
+#3659), import none of a product's modules: a test in
 ``tests/hosttools/test_imports.py`` fails one that does. What every
 product's tools use alike is here; what is a product's own reaches them
 as a ``Layout``, which each product defines (Sync's is ``paths.LAYOUT``)
