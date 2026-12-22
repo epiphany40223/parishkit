@@ -195,6 +195,9 @@ SHARED_TABLE = {
     "flow": set(),
     # Downloads: pure logic over the run and durable store it is given.
     "download": set(),
+    # The site's check through HTTPS (#3661): pure logic over the run and
+    # supervisor it is given.
+    "https": set(),
     # cosign, every product's (#3526): pure logic over the run and durable
     # store it is given; it reads a stat result's type (its kept-check).
     "cosign": set(words("import:stat stat.S_ISDIR stat.S_ISLNK stat.S_ISREG")),

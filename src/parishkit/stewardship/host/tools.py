@@ -23,9 +23,10 @@ SHARED = "parishkit.hosttools"
 # name in a tool's list is this package's.
 FROM_SHARED = frozenset(
     {"cosign", "download", "durable", "engine", "entry", "flow", "handoff"}
-    | {"hooks", "host", "jsondata", "layout", "locks", "output", "platforms"}
-    | {"policy", "records", "releases", "resolve", "selfupdate", "statefiles"}
-    | {"supervise", "syscalls", "timer", "updater", "workdir"}
+    | {"hooks", "host", "https", "jsondata", "layout", "locks", "names"}
+    | {"output", "platforms", "policy", "records", "releases", "resolve"}
+    | {"selfupdate", "statefiles", "supervise", "syscalls", "timer", "updater"}
+    | {"workdir"}
 )
 # What each tool's runtime checks say of the systems it is for: the
 # releases ``--check-host`` accepts, Ubuntu 24.04 alone today (#3527).
@@ -44,11 +45,12 @@ TOOLS: dict[str, build.Tool] = {
         "parishkit-stewardship-update",
         named(
             *("before", "change", "cosign", "docker", "download", "durable"),
-            *("engine", "entry", "flow", "handoff", "hooks", "host"),
-            *("jsondata", "layout", "locks", "needs", "notice", "output", "paths"),
-            *("platforms", "policy", "programs", "published", "records"),
-            *("release", "releases", "resolve", "selfupdate", "statefiles"),
-            *("supervise", "syscalls", "timer", "update", "updater", "workdir"),
+            *("engine", "entry", "flow", "handoff", "hooks", "host", "https"),
+            *("jsondata", "layout", "locks", "names", "needs", "notice"),
+            *("output", "paths", "platforms", "policy", "programs", "published"),
+            *("records", "release", "releases", "resolve", "selfupdate"),
+            *("statefiles", "supervise", "syscalls", "timer", "update", "updater"),
+            "workdir",
         ),
         f"{HOST}.update",
         platform=PLATFORM,

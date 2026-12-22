@@ -54,7 +54,16 @@ Each hook is called with a ``Context`` and the inputs its row names:
 - ``serving(release)`` (*Proposed, #3577*) returns a list of reasons the
   site does not serve as ``release``, empty when it does:
   ``--record-running`` asks it before it records anything, with the
-  failed ``changing`` record it would remove, if any, as the context's.
+  failed ``changing`` record it would remove, if any, as the context's;
+- ``page()`` (*Proposed, #3661*) returns the address of the page HT-R-027's
+  check asks this host for (``https.check``), ``https://NAME/PATH``: NAME a
+  lowercase public DNS name (``names.public``), with a port if not 443, and
+  a page that itself answers 200, not a redirect, whenever the site is
+  well. The engine makes the check:
+  before ``health``, for a module that gives that hook, which must then
+  give this one too; and in ``--record-running``, as a warning. A module
+  whose ``change`` covers ``health`` makes the check there, and is not
+  checked again in an update.
 
 ``running_release`` is asked in a resume too, whose failure there means
 only that nothing answers as running (the failed change left the site
@@ -146,6 +155,8 @@ HOOKS = {
         Hook("backup", True, ABANDONED, False),
         Hook("change", True, FAILED, False),
         Hook("start", True, FAILED, True),
+        # Optional only beside a covered ``health`` (``defects``, #3661).
+        Hook("page", False, FAILED, True),
         Hook("health", False, FAILED, False),
         Hook("resume", True, FAILED, True),
         Hook("rollback", True, FAILED, True),
@@ -316,9 +327,12 @@ def hook_problems(table, hooks, limits, covered=()):
 def defects(module):
     """What is wrong with a module's hooks (HT-R-039), sorted: its hooks
     and limits against the table (``hook_problems``), any wrong coverage,
-    and held calls declared wrong (``_held_problems``). The shared contract
-    test and the engine's start both use it."""
+    held calls declared wrong (``_held_problems``), and a ``health`` with no
+    ``page``, whose update would skip HT-R-027's check unsaid. The shared
+    contract test and the engine's start both use it."""
     found = _coverage_problems(module) + _held_problems(module)
+    if "health" in module.hooks and "page" not in module.hooks:
+        found.append("health is given without page, which HT-R-027's check needs")
     found += hook_problems(HOOKS, module.hooks, module.limits, module.covered())
     return sorted(set(found))
 

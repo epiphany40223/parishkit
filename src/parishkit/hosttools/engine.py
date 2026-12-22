@@ -133,7 +133,11 @@ by its own release's verified record, and its units, and nothing else
 The product's ``releases`` object resolves and verifies the target
 (``resolve.Resolver``, #3526). Left to later slices of #3216: the schema
 comparison itself (Stewardship's ``check_schema`` compares nothing yet,
-#3591) and the link and HTTPS checks (HT-R-041, HT-R-027).
+#3591) and the link check (HT-R-041).
+
+The site is checked through HTTPS (HT-R-027, *Proposed, #3661*, ``site``):
+an update fails without an answer, and ``--record-running``, in this first
+version, only warns (``site_warned``).
 
 A run killed between the hand-off record and the take-over leaves the
 record. The next run that may install, or ``--record-running``, tells by
@@ -150,7 +154,7 @@ the earlier file, never lost.
 
 import dataclasses
 
-from . import flow, handoff, locks, policy, records, selfupdate, statefiles
+from . import flow, handoff, https, locks, policy, records, selfupdate, statefiles
 from .durable import Untrusted
 from .hooks import (
     ABANDONED,
@@ -194,6 +198,9 @@ INTERRUPTED = "interrupted"
 # and the last check's results that the portal may alert on, which such a
 # run keeps (``last_check``).
 BUSY = ((DEFERRED, "busy"), (DEFERRED, "barrier_on"))
+# How long the site's check through HTTPS goes on trying, and the time
+# between two tries, in seconds (*Proposed, #3661*).
+SITE_WAIT, SITE_GAP = 60.0, 5.0
 TROUBLES = (REFUSED, ABANDONED, FAILED, INTERRUPTED)
 # What the last ``busy`` of a run said (``Update.busy_said``, *Proposed,
 # #3628*): busy, idle, or, at stage 4, no answer (a failure, or no list of
@@ -1889,7 +1896,8 @@ class Update(flow.Run):
     def change(self):
         """Stages 6 and 7: past the point of no return, ``change`` (given
         the target and the copy), the schema compared with the target's,
-        ``start``, ``health`` and ``resume``. A resume's record names the
+        ``start``, the site's check through HTTPS unless ``change`` made it
+        (HT-R-027), ``health`` and ``resume``. A resume's record names the
         release it tries now (HT-R-046)."""
         fields = {"stage": "change", "migrations": "partial"}
         if self.resuming:
@@ -1904,9 +1912,52 @@ class Update(flow.Run):
         self.made = self.hook("change", self.target, self.saved)
         self.schema(self.target)
         self.hook("start")
+        if "health" not in self.module.covered() and (why := self.site()):
+            raise Ending(FAILED, f"The new release does not serve: {why}", "page")
         problems = self.hook("health", default=[])
         self.answered("health", problems, FAILED, "The new release is not healthy")
         self.hook("resume")
+
+    def site(self):
+        """HT-R-027's check (*Proposed, #3661*): the page the product's
+        ``page`` hook names, asked of this host through HTTPS
+        (``https.check``) for up to ``SITE_WAIT`` seconds. Return None once
+        it answers, or for a product without the hook, for which nothing
+        is asked; else why it did not. Each failed try that another
+        follows is logged, and a pass in one line."""
+        url = self.hook("page", default=NONE)
+        if url is NONE:
+            return None
+        why = https.check(
+            *(self.plain_run, self.supervisor, url, SITE_WAIT, SITE_GAP), self.noted
+        )
+        if why is None:
+            said = f"The site answers through HTTPS on this host: {url}."
+            self.event(said, "check", step="page")
+        return why
+
+    def site_warned(self):
+        """``site`` for ``--record-running``: whatever goes wrong is one
+        warning, and the run goes on, since this way out of a held site
+        must not hang on a check no real server has proved yet
+        (*Proposed, #3661*). A call that could not be stopped is no
+        exception: it only reads. A signal still ends the run, also one
+        whose call could not be stopped, which hides it (``Unfinished``)."""
+        warning = "visitors may not be able to open the site"
+        advice = "Put the cause right, then open the site in a browser."
+        try:
+            why = self.site()
+        except Interrupted:
+            raise
+        except Exception as error:
+            why = error.message if isinstance(error, Ending) else f"{_why(error)}."
+            warning = "this run could not check whether visitors can open the site"
+            advice = "Open the site in a browser to see."
+        self.supervisor.check()
+        if why:
+            said = f"Warning: {warning}. {why} This does not stop the release "
+            said += f"from being recorded. {advice}"
+            self.event(said, "warning", step="page")
 
     def finish(self):
         """Stage 8 after a healthy ``resume``: the new release recorded
@@ -1961,12 +2012,13 @@ class Update(flow.Run):
         runs, named by its own image and verified (``releases.named``),
         written to ``state.json`` (every other field kept, its failed mark
         cleared, a release rolled back from marked, ``rolled_back``) once
-        ``serving`` finds the site serving as it. A failed record is then
-        removed; without ``serving`` nothing is recorded while one is
-        there. Nothing else changes: it adds no ``updater`` to
-        ``state.json`` (one already there is kept), since it puts none in
-        place, and every tool tells the installed updater from its own
-        file (HT-R-051, #3608). Return how the run ended."""
+        ``serving`` finds the site serving as it. A site that then fails
+        its check through HTTPS is only warned of (``site_warned``). A
+        failed record is then removed; without ``serving`` nothing is
+        recorded while one is there. Nothing else changes: it adds no
+        ``updater`` to ``state.json`` (one already there is kept), since it
+        puts none in place, and every tool tells the installed updater from
+        its own file (HT-R-051, #3608). Return how the run ended."""
         digest = self.hook("running_release")
         found = self.checked("The release that runs", self.releases.named, digest)
         changing = self.files.changing
@@ -1979,6 +2031,7 @@ class Update(flow.Run):
             raise Ending(REFUSED, said, "serving")
         if reasons is not NONE:
             self.answered("serving", reasons, REFUSED, f"It does not serve, {kept}")
+        self.site_warned()
         self.stage = "record"
         state, cleared = statefiles.succeeded(
             self.state, found, self.module.image_field

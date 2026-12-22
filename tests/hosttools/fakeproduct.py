@@ -16,6 +16,7 @@ from parishkit.hosttools import engine, hooks, statefiles
 from parishkit.hosttools.layout import StateFiles
 from parishkit.hosttools.supervise import Supervisor
 
+from .fakecurl import scripted
 from .fakehost import FakeHost
 from .neutral import EXAMPLE
 from .test_supervise import Fake
@@ -47,6 +48,8 @@ TAKEN = PurePosixPath("/run/parishkit-example-update/updater")
 # The one call the fake product's hooks run held, when a test has them
 # run one.
 HELD = ("/usr/bin/true",)
+# The page of the fake product's site that HT-R-027's check asks for.
+PAGE = "https://www.example.org/sign-in"
 # Each host-changing hook's declared limit, in seconds.
 LIMITS = {name: 600.0 for name, hook in hooks.HOOKS.items() if hook.changes}
 # The group /var/log is writable by on stock Ubuntu (syslog's).
@@ -75,6 +78,7 @@ class FakeProduct:
             "busy": [],
             "health": [],
             "serving": [],
+            "page": PAGE,
             "schema_read": "fingerprint",
             "backup": "the copy",
             "change": "the report",
@@ -238,10 +242,12 @@ def installed(release=RUNNING):
 
 class Machine:
     """A run's world: the host, the supervisor's fake, the product and its
-    releases; ``update`` runs the engine once over it."""
+    releases; ``update`` runs the engine once over it. The site answers
+    at ``PAGE`` unless a test scripts the host's curl."""
 
     def __init__(self, host=None, fake=None):
         self.host = host or installed()
+        self.host.curl.defaults[PAGE] = scripted()
         self.fake = fake or Fake()
         self.product = FakeProduct(self.fake, self.host)
         self.releases = FakeReleases()
