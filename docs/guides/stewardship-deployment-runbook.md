@@ -1407,7 +1407,7 @@ image an earlier release already pinned.
 **What you see.** Every run ends with one line that names what really runs:
 
 ```text
-    service images: postgres postgres:18.7-trixie (5bf055c7e002), valkey valkey/valkey:9.2.2 (1789cb9924bd), caddy caddy:2.11.9-alpine (003a97808e78)
+    service images: postgres postgres:18.7-trixie (5bf055c7e002), valkey valkey/valkey:9.2.2 (4f4df4329a29), caddy caddy:2.11.9-alpine (003a97808e78)
 ```
 
 A run that moves nothing prints nothing else about images. One that moves
