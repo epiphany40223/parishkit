@@ -186,6 +186,7 @@ class Whole:
         self.hook, self.hooks, self.stop, self.ends = None, [], None, {}
         self.asked = set()  # Each call of a hook, with the hook.
         self.page, self.nginx, self.reload_fails = scripted(), False, False
+        self.gnutimeout = False  # Whether the packages bring one.
         self.give(test_install_questions.WEB)
         host.plant(KEY, test_install_questions.KEY)
         self.boot(host)
@@ -215,7 +216,7 @@ class Whole:
         ours = (
             *(paths.DOCKER, layout.SYSTEMCTL, layout.APT_GET, layout.DPKG_QUERY),
             *(paths.GETCONF, paths.DETECT_VIRT, paths.SS, paths.IP, paths.GETENT),
-            *(paths.IPTABLES, paths.TIMEOUT, paths.JQ, layout.UFW),
+            *(paths.IPTABLES, paths.TIMEOUT, paths.GNU_TIMEOUT, paths.JQ, layout.UFW),
         )
         own = ("/usr/bin/curl", str(paths.COSIGN))
         host.programs |= {name: kept[name] for name in kept if name not in own}
@@ -294,6 +295,8 @@ class Whole:
             for each in needs.PROGRAMS:
                 if each.package in self.engine.there:
                     self.host.plant(each.path, mode=0o755)
+            if self.gnutimeout:
+                self.host.plant(paths.GNU_TIMEOUT, mode=0o755)
             return ended(Outcome(0), call)
         if name == str(layout.DPKG_QUERY):
             return self.engine.dpkg(argv, call)
@@ -308,6 +311,7 @@ class Whole:
         said = {
             (str(paths.IPTABLES), "--version"): b"iptables v1.8.10 (nf_tables)\n",
             (str(paths.TIMEOUT), "--version"): b"timeout (GNU coreutils) 9.4\n",
+            programs.GNU_TIMEOUT_CALL: b"timeout (GNU coreutils) 9.7\n",
             (str(layout.SYSTEMCTL), "daemon-reload"): b"",
             (str(layout.UFW), "status"): b"Status: active\n",
             (str(layout.UFW), "allow", distro.UFW_PORTS): b"",
@@ -515,6 +519,17 @@ def test_a_first_install_goes_through_every_part_to_its_end():
     # Its own log, not the updater's.
     assert b'"product": "stewardship"' in site.host.read(paths.INSTALL_LOG)
     assert site.host.stat(paths.UPDATE_LOG) is None
+
+
+@pytest.mark.parametrize("name", ["timeout", "gnutimeout"])
+def test_the_timeout_asked_is_the_updaters(name):
+    """#3699: GNU's other name where a server has it, here from a package,
+    so it is there only after the run began; else ``timeout``, as before."""
+    site = Whole()
+    site.gnutimeout = name == "gnutimeout"
+    assert site.run() == 0, site.said + site.wrong
+    asked = [argv for _, argv in site.asked if "timeout" in argv[0]]
+    assert asked == [(f"/usr/bin/{name}", "--version")]
 
 
 def test_a_volunteer_types_the_answers(whole):

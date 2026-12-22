@@ -136,7 +136,10 @@ class Install:
     """A product's part of its installer: ``name``, its machine name
     (HT-R-018's ``PRODUCT``); the installer's ``layout``, with the install
     log; its state ``files``; its ``needs`` (``platforms.Needs``), of which
-    only the platform's are checked before the packages are there;
+    only the platform's are checked before the packages are there, and
+    ``needs_here``, if what it needs depends on the server: given the store
+    once the packages are there, it returns the needs whose programs are
+    then checked;
     ``image_field``, the ``state.json`` field naming its own image; the
     ``packages`` it needs, by distribution family, and those that its
     ``runtime`` hook installs from an ``own_source``; its ``hooks`` by name;
@@ -163,6 +166,7 @@ class Install:
     holds: object = None
     own_source: tuple = ()
     page_advice: str = ""
+    needs_here: object = None
 
     @property
     def tool(self):

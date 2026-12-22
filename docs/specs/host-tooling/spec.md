@@ -4830,7 +4830,7 @@ from the timer or by hand with `update --now`
     `flock`, `iptables`, GNU `timeout`, curl, and `ss` and `ip`
     (iproute2). *(Proposed, #3671)* The `timeout` is the one the host
     half would run: `gnutimeout` where it is there, else `timeout`. The
-    installer, once it checks these programs, asks for the same one.
+    installer asks for the same one, once its packages are installed.
   - Its endpoints: GitHub's release list and downloads, and GHCR, with
     the hosts GitHub's downloads and GHCR's blobs are redirected to;
     Docker Hub's registry and its tokens, for the PostgreSQL, Valkey

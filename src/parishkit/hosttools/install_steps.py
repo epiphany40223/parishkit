@@ -202,7 +202,10 @@ class Steps:
             run.say(f"Installed {', '.join(added)}.")
         layer.open_web()
         run.hook("runtime", self.answers, self.platform, layer)
-        for needed in install.needs.programs:
+        # Only now: a package may have brought what ``needs_here`` looks for.
+        here = install.needs_here
+        needs = here(run.store) if here else install.needs
+        for needed in needs.programs:
             found = platforms.installed(run.store, run.plain_run, needed)
             if found.verdict == platforms.REFUSE:
                 raise run.refused(f"{found.check}: {found.text}", AGAIN)
