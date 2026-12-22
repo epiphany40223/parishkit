@@ -906,13 +906,14 @@ because the failure is in front of it.
 **What you do, once, before launch.** Watch the certificate from outside the
 host:
 
-1. Add the public origin (for example `https://stewardship.example.org/`) to an
-   external monitoring service that checks certificate expiry, and have it
-   alert the operator and a second person when fewer than 14 days remain. A
+1. Add the public origin's sign-in page (for example
+   `https://stewardship.example.org/admin/login`) to an external monitoring
+   service that checks certificate expiry, and have it alert the operator and a second person when fewer than 14 days remain. A
    healthy renewal never lets it get that close, so the alert means renewal is
    failing, with two weeks to fix it. Most uptime services include this check;
    the same monitor can also alert when the site stops answering. The
-   `/health/` paths are not served publicly, so point it at the origin itself.
+   `/health/` paths are not served publicly, and `/` answers 503 on a healthy
+   site while the Family portal is closed, so use neither.
 2. To check by hand from any computer:
    `echo | openssl s_client -connect HOST:443 -servername HOST 2>/dev/null | openssl x509 -noout -enddate`
    prints the expiry (`notAfter=`).

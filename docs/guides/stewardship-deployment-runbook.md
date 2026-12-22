@@ -302,8 +302,9 @@ either resumes with the same inputs or refuses; none deletes or adopts data.
 4. Check the deployment with `pk-stewardship health --config WEB_CONFIG`
    inside the web container, as
    [Health, credentials and incidents](stewardship-runtime.md#health-credentials-and-incidents)
-   describes, and open the public origin: it must serve the sign-in page over
-   HTTPS and deny `/health/` and `/metrics`.
+   describes, and open `/admin/login` on the public origin: it must serve
+   the sign-in page over HTTPS. The origin must deny `/health/` and
+   `/metrics`. Before setup, `/` answers 503 "not configured yet".
 5. Sign in as the initial Administrator and run the setup wizard, entering
    the ParishSoft, mail-provider and optional Slack credentials. Nothing
    needs doing on the server: `worker` and `mail-dispatch` pick up and
@@ -815,8 +816,9 @@ sequence with the commands that exist.
    a failed upgrade. Until `web` is healthy again, `caddy` keeps serving its
    maintenance page, so a failed upgrade leaves that page up until the
    upgrade is re-run or rolled back. Run the health
-   command and open the public origin. Confirm in the portal that background
-   work resumed: the home page's latest refresh time advances and the
+   command and open `/admin/login` on the public origin (`/` answers 503 on
+   a healthy site while the Family portal is closed or in a restore review).
+   Confirm in the portal that background work resumed: the home page's latest refresh time advances and the
    background task pages show the scheduler running.
    `docker compose ... top worker` lists two application processes: the
    worker and its [source process](stewardship-runtime.md#the-workers-source-process)
@@ -943,7 +945,8 @@ healthy, `PARISHKIT_DEBUG_LOGGING=0` in every container, the Compose file
 naming the new digest, the image each of `postgres`, `valkey` and `caddy`
 really runs ([Service images](#service-images-3126)), the worker and
 mail-dispatch documents rendering the carried bulk send batch, the application
-version, the public origin answering, and the worker and mail-dispatch
+version, the public origin's sign-in page (`/admin/login`) answering 200
+within six tries, 5 seconds apart, and the worker and mail-dispatch
 process counts; step 6 reads the service list from the re-rendered
 Compose file, so a service the new release adds is started and checked. A
 check that gets no answer from Docker fails the run too
@@ -1355,7 +1358,7 @@ was found wrong there, so it is no reason to roll back. Wait until
 - *The services, and everything after them.* Every service must run, and be
   healthy where it has a health check. The other checks were not made either:
   go on with the commands below and the [images](#service-images-3126), and
-  open the site in a browser.
+  open the site's `/admin/login` in a browser.
 
   ```sh
   docker compose -f COMPOSE_FILE -p PROJECT ps --all
@@ -1389,9 +1392,9 @@ services, or Compose could not read it`: `web` serves, but the background
 services were not started. `names no service to ask` is a fault of the
 release's Compose file: report it; a repeat does not help.
 
-The service images, each source check and the public origin are asked only
-once. A line `could not compare the image ...` or `the source check did not
-finish ...` then means the same: look by hand, or repeat the run.
+The service images and each source check are asked only once. A line
+`could not compare the image ...` or `the source check did not finish ...`
+then means the same: look by hand, or repeat the run.
 
 ### Service images (#3126)
 

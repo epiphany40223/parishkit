@@ -3400,6 +3400,38 @@ fi
 version=$(limited "$query_limit" "reading the application version" \
     "${dc[@]}" exec -T web pk-stewardship --version 2>/dev/null || echo unknown)
 echo "    application version: ${version#pk-stewardship }"
+check_page() {
+    # check_page WHERE CURL_OPTION...: ask for the Admin sign-in page up to six
+    # times, 5 s apart (HT-R-027), and add WHERE and the last failure to
+    # `problems`. Only a 200 is an answer. That page gives it in every state of
+    # the site, while / answers 503 with the Family portal closed, in a restore
+    # review and before setup; so does caddy's maintenance page, so a 503 can
+    # never pass (#3660). Not curl's --retry: it obeys that page's Retry-After.
+    local where=$1 page="$origin/admin/login" try status code said why
+    shift
+    for try in 1 2 3 4 5 6; do
+        status=0
+        limited 30 "asking for $page" curl "$@" -fsS -o /dev/null -w '%{http_code}' \
+            --max-time 20 "$page" >"$work/page.code" 2>"$work/page.err" || status=$?
+        code=$(<"$work/page.code")
+        [ "$status $code" != "0 200" ] || return 0
+        # curl's own line; more about certificates may follow it.
+        said=$(grep '^curl: (' "$work/page.err" | tail -n 1 || true)
+        : "${said:=curl ended with status $status, HTTP status ${code:-none}}"
+        echo "    try $try of 6, $page: $said"
+        [ "$try" = 6 ] || sleep 5
+    done
+    case "$status $code" in
+        # By the code: over HTTP/2 some curls end with 56 here, not 22.
+        *\ 503) why="it answers 503: caddy's maintenance page, or an application that is not ready" ;;
+        *\ [45]?? | 0\ *) why="it answers HTTP $code, not 200" ;;
+        # curl's statuses for TLS, as in hosttools/download.py.
+        35\ * | 5[13489]\ * | 60\ * | 77\ * | 83\ * | 9[01]\ *)
+            why="its certificate, or the secure connection, is not accepted" ;;
+        *) why="no answer" ;;
+    esac
+    problems+=("$where does not serve the sign-in page $page: $why ($said)")
+}
 # Runbook step 6: open the public origin; the in-container probe cannot see
 # caddy still answering with its maintenance page. LOCAL's certificate is
 # from Caddy's own CA, and before the setup wizard the application answers
@@ -3416,11 +3448,9 @@ elif [ "$under_update" = 1 ]; then
     # own Caddy, so that neither DNS, a router nor a proxy setting decides.
     address=${origin#https://}
     [[ $address == *:* ]] || address+=:443
-    curl -q -fsS -o /dev/null --max-time 20 --noproxy '*' --proto =https \
-        --resolve "$address:127.0.0.1" "$origin/" ||
-        problems+=("the local proxy does not answer for the public origin $origin")
+    check_page "the local proxy" -q --noproxy '*' --proto =https --resolve "$address:127.0.0.1"
 else
-    curl -fsS -o /dev/null --max-time 20 "$origin/" || problems+=("public origin $origin does not answer")
+    check_page "the public address"
 fi
 echo "    worker processes: $(limited "$query_limit" "listing the worker's processes" \
     "${dc[@]}" top worker 2>/dev/null | grep -c 'runtime' || true)," \
