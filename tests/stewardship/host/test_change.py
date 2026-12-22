@@ -33,6 +33,7 @@ from hosttools.test_timer import systemd
 
 from parishkit.hosttools import cosign, engine, hooks, selfupdate, statefiles
 from parishkit.hosttools.supervise import Interrupted
+from parishkit.stewardship import update_status
 from parishkit.stewardship.host import (
     change,
     docker,
@@ -1359,6 +1360,113 @@ def test_a_release_that_failed_here_is_tried_again_only_by_its_name(host):
     }
     started(host, "--now")
     assert ended(host)["to"] == "stewardship-v1.63.0"
+
+
+def nightly(host, day):
+    """The timer's run in the window of ``day`` of January 2027; return its
+    exit status and what the status file then says."""
+    night = datetime.datetime.fromisoformat(f"2027-01-{day}T04:00-05:00")
+    host.wall.now = night.timestamp()
+    return started(host, "--timer")[0], read(host, paths.FILES.status)
+
+
+def portal(host, tmp_path, monkeypatch):
+    """The kinds of trouble Home and the alerts read in the status file, a
+    quarter of an hour after the last run, on a site that runs 1.60.0."""
+    monkeypatch.setattr(update_status, "VERSION", "1.60.0")
+    file = tmp_path / "update-status.json"
+    file.write_bytes(host.read(paths.FILES.status))
+    now = datetime.datetime.fromtimestamp(host.wall.now + 900, datetime.UTC)
+    return [each.kind for each in update_status.read(now, file).troubles]
+
+
+def test_checks_go_on_working_while_only_a_failed_release_is_newer(
+    host, tmp_path, monkeypatch
+):
+    # *Proposed, #3642*: as after a rollback, for longer than the portal
+    # allows with no check that worked (three days).
+    mark = {"release": TARGET.tag, "time": "2027-01-10T08:00:00Z"}
+    mark |= {"step": "change", "outcome": "rolled back"}
+    statefiles.write_state(host.durable(), paths.FILES, STATE | {"failed": mark})
+    for day in range(11, 17):
+        code, found = nightly(host, day)
+        assert (code, ended(host)["outcome"]) == (1, "refused")
+        assert ended(host)["message"] == (
+            f"The target cannot be named: {TARGET.tag} failed on this server and "
+            f"nothing newer is published; to try it again: --now --to {TARGET.tag}."
+        )
+        worked = {"time": f"2027-01-{day}T09:00:00Z", "turn": f"2027-01-{day}"}
+        assert found["last_successful_check"] == worked
+        assert found["notified"] == {"cause": "resolve: failed", "release": None}
+        # The refusal and the failure are still told; stopped checks are not.
+        assert portal(host, tmp_path, monkeypatch) == ["stopped", "failed"]
+    # GitHub stops answering: those checks do not count, and are noticed.
+    url = published.releases.list_url(1)
+    host.curl.defaults[url] = scripted(22, said=b"curl: (22)\n", code=b"503")
+    for day in range(17, 21):
+        code, found = nightly(host, day)
+        assert (code, found["last_successful_check"]) == (1, worked)
+    assert portal(host, tmp_path, monkeypatch) == ["stale", "stopped", "failed"]
+    # A newer release is chosen as before.
+    three(host)
+    nightly(host, 21)
+    assert ended(host)["to"] == "stewardship-v1.63.0"
+
+
+def waiting(host):
+    """1.61.0 waits for a person."""
+    waits = {"id": "postgres-19", "guide": "docs/guides/upgrade.md#postgres-19"}
+    upgrade = {"min_from_version": "1.0.0", "manual_prerequisites": [waits]}
+    release_of(host, "1.61.0", NEXT, upgrade=upgrade)
+
+
+def behind(host):
+    """1.62.0 and 1.63.0 wait behind 1.61.0, which waits for a person."""
+    three(host)
+    waiting(host)
+
+
+def too_new(host):
+    """1.61.0 does not install over 1.60.0."""
+    upgrade = {"min_from_version": "1.60.5", "manual_prerequisites": []}
+    release_of(host, "1.61.0", NEXT, upgrade=upgrade)
+
+
+def unverified(host):
+    """1.61.0's record is signed by another release's workflow."""
+    who = release.SIGNED_BY.identity("1.60.0")
+    publish(host, "1.61.0", data=recorded("1.61.0", NEXT), signed_by=who)
+
+
+def unreadable(host):
+    """GitHub's list is not one."""
+    listed(host, b"<html>")
+
+
+@pytest.mark.parametrize(
+    ("made", "tag", "words", "counts"),
+    [
+        (waiting, None, "manual prerequisites", True),
+        (waiting, TARGET.tag, "manual prerequisites", True),
+        (behind, "stewardship-v1.62.0", f"{TARGET.tag} cannot be installed", True),
+        (too_new, None, "1.60.5", True),
+        (too_new, TARGET.tag, "1.60.5", True),
+        (unverified, None, "is not verified as signed", False),
+        (unreadable, None, "list of releases cannot be used", False),
+        (three, "stewardship-v1.99.0", "is no published Stewardship release", False),
+    ],
+)
+def test_a_refused_resolution_counts_as_a_check_only_if_it_worked(
+    host, made, tag, words, counts
+):
+    # HT-R-031 (*Proposed, #3642*).
+    made(host)
+    assert started(host, "--now", *(("--to", tag) if tag else ()))[0] == 1
+    end = ended(host)
+    assert (end["outcome"], end["step"]) == ("refused", "resolve")
+    assert words in end["message"]
+    found = read(host, paths.FILES.status)["last_successful_check"]
+    assert (found is not None) is counts
 
 
 def test_another_image_than_the_recorded_releases_is_refused_naming_both(host):

@@ -167,6 +167,7 @@ from .hooks import (
     Context,
     Failure,
     HookFailed,
+    NoneEligible,
     Notice,
     Release,
     Unchanged,
@@ -1091,10 +1092,12 @@ class Update(flow.Run):
         the releases newer than it). Like any check of the core it runs
         with the run's signal handlers in place, within the short limit
         of a step that changes nothing (``hooks.SHORT``, its calls each
-        bounded by their own limits): its failure, or an answer after
+        bounded by their own limits): its failure, or a release named after
         the limit, refuses the run, logged, and is notified once while it
         repeats (``failure_cause``, *Proposed, #3623*). A release not old
-        enough yet is no failure."""
+        enough yet is no failure. ``NoneEligible`` is refused like any
+        failure, but counts as a successful check, even after the limit:
+        it is a complete, verified answer (*Proposed, #3642*)."""
         self.stage = "resolve"
         begun = self.supervisor.syscalls.now()
         try:
@@ -1106,6 +1109,7 @@ class Update(flow.Run):
             self.resolved, self.wanted = True, young.tag
             raise Ending(DEFERRED, f"{young}.", "resolve") from None
         except Exception as error:
+            self.resolved = isinstance(error, NoneEligible)
             why = f"The target cannot be named: {_why(error)}."
             cause = self.failure_cause("resolve")
             raise Ending(REFUSED, why, "resolve", cause) from None

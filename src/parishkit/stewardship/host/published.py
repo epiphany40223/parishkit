@@ -144,7 +144,10 @@ class Releases:
         A run with the update policy (``timer.Timing``) walks only the
         releases old enough (``aged``, P-4), the timer's deferred when
         none is; one without it is a person's alone, since nothing would
-        say when the timer's may."""
+        say when the timer's may. ``hooks.NoneEligible`` (*Proposed,
+        #3642*) when GitHub's list was read, and every record the walk
+        needed was verified, but none may be installed; ``Refused`` for a
+        tag that is not in the list."""
         timing = self.run.timing
         if not self.run.now and timing is None:
             raise Refused("there is no update policy for a timer's run: give it --now")
@@ -160,7 +163,9 @@ class Releases:
         if walked.chosen is None or tag not in (None, walked.chosen[0]):
             waits = [walked.waits] if walked.waits else []
             last, why = (waits or walked.passed)[-1]
-            raise Refused(f"{last} cannot be installed over {running.tag}: {why}")
+            raise hooks.NoneEligible(
+                f"{last} cannot be installed over {running.tag}: {why}"
+            )
         for passed, why in walked.passed:
             self.run.say(f"Passed over {passed}: {why}.")
         return found(*walked.chosen)
@@ -185,7 +190,7 @@ class Releases:
         last = releases.parts(version)
         kept = [each for each in newer if releases.parts(each[1]) > last]
         if newer and not kept:
-            raise Refused(
+            raise hooks.NoneEligible(
                 f"{failed} failed on this server and nothing newer is published; "
                 f"to try it again: --now --to {failed}"
             )
