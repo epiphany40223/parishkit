@@ -117,6 +117,9 @@ FIELDS = {
     "@sha256:[0-9a-f]{64}",
     "uuid": "[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",
     "database": "[A-Za-z0-9_][A-Za-z0-9_-]*",
+    # The first Administrator's address, whose form the installer's own
+    # question judges (``install_questions.EMAIL``).
+    "email": r"[^@\s\0]+@[a-z0-9.-]+",
     # The site's public address, as Production's ingress takes it; the
     # shared check judges its name (``https.page_call``).
     "origin": "https://[a-z0-9.-]+(?::443)?",
@@ -149,6 +152,9 @@ def _of_environment(*names):
 
 
 _PSQL = ("psql", "-X", "-q", "-At", "-U", "pk_stewardship_operator", "-d", "<database>")
+# A question of the database, up to its text.
+ASK = (_DOCKER, "exec", "--env", READ_ONLY, "<container>", *_PSQL)
+ASK += ("-v", "ON_ERROR_STOP=1", "-c")
 # Whether off-site copies are set up, as the uploader asks it
 # (``uploader_commands.destination``).
 OFFSITE = (
@@ -280,10 +286,7 @@ CALLS = {
         *(_DOCKER, "exec", "--interactive", "--env", READ_ONLY, "<container>"),
         *(*_PSQL, "-v", "ON_ERROR_STOP=1", "-v", f"tz={ZONE}", "-f", "-"),
     ),
-    "offsite": (
-        *(_DOCKER, "exec", "--env", READ_ONLY, "<container>"),
-        *(*_PSQL, "-v", "ON_ERROR_STOP=1", "-c", OFFSITE),
-    ),
+    "offsite": (*ASK, OFFSITE),
     "uploader": (
         *(str(paths.BASH), "-c", UPLOADER, "bash"),
         str(_WORK / f"{RUNNING}-{HOST_HALF}"),

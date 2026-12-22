@@ -69,6 +69,8 @@ TABLE = {
     ),
     # Its firewall unit and status directory (#3674): the same.
     "install_server": set(words("import:stat stat.S_ISDIR")),
+    # The first start (#3679): logic over the run and the store it is given.
+    "install_start": set(words("import:contextlib contextlib.contextmanager")),
     # The backup's cron file (#3677): logic over the store it is given.
     "install_cron": set(),
     # The installer's Docker (#3665): logic over the run, the store and the

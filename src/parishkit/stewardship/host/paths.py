@@ -163,6 +163,11 @@ MAIL_SETTINGS = "/config/services/mail-dispatch.yaml"
 # the backup's service, both under the runtime root too.
 COMPOSE = "/config/services/compose.json"
 BACKUP_SETTINGS = "/config/services/backup-worker.yaml"
+# The settings of the two services that a first start's commands run in, and
+# the file of the Google sign-in client (``install_start``, #3679).
+PROVISION_SETTINGS = "/config/services/database-provision.yaml"
+BOOTSTRAP_SETTINGS = "/config/services/bootstrap.yaml"
+GOOGLE_CLIENT = "/credentials/google_oauth/credential"
 # The site's page that HT-R-027's check asks for (``before.Before.page``),
 # as the host half asks for it: no file of the host.
 SIGN_IN = "/admin/login"
