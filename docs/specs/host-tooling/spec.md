@@ -1043,6 +1043,10 @@ every updater that pins an older one.
   is to confirm in GitHub's documentation before they are turned on; if
   not, P-5 returns to the Administrator first. A host whose checks are
   off (P-21) learns of a withdrawal only from a hand-run `update --now`.
+  *(Proposed, #3668)* One exception: a first install begun with a release
+  may be finished with that release's installer even if it was withdrawn
+  since, because once the data is prepared no other can
+  ([Stewardship](#stewardship), another release's first install).
 - **P-16, manual prerequisites.** *Decided (2026-12-14):* a major
   release or a long migration needs no manual go-ahead. *Decided
   (2026-12-15, #3216):* a release whose `manual_prerequisites` is not
@@ -4029,12 +4033,13 @@ Install hooks:
   |---|---|---|---|
   | a sign of a site | refused | – | – |
   | the site already in use | – | refused | – |
+  | *(Proposed, #3668)* provisioning begun by another release | – | refused | – |
   | Docker stopped, or gone with containers left | refused | refused | – |
   | anyone who would be cut off | refused | refused | refused |
   | other Docker packages, an older Docker, TCP 80 and 443 | refused | refused | – |
   | a container, memory, disk | refused | – | – |
 
-  - **A site comes first.** If one of the first three rows refuses, only
+  - **A site comes first.** If one of the first four rows refuses, only
     those rows are told: the advice of the others (stop what holds port 80,
     remove these packages) would take a site down whose `state.json` was
     lost. Otherwise everything found is told at once.
@@ -4070,6 +4075,14 @@ Install hooks:
     two containers the refusal says to start or remove neither, since a
     second database on the same data would ruin it. Data in the runtime
     root's `run/persistent/postgresql` with no container is refused too.
+  - *(Proposed, #3668)* **Another release's first install** (why:
+    [a newer installer](#the-install-sequence)). Once one of provisioning's
+    two marker files is in the runtime root, only an installer of the release
+    in the mark goes on. Any other is refused, naming that release and saying
+    to ask for help if its installer cannot finish either. That installer may
+    finish the install even if its release was withdrawn since
+    ([P-5](#resolution)). Until then a newer one may go on. A site already in
+    use is told instead, alone.
   - **Nobody is cut off.** The site's networks have three fixed ranges
     (172.29.240.0/24, 172.29.241.0/24 and 172.29.242.0/24), and the `INPUT`
     drop is for the last. A route or an IPv4 address of the server that
