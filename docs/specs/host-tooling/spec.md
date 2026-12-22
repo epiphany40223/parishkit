@@ -675,7 +675,11 @@ it needs.
     here and before saving, if it or a directory above it is a link or
     may be changed by anyone but root. No tool deletes the file
     (HT-R-014), and it never says that the product is installed:
-    `state.json` alone does.
+    `state.json` alone does. A refusal of a damaged file says to put it
+    right, or back from a copy, and never to remove it or move it aside,
+    since it says whether an installation was finished (HT-R-013). With no
+    copy it says to ask for help: a site that is installed runs and is
+    updated without the file.
   - *(Proposed, #3653)* **`--answers FILE`** is named by an absolute path
     and read as HT-R-011's file is. A file's entry there names the file to
     read; its sha256 may be left out, and must match when given. An entry
