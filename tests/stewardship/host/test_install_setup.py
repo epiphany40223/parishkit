@@ -818,6 +818,20 @@ def test_a_root_prepared_for_another_site_or_image_is_refused(change, words):
     assert site.commands() == []
 
 
+def test_a_first_install_changes_nothing_of_a_site_that_is_set_up():
+    # #3681: its installation was not recorded, so this is no repair.
+    site = done()
+    record = b'{"state": "materialized"}'
+    site.host.plant(paths.BOOTSTRAPPED, record, **OURS)
+    site.host.plant_dir(paths.DATABASE_DATA / "18", 0o700, 10001, 10001)
+    before = site.host.snapshot()
+    assert site.again() == FIELDS
+    assert site.host.snapshot() == before
+    assert site.commands() == [] and site.notes == []
+    assert "was prepared for another site or release" in site.failure(image=OTHER)
+    assert site.commands() == []
+
+
 # The credential files.
 
 ANOTHER = KEY.replace(b"bm90", b"b3Ro")

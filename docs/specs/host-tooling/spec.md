@@ -768,7 +768,7 @@ it needs.
     | Found | The run |
     |---|---|
     | none of the files below | a new server; `host_checks`, which is required, must refuse any sign of an installation, since all of these may be lost |
-    | `answers.json` with the `install` mark, no `state.json` | goes on with the first install that did not finish; an installer older than the mark's release is refused; `host_checks` must refuse a site already in use |
+    | `answers.json` with the `install` mark, no `state.json` | goes on with the first install that did not finish; an installer older than the mark's release is refused; `host_checks` must refuse a site already in use, *(Proposed, #3681)* unless the product can tell that it is this very install's |
     | `state.json` and `answers.json`, the installer's release | a repair |
     | the same, another release | refused, a newer installer naming `parishkit-PRODUCT-update --now --to` and its tag, *(Proposed, #3659)* then itself, to be run again after the update, since a run that stopped may have left the update timer off; an older one naming the installed release's installer |
     | `state.json`, no `answers.json` | refused, *Decided (2026-12-22, #3216)*: the site was moved to the updater by hand (P-12), or the file was lost; the updater keeps looking after the site |
@@ -1950,8 +1950,11 @@ What holds for the whole sequence *(Proposed, #3656)*:
   `state.json` it says that a first install did not finish. Beside
   `state.json` it says nothing: its removal was cut short. Were
   `state.json` lost before a repair took it out, only `host_checks` could
-  tell that the site is in use (HT-R-013). Saved answers with neither are
-  of a server whose `state.json` was lost.
+  tell that the site is in use (HT-R-013). *(Proposed, #3681)* Stewardship's
+  then goes on if the site is that install's own
+  ([Stewardship](#stewardship)): the run writes `state.json` again, but
+  `setup` refuses if an update has changed the site's release since. Saved
+  answers with neither are of a server whose `state.json` was lost.
 - *(Proposed, #3659)* **A newer installer** may go on with an unfinished
   install, but not every product can: Stewardship's provisioning records the
   image that it ran with. So every hook is given both releases, the one that
@@ -4050,7 +4053,7 @@ Install hooks:
   | Check | New | Unfinished | Repair |
   |---|---|---|---|
   | a sign of a site | refused | – | – |
-  | the site already in use | – | refused | – |
+  | the site already in use | – | refused, *(Proposed, #3681)* unless it is this install's own | – |
   | *(Proposed, #3668)* provisioning begun by another release | – | refused | – |
   | Docker stopped, or gone with containers left | refused | refused | – |
   | anyone who would be cut off | refused | refused | refused |
@@ -4095,6 +4098,29 @@ Install hooks:
     two containers the refusal says to start or remove neither, since a
     second database on the same data would ruin it. Data in the runtime
     root's `run/persistent/postgresql` with no container is refused too.
+  - *(Proposed, #3681)* **A site set up before its install was recorded.** A
+    new site can be used from `first_start` on, but is recorded only after
+    the checks that follow, and its certificate may take a while. If the
+    setup wizard was completed meanwhile, the unfinished install goes on, and
+    the run says that the site is set up already and only the installation is
+    left to finish. The database is asked first, as above. Then the
+    bootstrap's record, `config/deployment/bootstrap.json` in the runtime
+    root, must have `version` 1, the `state` `materialized`, and as
+    `deployment` the install ID in the mark. Its other fields are not
+    compared here.
+    - The record belongs to the images' user. So it is read with no link
+      followed on the way from the root's own parent, must be a plain file
+      with one name and at most 64 KiB, is parsed strictly, and none of it is
+      told.
+    - A record that is missing, cannot be read or says anything else leaves
+      the refusal as it was, in the same words. Every other check of an
+      unfinished install still holds, another release's refusal too.
+    - `setup` then changes no data: provisioning and the static files are done,
+      and a credential file in place stays unless another is given (below).
+    - The later hooks see a first install (their `state` has no `release`), so
+      `first_start` must run no bootstrap or database command on such a site,
+      and `handoff` must ask whether the wizard is done before it says to go
+      through it.
   - *(Proposed, #3668)* **Another release's first install** (why:
     [a newer installer](#the-install-sequence)). Once one of provisioning's
     two marker files is in the runtime root, only an installer of the release
@@ -4102,7 +4128,7 @@ Install hooks:
     to ask for help if its installer cannot finish either. That installer may
     finish the install even if its release was withdrawn since
     ([P-5](#resolution)). Until then a newer one may go on. A site already in
-    use is told instead, alone.
+    use that is not this install's own is told instead, alone.
   - **Nobody is cut off.** The site's networks have three fixed ranges
     (172.29.240.0/24, 172.29.241.0/24 and 172.29.242.0/24), and the `INPUT`
     drop is for the last. A route or an IPv4 address of the server that
@@ -6016,6 +6042,12 @@ are on #3523:
   - *asking for a backup first when the commands want one:* there is nothing
     to back up yet;
   - *making all services again on each run:* it interrupts a site that works.
+- **The alternatives of going on with a site set up too early** *(proposed
+  rejections, #3681)*:
+  - *closing the site until the install is recorded:* the last check looks at
+    its certificate and its page, so they must be open;
+  - *recording the install before the last check:* a site that nobody can open
+    would count as installed.
 
 By P-item, the alternatives the Administrator did not take on
 2026-12-15 (on #3216 and #3230):

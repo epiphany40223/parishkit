@@ -27,10 +27,9 @@ is the install ID, which the shared run makes once and keeps (HT-R-014).
 The Google client is a secret: no message, call or note has any of it.
 
 The root and all in it belong to the images' user, so what is in it is
-reached through descriptors, no link followed (``opened``).
+reached through descriptors, no link followed (``install_host.opened``).
 """
 
-import contextlib
 import json
 import re
 import stat
@@ -41,6 +40,7 @@ from parishkit.hosttools.hooks import HookFailed
 from parishkit.hosttools.output import reason, shown
 
 from . import before, docker, install_host, install_server, paths
+from .install_host import opened
 from .install_questions import ADMINISTRATOR, BACKUP_KEY, CLIENT, NAME, RUNBOOK
 
 # The images' user and group (``runtime_paths``), its directories' mode, and
@@ -214,19 +214,6 @@ def first_storage(context, fields, name):
             static_files(context, fields)
     except Untrusted as error:
         raise HookFailed(f"{error}, so nothing was put there") from None
-
-
-@contextlib.contextmanager
-def opened(store, *names):
-    """The runtime root open, or the directory ``names`` lead to from it."""
-    fd = store.open_trusted(paths.RUNTIME_ROOT.parent)
-    try:
-        for name in (paths.RUNTIME_ROOT.name, *names):
-            outer, fd = fd, store.open_dir_at(fd, name)
-            store.close(outer)
-        yield fd
-    finally:
-        store.close(fd)
 
 
 def runtime_root(store):
