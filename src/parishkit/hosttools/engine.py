@@ -151,7 +151,7 @@ the earlier file, never lost.
 import dataclasses
 import json
 
-from . import flow, handoff, locks, records, selfupdate, statefiles
+from . import flow, handoff, locks, policy, records, selfupdate, statefiles
 from .durable import Untrusted
 from .hooks import (
     ABANDONED,
@@ -334,6 +334,21 @@ def _unanswered(value, now):
         return None
     # The same form throughout, so the text sorts as the times do.
     return {"since": since, "last": last} if since <= last <= now else None
+
+
+def _checks(value, now):
+    """The status file's ``checks`` rebuilt as ``{"every", "since"}``, or
+    None for one that is missing (an updater before #3641) or in no form. A
+    ``since`` still to come is from a clock put right, and starts again."""
+    if not isinstance(value, dict) or "every" not in value:
+        return None
+    every, since = value["every"], value.get("since")
+    if every not in (None, policy.EVERY_DAY, *policy.WEEKDAYS):
+        return None
+    if since is not None and utc_time(since) is None:
+        return None
+    # The same form throughout, so the text sorts as the times do.
+    return {"every": every, "since": since and min(since, now)}
 
 
 class Ending(Exception):
@@ -2529,6 +2544,30 @@ class Update(flow.Run):
         if loaded is not None:
             said = None if loaded.said is None else self.out.scrub(loaded.said)
             status["policy"] = {"source": loaded.source, "said": said}
+        checks = self.checks_due(last, now)
+        if checks is not None:
+            status["checks"] = checks
+
+    def checks_due(self, last, now):
+        """The status file's ``checks`` (*Proposed, #3641*): how often the
+        policy has the timer check (``policy.Loaded.every``), by which the
+        portal tells how long without a check is too long, and since when,
+        or null when no change of it was seen. A change starts the portal's
+        count again: the last check was made by the old policy, and the
+        first by the new one may be a week away. Not so from daily to weekly:
+        that week still ends within the weekly limit of the last daily check.
+        A run that read no policy (``--record-running``, ``--install-self``),
+        or could use none (no time-zone database), carries the last over;
+        None if there is none."""
+        kept = _checks(last.get("checks"), now)
+        loaded = None if self.timing is None else self.timing.loaded
+        if loaded is None or loaded.policy is None:
+            return kept
+        every, since = loaded.every, None if kept is None else now
+        counts_on = (every, policy.EVERY_DAY) if every else (None,)
+        if kept is not None and kept["every"] in counts_on:
+            since = kept["since"]
+        return {"every": every, "since": since}
 
     def busy_status(self, status, ending, last, now):
         """The status file's two fields of a stuck update (*Proposed,

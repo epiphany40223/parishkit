@@ -16,7 +16,7 @@ import pytest
 
 from .campaign_work_components import HOME_HELD
 from .conftest import NOW
-from .home_overview_components import PATH, UPDATE_FAILED_PATH
+from .home_overview_components import PATH, UPDATE_FAILED_PATH, UPDATES_OFF_PATH
 from .home_steps_components import HEALTH_PATH
 from .review_work_components import HOME_LATER_PATH as REVIEW_HOME_LATER
 from .review_work_components import HOME_PATH as REVIEW_HOME_PATH
@@ -135,6 +135,27 @@ def test_the_updates_line_is_quiet_and_last(page, component_origin, axe_source, 
     expect(alerts.locator("[data-home-update-trouble]")).to_contain_text(
         "Warning The update to version 1.62.0 failed (September 10, 2026"
     )
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.evaluate(axe_source)
+    assert page.evaluate(AXE) == []
+
+
+@pytest.mark.parametrize("width", [320, 1366])
+def test_the_updates_line_says_that_checks_are_off(
+    page, component_origin, axe_source, width
+):
+    """With checks turned off (#3641) the row says so in place of the last
+    check, as of a time in the browser's own zone, and nothing needs
+    attention."""
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(component_origin + UPDATES_OFF_PATH)
+    line = page.locator("[data-home-updates]")
+    expect(line).to_contain_text(
+        "Checks for updates: turned off (as of Sep 10, 2026 12:00 AM"
+    )
+    expect(line).not_to_contain_text("Last check for updates")
+    expect(line).to_contain_text("Last update: Aug 29, 2026 5:00 AM")
+    assert page.locator("[data-home-update-trouble]").count() == 0
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     page.evaluate(axe_source)
     assert page.evaluate(AXE) == []

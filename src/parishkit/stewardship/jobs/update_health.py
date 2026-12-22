@@ -13,8 +13,10 @@ other:
   says so only once it has lasted (*Proposed, #3628*): put off three nights
   in a row because the site was busy, or the busy check with no answer a
   day after the first (``update_status``'s "put_off" and "unanswered").
-- ``update_checks_stopped``: no successful check for ``update_status.STALE``
-  (counted from ``Updates.since``), or a report that cannot be used for a day.
+- ``update_checks_stopped``: no successful check for ``Updates.allowed``
+  (counted from ``Updates.since``), which follows the updater's policy and is
+  None with checks turned off (*Proposed, #3641*), or a report that cannot be
+  used for a day.
   It is the only sign of a dead timer, since an updater that never runs
   reports nothing.
 
@@ -154,12 +156,16 @@ def _observe_failure(kind, found, now, row):
 
 
 def _observe_checks(kind, found, now, row):
-    """``update_checks_stopped``. The WARNING opens PATIENCE before STALE, so
-    the alert comes at STALE, or a day after the site itself came back. It
-    counts from ``since``, as Home's "stale" line does, not from the last
-    check, which may be a refusal, one every quarter of an hour."""
+    """``update_checks_stopped``. The WARNING opens PATIENCE before the time
+    ``allowed`` is over, so the alert comes when it is, or a day after the site
+    itself came back. It counts from ``since``, as Home's "stale" line does,
+    not from the last check, which may be a refusal, one every quarter of an
+    hour. With checks turned off (``allowed`` is None) nothing is late, and an
+    open alert ends."""
     late = found.state == "unreadable" or (
-        found.state == "known" and now - found.since >= update_status.STALE - PATIENCE
+        found.state == "known"
+        and found.allowed is not None
+        and now - found.since >= found.allowed - PATIENCE
     )
     away = row and row.level == IncidentLevel.WARNING and now - row.last_seen > AWAY
     if away or not late:

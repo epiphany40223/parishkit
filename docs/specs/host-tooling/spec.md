@@ -3261,7 +3261,8 @@ notices.
     the last successful check, the time it was first written and the
     turn last used (likewise, #3574), the last refusal notified
     (sent once while its cause repeats, as **The refusal notified**
-    says) and the two fields of **A stuck update** (#3628), and reading
+    says), the two fields of **A stuck update** (#3628) and how often
+    the policy checks (**How often it checks**, #3641), and reading
     nothing from one
     of a newer `format`, so no field outlives the updater that meant
     it. A run refused, deferred or abandoned
@@ -3298,7 +3299,8 @@ notices.
     ([#3553](https://github.com/epiphany40223/parishkit/issues/3553))
     reads them, never the last check: after three days, or ten with the
     weekly cadence, which checks once a week, since the last successful
-    check, or while it is null since `first_written`. So a server that
+    check, or while it is null since `first_written` (**How often it
+    checks** says how it knows). So a server that
     stops checking for any reason (a timer that no longer fires, a
     clock never synchronized, no time-zone database), or never starts,
     is noticed. Its form is
@@ -3319,6 +3321,40 @@ notices.
     the file when it is not used, or fields of it this updater does not
     know; null when there is nothing to say), so Home can say so
     whether or not a release is waiting (P-9).
+  - **How often it checks.** *(Proposed,
+    [#3641](https://github.com/epiphany40223/parishkit/issues/3641))*
+    `checks` is `{"every": "day", "since": null}`, by which the portal
+    knows how long without a successful check is too long:
+
+    | The policy in force | `every` | Too long |
+    |---|---|---|
+    | Daily or hourly | `day` | three days |
+    | Weekly, and releases may be installed | the weekday (`sunday`) | ten days |
+    | Weekly, with installing off or held (it then checks daily, P-21) | `day` | three days |
+    | Checking off | null | never |
+    | Not known: no `checks` (an older updater), or a value in no form | | three days |
+
+    `since` is when a run first found `every` changed, or null while no
+    change was seen. The portal counts from it when it is later than the
+    last successful check: that check was made by the policy before, and
+    the first by the new one may be days away, so checks turned on
+    again, a weekly server made daily, or another weekday is no sign that
+    checks stopped. A daily server made weekly keeps `since` as it was:
+    its next check comes within ten days of the last daily one. A run that
+    reads no policy (`--record-running`,
+    `--install-self`), or can use none (no time-zone database), carries
+    the field over. `--now` writes it as the timer's run does. A value in
+    no form does not make the file unusable, as another field's does: it
+    is taken as not known, the shortest limit. So does the portal take a
+    `since` still to come, from a clock put right, until the next run
+    writes its own time in its place.
+    - *Accepted:* the file says what the last run used. A policy changed
+      while the timer does not run is judged by the old one: a weekly
+      server made daily alerts after ten days, and one whose checks were
+      off when the timer stopped never alerts, though Home's "as of" time
+      shows how old that answer is. A change of policy while the alert is
+      open can end it, even if checks still fail; it opens again if none
+      works within the new limit.
   - **The refusal notified.** `notified` names the cause of the last
     refusal notified and the release it was for, so that one that
     repeats firing after firing is notified once: HT-R-020's disk,
@@ -3549,11 +3585,9 @@ notices.
     [Home](../stewardship/admin-portal/spec.md#home-page) says what each
     looks like). A last check more than ten minutes ahead of the server's
     clock makes the file one that cannot be used, since it would hide that
-    the checks have stopped. More than three days with no check is a
-    warning, and an alert
-    ([Stewardship's two](../stewardship/background-processing/spec.md#the-servers-updates));
-    once the policy (P-9) can turn checks off or make them weekly, that
-    must follow it.
+    the checks have stopped. Too long with no successful check (**How
+    often it checks**) is a warning, and an alert
+    ([Stewardship's two](../stewardship/background-processing/spec.md#the-servers-updates)).
 - **P-10, how the portals show it.** *Decided (2026-12-15, #3230):* the
   portal reads the status file and the update
   log's new lines into its logs (Stewardship: a new "Updates" category

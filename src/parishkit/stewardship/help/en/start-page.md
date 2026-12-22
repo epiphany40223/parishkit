@@ -52,7 +52,8 @@ by hand still doesn't show in ParishSoft after several
 Home shows what needs attention first. Below that come the campaign, then
 **Getting started**, then the next steps, then the review work. The last
 line shows the installed version. Where automatic updates are set up, it
-also shows the last check for updates and the last update.
+also shows the last check for updates, or that checks are turned off, and
+the last update.
 
 **Getting started** shows which part of the campaign year you are in.
 **All three parts** shows what is done before, during and after the

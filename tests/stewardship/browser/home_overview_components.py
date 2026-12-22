@@ -26,6 +26,8 @@ UPDATE_FAILED_PATH = "/home-update-failed"
 UPDATE_HELD_PATH = "/home-update-held"
 UPDATE_STALE_PATH = "/home-update-stale"
 UPDATE_STOPPED_PATH = "/home-update-stopped"
+# The updater's policy has checks turned off (#3641).
+UPDATES_OFF_PATH = "/home-updates-off"
 UPDATES_MISSING_PATH = "/home-updates-missing"
 UPDATES_UNREADABLE_PATH = "/home-updates-unreadable"
 CAMPAIGN = SimpleNamespace(
@@ -74,6 +76,7 @@ def updates_states(now):
         UPDATE_HELD_PATH: Updates("known", None, checked, checked, False, held),
         UPDATE_STALE_PATH: Updates("known", None, old, updated, True, stale),
         UPDATE_STOPPED_PATH: Updates("known", None, checked, updated, True, stopped),
+        UPDATES_OFF_PATH: Updates("known", None, checked, updated, True, allowed=None),
         UPDATES_MISSING_PATH: Updates("missing"),
         UPDATES_UNREADABLE_PATH: Updates("unreadable", trouble=Trouble("unreadable")),
     }

@@ -3952,8 +3952,15 @@ need wake intake:
     **A stuck update**).
 - **`update_checks_stopped`**, "The server may have stopped looking for
   updates": the last successful check is three days old, the age at which
-  Home says so too, or the file could not be used for a day. It is the only
-  sign of a timer that no longer runs. The three days count from the
+  Home says so too, or the file could not be used for a day. *(Proposed,
+  [#3641](https://github.com/epiphany40223/parishkit/issues/3641))* The age
+  follows the updater's policy, as its status file gives it (HT-R-031's
+  [How often it checks](../../host-tooling/spec.md#logging-and-status)): ten
+  days when it checks weekly, and none while checks are turned off, which
+  ends an open alert; a change of policy can start the count again, as that
+  point says. The alert's
+  fixed words, "three days or more", are true of ten. It is the only
+  sign of a timer that no longer runs. The days count from the
   status file's last successful check
   ([HT-R-031](../../host-tooling/spec.md#logging-and-status),
   [#3574](https://github.com/epiphany40223/parishkit/issues/3574)), since

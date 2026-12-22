@@ -441,6 +441,29 @@ def test_a_server_without_the_updater_gets_no_alert(site):
     assert site.work(10 * DAY) == []
 
 
+@pytest.mark.parametrize(("every", "days"), [("day", 3), ("sunday", 10)])
+def test_the_alert_waits_as_long_as_the_policy_does(site, every, days):
+    """*Proposed, #3641*: a weekly server is not alerted on between its
+    checks, and is once it missed one."""
+    site.report(checks={"every": every, "since": None})
+    start = site.now
+    assert site.work(days * DAY) == []
+    assert site.work(DAY) == [(STOPPED, "escalated", start + days * DAY)]
+
+
+def test_with_checks_off_no_alert_opens_and_an_open_one_ends(site):
+    """*Proposed, #3641*. Turned on again, the count starts then."""
+    assert [what for _, what, _ in site.work(4 * DAY)] == ["escalated"]
+    site.report(checks={"every": None, "since": None})
+    assert site.work(30 * DAY) == [(STOPPED, "resolved", site.now - 30 * DAY)]
+    start, stamp = site.now, site.now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    old = {"time": "2054-10-02T03:00:00Z", "turn": None}
+    on = {"every": "day", "since": stamp}
+    site.report(checks=on, last_successful_check=old)
+    assert site.work(3 * DAY) == []
+    assert site.work(DAY) == [(STOPPED, "escalated", start + 3 * DAY)]
+
+
 def test_a_newer_updaters_report_neither_raises_nor_ends_an_alert(site):
     """Nothing in it means anything to this release."""
     newer = json.dumps({"format": 2, "held_for_person": True})
@@ -469,6 +492,8 @@ def test_a_report_that_cannot_be_used_alerts_after_a_day(site):
 
 
 def test_the_alert_says_three_days_as_home_does():
-    """The words name the wait, so they and the constant move together."""
+    """The words name the wait, so they and the constant move together. They
+    are true of a weekly policy's ten days too (#3641)."""
+    assert update_status.STALE_WEEKLY > update_status.STALE
     assert update_status.STALE.days == 3
     assert "has worked for three days or more" in INSTRUCTIONS[STOPPED]

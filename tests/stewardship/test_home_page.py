@@ -351,6 +351,12 @@ def updates_home(*fields, **named):
             f"Last check for updates: {LOOKED_TEXT} "
             f"Last update: {INSTALLED_TEXT} (not finished)",
         ),
+        # Checks turned off (*Proposed, #3641*): that time is no check's.
+        (
+            ("known", None, LOOKED, INSTALLED, True, None, (), LOOKED, None),
+            f"Checks for updates: turned off (as of {LOOKED_TEXT} ) "
+            f"Last update: {INSTALLED_TEXT}",
+        ),
         (("missing",), "Updates: automatic updates are not set up"),
         (("unreadable",), "Updates: the updater’s last report cannot be used"),
         (
@@ -388,15 +394,15 @@ def test_the_updates_line_says_each_state(updates, words):
             "warning",
             f"Warning The update to version 1.62.0 failed ( {LOOKED_TEXT} ). It "
             "stopped at the step “start background”. This site runs version 1.61.0. "
-            "The next newer version is tried by itself; to try this one again, ask "
-            "your IT person.",
+            "The failed update is not tried again by itself, only a newer one; to "
+            "try it again, ask your IT person.",
         ),
         (
             ("failed", LOOKED),
             "warning",
             f"Warning The update to a newer version failed ( {LOOKED_TEXT} ). This "
-            "site runs version 1.61.0. The next newer version is tried by itself; "
-            "to try this one again, ask your IT person.",
+            "site runs version 1.61.0. The failed update is not tried again by "
+            "itself, only a newer one; to try it again, ask your IT person.",
         ),
         (
             ("stale", LOOKED, None, None, True),
