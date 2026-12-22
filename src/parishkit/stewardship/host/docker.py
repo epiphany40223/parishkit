@@ -174,6 +174,13 @@ UPLOADER = (
 # facts on standard input.
 _TELL = ("update-notice", "--config", "<root>" + paths.MAIL_SETTINGS)
 _SYSTEMCTL, _UNIT = needs.DOCKER.service
+# How an image is run with nothing of the host, up to its mounts.
+ISOLATED = (
+    *(_DOCKER, "run", "--init", "--pull", "never", "--network", "none"),
+    *("--user", "10001:10001", "--read-only", "--cap-drop", "ALL"),
+    *("--security-opt", "no-new-privileges:true", "--tmpfs", paths.IMAGE_TMP),
+    *("--name", ONE_OFF),
+)
 CALLS = {
     # Whether Docker runs, asked of systemd: a question of Docker's own
     # would start one that a person stopped.
@@ -260,24 +267,14 @@ CALLS = {
     "copy updater": (_DOCKER, "cp", f"{ONE_OFF}:<zipapp>", str(UPDATER)),
     "render": (
         *(str(paths.BASH), "-c", WRITE, "bash", str(_WORK / UPGRADE_CHECK)),
-        *(_DOCKER, "run", "--init", "--pull", "never", "--network", "none"),
-        *("--user", "10001:10001", "--read-only", "--cap-drop", "ALL"),
-        *("--security-opt", "no-new-privileges:true", "--tmpfs", paths.IMAGE_TMP),
-        *("--name", ONE_OFF),
-        *("--mount", "type=bind,source=<root>,target=<root>,readonly"),
+        *(*ISOLATED, "--mount", "type=bind,source=<root>,target=<root>,readonly"),
         *("--mount", f"type=bind,source=<yaml>,target={paths.IMAGE_YAML},readonly"),
         *("<image>", "upgrade-check", "--config", str(paths.IMAGE_YAML)),
         *("--confirm-deployment", "<uuid>"),
     ),
     # What an image says it is ("pk-stewardship X.Y.Z", as the release
-    # workflow's smoke test asks it), run as ``render`` runs one, with
-    # nothing of the host.
-    "version": (
-        *(_DOCKER, "run", "--init", "--pull", "never", "--network", "none"),
-        *("--user", "10001:10001", "--read-only", "--cap-drop", "ALL"),
-        *("--security-opt", "no-new-privileges:true", "--tmpfs", paths.IMAGE_TMP),
-        *("--name", ONE_OFF, "<image>", "--version"),
-    ),
+    # workflow's smoke test asks it).
+    "version": (*ISOLATED, "<image>", "--version"),
     "query": (
         *(str(paths.BASH), "-c", READ, "bash", str(_WORK / "<sql>")),
         *(_DOCKER, "exec", "--interactive", "--env", READ_ONLY, "<container>"),
@@ -374,11 +371,12 @@ def pattern(arguments):
 PATTERNS = tuple(pattern(arguments) for arguments in CALLS.values())
 
 
-def holds(argv, store=None):
+def holds(argv, store=None, patterns=PATTERNS):
     """Whether ``argv`` is exactly one of ``CALLS``, each field's value of
-    its form (``hooks.Module.holds``; it reads nothing of the host)."""
+    its form (``hooks.Module.holds``; it reads nothing of the host), or a
+    call of another table, whose ``patterns`` are given."""
     joined = "\0".join(argv)
-    return any(each.fullmatch(joined) for each in PATTERNS)
+    return any(each.fullmatch(joined) for each in patterns)
 
 
 def check(call):

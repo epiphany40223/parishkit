@@ -96,6 +96,12 @@ RUNTIME_ROOT = PurePosixPath("/opt/parishkit")
 DATABASE_DATA = RUNTIME_ROOT / "run/persistent/postgresql"
 DEPLOYMENT_YAML = PurePosixPath("/etc/parishkit/stewardship-deployment.yaml")
 INPUT_DROP = layout.UNIT_DIR / "stewardship-offline-input-drop.service"
+# Where the site records its first Administrator (``bootstrap``'s marker).
+BOOTSTRAPPED = RUNTIME_ROOT / "config/deployment/bootstrap.json"
+# Where the static files are collected, in the root's cache, before they are
+# put in place: the upgrade's host half's own name for it.
+STATIC_NEXT = "static.next"
+STATIC_NEXT_AT = f"/cache/{STATIC_NEXT}"
 # Every crontab: the system's, its directory of them, and the users' own.
 CRONTAB = PurePosixPath("/etc/crontab")
 CRON_DIR = PurePosixPath("/etc/cron.d")
@@ -146,7 +152,7 @@ PLAIN = r"(?:/(?!\.\.?(?![A-Za-z0-9._-]))[A-Za-z0-9._-]+)+"
 # structural test holds every such write to a name in this table. The
 # shared updater's own files are not here: they are ``FILES.written``,
 # which that sweep is to add.
-WRITTEN_ATOMICALLY = frozenset({COSIGN, NOTICE_FACTS, NOTICE_SERVICE})
+WRITTEN_ATOMICALLY = frozenset({COSIGN, NOTICE_FACTS, NOTICE_SERVICE, DEPLOYMENT_YAML})
 
 # Stewardship's secrets, which every message its updater writes is
 # scrubbed of (``layout.Layout.secrets``): ``secrets.token_urlsafe(32)``,

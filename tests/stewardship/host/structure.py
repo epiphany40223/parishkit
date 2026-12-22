@@ -59,6 +59,14 @@ TABLE = {
     "install_host": set(
         words("import:ipaddress ipaddress.ip_address ipaddress.ip_network")
     ),
+    # The installer's runtime root and its settings (#3668): logic over the
+    # run and the store it is given.
+    "install_setup": set(
+        words(
+            "import:contextlib contextlib.contextmanager import:stat stat.S_IROTH "
+            "stat.S_ISDIR"
+        )
+    ),
     # The updater's entry point: it reads its arguments and the path of its
     # own file, which its lock holder starts, and the shared one (updater,
     # over entry) builds the real machine for it.
