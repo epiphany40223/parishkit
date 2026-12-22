@@ -852,7 +852,12 @@ every updater that pins an older one.
   needs a person more: a site held for one (HT-R-031), checks that stopped,
   or a server that could not install updates when it last looked. So a
   check that finds no eligible release only because one is marked failed
-  ends as one with nothing to install, never as a refusal. A refusal
+  ends as one with nothing to install, never as a refusal. *(Proposed,
+  #3642)* That is not built yet
+  ([#3646](https://github.com/epiphany40223/parishkit/issues/3646)): such a
+  check still ends refused, so Home shows that refusal instead of the
+  failed release, and the portal's alert is repeated about once a day; but
+  it counts as a successful check ([HT-R-031](#logging-and-status)). A refusal
   before the barrier (busy, disk, a manual prerequisite) is not a failure,
   nor is a run abandoned with the release unchanged
   ([HT-R-035](#the-engine-and-its-hooks)); either is tried again as usual.
@@ -3307,6 +3312,22 @@ notices.
     `{"time": "2027-01-15T07:30:00Z", "turn": "2027-01-15"}`; `turn` is
     null for `--now`, which is in no turn of the timer's, so the timer's
     once-a-day check with installing off still runs that night.
+    - *(Proposed,
+      [#3642](https://github.com/epiphany40223/parishkit/issues/3642))* A
+      resolution also succeeded when it ended refused only because no
+      newer release (or not the published one that `--to` names) may be
+      installed: none is newer than one that failed on this host
+      (HT-R-032), or each waits for manual prerequisites, itself or
+      behind another (P-16), or is too new to install over the running
+      one. The product's resolution says so to the core by a type of its
+      own (`NoneEligible`), never by its words; the refusal, its notice
+      and its exit status stay as they are. Such an answer is complete
+      and verified, so it counts even when it comes after the
+      resolution's time limit. A list that could not be fetched or read,
+      a record that failed verification, a resolution stopped at its time
+      limit before it had its answer, a release to install named only
+      after that limit, and a `--to` that names no published newer
+      release never count.
   - **The turn used.** *(Proposed, #3574)* `turn_used` is the name of
     the turn in which a timer run last started a change
     ([Timer and policy](#timer-and-policy), A turn), so the next firing

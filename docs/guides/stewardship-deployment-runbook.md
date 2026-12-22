@@ -2619,11 +2619,12 @@ purpose, expect that alert unless somebody runs `--now` at least that often.
 If the policy had `check` false when the updater last ran, no alert comes:
 only the time beside "turned off" on Home shows that the timer has stopped.
 
-**After a rollback, the same alert can come with the timer on,** and one that
-the server could not install updates. Until a release newer than the one you
-left is published, every check is refused, and the update log says "nothing
-newer is published". Nothing is wrong with the timer, and a plain `--now` is
-refused too. Wait for the newer release.
+**After a rollback, Home says that the server could not install updates,**
+and an alert says so about once a day, although the timer is on. Until a
+release newer than the one you left is published, every check is refused,
+and the update log says "nothing newer is published". Nothing is wrong with
+the timer: these checks count as checks that worked, so the alert above does
+not come. A plain `--now` is refused too. Wait for the newer release.
 
 **When an update leaves the site held, or down,** the server itself emails
 the Administrators at once, and Slack where that is set up, also when a person

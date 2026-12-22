@@ -272,6 +272,79 @@ def test_a_resolution_that_fails_is_no_successful_check(slow):
     assert found["last_check"]["time"] == "2027-01-16T07:30:00Z"
 
 
+@pytest.mark.parametrize("late", [False, True])
+def test_a_check_that_finds_nothing_eligible_is_refused_but_worked(late):
+    # HT-R-031 (*Proposed, #3642*): only the last successful check tells it
+    # from a resolution that failed; the notice comes once, whichever. A
+    # complete answer counts even after the short limit.
+    world = machine()
+    resolve = world.releases.resolve
+
+    def none(tag, running):
+        if late:
+            world.fake.clock += hooks.SHORT + 1
+        raise hooks.NoneEligible("nothing newer may be installed")
+
+    world.releases.resolve = none
+    for day in ("15", "16"):
+        assert timed(world, f"2027-01-{day}T02:30-05:00") == 1
+        end = ended(world)
+        assert (end["outcome"], end["step"]) == ("refused", "resolve")
+        assert end["message"] == (
+            "The target cannot be named: nothing newer may be installed."
+        )
+        found = status(world)
+        time = f"2027-01-{day}T07:30:00Z"
+        assert found["last_check"] == {"time": time, "result": "refused"}
+        turn = f"2027-01-{day}"
+        assert found["last_successful_check"] == {"time": time, "turn": turn}
+        assert found["notified"] == {"cause": "resolve: failed", "release": None}
+        assert "turn_used" not in found
+    assert world.product.names().count("notify") == 1
+    # The same refusal with no answer behind it does not count.
+    world.releases.resolve = resolve
+    world.releases.refuse["resolve"] = "nothing newer may be installed"
+    timed(world, "2027-01-17T02:30-05:00")
+    assert status(world)["last_successful_check"]["turn"] == "2027-01-16"
+
+
+@pytest.mark.parametrize("changes", [{"install": False}, {"campaign_hold": True}])
+@pytest.mark.parametrize("worked", [True, False])
+def test_with_installing_off_or_held_only_a_check_that_worked_is_the_days(
+    worked, changes
+):
+    # P-21 (*Proposed, #3642*): a check that found nothing eligible is not
+    # repeated at the night's later firings; one that failed is.
+    world = machine(content(**changes))
+    asked = []
+
+    def refuse(tag, running):
+        asked.append(tag)
+        kind = hooks.NoneEligible if worked else hooks.HookFailed
+        raise kind("nothing newer may be installed")
+
+    world.releases.resolve = refuse
+    notified = {"cause": "resolve: failed", "release": None}
+    assert timed(world, f"{DAY}T02:30-05:00") == 1
+    assert timed(world, f"{DAY}T02:45-05:00") == (0 if worked else 1)
+    end = ended(world)
+    if worked:
+        assert (end["outcome"], end["step"]) == ("none", "policy")
+        assert "today's check is done, and " in end["message"]
+    else:
+        assert (end["outcome"], end["step"]) == ("refused", "resolve")
+    assert len(asked) == (1 if worked else 2)
+    # The refusal stays for the portal to see, and is not notified again.
+    found = status(world)
+    assert found["last_check"]["result"] == "refused"
+    assert found["notified"] == notified
+    # The next night checks again.
+    assert timed(world, "2027-01-16T02:30-05:00") == 1
+    assert len(asked) == (2 if worked else 3)
+    assert status(world)["notified"] == notified
+    assert world.product.names().count("notify") == 1
+
+
 def test_in_its_turn_the_timer_installs_once_and_records_the_turn():
     world = machine()
     assert timed(world, f"{DAY}T02:00-05:00") == 0

@@ -334,6 +334,19 @@ class Unchanged(Interrupted):
     (HT-R-046)."""
 
 
+class NoneEligible(Exception):
+    """What a product's ``releases.resolve`` raises when the check worked
+    but nothing may be installed (HT-R-031, *Proposed, #3642*): the release
+    list was fetched, every record the resolution needed was verified, and
+    none is newer than one that failed on this host (HT-R-032), or each
+    newer release (or the one a person names) waits for a person, itself
+    or behind another, or is too new to install over the running one. The
+    run is refused in its words as for any other exception, but counts as
+    a successful check, even when it comes after the time limit. Never
+    raised for a list or a record that could not be fetched or
+    verified."""
+
+
 @dataclasses.dataclass(frozen=True)
 class Failure:
     """What ``rollback`` is told of the failure: the step, its outcome and
