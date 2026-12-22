@@ -1623,6 +1623,18 @@ def test_a_call_through_a_descriptor_takes_one_plain_name(name):
     assert len(fs.operations) == before
 
 
+def test_a_capped_read_ends_at_the_files_end_or_one_byte_past_the_limit():
+    """However few bytes each read gives."""
+    fs, disk = trusted()
+    fs.plant(TRUSTED / "copy", b"abcdef")
+    read = fs.fs_read
+    fs.fs_read = lambda fd, size: read(fd, min(size, 2))
+    for limit, data in ((9, b"abcdef"), (6, b"abcdef"), (5, b"abcdef"), (3, b"abcd")):
+        fd = disk.open_read(TRUSTED / "copy")
+        assert disk.read_capped(fd, limit) == data
+        disk.close(fd)
+
+
 def test_a_file_is_opened_through_a_descriptor_with_no_link_followed():
     fs, disk = trusted()
     fs.plant(TRUSTED / "copy", b"x")
