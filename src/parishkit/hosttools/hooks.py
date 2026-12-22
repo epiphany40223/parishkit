@@ -75,7 +75,13 @@ engine asks it, HT-R-037) is notified so, whether it raises
 is a refusal of its own, notified so too)
 (HT-R-031; Decided 2026-12-21, #3619): ``notify`` is then given a refusal
 with no ``changing`` record, which a product may tell or leave to its
-portal.
+portal. So is every failure of the engine's own checks and steps before
+the barrier (*Proposed, #3623*, ``engine.Update.failure_cause``), some of
+them before the run has asked whether the container runtime runs, and one
+(a state directory that cannot be trusted) with no ``state.json`` read,
+the context's ``state`` empty. So a product's ``notify`` asks for itself
+whether that runtime runs before it asks it anything, and never starts a
+stopped one (HT-R-026).
 
 Any hook may raise ``HookFailed`` with its plain reason, which gives its
 row's outcome; a coarse hook that covers a stage before the point of no

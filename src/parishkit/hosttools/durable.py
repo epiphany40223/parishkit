@@ -425,14 +425,17 @@ class Untrusted(Exception):
     ``why`` says what is wrong with it. ``missing`` is whether that is
     only that nothing has the component's name: every directory above it
     then passed, which is all a caller that may yet make the rest needs
-    (the installer's preflight of its own directories, B-18)."""
+    (the installer's preflight of its own directories, B-18). ``opened``
+    is whether the component was opened, a directory, and its owner or
+    mode is what is wrong."""
 
-    def __init__(self, path, component, why, missing=False):
+    def __init__(self, path, component, why, missing=False, opened=False):
         super().__init__(f"{component} {why}")
         self.path = path
         self.component = component
         self.why = why
         self.missing = missing
+        self.opened = opened
 
 
 class Mislinked(Exception):
@@ -1110,14 +1113,12 @@ class Durable:
         root's and writable by no group or others."""
         found = self.fs.fs_fstat(fd)
         if found.st_uid != ROOT:
-            raise Untrusted(
-                path, directory, f"belongs to user {found.st_uid}, not root"
-            )
+            why = f"belongs to user {found.st_uid}, not root"
+            raise Untrusted(path, directory, why, opened=True)
         if found.st_mode & OTHERS_WRITE:
             mode = found.st_mode & 0o7777
-            raise Untrusted(
-                path, directory, f"is writable by others than root (mode {mode:04o})"
-            )
+            why = f"is writable by others than root (mode {mode:04o})"
+            raise Untrusted(path, directory, why, opened=True)
 
     def open_trusted_file(self, path):
         """Open for reading the file ``path``, once it is proved one only

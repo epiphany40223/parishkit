@@ -1204,6 +1204,53 @@ def test_a_site_left_down_is_notified_once_from_the_host(host):
     assert found["notified"] == {"cause": "undo", "release": TARGET.tag}
 
 
+def test_a_cut_short_change_is_told_once_while_the_updater_cannot_make_ready(
+    host, monkeypatch
+):
+    # *Proposed, #3623* (HT-R-031): the scheduler stays stopped, since the
+    # run ends before it can undo the change, so the host tells, once.
+    cut_at_night(host)
+
+    def begin(releases, run):
+        releases.run = run
+        raise published.Refused("cosign could not be downloaded")
+
+    monkeypatch.setattr(published.Releases, "begin", begin)
+    for _ in range(3):
+        assert started(host, "--timer")[0] == 1
+        host.wall.now += 900
+    assert "scheduler" not in host.docker.running
+    (notice,) = host.docker.notices
+    run = read(host, paths.FILES.changing)["run"]
+    assert (notice[0]["run"], notice[0]["outcome"]) == (run, "interrupted")
+    # The message says that a change is still to be undone, not only that
+    # the tools failed.
+    assert "which this run could not undo" in notice[0]["cause"]
+    assert "cosign could not be downloaded" in notice[0]["cause"]
+    told = {"cause": "undo", "release": TARGET.tag}
+    assert read(host, paths.FILES.status)["notified"] == told
+
+
+def test_no_notice_is_asked_for_when_neither_docker_nor_the_tools_are_ready(
+    host, monkeypatch
+):
+    # *Proposed, #3623* (HT-R-046): Docker stopped, so nothing is asked of
+    # it, and nothing at ``crit`` promises a message that never comes.
+    cut_at_night(host)
+
+    def begin(releases, run):
+        releases.run = run
+        raise published.Refused("cosign could not be downloaded")
+
+    monkeypatch.setattr(published.Releases, "begin", begin)
+    host.docker.unit = "inactive"
+    assert started(host, "--timer")[0] == 1
+    assert "cosign could not be downloaded" in ended(host)["message"]
+    assert set(host.docker.done) == {"is-active"} and host.docker.notices == []
+    assert "notified" not in read(host, paths.FILES.status)
+    assert said(host, "notify") == []
+
+
 def test_a_scheduler_a_person_stopped_stays_stopped_after_a_run_cut_short(host):
     # Review A P3-3: the record says the barrier found none to stop.
     host.docker.stop([])
