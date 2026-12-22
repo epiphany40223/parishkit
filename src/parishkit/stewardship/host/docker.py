@@ -1,5 +1,7 @@
-"""Every call Stewardship's hooks make (``before``, ``change``,
-``notice``), in one table, and the one way to make them.
+"""Every call Stewardship's update hooks make (``before``, ``change``,
+``notice``), in one table, and the one way to make them, which the
+installer's hooks use with tables of their own; and the update timer's
+units, which both tools install (``UNITS``).
 
 ``CALLS`` gives each call's whole argument list, ``<field>`` standing for
 a value of the form ``FIELDS`` gives it. ``argv`` fills one in, and
@@ -81,6 +83,17 @@ GRACE = 10.0
 HOST_HALF_LIMIT = 17 * 3600.0
 HOST_HALF_GRACE = 3600.0
 
+# The timer's two units, which the updater carries (#3574) and installs as
+# it takes a run over or installs itself (#3584), and the installer installs
+# with it (#3685). *Proposed:* systemd waits a quarter hour past the host
+# half's own hour between its TERM and its KILL (HT-R-047), so its clean-up
+# and the run's records finish; and the service is ordered after Docker's
+# units, so a shutdown stops the run, and its host half's clean-up, before
+# Docker stops its containers.
+STOP_TIMEOUT = HOST_HALF_GRACE + 15 * 60
+DOCKER_UNITS = ("docker.service", "containerd.service")
+UNITS = timer.units(release.PRODUCT.name, STOP_TIMEOUT, DOCKER_UNITS)
+
 READ = 'exec "${@:2}" <"$1"'
 WRITE = 'exec "${@:2}" >"$1"'
 # The project's running one-off containers (HT-R-047, "When to read it"),
@@ -123,6 +136,9 @@ FIELDS = {
     # The site's public address, as Production's ingress takes it; the
     # shared check judges its name (``https.page_call``).
     "origin": "https://[a-z0-9.-]+(?::443)?",
+    # The site's name as the installer looks it up, and the IP version.
+    "host": "[a-z0-9][a-z0-9.-]*",
+    "family": "4|6",
     **dict.fromkeys(("root", "yaml", "compose", "backups"), paths.PLAIN),
     "whose": f"{RUNNING}|{TARGET}",
     "file": "|".join(map(re.escape, HOST_FILES)),

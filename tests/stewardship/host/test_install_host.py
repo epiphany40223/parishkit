@@ -36,6 +36,8 @@ GIB = 1024**3
 PAGE = 4096
 IMAGE = f"{release.REPOSITORY}@sha256:{'a' * 64}"
 ID, OTHER = "c" * 64, "d" * 64
+# Each container's, in their order: a whole site has more than two.
+IDS = (ID, OTHER, *(f"{number:064x}" for number in range(40)))
 PROJECT = install_host.PROJECT
 BRIDGE = "br-0123456789ab"
 ROOT, STATE = paths.RUNTIME_ROOT, str(paths.FILES.state)
@@ -166,7 +168,7 @@ class Server:
     def say_find(self, argv, every=False):
         joined = " ".join(argv)
         return "".join(
-            f"{(ID, OTHER)[at]}\n"
+            f"{IDS[at]}\n"
             for at, (_, _, project, service, runs) in enumerate(self.containers)
             if f".project={project} " in joined
             and f".service={service} " in joined
@@ -177,7 +179,7 @@ class Server:
         return self.say_find(argv, every=True)
 
     def say_image_of(self, argv):
-        return f"{self.containers[(ID, OTHER).index(argv[-1])][1]}\n"
+        return f"{self.containers[IDS.index(argv[-1])][1]}\n"
 
     def say_dpkg(self, argv):
         unknown = "dpkg-query: no packages found matching"

@@ -4,7 +4,7 @@ release's image that fill the root, and the two files that a person gave,
 the Google sign-in client and the backup public key. What it puts outside
 the root is ``install_server``'s.
 
-``setup`` is what the shared installer (``hosttools.install``) will call.
+``setup`` is what the shared installer (``hosttools.install``) calls.
 Each step looks before it acts, so a run that goes on from one that stopped
 anywhere ends as an uninterrupted one:
 

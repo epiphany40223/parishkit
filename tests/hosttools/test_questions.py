@@ -527,6 +527,28 @@ def test_a_fixed_answer_is_shown_not_asked_and_a_changed_one_refused():
         assert "give --answers" not in said
 
 
+def test_an_answer_that_the_question_calls_the_same_is_no_change():
+    """HT-R-013: a text in other letters, or a file by its content. It is not
+    saved again, and one that is not the same is still refused."""
+    fixed = {"fixed": "links were sent with it"}
+    asked = (
+        name(default="old.example", same=lambda given: given == "OLD", **fixed),
+        key(secret=False, in_place="it", same=lambda given: given == SECRET, **fixed),
+    )
+    given = {"file": str(KEY_FILE)}
+    host = placed()
+    run, status, _ = install(
+        host, *asked, answers=form(public_name="OLD", key=given), yes=True
+    )
+    assert (status, saved(host)) == (0, form(public_name="old.example"))
+    assert run.answers["key"].sha256 is None
+    for other in ({"public_name": "Old"}, {"key": given}):
+        host = machine(key_file=b"another password")
+        _, status, said = install(host, *asked, answers=form(**other), yes=True)
+        assert (status, unchanged(host)) == (1, True)
+        assert "links were sent with it" in said
+
+
 @pytest.mark.parametrize("answers", [None, form(public_name="old.example")])
 def test_a_fixed_answer_is_not_checked_again(answers):
     """HT-R-013: a check that fails today, such as a name that does not
@@ -970,6 +992,8 @@ def test_an_answers_file_alone_is_not_an_installed_server():
         lambda: key(in_place="two\nlines"),
         lambda: key(destination="credentials/key"),
         lambda: key(fixed="nothing in place"),
+        lambda: key(same=bool),
+        lambda: name(same="x"),
         lambda: Checked("x", "two\nlines"),
         lambda: Checked("x", "x", "a bare string"),
         lambda: Checked("x", "x", (b"bytes",)),

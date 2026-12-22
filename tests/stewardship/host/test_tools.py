@@ -1,11 +1,12 @@
 """Stewardship's host tools as the shared build makes them (tier L).
 
-``tools.TOOLS`` names Stewardship's one zipapp, the updater, of modules
-of its package and the shared one (``parishkit.hosttools``); the shared
-``build`` makes it, and its own tests are in ``tests/hosttools``. Here:
-the tool carries every module its entry imports, ``tools.main`` builds
-as ``build`` does, the zipapp is the same bytes from the same inputs,
-it starts the updater's own entry point, and the image's build and the
+``tools.TOOLS`` names Stewardship's two zipapps, the updater and the
+installer (#3685), of modules of its package and the shared one
+(``parishkit.hosttools``); the shared ``build`` makes them, and its own
+tests are in ``tests/hosttools``. Here: each tool carries every module its
+entry imports and no other, ``tools.main`` builds as ``build`` does, the
+zipapp is the same bytes from the same inputs, it starts its own entry
+point, and the image's build and the
 release's check of it build it alike (#3582).
 """
 
@@ -21,13 +22,14 @@ from pathlib import Path
 import pytest
 
 from parishkit.hosttools import build
-from parishkit.stewardship.host import paths, tools
+from parishkit.stewardship.host import installer, paths, tools
 
 from .test_release import load
 
 SOURCE = Path(build.__file__).resolve().parents[2]
 EPOCH = 1_796_385_600  # 2026-12-04T12:00:00Z
 UPDATER = tools.TOOLS["parishkit-stewardship-update"]
+INSTALLER = tools.TOOLS["parishkit-stewardship-install"]
 
 
 def imported(module):
@@ -70,13 +72,30 @@ def test_every_tool_carries_every_module_its_entry_imports_and_no_other(tool):
     assert needed == set(tool.modules)
 
 
-def test_its_tools_build_as_the_shared_build_does(tmp_path, monkeypatch):
+@pytest.mark.parametrize("tool", tools.TOOLS.values(), ids=lambda tool: tool.name)
+def test_its_tools_build_as_the_shared_build_does(tmp_path, monkeypatch, tool):
     monkeypatch.setenv("SOURCE_DATE_EPOCH", str(EPOCH))
-    out = tmp_path / "parishkit-stewardship-update"
-    argv = ["parishkit-stewardship-update", "--release", "1.2.3", "--out", str(out)]
+    out = tmp_path / tool.name
+    argv = [tool.name, "--release", "1.2.3", "--out", str(out)]
     assert tools.main(argv) == 0
-    assert out.read_bytes() == build.zipapp(UPDATER, "1.2.3", SOURCE, EPOCH)
-    assert out.read_bytes() == build.zipapp(UPDATER, "1.2.3", SOURCE, EPOCH)
+    assert out.read_bytes() == build.zipapp(tool, "1.2.3", SOURCE, EPOCH)
+    assert out.read_bytes() == build.zipapp(tool, "1.2.3", SOURCE, EPOCH)
+
+
+def test_the_installer_is_a_zipapp_of_its_own():
+    # A running updater replaces itself with the file of its own release, so
+    # it carries nothing that only an installer runs.
+    installers = {m for m in INSTALLER.modules if "install" in m.split(".")[-1]}
+    assert f"{tools.SHARED}.install" in installers and len(installers) > 8
+    assert installers.isdisjoint(UPDATER.modules)
+    # Nor does the installer carry the updater's engine, or its notices.
+    assert f"{tools.SHARED}.engine" not in INSTALLER.modules
+    assert INSTALLER.name == installer.INSTALL.tool
+    archive = zipfile.ZipFile(
+        io.BytesIO(build.zipapp(INSTALLER, "1.90.0", SOURCE, EPOCH))
+    )
+    main = archive.read("__main__.py").decode()
+    assert "'parishkit.stewardship.host.installer', '1.90.0',\n" in main
 
 
 def test_the_updater_starts_its_entry_point_with_its_release_stamped():

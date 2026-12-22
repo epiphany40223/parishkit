@@ -168,6 +168,10 @@ def first_start(context, answers):
     state = recorded(context, fields)
     if "release" in context.state:
         context.note("This also starts any part of the site that somebody had stopped.")
+    context.note(
+        f"Each part of this step usually takes a few minutes, but up to {START / 60:g} "
+        "on a slow server, and nothing new appears meanwhile. Leave this window open."
+    )
     call(context, "stores", "starting the database", START, fields, unused(state))
     for name in left(context, fields, state):
         with before.one_off(context.run):
@@ -185,10 +189,7 @@ def call(context, name, what, limit, fields, more=""):
     """Say ``what`` the run now waits for, and make the call ``name``. ``more``
     is for the message of its failure. Of the containers only a start's are
     still there to be looked at then; a command's is removed."""
-    context.note(
-        f"Now {what}. This usually takes a few minutes, but up to {limit // 60:.0f} "
-        "on a slow server, and nothing new appears meanwhile. Leave this window open."
-    )
+    context.note(f"Now {what}.")
     ended = docker.result(context.run, name, what, limit, table=CALLS, **fields)
     if failed := trouble(ended):
         if name not in STEPS:

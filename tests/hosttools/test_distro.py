@@ -63,11 +63,13 @@ class Runner:
         self.calls = []
 
     def __call__(self, call):
-        """Answer one call. In every test here ``change`` knows each call the
-        layer makes: a change, unless it has a lookup's limit (#3659)."""
+        """Answer one call. In every test here ``change`` knows each change
+        that the layer makes (#3659), and ``asks`` each lookup (#3685): the
+        calls that have a lookup's limit."""
         self.calls.append(call)
         lookup = call.limit == distro.LOOK_LIMIT
         assert (distro.change(call.argv) is None) is lookup, call.argv
+        assert distro.asks(call.argv) is lookup, call.argv
         if not self.outcomes:
             raise AssertionError(f"no answer for {call.argv}")
         outcome = self.outcomes.pop(0)
@@ -730,8 +732,8 @@ def test_no_firewall_installed_changes_nothing_and_says_so():
         "ufw is not installed (/usr/sbin/ufw).",
         "firewalld is not installed (/usr/bin/firewall-cmd).",
         "nftables is not installed (/usr/sbin/nft).",
-        "No active firewall was found on this host, so none was changed. A cloud "
-        "provider's firewall is the operator's: allow TCP 80 and 443 in it.",
+        "No active firewall was found on this host, so none was changed. If your "
+        "hosting company has a firewall of its own, allow TCP ports 80 and 443 in it.",
     ]
 
 
@@ -1150,6 +1152,27 @@ def test_a_change_names_what_it_installs(argv, installs, half):
 )
 def test_any_other_call_is_no_change_of_the_layers(argv):
     assert distro.change(argv) is None and distro.half_done(argv) == ""
+    assert not distro.asks(argv)
+
+
+SHOWN = (str(DPKG_QUERY), *distro.SHOW)
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [
+        *((), SHOWN, (*SHOWN, "--admindir=x"), (*SHOWN, "podman", "podman")),
+        (str(DPKG_QUERY), "--listfiles", "podman"),
+        (str(UFW), "status", "verbose"),
+        (str(SYSTEMCTL), "is-active", "ssh.service"),
+        list_chain()[:-1],
+        (*list_chain(), "more"),
+        list_chain(name="input; flush ruleset"),
+        tuple("ip" if part == "inet" else part for part in list_chain()),
+    ],
+)
+def test_any_other_call_is_no_lookup_of_the_layers(argv):
+    assert not distro.asks(argv)
 
 
 # ---- The family, from the platform check ----

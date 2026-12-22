@@ -1,7 +1,6 @@
 """How Stewardship's installation ends (host-tooling spec, Stewardship,
 #3680): the hooks ``health``, ``page`` and ``handoff`` of the shared installer
-(``hosttools.install``). Nothing calls them until Stewardship's installer
-exists.
+(``hosttools.install``).
 
 All three only look. ``CALLS`` is every call of Docker's that they make here;
 the updater's own checks (``before.check_serving``, ``before.Before.offsite``)
@@ -241,10 +240,16 @@ def handoff(context, answers):
     if "release" in context.state:
         lines += repaired(context, answers)
     wizard, drive, said = done(context)
-    todo = [*steps(answers, wizard, drive), KEEP]
+    todo = steps(answers, wizard, drive)
+    # Not the backup key's file: a public key is no secret.
+    if answers[CLIENT].sha256 is not None:
+        todo.append(
+            "Delete the Google sign-in client's file that you copied to this server. "
+            "It holds a secret, and Stewardship has its own copy."
+        )
     return [
         *(*lines, *said, "What to do now, in this order:"),
-        *(f"{number}. {step}" for number, step in enumerate(todo, 1)),
+        *(f"{number}. {step}" for number, step in enumerate([*todo, KEEP], 1)),
         *notes(context, answers),
     ]
 
@@ -254,7 +259,7 @@ def repaired(context, answers):
     lines = ["All of Stewardship's services run, also any that somebody had stopped."]
     if answers[CLIENT].sha256 is not None:
         lines.append(
-            "The new Google sign-in client is in place. Try it: sign in at "
+            "The Google sign-in client that you gave is in place. Try it: sign in at "
             f"{page(context, answers)}."
         )
     if answers[BACKUP_KEY].sha256 is not None:
@@ -332,7 +337,8 @@ def notes(context, answers):
         f"- Data folder: {root}. Compose project: {project}",
         f"- Release (each update changes it): {target.tag}, {target.image}",
         f"- A copy of the file {yaml}",
-        "Every month, install this server's own security updates, Docker's too; "
-        "Stewardship updates only itself. Docker's stop the site for a moment: see "
+        "Every month, install this server's own security updates, and Docker's, which "
+        "Ubuntu may not install by itself; Stewardship updates only itself. Docker's "
+        "stop the site for a few minutes, so choose a quiet time, and follow "
         '"Upgrading Docker Engine" in the Stewardship backup runbook.',
     ]

@@ -289,7 +289,10 @@ of [Stewardship's needs](#stewardship) looks for the same program
   non-zero when a check refuses. Every check runs, whatever the others
   found, so a person fixes them all at once. The installer's contacts
   no server. They skip the product's own checks, which an installed
-  product's own ports would fail. Both run on an installed host.
+  product's own ports would fail; *(Proposed, #3685)* on a server without
+  `state.json` and `answers.json` the installer's makes those too
+  (`host_checks`), and elsewhere it says that it did not. Both run on an
+  installed host.
   *(Proposed, #3656)* The installer's judges an ended release as an
   install would there (HT-R-005), and refuses to run from a file that
   others may change, as every run of it does
@@ -776,8 +779,10 @@ it needs.
     saved, at the terminal with the reason, and not asked. It is not
     checked again, so a check that fails today (a name that does not
     resolve) never stops a repair. One given in `--answers FILE` counts as
-    the same only if its text is the saved one exactly, or its file is the
-    product's own file; any other is refused with the reason, before
+    the same if its text is the saved one, or its file is the product's own
+    file, *(Proposed, #3685)* or if the product's module says that it is
+    equal, so that the same command can be given again after a run that
+    stopped or finished; any other is refused with the reason, before
     anything is asked.
   - *(Proposed, #3656)* **What is on the server** is decided from the
     product's state directory, releases compared as numbers. With
@@ -803,7 +808,8 @@ it needs.
     Updates are turned off in the update settings instead
     ([Timer and policy](#timer-and-policy)).
   - *Test:* each row, on a fake host, with its message, its status and
-    nothing changed.
+    nothing changed. An equal answer goes on and changes nothing, and
+    another is refused.
 - **HT-R-014 Nothing is reset.** No run of the installer or the updater
   deletes or regenerates a product's data, keys, keyrings or identity
   (Stewardship's deployment UUID, emailed Family codes and links; Sync's
@@ -1181,7 +1187,7 @@ chain applies to the timer's runs and to a hand-run `update --now`.
   | Server-wide update lock (every product) | `/run/parishkit-server.lock` |
   | Logs | `/var/log/parishkit/PRODUCT-install.log`, `/var/log/parishkit/PRODUCT-update.log` |
   | *(Proposed)* Library: the pinned cosign | `/usr/local/lib/parishkit-PRODUCT/` |
-  | *(Proposed)* The tools' working directories: downloads, cosign's `HOME` | `/run/parishkit-PRODUCT-install/` (installer), `/run/parishkit-PRODUCT-update/` (updater), each made fresh by each run and removed at its end |
+  | *(Proposed)* The tools' working directories: downloads, cosign's `HOME` | `/run/parishkit-PRODUCT-install/` (installer), `/run/parishkit-PRODUCT-update/` (updater), each made fresh by each run and removed at its end; *(Proposed, #3685)* Stewardship's installer uses the updater's, since they share the calls that write there and their locks never let both run |
 
   Sync's tools today have this form for their state, configuration,
   locks and library, but not for their log (Sync's
@@ -1872,7 +1878,9 @@ the order.)* The images come after the container runtime that pulls them,
 and the timer after `state.json`, without which a timer run is refused.
 Steps 1 to 5 are in `parishkit.hosttools.install`, and steps 6 to 15
 ([#3659](https://github.com/epiphany40223/parishkit/issues/3659)) in
-`parishkit.hosttools.install_steps`. No product has an installer yet.
+`parishkit.hosttools.install_steps`. *(Proposed,
+[#3685](https://github.com/epiphany40223/parishkit/issues/3685))*
+Stewardship's installer runs it ([Stewardship](#stewardship)).
 
 1. **Start:** the arguments are read (Options, below), and the
    installer's own file is proved: only root can change it or a directory
@@ -1900,9 +1908,10 @@ Steps 1 to 5 are in `parishkit.hosttools.install`, and steps 6 to 15
 8. **Fetch:** cosign is had, and this installer's own release verified: its
    record, then its image (HT-R-017). *(Proposed, #3659)* A record that names
    no updater, or not every image the product pairs, is refused. Then `fetch`
-   pulls each image the record names by its digest and takes the host files
-   and the updater out of the verified image, and the updater must have the
-   sha256 the record gives. Nothing of a release is used before this step.
+   pulls each image the record names by its digest and takes the updater,
+   and whatever its later hooks need, out of the verified image, and the
+   updater must have the sha256 the record gives. Nothing of a release is
+   used before this step.
 9. **Set up:** `setup`, whose fields for `state.json` the core keeps. It may
    give none of the core's own.
 10. **Start:** `first_start`.
@@ -1950,7 +1959,8 @@ What holds for the whole sequence *(Proposed, #3656)*:
   report it. Before step 6 the run says once that it can show nothing new for
   minutes. A signal stops the call that runs. If that was a package
   install, the ending also says how to finish the package manager's work;
-  not for an update of apt's lists, which runs no `dpkg`.
+  not for an update of apt's lists, which runs no `dpkg`. *(Proposed, #3685)*
+  After the first change the ending names the install log.
 - *(Proposed, #3659)* **Held calls.** Every package, firewall and product
   call that changes the server runs under a lock holder, which keeps the
   deployment and server-wide locks if the run is killed, and never the
@@ -4057,6 +4067,38 @@ Stewardship's steps are in its
 and its [deployment runbook](../../guides/stewardship-deployment-runbook.md);
 its hooks run them.
 
+**The installer** *(Proposed,
+[#3685](https://github.com/epiphany40223/parishkit/issues/3685))* is
+`parishkit-stewardship-install`, a zipapp of its own that
+`parishkit.stewardship.host.tools` builds beside the updater's. Neither
+carries a module that only the other needs. Its options, its help and its exit
+statuses are the shared ones ([The install sequence](#the-install-sequence)).
+What it gives the shared run is in `parishkit.stewardship.host.installer`:
+
+- **Packages:** those of every program that an update needs, but Docker
+  (`needs`), `cron` for the backups and `ca-certificates`. Docker's come from
+  its own source (`runtime`). The programs are looked for once `runtime` has
+  ended, so an installed server has what its updates need.
+- **Files:** the updater's locks, working directory and cosign, and a log of
+  its own (HT-R-018).
+- **The check of every call.** Each hook's calls are its module's own table,
+  and the installer joins those tables. A held call must be in the table of a
+  hook that changes the server, or a change of the package layer that installs
+  only the packages above; any other must be a known lookup, the site's page
+  or a download into the installer's own places. Only apt's calls have
+  variables, and exactly their own. cosign runs only through the descriptor
+  that was checked.
+- **Its own file** is proved by the path that Python was given, so a link to
+  it is refused, not followed.
+- *Test:* the parts' own fakes joined into one server, on which each hook finds
+  what the one before it left: a first install to its end, its answers typed or
+  from a file; a repair right after it by the same command, which leaves every
+  file, container and package as it was; `--check-host`, which writes nothing
+  at all; a run stopped as each step begins, by a signal or killed, and one
+  killed before each call, finished by the same command again; a refusal in
+  each of steps 7 to 12 and 14. A call that the tables lack is refused in each
+  of these, and each call of the tables is made in one of them.
+
 Install hooks:
 
 - **`host_checks`** *(Proposed, #3662, the details)*, in
@@ -4203,12 +4245,6 @@ Install hooks:
     the YAML path, the unit's name and the setup question to the code that
     owns them. Nothing holds what belongs to the system: Docker's list of
     packages, and the paths of cron, the snap and Docker's data.
-  - **To confirm on a real Ubuntu server** before the installer ships: the
-    words of `ss`, `ip -json`, `getconf`, `systemd-detect-virt` and `docker
-    ps`; that the SSH session of whoever runs the installer is seen; which
-    ranges Docker takes and leaves out; whether root's Docker client, if it
-    was set to another server (`docker context use`), would ask that one;
-    and the memory and disk that a site uses.
 - **`running_release`** for a repair *(Proposed, #3662)*, in the same
   module: the image that the running `web` container of `state.json`'s
   project was made from. With no Docker, a stopped one or no running `web`,
@@ -4224,7 +4260,9 @@ Install hooks:
   already go to every Administrator. The checks below are in
   `parishkit.stewardship.host.install_questions`, each at least as strict
   as the site's own of the same value, but for the numbers in the backup
-  key (below).
+  key (below). *(Proposed, #3685)* On every run the hook is told which files
+  are in place and which answers an earlier run used for good; only on a
+  repair, that the product is installed.
   - *(Proposed, #3655)* **The public name** is held to the form of
     [Sync's portal name](../sync/host-tooling/spec.md#the-installer),
     shared in `parishkit.hosttools.names`, and saved in lowercase. It is
@@ -4270,9 +4308,6 @@ Install hooks:
     in `setup`. With no key in place, an empty answer gives P-19's steps; on
     an installed server it says to give the same key again, since the
     backups made so far need its private half.
-  - *(Proposed, #3655)* **To confirm on a real Ubuntu server** before the
-    installer ships: what `getent` gives there for a name with an AAAA
-    record and for one without, on a server with IPv6 and on one with none.
 - **`runtime`** *(Proposed, #3656, moved from `setup`)*: Docker Engine and
   Compose at the required version floor. *Decided (2026-12-22, #3216):* on
   Ubuntu too they come from Docker's own repository, whose signing key the
@@ -4325,37 +4360,25 @@ Install hooks:
     Docker, the updater's advice. A rootless Docker, which root's client may
     have been set to ask, is refused, and so is one that changes the users
     of its containers, wherever that was set.
-  - **What the person is told:** what was installed; who is in the group
+  - **What the person is told:** what was installed; and who is in the group
     `docker`, whose members are root in effect, and how to take somebody out
-    (nobody is added); and, but for Ubuntu's Docker, that Ubuntu's automatic
-    updates leave Docker out and nothing gives a reminder, with the commands
-    that update it, to be run at a quiet time with no backup running, and to
-    ask for help if the versions never change. Who installs its later
-    updates is not decided yet (#3216).
+    (nobody is added). Docker's later updates are told of at the end
+    (`handoff`); who installs them is not decided yet (#3216).
   - *Test:* on a fake host, with the real package layer: the whole source
     file for each release; each state of the packages; a run killed at each
     file operation and before and after each call, then finished by the
     next; and every call but the layer's lookups one that the lock holder
     accepts.
-  - **To confirm on a real Ubuntu server** before the installer ships: that
-    apt on 24.04 and on 26.04 takes the source and its key, that Docker's
-    packages start the service, that the commands for an install of Docker
-    that stopped half-way finish it, and that `docker info` answers in these
-    words.
-- **`fetch`** *(Proposed, #3659)*: each image pulled by its digest; the host
-  half and the updater taken out of the application image.
-- **`setup`:** the one-shot networks' `INPUT` drop unit
-  ([the host's INPUT drop](../../guides/stewardship-backup-runbook.md#the-hosts-input-drop),
-  which Production requires from the contract release on; on the RHEL
-  family, where `iptables` is deprecated in favour of nftables, the
-  rule's form is to confirm on a real RHEL 10 image in the
-  platform-layer PR); the deployment UUID and the Compose project name;
-  the deployment YAML; the credential files with their owner and mode.
-  *(Proposed, #3668 and #3674)* It
-  is `parishkit.stewardship.host.install_setup`, with what it puts outside
-  the runtime root in `install_server`.
-  Each step looks before it acts, in this order, but for the deployment UUID,
-  which is only used, and the one-offs, which are told of together:
+- **`fetch`** *(Proposed, #3659)*: each image pulled by its digest, unless
+  Docker has it; then the updater taken out of the application image.
+  *(Proposed, #3685)* It is the updater's own code (`before.fetch_updater`),
+  from a container that never starts. The host half stays in the image: no
+  hook of the installer uses it. The run says first how long this can take.
+- **`setup`** *(Proposed, #3668 and #3674)* is
+  `parishkit.stewardship.host.install_setup`, with what it puts outside the
+  runtime root in `install_server`. Each step looks before it acts, in this
+  order, but for the deployment UUID, which is only used, and the one-offs,
+  which are told of together:
   - **The backup key's check** *(Proposed, #3674)*. A key that was given is
     first checked by the image's own `backup-key-check`, before anything of
     the site is written. It reads a copy in the run's working directory,
@@ -4429,7 +4452,12 @@ Install hooks:
       could bring in any file of the server. One that was given is written as
       a file of its own.
     - Nothing of the Google client is in a call, a message or the log.
-  - **The `INPUT` drop** *(Proposed, #3674)*. The unit's text is in
+  - **The one-shot networks'
+    [`INPUT` drop](../../guides/stewardship-backup-runbook.md#the-hosts-input-drop)**
+    *(Proposed, #3674)*, which Production requires from the contract release
+    on. On the RHEL family, where `iptables` is deprecated in favour of
+    nftables, the rule's form is to confirm on a real RHEL 10 image in the
+    platform-layer PR. The unit's text is in
     `install_server`, and a test holds the runbook's to it. A unit that is
     missing is written, and one that differs is written again, saying so. Then,
     each time, `systemctl` is given `daemon-reload`, `enable` and `restart`,
@@ -4459,16 +4487,6 @@ Install hooks:
     sees to the credential files, the unit and the status directory as a first
     run does, and checks a key that was given. The root's own owner and mode,
     the markers and the static files are not looked at.
-  - **For the later pieces:**
-    - `setup`'s own limit must exceed those of its calls together: three
-      one-offs of 600 s, two removals of 60 s around each, and four calls of
-      systemd and `iptables` of 60 s. Each of the 13 may take 10 s more to be
-      stopped, so that is 2,530 s in all, and about 2,700 s is right;
-    - `questions` must not count a missing or empty credential file as in
-      place, since `setup` then asks for it. `install_setup.in_place` says
-      which files count;
-    - the installer's list of held programs needs Docker, `systemctl` and
-      `iptables`.
   - *Test:* on a fake host, a run killed at each operation on a file and at
     each moment of each call is finished by the next, which leaves the same
     files, unit and rules, a static tree moved aside and an atomic write's
@@ -4477,15 +4495,12 @@ Install hooks:
     record of it is what the hook reads. The Google client goes through the
     site's own reader, and its secret is looked for in every call and message,
     also of runs that fail at each operation on a file.
-  - **To confirm on a real server:** that the image takes the three calls, and
-    how long they take there (each has 10 minutes); that it can read the key's
-    copy, whose directory on the server is root's alone; that `restart` leaves
-    the rule first with ufw on; and the words of `iptables -S INPUT`.
 - **`first_start`:** the first deployment's order
   ([the runtime guide](../../guides/stewardship-runtime.md#first-database-and-application-startup)).
   *(Proposed, #3679)* It is `parishkit.stewardship.host.install_start`, which
   makes these calls in this order, always with `compose.json`, each held and
-  with its own limit, and says before each what the run now waits for:
+  with its own limit. It says once how long they can take, and before each
+  what the run now waits for:
 
   | Call | Limit |
   |---|---|
@@ -4580,22 +4595,6 @@ Install hooks:
     of a production site, the runtime guide and the command's own list of
     options. The question about a restore is held to `pk-restore`'s text and
     the site's models, and the wait to the golden health check.
-  - **To confirm in a container or on a real server:**
-    - the whole order with the real programs and the rendered login rules,
-      with a stop after each of the five commands, and after the import's
-      commit, then a second run;
-    - that the wait ends on a first start, though the login rules let nobody
-      in over that address; that it does not end while the temporary server
-      runs; and that `timeout` in the image ends it;
-    - that PostgreSQL takes the three questions, and that the one about a
-      restore answers `none` on a new site and after a review was ended,
-      `loaded` after `pk-restore` loaded a set and stopped, and `review` while
-      the review is open;
-    - that the oldest Compose allowed (2.24.0) takes these options, and leaves
-      an unchanged container alone;
-    - how soon an `up` after a failure sees that a service has become healthy;
-    - that `sha256sum` in `web` reads the file;
-    - how long each call takes on a small server.
 
   *(Proposed, #3677)* **The backup's cron file** (P-8) is the hook's last act,
   in `parishkit.stewardship.host.install_cron`:
@@ -4631,10 +4630,6 @@ Install hooks:
     compared for every profile, with overrides, a source root and a checkout.
     A run killed at any operation leaves no half file under a name that cron
     reads.
-  - **To confirm on a real server:** that cron takes the file and runs all
-    three lines, that Compose itself writes nothing to the log when all
-    goes well (`COMPOSE_PROGRESS=quiet`), and that cron runs on a new
-    Ubuntu server.
 - **`health`:** the Admin sign-in page `/admin/login`, where only a 200
   is an answer, with `pk-stewardship health` run inside `web` as its own
   check. Caddy denies `/health/` publicly (the deployment runbook's
@@ -4676,12 +4671,9 @@ Install hooks:
     in each of its lists; a slow service that gets well, one that does not and
     one that fails meanwhile; the time left after the longest wait. The services
     are the golden Compose file's.
-  - **To confirm on a real server:** the words of `docker compose ps --format
-    json`; and how long the services and `web`'s own check take there.
-- **`handoff`:** the Admin sign-in URL, and what to keep off the host
-  (the YAML, the UUID, beside the backup private key). The rest stays
-  in the setup wizard. *(Proposed, #3680)* As built, in the same module as
-  `health`; no line holds a secret or anything that lets its reader in:
+- **`handoff`:** *(Proposed, #3680)* in the same module as `health`; no line
+  holds a secret or anything that lets its reader in. Whatever it does not
+  name is the setup wizard's:
   - **First,** what is wrong with `/health/live` and `/metrics`, which are for
     the server's own use: a visitor's request, made as HT-R-027 asks for a page,
     must be answered 404. Not `/health/` itself, which is no page and always
@@ -4702,19 +4694,21 @@ Install hooks:
        request every five minutes);
     4. have an outside uptime service watch the sign-in page and its
        certificate;
-    5. save, where the backup's private key is kept: the public name, the
+    5. *(Proposed, #3685)* if the Google client's file was given, delete that
+       file, which holds a secret;
+    6. save, where the backup's private key is kept: the public name, the
        deployment ID, the runtime root, the Compose project, the release with
        its image, and a copy of the YAML.
 
-    Then that the server's own security updates, Docker's too, are a person's to
-    install every month. A first install's text is 28 lines on a screen of 80
-    columns.
+    Then that the server's own security updates, and Docker's, are a person's to
+    install every month, Docker's at a quiet time, as the backup runbook says. A
+    first install's text is 31 lines on a screen of 80 columns.
   - **What is done is left out,** as the database says it. If the setup wizard
     was finished, turning on the copies to Google Drive takes the place of the
     first two steps, or nothing does if they are on, which is said. A first
     install asks this too, since its site may have been set up before the
     install was recorded (`host_checks`, above). A question without an answer is
-    said, and its steps stay. The last three steps are never left out: nothing
+    said, and its steps stay. Steps 3, 4 and 6 are never left out: nothing
     here knows whether they were done, and a repair may follow a run that ended
     before it could say them.
   - *Test:* the whole text, with and without what is done, after either kind of
@@ -4722,49 +4716,88 @@ Install hooks:
     not closed; no secret in any line; every address, page, button and guide's
     heading held to the site's source or the guide, and what to keep to the
     [runbook's list](../../guides/stewardship-deployment-runbook.md#first-installation).
-- **What a re-run may change.** The OAuth client JSON (whose redirect
-  URIs must name the same public origin; *Proposed, #3655:* a download
-  that does not list it is warned about, not refused, since it may be
-  older than Google's settings, and a two-field file, which lists none,
-  cannot be checked), and the initial Administrator's address only until
-  the setup wizard has run.
-  *(Proposed, #3655)* Until a later piece can ask the running site, that
-  address and the public name stay fixed once Stewardship is installed: a
-  re-run whose saved answers lack either is refused, and only a backup key
-  file that is missing is asked for again. If the first Administrator's
-  address was mistyped, so that nobody can sign in, the way back is
-  [offline Admin-access recovery](../stewardship/operations/spec.md#offline-admin-access-recovery),
-  which works before the setup wizard has run too; the refusal names it.
-  *(Proposed, #3668)* A first install that did not finish is between the two:
-  the public name is fixed once provisioning has begun, since provisioning
-  goes on only with the same settings, and the first Administrator's address
-  once the site has recorded one (`config/deployment/bootstrap.json` in the
-  runtime root). Both are shown with the reason and not asked. The Google
-  client may still be changed, and the backup key until its file is in place
-  *(Proposed, #3674)*.
-  The backup public key changes only by the backup runbook's
-  [Replacing the key](../../guides/stewardship-backup-runbook.md#replacing-the-key),
-  which the refusal names. The deployment UUID and the Compose project
-  never change (HT-R-014).
-- **The public name.** Emailed Family links carry the public origin,
-  and the Google OAuth client's redirect URIs name it, so changing it
-  breaks links already sent and every sign-in. A re-run refuses a
-  changed public name once any Family mail has been sent (asked of the
-  running release, read-only; an answer that cannot be had counts as
-  sent), saying why; before the first Family mail it may change (*Proposed,
-  #3655:* not yet, see **What a re-run may change**), and the
-  refusal or confirmation names the OAuth redirect URIs to update.
-  Moving an installation that has sent Family mail to another name is a
-  documented manual procedure in the deployment runbook, never an
-  installer answer.
+- **What a re-run may change.**
+  - **The OAuth client JSON,** whose redirect URIs must name the same public
+    origin; *Proposed, #3655:* a download that does not list it is warned
+    about, not refused, since it may be older than Google's settings, and a
+    two-field file, which lists none, cannot be checked.
+  - **The public name** until any Family mail has been sent (asked of the
+    running release, read-only; an answer that cannot be had counts as
+    sent), and **the initial Administrator's address** until the setup wizard
+    has run. *(Proposed, #3655)* Until a later piece can ask the running site,
+    both stay fixed once Stewardship is installed, and a re-run whose saved
+    answers lack either is refused.
+    - Emailed Family links carry the public origin, and the Google OAuth
+      client's redirect URIs name it, so changing it breaks links already sent
+      and every sign-in. The refusal says why, and it or the confirmation
+      names the redirect URIs to update. Moving an installation that has sent
+      Family mail to another name is a documented manual procedure in the
+      deployment runbook, never an installer answer.
+    - If the first Administrator's address was mistyped, so that nobody can
+      sign in, the way back is
+      [offline Admin-access recovery](../stewardship/operations/spec.md#offline-admin-access-recovery),
+      which works before the setup wizard has run too; the refusal names it.
+  - **The backup public key** only by the backup runbook's
+    [Replacing the key](../../guides/stewardship-backup-runbook.md#replacing-the-key),
+    which the refusal names; one whose file is missing is asked for again. The
+    deployment UUID and the Compose project never change (HT-R-014).
+  - *(Proposed, #3668)* **In a first install that did not finish** the public
+    name is fixed once provisioning has begun, since provisioning goes on only
+    with the same settings, and the first Administrator's address once the
+    site has recorded one (`config/deployment/bootstrap.json` in the runtime
+    root). Both are shown with the reason and not asked. The Google client may
+    still be changed, and the backup key until its file is in place
+    *(Proposed, #3674)*.
+  - *(Proposed, #3685)* **An equal answer given again** changes nothing and is
+    accepted (HT-R-013): the public name and the address in any letters, the
+    key by its content, compared with the file in place.
   - *Test:* a re-run with a new name is refused on a fake host whose
     running release reports Family mail sent, and when the question
-    fails; it goes on when none was sent.
+    fails; it goes on when none was sent. A key that differs from the one in
+    place is refused, and the same one with other line ends is not.
 - **P-19, the backup key.** *Decided (2026-12-15, #3216):* the
   installer accepts an existing public key only; without one, it
   prints the steps for making the pair on a separate computer
   ([making the pair](../../guides/stewardship-backup-runbook.md#making-the-pair))
   and stops at that question, to be run again.
+- **To confirm in a container or on a real Ubuntu server** before the installer
+  ships: a whole install, with the real programs, and
+  - **`host_checks`:** the words of `ss`, `ip -json`, `getconf`,
+    `systemd-detect-virt` and `docker ps`; that the SSH session of whoever runs
+    the installer is seen; which ranges Docker takes and leaves out; whether
+    root's Docker client, if it was set to another server
+    (`docker context use`), would ask that one; and the memory and disk that a
+    site uses;
+  - **`questions`:** what `getent` gives for a name with an AAAA record and for
+    one without, on a server with IPv6 and on one with none;
+  - **`runtime`:** that apt on 24.04 and on 26.04 takes the source and its key,
+    that Docker's packages start the service, that the commands for an install
+    of Docker that stopped half-way finish it, and that `docker info` answers in
+    these words;
+  - **`setup`:** that the image takes the three calls, and how long they take
+    there (each has 10 minutes); that it can read the key's copy, whose
+    directory on the server is root's alone; that `restart` leaves the rule
+    first with ufw on; and the words of `iptables -S INPUT`;
+  - **`first_start`:**
+    - the whole order with the rendered login rules, with a stop after each of
+      the five commands, and after the import's commit, then a second run;
+    - that the wait ends on a first start, though the login rules let nobody
+      in over that address; that it does not end while the temporary server
+      runs; and that `timeout` in the image ends it;
+    - that PostgreSQL takes the three questions, and that the one about a
+      restore answers `none` on a new site and after a review was ended,
+      `loaded` after `pk-restore` loaded a set and stopped, and `review` while
+      the review is open;
+    - that the oldest Compose allowed (2.24.0) takes these options, and leaves
+      an unchanged container alone;
+    - how soon an `up` after a failure sees that a service has become healthy;
+    - that `sha256sum` in `web` reads the file;
+    - how long each call takes on a small server;
+  - **the cron file:** that cron takes it and runs all three lines, that Compose
+    itself writes nothing to the log when all goes well
+    (`COMPOSE_PROGRESS=quiet`), and that cron runs on a new server;
+  - **`health`:** the words of `docker compose ps --format json`; and how long
+    the services and `web`'s own check take there.
 
 Update hooks, which together run the
 [production upgrade](../stewardship/operations/spec.md#production-upgrades),
@@ -5715,13 +5748,7 @@ slices this draft proposes:
    manual prerequisites reuse at the terminal and through
    `--answers FILE` (HT-R-037). Done, in `parishkit.hosttools.questions`
    ([#3653](https://github.com/epiphany40223/parishkit/issues/3653)),
-   which only the shared install run calls. So are Stewardship's four
-   questions, in its [`install_questions`](#stewardship)
-   ([#3655](https://github.com/epiphany40223/parishkit/issues/3655)),
-   and its checks of the server, in `install_host`
-   ([#3662](https://github.com/epiphany40223/parishkit/issues/3662)),
-   and its `runtime` hook, in `install_docker`
-   ([#3665](https://github.com/epiphany40223/parishkit/issues/3665)).
+   which only the shared install run calls.
 6. The update run with `update --now`, `--resume`, `--check-schema`,
    `--record-running`, the unfinished change (HT-R-046), manual
    prerequisites, the notice from the host (HT-R-026) and the checks
@@ -5757,14 +5784,11 @@ slices this draft proposes:
    installation to another public name. *(Proposed, #3656)* The shared
    install run comes first, in two pieces, both done: up to the
    confirmation, with `--check-host`, then the steps that change the server
-   *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. No product
-   calls it yet. Stewardship's `setup` hook is done
-   ([#3668](https://github.com/epiphany40223/parishkit/issues/3668),
-   [#3674](https://github.com/epiphany40223/parishkit/issues/3674)), and so
-   are its `first_start`
-   ([#3679](https://github.com/epiphany40223/parishkit/issues/3679)) and its
-   `health`, `page` and `handoff` *(Proposed,
-   [#3680](https://github.com/epiphany40223/parishkit/issues/3680))*.
+   *(Proposed, #3659)*, with the HTTPS check *(Proposed, #3676)*. All of
+   Stewardship's hooks are done and joined into one command
+   ([#3655](https://github.com/epiphany40223/parishkit/issues/3655) to
+   [#3685](https://github.com/epiphany40223/parishkit/issues/3685)), which no
+   release carries yet.
 9. The periodic installer job (P-2e).
 10. The Python port of Stewardship's host half, splitting the coarse
     hook into the fine ones and moving its own refusals into

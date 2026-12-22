@@ -127,6 +127,24 @@ def test_cosigns_call_is_the_same_list_into_its_temporary_file():
     assert (call.limit, call.grace, call.env) == (910, 10.0, ())
 
 
+def test_only_a_whole_download_is_told_as_one():
+    cosigns = download.call(LAYOUT, "x", COSIGN_URL, COSIGN_TEMP, 256 << 20, 900)
+    argv = download.call(LAYOUT, "x", URL, OUTPUT, LIMIT, 60).argv
+    assert download.downloads(LAYOUT, cosigns.argv)
+    assert download.downloads(LAYOUT, argv)
+    at = argv.index("-o") + 1
+    for other in (
+        *((), argv[:-1], argv[:at], (*argv, URL), ("/usr/bin/wget", *argv[1:])),
+        (*argv[:at], "/etc/passwd", *argv[at + 1 :]),
+        (*argv[:-1], "http://example.org/"),
+        (argv[0], "--insecure", *argv[1:]),
+        tuple("060" if each == "60" else each for each in argv),
+        tuple("99999999999" if each == str(LIMIT) else each for each in argv),
+        download.reach_call("reaching", URL).argv,
+    ):
+        assert not download.downloads(LAYOUT, other), other
+
+
 @pytest.mark.parametrize(
     ("output", "limit", "where"),
     [

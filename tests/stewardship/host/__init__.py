@@ -1,5 +1,5 @@
 """Tests of Stewardship's host tools (docs/specs/host-tooling/spec.md):
-its updater, against the shared fake host, guard and gate."""
+its updater and its installer, against the shared fake host, guard and gate."""
 
 
 def words(text):

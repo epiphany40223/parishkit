@@ -255,11 +255,8 @@ def test_a_server_without_docker_gets_it_from_dockers_repository(release, suite)
     assert server.host.read(OWN) == source(suite)
     assert server.there == set(FIVE)
     assert server.did == [UPDATE, INSTALL, START, "version", "compose", "info"]
-    first, updates = server.notes
-    assert first == f"Installed from Docker's own repository: {', '.join(FIVE)}."
-    assert "automatic updates do not update Docker, and nothing will" in updates
-    assert "a quiet time when no backup is running: sudo apt-get update" in updates
-    assert f"apt-get install --only-upgrade {' '.join(FIVE)}. If the" in updates
+    said = f"Installed from Docker's own repository: {', '.join(FIVE)}."
+    assert server.notes == [said]
 
 
 def test_a_docker_that_is_all_there_is_used_with_no_source_added():
@@ -271,7 +268,7 @@ def test_a_docker_that_is_all_there_is_used_with_no_source_added():
     server.runtime()
     assert server.host.stat(OWN) is None
     assert UPDATE not in server.did and INSTALL not in server.did
-    assert server.notes[-1].endswith("If the versions never change, ask for help.")
+    assert server.notes == []
 
 
 @pytest.mark.parametrize("name", FIVE)

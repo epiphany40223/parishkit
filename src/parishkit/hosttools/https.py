@@ -55,6 +55,16 @@ def page_call(what, url):
     return download.kept_nowhere(what, url, "--resolve", resolved)
 
 
+def asks_page(argv):
+    """Whether ``argv`` is exactly the call that ``page_call`` makes for some
+    site's page: so a product's check of every call can allow that one use
+    of curl, and no other."""
+    try:
+        return bool(argv) and page_call("a page", argv[-1]).argv == tuple(argv)
+    except ValueError:
+        return False
+
+
 def check(run, supervisor, url, wait, gap, waiting):
     """Ask for ``url`` (``https://NAME/PATH``, with a port if not 443) until
     it answers 200: return None, or why it did not, in words.

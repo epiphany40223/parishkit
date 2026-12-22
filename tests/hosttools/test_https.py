@@ -8,7 +8,7 @@ a real proxy by this call is a server's to show.
 
 import pytest
 
-from parishkit.hosttools import https
+from parishkit.hosttools import download, https
 from parishkit.hosttools.supervise import Supervisor
 
 from .fakecurl import scripted
@@ -66,6 +66,22 @@ def test_the_call_asks_this_host_by_the_sites_public_name(url, resolved):
         *("--silent", "--show-error", "-o", "/dev/null", "-w", "%{http_code}", url),
     )
     assert (call.limit, call.grace, call.env) == (30, 10.0, ())
+
+
+def test_only_the_whole_call_is_told_as_the_one_that_asks_a_page():
+    call = https.page_call("asking", URL).argv
+    assert https.asks_page(call) and https.asks_page(list(call))
+    at = call.index("--resolve") + 1
+    other = "www.example.org:443:192.0.2.1"
+    for argv in (
+        *((), call[:-1], (*call, URL), ("/usr/bin/wget", *call[1:])),
+        (*call[:at], other, *call[at + 1 :]),
+        (*call[:-1], "https://other.example.org/sign-in"),
+        (*call[:-1], "http://www.example.org/sign-in"),
+        (call[0], "--insecure", *call[1:]),
+        download.reach_call("reaching", URL).argv,
+    ):
+        assert not https.asks_page(argv), argv
 
 
 @pytest.mark.parametrize(
