@@ -198,6 +198,9 @@ if you use it:
   working, but newer versions, security fixes among them, may not be
   installed. Ask your IT person to look at the updater on the server.
 
+If the server is set to check once a week, that second alert waits ten days.
+If checks for updates are turned off, it doesn't come for missing checks.
+
 An alert comes again, once a day at most, while somebody must act on it. A
 version that failed is told once, since the server then waits for a newer one.
 If it then can't install any update, the alert comes again.

@@ -37,11 +37,17 @@ FILE = DIRECTORY / "update-status.json"
 FORMAT = 1
 # The most that is read: far more than the fields of this form take.
 LIMIT = 64 * 1024
-# How long without a successful check is too long: the updater checks at least
-# daily. The update settings (HT-R-029), once there are any, can turn checks
-# off or make them weekly; this must then follow them.
+# How long without a successful check is too long when the updater checks at
+# least daily, as it does unless its file says otherwise; and when its policy
+# (HT-R-029) has it check once a week, on one of ``WEEKDAYS`` (*Proposed,
+# #3641*, ``_allowed``).
 STALE = timedelta(days=3)
-# How far ahead a check, or the time ``STALE`` counts from, may be: the clocks
+STALE_WEEKLY = timedelta(days=7) + STALE
+EVERY_DAY = "day"
+WEEKDAYS = frozenset(
+    ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+)
+# How far ahead a check, or the time the count starts at, may be: the clocks
 # are one server's, so a time beyond this is no time at all, and would hide for
 # years that the checks stopped.
 AHEAD = timedelta(minutes=10)
@@ -64,7 +70,7 @@ STEP = re.compile(r"[a-z_]{1,40}", re.ASCII)
 class Trouble(NamedTuple):
     """What an Administrator should know or do about updates: ``kind`` is
     "held" (an update stopped part-way; nothing goes on until a person acts),
-    "stale" (no successful check for ``STALE``, counted from
+    "stale" (no successful check for ``Updates.allowed``, counted from
     ``Updates.since``, which is its ``at``), "stopped" (the server could not install
     updates when it last looked, ``STOPPED``), "unanswered" (the busy check
     has given no answer since ``at``, and still gave none ``NEXT_DAY``
@@ -90,7 +96,10 @@ class Updates(NamedTuple):
     say the last check, the last update, whether it was installed (``done``)
     and any ``trouble``, the one Home says. ``troubles`` are all that hold at
     once, ``trouble`` first, for the alerts (``jobs.update_health``).
-    ``since`` is when the count to ``STALE`` starts (``_since``)."""
+    ``allowed`` is how long the updater may go without a successful check, or
+    None while its policy has checks turned off (``_allowed``): then
+    ``checked`` is no check, only when it last ran. ``since`` is when that
+    time starts (``_since``, or a later change of how often it checks)."""
 
     state: str
     version: str | None = None
@@ -100,6 +109,7 @@ class Updates(NamedTuple):
     trouble: Trouble | None = None
     troubles: tuple[Trouble, ...] = ()
     since: datetime | None = None
+    allowed: timedelta | None = STALE
 
 
 def read(now, path=None):
@@ -132,12 +142,13 @@ def _content(path):
 
 def _updates(fields, now):
     """The answer the file's fields give; ``ValueError`` for a field of the
-    wrong type or a check in the future, as for a file that is not JSON.
-    Unknown fields are passed over (HT-R-031).
+    wrong type or a check in the future, as for a file that is not JSON; but
+    ``checks`` in no form is only taken as not known (``_allowed``). Unknown
+    fields are passed over (HT-R-031).
 
     Home says one trouble, the one that most needs a person. A failed update is
     last: its mark stays until a newer release runs, and its line says that
-    one is tried by itself, which must not hide that it cannot be."""
+    only such a one is tried by itself, which must not hide that it cannot be."""
     number = _typed(fields, dict).get("format")
     if _typed(number, int) > FORMAT:
         # Only its release is read, and only if it is there: nothing else of
@@ -150,6 +161,10 @@ def _updates(fields, now):
     check = _typed(fields.get("last_check"), dict)
     checked, result = _when(check.get("time"), now), _typed(check.get("result"), str)
     since, worked = _since(fields, checked, now)
+    allowed, changed = _allowed(fields, now)
+    if changed is not None and changed > since:
+        # The last check was by the policy before, and may be months old.
+        since, worked = changed, False
     held = _typed(fields.get("held_for_person"), bool)
     update = _typed(fields.get("last_update") or {}, dict)
     updated = _time(update.get("time")) if update else None
@@ -159,7 +174,7 @@ def _updates(fields, now):
         # The file does not say which update: the last one it has may be an
         # earlier one, since a run killed outright leaves no report.
         troubles.append(Trouble("held"))
-    if now - since > STALE:
+    if allowed is not None and now - since > allowed:
         troubles.append(Trouble("stale", since, worked=worked))
     if result in STOPPED or (result == "failed" and not failed):
         # An update that failed without a mark changed nothing that lasts.
@@ -169,18 +184,44 @@ def _updates(fields, now):
         troubles.append(failed)
     first = troubles[0] if troubles else None
     done = update.get("outcome") == "done"
-    return Updates("known", None, checked, updated, done, first, tuple(troubles), since)
+    found = Updates("known", None, checked, updated, done, first, tuple(troubles))
+    return found._replace(since=since, allowed=allowed)
+
+
+def _allowed(fields, now):
+    """How long without a successful check is too long, None with checks
+    turned off, and since when the updater checks that often, None if not
+    known (*Proposed, #3641*): from the file's ``checks``, whose ``every`` is
+    ``EVERY_DAY``, the weekday of a weekly check, or null for off.
+
+    An updater from before then writes none, and one in no form, or since a
+    time still to come, is taken as none: ``STALE``, the shortest limit, so
+    that no value can hide by mistake that checks stopped."""
+    checks = fields.get("checks")
+    if not isinstance(checks, dict) or "every" not in checks:
+        return STALE, None
+    every, since = checks["every"], checks.get("since")
+    try:
+        since = None if since is None else _when(since, now)
+    except ValueError:
+        return STALE, None
+    if every is None:
+        return None, since
+    if isinstance(every, str) and every in WEEKDAYS:
+        return STALE_WEEKLY, since
+    return STALE, since if every == EVERY_DAY else None
 
 
 def _since(fields, checked, now):
-    """When the count to ``STALE`` starts, given the last check's time, and
+    """When the time allowed starts, given the last check's time, and
     whether a check is known to have worked then: Home names that time as
     the last check that worked, and any other as one since which none has.
 
     The last check may be one that failed: an updater that runs from a timer
     and cannot check gives each refusal as its last check, whose time alone
     would never grow old. (A run whose policy lets it check nothing leaves
-    the last check as it was.) It also writes ``last_successful_check``
+    the last check as it was; but with checks turned off it writes its own,
+    which is no check.) It also writes ``last_successful_check``
     (the host-tooling spec, #3574): the time of the last run that fetched
     and verified the release list, or null until one has. While it is null
     the count starts at ``first_written``, when the updater first wrote the

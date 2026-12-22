@@ -2125,16 +2125,22 @@ and links, and the detail lives on the linked pages. In order, Home shows:
    ([HT-R-031](../../host-tooling/spec.md#logging-and-status)). It says
    instead that automatic updates are not set up (no status file), that the
    updater is newer than this site, or that its report cannot be used.
+   *(Proposed, [#3641](https://github.com/epiphany40223/parishkit/issues/3641))*
+   While the updater's policy has checks turned off, the row says so in
+   place of the last check, with the time the updater last ran, since that
+   is how old the answer is.
    Nothing in the row asks anybody to act: when something is wrong, Needs
    attention has one line too, which keeps its own sentences since no page
    lists it ([overview pages](../ui-conventions/spec.md#overview-pages)).
    The first of these that applies is said: an update that waits for a
    person (the danger notice, naming no release, since the status file does
    not say which); then, as warnings, no successful check for more than
-   three days (counted as its
+   three days, or ten when they are weekly, and never while they are turned
+   off (*Proposed, #3641*; counted as its
    [alert](../background-processing/spec.md#the-servers-updates) says),
    with the time of the last check that worked or, when the file names
-   none, the time since which none has; a
+   none or how often the updater checks has changed since (*Proposed,
+   #3641*), the time since which none has; a
    server that could not install updates when it last looked, whether it
    could not look, was refused or undid what it began; *(Proposed,
    [#3628](https://github.com/epiphany40223/parishkit/issues/3628))* an

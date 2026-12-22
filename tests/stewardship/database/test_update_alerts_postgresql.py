@@ -139,6 +139,27 @@ def test_checks_that_stopped(report):
     assert notices()[1:] == [("update_checks_stopped", "resolved")]
 
 
+def test_checks_that_a_policy_makes_weekly_or_turns_off(report):
+    """*Proposed, #3641*: eight days are not too long for a weekly server;
+    ten are; turning checks off ends the alert; and turned on again, the
+    count starts then, not at the old check."""
+    report(ago=timedelta(days=8), checks={"every": "sunday", "since": None})
+    observe()
+    assert not OperationalIncident.objects.exists()
+    report(ago=timedelta(days=10), checks={"every": "sunday", "since": None})
+    observe()
+    shift(first_seen=25)
+    observe()
+    assert notices() == [("update_checks_stopped", "escalated")]
+    report(ago=timedelta(days=10), checks={"every": None, "since": None})
+    observe()
+    assert notices()[1:] == [("update_checks_stopped", "resolved")]
+    changed = (datetime.now(UTC) - timedelta(days=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    report(ago=timedelta(days=10), checks={"every": "day", "since": changed})
+    observe()
+    assert not OperationalIncident.objects.filter(resolved_at=None).exists()
+
+
 def test_a_clock_that_was_put_right_silences_no_other_alert(report):
     """The trigger refuses any change to an episode last seen at a time still
     to come; that one waits, and the failure is told."""

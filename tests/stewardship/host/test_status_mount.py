@@ -15,7 +15,7 @@ import pytest
 from hosttools import test_timer
 from hosttools.fakeproduct import FILES, NEWER, RUNNING, Machine
 
-from parishkit.hosttools import engine, platforms, statefiles
+from parishkit.hosttools import engine, platforms, policy, statefiles
 from parishkit.stewardship import runtime_paths, update_status
 from parishkit.stewardship.host import paths, update
 
@@ -29,6 +29,8 @@ def test_the_portal_reads_the_file_the_updater_writes():
     assert str(update_status.DIRECTORY) == str(paths.FILES.status_dir)
     assert str(update_status.FILE) == str(paths.FILES.status)
     assert update_status.FORMAT == statefiles.STATUS_FORMAT
+    assert set(policy.WEEKDAYS) == update_status.WEEKDAYS
+    assert update_status.EVERY_DAY == policy.EVERY_DAY
 
 
 def test_the_mounted_directory_holds_the_status_file_alone():
@@ -285,8 +287,64 @@ def test_a_weekly_server_alerts_once_of_what_was_put_right(nights):
     nights.world.product.raises["barrier_off"] = engine.HookFailed("no start")
     assert nights.pass_by() == [(FAILED, "escalated", "15 08:00")]
     nights.world.product.raises.clear()
-    # The alert for checks that stopped does not follow the cadence yet.
-    assert {kind for kind, *_ in nights.pass_by(6)} == {STOPPED}
+    assert nights.pass_by(6) == []
+
+
+def choose(nights, **changes):
+    """The Administrator changes the server's policy."""
+    data = test_timer.content(**changes)
+    nights.world.host.plant(test_timer.PLACE.path, data, mode=0o644)
+
+
+FRIDAY = {"cadence": "weekly", "weekday": "friday"}
+
+
+def test_a_weekly_server_whose_checks_work_is_never_said_to_have_stopped(nights):
+    """*Proposed, #3641*: over two weeks, then made daily six days after a
+    check, whose next is that night. Once they stop, three days on."""
+    choose(nights, **FRIDAY)
+    for _ in range(14):
+        assert nights.pass_by() == [] and nights.troubles() == []
+    choose(nights)
+    assert nights.pass_by() == [] and nights.troubles() == []
+    clock = tuple(platforms.CLOCK_ASKED)
+    nights.world.systemd.answers[clock] = test_timer.answer("no\n")
+    assert nights.pass_by(3) == [(STOPPED, "escalated", "01 04:45")]
+
+
+def test_a_weekly_server_that_misses_its_check_alerts_after_ten_days(nights):
+    choose(nights, **FRIDAY)
+    assert nights.pass_by() == []
+    clock = tuple(platforms.CLOCK_ASKED)
+    nights.world.systemd.answers[clock] = test_timer.answer("no\n")
+    assert nights.pass_by(9) == []
+    assert nights.pass_by() == [(STOPPED, "escalated", "25 02:00")]
+
+
+def test_a_failing_daily_server_made_weekly_alerts_ten_days_from_its_check(nights):
+    """Review A P3-1: the change ends the alert, but the ten days still count
+    from the last check that worked, not from the change."""
+    assert nights.pass_by() == []
+    clock = tuple(platforms.CLOCK_ASKED)
+    nights.world.systemd.answers[clock] = test_timer.answer("no\n")
+    assert nights.pass_by(3) == [(STOPPED, "escalated", "18 02:00")]
+    choose(nights, **FRIDAY)
+    assert [what for _, what, _ in nights.pass_by()] == ["resolved"]
+    assert nights.pass_by(5) == []
+    assert nights.pass_by() == [(STOPPED, "escalated", "25 02:00")]
+
+
+@pytest.mark.parametrize("then", [{}, FRIDAY], ids=["daily", "weekly"])
+def test_checks_turned_off_and_on_again_alert_nobody(nights, then):
+    """*Proposed, #3641*: a month off is no month without a check, also when
+    the first one after it is days away."""
+    nights.pass_by()
+    choose(nights, check=False)
+    assert nights.pass_by(30) == [] and nights.troubles() == []
+    assert update_status.read(nights.site.now, nights.site.path).allowed is None
+    choose(nights, **then)
+    for _ in range(9):
+        assert nights.pass_by() == [] and nights.troubles() == []
 
 
 @pytest.mark.parametrize("how", [None, "refused"])

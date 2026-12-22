@@ -399,3 +399,80 @@ def test_no_text_of_the_files_own_gets_out(answer):
     for name in ("stewardship-v1.2.3\n", "stewardship-v1.2", "sync-v1.2.3", "1.2.3"):
         failed = {**FAILED, "release": name}
         assert answer({**REPORT, "failed": failed}).trouble.version is None
+
+
+def checked_every(every, since=None):
+    """``REPORT``, its last check that worked at ``SUCCEEDED``, by an updater
+    whose policy checks this often (*Proposed, #3641*)."""
+    worked = {"time": WORKED, "turn": None}
+    checks = {"every": every, "since": since}
+    last = {"time": WORKED, "result": "none"}
+    report = {**REPORT, "last_check": last, "last_successful_check": worked}
+    return {**report, "checks": checks}
+
+
+DAILY, WEEKLY = timedelta(days=3), timedelta(days=10)
+
+
+@pytest.mark.parametrize(
+    ("every", "limit"),
+    [("day", DAILY), *((day, WEEKLY) for day in sorted(update_status.WEEKDAYS))],
+)
+def test_the_limit_follows_how_often_the_policy_checks(answer, every, limit):
+    report, edge = checked_every(every), SUCCEEDED + limit
+    found = answer(report, edge)
+    assert (found.allowed, found.trouble) == (limit, None)
+    found = answer(report, edge + timedelta(seconds=1))
+    assert found.trouble == Trouble("stale", SUCCEEDED, worked=True)
+
+
+def test_with_checks_off_none_is_too_long_ago(answer):
+    found = answer(checked_every(None), SUCCEEDED + timedelta(days=900))
+    assert (found.allowed, found.trouble) == (None, None)
+    # Another trouble is still told.
+    held = {**checked_every(None), "held_for_person": True}
+    assert answer(held).trouble == Trouble("held")
+
+
+@pytest.mark.parametrize(
+    "checks",
+    [
+        *(None, [], "day", 7, {}, {"since": WORKED}),
+        *({"every": every} for every in ("month", "Sunday", "", 7, False, ["day"], {})),
+        {"every": None, "since": 5},
+        {"every": None, "since": "2054-09-28"},
+        {"every": None, "since": LATER},
+        {"every": "sunday", "since": LATER},
+        {"every": "day", "since": LATER},
+        {"every": MARKUP, "since": WORKED},
+    ],
+    ids=str,
+)
+def test_how_often_in_no_form_keeps_three_days(answer, checks):
+    """The report still counts, and nothing in the field hides that the
+    checks stopped. Nor does a missing one, an older updater's."""
+    report = {**checked_every("day"), "checks": checks}
+    older = {name: value for name, value in report.items() if name != "checks"}
+    for given in (report, older):
+        edge = SUCCEEDED + DAILY
+        assert answer(given, edge).trouble is None
+        found = answer(given, edge + timedelta(seconds=1))
+        assert found.trouble == Trouble("stale", SUCCEEDED, worked=True)
+        assert found.allowed == DAILY
+
+
+@pytest.mark.parametrize(("every", "limit"), [("day", DAILY), ("sunday", WEEKLY)])
+def test_a_changed_policy_starts_the_count_again(answer, every, limit):
+    """Checks turned on again, or weekly ones made daily: the last check is
+    old by the policy before. No check is known to have worked since."""
+    changed = SUCCEEDED + timedelta(days=60)
+    report = checked_every(every, stamp(changed))
+    found = answer(report, changed + limit)
+    assert (found.since, found.trouble) == (changed, None)
+    found = answer(report, changed + limit + timedelta(seconds=1))
+    assert found.trouble == Trouble("stale", changed)
+
+
+def test_a_change_before_the_last_check_that_worked_counts_for_nothing(answer):
+    found = answer(checked_every("day", stamp(FIRST)), SUCCEEDED + DAILY)
+    assert (found.since, found.trouble) == (SUCCEEDED, None)

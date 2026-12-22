@@ -58,6 +58,8 @@ WEEKDAYS = (
     "saturday",
     "sunday",
 )
+# What ``Loaded.every`` says of a policy that checks at least daily.
+EVERY_DAY = "day"
 MOST_DAYS = 30
 # The fields the form has (``campaign_hold`` where the product has one).
 FIELDS = ("format", "check", "install", "cadence", "weekday", "deferral_days", "window")
@@ -131,6 +133,18 @@ class Loaded:
         if self.policy.campaign_hold:
             return "the campaign hold is on, and it holds every release"
         return None
+
+    @property
+    def every(self):
+        """How often the timer checks at least (*Proposed, #3641*): ``EVERY_DAY``,
+        for the hourly cadence too; a weekday's name for the weekly one, but
+        only while releases may be installed, since a policy that installs
+        none checks daily whatever its cadence (``turn``); or None with
+        checking off. Not to be asked while ``policy`` is None."""
+        if not self.policy.check:
+            return None
+        weekly = self.policy.cadence == WEEKLY and self.barred is None
+        return WEEKDAYS[self.policy.weekday] if weekly else EVERY_DAY
 
 
 @dataclasses.dataclass(frozen=True)

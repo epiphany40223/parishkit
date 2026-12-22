@@ -1748,3 +1748,144 @@ def test_a_status_file_without_them_or_in_no_form_reads_as_none(fields):
     assert found["put_off"] == {"nights": 0, "night": DAY, "busy": False}
     now = "2027-01-15T07:00:00Z"
     assert found["busy_unanswered"] == {"since": now, "last": now}
+
+
+# How often the policy has the timer check (*Proposed, #3641*): the status
+# file's ``checks``, from which the portal tells how long is too long.
+SUNDAY = {"cadence": "weekly", "weekday": "sunday"}
+
+
+def checks(world):
+    """The status file's ``checks``, or None."""
+    return status(world).get("checks")
+
+
+@pytest.mark.parametrize(
+    ("changes", "every"),
+    [
+        ({}, "day"),
+        ({"cadence": "hourly"}, "day"),
+        (SUNDAY, "sunday"),
+        # Installing nothing, it checks once a day whatever the cadence.
+        ({**SUNDAY, "install": False}, "day"),
+        ({**SUNDAY, "campaign_hold": True}, "day"),
+        ({"check": False}, None),
+        ({**SUNDAY, "check": False}, None),
+    ],
+)
+@pytest.mark.parametrize("by_timer", [True, False], ids=["timer", "now"])
+def test_the_status_says_how_often_the_policy_checks(changes, every, by_timer):
+    world = machine(content(**changes))
+    timed(world, f"{DAY}T12:00-05:00", timer=by_timer)
+    # No change was seen, so none is claimed.
+    assert checks(world) == {"every": every, "since": None}
+
+
+def test_a_changed_policy_says_since_when_and_keeps_it():
+    world = machine(content(**SUNDAY))
+    timed(world, f"{DAY}T12:00-05:00")
+    for hour, changes, every, since in (
+        ("13", {}, "day", "18"),
+        ("14", {"check": False}, None, "19"),
+        ("15", {}, "day", "20"),
+        # Daily made weekly: the last daily check still counts.
+        ("16", SUNDAY, "sunday", "20"),
+        # Another day: the next check may be 13 days after the last.
+        ("17", {**SUNDAY, "weekday": "saturday"}, "saturday", "22"),
+        ("18", {**SUNDAY, "check": False}, None, "23"),
+    ):
+        planted(**changes)(world)
+        timed(world, f"{DAY}T{hour}:00-05:00")
+        changed = {"every": every, "since": f"{DAY}T{since}:00:00Z"}
+        assert checks(world) == changed
+        timed(world, f"{DAY}T{hour}:15-05:00")
+        assert checks(world) == changed
+
+
+def test_the_hourly_cadence_is_no_change_from_the_daily_one():
+    world = machine()
+    timed(world, f"{DAY}T12:00-05:00")
+    planted(cadence="hourly")(world)
+    timed(world, f"{DAY}T13:00-05:00")
+    assert checks(world) == {"every": "day", "since": None}
+
+
+def test_a_run_that_can_use_no_policy_keeps_how_often(monkeypatch):
+    # No time-zone database: the server checks nothing, which is a fault to
+    # alert on by the last limit known, not a choice.
+    world = machine(content(**SUNDAY))
+    timed(world, f"{DAY}T12:00-05:00")
+    monkeypatch.setattr(policy, "_zone", lambda name: None)
+    timed(world, f"{DAY}T13:00-05:00")
+    assert status(world)["policy"]["source"] is None
+    assert checks(world) == {"every": "sunday", "since": None}
+
+
+@pytest.mark.parametrize("kind", [engine.RECORD, engine.INSTALL])
+def test_a_run_that_reads_no_policy_keeps_how_often(kind):
+    world = machine(content(**SUNDAY))
+    timed(world, f"{DAY}T12:00-05:00")
+    by_name(world, f"{DAY}T13:00-05:00", kind)
+    assert "policy" not in status(world)
+    assert checks(world) == {"every": "sunday", "since": None}
+
+
+def last_said(world, given):
+    """The status file as the last run left it, its ``checks`` ``given``."""
+    statefiles.write_status(world.host.durable(), FILES, {"checks": given}, None)
+
+
+def test_a_resume_says_how_often_too():
+    world = machine(content(**SUNDAY))
+    last_said(world, {"every": None, "since": None})
+    cut_short(world, "change", DAY, failed=True, migrations="partial")
+    world.releases = FakeReleases()
+    timing = Timing(PLACE, False, "--resume")
+    assert by_name(world, f"{DAY}T12:00-05:00", engine.RESUME, timing) == 0
+    assert checks(world) == {"every": "sunday", "since": f"{DAY}T17:00:00Z"}
+
+
+def test_a_run_refused_by_the_records_says_how_often_too():
+    # The policy is read before them, so a damaged state.json hides nothing.
+    world = machine(content(**SUNDAY))
+    last_said(world, {"every": None, "since": None})
+    world.host.plant(FILES.state, b"{")
+    assert timed(world, f"{DAY}T12:00-05:00") == 1
+    assert checks(world) == {"every": "sunday", "since": f"{DAY}T17:00:00Z"}
+
+
+def test_an_older_updaters_run_in_between_forgets_since_when():
+    # It leaves the field out, so the next run has seen no change.
+    world = machine(content(**SUNDAY))
+    last_said(world, {"every": None, "since": None})
+    timed(world, f"{DAY}T12:00-05:00")
+    fields = {name: value for name, value in status(world).items() if name != "checks"}
+    world.host.plant(FILES.status, json.dumps(fields).encode())
+    timed(world, f"{DAY}T13:00-05:00")
+    assert checks(world) == {"every": "sunday", "since": None}
+
+
+@pytest.mark.parametrize("before", ["day", "saturday", None])
+def test_a_change_still_to_come_starts_again_now(before):
+    # From a clock put right, whether or not the policy changed again since.
+    world = machine()
+    last_said(world, {"every": before, "since": "2028-01-14T07:00:00Z"})
+    timed(world, f"{DAY}T12:00-05:00")
+    assert checks(world) == {"every": "day", "since": f"{DAY}T17:00:00Z"}
+
+
+@pytest.mark.parametrize(
+    "given",
+    [
+        *(None, "day", {}, {"since": None}, {"every": "month"}, {"every": ["day"]}),
+        {"every": None, "since": "2027-01-14"},
+        {"every": None, "since": 5},
+        {"every": None, "since": ""},
+    ],
+    ids=str,
+)
+def test_how_often_in_no_form_reads_as_not_known(given):
+    world = machine()
+    last_said(world, given)
+    timed(world, f"{DAY}T12:00-05:00")
+    assert checks(world) == {"every": "day", "since": None}

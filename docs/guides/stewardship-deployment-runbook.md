@@ -2612,10 +2612,12 @@ site for a person. It ends in one of these ways:
    [the update policy](#the-update-policy) lets it do.
 
 **A timer left off is noticed.** Once no check for updates has worked for
-three days, Admin Home says so, and an alert goes to the Administrators. A
-`--now` that works counts as a check; `--check` and `--record-running` do
-not. So where the timer is off on purpose, expect that alert unless somebody
-runs `--now` at least every three days.
+three days, or ten if the policy checks weekly, Admin Home says so, and an
+alert goes to the Administrators. A `--now` that works counts as a check;
+`--check` and `--record-running` do not. So where the timer is off on
+purpose, expect that alert unless somebody runs `--now` at least that often.
+If the policy had `check` false when the updater last ran, no alert comes:
+only the time beside "turned off" on Home shows that the timer has stopped.
 
 **After a rollback, the same alert can come with the timer on,** and one that
 the server could not install updates. Until a release newer than the one you
@@ -2880,14 +2882,16 @@ Every line of the example is needed. What each one means:
 - **`format`** is always 1.
 - **`check`** and **`install`** are `true` or `false`. With `install` false,
   the updater still looks once a day, names in the update log the release it
-  found, and installs nothing. With `check` false it does not even look, so
-  after three days Home and the alert say that no check has worked: to stop
-  automatic updates, set `install` to false instead.
+  found, and installs nothing. With `check` false it does not even look:
+  Home says that checks are turned off, no alert comes for missing checks,
+  and nobody learns of a new or a withdrawn release. To stop only the
+  installing, set `install` to false instead.
 - **`cadence`** is `hourly` (each hour of the window), `daily` or `weekly`.
   With `weekly`, add a line for the day below that one, in English and in
   small letters: `"weekday": "sunday",`. The updater then looks only on that
-  day, so later in each week Home and the alert say that no check has worked
-  for three days.
+  day, and Home and the alert wait ten days before they say that no check
+  has worked. With `install` false or `campaign_hold` true it looks once a
+  day whatever the cadence, and they wait three days.
 - **`window`** is when an update may start, from 00:00 to 23:59, for at least
   an hour. One that has started may finish later. An end at or before the
   start is on the next day.
