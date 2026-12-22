@@ -124,14 +124,13 @@ back (``self_update_failed``).
 by its own release's verified record, and its units, and nothing else
 (``install_self``).
 
-Left to later slices of #3216: resolving and verifying the target (the
-engine is given a ``releases`` object that makes itself ready, names the
-target, names the running release from its digest or its image, fetches
-the target's images and compares schema fingerprints), the link and
-HTTPS checks (HT-R-041, HT-R-027), and the next run's
-handling of a ``handoff`` record that a run cut short left (HT-R-051;
-until then a refusal that changes nothing, notified once, which
-``--install-self`` clears: ``left_handoff``).
+The product's ``releases`` object resolves and verifies the target
+(``resolve.Resolver``, #3526). Left to later slices of #3216: the schema
+comparison itself (Stewardship's ``check_schema`` compares nothing yet,
+#3591), the link and HTTPS checks (HT-R-041, HT-R-027), and the next
+run's handling of a ``handoff`` record that a run cut short left
+(HT-R-051; until then a refusal that changes nothing, notified once,
+which ``--install-self`` clears: ``left_handoff``).
 
 The update log is rotated under the locks, once it holds
 ``flow.LOG_CAP`` bytes, ``flow.LOG_KEPT`` earlier files kept
