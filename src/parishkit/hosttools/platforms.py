@@ -24,7 +24,7 @@ still picks the family whose steps the SELinux and SSH checks give
 
 **The checks** (``findings``), in HT-R-001's order, each only looking:
 the machine (x86_64), systemd as PID 1, the release, its end date
-(warned of, never refused, as on an installed host, P-2d), SELinux
+(warned of on an installed host, P-2d, and refused on another), SELinux
 (HT-R-003: enforcing refused, permissive warned of, P-2b), OpenSSH's
 post-quantum key exchange in both ``ssh -Q kex`` and the server's
 effective ``sshd -T`` (HT-R-004, P-2c), and another ParishKit product's
@@ -50,12 +50,10 @@ ends the run. ``report`` makes the lines, ending with the supported set
 when a check refused, and the exit status: 1 if any refused, else 0.
 
 **Left for the installer** (the spec's Order of work, item 8): a
-product's packages per family (``Program.package`` is one name); the
+product's packages per family (``Program.package`` is one name); and the
 certificate authorities' bundle per family (``layout.CA_BUNDLE``, which
 the endpoint checks and every download give curl, is Debian's; the RHEL
-family's is ``/etc/pki/tls/certs/ca-bundle.crt``); and a first install's
-refusal of an ended release (HT-R-005), where ``end_of_life`` only
-warns, as on an installed host.
+family's is ``/etc/pki/tls/certs/ca-bundle.crt``).
 
 ``CheckHost`` is the run of ``--check-host`` (HT-R-036): it takes no
 lock, writes no log, asks nothing and changes nothing; the only server
@@ -517,18 +515,25 @@ def distribution(store, releases):
     ), None
 
 
-def end_of_life(release, now):
+def end_of_life(release, now, here=True):
     """The release's free support end (P-18), by the host's clock
     (``now``, seconds since the epoch): warned of from ``WARN_DAYS``
-    before it, and after it, but never refused, as on an installed host
-    (P-2d): the updater goes on updating it. The installer's first
-    install must refuse an ended release instead (HT-R-005), which it
-    adds when it comes."""
+    before it. After it, a host where the product is installed (``here``)
+    is only warned, since the updater goes on updating it (P-2d); any
+    other is refused (HT-R-005)."""
     today = datetime.datetime.fromtimestamp(int(now), datetime.UTC).date()
     end = datetime.date.fromisoformat(release.end)
     left = (end - today).days
     if left > WARN_DAYS:
         return Finding("End of support", PASS, f"{release.name} until {release.end}")
+    if left < 0 and not here:
+        return Finding(
+            "End of support",
+            REFUSE,
+            f"{release.name}'s free support from its vendor ended on {release.end}, "
+            "so the host's own security fixes have stopped, and no product is "
+            "newly installed on it. Use a host whose release is still supported.",
+        )
     when = (
         f"ended on {release.end}"
         if left < 0
@@ -960,11 +965,11 @@ def _row(store):
         return None
 
 
-def findings(store, look, now, machine, needs):
+def findings(store, look, now, machine, needs, here=True):
     """Every check's ``Finding``, in HT-R-001's order, then the product's
     (its programs, the clock, its endpoints). Each runs whatever the
     others found (``_checked``); the end date only once the release is
-    known."""
+    known, judged by whether the product is installed (``here``)."""
     found = [
         Finding("Linux, Python, root", PASS, "checked before this tool started"),
         _checked("Machine", architecture, machine),
@@ -978,7 +983,7 @@ def findings(store, look, now, machine, needs):
         release_found, release = release_found
     found.append(release_found)
     if release is not None:
-        found.append(_checked("End of support", end_of_life, release, now))
+        found.append(_checked("End of support", end_of_life, release, now, here))
     family = release or _row(store)
     found += [
         _checked("SELinux", selinux, store, family),
@@ -1035,10 +1040,18 @@ class CheckHost(flow.Run):
         """No log: the check changes nothing."""
         return flow.Unlogged()
 
+    def installed(self):
+        """Whether the product counts as installed, for an ended release
+        (``end_of_life``): always, unless a tool says otherwise (the
+        installer's)."""
+        return True
+
     def go(self):
         """Run every check and say each result; return the status."""
+        host = self.host
         found = findings(
-            self.store, self.plain_run, self.host.now(), self.host.machine(), self.needs
+            *(self.store, self.plain_run, host.now(), host.machine(), self.needs),
+            here=self.installed(),
         )
         lines, status = report(found, self.needs.releases)
         for line in lines:
